@@ -811,6 +811,56 @@ describe("revoking a CLI sign-in", () => {
     ).toEqual([]);
   });
 
+  it("issues nothing when the browser session ends while the exchange waits for the person", async () => {
+    const person = await signIn();
+    const { deviceCode, userCode } = await approveCli(person);
+    const { rows } = await migrator.query<{ id: string; user_id: string }>(
+      "select session_id as id,user_id from device_code where user_code = $1",
+      [userCode],
+    );
+    const [session] = rows;
+    const holder = await migrator.connect();
+    let polled: Promise<Response> | undefined;
+    try {
+      const { rows: pids } = await holder.query<{ pid: number }>(
+        "select pg_backend_pid() as pid",
+      );
+      await holder.query("begin");
+      await holder.query('select id from "user" where id=$1 for update', [
+        session?.user_id,
+      ]);
+      polled = Promise.resolve(pollCli(deviceCode));
+      await expect
+        .poll(
+          async () =>
+            (
+              await migrator.query(
+                "select 1 from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))",
+                [pids[0]?.pid],
+              )
+            ).rowCount,
+          { timeout: 10_000, interval: 25 },
+        )
+        .toBeGreaterThan(0);
+      await migrator.query("delete from session where id=$1", [session?.id]);
+    } finally {
+      await holder.query("rollback");
+      holder.release();
+    }
+    const answer = await polled;
+    expect(answer.status).toBe(400);
+    expect(await json(answer)).toMatchObject({ error: "invalid_grant" });
+    for (const table of ["oauth_access_token", "oauth_refresh_token"])
+      expect(
+        (
+          await migrator.query(`select 1 from ${table} where user_id=$1`, [
+            session?.user_id,
+          ])
+        ).rowCount,
+        table,
+      ).toBe(0);
+  });
+
   it("waits for held issuance to commit before revoking every issued token", async () => {
     const person = await signIn();
     await signInCli(person);
@@ -828,8 +878,8 @@ describe("revoking a CLI sign-in", () => {
       [second.userCode],
     );
 
-    // The exchange holds the person row while its token INSERT waits for the
-    // session row. Revocation must wait for that issuance transaction to commit.
+    // The exchange holds the person row while it waits for the session row, before
+    // it claims the code. Revocation must wait for that transaction to commit.
     const holder = await migrator.connect();
     await holder.query("begin");
     await holder.query("select 1 from session where id = $1 for update", [
@@ -864,7 +914,7 @@ describe("revoking a CLI sign-in", () => {
       holder.release();
     }
     // Revocation follows issuance commit and kills both tokens from the held
-    // exchange, including the refresh token created before revocation resumed.
+    // exchange, including the refresh token issued before revocation resumed.
     const answer = await polled;
     expect(answer.status).toBe(200);
     const revoked = await revoking;
