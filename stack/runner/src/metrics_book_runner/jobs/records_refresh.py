@@ -54,8 +54,10 @@ GAP_SECONDS = 5
 # The oldest quiet change that is not served yet, one request at a time. A type
 # whose run waits or works gets no second request: the change it misses raises
 # its version past requested_version, and the next idle pass asks again. A run
-# that was skipped or stopped is asked for again; one that failed is not, until
-# the next save, so a build that cannot pass does not run every GAP_SECONDS.
+# that was skipped or stopped is asked for again, and so is one that refused
+# because of UNPROVEN, once a good chain was served. Any other that failed is
+# not, until the next save, so a build that cannot pass does not run every
+# GAP_SECONDS.
 # The version and the request are written together, so the run reads the
 # records after the change it answers committed. Nothing is asked for while a
 # chain waits or works, since it loads every published type; nor unless the
@@ -78,25 +80,30 @@ SERVED = """
 # was served. 0 before the first. Read on its own, newest first, so that UNPROVEN
 # gets its id as a value and reads the few steps after it, however long the
 # history is. It names the two kinds run_step_served_idx holds, so that index
-# gives the newest first; a rollback built nothing, so it is never the answer.
+# gives the newest first. The name leaves out a rollback, and the step a chain
+# records for an earlier run's switch before its own (publish_built), which says
+# nothing of that chain; it is asked inside, or Postgres picks the index by name
+# and reads every publish there ever was.
 LAST_GOOD = """
   select coalesce((select p.id from run_step p join run r on r.id = p.run_id
     where p.status = 'passed' and p.kind in ('publish', 'rollback')
       and r.trigger <> 'bench'
-      and (select b.status = 'passed' and not b.detail ? 'selection' from run_step b
+      and (select p.name = 'publish' and b.status = 'passed'
+          and not b.detail ? 'selection' from run_step b
         where b.run_id = p.run_id and b.kind = 'dbt_build' and b.name = 'dbt build'
         order by b.id desc limit 1)
     order by p.started_at desc nulls last, p.id desc nulls last limit 1), 0)
 """
 # A run since the last good chain that began to load or build and was never
-# served: what it left is in no plan anyone sees, and may be rows no test passed.
-# A good chain replaced them all; one that built a selection did not. A target's
-# own run that was not served holds back the other types only, once its records
-# are loaded: its type's next run builds everything it wrote again, and when that
-# is served nothing is left. Killed in its load, it holds back its own type too,
-# whose next run would refuse the half-loaded rows. `{type}` is the type asked
-# about and `{good}` what LAST_GOOD answered. The api answers a person from the
-# same two questions (services/target-waits.ts).
+# served: what it left is in no plan anyone sees, and may be rows no test
+# passed. A good chain replaced them all; one that built a selection did not. A
+# target's own run that was not served holds back the other types only, once its
+# records are loaded: its type's next run builds everything it wrote again, and
+# when that is served nothing is left. If it failed or was killed in its load,
+# it holds back its own type too, whose next run would refuse the half-loaded
+# rows. `{type}` is the type asked about and `{good}` what LAST_GOOD answered.
+# The api answers a person from the same two questions
+# (services/target-waits.ts).
 UNPROVEN = """
   select 1 from run_step s join run r on r.id = s.run_id
   where s.id > {good} and r.trigger <> 'bench'
@@ -233,7 +240,7 @@ def run(context: JobContext) -> None:
         raise ValueError(
             "records_refresh: the served generation is a rollback, another code "
             "version's build or a switch that was never recorded; the next chain "
-            "serves the save"
+            "that loads serves the save"
         )
     # A run that failed after this one was asked for.
     if context.connection.execute(

@@ -4,7 +4,8 @@ import type { Queryable } from "./freshness.js";
 const LAST_GOOD = `select coalesce((select p.id from run_step p join run r on r.id = p.run_id
     where p.status = 'passed' and p.kind in ('publish', 'rollback')
       and r.trigger <> 'bench'
-      and (select b.status = 'passed' and not b.detail ? 'selection' from run_step b
+      and (select p.name = 'publish' and b.status = 'passed'
+          and not b.detail ? 'selection' from run_step b
         where b.run_id = p.run_id and b.kind = 'dbt_build' and b.name = 'dbt build'
         order by b.id desc limit 1)
     order by p.started_at desc nulls last, p.id desc nulls last limit 1), 0) as id`;

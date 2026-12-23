@@ -6281,7 +6281,9 @@ and the shared switch, so masking follows its generation as any publish's; it
 switches on the generation's views and writes the tables after, as a large
 run's publish always could. A writer saving in a loop gets at most one run
 every five seconds, each a build of only what reads the type, and a type whose
-run failed gets no new one until the next save. The worker asks for none on a
+run failed gets no new one until the next save, except a run that refused
+because an earlier one was never served: that is asked for again after the next
+good chain. The worker asks for none on a
 warehouse that would build the whole project, so a save cannot spend billable
 builds outside the chain's daily limits. Nor does a save publish over a
 rollback a person chose, or over a generation another version of the code
@@ -6298,7 +6300,8 @@ a target's own run that failed after its load does not hold back its own type,
 whose next run builds and tests the same models again; it holds back the others.
 So a record that no build accepts delays every other type's saves until it is
 corrected, and once a chain has failed on it too, every save waits for a good
-chain. So does every save after a target's run that was killed while it loaded.
+chain. So does every save after a target's run that failed or was killed while
+it loaded.
 These are delays only: each save is kept. On `duckdb` its generation takes the served
 run's place among the kept runs, so a rollback goes to the chain before it.
 Tests: `rollback_test.py`, `test_records_refresh.py` and, for what a person is

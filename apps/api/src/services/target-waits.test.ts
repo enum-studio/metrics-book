@@ -91,6 +91,17 @@ it.each([
     "chain",
     [LOADING, BUILDING, built("passed"), ["publish", "publish", "failed"]],
   ],
+  [
+    "a chain that recorded only an earlier run's switch",
+    "chain",
+    [
+      LOADING,
+      BUILDING,
+      built("passed"),
+      ["reconcile_publish", "publish", "passed"],
+      ["publish", "publish", "failed"],
+    ],
+  ],
   ["a transform that failed a test", "transform", [BUILDING, built("failed")]],
 ] satisfies [string, string, Step[]][])(
   "waits after %s, until a whole build is served",

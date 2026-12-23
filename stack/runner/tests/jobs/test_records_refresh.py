@@ -314,6 +314,16 @@ def chain_failed_in_its_publish(connection: Connection) -> None:
     records.finish_run(connection, run, "failed", "disk is full")
 
 
+def chain_recorded_only_an_earlier_switch(connection: Connection) -> None:
+    """It wrote down a switch that had landed unrecorded; its own was refused."""
+    run = start(connection, "chain", "schedule")
+    step(connection, run, load.LOAD_STARTED, "ops")
+    build(connection, run, "passed")
+    step(connection, run, "reconcile_publish", "publish")
+    step(connection, run, "publish", "publish", "failed")
+    records.finish_run(connection, run, "failed", "refused")
+
+
 def transform_failed_a_test(connection: Connection) -> None:
     run = start(connection, "transform")
     build(connection, run, "failed")
@@ -327,6 +337,7 @@ def transform_failed_a_test(connection: Connection) -> None:
         chain_died_in_its_build,
         chain_failed_in_its_load,
         chain_failed_in_its_publish,
+        chain_recorded_only_an_earlier_switch,
         load_passed_on_its_own,
         transform_failed_a_test,
     ],

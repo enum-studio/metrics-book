@@ -317,7 +317,7 @@ would mix two versions of the models in one generation. A rollback whose worker
 died after the switch and before its record counts too: its `publish_intent` is
 later than the last recorded switch, so the worker asks nothing, and a run that
 was already asked for also refuses when the warehouse serves another run than
-the last recorded one. The next chain then serves the save.
+the last recorded one. The next chain that loads then serves the save.
 
 **After a run that was never served, a save waits for the next good chain.** A
 target's run builds on what the last run left. The worker asks for none, and a
@@ -329,9 +329,9 @@ not end the wait after another run, since it says nothing of the rest. The save
 is kept, and the good chain serves it. A target's own run that failed after its
 load holds back only the other record types: the next run of its type builds the
 same models again, so a person who corrects a target does not wait, unless a
-chain has failed since. One that
-stopped while it loaded holds back its own type too, since its next run would
-refuse the half-loaded rows. The Targets tab says that a save waits
+chain has failed since. One that failed or stopped while it loaded holds back
+its own type too, since its next run would refuse the half-loaded rows. The
+Targets tab says that a save waits
 (`waits_for_run` on the metric's budget), from the same question asked by the
 api. We chose waiting over rebuilding everything upstream for a save, which
 would be a chain of its own outside the chain's limits.
@@ -347,8 +347,10 @@ Every records load, a chain's or a refresh's, keeps the versions it read before
 the rows, and once its publish passes they are served. So a save the chain
 served asks for no run, a save during a run asks for exactly one after it, and
 a save whose run stopped before its publish is kept. A refresh that
-was skipped or stopped is asked for again too. One that failed is not, until
-the next save, so a build that cannot pass does not run every five seconds.
+was skipped or stopped is asked for again too, and so is one that refused
+because an earlier run was never served, after the next good chain. Any other
+that failed is not, until the next save, so a build that cannot pass does not
+run every five seconds.
 
 The run loads only that type's `raw_records` table, builds what reads it
 (`source:records.<type>+`, which takes in every synced mart too) without loading
