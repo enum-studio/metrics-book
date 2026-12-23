@@ -517,7 +517,7 @@ def test_both_answers_are_tested(
 ) -> None:
     edit(refund, SUITE, old, new)
     problems = found(refund)
-    assert {problem.code for problem in problems} == {"actions.policy_untested"}
+    assert {problem.code for problem in problems} == {"scenarios.missing"}
     assert any(missing in problem.rule for problem in problems)
 
 
@@ -939,11 +939,9 @@ def test_a_rule_nobody_finished_is_refused_where_it_decides_alone(
     problems = {each.code: each for each in found(refund)}
     assert {code: each.severity for code, each in problems.items()} == {
         "actions.policy_placeholder": "error",
-        "actions.policy_untested": "error",
+        "scenarios.missing": "error",
     }
-    assert "principal_kind: person" in str(
-        problems["actions.policy_untested"].suggestion
-    )
+    assert "principal_kind: person" in str(problems["scenarios.missing"].suggestion)
 
     # The same files for a role: a warning, as before.
     write(refund, "actions/create_task.yml", {**open_to, "roles": ["sales_viewer"]})
@@ -955,7 +953,7 @@ def test_a_rule_nobody_finished_is_refused_where_it_decides_alone(
 def test_only_a_refused_person_tests_a_policy_for_everyone(for_all: Path) -> None:
     edit(for_all, SUITE, "principal_kind: person", "principal_kind: service_account")
     [problem] = found(for_all)
-    assert (problem.code, problem.value) == ("actions.policy_untested", "refund")
+    assert (problem.code, problem.value) == ("scenarios.missing", "refund")
     assert "EFFECT_DENY" in str(problem.suggestion)
 
     # A person who stands in the suite and is not the one refused changes nothing.
@@ -964,7 +962,7 @@ def test_only_a_refused_person_tests_a_policy_for_everyone(for_all: Path) -> Non
     suite["principals"]["ida"] = person
     suite["tests"][0]["input"]["principals"].append("ida")
     write(for_all, SUITE, suite)
-    assert codes(for_all) == [("actions.policy_untested", "refund")]
+    assert codes(for_all) == [("scenarios.missing", "refund")]
 
     refused = suite["tests"][0]["expected"][1]
     refused["principalGroups"] = ["people"]

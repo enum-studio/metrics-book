@@ -966,7 +966,7 @@ mb actions status <send_id> --wait --json
 
 ### `mb actions test`
 
-Run an action's handler against the answers in its test.
+Run what an action sends against the answers in its test.
 
 **Usage**
 
@@ -987,7 +987,7 @@ mb actions test create_product --json
 
 **Refusal codes**
 
-`actions.test_failed`, `actions.test_invalid`, `actions.test_missing`, `actions.unknown`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+`actions.test_failed`, `actions.test_invalid`, `actions.test_missing`, `actions.unknown`, `scenarios.failed`, `scenarios.unknown_name`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
 
 ## agents
 

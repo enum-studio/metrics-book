@@ -606,6 +606,32 @@ def _named(path: Path, key: str) -> dict[Any, Any]:
     return found
 
 
+def written_answers(
+    root: Path, action: str, *, refused_person: bool = False
+) -> set[str]:
+    """The answers to submit that the action's own tests expect of its policy, in
+    tests/actions/<action>.yml. `refused_person` is as for `tested_answers`."""
+    path = root / "tests/actions" / f"{action}.yml"
+    try:
+        tests = _items(load_policy(path)) if path.is_file() else []
+    except (yaml.YAMLError, UnicodeDecodeError, OSError):
+        return set()
+    people = _load(root / "tests/people.yml")
+    found: set[str] = set()
+    for test in map(_mapping, tests):
+        if "who" not in test:
+            continue
+        expect = _mapping(test.get("expect"))
+        if expect.get("outcome") != "refused":
+            found.add(ALLOW)
+        elif expect.get("by") in ("policy", "missing_value") and not (
+            refused_person
+            and _mapping(people.get(test["who"])).get("kind") == "service_account"
+        ):
+            found.add(DENY)
+    return found
+
+
 def tested_answers(
     root: Path, policy: str, *, refused_person: bool = False
 ) -> set[str]:

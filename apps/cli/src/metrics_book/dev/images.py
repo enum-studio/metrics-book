@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 
 from metrics_book import __version__
+from metrics_book.assets import ASSETS
 from metrics_book.brand.assets import safe_write
 from metrics_book.checks.access import check_admin_guard, require_sample_project
 from metrics_book.checks.syncs import check_build_root as check_syncs
@@ -204,6 +205,73 @@ def core_images(workspace: Workspace) -> CoreImages:
     return CoreImages(
         f"metrics-book-api:{tag}", f"metrics-book-jobs:{tag}{suffix}", extra
     )
+
+
+@dataclass(frozen=True)
+class ProofImage:
+    """One of the core's images as mb check may run it, or why it may not."""
+
+    reference: str | None
+    # Why nothing can be proven with it, and what helps. Empty where it can.
+    why: str = ""
+    # A checkout's own build, which no release signed.
+    own_build: bool = False
+
+    def pull(self) -> str:
+        """What puts it on this machine. The check itself never pulls."""
+        if self.own_build:
+            return "Run mb build in this checkout, which builds it."
+        return f"Run docker pull {self.reference}."
+
+
+# Written into a released wheel by .github/workflows/release.yml, after both images are
+# signed (docs/decisions/release.md, "Core image references").
+RELEASED_IMAGES = ASSETS / "core_images.json"
+
+
+def proof_images(workspace: Workspace) -> dict[str, ProofImage]:
+    """The core's api and jobs images for a check that runs a project's tests in them.
+
+    A released core names them by digest, so a tag that was moved proves nothing. A
+    checkout runs its own build, for this repository and a core nobody released."""
+    core = core_images(workspace)
+    if workspace.core_root is not None:
+        return {
+            "api": ProofImage(core.api, own_build=True),
+            "jobs": ProofImage(core.jobs, own_build=True),
+        }
+    version = workspace.project.stack.core
+    if version != __version__:
+        why = (
+            f"The project pins core {version}, and this mb is {__version__}. Install "
+            f"the mb the project pins, or run mb upgrade {__version__}."
+        )
+        return {name: ProofImage(None, why) for name in ("api", "jobs")}
+    try:
+        written = json.loads(RELEASED_IMAGES.read_text())
+    except (OSError, ValueError):
+        written = {}
+    found = {}
+    for name in ("api", "jobs"):
+        reference = written.get(name) if isinstance(written, dict) else None
+        named = re.escape(f"{REGISTRY}/metrics-book-{name}:{version}")
+        if not isinstance(reference, str) or not re.fullmatch(
+            rf"{named}@sha256:[0-9a-f]{{64}}", reference
+        ):
+            found[name] = ProofImage(
+                None,
+                f"This mb names no digest for the core's {name} image. Install a "
+                "released metrics-book.",
+            )
+        elif name == "jobs" and core.jobs_extra:
+            found[name] = ProofImage(
+                None,
+                f"No release has a jobs image for {core.jobs_extra}, so none is pinned "
+                "by digest.",
+            )
+        else:
+            found[name] = ProofImage(reference)
+    return found
 
 
 def git_commit(executor: Executor, root: Path) -> str:

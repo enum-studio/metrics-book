@@ -23,6 +23,7 @@ from metrics_book.project.action_kinds import (
 from metrics_book.project.action_result import (
     ResultTooLargeError,
     read_result,
+    service_refused,
 )
 from metrics_book.project.connection_operations import ConnectionOperation
 from metrics_book_runner.credential_forms import answer_forms
@@ -191,7 +192,7 @@ def deliver_pending(
                 # nothing. After a 5xx, a redirect or an answer that is lost, too
                 # large or not readable, a repeat could write twice. The action says
                 # whether it only reads. A GET does not: an update may call one.
-                refused = sent.status is not None and 400 <= sent.status < 500
+                refused = service_refused(sent.status)
                 reason = "destination_refused" if refused else "sender_failed"
             if reason is None and declared.result:
                 # The service did what it was asked. Nothing below undoes that, so no

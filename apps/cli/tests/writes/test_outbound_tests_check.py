@@ -71,7 +71,13 @@ def ran(
         (f"tests/actions/{NAME}.yml", [], [NAME]),
         ("actions/log_follow_up.yml", [], []),
         ("connections/other.yml", [], []),
-        ("stack.yml", [], []),
+        # What every action's tests rest on.
+        ("stack.yml", [], [NAME]),
+        ("tests/people.yml", [], [NAME]),
+        ("access/policies/actions.yaml", [], [NAME]),
+        # The own policy of another action.
+        ("access/policies/actions/other.yaml", [], []),
+        ("README.md", [], []),
         ("tests/actions/notes.md", [], []),
     ],
 )
@@ -88,7 +94,35 @@ def test_the_check_is_planned_with_the_light_set(tested: Path) -> None:
 
     for path in ("connections/crm.yml", f"handlers/{NAME}.py"):
         assert "outbound_tests" in planned(path) - AREA_TESTS
-    assert "outbound_tests" not in planned("stack.yml")
+    assert "outbound_tests" not in planned("README.md")
+    [full] = [
+        check
+        for check in checks_for([tested / "stack.yml"], all=True)
+        if check.name == "outbound_tests"
+    ]
+    assert "--full" in full.argv
+
+
+def test_what_did_not_run_is_refused_in_a_full_run(
+    tested: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unwalled(monkeypatch, docker=None)
+    changed = str(tested / f"handlers/{NAME}.py")
+    assert outbound_tests.main(["--full", changed]) == 1
+    finding = json.loads(capsys.readouterr().out)
+    assert (finding["code"], finding["value"]) == (
+        "actions.test_not_run",
+        "not proven",
+    )
+    assert "severity" not in finding
+
+
+def test_a_test_of_an_action_that_is_not_there_is_named(
+    tested: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tested / f"tests/actions/{NAME}.yml").rename(tested / "tests/actions/creat.yml")
+    code, [finding] = ran(tested, capsys, "tests/actions/creat.yml")
+    assert (code, finding["code"]) == (1, "actions.unknown")
 
 
 def test_a_passing_project_says_nothing(

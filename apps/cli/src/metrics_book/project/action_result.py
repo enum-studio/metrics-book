@@ -34,6 +34,12 @@ class ResultTooLargeError(ResultRefusedError):
     """More rows or bytes than a result may have."""
 
 
+def service_refused(status: int | None) -> bool:
+    """Whether the answer says that the service did nothing. Only a 4xx does: after a
+    5xx, a redirect or no answer, a repeat could write twice."""
+    return status is not None and 400 <= status < 500
+
+
 def _not_a_number(_: str) -> NoReturn:
     raise ResultRefusedError("result_not_json")
 

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The made-up people of a project's tests, by name. A test says who: with one of them.",
+  "type": "object",
+  "minProperties": 1,
+  "maxProperties": 200,
+  "propertyNames": {
+    "pattern": "^[a-z][a-z0-9_]{0,62}$",
+    "patternErrorMessage": "a person's name is snake_case"
+  },
+  "additionalProperties": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "kind": {
+        "enum": ["person", "service_account"],
+        "default": "person"
+      },
+      "roles": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 50,
+        "items": { "type": "string", "minLength": 1 }
+      },
+      "assigned": {
+        "description": "Their assigned values: a list of text, or one number.",
+        "type": "object",
+        "additionalProperties": {
+          "type": ["array", "number"],
+          "items": { "type": "string" }
+        }
+      },
+      "email": {
+        "description": "The address their sign-in verified. Left out, it verified none.",
+        "type": "string",
+        "minLength": 3
+      }
+    },
+    "required": ["roles"]
+  }
+}

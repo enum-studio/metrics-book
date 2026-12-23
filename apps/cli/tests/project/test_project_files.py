@@ -99,6 +99,7 @@ def test_every_schema_is_a_valid_json_schema() -> None:
         "labels.schema.json",
         "page.schema.json",
         "palette.schema.json",
+        "people.schema.json",
         "policy_tags.schema.json",
         "quality.schema.json",
         "record_type.schema.json",

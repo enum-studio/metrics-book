@@ -904,7 +904,6 @@ ACTIONS_OWNERS_NOT_OWNED: Final = "actions.owners_not_owned"
 ACTIONS_POLICY_INVALID: Final = "actions.policy_invalid"
 ACTIONS_POLICY_MISSING: Final = "actions.policy_missing"
 ACTIONS_POLICY_PLACEHOLDER: Final = "actions.policy_placeholder"
-ACTIONS_POLICY_UNTESTED: Final = "actions.policy_untested"
 ACTIONS_READ_WRITES: Final = "actions.read_writes"
 ACTIONS_TEST_FAILED: Final = "actions.test_failed"
 ACTIONS_TEST_INVALID: Final = "actions.test_invalid"
@@ -924,6 +923,11 @@ ACTIONS_UNKNOWN_RECORD_TYPE: Final = "actions.unknown_record_type"
 ACTIONS_UNSCOPED: Final = "actions.unscoped"
 ACTIONS_VALUE_MISSING: Final = "actions.value_missing"
 ACTIONS_WITHIN_UNKNOWN: Final = "actions.within_unknown"
+SCENARIOS_FAILED: Final = "scenarios.failed"
+SCENARIOS_MISSING: Final = "scenarios.missing"
+SCENARIOS_UNKNOWN_NAME: Final = "scenarios.unknown_name"
+SCENARIOS_VALUE_MISSING: Final = "scenarios.value_missing"
+SCENARIOS_WRONG_REASON: Final = "scenarios.wrong_reason"
 ALERTS_CHANNEL_CLOSED: Final = "alerts.channel_closed"
 ALERTS_CHANNEL_POLICY_TAG: Final = "alerts.channel_policy_tag"
 ALERTS_CHANNEL_ROW_RULE: Final = "alerts.channel_row_rule"
@@ -1385,6 +1389,7 @@ BRAND: Final = tuple(
     and not code.startswith(
         (
             "actions.",
+            "scenarios.",
             "action_",
             "records.",
             "goals.",

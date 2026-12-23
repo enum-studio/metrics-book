@@ -40,6 +40,7 @@ from metrics_book.project.action_policies import (
     other_answers,
     read_action_policy,
     tested_answers,
+    written_answers,
 )
 from metrics_book.project.action_questions import EVERYONE, for_everyone
 from metrics_book.project.connection_operations import (
@@ -1478,19 +1479,25 @@ def check_writes(
                     )
         everyone = for_everyone(doc)
         answers = tested_answers(root.parent, name, refused_person=everyone)
-        for answer, word in ((ALLOW, "allowed"), (DENY, "refused")):
+        answers |= written_answers(root.parent, d.name, refused_person=everyone)
+        for answer, word, expect in (
+            (ALLOW, "allowed", "{outcome: done}"),
+            (DENY, "refused", "{outcome: refused, by: policy}"),
+        ):
             if answer not in answers:
                 person = everyone and answer == DENY
                 refuse(
                     d,
-                    "policy_untested",
+                    "missing",
                     "policy",
                     name,
                     "The policy of an action for everyone has a test that refuses a "
                     "person, since a service account is refused without it"
                     if person
                     else f"A policy has a test for both answers, and none is {word}",
-                    f"In {TESTS}/{name}_test.yaml, expect submit: {answer} of a "
+                    f"Add a test with expect: {expect} to {tests_path(d.name)}"
+                    + (" for a person" if person else "")
+                    + f". A suite in {TESTS}/ counts here too: submit: {answer} of a "
                     f"resource with kind: action and policyVersion: {name}"
                     + (
                         ", for a principal with principal_kind: person"
@@ -1498,6 +1505,7 @@ def check_writes(
                         else ""
                     )
                     + "; mb help actions has an example.",
+                    area="scenarios",
                 )
 
     def check_result(d: WriteDefinition) -> None:
