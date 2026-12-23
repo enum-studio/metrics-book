@@ -85,14 +85,29 @@ def _declares_apps(path: Path) -> bool:
 
 
 def _held(home: Path, folder: str) -> bool:
-    """Whether a reviewed folder holds a file; .gitkeep only keeps it in git."""
+    """Whether a reviewed folder holds a file or a submodule; .gitkeep only keeps
+    it in git."""
     base = home / folder
-    return base.is_symlink() or any(
-        each.name != ".gitkeep"
-        and not definition_excluded(each.relative_to(home).as_posix())
-        and (each.is_symlink() or not each.is_dir())
-        for each in base.rglob("*")
+    return (
+        base.is_symlink()
+        or any(
+            each.name != ".gitkeep"
+            and not definition_excluded(each.relative_to(home).as_posix())
+            and (each.is_symlink() or not each.is_dir())
+            for each in base.rglob("*")
+        )
+        or _has_submodule(home, folder)
     )
+
+
+def _has_submodule(home: Path, folder: str) -> bool:
+    """Whether git has a submodule at or below folder. Its folder on disk stays
+    empty until somebody fetches it."""
+    try:
+        entries = git(home, "ls-files", "--stage", "-z", "--", folder)
+    except RefusalError:
+        return False  # Without a repository there is no submodule.
+    return any(entry.startswith(b"160000 ") for entry in entries.split(b"\0"))
 
 
 @remembered
@@ -210,52 +225,91 @@ def _unreviewed_owners(
 ) -> Iterator[dict[str, object]]:
     """Folders whose owner the protected branch does not know. One change could
     otherwise add an app and name its own author as the reviewer."""
-    try:
-        if git(home, "rev-parse", "--show-prefix").strip():
-            return  # GitHub reads no CODEOWNERS below the repository's root.
-        base = protected_commit(home, protected_base)
-        # The fork point, so a branch behind its base is judged as well.
-        base = git(home, "merge-base", base, "HEAD").decode().strip()
-    except RefusalError as error:
-        # Without a base to name, as in a first commit, only review can tell.
-        if protected_base is not None:
-            yield from _refused(path, error)
+    if not folders:
         return
-    try:
-        before = read_ownership(home, revision=base)
-    except RefusalError as error:
-        if folders:
-            yield from _refused(path, error)
-        return
-    known = frozenset(owner for rule in before.rules for owner in rule.owners)
-    places = dict.fromkeys((before.effective_file, ownership.effective_file))
-    unowned = next((each for each in places if not before.owners_for(each)), None)
-    for folder in folders:
-        # A folder that was there without an owner is judged as a new one.
-        there = f"{folder}/" not in before.absent_paths
-        if (there and _covered(before, known, folder)) or (
-            unowned is None and _covered(ownership, known, folder)
-        ):
-            continue
-        rule = (
-            f"A new {folder}/ is owned by someone the protected branch already names, "
-            f"in a CODEOWNERS file with an owner"
-        )
-        yield {
+
+    def finding(
+        value: str, rule: str, suggestion: str, **more: str
+    ) -> dict[str, object]:
+        return {
             "file": str(path),
             "line": 0,
             "what": rule,
             "code": codes.APPS_OWNER_UNREVIEWED,
             "field": ownership.effective_file,
-            "value": f"/{folder}/" if unowned is None else f"/{unowned}",
+            "value": value,
             "rule": rule,
-            "suggestion": (
+            "suggestion": suggestion,
+            **more,
+        }
+
+    named = " and ".join(f"/{folder}/" for folder in folders)
+    try:
+        if below := git(home, "rev-parse", "--show-prefix").strip():
+            place = below.decode(errors="replace")
+            yield finding(
+                place,
+                "GitHub reads only the repository's own CODEOWNERS file, so the one in "
+                f"{place} asks nobody to review {named}",
+                f"Name an owner for {place} in the repository's own CODEOWNERS",
+                severity="warning",
+            )
+            return
+        tip = protected_commit(home, protected_base)
+    except RefusalError as error:
+        if protected_base is not None:
+            yield from _refused(path, error)
+            return
+        yield finding(
+            str(error.refusals[0].value),
+            "Without the protected branch nobody can tell whether it knew the owner "
+            f"of {named} before this change",
+            "On the branch of the change, in a full checkout, run "
+            "mb check --protected-base BRANCH with the branch reviews merge into",
+            severity="warning",
+        )
+        return
+    try:
+        # The tip, not the fork point: GitHub asks the owners the branch names now.
+        before = read_ownership(home, revision=tip)
+    except RefusalError as error:
+        yield from _refused(path, error)
+        return
+    known = frozenset(owner for rule in before.rules for owner in rule.owners)
+    places = dict.fromkeys((before.effective_file, ownership.effective_file))
+    unowned = next((each for each in places if not before.owners_for(each)), None)
+    current = _holds(home, tip)
+    for folder in folders:
+        # A folder that was there without an owner is judged as a new one.
+        there = f"{folder}/" not in before.absent_paths
+        if there and _covered(before, known, folder):
+            continue
+        if unowned is not None or not _covered(ownership, known, folder):
+            yield finding(
+                f"/{folder}/" if unowned is None else f"/{unowned}",
+                f"A new {folder}/ is owned by someone the protected branch already "
+                "names, in a CODEOWNERS file with an owner",
                 f"Merge the owner of /{folder}/ first, then add the folder"
                 if unowned is None
                 else f"Merge an owner for /{unowned} and /{folder}/ first, then add "
-                "the folder"
-            ),
-        }
+                "the folder",
+            )
+        elif not current:
+            yield finding(
+                f"/{folder}/",
+                f"A change that adds {folder}/ starts from the protected branch as it "
+                "is now, so both name the same owners",
+                "Merge the protected branch into this one, then run mb check again",
+            )
+
+
+def _holds(home: Path, commit: str) -> bool:
+    """Whether HEAD has this commit in its history."""
+    try:
+        git(home, "merge-base", "--is-ancestor", commit, "HEAD")
+    except RefusalError:
+        return False
+    return True
 
 
 def policy_findings(home: Path) -> Iterator[dict[str, object]]:

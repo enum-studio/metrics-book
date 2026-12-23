@@ -20,7 +20,7 @@ Built so far: the file, its checks, its policies, the compiled catalog, and
 - **`viewer` is the role everyone has.** The channel, domain and anonymous rules
   already read it so. A `sensitive` permission is refused for it.
 - **The folder is reviewed like `access/`.** `apps/` and `handlers/` need an owner in
-  `CODEOWNERS` once they hold a file. Both are in the definition digest.
+  `CODEOWNERS` once they hold a file or a submodule. Both are in the definition digest.
 - **Syncs ask for the owner only when the folder is in the commit.** A project from
   before the folders keeps its `CODEOWNERS`, and so its activation. `mb check` looks at
   the protected base and the change, each in its own Git tree. The api looks at the parent
@@ -30,8 +30,11 @@ Built so far: the file, its checks, its policies, the compiled catalog, and
 - **A new folder's owner is one the protected branch already names.** Otherwise one
   change could add an app and name its author as the reviewer. The base must also own
   its `CODEOWNERS` file. A folder that the base holds without an owner counts as new.
-  Without a protected base, such as in a shallow checkout, `mb check` cannot tell, and
-  the guide gives the order: owner first, folder second.
+  Ownership is read at the protected branch's last commit, not where the change
+  started, and a change that adds a folder must hold that commit. Without a protected
+  base, such as in a shallow checkout, `mb check` cannot tell. It warns, and the guide
+  gives the order: owner first, folder second. It also warns in a project below the
+  repository's root, whose `CODEOWNERS` GitHub does not read.
 - **An error stops the build as well as the check.** `mb build` runs the same rules
   when it compiles the catalog, so an app that `mb check` refuses is never served.
   Only the two rules that need git or `CODEOWNERS`, and the one that looks for the

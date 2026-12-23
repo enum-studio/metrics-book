@@ -187,7 +187,35 @@ def root(tmp_path: Path) -> Path:
             }
         ],
     )
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "Start without an app")
+    protect(root)
+    git(root, "checkout", "-q", "-b", "change")
     return root
+
+
+def git(root: Path, *arguments: str) -> None:
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            *arguments,
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+
+
+def protect(root: Path) -> None:
+    """HEAD becomes the branch reviews merge into, as fetched from origin."""
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 
 
 def declare(root: Path, app: object = APP, name: str = "purchasing") -> None:
@@ -772,30 +800,13 @@ def test_a_project_without_the_policies_is_told_to_sync_them(root: Path) -> None
     assert all("mb access policies sync" in str(f["suggestion"]) for f in findings)
 
 
-def git(root: Path, *arguments: str) -> None:
-    subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.com",
-            "-c",
-            "commit.gpgsign=false",
-            *arguments,
-        ],
-        cwd=root,
-        check=True,
-        capture_output=True,
-    )
-
-
 def test_a_feed_column_keeps_the_type_it_has_on_the_base_branch(root: Path) -> None:
     git(root, "checkout", "-q", "-B", "main")
     declare(root)
     git(root, "add", "-A")
     git(root, "commit", "-qm", "Declare the app")
-    git(root, "checkout", "-q", "-b", "change")
+    protect(root)
+    git(root, "checkout", "-q", "-B", "change")
     declare(
         root,
         set_at("feeds", "purchase_orders", "columns", "total", "type", value="integer"),
@@ -836,14 +847,8 @@ def review(root: Path) -> Callable[[str], None]:
         (root / ".github/CODEOWNERS").write_text(owners)
         git(root, "add", "-A")
         git(root, "commit", "-qm", "Set the owners")
-        git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
-        git(
-            root,
-            "symbolic-ref",
-            "refs/remotes/origin/HEAD",
-            "refs/remotes/origin/main",
-        )
-        git(root, "checkout", "-q", "-b", "change")
+        protect(root)
+        git(root, "checkout", "-q", "-B", "change")
 
     return start
 
@@ -882,11 +887,66 @@ def test_a_branch_behind_its_base_is_still_judged(
     review(PROTECTED)
     git(root, "checkout", "-q", "main")
     git(root, "commit", "-q", "--allow-empty", "-m", "Move on")
-    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    protect(root)
     git(root, "checkout", "-q", "change")
     declare(root)
     own(root, "/apps/ @example/author")
     assert unreviewed(root) == [(codes.APPS_OWNER_UNREVIEWED, "/apps/")]
+
+
+def test_an_owner_the_protected_branch_dropped_owns_no_new_app(
+    root: Path, review: Callable[[str], None]
+) -> None:
+    review(PROTECTED)
+    git(root, "checkout", "-q", "main")
+    (root / ".github/CODEOWNERS").write_text("/.github/ @example/data\n")
+    git(root, "commit", "-qam", "Drop a team")
+    protect(root)
+    git(root, "checkout", "-q", "change")
+    declare(root)
+    # Still named where this branch started, and not where it will merge.
+    own(root, "/apps/ @example/ops")
+    [finding] = app_file_findings(root)
+    assert (finding["code"], finding["value"]) == (
+        codes.APPS_OWNER_UNREVIEWED,
+        "/apps/",
+    )
+    assert "severity" not in finding
+    assert "already names" in str(finding["rule"])
+
+
+def test_a_new_app_starts_from_the_protected_branch_as_it_is(
+    root: Path, review: Callable[[str], None]
+) -> None:
+    review(PROTECTED)
+    git(root, "checkout", "-q", "main")
+    git(root, "commit", "-q", "--allow-empty", "-m", "Move on")
+    protect(root)
+    git(root, "checkout", "-q", "change")
+    declare(root)
+    own(root, "/apps/ @example/data")
+    [finding] = app_file_findings(root)
+    assert (finding["code"], finding["value"]) == (
+        codes.APPS_OWNER_UNREVIEWED,
+        "/apps/",
+    )
+    assert "severity" not in finding
+    assert "Merge the protected branch" in str(finding["suggestion"])
+    git(root, "merge", "-q", "main")
+    assert app_file_findings(root) == []
+
+
+def test_a_branch_behind_may_change_an_app_that_is_there(
+    root: Path, review: Callable[[str], None]
+) -> None:
+    declare(root)
+    review(PROTECTED + "/apps/ @example/supply\n")
+    git(root, "checkout", "-q", "main")
+    git(root, "commit", "-q", "--allow-empty", "-m", "Move on")
+    protect(root)
+    git(root, "checkout", "-q", "change")
+    declare(root, changed(lambda app: app.update(label="Buying")))
+    assert app_file_findings(root) == []
 
 
 @pytest.mark.parametrize("place", ["base", "moved"])
@@ -905,8 +965,8 @@ def test_the_codeowners_file_needs_an_owner_before_a_new_app(
         (root / ".github/CODEOWNERS").unlink()
         git(root, "add", "-A")
         git(root, "commit", "-qm", "Own one file")
-        git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
-        git(root, "checkout", "-q", "-b", "change")
+        protect(root)
+        git(root, "checkout", "-q", "-B", "change")
         (root / ".github").mkdir(exist_ok=True)
         (root / ".github/CODEOWNERS").write_text("/apps/ @example/data\n")
         value = "/.github/CODEOWNERS"
@@ -947,11 +1007,62 @@ def test_a_base_without_codeowners_cannot_be_the_first_gate(
     assert unreviewed(root) == [(codes.CODEOWNERS_MISSING, "absent")]
 
 
-def test_without_a_protected_base_only_the_owner_is_asked_for(root: Path) -> None:
+@pytest.mark.parametrize("missing", ["no_origin_head", "named_like_the_base"])
+def test_without_a_protected_base_the_check_says_it_cannot_tell(
+    root: Path, missing: str
+) -> None:
+    if missing == "no_origin_head":
+        git(root, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+    else:
+        git(root, "checkout", "-q", "main")
+    assert app_file_findings(root) == []
     own(root, "/apps/ @example/author")
     declare(root)
-    assert unreviewed(root) == []
+    [finding] = app_file_findings(root)
+    assert finding["code"] == codes.APPS_OWNER_UNREVIEWED
+    assert finding["severity"] == "warning"
+    assert "--protected-base" in str(finding["suggestion"])
+    assert main(["--app-files", str(root / "stack.yml")]) == 0
     # A base somebody names and the checkout lacks is never passed over.
     assert [code for code, _ in unreviewed(root, "missing")] == [
         codes.SYNC_REVIEW_UNVERIFIED
     ]
+
+
+@pytest.mark.parametrize("folder", ["apps", "handlers"])
+@pytest.mark.parametrize("below", ["", "/purchasing"])
+def test_a_submodule_needs_an_owner_before_it_is_fetched(
+    root: Path, folder: str, below: str
+) -> None:
+    (root / ".github/CODEOWNERS").write_text("/access/ @example/data\n")
+    (root / folder / below.strip("/")).mkdir(parents=True)
+    assert app_file_findings(root) == []
+    commit = "1" * 40
+    git(
+        root,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"160000,{commit},{folder}{below}",
+    )
+
+    assert not [path for path in (root / folder).rglob("*") if path.is_file()]
+    assert "app_files" in {
+        check.name for check in checks_for([root / "stack.yml"], all=False)
+    }
+    assert unreviewed(root) == [(codes.APPS_OWNER_MISSING, f"/{folder}/")]
+
+
+def test_a_project_below_the_repository_is_told_its_codeowners_is_not_read(
+    root: Path,
+) -> None:
+    repository = root.parent
+    (root / ".git").rename(root / ".git-before")
+    git(repository, "init", "-q")
+    assert app_file_findings(root) == []
+    declare(root)
+    [finding] = app_file_findings(root)
+    assert finding["code"] == codes.APPS_OWNER_UNREVIEWED
+    assert finding["value"] == "project/"
+    assert finding["severity"] == "warning"
+    assert "repository's own CODEOWNERS" in str(finding["suggestion"])

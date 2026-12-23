@@ -45,7 +45,9 @@ These are the required keys, with `description` as the one optional line.
   names an owner for the folder: a line there gives a role a right. Merge the
   owner first and add the folder in a second change. `mb check` refuses a new
   folder whose owner the protected branch does not name, when it knows that
-  branch: `origin`'s default, or `--protected-base`.
+  branch: `origin`'s default, or `--protected-base`. When it does not, it warns. A
+  submodule counts as a file, fetched or not. A project below the repository's root
+  is warned too, since GitHub reads only the repository's own `CODEOWNERS`.
 
 The optional contracts. Every name in them must exist, and each entry names the
 permission it needs:
