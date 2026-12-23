@@ -62,6 +62,7 @@ SUPPORT_MODULES = frozenset(
         "pruning",
         "export",
         "run_schemas",
+        "cloud_source",
         "cloud_sql",
         "native",
         "native_child",
