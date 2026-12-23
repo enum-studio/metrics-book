@@ -27,7 +27,9 @@ calls built. Of A1 and A2 the action file, handlers with several connections, th
 the catalog, the sender and the api's half are built, so every kind of action and every
 handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
-that start an action from nothing or show what came back (A3).
+that start an action from nothing or show what came back (A3). Of A5, `decide_on`, `policy`,
+`submit`, the release before sending and the decision log turned off are built; numbers as
+assigned values, `totals`, the filter shown, `roles: everyone` and `mb actions can` are not.
 
 ## What is fixed, and what is the maker's
 

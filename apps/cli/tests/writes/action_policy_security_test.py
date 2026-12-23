@@ -275,3 +275,8 @@ def test_cerbos_keeps_no_decision_log(config: Path) -> None:
     # A question holds what was typed, a row's columns and an email.
     audit = yaml.safe_load(config.read_text())["audit"]
     assert audit["decisionLogsEnabled"] is False
+
+
+def test_a_row_is_read_only_where_its_model_has_a_primary_key(refund: Path) -> None:
+    edit(refund, "semantic/models/orders.model.aml", "    primary_key: true\n", "")
+    assert ("actions.invalid", ["orders.status", "orders.country"]) in codes(refund)

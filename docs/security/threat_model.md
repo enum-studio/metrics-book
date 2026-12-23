@@ -3875,8 +3875,9 @@ two Ops checks count over them.
 - The api's own catalog decides what is sent. It drops a name git does not have,
   a name or hint from a container git does not give the secret, a hint whose line
   was removed, and every hint in a report over 3 hours old or from another commit.
-- Cerbos logs each decision whole. It gets the secret's position, area, origin
-  and containers, never its name.
+- Cerbos gets the secret's position, area, origin and containers, never its
+  name. It keeps no decision log, and a project that turned one on would log no
+  name either.
 - A read is in `audit_event` before its answer is sent, or the answer is 503. The
   row holds the api's commit and the positions answered, never a name or a hint:
   `mb secrets list --json` at that commit says which they were.

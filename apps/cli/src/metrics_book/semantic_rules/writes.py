@@ -1151,6 +1151,17 @@ def check_writes(
                     f"Keep one column named {column}.",
                 )
             named.add(column)
+        if columns and model and len(primary_keys(doc["entity"])) != 1:
+            # The api finds the row by this key, and answers not found without one.
+            refuse(
+                d,
+                "invalid",
+                "decide_on.row",
+                columns,
+                "decide_on.row finds the row by its model's primary key",
+                f"Declare one primary_key: true dimension in {model}, or remove "
+                "decide_on.row.",
+            )
         if "policy" not in doc:
             return
         name = doc["policy"]

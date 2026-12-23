@@ -161,6 +161,7 @@ derivedRoles:
       parentRoles: [admin]
 `,
   },
+  { decisionLog: true },
 );
 const everything = startCerbosPolicy({
   "secret.yaml": `
@@ -1099,7 +1100,8 @@ it("leaves no name and no hint in any log or table but the reports", async () =>
   const api = lines.join("\n");
   expect(api).toContain("/api/v1/admin/secrets/hints");
   holdsOnly(api, []);
-  // Cerbos logs each decision whole: positions and areas, never a name.
+  // The stack leaves Cerbos's decision log off. This one has it on, and logs each
+  // decision whole: positions and areas, never a name.
   const cerbos = levels.logs();
   expect(cerbos).toContain('"secret-7"');
   expect(cerbos).toContain('"pipelines"');

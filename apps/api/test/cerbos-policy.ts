@@ -36,6 +36,7 @@ export function startCerbosPolicy(
   replaced: Partial<
     Record<"secret_readers.yaml" | `actions/${string}.yaml`, string>
   > = {},
+  options: { decisionLog?: boolean } = {},
 ): PolicyCerbos {
   const directory = mkdtempSync(join(tmpdir(), "mb-cerbos-policies-"));
   chmodSync(directory, 0o755);
@@ -52,7 +53,7 @@ export function startCerbosPolicy(
     writeFileSync(join(directory, file), text);
   }
   try {
-    const cerbos = startPolicyCerbos({ policies: directory });
+    const cerbos = startPolicyCerbos({ policies: directory, ...options });
     return {
       url: cerbos.url,
       reload: () => cerbos.reload(),
