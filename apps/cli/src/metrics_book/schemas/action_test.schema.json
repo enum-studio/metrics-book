@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "What an action's handler does with made-up answers, checked by mb actions test.",
+  "description": "Who may run an action, and what it does with made-up answers, checked by mb check.",
   "type": "array",
   "minItems": 1,
   "maxItems": 50,
@@ -9,8 +9,40 @@
     "additionalProperties": false,
     "properties": {
       "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+      "who": {
+        "description": "Who presses, by a name in tests/people.yml. Without it the test proves only the request.",
+        "type": "string",
+        "minLength": 1
+      },
+      "via": {
+        "description": "The door they come through.",
+        "enum": ["browser", "mb", "app"],
+        "default": "browser"
+      },
       "entity_key": {
         "description": "The row's key. Left out for an action that starts from no row.",
+        "type": "string",
+        "minLength": 1
+      },
+      "row": {
+        "description": "The row they start from: its key, and its columns as this person sees them.",
+        "type": "object",
+        "additionalProperties": { "type": ["string", "number", "boolean"] }
+      },
+      "missing": {
+        "description": "Each column or field the policy reads that has no value here.",
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": { "type": "string", "minLength": 1 }
+      },
+      "so_far": {
+        "description": "What each running total holds before this press.",
+        "type": "object",
+        "additionalProperties": { "type": "number", "minimum": 0 }
+      },
+      "metric": {
+        "description": "The metric a budget or an annotation is on.",
         "type": "string",
         "minLength": 1
       },
@@ -43,19 +75,43 @@
               "default": 200
             },
             "json": {},
-            "text": { "type": "string" }
+            "text": { "type": "string" },
+            "no_answer": {
+              "description": "The call was made, and its answer is lost.",
+              "const": true
+            }
           },
           "required": ["operation"],
-          "not": { "required": ["json", "text"] },
-          "errorMessage": "a response has json or text, not both"
+          "not": {
+            "anyOf": [
+              { "required": ["json", "text"] },
+              { "required": ["no_answer", "json"] },
+              { "required": ["no_answer", "text"] },
+              { "required": ["no_answer", "status"] }
+            ]
+          },
+          "errorMessage": "a response has json, text or no_answer, and only one of them"
         }
       },
       "expect": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "outcome": {
+            "description": "How the press ends. unknown: a call that writes got no answer.",
+            "enum": ["done", "refused", "failed", "unknown"]
+          },
+          "by": {
+            "description": "Which rule refuses it.",
+            "enum": ["role", "field", "within", "missing_value", "policy"]
+          },
+          "rule": {
+            "description": "The name of the policy's rule that refuses it.",
+            "type": "string",
+            "minLength": 1
+          },
           "requests": {
-            "description": "The calls the handler makes, in order. One that writes is always listed.",
+            "description": "The calls the action makes, in order. One that writes is always listed.",
             "type": "array",
             "items": {
               "type": "object",
@@ -73,11 +129,40 @@
           "result": { "type": "object" },
           "fail": { "type": "string", "minLength": 1 }
         },
-        "oneOf": [{ "required": ["result"] }, { "required": ["fail"] }],
-        "errorMessage": "expect says how the action ends: result, {} for one without values, or fail with the message",
+        "anyOf": [
+          { "required": ["outcome"] },
+          { "required": ["result"] },
+          { "required": ["fail"] }
+        ],
+        "not": { "required": ["result", "fail"] },
+        "if": {
+          "properties": { "outcome": { "const": "refused" } },
+          "required": ["outcome"]
+        },
+        "then": {
+          "required": ["by"],
+          "propertyNames": { "enum": ["outcome", "by", "rule"] },
+          "errorMessage": "a refused test says by which rule, and nothing leaves, so it has no requests, result or fail",
+          "suggestion": "{outcome: refused, by: policy}"
+        },
+        "else": {
+          "propertyNames": {
+            "enum": ["outcome", "requests", "result", "fail"]
+          },
+          "errorMessage": "by and rule belong to a test with outcome: refused",
+          "suggestion": "{outcome: refused, by: policy}"
+        },
+        "errorMessage": "expect says how the action ends: outcome, result, {} for one without values, or fail with the message",
         "suggestion": "result: {}"
       }
     },
-    "required": ["name", "expect"]
+    "required": ["name", "expect"],
+    "dependentRequired": {
+      "via": ["who"],
+      "row": ["who"],
+      "missing": ["who"],
+      "so_far": ["who"],
+      "metric": ["who"]
+    }
   }
 }

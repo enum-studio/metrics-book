@@ -8,6 +8,7 @@ are proven. Cerbos itself compiles the policy and runs those tests
 """
 
 import ast
+import functools
 import re
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from metrics_book.project.policy_reads import (
     SUITE_SUFFIXES,
     cel_expressions,
     load_policy,
+    parse_policy,
     policy_files,
 )
 
@@ -66,6 +68,15 @@ EVERYONE_LINES = (
     f"{{expr: '{EVERYONE_RULE[1]}'}}]}}}}}}}}"
 )
 _HELD_FIRST = re.compile(rf"{_HELD}\s*([<>])=?\s*{_ASKED}")
+# An assigned value compared by its order with anything, on either side.
+_ORDERED = re.compile(rf"{_HELD}\s*[<>]|[<>]=?\s*{_HELD}(?![\w.(\[])")
+# A person's value that a rule indexes: an empty list has no item to read.
+_INDEXED = re.compile(rf"{_HELD}\s*\[")
+# A person's value that a rule reads as a list. Cerbos refuses any other value there.
+_AS_LIST = re.compile(
+    rf"\bin\s+{_HELD}(?![\w.(\[])"
+    rf"|{_HELD}\s*(?:\[|\.\s*(?:all|exists|exists_one|filter|map)\s*\()"
+)
 # A column against text, where each text stands as its number in quotes. A value that
 # something is done to, by a call or a +, is not the column or the text itself.
 _COLUMN = r"(?<![\w.+])(?:R|request\.resource)\.attr\.row\.(\w+)(?![\w.(\[]|\s*\+)"
@@ -96,6 +107,8 @@ class ActionPolicy:
     texts: frozenset[tuple[str, str]] = frozenset()
     # Whether a rule still says the sentence it was written with.
     unfinished: bool = False
+    # Whether a condition tells an assistant apart, which no press is yet.
+    names_assistant: bool = False
 
 
 def action_policy_files(root: Path) -> list[Path]:
@@ -137,10 +150,17 @@ def _policy(path: Path) -> dict[Any, Any] | None:
     """A policy with its keys as Cerbos's JSON names them, since a protobuf field may
     be written resource_policy too. None where it cannot be read."""
     try:
-        document = _camel(load_policy(path))
+        document = _parsed(path.read_text())
     except (yaml.YAMLError, UnicodeDecodeError, OSError):
         return None
     return document if isinstance(document, dict) else None
+
+
+@functools.lru_cache(maxsize=1024)
+def _parsed(text: str) -> Any:
+    """Kept by what the file says: each action's policy is read beside every other, so
+    50 actions would parse 50 files 50 times. Whoever reads it changes nothing in it."""
+    return _camel(parse_policy(text))
 
 
 def _may_match(pattern: Any, name: str) -> bool:
@@ -320,6 +340,18 @@ def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]
     return reads, unnamed
 
 
+_DOOR = re.compile(r"\.\s*(?:via|asked_via|principal_kind)\b")
+_ASSISTANT = re.compile(r"""(["'])assistant\1""")
+
+
+def _names_assistant(expressions: list[str]) -> bool:
+    """Whether the conditions read the door or the kind and name the assistant.
+    Taken together, since a variable may hold the one the condition compares."""
+    return any(map(_DOOR.search, expressions)) and any(
+        map(_ASSISTANT.search, expressions)
+    )
+
+
 def read_action_policy(root: Path, path: Path) -> ActionPolicy:
     """What one file under access/policies/actions/ reads, and what is wrong with
     its shape."""
@@ -419,6 +451,7 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
         tuple(_minimums(policy)),
         frozenset(_texts(expressions)),
         unfinished,
+        _names_assistant(expressions),
     )
 
 
@@ -502,10 +535,9 @@ def named_rules(path: Path) -> list[NamedRule]:
     return found
 
 
-def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, str]]:
-    """What the rules for these roles read: ("fields", "row", "totals" or "assigned",
-    name), and ("person", "id"). A rule for other roles alone is never evaluated, so a
-    value only it reads is not one the answer waits for."""
+def _asked_of(root: Path, path: Path, roles: Iterable[str]) -> list[str]:
+    """The expressions of the rules for these roles. A rule for other roles alone is
+    never evaluated."""
     held = set(roles)
     policy = _mapping((_policy(path) or {}).get("resourcePolicy"))
     rules = [
@@ -517,18 +549,60 @@ def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, 
         )
     ]
     policy = {**policy, "rules": rules}
-    expressions = [
+    return [
         *cel_expressions({"resourcePolicy": policy}),
         *cel_expressions(_imported(root, policy), True),
     ]
+
+
+def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, str]]:
+    """What the rules for these roles read: ("fields", "row", "totals" or "assigned",
+    name), and ("person", "id"). A value only a rule for other roles reads is not one
+    the answer waits for."""
+    expressions = _asked_of(root, path, roles)
     found, _ = _reads(expressions)
     for expression in expressions:
-        code = _TEXT.sub(
-            lambda each: " " if each[0].startswith("//") else '""', expression
-        )
-        for each in _PRINCIPAL.finditer(re.sub(r"\s*\.\s*", ".", code)):
+        for each in _PRINCIPAL.finditer(_close_dots(_without_text(expression))):
             found.add(("person", "id") if each[1] is None else ("assigned", each[1]))
     return found
+
+
+def refusal_proves(
+    root: Path, path: Path, person: Mapping[str, Any], test: Mapping[str, Any]
+) -> bool:
+    """Whether a test refused by the policy says something of its rule. Cerbos also
+    refuses, whatever the rule says, where a value the rule reads is not there, is a
+    list the rule compares by order, is no list where the rule reads one, or is empty
+    where the rule indexes it."""
+    if _mapping(test.get("expect")).get("by") != "policy" or test.get("missing"):
+        return False
+    held = _mapping(person.get("assigned"))
+    roles = [str(each) for each in _items(person.get("roles"))]
+    # The api sends no address of a service account.
+    email = None if person.get("kind") == "service_account" else person.get("email")
+    asked = [_close_dots(_without_text(each)) for each in _asked_of(root, path, roles)]
+    ordered, listed, indexed = (
+        {
+            name
+            for expression in asked
+            for found in way.finditer(expression)
+            for name in found.groups()
+            if name
+        }
+        for way in (_ORDERED, _AS_LIST, _INDEXED)
+    )
+    for kind, name in values_read(root, path, roles):
+        if kind != "assigned" or name in CORE_ATTRIBUTES - {"email"}:
+            continue
+        value = email if name == "email" else held.get(name)
+        if (
+            value is None
+            or (name in ordered and isinstance(value, list))
+            or (name in listed and not isinstance(value, list))
+            or (name in indexed and value == [])
+        ):
+            return False
+    return True
 
 
 def other_answers(root: Path) -> list[tuple[Path, PolicyFault]]:
@@ -603,6 +677,33 @@ def _named(path: Path, key: str) -> dict[Any, Any]:
     found: dict[Any, Any] = {}
     for suffix in (".yaml", ".yml", ".json"):
         found |= _mapping(_load(path / f"testdata/{key}{suffix}").get(key))
+    return found
+
+
+def written_answers(
+    root: Path, action: str, policy: Path, *, refused_person: bool = False
+) -> set[str]:
+    """The answers to submit that the action's own tests expect of its policy, in
+    tests/actions/<action>.yml. `refused_person` is as for `tested_answers`."""
+    path = root / "tests/actions" / f"{action}.yml"
+    try:
+        tests = _items(load_policy(path)) if path.is_file() else []
+    except (yaml.YAMLError, UnicodeDecodeError, OSError):
+        return set()
+    people = _load(root / "tests/people.yml")
+    found: set[str] = set()
+    for test in map(_mapping, tests):
+        if "who" not in test:
+            continue
+        expect = _mapping(test.get("expect"))
+        if expect.get("outcome") != "refused":
+            found.add(ALLOW)
+            continue
+        person = _mapping(people.get(str(test["who"])))
+        if refused_person and person.get("kind") == "service_account":
+            continue
+        if policy.is_file() and refusal_proves(root, policy, person, test):
+            found.add(DENY)
     return found
 
 

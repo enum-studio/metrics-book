@@ -61,6 +61,8 @@ type Case = {
   row?: Record<string, AttributeValue> | null;
   counted?: CountedTotals;
   decision?: Decision;
+  /** The fields its policy decides on. */
+  deciding?: string[];
 };
 /** One press through both stages: what was read, in order, and how it ended. */
 async function decide({
@@ -71,6 +73,7 @@ async function decide({
   row = { status: "open", currency: "EUR" },
   counted = { totals: { refunded: 10 } },
   decision = yes,
+  deciding = ["amount"],
 }: Case) {
   const read: string[] = [];
   const reads = <T>(name: string, value: T) => {
@@ -95,7 +98,15 @@ async function decide({
     email: () => reads("email", "ida@example.com"),
   };
   const made = await admit(
-    { principal: person, action, type: undefined, ...(again && { again }) },
+    {
+      principal: person,
+      action: {
+        ...action,
+        decide_on: { ...action.decide_on, fields: deciding },
+      },
+      type: undefined,
+      ...(again && { again }),
+    },
     sources,
     authorizer,
   );
@@ -137,6 +148,13 @@ it.each<[string, Case, string | null, string[]]>([
     POLICY,
   ],
   ["policy", { decision: no }, "submit_not_allowed", POLICY],
+  // They could have typed it, and a rule may have refused the rest.
+  [
+    "policy",
+    { decision: no, deciding: ["amount", "note"] },
+    "submit_not_allowed",
+    POLICY,
+  ],
 ])("a no by %s for %j", async (by, asked, reason, read) => {
   const made = await decide(asked);
   expect(made.end).toMatchObject({ by, reason });

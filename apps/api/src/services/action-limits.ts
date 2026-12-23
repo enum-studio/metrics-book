@@ -68,6 +68,17 @@ function scaled(text: string) {
   };
 }
 
+/** The sum of decimals written as text, rounded once at the end, as Postgres's is. */
+export function sumOf(texts: readonly string[]): number {
+  const all = texts.map(scaled);
+  const scale = Math.max(0, ...all.map((each) => each.scale));
+  const digits = all.reduce(
+    (sum, each) => sum + each.digits * 10n ** BigInt(scale - each.scale),
+    0n,
+  );
+  return Number(`${String(digits)}e-${String(scale)}`);
+}
+
 /** Whether decimal text is below the limit, with no float in between. */
 function below(left: string, right: string): boolean {
   const a = scaled(left);

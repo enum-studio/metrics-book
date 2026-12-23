@@ -1241,7 +1241,7 @@ const totalSpan = {
  * it had a kind: it updates the row it starts from, calls the operation in
  * `target`, checks no field against the person and gives nothing back.
  */
-const declaredAction = action.extend({
+export const declaredAction = action.extend({
   /**
    * The roles that may run it. The word alone, never in a list, is every
    * signed-in person and no service account (`closedTo` in authorize.ts), so a

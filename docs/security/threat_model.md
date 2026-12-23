@@ -9596,7 +9596,7 @@ core design approval supplies no project recipient approval.
   runners with SBOM and provenance attestations, merges their manifests by
   digest and signs each manifest with keyless cosign. Every external base
   image in the core Dockerfiles is pinned by digest. Project layers use the
-  selected core release tags; the wheel does not pin those tags by digest.
+  selected core release tags.
   `mb build` does not itself verify signatures. After a release exists,
   operator-run `cosign verify` with the release workflow's certificate identity
   and GitHub Actions OIDC issuer proves that identity signed the selected
@@ -9607,6 +9607,36 @@ core design approval supplies no project recipient approval.
   `release.py prepare` writes the changelog before tagging; tag checks refuse
   mismatched versions or a missing entry. Manual workflow runs build without
   publishing; `release_dry_run.py` exercises local artifacts without real keys.
+- Since 23 December 2026 a released wheel carries the digests of the api and
+  jobs images in `metrics_book/assets/core_images.json`
+  (`docs/decisions/release.md`, Core image references). What could get into
+  the wheel, and what stops it:
+  - The digest of an older index, after a rerun of `manifests` made a new one.
+    The `pypi` job compares the wheel and the sdist with this run's references
+    before the publish action, and refuses a difference.
+  - A reference another job uploaded under the name `core-image-api` or
+    `core-image-jobs`. Any job of a run can replace an artifact, so `pypi` also
+    compares each one with the output of `manifests`, which no other job can
+    write. That job sets the output only after cosign signed the digest.
+  - A package from a manual run, or one without the file. A manual run skips
+    `manifests` and `pypi`; on a tag a missing file is a difference.
+  - A second file beside the checked ones, or a second entry or key in the file.
+    `dist` must hold exactly the wheel and the sdist, and the whole text is
+    compared.
+  - Shell code in an artifact. Its text is only read into quoted variables and
+    must have the exact form of a reference; nothing from the wheel or the sdist
+    is executed in the job that holds `id-token`.
+  - A wheel or sdist another job swapped in, with the right digests and other
+    code. `pypi` and `github-release` publish only files with the sha256 the
+    `wheel` job gave.
+  - A digest artifact another job replaced before signing. `manifests` signs
+    the digests the `images` job gives as outputs, after comparing them with
+    the artifacts.
+
+  This does not cover the docs archive and release notes, hostile code in the
+  job that builds a thing or in its build dependencies, or the registry's answer
+  about the index `manifests` just made, which is the digest that job signs.
+  The steps are unproved until the first tag run with them.
 - Since 10 December 2026 the release also publishes `@metrics-book/client` and
   `@enum-studio/tokens` to npm (`docs/decisions/release.md`, Publishing to
   npm). No npm token exists: the `npm` job, on a tag push only and only while
@@ -13335,6 +13365,49 @@ What it does not hold against:
 Proofs: `handler_image_security_test.py` and `handler_lane_security_test.py` in
 `stack/runner/tests`; `handler_process_security_test.py` and
 `handler_checks_security_test.py` in `apps/cli/tests/writes`.
+
+**The boundary moved on 23 December 2026: `mb check` runs the core's api image and Cerbos on
+the computer that checks a project.** They answer who may run the project's actions
+(`apps/cli/src/metrics_book/checks/action_decisions.py`). `mb check` runs unasked, and on a
+branch that may not be the author's own, so the project's files are taken as hostile.
+
+- **Which images run is not the project's to say.** Cerbos is the one `mb` pins by digest, and
+  a `compose.yml` that names another is refused before anything starts. The api image is the
+  digest in the released wheel (`assets/core_images.json`). A checkout of the core runs its own
+  build and names it. Nothing is pulled: an image that is not here is said, with the command.
+- **Neither reaches a network.** Cerbos has none, and the api joins Cerbos's namespace, whose
+  only interface is a loopback. No port is published.
+- **Neither holds a secret or the project.** Cerbos gets a copy of `access/policies/` and the
+  core's own config, read only; a link among the policies is refused before it is copied. The api
+  gets the cases on stdin and one variable of its own, `CERBOS_URL`. No variable of the person's
+  own environment is passed on. Docker's client config can hand every container this computer's
+  proxies, with a password in their address, so both set each proxy variable empty.
+- **Both are held as in the stack:** read-only root, no capability, no new privileges, a user
+  without rights, limits on memory, CPU, processes and time, and no core dump. Cerbos runs as the
+  user who checks, since only they can read the copy. Both are removed however the run ends. One
+  whose check was killed outright stays until it is removed by hand, or by `mb dev clean`
+  where a test session owns it.
+- **No answer is no yes.** An image that is missing, a Cerbos that does not start, a case the
+  image does not take, one answer too few and a policy that no test asked about are each "not
+  proven", which `mb check --all` refuses. A test that is refused by another question than it
+  names fails.
+- **A test cannot pass on a press the api would answer otherwise for its form.** A row value of
+  another type than its column or for a column without a known type, a field value of another
+  type than its field, a missing, empty or extra row key and an unknown or extra metric are
+  refused. A service account is asked without an address. A policy's refused side counts only
+  where every value it reads is there, none it compares by order is a list, each one it reads
+  as a list is one, and none it indexes is an empty list.
+- **What it does not show:** a row the person may not see, an assistant's door, and values that
+  Postgres refuses after the yes, such as a number under a connection field's `min`. A
+  comparison by order, or a reading as a list, through a variable, a call or brackets is not
+  traced to a person's value. Whether a
+  timestamp column has a time zone is the author's word. A policy that
+  reads neither a value nor a role still passes where its author tests only what they thought of.
+
+Proofs: `action_decisions_security_test.py` in `apps/cli/tests/writes`,
+`proof_images_security_test.py` in `apps/cli/tests/dev`, and
+`apps/api/src/services/action-answers_security_test.ts`, which holds the command to what the
+route answers.
 
 **The boundary moved on 23 December 2026: the action child may make one request
 before its send, to the token address its connection declares.**

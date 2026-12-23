@@ -227,7 +227,7 @@ tests. A person merges it.
 | Only my own | a policy: `R.attr.row.owner_email == P.attr.email` |
 | Only in this state, or up to this amount | a policy, as in R2 |
 | Only so much in a day | `totals:` and a policy, as in R6 |
-| Only people, or never from an assistant | a policy on `principal_kind` or `asked_via`, which stays `assistant` when the person presses for one. `cli` may be a person or their agent, so it proves neither |
+| Only people, or never from an assistant | a policy on `principal_kind` or `asked_via`, which stays `assistant` when the person presses for one. `cli` may be a person or their agent, so it proves neither. Not yet for assistants: no action comes through their door, and `mb check` warns (`actions.assistant_door`) |
 | Somebody else must approve | an app; or a record that says "asked", and an action on it whose policy refuses the one who asked |
 | Most people should not see that it exists | `roles:`; an app's permission with `sensitive: true` |
 
@@ -249,7 +249,7 @@ wrong?
 | on what | orders in Denmark that are open | the row rules of the `entity`, and the policy |
 | how much at once | up to 1,000 | the policy |
 | how much in all | up to 5,000 a day | `totals:` and the policy, below |
-| through which door | an assistant only up to 200 | the policy, on `asked_via` |
+| through which door | an assistant only up to 200 (not yet: no action comes through the assistant's door) | the policy, on `asked_via` |
 | and beyond it | a sentence that says why, or a colleague who may | the rule's `output`, and "pass it on" below |
 
 **One source for seeing and doing.** A person's markets are assigned once. The same value
@@ -487,7 +487,7 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused. No `mb upgrade` step: `mb check` refused it before, under `actions.confirm_required` |
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
 | `actions.invalid` | a field with `within` that is not `required: true`, since leaving it out would get past the limit | refused. The api refuses a press without the field too, as `actions.field_required` |
-| `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
+| `scenarios.missing`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |
 | `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared | refused |
 | `actions.total_restarts` | against the branch it merges into, a total has another name, action or unit | warned |

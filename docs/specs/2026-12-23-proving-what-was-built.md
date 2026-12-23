@@ -89,6 +89,12 @@ lea: {roles: [support, support_lead], assigned: {markets: [DK]}}
 assigned value, field and column in a test must be one a project file names. A value the
 policy reads and the test leaves out is an error, unless the test says `missing: [status]`.
 
+**A row is written as the api would hand it over.** A value has its column's AML type: a
+number without quotes, `true` or `false`, a date as its day, a timestamp as the text the
+warehouse answers. A row key and a `metric` are given where the route asks for them, since it
+refuses such a press before it decides. A policy's refused side is a test refused `by: policy`
+with every value the policy reads present.
+
 **A limit is tested at the limit and just past it.** With 400 and 4,000, somebody could move
 the limit to 3,000 unnoticed.
 
@@ -99,7 +105,8 @@ in `tests/actions/`, so there is one place to look.
 
 ## What is tested without being written
 
-Each case starts from one of the action's own tests that ends `done`, and changes one thing.
+Each case starts from the action's first test that ends `done` for each set of roles, and
+changes one thing. A handler's cases start from the first such test alone.
 An action with a policy or a handler and no such test is refused.
 
 | The case | Expected |
@@ -173,7 +180,7 @@ This is the answer to an agent that writes the rule and its test together.
 
 | Where | What it proves | Time |
 |---|---|---|
-| **`mb check`**, on any machine | everything above. No stack, no database, no network, no secret | the actions a change touches; all of them when a shared policy, `people.yml` or the core's version changes |
+| **`mb check`**, on any machine | everything above. No stack, no database, no network, no secret | the actions a change touches; all of them when a shared policy, `people.yml`, the semantic layer, a record type or the core's version changes |
 | **`mb actions try`**, `mb apps try`, `mb assistants try` on a development stack | the same tests through the real doors: a signed-in browser, the connector, `mb`, the app's frame, against a stand-in for the service | minutes, before a pull request |
 | **`mb verify`**, after a deploy | that the deployment has the rights git says. It only reads | seconds |
 

@@ -1,0 +1,60 @@
+- name: Support refunds up to 1,000 in its own market
+  who: anna
+  row: { key: "1001", financial_status: paid, shipping_country_code: DK }
+  fields: { amount: 1000 }
+  responses: [{ operation: refund_order, json: { id: r1 } }]
+  expect:
+    outcome: done
+    requests: [{ operation: refund_order, path: { entity_key: "1001" } }]
+
+- name: One more needs a lead
+  who: anna
+  row: { key: "1001", financial_status: paid, shipping_country_code: DK }
+  fields: { amount: 1001 }
+  expect:
+    { outcome: refused, by: policy, rule: paid_in_own_market_up_to_the_limit }
+
+- name: A lead refunds more
+  who: lea
+  row: { key: "1001", financial_status: paid, shipping_country_code: DK }
+  fields: { amount: 1001 }
+  responses: [{ operation: refund_order, json: { id: r1 } }]
+  expect: { outcome: done }
+
+- name: A refunded order is not refunded again
+  who: lea
+  row: { key: "1001", financial_status: refunded, shipping_country_code: DK }
+  fields: { amount: 10 }
+  expect: { outcome: refused, by: policy }
+
+- name: Nobody refunds an order in another market
+  who: lea
+  row: { key: "1002", financial_status: paid, shipping_country_code: SE }
+  fields: { amount: 10 }
+  expect: { outcome: refused, by: policy }
+
+- name: Somebody without a market refunds nothing
+  who: otto
+  row: { key: "1001", financial_status: paid, shipping_country_code: DK }
+  fields: { amount: 10 }
+  expect: { outcome: refused, by: policy }
+
+- name: A viewer has no button
+  who: vera
+  row: { key: "1001", financial_status: paid, shipping_country_code: DK }
+  fields: { amount: 10 }
+  expect: { outcome: refused, by: role }
+
+- name: The shop refuses it, so nothing was refunded
+  who: anna
+  row: { key: "1001", financial_status: paid, shipping_country_code: DK }
+  fields: { amount: 10 }
+  responses: [{ operation: refund_order, status: 422 }]
+  expect: { outcome: failed }
+
+- name: No answer is no failure, so nobody refunds twice
+  who: anna
+  row: { key: "1001", financial_status: paid, shipping_country_code: DK }
+  fields: { amount: 10 }
+  responses: [{ operation: refund_order, no_answer: true }]
+  expect: { outcome: unknown }

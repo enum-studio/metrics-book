@@ -220,7 +220,7 @@ class _Known:
             for entry in _entries(root, "access/service_accounts.yml")
             if isinstance(entry, Mapping) and "name" in entry
         }
-        self.roles = _roles(root)
+        self.roles = named_roles(root)
         secrets = _entries(root, "secrets.yml")
         self.secrets = {
             str(entry["name"])
@@ -271,7 +271,7 @@ def _entries(root: Path, relative: str) -> list[Any]:
     return document if isinstance(document, list) else []
 
 
-def _roles(root: Path) -> set[str]:
+def named_roles(root: Path) -> set[str]:
     """Every role the project's files name: its policies, the shell's teams, the
     pages' audiences, its actions and its service accounts."""
     roles = {"admin", EVERYONE_ROLE, *_team_roles(root)}

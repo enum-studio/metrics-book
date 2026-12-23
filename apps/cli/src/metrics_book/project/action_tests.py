@@ -1,8 +1,9 @@
-"""Run an action's tests: its handler, against the answers its author wrote down.
+"""Run an action's tests: what it sends, against the answers its author wrote down.
 
-Nothing is sent and no secret is read. The handler runs in the process the sender
+Nothing is sent and no secret is read. A handler runs in the process the sender
 starts (`metrics_book.handlers.child`), and each call passes the check the sender makes,
-so a test proves the code that runs. Only the answers are made up.
+so a test proves the code that runs. Only the answers are made up. Who may run it is
+the api's to decide, and `metrics_book.checks.action_decisions` asks that.
 """
 
 import json
@@ -11,19 +12,21 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from difflib import get_close_matches
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs
 
+from metrics_book.handlers.answer_text import without_credentials
 from metrics_book.handlers.host import (
     CallUnansweredError,
     HandlerCall,
     HandlerEnding,
     Reply,
+    is_refusal,
     run_handler,
 )
 from metrics_book.handlers.protocol import Channel
@@ -33,13 +36,21 @@ from metrics_book.project import ProjectError, as_refusal, parse_yaml, validate
 from metrics_book.project.action_handlers import tests_path
 from metrics_book.project.action_kinds import DeclaredAction, load_declared_action
 from metrics_book.project.action_questions import for_everyone
-from metrics_book.project.action_result import read_values
+from metrics_book.project.action_result import (
+    ResultTooLargeError,
+    read_result,
+    read_values,
+)
 from metrics_book.project.connection_tests import printable
 from metrics_book.project.syncs import safe_input
 from metrics_book.project.writes import WriteDefinition, read_writes
+from metrics_book.secrets.redact import written_redactor
 
+PEOPLE = "tests/people.yml"
 # Every answer is there at once, so a handler that takes this long hangs.
 TEST_SECONDS = 20
+# No service has it: it stands for a secret one hands back in its answer.
+MADE_UP_SECRET = "made-up-credential-5d1f0b7e"
 _MISSING = object()
 
 EXAMPLE = """\
@@ -58,16 +69,18 @@ EXAMPLE = """\
 class ActionTest:
     name: str
     requests: tuple[dict[str, Any], ...]
-    # How the handler ended: `result`, `fail`, or `status` with what went wrong.
+    # How the action ended: `result`, `fail`, or `status` with what went wrong.
     ended: dict[str, Any]
     # How the run would end for the person: `done`, `failed` or `unknown`. A sentence
-    # of `fail` stands beside either of the last two.
-    status: str
+    # of `fail` stands beside either of the last two. None where nothing is run.
+    status: str | None
     refusals: tuple[Refusal, ...]
+    # False for a press that is refused, so nothing of it is ever run.
+    ran: bool = True
 
 
-def run_action_tests(root: Path, name: str) -> tuple[ActionTest, ...]:
-    definition, declared = _action(root, name)
+def read_tests(root: Path, name: str) -> list[dict[str, Any]]:
+    """The action's tests as written, held to their schema."""
     relative = tests_path(name)
     path = safe_input(root, relative, optional=True)
     if not path.is_file():
@@ -79,16 +92,135 @@ def run_action_tests(root: Path, name: str) -> tuple[ActionTest, ...]:
             suggestion=f"Write {relative}, such as:\n{EXAMPLE}",
         )
     try:
-        cases = parse_yaml(relative, path.read_text())
+        cases: list[dict[str, Any]] = parse_yaml(relative, path.read_text())
         validate(relative, cases, "action_test")
     except ProjectError as error:
         raise as_refusal(
             error, relative, code=codes.ACTIONS_TEST_INVALID, exit_code=1
         ) from error
-    return tuple(
-        _run(definition, declared, case, f"{relative}:{printable(case['name'])}")
-        for case in cases
+    for case in cases:
+        if case["expect"].get("outcome") == "refused" and "who" not in case:
+            raise _invalid(
+                f"{place_of(name, case)}.who",
+                "missing",
+                "A refused test says who is refused",
+                f"Add who: with a name from {PEOPLE}.",
+            )
+        if "who" in case and "person" in case:
+            raise _invalid(
+                f"{place_of(name, case)}.person",
+                case["who"],
+                f"A test with who: has its person in {PEOPLE}",
+                "Remove person.",
+            )
+    return cases
+
+
+def place_of(action: str, case: Mapping[str, Any]) -> str:
+    """The file and the name of a test, as a refusal says where it is."""
+    return f"{tests_path(action)}:{printable(case['name'])}"
+
+
+def read_people(root: Path) -> dict[str, dict[str, Any]]:
+    """The people of the project's tests, by name; none without the file."""
+    path = safe_input(root, PEOPLE, optional=True)
+    if not path.is_file():
+        return {}
+    try:
+        people: dict[str, dict[str, Any]] = parse_yaml(PEOPLE, path.read_text())
+        validate(PEOPLE, people, "people")
+    except ProjectError as error:
+        raise as_refusal(
+            error, PEOPLE, code=codes.ACTIONS_TEST_INVALID, exit_code=1
+        ) from error
+    return people
+
+
+def unknown_name(field: str, name: str, known: Iterable[str], what: str) -> Refusal:
+    """A name of a test that no project file has. Cerbos refuses what it is not told,
+    so the test would pass as a refusal for the wrong reason."""
+    near = get_close_matches(name, sorted(known), n=1, cutoff=0)
+    return Refusal(
+        codes.SCENARIOS_UNKNOWN_NAME,
+        field,
+        name,
+        what,
+        near[0] if near else "Remove it: there is none.",
     )
+
+
+def unknown_fields(
+    action: str, fields: Iterable[str], case: Mapping[str, Any]
+) -> list[Refusal]:
+    return [
+        unknown_name(
+            f"{place_of(action, case)}.fields",
+            name,
+            fields,
+            f"A test gives the fields of {action}",
+        )
+        for name in case.get("fields", {})
+        if name not in fields
+    ]
+
+
+def person_of(
+    people: Mapping[str, dict[str, Any]], action: str, case: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Who presses in this test: one of the project's people, or what it says itself."""
+    if "who" not in case:
+        return dict(case.get("person", {}))
+    if (who := case["who"]) not in people:
+        field = f"{place_of(action, case)}.who"
+        raise RefusalError(
+            [unknown_name(field, who, people, f"who: is a person in {PEOPLE}")],
+            exit_code=1,
+        )
+    return {"id": who, **people[who]}
+
+
+def key_of(case: Mapping[str, Any]) -> str | None:
+    """The key of the row a test starts from."""
+    key = case.get("entity_key", case.get("row", {}).get("key"))
+    return None if key is None else str(key)
+
+
+def ends_done(case: Mapping[str, Any]) -> bool:
+    expect = case["expect"]
+    return expect.get("outcome") == "done" or (
+        "outcome" not in expect and "result" in expect
+    )
+
+
+def run_action_tests(
+    root: Path, name: str, *, unwritten: bool = False
+) -> tuple[ActionTest, ...]:
+    """What the action sends and how it ends, for each test that is not refused.
+
+    `unwritten` adds what is known without being asked: each call of a test that ends
+    done, with its answer lost, with an error and with nonsense."""
+    definition, declared = _action(root, name)
+    cases = read_tests(root, name)
+    people = read_people(root) if any("who" in case for case in cases) else {}
+    found = []
+    for case in cases:
+        if case["expect"].get("outcome") == "refused":
+            asked = {"not_run": "mb check asks whether it is refused"}
+            found.append(
+                ActionTest(printable(case["name"]), (), asked, None, (), False)
+            )
+            continue
+        person = person_of(people, name, case)
+        found.append(_run(definition, declared, case, place_of(name, case), person))
+    if unwritten and declared.handler is not None:
+        # Where a test itself fails, what is made from it says nothing new.
+        for case, test in zip(cases, tuple(found), strict=True):
+            if ends_done(case) and not test.refusals:
+                person = person_of(people, name, case)
+                where = place_of(name, case)
+                found += _unwritten(definition, declared, case, where, person)
+                break
+    return tuple(found)
 
 
 def _invalid(field: str, value: str, rule: str, suggestion: str) -> RefusalError:
@@ -113,12 +245,12 @@ def _action(root: Path, name: str) -> tuple[WriteDefinition, DeclaredAction]:
             suggestion=near[0] if near else "Add actions/<name>.yml.",
         )
     where = f"actions/{name}.yml"
-    if "handler" not in (found[name].document or {}).get("target", {}):
+    if "records" in (found[name].document or {}).get("target", {}):
         raise _invalid(
             f"{where}:target",
-            "no handler",
-            "mb actions test runs an action's handler",
-            "For an action with an operation, mb connections test shows its request.",
+            "records",
+            "mb actions test runs what an action sends, and this one writes a record",
+            "mb check asks who may run it.",
         )
     try:
         return found[name], load_declared_action(root, name)
@@ -157,47 +289,75 @@ def handler_process() -> Iterator[Channel]:
         process.wait()
 
 
-def _run(
+@dataclass
+class _Played:
+    """One run of an action against made-up answers."""
+
+    calls: list[HandlerCall]
+    # What the answers did not foresee: the call made, and the answer that was next.
+    stray: list[tuple[str, str]]
+    waiting: list[dict[str, Any]]
+    ending: HandlerEnding
+
+    @property
+    def sent(self) -> tuple[dict[str, Any], ...]:
+        return tuple(_shown(call) for call in self.calls)
+
+
+# What takes the place of one answer: the call's number, and a reply or None for lost.
+type _Instead = tuple[int, Reply | None]
+
+
+def _full(declared: DeclaredAction, name: str) -> str:
+    return name if "." in name else f"{declared.connections[0]}.{name}"
+
+
+def _play(
     definition: WriteDefinition,
     declared: DeclaredAction,
     case: Mapping[str, Any],
-    where: str,
-) -> ActionTest:
-    _check_input(definition, declared, case, where)
-
-    def full(name: str) -> str:
-        return name if "." in name else f"{declared.connections[0]}.{name}"
-
+    person: Mapping[str, Any],
+    instead: _Instead | None = None,
+    secrets: tuple[str, ...] = (),
+) -> _Played:
     waiting = [
-        {**each, "operation": full(each["operation"])}
+        {**each, "operation": _full(declared, each["operation"])}
         for each in case.get("responses", [])
     ]
     calls: list[HandlerCall] = []
-    stray: list[Refusal] = []
+    stray: list[tuple[str, str]] = []
+    clean = written_redactor(secrets)
 
     def send(call: HandlerCall, _: float) -> Reply:
         calls.append(call)
         following = waiting[0]["operation"] if waiting else "missing"
         if following != call.name:
-            stray.append(
-                _failed(
-                    f"{where}.responses",
-                    following,
-                    f"The handler called {call.name} next",
-                    f"Add the answer to {call.name} there, or correct the handler.",
-                )
-            )
+            stray.append((call.name, following))
             raise CallUnansweredError("sender_failed", began=False)
         answer = waiting.pop(0)
-        if 300 <= answer.get("status", 200) < 400:
+        if instead is not None and instead[0] == len(calls) - 1:
+            reply = instead[1]
+        elif "no_answer" in answer:
+            reply = None
+        else:
+            body = answer.get("text", "")
+            if "json" in answer:
+                body = json.dumps(answer["json"], ensure_ascii=False)
+            reply = Reply(answer.get("status", 200), body)
+        if reply is None:
+            raise CallUnansweredError("destination_unavailable", began=True)
+        if 300 <= reply.status < 400:
             # The sender follows no redirect and gives the handler no answer.
             raise CallUnansweredError("destination_refused", began=True)
-        body = answer.get("text", "")
-        if "json" in answer:
-            body = json.dumps(answer["json"], ensure_ascii=False)
-        return Reply(answer.get("status", 200), body)
+        if not secrets:
+            return reply
+        # As the sender hands an answer on, in handler_lane.py.
+        return replace(
+            reply, body=without_credentials((reply.body or "").encode(), clean)
+        )
 
-    person = case.get("person", {})
+    if declared.handler is None:
+        return _Played(calls, stray, waiting, _one_call(declared, case, send))
     # `everyone` is no role, so somebody it lets in may hold none that the file names.
     named = [] if for_everyone(definition.document) else definition.document["roles"]
     with handler_process() as channel:
@@ -206,7 +366,7 @@ def _run(
             declared,
             {
                 "id": "test-1",
-                "entity_key": case.get("entity_key"),
+                "entity_key": key_of(case),
                 "fields": case.get("fields", {}),
                 "person": {
                     "id": person.get("id", "person-1"),
@@ -219,38 +379,185 @@ def _run(
                 declared.result,
                 values,
                 {declared.operation(*pair).origin for pair in declared.uses},
-                (),
+                secrets,
             ),
             deadline=time.monotonic() + TEST_SECONDS + declared.limits.call_seconds,
+            clean=clean,
         )
-    sent = tuple(_shown(call) for call in calls)
+    return _Played(calls, stray, waiting, ending)
+
+
+def _one_call(
+    declared: DeclaredAction,
+    case: Mapping[str, Any],
+    send: Callable[[HandlerCall, float], Reply],
+) -> HandlerEnding:
+    """An action with one operation: the core writes its body, and the answer says how
+    it ended, by the rules the sender has (action_lane.py)."""
+    operation = declared.operation(*declared.uses[0])
+    typed = {**case.get("fields", {}), "entity_key": key_of(case)}
+    path = {name: typed.get(name) for name in operation.path_fields()}
+    try:
+        operation.target(path)
+    except ValueError as error:
+        return HandlerEnding(
+            "failed", "call_refused", "request_refused", detail=str(error)
+        )
+    reads = declared.reads_only
+    # What a call that may have written ends as: only a refusal says it did nothing.
+    after: Literal["failed", "unknown"] = "failed" if reads else "unknown"
+    try:
+        reply = send(HandlerCall(operation, path, (), None, b""), 0)
+    except CallUnansweredError as error:
+        reason = "sender_failed" if error.began and not reads else error.reason
+        return HandlerEnding(after, "call_unanswered", reason)
+    if not 200 <= reply.status < 300:
+        if is_refusal(reply.status):
+            return HandlerEnding("failed", None, "destination_refused")
+        reason = "destination_refused" if reads else "sender_failed"
+        return HandlerEnding(after, None, reason)
+    said = operation.verdict(reply.body)
+    if said == "refused":
+        return HandlerEnding("failed", None, "destination_refused")
+    if said == "unclear":
+        return HandlerEnding(after, None, "sender_failed")
+    if not declared.result:
+        return HandlerEnding("done")
+    try:
+        table = read_result(declared.result[0], (reply.body or "").encode(), ())
+    except ResultTooLargeError as error:
+        reason = "response_too_large" if reads else "sender_failed"
+        return HandlerEnding(after, "result_refused", reason, detail=str(error))
+    except ValueError as error:
+        return HandlerEnding(
+            after, "result_refused", "sender_failed", detail=str(error)
+        )
+    return HandlerEnding("done", result=table)
+
+
+def _run(
+    definition: WriteDefinition,
+    declared: DeclaredAction,
+    case: Mapping[str, Any],
+    where: str,
+    person: Mapping[str, Any],
+) -> ActionTest:
+    _check_input(definition, declared, case, where)
+    played = _play(definition, declared, case, person)
+    ending, sent = played.ending, played.sent
     ended = _ended(ending)
     expect = case["expect"]
+    said = "handler" if declared.handler is not None else "action"
     refusals = [
-        *stray,
+        *(
+            _failed(
+                f"{where}.responses",
+                following,
+                f"The {said} called {called} next",
+                f"Add the answer to {called} there, or correct the {said}.",
+            )
+            for called, following in played.stray
+        ),
         *(
             _failed(
                 f"{where}.responses",
                 each["operation"],
-                "The handler calls every operation that has an answer here",
-                "Remove the answer, or correct the handler.",
+                f"The {said} calls every operation that has an answer here",
+                f"Remove the answer, or correct the {said}.",
             )
-            for each in (waiting if ending.status == "done" else [])
+            for each in (played.waiting if ending.status == "done" else [])
         ),
-        *_request_differences(
-            [
-                {**each, "operation": full(each["operation"])}
-                for each in expect.get("requests", [])
-            ],
-            sent,
-            [call.operation.reads for call in calls],
-            where,
+        *(
+            _request_differences(
+                [
+                    {**each, "operation": _full(declared, each["operation"])}
+                    for each in expect.get("requests", [])
+                ],
+                sent,
+                [call.operation.reads for call in played.calls],
+                where,
+            )
+            # A test of who may run it need not say what is sent.
+            if "requests" in expect or "outcome" not in expect
+            else []
         ),
-        *([] if stray else _ending_differences(expect, ended, where)),
+        *([] if played.stray else _ending_differences(expect, ending, ended, where)),
     ]
     return ActionTest(
         printable(case["name"]), sent, ended, ending.status, tuple(refusals)
     )
+
+
+def _unwritten(
+    definition: WriteDefinition,
+    declared: DeclaredAction,
+    case: Mapping[str, Any],
+    where: str,
+    person: Mapping[str, Any],
+) -> Iterator[ActionTest]:
+    """What every handler is held to, made from one test that ends done: each call in
+    turn gets no answer, an error or nonsense, and both hold a made-up secret."""
+    calls = _play(definition, declared, case, person).calls
+    lost: tuple[str, Reply | None] = ("no answer to", None)
+    wrong: tuple[tuple[str, Reply | None], ...] = (
+        ("an error from", Reply(500, json.dumps({"error": MADE_UP_SECRET}))),
+        ("nonsense from", Reply(200, f"<p>{MADE_UP_SECRET}</p>")),
+    )
+    for number, call in enumerate(calls):
+        # A call that only reads may be lost, and nothing was written.
+        writes = not (call.operation.reads or declared.reads_only)
+        for what, reply in ((lost,) if writes else ()) + wrong:
+            played = _play(
+                definition, declared, case, person, (number, reply), (MADE_UP_SECRET,)
+            )
+            ended = _ended(played.ending)
+            name = f"{what} call {number + 1}, {call.name}"
+            yield ActionTest(
+                name,
+                played.sent,
+                ended,
+                played.ending.status,
+                tuple(_unwritten_faults(played, ended, f"{where} ({name})", reply)),
+            )
+
+
+def _unwritten_faults(
+    played: _Played, ended: Mapping[str, Any], where: str, reply: Reply | None
+) -> Iterator[Refusal]:
+    ending = played.ending
+    if MADE_UP_SECRET in json.dumps([played.sent, ended], default=str):
+        yield Refusal(
+            codes.SCENARIOS_FAILED,
+            where,
+            "the secret",
+            "A secret in a service's answer is nowhere in what the action sends or "
+            "gives back",
+            "This is a mistake of the core. Report it with this test.",
+        )
+    if reply is None and ending.status != "unknown":
+        yield Refusal(
+            codes.SCENARIOS_FAILED,
+            where,
+            ending.status,
+            "A call that writes and gets no answer ends as unknown, never as an "
+            "invitation to try again",
+            "This is a mistake of the core. Report it with this test.",
+        )
+    elif (
+        reply is not None
+        and reply.status >= 500
+        and ending.cause == "handler_error"
+        # A call the test foresaw no answer to is not the handler's own mistake.
+        and not played.stray
+    ):
+        yield Refusal(
+            codes.SCENARIOS_FAILED,
+            where,
+            ending.error or "handler_error",
+            "The handler stops with a mistake of its own where the service answers "
+            "with an error, so the person gets no sentence that says what happened",
+            "Ask .ok before .json, and end with action.fail(...).",
+        )
 
 
 def _check_input(
@@ -259,17 +566,35 @@ def _check_input(
     case: Mapping[str, Any],
     where: str,
 ) -> None:
-    if declared.from_nothing == ("entity_key" in case):
+    if declared.from_nothing == (key_of(case) is not None):
+        key = "row.key" if "who" in case else "entity_key"
         raise _invalid(
-            f"{where}.entity_key",
-            case.get("entity_key", "missing"),
+            f"{where}.{key}",
+            key_of(case) or "missing",
             f"{definition.name} starts from no row"
             if declared.from_nothing
             else f"{definition.name} starts from a row",
-            "Remove entity_key." if declared.from_nothing else 'entity_key: "1001"',
+            f"Remove {key}."
+            if declared.from_nothing
+            else 'row: {key: "1001"}'
+            if "who" in case
+            else 'entity_key: "1001"',
+        )
+    if declared.handler is None and any(
+        each.keys() - {"operation", "path"}
+        for each in case["expect"].get("requests", [])
+    ):
+        raise _invalid(
+            f"{where}.expect.requests",
+            "a body or a query",
+            "Without a handler the core writes the body itself: the action, the row's "
+            "key and the fields",
+            "Give operation and path alone. mb connections test shows the request.",
         )
     fields = {each["name"]: each for each in definition.document["fields"]}
     given = case.get("fields", {})
+    if "who" in case and (unknown := unknown_fields(definition.name, fields, case)):
+        raise RefusalError(unknown, exit_code=1)
     needed = {name for name, each in fields.items() if each.get("required")}
     if wrong := sorted((given.keys() - fields) | (needed - given.keys())):
         raise _invalid(
@@ -391,8 +716,24 @@ def _texts(named: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _ending_differences(
-    expect: Mapping[str, Any], ended: Mapping[str, Any], where: str
+    expect: Mapping[str, Any],
+    ending: HandlerEnding,
+    ended: Mapping[str, Any],
+    where: str,
 ) -> Iterator[Refusal]:
+    outcome = expect.get("outcome", ending.status)
+    if outcome != ending.status:
+        yield Refusal(
+            codes.SCENARIOS_FAILED,
+            f"{where}.expect.outcome",
+            ending.status,
+            f"The test expects {outcome}, and it ended as "
+            + json.dumps(ended, ensure_ascii=False),
+            "Correct the action, the made-up answers or what the test expects.",
+        )
+        return
+    if "result" not in expect and "fail" not in expect:
+        return
     kind = "result" if "result" in expect else "fail"
     if kind not in ended:
         yield _failed(
