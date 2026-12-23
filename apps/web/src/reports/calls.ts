@@ -69,6 +69,20 @@ const MAYBE_GONE =
 const lost = new Map<string, string>();
 
 /**
+ * The api tells a person who paused what an action uses. What a script is told can leave
+ * the page, so it is told of the pause and no name.
+ */
+const unnamed = (error: unknown): never => {
+  throw error instanceof ApiError && error.kind === "actions.paused"
+    ? new ApiError(
+        error.status,
+        error.kind,
+        "A connection this action uses is paused, so nothing is sent.",
+      )
+    : error;
+};
+
+/**
  * Posts one save, with the press the api sends it once by. A delete is refused
  * until it carries the confirmation of its values, which the person gives.
  */
@@ -96,7 +110,7 @@ async function post(
               },
         signal,
       }),
-    );
+    ).catch(unnamed);
   try {
     const answer = await send().catch(async (error: unknown) => {
       if (

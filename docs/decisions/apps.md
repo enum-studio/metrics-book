@@ -152,8 +152,10 @@ accepts is checked and not run.
 - **Only `access_pause` writes it,** with the audit row in the same transaction. The roles that
   read it can only read. Pausing what is paused writes nothing, an audit row neither, so the
   first reason stands: to change it, resume and pause again, which the audit then shows.
-- **Others get a name, never an address or the reason.** Whoever meets a pause can ask that
-  person. The reason is written for those who manage access, and may say what a suspicion is.
+- **Other people get a name, never an address or the reason.** They read it in the navigation
+  and in an action's refusal, and can ask that person. `apps.paused` names nobody, because the
+  web app hands it on to the app's page, and a service account is told no name. The reason is
+  written for those who manage access, and may say what a suspicion is.
 - **The api counts what waits for a handler.** Which actions may call a connection stands in
   the deployed files, not in the send, so the api names them to `action_send_waiting`.
 - **It is asked at each use and kept nowhere,** so it holds from the next request on. A token

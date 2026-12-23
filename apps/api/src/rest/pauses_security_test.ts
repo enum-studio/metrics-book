@@ -21,10 +21,11 @@ import { createAccessManagement } from "../services/access-management.js";
 // Pausing an app or a connection (docs/specs/2026-12-23-apps-and-their-contracts.md,
 // D2), on real Postgres and Cerbos through the routes: who may read and who may change
 // it, one audit row for a change and none for no change, what waits and goes through a
-// connection, and what the database refuses whoever asks. What a pause holds back is proven beside each thing it holds: the token
-// and the shell in apps_security_test.ts, work in app-work_security_test.ts and
-// app-work-messages_security_test.ts, reads in app-reads_security_test.ts, sends in
-// services/action-release_security_test.ts and the runner's lanes.
+// connection, and what the database refuses whoever asks. What a pause holds back is proven
+// beside each thing it holds: the token and the shell in apps_security_test.ts, work in
+// app-work_security_test.ts and app-work-messages_security_test.ts, reads in
+// app-reads_security_test.ts, sends in services/action-release_security_test.ts and the
+// runner's lanes.
 
 const PAUSES = "/api/v1/admin/access/pauses";
 const service = createAccessManagement({
@@ -517,6 +518,10 @@ describe("the table", () => {
       await reader.connect();
       try {
         await reader.query("select name from paused");
+        // The jobs ask whether a name is paused, and read no person and no reason.
+        const whole = reader.query("select paused_by,reason from paused");
+        if (role === "api_rw") await whole;
+        else await expect(whole).rejects.toMatchObject({ code: "42501" });
         for (const statement of [
           "insert into paused(name,paused_by) values('shop','x')",
           "update paused set paused_by='x'",

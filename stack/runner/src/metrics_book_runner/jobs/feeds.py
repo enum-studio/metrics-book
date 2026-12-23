@@ -80,6 +80,10 @@ class FeedsFailed(Exception):  # noqa: N818 - matches StepFailed
     pass
 
 
+class AppPaused(Exception):  # noqa: N818 - no failure: the app is left out
+    pass
+
+
 @dataclass
 class Run:
     context: JobContext
@@ -159,19 +163,26 @@ def run(context: JobContext) -> None:
                     file=sys.stderr,
                 )
                 continue
-            # Asked before each app, since one can be paused while another is read.
-            if records.is_paused(context.connection, app.name):
+            try:
+                stop_if_paused(context, app.name)
+                run_app(current, app, deployed.origin)
+            except AppPaused:
                 print(
                     f"mbr: {app.name}: feeds skipped: the app is paused; "
                     "the last good tables stay",
                     file=sys.stderr,
                 )
-                continue
-            run_app(current, app, deployed.origin)
     if current.failed:
         raise FeedsFailed(
             f"not loaded: {', '.join(current.failed)}; the last good tables stay"
         )
+
+
+def stop_if_paused(context: JobContext, app: str) -> None:
+    """Asked before the app, before each page and before the load: a person can pause
+    it at any of them, and then nothing more is called or loaded."""
+    if records.is_paused(context.connection, app):
+        raise AppPaused(app)
 
 
 @contextmanager
@@ -240,6 +251,7 @@ def read_and_load(
     def before_page() -> None:
         refuse_moved(work, work_fd)
         refuse_if_below(work_fd, current.floor)
+        stop_if_paused(current.context, app)
 
     try:
         fetched: list[Fetched] = []
@@ -261,6 +273,8 @@ def read_and_load(
                         before_page=before_page,
                     )
                 )
+            except AppPaused:
+                raise
             except Exception as error:
                 current.fail(feed, started, tick, error)
         if not fetched:
@@ -274,6 +288,8 @@ def read_and_load(
                 for each in fetched
                 if each.feed.name in changed
             }
+        except AppPaused:
+            raise
         except Exception as error:
             failure = (
                 FeedError(
@@ -319,6 +335,8 @@ def load(
         context.warehouse.refuse_unsafe_build_file()
         _, work_fd = current.folder
         refuse_if_below(work_fd, current.floor)
+        # The wait for the lock can be long.
+        stop_if_paused(context, app)
         result = run_load_child(
             context,
             app,

@@ -229,16 +229,17 @@ Access or with `mb` under an `access:write` login, with an audit row. Resuming i
 kind of change, and an agent does neither unless a person tells it to (rule 14). The table
 `paused` holds it by name, since apps and connections share one set of names, and the token
 route, live parts, work, reads, feeds and the sender all read it. It is in the backups, so a
-restore does not start a paused app again. Git still says what exists: pausing changes no
-definition.
+restore keeps the pauses of the backup; one made later has to be made again. Git
+still says what exists: pausing changes no definition.
 
 A pause takes an optional reason: one line of plain text, at most 200 characters, which the
 table refuses otherwise. It is in the audit row, and only those who manage access read it.
 They also read who paused it, by name and address, how many sends still pending a pause ends
 as not sent, and for a connection the host its file points at and the actions that go through
-it. Whoever else meets a pause, in the navigation or in a refusal, is told who made it, by
-display name or as an administrator, and since when: never an address and never the reason.
-The app's own server is told only that it is paused.
+it. Whoever else may open the app reads in the navigation who made the pause, by display name
+or as an administrator, and since when, and a refused action tells a person the name: never
+an address and never the reason. `apps.paused` names nobody, and no name reaches the app, a
+service account or a script in a frame.
 
 - **A paused app** gives nobody a token (`apps.paused`), which stops its live parts and views
   too. Who may not open it still gets the answer of an unknown app. The navigation says

@@ -3944,6 +3944,9 @@ it("limits action status readers and renderer writes to their exact columns", as
       await pageDeliveryColumns(session, "action_send", "api_rw", "SELECT"),
     ).toEqual(ACTION_STATUS_COLUMNS);
     expect(
+      await pageDeliveryColumns(session, "paused", "jobs_rw", "SELECT"),
+    ).toEqual(["name"]);
+    expect(
       await pageDeliveryColumns(session, "page_export", "jobs_rw", "SELECT"),
     ).toEqual(["expires_at", "id", "status"]);
     expect(

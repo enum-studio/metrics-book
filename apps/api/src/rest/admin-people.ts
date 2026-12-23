@@ -13,7 +13,11 @@ import {
   passwordLinkBody,
   passwordLinkResult,
 } from "../services/password-links.js";
-import { pauseBody, pauseResult, pausesResult } from "../services/pauses.js";
+import {
+  pauseBody,
+  pauseResult,
+  pausesResult,
+} from "../services/access-pauses.js";
 import { z } from "zod";
 import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
 import { connectionList, revokedConnection } from "../admin/shapes.js";
@@ -441,7 +445,7 @@ export function accessManagementRoutes(
           scope: ACCESS_WRITE_SCOPE,
           description: `${description} ${
             hold
-              ? "The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app or run the action is told who paused it, by display name, and no reason. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on."
+              ? "The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on."
               : "What a pause ended stays ended, and an app's open work is listed again."
           } One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.`,
           parameters: [

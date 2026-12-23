@@ -834,9 +834,10 @@ export function createActionService({
       if (by === "role" || by === "field") throw await refuse(refused, reason);
       return refuseOrRepeat(undefined, refused, reason);
     }
-    // After every no, so only who could have run it learns that it is paused.
+    // After the refusals of role, field and row, so it tells none of those callers. What a
+    // policy or a total says of what was typed comes later: one it refuses learns of it too.
     const paused = await onRecord(() =>
-      pausedAction(pool, connections, action),
+      pausedAction(principal, pool, connections, action),
     );
     if (paused !== null) return refuseOrRepeat(undefined, paused, paused.code);
     const { datasets } = made;
@@ -1039,7 +1040,14 @@ export function createActionService({
     if (!attached && target.metric !== undefined)
       throw await refuse(limitsTarget(action, "metric", false));
     // As a press of it is answered.
-    const paused = await pausedAction(pool, connections, action);
+    const paused = await pausedAction(
+      principal,
+      pool,
+      connections,
+      action,
+    ).catch(async (cause: unknown) => {
+      throw cause instanceof ServiceError ? await refuse(cause) : cause;
+    });
     if (paused !== null) throw await refuse(paused);
     // A press of a target whose value is withheld from them answers so too.
     if (declared !== undefined && holdsTargets(declared))

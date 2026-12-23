@@ -958,11 +958,15 @@ it("answers nobody for a paused app: its page, its server or its server for a pe
   );
   try {
     events.length = 0;
-    for (const headers of ways)
-      expect(await refused(await post("total", headers))).toEqual([
-        409,
-        "apps.paused",
-      ]);
+    for (const headers of ways) {
+      const response = await post("total", headers);
+      expect(response.status).toBe(409);
+      // Also in a person's browser: the web app hands it on to the app's own page.
+      expect(await body(response)).toMatchObject({
+        error: "apps.paused",
+        message: "Purchasing is paused.",
+      });
+    }
     // Refused before a number is asked for, and on record.
     expect(events.map(({ decision, status }) => [decision, status])).toEqual(
       ways.map(() => ["deny", "apps.paused"]),

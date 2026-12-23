@@ -1,5 +1,13 @@
--- Reverses 0163. What was paused runs again, so pause it at its own server first. A send
--- ended by a pause keeps that nothing was sent, in the nearest word there was before.
+-- Reverses 0163. The older api knows no pause, so what is paused would run again: this
+-- stops while anything is. A send ended by a pause keeps that nothing was sent, in the
+-- nearest word there was before.
+do $$
+begin
+  if exists (select from public.paused) then
+    raise exception 'an app or a connection is still paused and would run again; resume it first (mb access resume), or stop it at its own server and then resume it' using errcode='23514';
+  end if;
+end $$;
+--> statement-breakpoint
 create or replace function public.action_send_take(send uuid,connection_name text,operation_name text,digest text,expected_operation_digest text) returns public.action_send
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare pending public.action_send; authorized public.action_send_grant; observed timestamptz; person jsonb;

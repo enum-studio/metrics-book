@@ -617,10 +617,10 @@ def pause(
     what waits in it is not shown or told, and its feeds keep their last rows. A
     paused connection takes no new action, and what waits for it ends as failed
     with the reason paused: nothing was sent. What is being sent already goes on.
-    It changes no file, a deploy keeps it and so does a restore. Whoever meets the
-    pause is told who made it, by display name, never --reason. To change a
-    reason, resume and pause again. Agents run this only when a person tells them
-    to.
+    It changes no file, and a deploy keeps it. A restore keeps the pauses of its
+    backup. Other people are told at most who made it, by display name, never
+    --reason. To change a reason, resume and pause again. Agents run this only
+    when a person tells them to.
 
     Example: mb access pause connection shop --reason "Double orders" --dry-run --json
     """

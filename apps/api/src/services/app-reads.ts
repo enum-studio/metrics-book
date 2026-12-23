@@ -765,9 +765,7 @@ export function createAppReads(deps: AppReadsDeps) {
         });
         subject = found.reader;
         account = found.account;
-        await refusePausedApp(deps.pool, found.app, {
-          toApp: holdsAccount(caller),
-        });
+        await refusePausedApp(deps.pool, found.app);
         const read = declared(found, readName);
         // A count of its own, a person and an app, by query: an app that is
         // taken over gets no more of one person than this. A read runs a query

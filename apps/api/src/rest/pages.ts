@@ -77,9 +77,9 @@ const shellPage = z.object({
   icon: z.string().nullable(),
 });
 const appPath = z.string();
-/** Where shell.yml places a screen of an app this person may open, at /apps/<app><path>. */
 /** Who paused it, by display name alone, and since when. Never an address or the reason. */
 const shellPaused = z.object({ by: z.string(), at: z.string() }).optional();
+/** Where shell.yml places a screen of an app this person may open, at /apps/<app><path>. */
 const shellAppScreen = z.object({
   /** An app's name in `apps`. */
   app: z.string(),

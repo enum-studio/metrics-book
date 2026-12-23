@@ -12,11 +12,14 @@ CREATE TABLE "paused" (
 ALTER TABLE "action_send" DROP CONSTRAINT "action_send_reason_check";--> statement-breakpoint
 ALTER TABLE "action_send" ADD CONSTRAINT "action_send_reason_check" CHECK ("action_send"."reason" is null or "action_send"."reason" in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed','paused'));
 --> statement-breakpoint
--- Everyone who holds something back reads it, and only access_pause writes it. It is in a
--- backup, so a restore does not start a paused app again.
+-- Everyone who holds something back reads it, and only access_pause writes it. The jobs
+-- role asks whether a name is paused and reads no more. It is in a backup, so a restore
+-- keeps every pause that stood when the backup was made.
 REVOKE ALL ON TABLE public.paused FROM PUBLIC;
 --> statement-breakpoint
-GRANT SELECT ON TABLE public.paused TO api_rw,jobs_rw,backup_reader;
+GRANT SELECT ON TABLE public.paused TO api_rw,backup_reader;
+--> statement-breakpoint
+GRANT SELECT(name) ON TABLE public.paused TO jobs_rw;
 --> statement-breakpoint
 GRANT SELECT,INSERT,DELETE ON TABLE public.paused TO access_owner;
 --> statement-breakpoint

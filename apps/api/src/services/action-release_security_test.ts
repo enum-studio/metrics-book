@@ -2298,12 +2298,12 @@ describe("a paused connection", () => {
     expect((await press(cookie, action)).status).toBe(202);
   });
 
-  it("tells the name of who paused it, never their address or reason", async () => {
+  it("tells a person the name of who paused it, never their address or reason, and an account no name", async () => {
     const cookie = await person();
     const reason = "The ledger is booking everything twice";
     const admin = await person(["DK"], ["admin"]);
     const { id } = (await body(
-      await from(target, "/api/v1/me", { headers: { cookie: admin } }),
+      await from(built.rest, "/api/v1/whoami", { headers: { cookie: admin } }),
     )) as { id: string };
     const { rows: people } = await migrator.query<{ email: string }>(
       `update "user" set name='Example Admin' where id=$1 returning email`,
@@ -2323,6 +2323,64 @@ describe("a paused connection", () => {
       expect(told).not.toContain(people[0]?.email);
       expect(told).not.toContain(reason);
     }
+    // What a service account is told goes to another system.
+    const account: Principal = {
+      kind: "service_account",
+      id: "example_service",
+      roles: ["account_manager", "viewer"],
+      attributes: { markets: ["DK"] },
+      via: "api",
+      client_id: null,
+      connection: { kind: "api_key", id: randomUUID() },
+    };
+    const { service } = wide();
+    const sent = { entity_key: "d1", fields: {}, press_id: randomUUID() };
+    for (const ask of [
+      () => service.run(account, randomUUID(), "plain_deal", sent, false),
+      () => service.limits(account, randomUUID(), "plain_deal", {}),
+    ])
+      await expect(ask()).rejects.toMatchObject({
+        code: "actions.paused",
+        message: expect.stringMatching(
+          /^\w+ is paused, so nothing is sent to it\.$/u,
+        ) as string,
+      });
+  });
+
+  it("says try again where nobody can say whether it is paused, and records it", async () => {
+    const cookie = await person();
+    const broken = {
+      query: (...asked: [string, unknown[]]) =>
+        JSON.stringify(asked).includes("from paused")
+          ? Promise.reject(new Error("down"))
+          : pool.query(...asked),
+      connect: () => pool.connect(),
+    } as unknown as typeof pool;
+    const unsure = createApp({
+      pool,
+      auth: built.auth,
+      logger,
+      gitSha: "test",
+      actionService: serve(authorizer, actions, connections, {}, broken)
+        .service,
+    });
+    const at = "/api/v1/actions/plain_deal";
+    const pressed = await from(unsure, at, {
+      method: "POST",
+      headers: { origin: BASE, cookie, "content-type": "application/json" },
+      body: JSON.stringify({
+        entity_key: "d1",
+        fields: {},
+        press_id: randomUUID(),
+      }),
+    });
+    const asked = await from(unsure, at, { headers: { cookie } });
+    expect([pressed.status, asked.status]).toEqual([503, 503]);
+    expect(await count()).toBe(0);
+    for (const verb of ["run", "limits"])
+      expect(await decisions(verb)).toMatchObject([
+        { decision: "deny", status: "unavailable", reason: "unavailable" },
+      ]);
   });
 
   it("is not told to who may not run the action, or not on this row", async () => {

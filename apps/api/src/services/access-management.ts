@@ -9,7 +9,7 @@ import type { Principal } from "../access/principal.js";
 import { connectionEnded } from "../auth/revocation.js";
 import { ServiceError, notFound, unavailable } from "./query.js";
 import { passwordLinkIssuer } from "./password-links.js";
-import { createPauses, type Pausables } from "./pauses.js";
+import { createPauses, type Pausables } from "./access-pauses.js";
 
 const fields = grantShape.shape;
 export const accessChange = z

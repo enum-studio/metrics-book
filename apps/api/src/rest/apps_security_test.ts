@@ -1895,7 +1895,7 @@ describe("a paused app", () => {
     expect((await ask(buyer, {}, target.app)).status).toBe(503);
   });
 
-  it("tells who may open it the name of who paused it, never their address or reason", async () => {
+  it("names who paused it in the navigation alone, never with their address or reason", async () => {
     const admin = await personOf(await signIn(built, ["admin"]));
     const reason = "Seen ordering the same stock twice";
     const named = async (name: string | null) => {
@@ -1911,15 +1911,17 @@ describe("a paused app", () => {
       [admin.id, reason],
     );
     // The second is a sign-in without a name, which stores the address as one.
-    for (const [name, told, said] of [
-      ["Example Admin", "Example Admin", "Example Admin"],
-      [null, "An administrator", "an administrator"],
+    for (const [name, told] of [
+      ["Example Admin", "Example Admin"],
+      [null, "An administrator"],
     ] as const) {
       const email = await named(name);
       const refused = await (await ask(buyer)).text();
       expect(JSON.parse(refused)).toMatchObject({
-        message: `Purchasing is paused by ${said}.`,
+        // The web app hands this on to the app's own page, so it names nobody.
+        message: "Purchasing is paused.",
       });
+      expect(refused).not.toContain(told);
       const { answer, text } = await shell(buyer.cookie);
       expect(answer.apps).toEqual([
         expect.objectContaining({

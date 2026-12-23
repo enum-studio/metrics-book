@@ -11913,6 +11913,8 @@ outside the operator context.
 Attribution and file modes do not isolate processes running as the same
 trusted user. A database restore can
 restore revoked grants; the operator reviews access before reopening traffic.
+It also brings back running what was paused after the backup, so the operator
+checks the pauses then too (`mb access pauses`).
 The design lists changed security-test subjects and the replacements that need
 Martin's explicit approval under rule 13. No assertion changes in this issue.
 
@@ -15308,7 +15310,8 @@ Tests: `rest/app-work_security_test.ts`, `rest/app-work-messages_security_test.t
 ### Pausing an app or a connection
 
 A pause is the quick stop for an app or an outside service that may be taken over, without a
-deployment (`apps/api/src/services/pauses.ts`, migration `0163_paused.sql`).
+deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migration
+`0163_paused.sql`).
 
 - **Who may.** The credential rule of every access change: a person's own browser session, or
   their `mb` login with `access:write` for at most an hour. Not an assistant, a service account
@@ -15318,21 +15321,27 @@ deployment (`apps/api/src/services/pauses.ts`, migration `0163_paused.sql`).
   transaction, or does not happen.
 - **What it reveals.** Nothing to who may not open the app: they get the answer of an unknown
   app, and the navigation leaves it out. A paused connection is named only to who may run the
-  action. Those who are told of a pause learn who made it by display name and no more. The
-  app's own server is told only that it is paused, so no name leaves the system for it. A sign-in without a name stores the address as
-  one, so a name holding `@` is said as an administrator. The address and the reason are read
+  action on that row. The navigation and an action's refusal tell a person who made the pause,
+  by display name and no more. No name goes to an app, a service account or a script in a frame:
+  `apps.paused` never holds one, since the web app hands it on to the app's page, a service
+  account's refusal has none, and the web app takes it out of what a custom block or an HTML app
+  is told. A sign-in without a name stores the address as one, so a name holding `@` is said as
+  an administrator. The address and the reason are read
   only under the `pauses` route and `access_pause`, both Cerbos's `admin` actions, and from the
   audit log. The query that tells others reads neither.
 - **The reason** is text a person typed, shown in a terminal and in Access. The table refuses
   more than one line: control characters, line and paragraph separators and marks that turn
   the direction of text.
-- **An app.** No token, no work, no people, no reads, no call for its feeds. Without an answer
-  from Postgres the token route signs nothing.
+- **An app.** No token, no work, no people, no reads, no call for its feeds: the job asks again
+  before each page and before the load. Without an answer from Postgres the token route signs
+  nothing.
 - **A connection.** `action_send_take` refuses a queued send before it spends the grant, so a
   sender that is wrong or taken over gets no authorized send from it. `action_send_pause`, which
   the sender calls for a handler's further connections, can only end a send, and only for a name
   that is paused.
-- **After a restore** a paused app or connection is still paused.
+- **After a restore** what was paused at the backup is still paused. A pause made later is lost,
+  and what it stopped runs again, so the operator checks the pauses before reopening traffic
+  (`docs/operations/backup-restore.md`).
 
 Residual risks:
 
