@@ -178,6 +178,42 @@ it("lists what carries the name first, with its kind, and opens its page", async
   expect(router.state.location.pathname).toBe("/pages/partners/AE%3A12");
 });
 
+it("says under the results what it could not search by name, found or not", async () => {
+  const hit = {
+    id: "entity:partners/AE:12",
+    name: "Harbour Club",
+    kind: "entity",
+    aliases: [],
+    from_template: false,
+    score: 2.9,
+    summary: "Partner",
+  };
+  await openAt("/catalog", (client) => {
+    for (const [q, anchors, unsearched] of [
+      ["harbour", [hit], ["Order", "Venue"]],
+      ["harbours", [], ["Order"]],
+      ["harbou", [hit], undefined],
+    ] as const)
+      client.setQueryData(["search", "command-menu", q, "entity,metric"], {
+        anchors,
+        mode: "words",
+        truncated: false,
+        ...(unsearched && { unsearched }),
+      });
+  });
+  const note = () => document.querySelector(".command-note");
+  openMenu();
+  expect(note()).toBeNull();
+  await type("harbour");
+  expect(note()?.textContent).toBe("Not searched by name: Order, Venue.");
+  // It is no row: the arrow keys and a screen reader's count pass it by.
+  expect(note()?.closest("[role=listbox]")).toBeNull();
+  await type("harbours");
+  expect(note()?.textContent).toBe("Not searched by name: Order.");
+  await type("harbou");
+  expect(note()).toBeNull();
+});
+
 it("keeps the row the reader moved to when names arrive above it", async () => {
   const { client } = await openAt("/catalog");
   openMenu();

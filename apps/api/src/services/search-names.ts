@@ -27,6 +27,12 @@ import { ServiceError } from "./service-error.js";
 
 /** A list this long is not searched by name: anfra's largest JSON page. */
 export const NAMES_MAX = 10_000;
+/**
+ * Failures of the engine or of a limit that answer as a bad request. They say
+ * nothing about the names, so the reader is told; every other refusal below
+ * 500 is the reader's answer, the same as no such name.
+ */
+const FAILED = ["engine_query_failed", "demo_result_too_large"];
 /** At most this many kinds of entity are searched, the first in the menu. */
 export const LISTS_MAX = 10;
 
@@ -131,6 +137,8 @@ export type NameSearch = (
     labels?: readonly string[] | undefined;
     limit: number;
     requestId: string;
+    /** Ends with the request: a visitor who left frees their admission slot. */
+    signal?: AbortSignal | undefined;
   },
 ) => Promise<NameHits>;
 
@@ -158,12 +166,14 @@ export function createNameSearch(
       valueNames,
       prepaid,
       requestId,
+      signal,
     }: {
       tier: (name: string) => number;
       text: string;
       valueNames: ValueNames;
       prepaid: PrepaidRead;
       requestId: string;
+      signal: AbortSignal | undefined;
     },
   ): Promise<Found[] | undefined> {
     const { dataset, label } = entity.choices ?? { dataset: "", label: null };
@@ -215,14 +225,26 @@ export function createNameSearch(
     };
     if (service.queryPageDataset === undefined)
       throw new Error("A search by name needs a read that stores no answer");
-    await service.queryPageDataset(principal, input, options);
+    // A query given a signal holds its answer until that signal ends, so each
+    // list ends its own.
+    const read = new AbortController();
+    try {
+      await service.queryPageDataset(principal, input, {
+        ...options,
+        ...(signal && {
+          responseSignal: AbortSignal.any([signal, read.signal]),
+        }),
+      });
+    } finally {
+      read.abort();
+    }
     if (seen.tagged) return [];
     return seen.rows >= NAMES_MAX ? undefined : [...found.values()];
   }
 
   return async (
     principal,
-    { query, visible, queryable, valueNames, labels, limit, requestId },
+    { query, visible, queryable, valueNames, labels, limit, requestId, signal },
   ) => {
     const text = query.trim();
     const sought = text.length > TEXT_MAX ? "" : plain(text);
@@ -247,7 +269,7 @@ export function createNameSearch(
       };
     }
     const tier = tierFor(sought);
-    const look = async (each: Listed, place: number) => {
+    const look = async (each: Listed, place: number, ends?: AbortSignal) => {
       try {
         const names = await read(principal, each, {
           tier,
@@ -255,17 +277,23 @@ export function createNameSearch(
           valueNames,
           prepaid,
           requestId,
+          signal: ends,
         });
         if (names === undefined) unsearched.add(each);
         return (names ?? []).map((hit) => ({ ...hit, ...each, place }));
       } catch (error) {
+        // The visitor has left: nobody reads what this list would have said.
+        if (ends?.aborted === true) {
+          unsearched.add(each);
+          return [];
+        }
         if (!(error instanceof ServiceError)) throw error;
         // Refused is the reader's answer, the same as no such name; a
-        // failure that passes says nothing about the names, so it is told.
+        // failure says nothing about the names, so it is told.
         if (
           error.status >= 500 ||
           error.status === 429 ||
-          error.code === "demo_result_too_large"
+          FAILED.includes(error.code)
         )
           unsearched.add(each);
         return [];
@@ -278,13 +306,19 @@ export function createNameSearch(
       // may, so ten slow lists do not hold the slot for ten deadlines.
       const started = performance.now();
       for (const [place, each] of searched.entries())
-        if (performance.now() - started < ANONYMOUS_LIMITS.deadlineMs)
-          found.push(await look(each, place));
+        if (
+          signal?.aborted !== true &&
+          performance.now() - started < ANONYMOUS_LIMITS.deadlineMs
+        )
+          found.push(await look(each, place, signal));
         else unsearched.add(each);
     } else {
       // A signed-in reader's lists together; every one settles before the
-      // search answers or fails.
-      const settled = await Promise.allSettled(searched.map(look));
+      // search answers or fails. The app drops a search at every letter, so
+      // these run on without the signal, and the next letter finds them read.
+      const settled = await Promise.allSettled(
+        searched.map((each, place) => look(each, place)),
+      );
       for (const outcome of settled) {
         if (outcome.status === "rejected") throw outcome.reason;
         found.push(outcome.value);
