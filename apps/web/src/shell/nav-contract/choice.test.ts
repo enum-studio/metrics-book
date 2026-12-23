@@ -3,6 +3,8 @@ import type { Shell } from "../../pages/data";
 import { listOrder } from "../nav-templates/order";
 import { flat, input, SHELL } from "./fixture";
 import { navObject } from "./nav-object";
+import { ownParts } from "../nav-frame/fixture";
+import { navChoice, ownSize } from "./choice";
 import { NAV_LISTS } from "./types";
 
 /*
@@ -96,5 +98,56 @@ describe("the order of the lists", () => {
       "space",
       "resources",
     ]);
+  });
+});
+
+describe("a project's own drawing", () => {
+  const choice = (more: Parameters<typeof ownParts>[0] = {}) =>
+    navChoice({ ...SHELL, parts: ownParts(more) });
+
+  it("carries the script, its place and its size, and ours of the same place", () => {
+    expect(choice().own).toMatchObject({
+      template: "shell/tabs.js",
+      place: "side",
+      size: 300,
+    });
+    expect(choice().template).toBe("side");
+    expect(choice({ place: "top", size: 64 })).toMatchObject({
+      template: "top",
+      own: { place: "top", size: 64 },
+    });
+    expect(choice().shows("home")).toBe(true);
+    expect(choice({ hide: ["help"] }).shows("help")).toBe(false);
+  });
+
+  it("is ours when the answer carries no script", () => {
+    expect(choice({ code: undefined as never })).toMatchObject({
+      own: undefined,
+      template: "side",
+    });
+    expect(navChoice(SHELL).own).toBeUndefined();
+  });
+
+  it("holds a size to its place", () => {
+    expect([ownSize("side", 9), ownSize("side", 9000)]).toEqual([56, 480]);
+    expect([ownSize("top", 9), ownSize("top", 9000)]).toEqual([40, 120]);
+    expect([ownSize("side", "x"), ownSize("top", Number.NaN)]).toEqual([
+      256, 56,
+    ]);
+  });
+
+  it("never takes the entries' place with a panel of the host's", () => {
+    const at = { path: "/settings", compact: true };
+    expect(navObject(input(at)).panel?.replaces_entries).toBe(true);
+    expect(navObject(input({ ...at, beside: true })).panel).toEqual({
+      id: "settings",
+      replaces_entries: false,
+    });
+    // A column of its own has room for the list a narrow one leaves out.
+    const metrics = { path: "/catalog/metrics", compact: true };
+    expect(navObject(input(metrics)).panel).toBeUndefined();
+    expect(navObject(input({ ...metrics, beside: true })).panel?.id).toBe(
+      "metrics",
+    );
   });
 });

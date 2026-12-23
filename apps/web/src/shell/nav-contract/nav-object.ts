@@ -73,6 +73,8 @@ export type NavInput = {
   compact: boolean;
   /** Where this navigation is drawn. */
   place: NavPlace;
+  /** The host's panels stand beside the navigation, never in or in place of it. */
+  beside?: boolean;
   /** The person's saved things, undefined until read. */
   space?: {
     folders: readonly SavedFolder[];
@@ -415,10 +417,15 @@ function resourcesGroup(
 
 function panelOf(input: NavInput): NavPanel | undefined {
   const { path } = input;
+  const beside = input.beside === true;
   if (isSettingsPath(path))
-    return { id: "settings", replaces_entries: input.place === "side" };
+    return {
+      id: "settings",
+      replaces_entries: input.place === "side" && !beside,
+    };
   // A narrow column has no room for a list.
-  if (input.compact || !pathOn(uiOf(input.shell), path)) return undefined;
+  if ((input.compact && !beside) || !pathOn(uiOf(input.shell), path))
+    return undefined;
   const panels: Partial<Record<string, NavPanelId>> = {
     "/catalog/metrics": "metrics",
     "/catalog/datasets": "datasets",
