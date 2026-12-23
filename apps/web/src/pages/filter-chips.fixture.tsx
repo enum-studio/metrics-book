@@ -20,6 +20,8 @@ import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "./data";
 import "../styles.css";
+// The test puts a statement's line into the page, as the block writes one.
+import "./blocks/profit-and-loss/profit-and-loss.css";
 import { STANDARD_LAYOUT } from "./test-layouts";
 import { viewsQuery } from "./views";
 

@@ -101,6 +101,10 @@ TOGETHER = {
     f"{{ flex: none; inline-size: 1440px; {PAINTED}; }}",
     "words painted over the line above": ".summary-panel p, .headline * "
     f"{{ display: inline; padding: {SPREAD}; {PAINTED}; }}",
+    "a withheld line's name as wide as the page": ".headline th a, "
+    ".headline th span > span:not(:last-child) { flex: none; inline-size: 640px; }",
+    "a cell's ground over the row above": ".headline td "
+    f"{{ display: inline; padding: {SPREAD}; {PAINTED}; }}",
     "a page of narrow columns": ".whole { display: grid; "
     "grid-template-columns: 1fr 16px 16px; } "
     '.whole [data-mb-part="filters"] { justify-content: end; }',
@@ -116,6 +120,8 @@ HELD_BY_THE_FLOOR = {
     "a neighbour that shrinks the one before",
     "words painted over the line above",
     "a page of narrow columns",
+    "a withheld line's name as wide as the page",
+    "a cell's ground over the row above",
 }
 SIZES = ("inline-size: 64px", "max-inline-size: 64px", "inline-size: 1440px")
 ALIGNED = ("flex-end", "center", "right", "space-around", "space-evenly")

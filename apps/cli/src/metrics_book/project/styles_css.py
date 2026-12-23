@@ -62,12 +62,19 @@ SEALED_VALUES: Final = {
 }
 
 # A sealed element stands over what a neighbour paints, as wide as its longest word.
-# In the lowest layer, so one that has a place of its own keeps it. A table's cell
-# has no neighbour that can reach it, and its head slides over the cells.
+# In the lowest layer, so one that has a place of its own keeps it. A table has a
+# rule of its own below, since its heads slide over its cells.
 STANDING: Final = (
     "[data-mb-page]:is({classes}, :has({classes})) "
     "[data-mb-sealed]:not(table *, dialog, [popover]) "
     "{{ position: relative; z-index: 1; min-inline-size: min-content; }}"
+)
+# A table's cell has no neighbouring box, but another cell's inline ground paints
+# past its row. Under the heads and columns a table holds (z-index 1 to 3).
+STANDING_IN_TABLES: Final = (
+    "[data-mb-page]:is({classes}, :has({classes})) "
+    "table [data-mb-sealed]:not(dialog, [popover]) "
+    "{{ position: relative; z-index: 0; }}"
 )
 # A rule in a scope looks inside the scope's root alone. The page is that root, and
 # may have a class too, so each rule says that its class stands on either.
@@ -413,6 +420,7 @@ def served(rules: Iterable[Rule]) -> str:
     lines = [f"@layer {LAYERS};", "@layer base {"]
     if classes:
         lines.append(STANDING.format(classes=classes))
+        lines.append(STANDING_IN_TABLES.format(classes=classes))
     for rule in rules:
         if held := _held(rule):
             lines += _written(rule, held, f"{SEALED}")

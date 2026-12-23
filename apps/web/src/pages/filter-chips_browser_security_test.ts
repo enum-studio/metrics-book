@@ -271,6 +271,42 @@ it.each(
   120_000,
 );
 
+// A withheld line of a statement and a masked value in a table, as the blocks
+// write them: a table is where a sealed word sits inside boxes a project sizes.
+const TABLES = `<div class="own-headline">
+  <div class="mb-pl-frame"><table class="mb-pl"><tbody><tr>
+    <th scope="row"><span class="mb-pl-label"><span class="mb-pl-fold-space"></span
+    ><a href="#"><span>Net revenue</span></a
+    ><span class="badge" data-mb-sealed>Not visible to you</span></span></th>
+    <td>1</td></tr></tbody></table></div>
+  <table><tbody><tr><td><span data-mb-sealed>Masked</span></td></tr>
+    <tr><td>Below</td></tr></tbody></table></div>`;
+
+it.each(WINDOWS)(
+  "keeps a sealed word of a table in view at %i by %i",
+  async (width, height) => {
+    const page = await open([width, height]);
+    try {
+      await page.evaluate((markup) => {
+        document
+          .querySelector(".own-summary-panel")
+          ?.insertAdjacentHTML("afterbegin", markup);
+      }, TABLES);
+      for (const name of [
+        "a withheld line's name as wide as the page",
+        "a cell's ground over the row above",
+      ]) {
+        const css = hostile[name];
+        expect(css, name).toBeDefined();
+        expect((await look(page, css ?? "")).wrong, name).toEqual([]);
+      }
+    } finally {
+      await page.close();
+    }
+  },
+  120_000,
+);
+
 it("gives the page itself what a class on it says", async () => {
   const page = await open([1280, 800]);
   try {

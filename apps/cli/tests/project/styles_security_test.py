@@ -30,6 +30,7 @@ from metrics_book.project.styles import (
 from metrics_book.project.styles_css import (
     SEALED_VALUES,
     STANDING,
+    STANDING_IN_TABLES,
     Problem,
     read,
     served,
@@ -437,6 +438,7 @@ def test_a_sealed_element_stands_over_its_neighbours() -> None:
     css = served(read(".a { padding: 0 } .b p { gap: 0 }").rules)
     base = css.split("@layer project {")[0]
     assert STANDING.format(classes=".own-a, .own-b") in base
+    assert STANDING_IN_TABLES.format(classes=".own-a, .own-b") in base
     # Nothing of the project's on the page, nothing said about it.
     assert "position" not in served([])
 
