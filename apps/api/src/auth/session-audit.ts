@@ -104,6 +104,8 @@ export async function afterSessionDelete(
         {
           request_id: requestId,
           session_id: ended.id,
+          person_id: ended.userId,
+          admin_id: String(field(ended, "impersonatedBy")),
           ...describeError(error),
         },
       );

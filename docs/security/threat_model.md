@@ -1829,7 +1829,9 @@ file and grants no read or write operation.
 - Each browser session a person ends writes one row: `sign_out` for signing out,
   `end_session` for ending one or more in the session routes. It names the
   session that ended and the one the request came with, and holds no token
-  (`auth/session-audit.ts`). The session ends first. If the row cannot be
+  (`auth/session-audit.ts`). Sign out everywhere writes one `sign_out_everywhere`
+  row for them all, and a new password ends them under `password_set`. The session
+  ends first. If the row cannot be
   written, that is logged and the session stays ended, because a refusal would
   keep somebody signed in on a computer they are leaving. A session that reaches
   its end by itself writes nothing (`session-audit_security_test`). An admin who
@@ -1838,7 +1840,9 @@ file and grants no read or write operation.
   names the admin, only the view ends, and nothing says that the person viewed
   signed out. Two requests that end one session at the same moment can each write
   a row. The library deletes a person's sessions even when it could not read them
-  first; then no row is written.
+  first; then no row is written. A view that the viewed person ends with their
+  other sessions gets an `end_session` row, and its impersonation record stays
+  open until the admin's next request.
 - An ordinary CLI sign-in (`metrics:read`) is not read only. Within the
   person's roles it also runs the project's actions, asks, answers and verifies
   questions, and changes that person's alerts and settings and the alerts of

@@ -305,7 +305,8 @@ export function createAuth(deps: AuthDeps) {
       // 100 on its own. Sessions past their end stay in the table, so a person
       // of long standing has more: ending all sessions would then delete live
       // ones without telling the hook, and ending the others would miss some.
-      database: { defaultFindManyLimit: 100_000 },
+      // Ten thousand is years of sign-ins, and bounds what one request can cause.
+      database: { defaultFindManyLimit: 10_000 },
       // Stated rather than left to Better Auth's defaults, which follow
       // NODE_ENV: under test it skips the origin check unless told otherwise.
       useSecureCookies: secure,
