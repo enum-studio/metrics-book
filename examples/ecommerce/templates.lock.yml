@@ -125,7 +125,7 @@ templates:
       transform/macros/templates/ecommerce/currency_conversion/convert_currency_with_no_currency_column.sql: 2afd00dd35d81007797190d0e8b2c79aacd8e36822cfcc6a38ad7b56f359b01b
       transform/macros/templates/ecommerce/currency_conversion/convert_currency_with_to_and_from_currency_columns.sql: d9c06d5c9274075a1b40896d957eb8258c589201f7a8b7fdf6107f79bc2a3290
       transform/macros/templates/ecommerce/date_spine_without_queries.sql: ef6c3885aa23b242b2bac70e9cd72fd97e90c62e789e2643178032abc9c2bf1d
-      transform/macros/templates/ecommerce/planning_daily_share.sql: 65ec720a4da4582dc25c3f339f5746a04d55f9dd82819520a5179a8b31ba3b18
+      transform/macros/templates/ecommerce/planning_daily_share.sql: 8addb51f55deada3e207deab3a2b618b53fff3685a5f4a110298351d77ea0df1
       transform/macros/templates/ecommerce/portable_sql.sql: cd59d10531f20a168c4d52bb84cedcfd4c004a98e3de092a95c288d52f2e02ca
       transform/macros/templates/ecommerce/staging_contract.sql: 922f31efd11d61aa9b86c8c13b228a88f2d2c461e6cbf97de527cab7b44b8b5c
       transform/models/templates/ecommerce/README.md: 71d8dafae150970d87781ff6e0dd3fac905a23357b47b93ffa05cca3edc05a59

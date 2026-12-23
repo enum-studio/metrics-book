@@ -958,7 +958,7 @@ rather than the entire project:
   `dbt list --select "fct_inventory_base__stock_receipts+" --output name`.
 - Use `--full-refresh` only at a person's request.
 - Invoke dbt with `uv run`. For the template,
-  `scripts/dev_build.sh --warehouse duckdb "<selector>"` runs the complete
+  `scripts/dev_build.sh "<selector>"` runs the complete
   sample-data loop.
 
 ## Proving an incremental model

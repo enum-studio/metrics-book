@@ -782,20 +782,13 @@ thread (then cores and memory scale together), when anfra compiles queries in
 parallel (its compile runs on one thread in 0.25), or when a measurement shows
 Postgres or Cerbos need more than their caps.
 
-### Postgres's memory follows the host, and the warehouse
+### Postgres's memory follows the host
 
 **Postgres's memory is sized like jobs' and anfra's, with a pin,
-`MB_POSTGRES_MEMORY`, and its old 1 GiB as the floor. The split follows the
-warehouse stack.yml names: on `postgres`, where every build and query runs in
-Postgres, anfra and jobs each get an eighth of what the fixed services and the
-API leave and Postgres the rest; on any other warehouse Postgres gets a
-sixteenth of the budget, from 1 to 16 GiB, out of jobs' share, so anfra keeps
-the quarter it had beside the old fixed 1 GiB. Its memory settings follow its
-limit.** Decided 22 December 2026, from issue
-[#527](https://github.com/enum-studio/metrics-book/issues/527). Before this, an
-800 GiB host on a postgres warehouse gave jobs 572,232 MiB and Postgres 1 GiB
-with Postgres's default settings (`shared_buffers` 128 MB, `work_mem` 4 MB),
-while the build ran in Postgres.
+`MB_POSTGRES_MEMORY`, and its old 1 GiB as the floor. It gets a sixteenth of the
+budget, from 1 to 16 GiB, out of jobs' share, so anfra keeps the quarter it had
+beside the old fixed 1 GiB. Its memory settings follow its limit.** Decided 22
+December 2026, from issue [#527](https://github.com/enum-studio/metrics-book/issues/527).
 
 The settings follow Postgres's limit `L`, in `postgres_settings` in
 `metrics_book/sizing.py`. `work_mem` is pgtune's data warehouse rule
@@ -814,36 +807,25 @@ pgtune's eighth, so autovacuum's 3 workers fit beside `shared_buffers`:
 Why this shape:
 
 - **dbt builds inside jobs.** DuckDB's dbt runs there, so the build share is jobs'.
-- **`mb sizing` reads the warehouse through the project format.** It runs in
-  the project's checkout, as the deploy guides already say, and `mb dev up` in
-  the project's root. Outside a project it sizes for `duckdb`
-  and says so in `warehouse.source`; a stack.yml that does not parse
-  refuses with `project.unusable`.
 - **Each setting falls back to Postgres's own default.** The command line is
   `-c shared_buffers=${MB_HOST_POSTGRES_SHARED_BUFFERS:-128MB}` and the same
   for the others, so a stack nobody sized, or Postgres started through
   `mb secrets start`, runs as before.
-- **Connections stay at 100.** The api's pools hold at most 72 (#415), beside
-  dbt's 4 threads, the load and anfra, inside Postgres's default. Parallel
+- **Connections stay at 100.** The api's pools hold at most 72 (#415), inside
+  Postgres's default. dbt, the load and anfra do not connect. Parallel
   workers stay at Postgres's defaults (8, 2 per gather): Postgres's cores stop
   at 4.
 - **`work_mem` fits every connection at once.** It is pgtune's rule, so 100
   connections each running a few sorts or hashes, with their parallel workers,
   stay inside the limit beside `shared_buffers`, `/dev/shm` and autovacuum. A
-  larger `work_mem` would make a build's big join or a wide group-by run in
+  larger `work_mem` would make a big join or a wide group-by run in
   memory instead of spilling to disk, and the kernel would kill a Postgres
-  backend, which restarts every session on the server: the build, the api's
-  reads and the audit. It stays at Postgres's own 4 MB up to a 6 GiB limit and
+  backend, which restarts every session on the server: the api's reads, the runs'
+  records and the audit. It stays at Postgres's own 4 MB up to a 6 GiB limit and
   reaches 12 MB at 19.7 GiB.
-- **The load stays at 4 statements at once.** A larger server could take
-  more, but each load job is a connection, and
-  `docs/decisions/postgres_connections.md` leaves 19 sessions beside the api
-  and the core paths for warehouse queries, transforms, project jobs and
-  monitoring. Letting the load follow the server waits until the connections
-  are sized with Postgres too.
 
 These are starting points, not measurements. This stops being right when a
-measurement shows `work_mem` or the eighths need another share, when the
+measurement shows `work_mem` or the sixteenth need another share, when the
 stack's pools pass 100 connections.
 
 ## The dbt child's memory
@@ -1159,19 +1141,6 @@ serialised.
 The directory is the worker's alone, so a catalog that fails this is an incident
 and publish refuses.
 
-**Postgres creates unpublished views at jobs startup, not in catalog jobs.**
-The worker uses its owner login once before taking requests. A transaction
-serializes first-time metadata creation with publish, creates
-`serving.served_run` if absent, locks it in exclusive mode and rechecks for a
-published run. If one exists it changes nothing. Otherwise it creates only
-missing typed marts views and grants the reader access. Existing views survive
-even if history was emptied. Postgres keeps stale empty views on an
-unpublished redeploy until the first chain publishes. No published identity is recorded. Bootstrap
-failure logs `serving_bootstrap_failed` and does not stop jobs or a later chain.
-Queries without views refuse until publish. The catalog environment reads in a
-server-enforced read-only transaction and returns the nil id before publication.
-`serve_init` retains only reader credentials.
-
 **A lost serving catalog starts without reading marts.** Startup replaces only
 missing, zero-byte or invalid DuckDB files with typed views from dbt contracts.
 Other open failures, including mode 000, preserve the original file and log
@@ -1288,14 +1257,13 @@ and executable-input probes complement, but do not replace, security review.
 
 ## Warehouse plans
 
-Query and model diagnostics use plain EXPLAIN on both warehouses. Plans contain
+Query and model diagnostics use plain EXPLAIN. Plans contain
 estimates and no real timings or runtime join filters. DuckDB disables compressed
 materialization before filesystem lockdown because that optimizer prints column
 minima from statistics, even when the SQL contains no such value.
 
-Planning remains a trusted-code boundary. Postgres evaluates immutable functions
-during planning; a mislabelled function can read data and put it in the plan.
-Only merged code supplies these functions and SQL, and API callers choose saved
+Planning remains a trusted-code boundary: a planner folds constants by running
+functions, and a mislabelled function can read data and put it in the plan. Only merged code supplies these functions and SQL, and API callers choose saved
 targets rather than SQL. Review is the control on that code.
 
 Planner deadlines are best effort. DuckDB constant folding can ignore an interrupt
@@ -1496,7 +1464,7 @@ exits. A minimal isolated Python producer bounds the actual ciphertext feed at
 The test includes an archive larger than the pipe buffer and proves that dropping
 the drain fails a valid restore.
 
-## Capture every served DuckDB mart and seal only selected Postgres marts at publish
+## Capture every served mart at publish
 
 DuckDB publish copies every served mart to a supervisor-owned inode. A later
 project step cannot rewrite or chmod served data, with or without syncs.
@@ -1509,7 +1477,7 @@ refusals apply without syncs too, because later steps must not change served dat
 Rollback refuses unsafe legacy targets with `export_unsealed_generation` instead
 of sealing them: copying at rollback would capture bytes changed since publication.
 Old generations remain on disk until pruned; recovery is a new build and publish.
-On both warehouses, a sync added later must wait for a new publish.
+A sync added later must wait for a new publish.
 
 The copy runs in a child process, since a blocked read or fsync cannot be interrupted
 from inside one. The supervisor kills it after 300 seconds without progress. A fixed
@@ -1534,31 +1502,3 @@ copy only proves what the builder file held at capture.
 
 Stops being right when the marts store can snapshot a generation without copying it,
 or when a sync reads anything other than a published Parquet file.
-
-## Seal and prune with a publisher login of their own
-
-Postgres publish and prune call `publication_control.freeze` and `prune` as
-`warehouse_publisher`, the only login with EXECUTE on them. Project dlt and dbt
-steps log in as `warehouse`, which can no longer call either. The publisher is
-a member of no role and owns nothing. Its session reads catalogs and calls the
-two functions by qualified name, with `search_path`, timeouts and read-write
-mode pinned in its startup options. The project login still serves: it owns
-`marts` and `serving.served_run`, so publish seals in the publisher's session
-first and then serves in its own. Moving serving to the publisher would have
-meant re-owning what every existing project already holds.
-
-Freeze and prune serialize on a lock of `publication_control.generation`, which
-no other role may lock. The advisory key `metrics_book.serving` remains only
-for serving, where a step can already block what it owns.
-
-`warehouse` stays the owner of the `warehouse` database. It keeps database
-owner rights: database defaults, connection limit, revoking CONNECT, VACUUM and
-ANALYZE on sealed tables, statistics restore and trusted extensions. Each costs
-availability or plans while the seal refuses all user code on sealed tables.
-
-Stops being right when the seal admits any user code on a sealed table, when a
-sync must not be delayed by a step, or when a setting a database owner can
-change reaches a sealed value. Then make a non-login role the database owner
-and give `warehouse` CONNECT, CREATE and TEMPORARY; that needs an `mb upgrade`
-step for existing volumes.
-

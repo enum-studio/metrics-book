@@ -89,8 +89,8 @@ Size the stack from this VM, in the project's checkout. Jobs is where dlt and db
 mb sizing apply --to /etc/metrics-book/acme.sizing.env --env-file /etc/metrics-book/acme.env --project-name acme_metrics --json
 ```
 
-It reads the VM's memory and CPUs from `docker info` and the containers already running outside `acme_metrics`, and the warehouse from `stack.yml`. It keeps a reserve for the OS, Docker and Caddy and every other service's limit, and gives jobs, anfra and Postgres the rest, never less than they need on an 8 GiB VM. Postgres's memory settings, such as `shared_buffers` and `work_mem`, follow its limit.
-Expect exit 0, `warehouse.value` your warehouse, and `services.jobs.memory_mib.value` near three quarters of what the other services leave; `--dry-run` shows the file as a diff first, and `mb sizing show` the same numbers with no file.
+It reads the VM's memory and CPUs from `docker info` and the containers already running outside `acme_metrics`. It keeps a reserve for the OS, Docker and Caddy and every other service's limit, and gives jobs, anfra and Postgres the rest, never less than they need on an 8 GiB VM. Postgres's memory settings, such as `shared_buffers` and `work_mem`, follow its limit.
+Expect exit 0 and `services.jobs.memory_mib.value` near three quarters of what the other services leave; `--dry-run` shows the file as a diff first, and `mb sizing show` the same numbers with no file.
 `sizing.host_too_small` means the VM has less than 8 GiB or 2 CPUs.
 The file is the command's own and holds no secret; it refuses to write over any file it did not write, such as `acme.env`.
 Run it as root so the file stays root-owned beside `acme.env`: compose reads it after `acme.env`, so a name written into it would override that file.

@@ -39,10 +39,10 @@ The approved choices are:
   mart columns that are semantic fields of queryable datasets. Classification
   comes from model/column `meta`, including `pii`, not `syncs.yml`. A bounded
   read grant also covers retention against prune. B5 gains a second reader
-  outside anfra; Postgres requires `warehouse_export_reader`, and DuckDB grants
-  uid 1003 read-only published-input ACLs without build-group access. An owner-login
-  fallback is refused without a separate reviewed exception. Cloud support
-  waits for its warehouse modules and real contract tests.
+  outside anfra: uid 1003 gets read-only published-input ACLs without build-group
+  access. An owner fallback is refused without a separate reviewed exception.
+  The published generation is DuckDB's whatever warehouse builds it, so every
+  project syncs the same way.
 - A dedicated service account per sync, resolved by the API from deployed git.
   The API sync service uses Cerbos and atomically commits `audit_event` and
   grants through Postgres. Jobs checks a fresh single-use grant before every

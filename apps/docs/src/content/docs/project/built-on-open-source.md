@@ -19,9 +19,9 @@ Metrics Book is built on other people's open-source work, and we want everyone t
 
 ### DuckDB, by the DuckDB Foundation and DuckDB Labs
 
-**What it does:** stores and queries the data on the server's own disk and memory. It is the default warehouse.
+**What it does:** stores and queries the data on the server's own disk and memory. It serves every project.
 
-**Why:** it gives one VM the analytical speed of a warehouse, with no service margin and no bill per query. Postgres is tested as the second warehouse from day one, so moving off DuckDB is a setting, not a rewrite.
+**Why:** it gives one VM the analytical speed of a warehouse, with no service margin and no bill per query. The template's SQL is written so that a cloud warehouse can build the same models later.
 
 [duckdb.org](https://duckdb.org) · [MIT](https://github.com/duckdb/duckdb/blob/main/LICENSE)
 

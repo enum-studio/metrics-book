@@ -1,18 +1,20 @@
-"""Serving from a cloud warehouse is gone, not kept beside DuckDB
-(build-in-cloud spec, D10).
+"""Serving from another warehouse is gone, not kept beside DuckDB
+(build-in-cloud spec, D10 and D15).
 
 DuckDB serves every project. Nothing outside the record of that decision and the
-migration that rewrites old projects may still name the gateway, the relay, the
-reader credentials or the staged run that served from another warehouse.
+migration that rewrites old projects may still name what served from a cloud
+warehouse, the Postgres warehouse or the deployment target that needed it.
 """
 
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPOSITORY = Path(__file__).resolve().parents[4]
 
 # Spelled in pieces so this file is not itself a match.
-OLD_PATH = (
+CLOUD_SERVING = (
     "warehouse" + "_gateway",
     "warehouse" + "_relay",
     "reader" + "_service_account",
@@ -22,12 +24,37 @@ OLD_PATH = (
     "WAREHOUSE_BIGQUERY" + "_READER_CREDENTIALS_JSON",
     "WAREHOUSE_SNOWFLAKE" + "_READER_PRIVATE_KEY",
 )
+# The module and its extra, the roles and database, their secrets and
+# provisioning, the traits, and the target with its baked data source.
+POSTGRES_WAREHOUSE = (
+    "warehouses/" + "postgres.py",
+    "warehouses." + "postgres",
+    "dbt-" + "postgres",
+    "warehouse" + "_reader",
+    "warehouse" + "_publisher",
+    "warehouse" + "_publication",
+    "warehouse" + "_diagnostics",
+    "warehouse" + "_benchmark",
+    "benchmark" + "_owner",
+    "publication" + "_control",
+    "04" + "_publication",
+    "sync" + "_postgres",
+    "WAREHOUSE" + "_DATABASE_URL",
+    "WAREHOUSE_EXPORT" + "_READER_DATABASE_URL",
+    "sync" + "_reader_role",
+    "rail" + "way",
+    "builds" + "_in_stack",
+    "image" + "_data_source",
+    "write-" + "data-source",
+)
 
 # Where the old names may still stand, and why.
 ALLOWED = (
-    # Decisions, specs, the changelog and the upgrade guide record what went and why.
+    # Decisions, specs, the record of cut tests, the changelog and the upgrade
+    # guide say what went and why.
     "docs/decisions/",
     "docs/specs/",
+    "docs/build/test-cuts.md",
     "apps/docs/src/content/docs/changelog.md",
     "apps/docs/src/content/docs/guides/upgrading.md",
     # The format 5 migration removes the old names, and its tests hold the old
@@ -35,10 +62,24 @@ ALLOWED = (
     "apps/cli/src/metrics_book/upgrade/format_5.py",
     "apps/cli/src/metrics_book/upgrade/stack_file.py",
     "apps/cli/tests/upgrade/",
+    # A Postgres volume made before format 5, and the proof that its logins stay out.
+    "stack/runner/tests/jobs/fixtures/phase_8_volume/",
+    "stack/runner/tests/jobs/backup_security_test.py",
 )
+# Text that only happens to hold the name.
+SAMPLES = {
+    "warehouse" + "_reader": (
+        # Errors anfra once gave, which redaction must still cover.
+        "apps/api/src/semantic/engine-errors_security_test.ts",
+        "apps/api/src/services/query-caller-sql_security_test.ts",
+        # An invented secret name.
+        "apps/cli/src/metrics_book/secrets/screen_hint_cases.json",
+    ),
+}
 
 
-def test_nothing_names_serving_from_a_cloud_warehouse() -> None:
+@pytest.mark.parametrize("term", [*CLOUD_SERVING, *POSTGRES_WAREHOUSE])
+def test_nothing_names_serving_from_another_warehouse(term: str) -> None:
     found = subprocess.run(
         [
             "git",
@@ -46,10 +87,11 @@ def test_nothing_names_serving_from_a_cloud_warehouse() -> None:
             "-n",
             "-i",
             "-F",
-            *(word for term in OLD_PATH for word in ("-e", term)),
+            "-e",
+            term,
             "--",
             ".",
-            *(f":(exclude){path}" for path in ALLOWED),
+            *(f":(exclude){path}" for path in (*ALLOWED, *SAMPLES.get(term, ()))),
         ],
         cwd=REPOSITORY,
         capture_output=True,
@@ -58,6 +100,6 @@ def test_nothing_names_serving_from_a_cloud_warehouse() -> None:
     )
     assert found.returncode in (0, 1), found.stderr
     assert found.stdout == "", (
-        "Serving from a cloud warehouse was removed (build-in-cloud spec, D10): "
-        "DuckDB serves every project:\n" + found.stdout
+        "Serving from another warehouse was removed (build-in-cloud spec, D10 and "
+        "D15): DuckDB serves every project:\n" + found.stdout
     )

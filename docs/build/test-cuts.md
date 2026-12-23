@@ -1,5 +1,15 @@
 # Test cuts
 
+## The `postgres` warehouse and serving from a cloud warehouse (23 December 2026)
+
+Both are deleted ([D10 and D15](../specs/2026-12-23-build-in-cloud-serve-duckdb.md)).
+The end-to-end groups and cases named `postgres` below, and the test files of the
+gateway, the relay, the cloud publishes and anfra's cloud dialects, went with the code
+they tested. Their rows and timings stay as a record. Nothing else measures less: a
+test that ran on both warehouses keeps its `duckdb` case, and a security test whose
+subject stays was ported.
+
+
 ## The anfra upgrade compares with the previous pin (16 December 2026)
 
 The baseline was anfra 0.14.2, which cannot open today's marts. It is now the pin
@@ -49,7 +59,7 @@ changes, under `--only`, and on every release run.
 | Non-security files of the `pytest apps/cli` shards (7,766 of 14,934 tests) | CLI commands, checks, templates and dev tooling outside their security files | Every `*_security_test.py` in those shards: 7,168 tests, the same count a whole shard collects |
 | Non-security files of the `pytest stack/runner` shards (1,941 of 4,851 tests) | Runner jobs, catalog, warehouses and lanes outside their security files; `pytest stack/runner: lanes` keeps 61 of 363 | Every runner `*_security_test.py`: 2,910 tests |
 | `vitest apps/web: stack_admin`, `stack_shell` and the non-security files of `stack_catalog` | The web screens against a seeded stack | `src/reports/host_security_test.stack.test.ts`; the web unit project runs whole |
-| e2e `main_semantic_duckdb` and the six `main_semantic_oracles_*` groups | Semantic filters on the main project and the full warning sweep | `sample_postgres` runs the semantic filters on Postgres at the sample scale |
+| e2e `main_semantic_duckdb` and the six `main_semantic_oracles_*` groups | Semantic filters on the main project and the full warning sweep | Nothing end to end since `sample_postgres` went on 23 December 2026; the row rule and plan security tests in `apps/api` run in every full run |
 | e2e `main_conventions_duckdb` | The house style proof on a running stack | `mb check` convention rules on files, every light and full run |
 | e2e `reverse_etl_sync_*`, `reverse_etl_replay_*`, `reverse_etl_legacy_duckdb` | Reverse ETL sends, replay after a crash, and the legacy lane, end to end | The sync sender, worker and destination security tests in `pytest stack/runner: syncs` (715 tests) |
 | e2e `anfra_upgrade_duckdb`, `anfra_upgrade_grouped_duckdb` | An anfra pin change against approved numbers | Release runs, and the light set when the pin changes |
@@ -58,7 +68,7 @@ changes, under `--only`, and on every release run.
 The full run keeps the e2e groups that hold a `*_security_test` case
 (`FULL_RUN_GROUPS` in `stack/e2e/e2e_selection.py`; `test_e2e_selection.py`
 fails if one is left out), `template_removal` (rule 9) and `no_stack`.
-`main_duckdb` and `sample_postgres` are the core path on each warehouse.
+`main_duckdb` is the core path.
 
 Predicted, with the scheduler simulator on the recorded durations and each
 narrowed shard scaled by its share of tests: 59 minutes on 8 slots, 56 once
@@ -156,7 +166,7 @@ Image builds run in the Docker daemon, so a check's `cpu_ms` and `container_cpu_
 
 Ordinary Python callers use `testkit_postgres` and `testkit_cerbos`, each
 session scoped, so each worker starts one of each when requested. The runner's
-`server` fixture adds its publisher environment over the shared Postgres.
+`server` fixture is the shared Postgres.
 The CLI compiler borrows the shared Cerbos for repository policies. The agent
 eval grader keeps a networkless compiler for untrusted policies. No security
 assertion is removed. TypeScript keeps `apps/api/test/database.ts`.
@@ -193,7 +203,6 @@ are neither Postgres nor Cerbos; those are identified here explicitly.
 | `apps/cli/tests/check/cerbos_compile_security_test.py` | `test_untrusted_policy_tool_has_no_network` | Proves the grader's tool container has no network; it retains the grader's separate lifecycle. |
 | `apps/cli/tests/test_docker_cleanup.py` | `test_session_audit_refuses_owned_images_containers_and_volumes`, `test_a_session_without_a_manifest_fails_when_it_leaks_a_run_tag` | Uses the Cerbos image only as a pinned image to prove Docker ownership auditing and cleanup. |
 | `stack/e2e/test_e2e_selection.py` | `test_project_image_cleanup_preserves_another_runs_tags`, `test_dead_e2e_run_sweep_removes_only_exact_recorded_objects` | Uses the Cerbos image only as a pinned image to prove exact image and container cleanup ownership. |
-| `apps/cli/tests/dev/postgres_image_security_test.py` | `test_postgres_starts_without_root` | Proves the product Postgres image starts and restarts with the correct volume owner and runtime user. |
 | `apps/cli/tests/dev/compose_runtime_security_test.py` | `runtime_stack` | Uses the Postgres image to exercise real Compose startup and diagnostic refusals with the test's exact environment. |
 | `apps/cli/tests/secrets/test_provision.py` | `test_each_login_reaches_a_server_made_from_the_host_file` | Proves the generated host bootstrap settings initialize logins that can authenticate to that server. |
 | `stack/e2e/e2e_support.py` | `dev_up`, `running_stack`, `GroupStacks.start` | Full-stack lifecycle proofs exercise the product's build, startup, health and reset paths. Their Postgres and Cerbos belong to that stack. |
@@ -264,8 +273,6 @@ or `make_project`:
 - `stack/runner/tests/jobs/sync_packaging_security_test.py`: three callers.
 - `stack/runner/tests/jobs/template_access_security_test.py`: one caller. The
   template install stays, because install and removal are the subject.
-- `stack/runner/tests/test_write_data_source.py`: one caller.
-- `stack/runner/tests/warehouses/image_data_source_cloud_security_test.py`: one caller.
 - `stack/tests/api_image_files_security_test.py`: one caller.
 - `stack/tests/compose_security_test.py`: one caller.
 - `stack/tests/jobs_packages_security_test.py`: two callers.
@@ -782,7 +789,6 @@ every one of them. The setup guard does not flag it, so it is listed here.
 | `stack/e2e/reverse_etl_support.py::fixture_image` | setup.image_build | Shared image setup (phase 5, partial): Its context holds a certificate and key made fresh each run on that run's `mb build --core` image, so its key never repeats; a shared entry would only outlive the run |
 | `stack/e2e/test_e2e_selection.py::test_dead_e2e_run_sweep_removes_only_exact_recorded_objects` | setup.service | Uses the Cerbos image only as a pinned image to prove exact image and container cleanup ownership. |
 | `stack/e2e/test_e2e_selection.py::test_image_tag_kept_while_a_container_uses_it_then_swept` | setup.image_build | Shared image setup (phase 5, partial): Proves a unique tag's deletion after container removal; testkit's shared lease would prevent that deletion |
-| `stack/e2e/test_e2e_selection.py::test_postgres_sample_previews_one_report_and_no_page` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
 | `stack/e2e/test_end_to_end.py` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
 | `stack/e2e_real/conftest.py` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
 | `stack/monitoring/tests/monitoring_compose_security_test.py::native_monitoring_checks` | setup.service | Brings up the product's monitoring compose file; its services as configured are the subject |
@@ -878,21 +884,6 @@ warned pairs the sweep pins. What it no longer measures: that these three
 warnings leave the metric's numbers unchanged. Each pair must still be
 observed warned and moved in every full sweep, so the approval fails once the
 warning or the split changes.
-
-## Plan allowlist proof names Postgres shapes over the anfra budget
-
-`stack/e2e/test_semantic_filters.py::test_every_template_metric_passes_the_plan_allowlist`
-asks one query per template metric and shape on each warehouse. On the Postgres
-sample, about ten shapes of `number_of_active_customers` and its kin do not
-answer within the api's 30 s anfra budget (VM proofs of 5a87677 and dfbdf86,
-6 December 2026, retried four times each). The proof names them in its summary
-and fails when a refusal appears, when any other shape goes unanswered, when
-more than ten time out on Postgres, or when any times out on DuckDB. What it no
-longer measures: those shapes' plans through the running stack. Their plans
-are still proved compile-only on Postgres by
-`apps/api/src/semantic/masked-plan-functions_security_test.ts`, which compiles
-every template metric there. Making those queries answer within the budget on
-Postgres is a follow-up.
 
 ## Own-font proof serves a stand-in api (design kit, step 6)
 

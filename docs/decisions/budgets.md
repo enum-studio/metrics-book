@@ -508,7 +508,7 @@ The e2e sample loads no records, so the source total takes the new share.
 Applying both formulas to every plan month of the e2e answers reproduces
 every day before and after, and only these two pairs change.
 
-The measurement: `dev_build.sh --warehouse duckdb --budget-records --keep DIR
+The measurement: `dev_build.sh --budget-records --keep DIR
 "+fct_planning_base__daily_targets"` builds the new model. The old values are
 the old model's formula applied to the same `fct_planning_base__targets` rows
 (the base before the wave could not be built as a checkout here), without

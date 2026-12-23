@@ -1,13 +1,14 @@
 # Provision sync database identities
 
-`stack/postgres/init/03_sync_roles.sql` provisions three worker identities.
+`stack/postgres/init/03_sync_roles.sql` provisions two worker identities and one
+name nothing uses, `warehouse_export_reader`.
 It also provisions NOLOGIN `sync_owner`, with only migrator allowed to assume
 it explicitly, without inheritance or membership administration. App migration
 0039 grants its required DML and transfers the sync security-definer functions.
 NOLOGIN `chain_owner` is provisioned under the same rules. App migration 0151
 gives it the few column rights `request_chain` needs and makes it that
 function's owner. Provision it before that migration, on every project.
-The worker identities receive CONNECT only. The script creates no tables,
+The two worker identities receive CONNECT only. The script creates no tables,
 functions, worker or delivery path.
 Projects without syncs, connection actions or enabled notification channels need
 no new secret and keep these roles NOLOGIN.
@@ -18,7 +19,7 @@ no new secret and keep these roles NOLOGIN.
 | `sync_result_writer` | `metrics_book` | The app grant migration grants only constrained result-event insertion, never decision insertion or audit-history reads. |
 | `warehouse_export_reader` | none | Nothing. It is a name only, with no login, password, membership or right on any database, because migration `0038_reverse_etl.sql` stops without it. |
 
-The three worker roles start NOLOGIN, NOINHERIT, NOSUPERUSER, NOCREATEDB,
+All three roles start NOLOGIN, NOINHERIT, NOSUPERUSER, NOCREATEDB,
 NOCREATEROLE, NOREPLICATION and NOBYPASSRLS, without passwords or memberships.
 CONNECT exposes no app tables, audit history or source schemas.
 No owner-login fallback is approved.
@@ -27,14 +28,16 @@ The script is transactional. Its advisory lock serializes calls in the same
 database. First start connects to `POSTGRES_DB`; the operator step connects to
 `metrics_book`, so those calls do not share a lock. A cross-database race to
 create a role fails closed at `CREATE ROLE` and rolls back; retry the script.
-Reruns preserve compatible roles, passwords, LOGIN settings and memberships.
+Reruns preserve compatible roles, passwords, LOGIN settings and memberships of the
+two worker identities. They take LOGIN and the password from `warehouse_export_reader`,
+which a volume from before project format 5 can still hold.
 A worker role with elevated attributes, INHERIT, global or per database settings,
 memberships in either direction or object ownership causes a refusal.
 The script does not repair that state or reset any existing identity.
 A person must review unexpected privileges before retrying.
 The cluster script does not certify existing object ACLs. Before activation,
-the app grant migration and retained-run grant lifecycle must verify those ACLs
-through their security tests.
+the app grant migration must verify those ACLs
+through its security tests.
 
 ## Fresh volumes
 
@@ -87,8 +90,8 @@ does not authorize activation or introduce undeclared environment variables.
 Action-only and notification-only images enable the isolated jobs sender without
 enabling the API's reverse-ETL approval workflow. Their jobs catalog needs no
 sync owner or CODEOWNERS file. Startup requires `SYNC_GRANT_DATABASE_URL` for
-`sync_grant_consumer`; it does not require `SYNC_RESULT_WRITER_DATABASE_URL` or a
-warehouse export reader when there are no syncs. Existing identity, credential
+`sync_grant_consumer`; it does not require `SYNC_RESULT_WRITER_DATABASE_URL` when
+there are no syncs. Existing identity, credential
 size, definition digest, monitoring and private-state checks still apply.
 
 After reviewing the project and this sensitive-path change, a person runs:
@@ -103,8 +106,8 @@ The dry run lists names, roles and paths only. The same command without
 `--dry-run` prepares missing passwords and jobs URLs; it never contacts Postgres.
 The override is required for both env and sops. Infisical retains its existing
 manual operator setup. Connection actions and notifications select only
-`sync_grant_consumer`. Actual sync declarations also select `sync_result_writer`;
-only Postgres syncs select `warehouse_export_reader`. The API receives none of
+`sync_grant_consumer`. Actual sync declarations also select `sync_result_writer`.
+Nothing selects `warehouse_export_reader`. The API receives none of
 these credentials. Existing URL/password pairs are preserved; a URL without its
 matching host password refuses before writing.
 

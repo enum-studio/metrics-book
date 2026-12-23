@@ -60,7 +60,7 @@ Size the stack from the deployment server, into a third file of `../files/`. On 
 mb sizing apply --to ../files/mb.sizing.env --env-file .env --project-name <app> --json
 ```
 
-It reads the server's memory and CPUs from `docker info`, every container outside `<app>`, the platform's own included, and the warehouse from the checkout's `stack.yml`. It keeps a reserve for the OS and Docker, and gives jobs, anfra and Postgres what the other services leave, never less than they need on an 8 GiB server; on a `postgres` warehouse Postgres gets the build's share.
+It reads the server's memory and CPUs from `docker info` and every container outside `<app>`, the platform's own included. It keeps a reserve for the OS and Docker, and gives jobs, anfra and Postgres what the other services leave, never less than they need on an 8 GiB server.
 The file holds no secret, and the command refuses to write over a file it did not write.
 Run it again after each upgrade and after resizing the server, then redeploy.
 Settings in the Environment tab change it: `MB_STACK_MEMORY` and `MB_STACK_CPUS` for the whole stack (`24g`, `50%`), `MB_STACK_CPU_MODE`, and the pins `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS`, `MB_API_MEMORY`, `MB_API_CPUS`, `MB_POSTGRES_MEMORY`, `MB_POSTGRES_CPUS` and `MB_CERBOS_CPUS`. `mb sizing show --env-file .env --json` checks them before you redeploy. The API defaults to a quarter of the budget's cores, from 1 to 4, and to a sixteenth of the memory budget, up to 2 GiB; with more memory it runs more warehouse queries at once. Postgres and Cerbos get a quarter of the budget's cores, up to 4 and 2.
@@ -87,7 +87,7 @@ Jobs writes as uid 1001 and `create_host_path: false` prevents Compose from crea
 Set sign-in provider settings on api as described in shared preparation.
 In [Dokploy's Domains tab](https://docs.dokploy.com/docs/core/docker-compose/domains), choose api, port 3000.
 Dokploy adds Traefik labels and attaches api to `dokploy-network`; inspect Preview Compose before deploying.
-Keep app, query, data and warehouse internal; do not attach other services to that proxy network.
+Keep app, query and data internal; do not attach other services to that proxy network.
 Set `TRUSTED_PROXIES` to Traefik's actual peer address on that network, never every address.
 For Coolify, attach Traefik to api's edge network and verify the actual peer before setting proxy trust.
 To scrape Dokploy's Traefik, also attach it to the `monitoring` network and use `dokploy-traefik` in `TRAEFIK_METRICS_URL`.

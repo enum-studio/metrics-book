@@ -198,10 +198,9 @@ def _sync_examples(project_root: Path) -> list[dict[str, object]]:
 
 
 def compile_context(project_root: Path) -> bytes:
-    """What anfra compiles for besides the AML: the warehouse in stack.yml, which
-    anfra's data source names (mbr write-data-source). anfra's version and the
-    week's first day are in the api's compiler stamp, and the timezone is
-    always UTC."""
+    """What anfra compiles for besides the AML: the warehouse in stack.yml. anfra's
+    version and the week's first day are in the api's compiler stamp, and the
+    timezone is always UTC."""
     stack = project_root / STACK_FILE
     warehouse = (
         parse_stack(stack.read_text(), allow_missing_search=True).warehouse

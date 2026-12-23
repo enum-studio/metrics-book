@@ -1371,9 +1371,8 @@ environment, or from `.env` at the repo's root
 ([upstream design](https://github.com/holistics/anfra/blob/v0.25.0/docs/designs/data-sources-env.md)). But a `postgresql` source with no `password` logged in with
 `PGPASSWORD` from anfra's environment. Other libpq variables were not tried.
 The worker and serve_init write the data-source manifest in the protected
-config volume; the project's anfra image contains only a link to it. On DuckDB
-it contains a per-run catalog path and no secret. On Postgres it can leave
-out the password, which the anfra container then gets as `PGPASSWORD`.
+config volume; the project's anfra image contains only a link to it. It holds a
+per-run catalog path and no secret, and anfra's entrypoint removes every `PG*` name.
 
 For `apps/api/src/semantic/types.ts`: `core.query` answers numbers as strings
 with every digit and dates as `"2024-10-01"`, and its `arrow_type` carries
