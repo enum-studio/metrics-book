@@ -14394,6 +14394,12 @@ before.
   day and holds the most a call can cost, under one row lock, so calls at the
   same time cannot pass a limit that one call alone could not. A call that
   times out or reports no usage keeps its hold. A missing limit row refuses.
+- A person has one question in flight. The same function refuses a second one
+  while a row of theirs has no outcome and is younger than 30 seconds, so it
+  holds across api processes and restarts, and a process that died blocks its
+  person for no longer than that.
+- `ask_in_search_rate` writes Yes or No on the asker's own settled row and
+  nothing else.
 - What `api_rw` can still do: call reserve and settle with any person and any
   amount. A compromised api can fill the ledger until everyone is refused, or
   settle held calls at 0 and so spend past a limit; it also holds the provider

@@ -470,6 +470,9 @@ matters only near a limit and for questions asked at the same moment.
   kind, cost, purpose and request id. Never the question's text.
 - The core also fixes 5 questions per person a minute and 500 characters a
   question.
+- **One question in flight per person,** held by the database: the reserve
+  refuses while the person has a row with no outcome that is younger than 30
+  seconds, the call's deadline and a margin.
 
 **The project limit covers all AI spend,** Ask AI and the search embeddings in
 `embedding_usage`. When it is reached, Ask AI stops and search matches on words.

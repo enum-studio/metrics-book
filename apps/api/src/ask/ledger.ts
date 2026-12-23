@@ -8,7 +8,8 @@ import type { AskSettings } from "./settings.js";
 /** The limit a call would pass: the one that lasts longest. */
 export type LimitReached = "person_month" | "project_month" | "project_day";
 
-export type Held = { useId: string } | { refused: LimitReached };
+/** `in_flight`: the person's last question is not settled yet. */
+export type Held = { useId: string } | { refused: LimitReached | "in_flight" };
 
 export type Settlement = {
   /** The model that answered, where the provider said. */
@@ -53,7 +54,7 @@ export function createAskLedger(pool: Database) {
         rows: [row],
       } = await pool.query<{
         use_id: string | null;
-        refused: LimitReached | null;
+        refused: LimitReached | "in_flight" | null;
       }>(
         "select use_id, refused from public.ask_in_search_reserve($1,$2,$3,$4,$5)",
         [
@@ -86,6 +87,21 @@ export function createAskLedger(pool: Database) {
           done.durationMs,
         ],
       );
+    },
+
+    /** The person's Yes or No; false when the question is not theirs or not settled. */
+    async rate(
+      useId: string,
+      personId: string,
+      right: boolean,
+    ): Promise<boolean> {
+      const {
+        rows: [row],
+      } = await pool.query<{ rated: boolean }>(
+        "select public.ask_in_search_rate($1,$2,$3) as rated",
+        [useId, personId, right],
+      );
+      return row?.rated === true;
     },
 
     /** Whether the limits, and search's share of them, leave a search embedding. */
