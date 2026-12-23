@@ -18,7 +18,10 @@ page leaves one out. A guide (`--kind guide`) needs none, and a sub page without
 When you add a data block (`kpi_tiles`, `trend`, `table`, `pivot`, `map`,
 `waterfall`, `bridge`, `drivers`, `statement`, `profit_and_loss`, `metric_card`
 or `custom`), write its `about:`, and a `title:` of at most 32 characters where
-its section holds several blocks (`kpi_tiles` that share a row take none):
+its section holds several blocks (`kpi_tiles` that share a row take none). A
+title is the author's choice: search finds a block without one by its questions
+and metrics.
+
 
 ```yaml
 - table:
