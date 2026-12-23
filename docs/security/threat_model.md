@@ -1829,18 +1829,20 @@ file and grants no read or write operation.
 - Each browser session a person ends writes one row: `sign_out` for signing out,
   `end_session` for ending one or more in the session routes. It names the
   session that ended and the one the request came with, and holds no token
-  (`auth/session-audit.ts`). Sign out everywhere writes one `sign_out_everywhere`
-  row for them all, and a new password ends them under `password_set`. The session
-  ends first. If the row cannot be
+  (`auth/session-audit.ts`). The session ends first. If the row cannot be
   written, that is logged and the session stays ended, because a refusal would
-  keep somebody signed in on a computer they are leaving. A session that reaches
+  keep somebody signed in on a computer they are leaving. Two others end sessions
+  the other way round: sign out everywhere is recorded under
+  `sign_out_everywhere` before it runs and after, and a new password under
+  `password_set` in the transaction that ends the sessions. If the first of those
+  rows cannot be written, the request is refused and the sessions stay. A session that reaches
   its end by itself writes nothing (`session-audit_security_test`). An admin who
   signs out while viewing as another person gets the row for their own session,
   and the end of the view is in the impersonation record. Without the cookie that
   names the admin, only the view ends, and nothing says that the person viewed
   signed out. Two requests that end one session at the same moment can each write
   a row. The library deletes a person's sessions even when it could not read them
-  first; then no row is written. A view that the viewed person ends with their
+  first, or when they are more than 10,000; then no row is written for those. A view that the viewed person ends with their
   other sessions gets an `end_session` row, and its impersonation record stays
   open until the admin's next request.
 - An ordinary CLI sign-in (`metrics:read`) is not read only. Within the

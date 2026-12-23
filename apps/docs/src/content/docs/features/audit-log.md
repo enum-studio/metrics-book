@@ -7,7 +7,7 @@ description: Every data request, allowed or refused, is a row in the audit log b
 
 Each row says who asked, through which way in, for which dataset, and what Cerbos decided. It keeps a hash of the query, the metrics asked for and the size of the answer, not the rows. If the row cannot be written, the request is refused.
 
-Connecting an app or the command line is on record too. Each time a person presses Allow or Deny, a row says who answered, for which app, with which scopes and from which browser session. Signing in, signing out and ending another browser session each leave a row as well.
+Connecting an app or the command line is on record too. Each time a person presses Allow or Deny, a row says who answered, for which app, with which scopes and from which browser session. Signing in, signing out and ending another browser session each leave a row as well. A sign-out still goes through if its row cannot be written.
 
 ## Read it where you work
 
