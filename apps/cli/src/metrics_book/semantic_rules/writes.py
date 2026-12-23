@@ -45,6 +45,7 @@ from metrics_book.project.action_policies import (
     written_answers,
 )
 from metrics_book.project.action_questions import EVERYONE, for_everyone
+from metrics_book.project.app_operations import app_documents
 from metrics_book.project.connection_operations import (
     connection_problems,
     operation_reads,
@@ -72,6 +73,7 @@ from metrics_book.project.syncs import origin_problem
 from metrics_book.project.writes import (
     SCHEMAS,
     WriteDefinition,
+    app_signing_key,
     connection_secret,
     read_writes,
 )
@@ -769,7 +771,10 @@ def check_writes(
                 )
 
     declared_secrets: set[str] | None = set()
-    if connections:
+    app_actions = [
+        d for d in definitions["actions"].values() if "app" in d.document["target"]
+    ]
+    if connections or app_actions:
         manifest = root.parent / "secrets.yml"
         try:
             declared_secrets = (
@@ -998,6 +1003,53 @@ def check_writes(
             f"If it does change something at the service, {ways}, or {missing}. If "
             "it only reads, say does: read in the action.",
         )
+
+    def check_reserved(d: WriteDefinition) -> None:
+        if any(field["name"] == "entity_key" for field in d.document["fields"]):
+            refuse(
+                d,
+                "field_reserved",
+                "fields.entity_key",
+                "entity_key",
+                "entity_key is the row's key, so no field takes that name",
+                "Rename the field.",
+            )
+
+    def check_app(d: WriteDefinition) -> None:
+        """The operation is one that the app's file declares, and its key has a name."""
+        name, operation = (d.document["target"][key] for key in ("app", "operation"))
+        key = app_signing_key(name)
+        if declared_secrets is not None and key not in declared_secrets:
+            refuse(
+                d,
+                "secret_undeclared",
+                "target.app",
+                key,
+                "What is sent to an app is signed, and the name of its key is "
+                "declared in secrets.yml",
+                f"Declare {key} in secrets.yml with used_by: [jobs]. Its value is "
+                "whsec_ and base64, as Standard Webhooks writes one.",
+            )
+        try:
+            apps = app_documents(root.parent)
+        except ProjectError:
+            return  # The apps check names what is wrong with the file.
+        if unknown(d, "target.app", name, apps, "app"):
+            return
+        operations = apps[name].get("operations", {})
+        if unknown(d, "target.operation", operation, operations, "operation"):
+            return
+        listed = apps[name].get("actions")
+        if listed is not None and d.name not in listed:
+            refuse(
+                d,
+                "app_unlisted",
+                "target.app",
+                name,
+                f"apps/{name}.yml lists the actions its page may ask for, and this "
+                "one on its own operation is not among them",
+                f"Add {d.name} under actions in apps/{name}.yml.",
+            )
 
     def check_handler(d: WriteDefinition) -> None:
         """The handler's file, read and not run: `mb actions test` runs it."""
@@ -1321,7 +1373,7 @@ def check_writes(
                 continue
             # Whoever may write the record may run an action for everyone.
             if not for_everyone(doc) and not (
-                set(other.document["roles"]) & set(doc["roles"])
+                set(other.document["roles"]) & set(doc.get("roles", ()))
             ):
                 continue
             about = dimensions.get(str(record.document.get("entity")))
@@ -1338,7 +1390,7 @@ def check_writes(
         """`roles: everyone` stands alone, and only where a policy decides."""
         doc = d.document
         if not for_everyone(doc):
-            if EVERYONE in doc["roles"]:
+            if EVERYONE in doc.get("roles", ()):
                 others = [role for role in doc["roles"] if role != EVERYONE]
                 refuse(
                     d,
@@ -1759,6 +1811,11 @@ def check_writes(
             )
         check_everyone(d)
         check_decide_on(d)
+        if "app" in target:
+            check_app(d)
+            check_scope(d, "update", {})
+            check_reserved(d)
+            continue
         if "records" in target:
             if unknown(d, "target.records", target["records"], records, "record_type"):
                 continue
@@ -1903,16 +1960,8 @@ def check_writes(
             check_result(d)
             if handled:
                 check_handler(d)
+            check_reserved(d)
             declared = {f["name"] for f in doc["fields"]}
-            if "entity_key" in declared:
-                refuse(
-                    d,
-                    "field_reserved",
-                    "fields.entity_key",
-                    "entity_key",
-                    "entity_key is the row's key, so no field takes that name",
-                    "Rename the field.",
-                )
             # A create, or a read about nothing in the warehouse, has no row.
             action_fields = declared | (
                 set() if starts_from_nothing(doc) else {"entity_key"}

@@ -56,10 +56,12 @@ from metrics_book.project.action_questions import (
     decimal,
     for_everyone,
     run_question,
+    runs_by_permission,
     safe_number,
     submit_question,
     unit_columns,
 )
+from metrics_book.project.app_operations import app_documents, compiled_app_target
 from metrics_book.project.policy_reads import CORE_ATTRIBUTES, policy_attributes
 from metrics_book.project.writes import SCHEMAS, read_writes
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
@@ -88,8 +90,8 @@ class Rule:
 class Answer:
     # None where a value the answer rests on was not given.
     allowed: bool | None
-    # "roles", "within" or "policy": what said no, or said yes last. "fields" where
-    # only a required field was left out.
+    # "roles", "permission", "within" or "policy": what said no, or said yes last.
+    # "fields" where only a required field was left out.
     decided_by: str
     policy: str | None = None
     rules: tuple[Rule, ...] = ()
@@ -140,6 +142,9 @@ def load_action(root: Path, name: str) -> tuple[dict[str, Any], Does | None]:
         # Whoever owns a record of the type may run it too, and mb build says who.
         built = json.loads(page_catalog_json(root))["actions"]
         action["roles"] = next(e["roles"] for e in built if e["name"] == name)
+    if runs_by_permission(action):
+        target = compiled_app_target(action["target"], app_documents(root))
+        action |= {"roles": [], "target": target}
     connections = {e.name: e.document for e in read_writes(root, "connections")}
     return action, action_facts(action, connections).get("does")
 
@@ -351,6 +356,9 @@ def answer(
     asked = tuple(questions)
     answers = ask(root, asked)
     allowed, _ = answers[0]
+    if runs_by_permission(action) and not (allowed and asker.kind == "person"):
+        no = _not_held(action["target"], asker)
+        return Answer(False, "permission", refusals=(no,), questions=asked)
     if for_everyone(action) and not (allowed and asker.kind == "person"):
         return Answer(False, "roles", refusals=(_no_person(asker),), questions=asked)
     if not allowed:
@@ -539,6 +547,29 @@ def _no_person(asker: Asker) -> Refusal:
         ", ".join(asker.roles),
         f"{SHARED_POLICY} lets nobody run an action that says roles: everyone",
         f"Add under rules: {EVERYONE_LINES}",
+    )
+
+
+def _not_held(target: Mapping[str, Any], asker: Asker) -> Refusal:
+    """Why somebody may not run an app's operation. The api refuses whoever is no
+    person before it asks Cerbos."""
+    if asker.kind != "person":
+        return Refusal(
+            codes.ACTIONS_REFUSED,
+            "--service-account",
+            "true",
+            "Only a person runs an action on an app's operation",
+            "Ask for a person.",
+        )
+    app, permission = target["app"], target["permission"]
+    return Refusal(
+        codes.ACTIONS_REFUSED,
+        "--role",
+        ", ".join(asker.roles),
+        f"The operation asks for the permission {permission}, which apps/{app}.yml "
+        f"gives to: {', '.join(target['roles']) or 'nobody'}",
+        "Ask with one of these roles, or give the permission another role in "
+        f"apps/{app}.yml.",
     )
 
 

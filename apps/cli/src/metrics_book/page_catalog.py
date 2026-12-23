@@ -22,6 +22,7 @@ from metrics_book.project.app_files import (
     compiled_app,
     load_app_files,
 )
+from metrics_book.project.app_operations import compiled_app_target
 from metrics_book.project.connection_operations import operation_digest
 from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import definition_inputs, require_project_files
@@ -835,6 +836,12 @@ def page_catalog_json(project_root: Path) -> str:
             compiled.pop("does", None)
             compiled |= compiled_kind(document, connections)
             compiled |= compiled_handler(project_root, definition.name, document)
+            if "app" in document["target"]:
+                # No role of its own: the api asks who holds the permission.
+                compiled["roles"] = []
+                compiled["target"] = compiled_app_target(
+                    document["target"], {app.name: app.document for app in apps}
+                )
         if (
             definition.folder == "records"
             and compiled["edit"] == "owner"

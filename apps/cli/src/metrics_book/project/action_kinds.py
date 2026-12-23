@@ -15,11 +15,12 @@ from typing import Any, Literal
 
 from metrics_book.project import validate
 from metrics_book.project.action_handlers import Handler, load_handler
+from metrics_book.project.app_operations import load_app_operation
 from metrics_book.project.connection_operations import (
     ConnectionOperation,
     load_connection_operation,
 )
-from metrics_book.project.writes import read_writes
+from metrics_book.project.writes import app_target, read_writes
 
 Does = Literal["create", "read", "update", "delete"]
 
@@ -37,7 +38,8 @@ def action_does(
 
 
 def action_connections(document: Mapping[str, Any]) -> tuple[str, ...]:
-    """The services an action calls, the first of which a bare operation is on."""
+    """The connections an action calls, the first of which a bare operation is on.
+    () for one on a record or on an app's operation."""
     target = document["target"]
     if "connections" in target:
         return tuple(target["connections"])
@@ -58,6 +60,8 @@ def action_uses(document: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
     """Each operation an action on a connection may call, with its connection. The
     schema asks for `uses` beside a handler, which has no operation of its own."""
     target = document["target"]
+    if "app" in target:
+        return ((target["app"], target["operation"]),)
     names = document.get("uses") or [target["operation"]]
     first = action_connections(document)[0]
     pairs = []
@@ -96,7 +100,7 @@ def _target_operation(
     document: Mapping[str, Any], connections: Mapping[str, Mapping[str, Any]]
 ) -> Mapping[str, Any] | None:
     target = document["target"]
-    if "handler" in target:
+    if "app" in target or "handler" in target:
         return None
     return _declared_operation(connections, target["connection"], target["operation"])
 
@@ -104,7 +108,10 @@ def _target_operation(
 def action_deletes(
     document: Mapping[str, Any], connections: Mapping[str, Mapping[str, Any]]
 ) -> bool:
-    """Whether an action on a connection can delete, by its word or by a call."""
+    """Whether an action on a connection can delete, by its word or by a call. An
+    app's operation says nothing of it, and is always asked about first."""
+    if "app" in document["target"]:
+        return False
     if document.get("does") == "delete":
         return True
     if "handler" not in document["target"]:
@@ -122,6 +129,13 @@ def action_facts(
     {} for one on a record, where each request creates, changes or hides."""
     if "records" in document["target"]:
         return {}
+    if "app" in document["target"]:
+        # It starts from the key of an object the app has, which no mart may hold.
+        return {
+            "does": "update",
+            "starts_from": "key",
+            "uses": [".".join(pair) for pair in action_uses(document)],
+        }
     return {
         "does": action_does(document, _target_operation(document, connections)),
         "starts_from": "nothing" if starts_from_nothing(document) else "row",
@@ -207,7 +221,7 @@ class ActionCallRefusedError(ValueError):
 
 @dataclass(frozen=True)
 class DeclaredAction:
-    """One action on a connection as its deployed file says, for the sender."""
+    """One action that sends, as its deployed file says, for the sender."""
 
     root: Path
     name: str
@@ -221,6 +235,8 @@ class DeclaredAction:
     # Both set for an action with a handler, and only there.
     handler: Handler | None = None
     digest: str = ""
+    # The app whose operation it is, in place of a connection.
+    app: str | None = None
 
     def operation(self, connection: str, operation: str) -> ConnectionOperation:
         """The operation to call, or a refusal. Every call of an action goes through
@@ -230,6 +246,8 @@ class DeclaredAction:
             or (connection, operation) not in self.uses
         ):
             raise ActionCallRefusedError("action_operation_undeclared")
+        if self.app is not None:
+            return load_app_operation(self.root, connection, operation)
         found = load_connection_operation(self.root, connection, operation)
         if self.reads_only and not found.reads:
             raise ActionCallRefusedError("action_read_writes")
@@ -244,7 +262,8 @@ def load_declared_action(root: Path, name: str) -> DeclaredAction:
         raise ValueError("action_missing")
     document = definition.document
     validate(str(definition.path), document, "action")
-    connections = action_connections(document)
+    app = app_target(document)
+    connections = action_connections(document) if app is None else (app,)
     if not connections:
         raise ValueError("action_target")
     declared = DeclaredAction(
@@ -257,6 +276,7 @@ def load_declared_action(root: Path, name: str) -> DeclaredAction:
         connections,
         ActionLimits.of(document),
         action_scope(document),
+        app=app,
     )
     if "handler" not in document["target"]:
         return declared
