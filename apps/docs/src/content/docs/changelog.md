@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- In the rows behind a number, a part that keeps some rows of a metric has that metric's name, such as "Members who left". It used to be called after the first field of its condition, such as "Count of Is test". Where two parts would read the same, the narrower one says "(filtered)"
 
 ## 0.5.35 (2026-12-23)
 

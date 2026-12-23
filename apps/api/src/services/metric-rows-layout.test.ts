@@ -166,6 +166,7 @@ const SUM: RowList = {
   aql: "sales",
   number: "sales",
   name: "sales",
+  narrows: null,
   present: null,
   of: null,
   reads: [],
