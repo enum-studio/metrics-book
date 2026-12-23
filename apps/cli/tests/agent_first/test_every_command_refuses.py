@@ -69,6 +69,7 @@ REFUSALS = [
     ("apps list", 2, NOT_A_PROJECT),
     ("apps show purchasing", 2, NOT_A_PROJECT),
     ("apps new purchasing", 2, NOT_A_PROJECT),
+    ("apps feed purchasing", 2, NOT_A_PROJECT),
     ("apps verify purchasing", 2, NOT_A_PROJECT),
     ("python-packages-lock", 2, NOT_A_PROJECT),
     ("upgrade 9.8.7", 2, NOT_A_PROJECT),
@@ -239,6 +240,7 @@ REMOTE_ARGV = {
     "access people list": "access people list",
     "access people view": "access people view missing",
     "access people explain": "access people explain first@example.com",
+    "access people actions": "access people actions first@example.com",
     "access people suspend": "access people suspend missing --reason request",
     "access people unsuspend": "access people unsuspend missing",
     "access assignments list": "access assignments list",
@@ -263,6 +265,7 @@ REMOTE_ARGV = {
         "access invitations revoke 12345678-1234-4234-9234-123456789abc --revision 1"
     ),
     "access roles": "access roles",
+    "access actions": "access actions",
     "access test": "access test --email first@example.com",
     "access password-link": "access password-link first@example.com",
     "auth login": "auth login",

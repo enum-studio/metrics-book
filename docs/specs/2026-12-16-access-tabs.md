@@ -32,6 +32,10 @@ Settings > Access replaces Settings > People. The old address still works.
 | Policy tags | Who sees the real value, and what do the others see? | Give or take that right |
 | Sign-in rules | Who gets in without an invitation? | Add or remove a company domain or group |
 
+Since 23 December 2026 a project with actions has one more tab, Actions, which
+only reads: who may do what with each action, how much each time and in total
+([what an action can do](2026-12-23-what-an-action-can-do.md)).
+
 - A person, a role and a tag open in the same side panel. Every name in it is a
   link: a person to the role, a role to the tag, a tag to both.
 - There is no Invitations tab. An invited person is a person, so "Invited" and
@@ -141,6 +145,8 @@ Each pull request below brings both sides.
 |---|---|
 | People, with what each has on top of the role | `mb access people list` |
 | One person: what they can do, and what gives it | `mb access people explain ADDRESS` |
+| One person: what they may do with each action, and what is left | `mb access people actions ADDRESS` |
+| Each action: which roles may run it, on what and how much | `mb access actions` |
 | Add a person | `mb access invitations create` |
 | Give or take one role or right, and see what changes first | `mb access give` and `mb access take`, with `--dry-run` |
 | Suspend, title, remove | `mb access people suspend`, `mb access title`, `mb access assignments revoke` |

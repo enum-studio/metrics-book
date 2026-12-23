@@ -85,6 +85,8 @@ const deps = {
     people: unreachable,
     accessRoles: unreachable,
     personAccess: unreachable,
+    actionRights: unreachable,
+    personActions: unreachable,
     accessTest: unreachable,
     serviceAccounts: unreachable,
     policyTagPeople: unreachable,
@@ -132,6 +134,13 @@ const deps = {
   },
   apps: { token: unreachable, frameOrigins: unreachable, origins: [] },
   appReads: { read: unreachable },
+  appWork: {
+    admit: unreachable,
+    set: unreachable,
+    end: unreachable,
+    people: unreachable,
+    mine: unreachable,
+  },
   pagePreviews: {
     get: unreachable,
     recordRefusal: () => Promise.resolve(false),
@@ -817,8 +826,10 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/access/changes",
   "/api/v1/admin/access/invitations",
   "/api/v1/admin/access/password-links",
+  "/api/v1/admin/access/actions",
   "/api/v1/admin/access/roles",
   "/api/v1/admin/people/:id/access",
+  "/api/v1/admin/people/:id/actions",
   "/api/v1/admin/audit",
   "/api/v1/admin/connections",
   "/api/v1/admin/connections/:id",
@@ -838,8 +849,10 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/alerts/preview",
   "/api/v1/answers/:id",
   "/api/v1/answers/:id/verify",
+  "/api/v1/apps/:name/people",
   "/api/v1/apps/:name/reads/:read",
   "/api/v1/apps/:name/token",
+  "/api/v1/apps/:name/work/:work/:key",
   "/api/v1/book",
   "/api/v1/book/areas/:area",
   "/api/v1/brand.schema.json",
@@ -901,6 +914,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/me/team-alerts/:id/mute",
   "/api/v1/me/views",
   "/api/v1/me/views/:id",
+  "/api/v1/me/work",
   "/api/v1/metrics/:dataset/:metric/bridge",
   "/api/v1/metrics/:dataset/:metric/drivers",
   "/api/v1/metrics/:name",
@@ -1050,7 +1064,19 @@ describe("every REST endpoint", () => {
     // 156: /api/v1/apps/:name/reads/:read, the answer of a read an app declares.
     // The walk above proves it refuses without a credential, and
     // rest/app-reads_security_test.ts who is answered, with whose numbers.
-    expect(paths.size).toBe(156);
+    // 157: /api/v1/action-sends, the sends of actions: your own, and everyone's
+    // for an administrator. The walk above proves it refuses without a
+    // credential, and services/action-sent_security_test.ts who may read whose.
+    // 159: /api/v1/admin/access/actions and /api/v1/admin/people/:id/actions, what
+    // each role and one person may do with the project's actions. The walk above
+    // proves they refuse without a credential, and
+    // services/action-rights_security_test.ts that only an admin reads them.
+    // 162: /api/v1/apps/:name/work/:work/:key, what an app says waits for its
+    // people, /api/v1/apps/:name/people, who holds a permission in it, and
+    // /api/v1/me/work, what waits for the person asking. The walk above proves
+    // each refuses without a credential, and rest/app-work_security_test.ts which
+    // account may call the first two and who sees what in the third.
+    expect(paths.size).toBe(162);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1101,6 +1127,9 @@ describe("every REST endpoint", () => {
       "/api/v1/pages/:path{.+}/opened",
       "/api/v1/apps/:name/token",
       "/api/v1/apps/:name/reads/:read",
+      "/api/v1/apps/:name/work/:work/:key",
+      "/api/v1/apps/:name/people",
+      "/api/v1/me/work",
     ])
       expect(paths.has(path), path).toBe(true);
     expect(paths.has("/api/v1/me")).toBe(true);

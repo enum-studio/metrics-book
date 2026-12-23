@@ -215,6 +215,31 @@ Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
 
 ## access
 
+### `mb access actions`
+
+List the actions, and what each role may do with them.
+
+**Usage**
+
+```text
+mb access actions [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access actions --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
+
 ### access assignments
 
 #### `mb access assignments create`
@@ -523,6 +548,31 @@ mb access password-link person@example.com --dry-run --json
 `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
 
 ### access people
+
+#### `mb access people actions`
+
+Show what one person may do with each action now, and through which role.
+
+**Usage**
+
+```text
+mb access people actions [OPTIONS] PERSON
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access people actions person@example.com --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
 
 #### `mb access people explain`
 
@@ -1388,6 +1438,33 @@ mb alerts unmute ALERT_ID --json
 `usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ## apps
+
+### `mb apps feed`
+
+Write the models and the dataset that make metrics of an app's feeds.
+
+**Usage**
+
+```text
+mb apps feed [OPTIONS] NAME
+```
+
+**Options**
+
+- `--domain VALUE`: The domain of access/domains.yml the datasets are in. It decides who reads them, so it is asked for and not guessed.
+- `--feed VALUE`: A feed to write. Repeat it. Left out: every one.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb apps feed purchasing --domain supply --dry-run --json
+```
+
+**Refusal codes**
+
+`apps.invalid`, `apps.not_found`, `repository.not_found`, `project.unusable`, `filesystem.error`, `apps.exists`, `apps.feed_untagged_personal`, `apps.secret_missing`, `apps.unknown_column`, `apps.unknown_policy_tag`, `domains.invalid`, `domains.undeclared`, `usage`.
 
 ### `mb apps list`
 
@@ -3663,7 +3740,7 @@ mb notifications set [OPTIONS]
 **Options**
 
 - `--channel VALUE`: Replace channels; repeat inbox, email or slack. Use none to clear.
-- `--rule VALUE`: Repeat RULE=inbox,email, RULE=none or RULE=default. RULE is an alert name or question:asked, question:answered or question:verified.
+- `--rule VALUE`: Repeat RULE=inbox,email, RULE=none or RULE=default. RULE is an alert name, question:asked, question:answered, question:verified, or work:APP/WORK for the work of an app.
 - `--quiet VALUE`: Quiet hours as 22:00-07:00, or off.
 - `--timezone VALUE`: IANA time zone, such as Europe/Copenhagen.
 - `--digest VALUE`: off or daily.

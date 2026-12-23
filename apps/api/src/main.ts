@@ -58,6 +58,7 @@ import { createAccessManagement } from "./services/access-management.js";
 import { join } from "node:path";
 import { loadReportPreview } from "./spa/report-preview.js";
 import { createAccessRoles } from "./services/access-roles.js";
+import { createActionRights } from "./services/action-rights.js";
 import { createAdminPeople, heldRoles } from "./services/admin-people.js";
 import { monitoringEverRead } from "./services/ops-health.js";
 import { createOpsUsage } from "./services/ops-usage.js";
@@ -79,7 +80,7 @@ import { createBookService } from "./services/book.js";
 import { createConnections } from "./services/connections.js";
 import { createServiceAccountKeys } from "./services/service-account-keys.js";
 import { createAuthorizer } from "./access/authorize.js";
-import { decisionStoreAge } from "./access/policy-reads.js";
+import { decisionStoreAge, policyReadsMore } from "./access/policy-reads.js";
 import { assertRestrictedClosed } from "./access/restricted-probe.js";
 import { loadDatasetCatalog } from "./access/catalog.js";
 import { createAuditLog } from "./audit/audit-log.js";
@@ -151,6 +152,14 @@ import { createPageExports } from "./services/page-exports.js";
 import { createPageMarkdown } from "./services/page-markdown.js";
 import { deployedApps } from "./access/app-origins.js";
 import { appTokenLimiter, createApps, servedApps } from "./services/apps.js";
+import { createAppHolders } from "./services/app-holders.js";
+import {
+  appPeopleLimiter,
+  appWorkLimiter,
+  appWorkPool,
+  createAppWork,
+  workVisibleTo,
+} from "./services/app-work.js";
 import {
   appReadCallLimiter,
   appReadLimiter,
@@ -255,6 +264,13 @@ limiterPool.on("error", (error) => {
 });
 timeMethods(limiterPool, "db", ["query", "connect"]);
 
+// App work waits on a lock of its own, so it has connections of its own.
+const workPool = appWorkPool(config.databaseUrl);
+workPool.on("error", (error) => {
+  logger.error("app work connection failed", { error: String(error) });
+});
+timeMethods(workPool, "db", ["query", "connect"]);
+
 const previewPool = createReportPreviewPool(config.databaseUrl);
 previewPool.on("error", (error) => {
   logger.error("preview connection failed", { error: String(error) });
@@ -344,6 +360,10 @@ const authorizer = timeMethods(
     // An answer is kept across requests only while the image's policies read
     // nothing but the question (access/policy-reads.ts).
     sharedMaxAgeMs: decisionStoreAge(config.projectRoot, logger),
+    readsMore: policyReadsMore(
+      config.projectRoot,
+      pages.actions.map(({ policy }) => policy),
+    ),
   }),
   "cerbos",
   ["authorize", "hasAdminPermission", "decide"],
@@ -392,6 +412,7 @@ const reverseEtl = loadReverseEtlCatalog(
 );
 const ops = createOpsRuntime({
   appServerReadsPerMinute: config.appServerReadsPerMinute,
+  appWorkPerMinute: config.appWorkPerMinute,
   publishSetsOff: {
     alertRules: pages.alert_rules.length,
     syncs: reverseEtl.syncs.filter(
@@ -651,6 +672,13 @@ const notificationDelivery = createNotificationDelivery({
   authorizer,
   audit,
   questionsVisibleTo: questions.visibleTo,
+  workVisibleTo: workVisibleTo({
+    apps: servedApps(pages),
+    authorizer,
+    // Not app work's own pool: a burst there must not fail a message's decision,
+    // which one digest shares with its alerts. The review asks one query at a time.
+    pool: limiterPool,
+  }),
   pages,
   brand,
   onFailure: () => {
@@ -979,6 +1007,19 @@ const app = createApp({
       server: appServerReadLimiter(limiterPool, config.appServerReadsPerMinute),
       limits: { keys: config.appReadKeys, rows: config.appReadRows },
     }),
+    appWork: createAppWork({
+      apps: servedApps(pages),
+      authorizer,
+      audit,
+      pool: workPool,
+      holders: createAppHolders({ pool: workPool, authorizer }),
+      limiter: appWorkLimiter(limiterPool, config.appWorkPerMinute),
+      peopleLimiter: appPeopleLimiter(limiterPool),
+      most: config.appOpenWork,
+      channels: enabledNotifications,
+      messages: config.appMessagesPerDay,
+      messagesTotal: config.appMessagesPerDayTotal,
+    }),
   }),
   syncReview: sync.review,
   syncRequests: sync.requests,
@@ -1074,6 +1115,7 @@ const app = createApp({
       datasets: catalog,
       catalog: catalogService,
       authorizer,
+      apps: servedApps(pages),
     },
   ),
   preferences: createPreferences({
@@ -1219,6 +1261,12 @@ const app = createApp({
       pages,
       reports,
       access: config.access,
+    }),
+    actionRights: createActionRights({
+      pool: limiterPool,
+      authorizer,
+      catalog,
+      pages,
     }),
     authorizer,
     adminActions,
@@ -1381,6 +1429,7 @@ function shutDown(signal: NodeJS.Signals): void {
           queryResultPool.end(),
           auditPool.end(),
           limiterPool.end(),
+          workPool.end(),
           countPool.end(),
           previewPool.end(),
           metricsPool.end(),

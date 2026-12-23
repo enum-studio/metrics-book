@@ -28,6 +28,7 @@ import {
   unresolvedMenuEntries,
   validPagePath,
 } from "../access/page-catalog.js";
+import { mayReadEveryones } from "./action-sent.js";
 import { serviceLabels } from "./action-words.js";
 import { ownAbout, questionsOf } from "./page-about.js";
 import type { Principal } from "../access/principal.js";
@@ -987,11 +988,14 @@ export function createPageService({
   }
 
   /**
-   * Whether a person has a list of what they sent: they may run an action that
-   * sends to a service, or they have sent something before. A project without
-   * actions asks nothing.
+   * Whether a person has a list of sends, and whose: `everyone` where the
+   * project has an action that sends and they may read everyone's, as the list
+   * itself decides; else `own` where they may run such an action or have sent
+   * something before. A project without actions asks nothing.
    */
-  async function hasSends(principal: Principal): Promise<boolean> {
+  async function hasSends(
+    principal: Principal,
+  ): Promise<false | "own" | "everyone"> {
     // While viewing as someone, the list is refused, so nothing leads to it.
     if (
       principal.kind !== "person" ||
@@ -999,15 +1003,18 @@ export function createPageService({
       pages.actions.length === 0
     )
       return false;
+    const sending = pages.actions.filter(
+      ({ target }) => !("records" in target),
+    );
+    if (sending.length > 0 && (await mayReadEveryones(authorizer, principal)))
+      return "everyone";
     const may = await authorizeInChunks(
       authorizer,
       principal,
       "run",
-      pages.actions
-        .filter(({ target }) => !("records" in target))
-        .map(actionResource),
+      sending.map(actionResource),
     );
-    if (may.includes(true)) return true;
+    if (may.includes(true)) return "own";
     const { rows } = await pool
       .query<{ sent: boolean }>(
         "select exists(select from public.action_send where requested_by_kind='person' and requested_by=$1) as sent",
@@ -1016,7 +1023,7 @@ export function createPageService({
       .catch((cause: unknown) => {
         throw unavailable(cause);
       });
-    return rows[0]?.sent === true;
+    return rows[0]?.sent === true && "own";
   }
 
   const readShell = (
@@ -1262,6 +1269,7 @@ export function createPageService({
             }),
             ...(chosen !== undefined && { parts: chosen }),
             ...(sends && { sends: true as const }),
+            ...(sends === "everyone" && { sends_everyone: true as const }),
           },
           // The goals entry and an app's are navigation, not a page read:
           // leave them out.

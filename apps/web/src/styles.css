@@ -694,6 +694,16 @@
     border-bottom: 1px solid var(--mb-border);
   }
 
+  /* Rows that share a first cell (DataSpan): everything starts at the top, and
+     the last group's spanning cell draws no line under the table. */
+  .table tbody.data-span > tr > * {
+    vertical-align: top;
+  }
+
+  .table tbody.data-span:last-child > tr > th {
+    border-bottom: 0;
+  }
+
   /*
    * A list of records: a table where the list has room, and a card per row
    * where it has not. The width is the list's own, so a collapsed sidebar
@@ -864,6 +874,63 @@
     .data-table .row-detail {
       position: static;
       max-width: none;
+    }
+
+    /* Rows that share a first cell are one card: the cell its title, then each
+       line, with the headings above their values. */
+    .data-table .table tbody.data-span {
+      @apply mt-3 rounded border border-border bg-surface px-(--density-pad);
+    }
+
+    .data-table .table tbody.data-span:first-of-type {
+      @apply mt-0;
+    }
+
+    .data-table .table tbody.data-span > tr.data-row {
+      @apply m-0 grid grid-cols-2 gap-x-4 gap-y-2 rounded-none border-0 border-t border-solid border-border bg-transparent px-0 py-3;
+    }
+
+    .data-table .table tbody.data-span > tr.data-row:first-child {
+      @apply border-t-0;
+    }
+
+    .data-table .table tbody.data-span > tr.data-row > .data-title {
+      @apply mb-1 border-b border-solid border-border pb-3;
+    }
+
+    .data-table .table tbody.data-span > tr.data-row > .data-cell {
+      display: block;
+      grid-column: auto;
+    }
+
+    /* A line's name, and on a phone the first value under it, take a row. */
+    .data-table .table tbody.data-span > tr > .data-cell:not([data-label]),
+    .data-table
+      .table
+      tbody.data-span
+      > tr
+      > .data-cell:not([data-label])
+      + .data-cell {
+      grid-column: 1 / -1;
+    }
+
+    .data-table .table tbody.data-span > tr > .data-cell[data-label]::before {
+      display: block;
+    }
+
+    @container data-table (width >= 34rem) {
+      .data-table .table tbody.data-span > tr.data-row {
+        grid-template-columns: 1.4fr 1fr 1.2fr;
+      }
+
+      .data-table
+        .table
+        tbody.data-span
+        > tr
+        > .data-cell:not([data-label])
+        + .data-cell {
+        grid-column: auto;
+      }
     }
 
     .data-table tbody th.table-group {

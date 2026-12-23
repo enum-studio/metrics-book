@@ -77,6 +77,60 @@ const all = await figures.read("stock");
 
 `for` takes the `Person` that `person` returned, and reads with the token it came with. That token lives a minute, so read before the work that takes long. A refused read throws `ReadRefused` with `status`, a stable `code` and a `message`.
 
+## Give a table to the warehouse
+
+A feed under `feeds` in the app's file is a table your app gives back, so its rows can become metrics. Metrics Book asks for it each hour with a token that only it and your server have.
+
+```ts
+import { feed } from "@metrics-book/app/server";
+
+// The value a person set in the project as SOURCES__PURCHASING__TOKEN.
+const orders = feed({ token: process.env.METRICS_BOOK_FEED_TOKEN });
+
+// At the feed's path, GET /metrics-book/feeds/purchase_orders:
+return orders(request, async ({ after, limit }) =>
+  (await db.ordersChangedAfter(after, limit)).map((order) => ({
+    change: order.change,
+    row: { order_id: order.id, status: order.status, total_excl_vat: order.total },
+    deleted: order.deleted,
+  })),
+);
+```
+
+You give the rows whose change number is above `after`, lowest first, at most `limit`, and `feed` does the token, the pages and the envelope. `after` is 0 when Metrics Book asks for the whole table, as it does once a week.
+
+- **A change number** belongs to each row and grows with every change of any row. Take it from one counter row, in the transaction that changes the row: `update feed_counter set last = last + 1 returning last`. A database sequence or a time can lose a row, since a lower number may be saved after a higher one was read.
+- **Every declared column** is in each row, `null` where it has no value. Metrics Book refuses a row that leaves one out.
+- **A decimal is text**, such as `"12.50"`. A `Date` is a timestamp, and a day is `"2026-12-23"`.
+- **A deleted row** stays as its key, a new change number and `deleted: true`. One you forget goes with the next whole table.
+- **Without a token set**, every call is refused.
+
+`mb apps feed purchasing` in the project then writes the models and the dataset that turn the feed into metrics.
+
+## Tell people that something waits
+
+```ts
+import { work } from "@metrics-book/app/server";
+
+const waiting = work({
+  stack: "https://metrics.example.com",
+  app: "purchasing",
+  key: process.env.METRICS_BOOK_KEY!, // the app's service account
+});
+
+await waiting.set("order_to_approve", "PO-1042", {
+  for: { permission: "edit_orders", where: { markets: ["DK"] } },
+  title: "PO-1042 to Example Supplier",
+  open: { name: "order", key: "PO-1042" },
+  due: "2027-01-04",
+});
+await waiting.done("order_to_approve", "PO-1042");
+
+const { people, complete } = await waiting.people("edit_orders");
+```
+
+`order_to_approve` is a name under `work` in the app's file and `PO-1042` your own key: set it again to change it, and end it when nobody has to act. `for` is a permission, or up to 50 `people` by id. `people` gives the id, the name and the permissions of who holds one, never an address, and `complete` is false when more people have access to Metrics Book than were looked at. A refused call throws `WorkRefused` with `status`, `code` and `message`.
+
 ## On the page
 
 ```ts

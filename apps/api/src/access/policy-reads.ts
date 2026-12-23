@@ -21,10 +21,54 @@ const document = z
   .object({
     version: z.literal(1),
     reads: z.array(
-      z.object({ file: z.string().min(1), reason: z.string() }).strict(),
+      z
+        .object({
+          file: z.string().min(1),
+          reason: z.string(),
+          // Whether the file may read the clock. A list without it says yes.
+          clock: z.boolean().optional(),
+        })
+        .strict(),
     ),
   })
   .strict();
+
+function readsOf(projectRoot: string) {
+  return document.parse(
+    JSON.parse(readFileSync(join(projectRoot, POLICY_READS_FILE), "utf8")),
+  ).reads;
+}
+
+const ACTION_FILE = /^access\/policies\/actions\/([^/]+)\.(?:ya?ml|json)$/iu;
+
+/**
+ * Whether what Cerbos says of an action's policy may be another answer a moment
+ * later. Cerbos works a clock out while it plans, so its plan does not show one.
+ * The file of another action's policy says nothing of this one; any other file
+ * may be shared, so it counts for all, and so does a list that cannot be read.
+ */
+export function policyReadsMore(
+  projectRoot: string,
+  policies: readonly (string | undefined)[],
+): (policy?: string) => boolean {
+  let files: string[];
+  try {
+    // The list names every file that reads more than the question, which is far
+    // more than the clock: a conversion such as double() is on it too. `mb
+    // build` says which of them may read the clock, from the policies as parsed;
+    // the image of the api holds no policy to look in.
+    files = readsOf(projectRoot)
+      .filter(({ clock }) => clock !== false)
+      .map(({ file }) => file);
+  } catch {
+    return () => true;
+  }
+  const own = files.map((file) => ACTION_FILE.exec(file)?.[1]);
+  const shared = own.some(
+    (name) => name === undefined || !policies.includes(name),
+  );
+  return (policy) => shared || (policy !== undefined && own.includes(policy));
+}
 
 /**
  * The age the authorizer may keep an answer across requests: the default when
@@ -37,9 +81,7 @@ export function decisionStoreAge(
 ): number | undefined {
   let reads: { file: string; reason: string }[];
   try {
-    reads = document.parse(
-      JSON.parse(readFileSync(join(projectRoot, POLICY_READS_FILE), "utf8")),
-    ).reads;
+    reads = readsOf(projectRoot);
   } catch {
     logger.warn(
       `answers are not kept across requests: ${POLICY_READS_FILE} is missing or not a policy reads file; rebuild the image with mb build`,

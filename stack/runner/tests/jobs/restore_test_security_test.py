@@ -610,6 +610,7 @@ def test_current_access_schema_passes_the_trusted_restore_inventory(
         b"chain_limit",
         b"action_send",
         b"action_send_grant",
+        b"app_work",
         b"delivery_configuration",
     ):
         assert b"TABLE public " + table + b" migrator" in selected

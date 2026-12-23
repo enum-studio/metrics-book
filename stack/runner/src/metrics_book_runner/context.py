@@ -529,7 +529,14 @@ class JobContext:
         if not provider_cleanup_confirmed:
             detail["provider_cleanup"] = "unconfirmed"
         if kind == "dlt_pipeline":
-            detail["original_file_path"] = f"pipelines/{name}/__init__.py"
+            app_file = f"apps/{name}.yml"
+            pipeline_file = f"pipelines/{name}/__init__.py"
+            detail["original_file_path"] = (
+                app_file
+                if (self.project.root / app_file).is_file()
+                and not (self.project.root / pipeline_file).is_file()
+                else pipeline_file
+            )
         records.insert_step(
             self.connection,
             run_id=self.run_id,
@@ -872,10 +879,17 @@ class JobContext:
             validate_pipeline_packages(packages)
             validate_pipeline_packages([name])
             pipeline_prefix = f"SOURCES__{name.upper()}__"
+            # An app's feeds load under its name, from rows already read: that child
+            # never gets the credential they were read with.
+            feeds = (
+                name not in packages
+                and (self.project.root / "apps" / f"{name}.yml").is_file()
+            )
             names.update(
                 variable
                 for variable in os.environ
                 if variable.startswith(pipeline_prefix)
+                and not feeds
                 and (variable not in all_secrets or variable in declared)
             )
             names.update(secret for secret in secrets if secret in declared)

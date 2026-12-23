@@ -82,7 +82,7 @@ works it out from the calls:
 | `effect: none` | "Nothing was done", with "Change and try again" |
 | `effect: part` | "Only part of it was done" |
 | `effect: unknown`, or none | "We cannot tell if it went through" |
-| not finished | "Not done yet" |
+| not finished | "Sending" |
 
 Under the heading stands the handler's own message, else the api's advice. Where the
 effect is `part` or `unknown` the advice always stands, since it says where to look, the
@@ -322,7 +322,8 @@ two plainly (`actions.assigned_minimum`).
 
 Somebody without the number is refused by the rule that needs it. A missing number is neither
 no limit nor 0. `mb access people explain ADDRESS` shows the number that holds and the rule that
-gives it. A test gives one to its principals:
+gives it. An administrator reads what each role may do with every action with `mb access actions`,
+and what one person may with `mb access people actions ADDRESS`. A test gives one to its principals:
 `attr: {principal_kind: person, refund_limit: 1000}`. A row rule and `within` read lists, and
 find nothing in a number.
 
@@ -656,8 +657,9 @@ through: check the service before doing it again.
 | `unknown` | nobody can tell. Check the service first. Where the status is `unknown`, this is `unknown` or `part`, never `none` |
 | `null` | it has not ended, or it is a handler's done run from before the effect was kept |
 
-A write is every call but a `GET` or an operation with `reads: true`. So say `reads: true`
-only of one that changes nothing: a `GET` that does is not counted. A refusal is a 4xx other
+A write is every call but a `GET`, or a `POST` with `reads: true`. A `GET` that changes
+something says `reads: false` in the connection and is a write like any other: left out, what
+it did is not counted. So say `reads: true` only of a `POST` that changes nothing. A refusal is a 4xx other
 than 408. For an action without a handler it is also a 2xx with a refusal where the connection
 says one stands (`refused_at` in `mb help connections`). A handler writes its own requests, so
 there such an answer proves nothing: another change in the same request may have been made. Nor
@@ -674,10 +676,14 @@ person who asked also sees each call of a handler in `run`, with `write`, `start
 the same. They are never deleted. An administrator also sees everyone's, with who sent each:
 `mb actions sent --everyone`. The row a send was about is named only while you may run the action
 on it and see its key. Otherwise the list says "A row you can no longer see", or, where the action
-is another one now, "The action has changed since, so its row is not named". No field holds the
-key. What was typed is in no list, and a handler's own sentence is there for 24 hours, for
-whoever asked. The page is in the navigation of whoever may run an action that sends, or has sent
-something before.
+is another one now, "The action has changed since, so its row is not named", which the page puts
+as "No longer known". With `--json`, `on.unnamed` says why as `hidden`, `changed` or `unread`. No
+field holds the key. What was typed is in no list, and a handler's own sentence is there for 24
+hours, for whoever asked. The page is in the navigation of whoever may run an action that sends,
+or has sent something before. An administrator who may read everyone's has it as soon as the
+project has an action that sends, and with no sends of their own it opens on everyone's. Each read
+of the list takes one of the 60 queries a minute a caller has, and over that the answer is
+`rate_limited` with when to try again.
 
 **The service's answers decide, not the handler's word.** Where a handler said done and the send
 failed, or its effect is `part` or `unknown`, there is no `result`. What the handler gave back is
@@ -694,8 +700,14 @@ column with a policy tag is masked or left out as it would be in a read.
 included. Left out, it is that one. The sender asks this list right before each call.
 
 A `read` may use only operations that read: a `GET`, or a `POST` with `reads: true` in
-the connection, as a GraphQL query needs. `mb check` refuses another
-(`actions.read_writes`), and the sender does too.
+the connection, as a GraphQL query needs. A `GET` with `reads: false` is not one. `mb check`
+refuses another (`actions.read_writes`), and the sender does too.
+
+An action that creates, updates or deletes must use at least one operation that writes, or
+`mb check` refuses it (`actions.write_reads`): the one in `target`, or with a handler any
+under `uses`. Where the service does change something by `GET`, say `reads: false` on that
+operation in the connection, and take `reads: true` off a `POST` that changes something. A
+lost answer then reads as `unknown`, and nothing is given back without proof.
 
 ## Several calls: a handler
 
@@ -802,7 +814,9 @@ counts as a call that may have written.
 | `request_bytes` | 32768 | 1048576 |
 
 Syncs and other sends wait while a handler runs, so keep it short. An answer is at most
-1 MiB. Longer work belongs in a job.
+1 MiB, also in a test, where `json:` is measured as `mb` writes it: a service may write the
+same answer longer or shorter, so give `text:` where the exact bytes matter. Longer work
+belongs in a job.
 
 **Read a handler before you run its test.** On Linux the kernel keeps it from files and
 the network. On another system `mb actions test` runs it on your computer with only the
@@ -855,7 +869,8 @@ covers, `policy_tags`, as declared in `access/policy_tags.yml`.
 The service answers with a list of objects, or with an object that holds the list under
 the result's name. The whole answer is refused where a row has a column that is not
 declared, a value has another type, there are more than 1,000 rows, or the answer is over
-64 KiB. A list with many columns reaches 64 KiB first. A missing value is empty. A `decimal` may be a number or exact text. A `timestamp` says its offset. Secrets
+64 KiB. A list with many columns reaches 64 KiB first. A test's `json:` is measured as
+`mb` writes it, so give `text:` where the exact bytes matter. A missing value is empty. A `decimal` may be a number or exact text. A `timestamp` says its offset. Secrets
 and tokens are taken out before anything is kept.
 
 ## Deleting

@@ -21,14 +21,14 @@ from metrics_book.handlers.host import (
 )
 from metrics_book.handlers.protocol import Channel
 from metrics_book.project.action_kinds import DeclaredAction
-from metrics_book.project.action_result import read_values
+from metrics_book.project.action_result import MAX_HANDLER_ANSWER_BYTES, read_values
 from metrics_book.secrets.redact import written_redactor
 from metrics_book_runner.answer_text import without_credentials
 from metrics_book_runner.credential_forms import answer_forms
 from metrics_book_runner.sync_sender import SyncSender
 
 # A service's answer to one call, as JSON or text.
-ANSWER_BYTES = 1024 * 1024
+ANSWER_BYTES = MAX_HANDLER_ANSWER_BYTES
 
 _REASONS: dict[str, Reason] = {
     "invalid": "request_refused",

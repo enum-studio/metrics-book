@@ -8,7 +8,12 @@ from typing import Annotated, Any
 
 import typer
 
-from metrics_book.app_backends.starter import PACKAGE_FILE, new_app, write_app
+from metrics_book.app_backends.starter import (
+    PACKAGE_FILE,
+    feed_secret,
+    new_app,
+    write_app,
+)
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
@@ -28,8 +33,9 @@ app = typer.Typer(
     help=(
         "Declare an app with its own backend, start one from a working example, "
         "show who can do what in it, and check a running one. An app opens in the "
-        "web app's sidebar. Actions, feeds and work are checked and not "
-        "served yet."
+        "web app's sidebar, shows governed numbers, puts live columns on pages, and "
+        "gives its tables to the warehouse and says what waits for its people. "
+        "Actions are checked and not run yet."
     )
 )
 CODES = (
@@ -52,11 +58,20 @@ CONTRACTS = {
     "reads": "Governed numbers it may read",
     "provides": "Live values for pages",
     "views": "Views for pages",
-    "feeds": "Feeds the warehouse",
+    "feeds": "Gives the warehouse",
     "work": "Work it tells people about",
 }
 # The contracts this version runs. A step that serves another one adds it here.
-SERVED = ("screens", "records", "links", "reads", "provides", "views")
+SERVED = (
+    "screens",
+    "records",
+    "links",
+    "reads",
+    "provides",
+    "views",
+    "feeds",
+    "work",
+)
 
 
 def _root() -> Path:
@@ -312,8 +327,9 @@ def new(
 ) -> None:
     """Declare an app with its own backend in apps/NAME.yml, and start its code.
 
-    The file holds a screen and two permissions to change into your own, with
-    each key explained. Without --origin and --owner it holds example values.
+    The file holds a screen, two permissions and a feed to change into your own,
+    with each key explained. Without --origin and --owner it holds example values.
+    secrets.yml gets the name of the secret the feed is read with, never a value.
     --starter writes the app itself to a folder of its own, usually beside the
     project and in a repository of its own. All of it is written, or nothing.
 
@@ -333,6 +349,9 @@ def new(
         f"Set label, owner, origin and the roles in {FOLDER}/{name}.yml",
         f"List it in a group of shell.yml: - {{app: {name}}}",
         "Run mb check",
+        f"Have a person set {feed_secret(name)} with mb secrets set, and give the app "
+        "the same value as METRICS_BOOK_FEED_TOKEN, before it runs on its https "
+        f"address; or take feeds out of {FOLDER}/{name}.yml",
         *(
             []
             if starter is None
@@ -351,6 +370,91 @@ def new(
                 "app": name,
                 "file": f"{FOLDER}/{name}.yml",
                 "starter": None if starter is None else str(starter),
+                "dry_run": dry_run,
+                "diff": diff,
+                "next": steps,
+            },
+        ),
+        json_output=json_output,
+        text=diff
+        if dry_run
+        else "\n".join(
+            [
+                *(f"wrote {each}" for each in changed),
+                "",
+                "Next:",
+                *(f"{number}. {step}" for number, step in enumerate(steps, 1)),
+            ]
+        ),
+    )
+
+
+@app.command()
+@refusing(
+    "apps feed",
+    (
+        *CODES,
+        codes.APPS_EXISTS,
+        codes.APPS_FEED_UNTAGGED_PERSONAL,
+        codes.APPS_SECRET_MISSING,
+        codes.APPS_UNKNOWN_COLUMN,
+        codes.APPS_UNKNOWN_POLICY_TAG,
+        codes.DOMAINS_INVALID,
+        codes.DOMAINS_UNDECLARED,
+    ),
+)
+def feed(
+    name: str,
+    domain: Annotated[
+        str | None,
+        typer.Option(
+            help="The domain of access/domains.yml the datasets are in. It decides who "
+            "reads them, so it is asked for and not guessed."
+        ),
+    ] = None,
+    feeds: Annotated[
+        list[str] | None,
+        typer.Option("--feed", help="A feed to write. Repeat it. Left out: every one."),
+    ] = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Write the models and the dataset that make metrics of an app's feeds.
+
+    From what apps/NAME.yml declares under feeds it writes the dbt source, a staging
+    model, a mart with a contract, the semantic model and a dataset, with the
+    descriptions and policy tags of the columns. The dataset has one metric, the
+    number of rows: what else is worth counting or adding up is yours to say. A
+    true or false column gets is_ in front, a day ends in _date and a moment in
+    _timestamp, in UTC. The key becomes text.
+
+    All of it is written, or nothing, and never over a file that is there. For a feed
+    declared later, name it with --feed. A feed or column named after a word of SQL,
+    such as order or user, is refused: rename it in the app.
+
+    Example: mb apps feed purchasing --domain supply --dry-run --json
+    """
+    from metrics_book.app_backends.feed_models import feed_files, write_feed
+
+    root = _root()
+    files = feed_files(root, _named(root, name), names=feeds or [], domain=domain)
+    changed, diff = write_feed(root, files, dry_run=dry_run)
+    steps = [
+        "Read the mart's descriptions, and add the columns, joins and metrics the "
+        "business asks for",
+        "Run mb check. It may ask an older metric to name a new one it is easily "
+        "taken for",
+        "The feeds job reads the app each hour, and the next build after it has the "
+        "rows. Until then the tables are there and empty",
+    ]
+    emit(
+        "apps feed",
+        Result(
+            changed=() if dry_run else changed,
+            details={
+                "app": name,
+                "domain": domain,
+                "files": list(changed),
                 "dry_run": dry_run,
                 "diff": diff,
                 "next": steps,
@@ -421,6 +525,7 @@ def verify(
     Book alone, with no credentials, and 401 to a POST with no token.
     5. Each view's path, with {key} written as verify, names your Metrics Book in
     frame-ancestors as the first screen does.
+    6. Each feed's path answers 401 to a GET with no credential and with a wrong one.
 
     Its calls are GET, but for that preflight and that POST. The app has one
     minute for all of its answers.

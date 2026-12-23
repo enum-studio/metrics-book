@@ -89,11 +89,21 @@ def answer_with(
     monkeypatch.setattr(Handler, f"do_{method}", respond, raising=False)
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"method": "POST"},
+        {"method": "PUT"},
+        {"method": "PATCH"},
+        {"method": "DELETE"},
+        {"method": "GET", "reads": False},
+    ],
+)
 def test_a_read_never_reaches_an_operation_that_writes(
-    tmp_path: Path, database, transport: Receiver, method: str
+    tmp_path: Path, database, transport: Receiver, entry: dict[str, Any]
 ) -> None:
-    root = operation_project(tmp_path / "project", method)
+    root = operation_project(tmp_path / "project", entry["method"])
+    allow(root, {"operation": "create_task", "path": "/tasks", **entry})
     declare_action(root, does="read")
     assert delivered(database, root, CREDENTIALS) == ("failed", "request_refused")
     assert transport.requests == []
@@ -160,7 +170,9 @@ def test_a_call_outside_uses_is_refused_for_an_update_too(tmp_path: Path) -> Non
     "entry,changes,reason",
     [
         ({"method": "GET"}, {}, "sender_failed"),
+        ({"method": "GET", "reads": False}, {}, "sender_failed"),
         ({"method": "GET"}, {"does": "delete", "confirm": True}, "sender_failed"),
+        ({"method": "POST"}, {}, "sender_failed"),
         ({"method": "POST", "reads": True}, {}, "sender_failed"),
         # Only what changes nothing may be tried again without a look first.
         ({"method": "GET"}, {"does": "read"}, "destination_unavailable"),
@@ -499,6 +511,12 @@ def test_a_read_gives_its_table_without_the_secret_the_service_echoes(
     assert "Content-Length" not in headers and "Content-Type" not in headers
 
 
+def kept_beside(reason: str) -> list[None]:
+    """An answer that was too large is kept as the call that was made, so the person
+    sees it, and nothing of a result."""
+    return [None] if reason == "response_too_large" else []
+
+
 @pytest.mark.parametrize(
     "document,reason",
     [
@@ -518,7 +536,7 @@ def test_a_refused_result_is_not_kept(
     allow(root, {"operation": "create_task", "method": "GET", "path": "/items"})
     declare_action(root, does="read", result=[TABLE])
     answer_with(monkeypatch, "GET", document)
-    assert result_of(database, root) == (("failed", reason), [])
+    assert result_of(database, root) == (("failed", reason), kept_beside(reason))
 
 
 @pytest.mark.parametrize("does", ["update", "read"])
@@ -554,7 +572,7 @@ def test_no_failure_after_a_2xx_reads_as_one_from_before_the_call(
     if does == "read":
         large = isinstance(error, ResultTooLargeError)
         reason = "response_too_large" if large else "answer_refused"
-    assert result_of(database, root) == (("failed", reason), [])
+    assert result_of(database, root) == (("failed", reason), kept_beside(reason))
     assert len(transport.requests) == 1
 
 

@@ -773,14 +773,22 @@ def test_a_read_that_may_have_written_keeps_a_refused_run_from_failing(
     assert ended.status == ends
 
 
-@pytest.mark.parametrize("method,ends", [("GET", "failed"), ("POST", "unknown")])
-def test_a_read_marked_post_proves_nothing_of_a_write(
-    declared: Path, method: str, ends: str
+@pytest.mark.parametrize(
+    "method,says,ends",
+    [
+        ("GET", {}, "failed"),
+        ("GET", {"reads": False}, "unknown"),
+        ("POST", {}, "unknown"),
+        ("POST", {"reads": True}, "unknown"),
+    ],
+)
+def test_only_an_answered_get_that_reads_proves_that_nothing_was_written(
+    declared: Path, method: str, says: dict[str, bool], ends: str
 ) -> None:
     handler_action(declared, "call('find')\nraise ValueError")
     crm = yaml.safe_load((declared / "connections/crm.yml").read_text())
     [find] = [each for each in crm["allow"] if each["operation"] == "find"]
-    find.update(method=method, **({} if method == "GET" else {"reads": True}))
+    find.update(method=method, **says)
     write(declared, "connections/crm.yml", crm)
     # The handler writes the body of a POST, so it may hold a change.
     ended = held(declared, lambda *_: Reply(200, "{}"))
@@ -870,3 +878,18 @@ def test_mb_actions_test_reads_a_refusal_as_the_sender_does(declared: Path) -> N
         "cause": "call_refused",
         "detail": "call_expect",
     }
+
+
+@pytest.mark.parametrize("size,ends", [(1048576, "done"), (1048577, "unknown")])
+def test_a_tests_answer_is_held_to_the_size_the_sender_reads(
+    declared: Path, size: int, ends: str
+) -> None:
+    # A run that returns nothing fails whatever was answered.
+    handler_action(declared, "call('create_task', json={})\nreturn action.done()")
+    test_file(
+        declared,
+        responses=[{"operation": "create_task", "text": "x" * size}],
+        expect={"requests": [{"operation": "create_task", "json": {}}], "result": {}},
+    )
+    [test] = run_action_tests(declared, NAME)
+    assert test.status == ends

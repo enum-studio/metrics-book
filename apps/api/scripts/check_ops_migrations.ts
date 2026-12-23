@@ -258,7 +258,12 @@ const tags = [
   "0159_action_totals",
   "0160_action_units",
   "0161_action_sent",
+  "0162_app_work",
 ];
+// Numbers another branch holds, so a later one keeps its own until that branch
+// is merged. Take a number out when its migration arrives: the check of each
+// index below refuses it then.
+const AWAITED: number[] = [];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);
 assert.deepEqual(
@@ -284,7 +289,10 @@ assert.deepEqual(
 for (let index = 17; index <= lastIndex; index++) {
   const entry = journal.entries[index];
   assert.ok(entry, `missing migration journal entry ${String(index)}`);
-  assert.equal(entry.idx, index);
+  assert.equal(
+    entry.idx - AWAITED.filter((awaited) => awaited < entry.idx).length,
+    index,
+  );
   const before = journal.entries[index - 1];
   assert.ok(before, `missing preceding migration ${String(index - 1)}`);
   assert.ok(

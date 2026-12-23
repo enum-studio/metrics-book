@@ -27,6 +27,8 @@ import { deadlinedPool } from "../services/deadlined-pool.js";
 import { createOpsAction } from "../services/ops-action.js";
 import { createApps } from "../services/apps.js";
 import { createAppReads } from "../services/app-reads.js";
+import { createAppHolders } from "../services/app-holders.js";
+import { createAppWork } from "../services/app-work.js";
 import { createGoalsService } from "../services/goals.js";
 import { createMyMetrics } from "../services/my-metrics.js";
 import { createNotifications } from "../services/alert-checks.js";
@@ -83,6 +85,18 @@ const extra = {
     calls: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
     server: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
   } as unknown as Parameters<typeof createAppReads>[0]),
+  appWork: createAppWork({
+    apps: [],
+    authorizer,
+    audit,
+    pool,
+    holders: createAppHolders({ pool, authorizer }),
+    limiter: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
+    peopleLimiter: createRateLimiter(pool, {
+      limit: 10000,
+      windowSeconds: 3600,
+    }),
+  }),
   goals: createGoalsService({
     audit,
     authorizer,
@@ -122,7 +136,7 @@ built.access.apps.set(declared.name, declared);
 
 type Route = {
   id: string;
-  method: "GET" | "POST" | "PUT";
+  method: "GET" | "POST" | "PUT" | "DELETE";
   path: string;
   body?: unknown;
   /** The route ends the person's sessions and connections: each credential gets a person of its own. */
@@ -154,6 +168,27 @@ const ROUTES: Route[] = [
     path: "/apps/purchasing/reads/stock",
     body: {},
   },
+  {
+    id: "set_app_work",
+    method: "PUT",
+    path: "/apps/purchasing/work/order_to_approve/PO-1",
+    body: {
+      for: { permission: "edit_orders" },
+      title: "PO-1",
+      open: { name: "order", key: "PO-1" },
+    },
+  },
+  {
+    id: "end_app_work",
+    method: "DELETE",
+    path: "/apps/purchasing/work/order_to_approve/PO-1",
+  },
+  {
+    id: "list_app_people",
+    method: "GET",
+    path: "/apps/purchasing/people?permission=edit_orders",
+  },
+  { id: "list_own_work", method: "GET", path: "/me/work" },
   { id: "list_connections", method: "GET", path: "/admin/connections" },
   { id: "read_audit", method: "GET", path: "/admin/audit" },
   { id: "list_own_connections", method: "GET", path: "/me/connections" },

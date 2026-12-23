@@ -53,6 +53,32 @@ export const personAccessQuery = (id: string) =>
       ),
   });
 
+export type ActionRights =
+  operations["list_action_rights"]["responses"][200]["content"]["application/json"];
+export type PersonActions =
+  operations["get_person_actions"]["responses"][200]["content"]["application/json"];
+/** Each action of the project and what each role may do with it, in the api's words. */
+export const actionRightsQuery = queryOptions({
+  queryKey: ["access", "actions"],
+  queryFn: () => read(api.GET("/api/v1/admin/access/actions")),
+  // The api keeps a finished table for 30 seconds, so nothing is kept here on top
+  // of that: the tab reads again each time it is opened. Every read counts
+  // against the few a minute, so looking back at the window is not one.
+  staleTime: 0,
+  refetchOnWindowFocus: false,
+});
+/** What one person may do with each action now, and what is left of it. */
+export const personActionsQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["access", "person-actions", id],
+    queryFn: () =>
+      read(
+        api.GET("/api/v1/admin/people/{id}/actions", {
+          params: { path: { id } },
+        }),
+      ),
+  });
+
 export const changeAccess = (change: AccessChange) =>
   read(api.POST("/api/v1/admin/access/changes", { body: change }));
 

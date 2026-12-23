@@ -108,6 +108,43 @@ export const APP_READ_ROW_LIMIT = {
   min: 1,
   max: 1000,
 } as const;
+/**
+ * Pieces of work one app may have open (services/app-work.ts). Each stands in the
+ * list of everyone it is for. The operator sets it with MB_APP_OPEN_WORK.
+ */
+export const APP_OPEN_WORK_LIMIT = {
+  default: 10_000,
+  min: 1,
+  max: 100_000,
+} as const;
+/**
+ * Pieces of work one app's server may set or end in a minute, refused calls
+ * included: at the default a first fill of 10,000 takes 17 minutes. The operator
+ * sets it with MB_APP_WORK_PER_MINUTE.
+ */
+export const APP_WORK_LIMIT = { default: 600, min: 60, max: 6000 } as const;
+/**
+ * Messages by email and Slack one person may get from one app in a UTC day: one for each
+ * piece of work, whatever the channels. Counted by the database (app_work_tell), so ending
+ * a piece and setting it again starts no new count. The operator sets it with
+ * MB_APP_MESSAGES_PER_DAY.
+ */
+export const APP_MESSAGE_LIMIT = { default: 20, min: 1, max: 200 } as const;
+/**
+ * The same messages to everyone one app tells, together: the sender takes them one at a
+ * time, in one queue with digests and question events. The operator sets it with
+ * MB_APP_MESSAGES_PER_DAY_TOTAL.
+ */
+export const APP_MESSAGE_TOTAL_LIMIT = {
+  default: 2000,
+  min: 1,
+  max: 20_000,
+} as const;
+/** Reads of an app's people its server may make in a minute: an answer is kept for one. */
+export const APP_PEOPLE_RATE_LIMIT: RateLimit = {
+  limit: 60,
+  windowSeconds: 60,
+};
 /** Visits a person may record in a minute: every resource page they open. */
 export const RECENT_VISIT_RATE_LIMIT: RateLimit = {
   limit: 120,

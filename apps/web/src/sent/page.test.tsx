@@ -5,6 +5,7 @@ import { meQuery } from "../api/account";
 import { api, ApiError } from "../api/client";
 import type { operations } from "../api/schema";
 import { actionSendQuery } from "../pages/blocks/table/action-send";
+import { shellQuery } from "../pages/data";
 import { close, openAt } from "../pages/test-open";
 import { useDialogs } from "../shell/dialog-test";
 import { sentListQuery } from "./page";
@@ -49,6 +50,12 @@ const seeded =
 const cells = () =>
   [...document.querySelectorAll("main tr.data-row")].map((row) =>
     [...row.children].map((cell) => cell.textContent),
+  );
+const headings = () =>
+  [...document.querySelectorAll("main tr.data-row")].map(
+    (row) =>
+      row.children[3]?.querySelector("span[aria-hidden] + div")?.firstChild
+        ?.textContent,
   );
 const tabs = () =>
   [...document.querySelectorAll('[aria-label="Whose sends"] a')].map((link) => [
@@ -122,7 +129,7 @@ it("says what came of each send in the panel's words, with one line of why", asy
       `We cannot tell if it went through${LOOK}`,
     ],
     ["Order supplies", "Shelf A-14", "Nothing was doneShelf A-14 is closed."],
-    ["Order supplies", "", "Not done yetIt is being sent."],
+    ["Order supplies", "", "Sending"],
   ]);
   // Only an administrator has everyone's, and who sent each.
   expect(tabs()).toEqual([]);
@@ -152,6 +159,82 @@ it("gives an administrator everyone's, with who sent each", async () => {
   ]);
 });
 
+it("says of a row whose action has changed only that it is no longer known", async () => {
+  await openAt(
+    "/sent",
+    seeded([
+      sent("a", {
+        on: {
+          label: "The action has changed since, so its row is not named",
+          visible: false,
+          unnamed: "changed",
+        },
+        opens: false,
+      }),
+      sent("b", {
+        on: { label: HIDDEN, visible: false, unnamed: "hidden" },
+        opens: false,
+      }),
+    ]),
+  );
+  expect(cells().map((row) => row[2])).toEqual(["No longer known", HIDDEN]);
+});
+
+/** A person who may read everyone's, with these sends of their own and one of another's. */
+const watching =
+  (mine: Sent[], mayRead = true) =>
+  (client: QueryClient) => {
+    seeded(mine, false, true)(client);
+    seeded(
+      [sent("theirs", { who: { kind: "person", name: "Kim Dahl" } })],
+      true,
+    )(client);
+    if (mayRead)
+      client.setQueryData(
+        shellQuery.queryKey,
+        (shell) => shell && { ...shell, sends_everyone: true as const },
+      );
+  };
+
+it.each([
+  ["opens on everyone's with none of their own", "/sent", [], true, "Everyone"],
+  [
+    "stays on their own where they chose it",
+    "/sent?show=mine",
+    [],
+    true,
+    "Mine",
+  ],
+  [
+    "stays on their own where they have some",
+    "/sent",
+    [sent("a")],
+    true,
+    "Mine",
+  ],
+  ["stays on their own without the right", "/sent", [], false, "Mine"],
+])("%s", async (_, path, mine, mayRead, tab) => {
+  await openAt(path, watching(mine, mayRead));
+  await settled();
+  expect(tabs().find(([, current]) => current === "page")?.[0]).toBe(tab);
+});
+
+it("lets whoever opens on everyone's choose their own", async () => {
+  await openAt("/sent", watching([]));
+  await settled();
+  // What was read of their own went with the tab they left.
+  act(() =>
+    document
+      .querySelector<HTMLElement>('[aria-label="Whose sends"] a')
+      ?.click(),
+  );
+  await settled();
+  expect(tabs()).toEqual([
+    ["Mine", "page"],
+    ["Everyone", null],
+  ]);
+});
+
 it("opens a line in the result panel, and none that the api would not answer", async () => {
   await openAt("/sent", (client) => {
     seeded([
@@ -172,7 +255,7 @@ it("opens a line in the result panel, and none that the api would not answer", a
   const line = lines[0]?.querySelector("button");
   expect(line?.textContent).toMatch(/, Order supplies$/u);
   act(() => line?.click());
-  const panel = document.querySelector("dialog");
+  const panel = document.querySelector("dialog[open]");
   // What the panel says is what the status answers, not what the line said.
   expect(panel?.querySelector("h3")?.textContent).toBe(
     "Only part of it was done",
@@ -194,14 +277,12 @@ it("heads what was done with the action's own line, in the list and in the panel
       }),
     ]),
   );
-  expect(cells().map((row) => row[3])).toEqual([
-    "Supplies ordered",
-    "Only part of it was done",
-  ]);
+  // The headings alone: a line that was not all done says why beside it.
+  expect(headings()).toEqual(["Supplies ordered", "Only part of it was done"]);
   act(() =>
     document.querySelector<HTMLElement>("main tr.data-row button")?.click(),
   );
-  const panel = document.querySelector("dialog");
+  const panel = document.querySelector("dialog[open]");
   expect(panel?.querySelector("h3")?.textContent).toBe("Supplies ordered");
   expect(panel?.textContent).toContain("The service has confirmed it.");
 });
@@ -279,5 +360,33 @@ it("names no period where nothing was sent, since sends are never deleted", asyn
   await openAt("/sent", seeded([]));
   expect(document.querySelector("[data-empty-state] h2")?.textContent).toBe(
     "You have not sent anything",
+  );
+});
+
+it("asks again while a send waits, seldom, and not for several pages", () => {
+  const every = sentListQuery(false).refetchInterval as unknown as (query: {
+    state: { data: unknown; error: Error | null };
+  }) => number | false;
+  const page = (status: Sent["status"]) => ({
+    sends: [sent("a", { status })],
+    next_cursor: null,
+  });
+  const after = (error: Error | null, ...pages: ReturnType<typeof page>[]) =>
+    every({ state: { data: { pages }, error } });
+  expect(after(null, page("sending"))).toBe(15_000);
+  expect(after(null, page("pending"))).toBe(15_000);
+  expect(after(null, page("done"))).toBe(false);
+  // Asking again would read each page, and each takes a query of the allowance.
+  expect(after(null, page("sending"), page("done"))).toBe(false);
+  expect(every({ state: { data: undefined, error: null } })).toBe(false);
+  // One failure does not end it, and a refusal does.
+  expect(
+    after(new ApiError(503, "unavailable", "Busy."), page("sending")),
+  ).toBe(60_000);
+  expect(
+    after(new ApiError(429, "rate_limited", "Wait."), page("sending")),
+  ).toBe(60_000);
+  expect(after(new ApiError(403, "forbidden", "No."), page("sending"))).toBe(
+    false,
   );
 });

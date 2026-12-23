@@ -506,6 +506,8 @@ services:
       SYNC_STATE_URI: file:///data/sync
       BACKUP_URI: ${BACKUP_URI:-file:///data/backups}
       PUBLIC_BASE_URL:
+      # As the api's: the feeds job reads an app where people open it.
+      APP_ORIGINS:
       REPORT_PREVIEW_API_URL: http://api:3000
       REPORT_PREVIEW_ASSETS_URI: file:///opt/preview-assets
       BACKUP_AGE_RECIPIENT:

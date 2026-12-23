@@ -212,6 +212,7 @@ import type { ActionService } from "./services/actions.js";
 import { recordRoutes } from "./rest/records.js";
 import { appRoutes } from "./rest/apps.js";
 import type { AppReads } from "./services/app-reads.js";
+import type { AppWork } from "./services/app-work.js";
 import type { Apps } from "./services/apps.js";
 import { reportRoutes } from "./rest/reports.js";
 import { reportPreviewRoutes } from "./rest/report-previews.js";
@@ -317,6 +318,8 @@ export type AppDeps = {
   apps?: Apps;
   /** The reads an app's file declares; served with `apps`. */
   appReads?: AppReads;
+  /** What waits for people in the apps, and who holds what in one; served with `apps`. */
+  appWork?: AppWork;
   /** The provider's public keys, when the runtime reads them elsewhere too. */
   signingKeys?: ReturnType<typeof publishedKeys>;
   reportPreviews?: ReturnType<typeof createReportPreviews>;
@@ -1128,6 +1131,7 @@ export function createApp(
         resources.api,
         deps.apps,
         deps.appReads,
+        deps.appWork,
         crossSite,
       ),
     );

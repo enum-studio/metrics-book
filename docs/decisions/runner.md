@@ -1659,6 +1659,28 @@ change reaches a sealed value. Then make a non-login role the database owner
 and give `warehouse` CONNECT, CREATE and TEMPORARY; that needs an `mb upgrade`
 step for existing volumes.
 
+## App feeds are read beside the builds
+
+An app that hangs must not hold up a build, and the build worker runs one request at a
+time. So a project whose apps declare a feed gets one more process, `mbr feeds-worker`. It
+takes the `feeds` requests and holds a lock of its own while it reads. The build lock is
+taken for each app's load, once its rows are on disk. A step of a feeds run still
+refuses to start without the build lock, so the run machinery's guarantees are unchanged.
+A run waits up to an hour for the build lock and reads the same rows again next time if
+it never got it.
+
+The worker reads as uid 1001, in its own process. A child of uid 1000 would make the build
+lane read as busy for as long as an app hangs, and no build starts in a busy lane.
+
+Where a feed goes on from lands in dlt's state with the rows, in one load. Reading it back
+needs the warehouse, and on duckdb therefore the build lock, before the first request. So
+the worker keeps a note of it beside the scratch folders and the load child compares the
+two before it merges. It is not in `run_step`: an app's `after` is the app's own text, and
+runs are read by people and agents. A lost or older note costs one read of the whole table.
+
+Stops being right when the build worker runs jobs side by side, or when an app's feeds need
+to load more often than the hour.
+
 ## Keep warehouse egress in an optional overlay
 
 The closed canal-query binary needs warehouse HTTP access, so the stack gates

@@ -10,11 +10,13 @@ export function peopleSearch(search: { q?: unknown } & SearchSchemaInput): {
 const SHOWN = ["invited", "suspended", "no-access"] as const;
 export type PeopleShown = (typeof SHOWN)[number];
 /** Only the tab and list may be shared. Search text can identify a person. */
-export type AccessSearch = { tab?: "rules"; show?: PeopleShown };
+export type AccessSearch = { tab?: "rules" | "actions"; show?: PeopleShown };
 export function accessSearch(search: Record<string, unknown>): AccessSearch {
   const show = SHOWN.find((each) => each === search.show);
   return {
-    ...(search.tab === "rules" && { tab: "rules" }),
+    ...((search.tab === "rules" || search.tab === "actions") && {
+      tab: search.tab,
+    }),
     ...(show !== undefined && { show }),
   };
 }

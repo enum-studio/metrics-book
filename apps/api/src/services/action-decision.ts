@@ -22,7 +22,12 @@ import type {
   CatalogAction,
   CatalogRecordType,
 } from "../access/page-catalog.js";
-import { DENIED, NO_LIMIT, type PlanReading } from "../access/plan-limits.js";
+import {
+  DENIED,
+  NO_LIMIT,
+  type PlanReading,
+  UNREAD,
+} from "../access/plan-limits.js";
 import { assignedTexts, type Principal } from "../access/principal.js";
 import {
   actionKeyDimension,
@@ -33,8 +38,9 @@ import {
 import {
   type ActionLimits,
   capsOf,
-  limitsAnswer,
   limitsOf,
+  limitsReading,
+  type SaidLimits,
 } from "./action-limits-shown.js";
 import {
   type DatasetCatalog,
@@ -304,7 +310,12 @@ export function createActionDecision({
       request: Request,
       datasets: readonly string[],
       target: Pick<Asked, "entity_key">,
-    ): Promise<{ answer: ActionLimits; submitted?: Submitted } | null> {
+    ): Promise<{
+      answer: ActionLimits;
+      /** The same in parts, for a sentence about somebody else. */
+      said: SaidLimits;
+      submitted?: Submitted;
+    } | null> {
       const { principal, action, type } = request;
       const named = target.entity_key !== undefined;
       const columns = columnsRead(action);
@@ -315,14 +326,16 @@ export function createActionDecision({
       const { row } = found;
       const { policy } = action;
       if (policy === undefined)
-        return {
-          answer: limitsAnswer(
+        return limitsReading(
+          action,
+          heldWithin(
+            principal,
             action,
-            heldWithin(principal, action, NO_LIMIT),
-            null,
-            named,
+            authorizer.sharedReadsMore === true ? UNREAD : NO_LIMIT,
           ),
-        };
+          null,
+          named,
+        );
       try {
         const question = await questionOf(request, policy, target, row, () =>
           emailOf(principal),
@@ -360,7 +373,7 @@ export function createActionDecision({
           ),
         );
         return {
-          answer: limitsAnswer(action, reading, counted, named, left),
+          ...limitsReading(action, reading, counted, named, left),
           submitted: submittedOf(action, policy),
         };
       } catch (cause) {

@@ -908,8 +908,13 @@ def check_writes(
                     "An action with does: read uses only operations that read: a GET, "
                     f"or a POST with reads: true. {connection}.{operation} is a "
                     f"{entry['method']}",
-                    f"If {operation} changes nothing at the service, add reads: true "
-                    f"to it in connections/{connection}.yml. Otherwise say what the "
+                    f"If {operation} changes nothing at the service, "
+                    + (
+                        "remove reads: false from it"
+                        if entry["method"] == "GET"
+                        else "add reads: true to it"
+                    )
+                    + f" in connections/{connection}.yml. Otherwise say what the "
                     "action does: create, update or delete.",
                 )
             if connection not in own:
@@ -937,6 +942,62 @@ def check_writes(
                     "A handler's connection has an operation under uses",
                     f"Add an operation of {connection} to uses, or remove it here.",
                 )
+        if does != "read":
+            check_it_writes(d, does, own, uses)
+
+    def check_it_writes(
+        d: WriteDefinition,
+        does: str | None,
+        own: tuple[str, ...],
+        uses: tuple[tuple[str, str], ...],
+    ) -> None:
+        """An action that changes something calls an operation that writes. A
+        handler may call everything it uses and writes no record of ours; any
+        other action sends the one operation in target and nothing else."""
+        target = d.document["target"]
+        handler = "handler" in target
+        called = uses if handler else ((own[0], target.get("operation")),)
+        entries = [
+            (connection, entry)
+            for connection, operation in called
+            if connection in connections
+            for entry in connections[connection].document["allow"]
+            if entry["operation"] == operation
+        ]
+        if len(entries) != len(called) or not all(
+            operation_reads(entry) for _, entry in entries
+        ):
+            return
+        named = ", ".join(f"{c}.{entry['operation']}" for c, entry in entries)
+        ways = " or ".join(
+            (
+                "add reads: false to "
+                if entry["method"] == "GET"
+                else "take reads: true off "
+            )
+            + f"{entry['operation']} in connections/{c}.yml"
+            for c, entry in entries
+        )
+        only = (
+            f"all it uses only reads: {named}"
+            if handler
+            else f"the one it sends only reads: {named}"
+        )
+        missing = (
+            "add the operation that writes to uses"
+            if handler
+            else "name the operation that writes in target"
+        )
+        refuse(
+            d,
+            "write_reads",
+            "uses" if handler else "target.operation",
+            named if handler else target.get("operation"),
+            f"An action with does: {does} changes something, so it must use at least "
+            f"one operation that writes, and {only}",
+            f"If it does change something at the service, {ways}, or {missing}. If "
+            "it only reads, say does: read in the action.",
+        )
 
     def check_handler(d: WriteDefinition) -> None:
         """The handler's file, read and not run: `mb actions test` runs it."""

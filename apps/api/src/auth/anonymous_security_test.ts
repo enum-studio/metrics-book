@@ -19,6 +19,7 @@ import { databaseRateLimitStorage } from "../http/rate-limit-storage.js";
 import { createAdminActions } from "../services/admin-action.js";
 import { createAdminPeople } from "../services/admin-people.js";
 import { noAccessRoles } from "../../test/no-access-roles.js";
+import { noActionRights } from "../../test/no-action-rights.js";
 import { createConnections } from "../services/connections.js";
 import { createAuditRead } from "../services/audit-read.js";
 import { createOpsChain } from "../services/ops-chain.js";
@@ -454,6 +455,7 @@ function start(
       saved: createSaved({ pool, audit, resolve: targets }),
       adminPeople: createAdminPeople({
         accessRoles: noAccessRoles,
+        actionRights: noActionRights,
         authorizer: createAuthorizer(cerbosUrl()),
         metricOwners: createMetricOwners({
           pool,
@@ -708,6 +710,7 @@ it("opens demo screens and me without granting access to settings data", async (
     "/api/v1/me/saved",
     "/api/v1/me/saved/state",
     "/api/v1/me/metrics",
+    "/api/v1/me/work",
     "/api/v1/admin/people",
     "/api/v1/admin/access/assignments",
     "/api/v1/admin/service-accounts",

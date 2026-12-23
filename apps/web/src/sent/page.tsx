@@ -3,7 +3,7 @@ import {
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { meQuery } from "../api/account";
 import { api, ApiError, read } from "../api/client";
@@ -13,6 +13,7 @@ import {
   RESULT_DOTS,
   resultWords,
 } from "../pages/blocks/table/action-send";
+import { shellQuery } from "../pages/data";
 import { type Column, DataRow, DataTable } from "../shell/data-table";
 import { dayHeading } from "../shell/dates";
 import { SideSheet } from "../shell/side-sheet";
@@ -22,6 +23,13 @@ type Sent =
   operations["list_action_sends"]["responses"][200]["content"]["application/json"]["sends"][number];
 
 const waits = (sent: Sent) => ["pending", "sending"].includes(sent.status);
+
+/** How often a list with a send that waits asks again, and after a failure. */
+const WAITING_MS = 15_000;
+const FAILED_MS = 60_000;
+
+const refused = (error: Error | null) =>
+  error instanceof ApiError && (error.status === 403 || error.status === 401);
 
 export const sentListQuery = (everyone: boolean) =>
   infiniteQueryOptions({
@@ -42,12 +50,18 @@ export const sentListQuery = (everyone: boolean) =>
     // missing line would read as not sent.
     staleTime: 0,
     gcTime: 0,
-    // A send that waits ends within minutes, and its line says so by itself.
-    refetchInterval: (query) =>
-      query.state.error === null &&
-      query.state.data?.pages.some((page) => page.sends.some(waits)) === true
-        ? 5000
-        : false,
+    // A send that waits ends within minutes, and its line says so by itself. Each
+    // page takes one of the 60 queries a minute that the person's own charts share,
+    // and asking again reads every page there is, so it does only with one of them.
+    // A failure slows it down and never ends it.
+    refetchInterval: ({ state: { data, error } }) =>
+      data?.pages.length !== 1 ||
+      !data.pages.some((page) => page.sends.some(waits)) ||
+      refused(error)
+        ? false
+        : error === null
+          ? WAITING_MS
+          : FAILED_MS,
   });
 
 const moment = (sent: Sent) =>
@@ -149,7 +163,11 @@ function SentTable({
               (sent.on.visible ? (
                 sent.on.label
               ) : (
-                <span className="text-ink-muted">{sent.on.label}</span>
+                <span className="text-ink-muted">
+                  {sent.on.unnamed === "changed"
+                    ? "No longer known"
+                    : sent.on.label}
+                </span>
               )),
             ...(everyone ? [sent.who && whose(sent.who)] : []),
             <Result key="result" sent={sent} />,
@@ -214,6 +232,7 @@ function Unread({ error, retry }: { error: Error; retry: () => void }) {
 export default function SentPage() {
   const { show } = getRouteApi("/shell/notree/sent").useSearch();
   const { data: me } = useQuery(meQuery);
+  const { data: shell } = useQuery(shellQuery);
   const everyone = show === "everyone";
   const list = useInfiniteQuery(sentListQuery(everyone));
   const [pressed, setPressed] = useState<Sent>();
@@ -227,6 +246,15 @@ export default function SentPage() {
   const more = () => {
     void list.fetchNextPage();
   };
+  // Who reads everyone's and has sent nothing opens on everyone's, unless they chose.
+  if (
+    show === undefined &&
+    shell?.sends_everyone === true &&
+    list.data !== undefined &&
+    sends.length === 0 &&
+    !list.isFetching
+  )
+    return <Navigate to="/sent" search={{ show: "everyone" }} replace />;
   return (
     <>
       <h1 className="page-title">Sent</h1>
@@ -234,7 +262,7 @@ export default function SentPage() {
         <nav className="mb-segmented mt-4" aria-label="Whose sends">
           <Link
             to="/sent"
-            search={{}}
+            search={{ show: "mine" }}
             activeOptions={{ exact: true, includeSearch: true }}
             aria-current={everyone ? undefined : "page"}
           >
@@ -250,8 +278,7 @@ export default function SentPage() {
         </nav>
       )}
       <div className="mt-4">
-        {list.error instanceof ApiError &&
-        (list.error.status === 403 || list.error.status === 401) ? (
+        {list.error instanceof ApiError && refused(list.error) ? (
           <RefusalState error={list.error} />
         ) : list.error && sends.length === 0 ? (
           <ErrorState error={list.error} retry={refetch} />

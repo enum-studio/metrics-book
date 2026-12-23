@@ -67,6 +67,7 @@ An ambiguous name lists only visible candidates.
 | `app_part_not_found` | 404 | Use a name under `provides` in `apps/<name>.yml`, as `mb apps show` lists them. |
 | `app_read_not_found` | 404 | Use a name under `reads` in `apps/<name>.yml`, as `mb apps show` lists them. |
 | `app_token_refused` | 403 | An app's token lasts 60 seconds and names one app. Read with the one the page just sent with its call. |
+| `app_work_limit` | 409 | End what no longer waits with `DELETE` on its address, or ask the operator to raise `MB_APP_OPEN_WORK`. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
 | `chain_limit` | 409 | The day's runs by hand are used up. Wait until 00:00 UTC, or raise the setting `field` names in `stack.yml`. |
 | `chain_limit_unset` | 409 | The build worker has not written the day's limit. Check that it runs the current release. |

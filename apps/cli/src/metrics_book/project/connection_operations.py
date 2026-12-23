@@ -324,8 +324,9 @@ def connection_problems(
 
 
 def operation_reads(entry: Mapping[str, Any]) -> bool:
-    """Whether calling a declared operation changes nothing at the service."""
-    return entry["method"] == "GET" or entry.get("reads") is True
+    """Whether calling a declared operation changes nothing at the service: a GET
+    does unless it says reads: false, any other only where it says reads: true."""
+    return entry.get("reads", entry["method"] == "GET") is True
 
 
 def operation_digest(document: Mapping[str, Any], entry: Mapping[str, Any]) -> str:

@@ -20,6 +20,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { isAppEntry } from "../apps/contract";
+import { useOwnWork, workCounts } from "../apps/work";
 import { metricQuery } from "../catalog/values/queries";
 import { guidesOf } from "../guides/types";
 import { inboxCountQuery } from "../inbox/data";
@@ -183,7 +184,8 @@ function shownBadges(nav: NavObject, shell: Shell | undefined) {
 
 /**
  * The counts of the rows shown: a page's badge under the filters of the open
- * page, and the bell's unread alerts. A number waits for its metric's format.
+ * page, what waits for the person behind an app's entry, and the bell's unread
+ * alerts. A number waits for its metric's format.
  */
 function useCounts(
   nav: NavObject,
@@ -213,8 +215,27 @@ function useCounts(
   const unread =
     useQuery({ ...inboxCountQuery(), ...(!alerts && { enabled: false }) }).data
       ?.unread_count ?? 0;
+  const appEntries =
+    nav.compact || nav.panel?.replaces_entries === true
+      ? []
+      : nav.entries
+          .flatMap(({ open, entries }) =>
+            open === true ? (entries ?? []) : [],
+          )
+          .flatMap(({ id, kind }) => (kind === "app" ? [id] : []));
+  const work = useOwnWork(appEntries.length > 0);
 
   const counts: Record<string, NavCount> = {};
+  // An old number may be wrong by now, so a failed read marks the entries.
+  if (work !== undefined && work.error !== null)
+    for (const id of appEntries)
+      counts[id] = {
+        unavailable: true,
+        says: WORDS.countUnavailable,
+        title: WORDS.countUnavailableTitle,
+      };
+  else if (work?.data !== undefined)
+    Object.assign(counts, workCounts(appEntries, work.data.counts));
   for (const [id, badge] of badged) {
     const name = `${badge.dataset}.${badge.metric}`;
     const value = values[names.indexOf(name)];

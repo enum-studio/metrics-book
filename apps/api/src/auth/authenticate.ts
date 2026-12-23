@@ -25,7 +25,9 @@ import {
   type ApiKeyRuntime,
   apiKeyPrincipalId,
   appReadKeyId,
+  appWorkKeyId,
   isAppRead,
+  isAppWork,
   failurePrincipalId,
   findLiveApiKey,
   isApiKey,
@@ -354,20 +356,26 @@ export function createAuthenticate(
     }
     const { id, principal } = live;
     c.set("auditPrincipal", principal);
-    // An app's server sends all its people's reads with one key, so a declared
-    // read is counted apart, and by person in services/app-reads.ts.
+    // An app's server sends all its people's reads and work with one key, so
+    // each is counted apart, and again in services/app-reads.ts and app-work.ts.
     const read = isAppRead(c.req.method, c.req.path);
-    const taken = await (read ? runtime.appReads.limiter : runtime.keyLimiter)
+    const work = isAppWork(c.req.method, c.req.path);
+    const apart = read ? runtime.appReads : work ? runtime.appWork : undefined;
+    const taken = await (apart?.limiter ?? runtime.keyLimiter)
       .take({
         ...principal,
-        id: read ? appReadKeyId(id) : apiKeyPrincipalId(id),
+        id: read
+          ? appReadKeyId(id)
+          : work
+            ? appWorkKeyId(id)
+            : apiKeyPrincipalId(id),
       })
       .catch(failedRead);
     if (!taken.allowed)
       throw limited(
-        read
-          ? `This API key sent more than ${String(runtime.appReads.perMinute)} calls of an app's reads in a minute. Retry in ${String(taken.retryAfter)} seconds, and stop the loop that sends them.`
-          : `This API key made more than ${String(API_KEY_RATE_LIMIT.limit)} requests in a minute. Retry in ${String(taken.retryAfter)} seconds.`,
+        apart === undefined
+          ? `This API key made more than ${String(API_KEY_RATE_LIMIT.limit)} requests in a minute. Retry in ${String(taken.retryAfter)} seconds.`
+          : `This API key sent more than ${String(apart.perMinute)} calls of an app's ${read ? "reads" : "work and people"} in a minute. Retry in ${String(taken.retryAfter)} seconds, and stop the loop that sends them.`,
         taken.retryAfter,
       );
     await stamp(runtime.pool, id);

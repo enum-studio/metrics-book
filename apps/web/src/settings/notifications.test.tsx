@@ -23,12 +23,30 @@ const settings = {
   ],
 } satisfies React.ComponentProps<typeof NotificationForm>["settings"];
 
-function renderForm(save?: (input: unknown) => void) {
+const WORK = [
+  {
+    name: "work:purchasing/order_to_approve",
+    app: "purchasing",
+    app_label: "Purchasing",
+    label: "Order to approve",
+  },
+];
+
+function renderForm(
+  save?: (input: unknown) => void,
+  changed: Partial<
+    React.ComponentProps<typeof NotificationForm>["settings"]
+  > = {},
+) {
   const container = document.createElement("div");
   const root = createRoot(container);
   act(() => {
     root.render(
-      <NotificationForm settings={settings} saving={false} save={save} />,
+      <NotificationForm
+        settings={{ ...settings, ...changed }}
+        saving={false}
+        save={save}
+      />,
     );
   });
   return {
@@ -121,6 +139,64 @@ it("lists the question events under Questions and saves a choice for one like a 
       rule_channels: { "question:asked": ["inbox", "email"] },
     }),
   );
+  form.close();
+});
+
+it("lists each kind of work in an app, with email as the choice and the inbox as always", () => {
+  const save = vi.fn();
+  const form = renderForm(save, { work: WORK });
+  const group = form.container.querySelector("[data-notification-work]");
+  const label = "Purchasing: Order to approve";
+  expect(group?.textContent).toContain("Work in your apps");
+  expect(group?.textContent).toContain(label);
+  expect(group?.textContent).toContain("Uses defaults");
+  expect(group?.textContent).toContain("Always");
+  expect(group?.querySelectorAll("input")).toHaveLength(1);
+  act(() => {
+    form.checkbox(`Email for ${label}`).click();
+  });
+  expect(group?.textContent).toContain("Custom");
+  form.submit();
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      rule_channels: { "work:purchasing/order_to_approve": ["email"] },
+    }),
+  );
+  form.close();
+});
+
+it("turns the messages of one kind of work off, and back to the defaults", () => {
+  const save = vi.fn();
+  const form = renderForm(save, {
+    work: WORK,
+    rule_channels: { "work:purchasing/order_to_approve": ["email"] },
+  });
+  const label = "Purchasing: Order to approve";
+  act(() => {
+    form.checkbox(`Email for ${label}`).click();
+  });
+  form.submit();
+  expect(save).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      rule_channels: { "work:purchasing/order_to_approve": [] },
+    }),
+  );
+  form.click(`Use defaults for ${label}`);
+  form.submit();
+  expect(save).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      rule_channels: { "work:purchasing/order_to_approve": null },
+    }),
+  );
+  form.close();
+});
+
+it("offers no choice for work where only the inbox is on", () => {
+  const form = renderForm(vi.fn(), {
+    work: WORK,
+    available_channels: ["inbox"],
+  });
+  expect(form.container.querySelector("[data-notification-work]")).toBeNull();
   form.close();
 });
 

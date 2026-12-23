@@ -321,11 +321,7 @@ it.each([
     ],
     "Close",
   ],
-  [
-    { status: "pending" },
-    ["Not done yet", "When", "Held from your limit"],
-    "Close",
-  ],
+  [{ status: "pending" }, ["Sending", "When", "Held from your limit"], "Close"],
 ])("shows what a press came to: %o", async (send, said, next) => {
   server({ limits: [LIMITS, after], answers: [PENDING], send });
   show();
@@ -659,7 +655,7 @@ it("keeps focus when waiting becomes done, and a double click does not close it"
   await type("360");
   await click();
   await until(() => {
-    expect(text()).toContain("Not done yet");
+    expect(text()).toContain("Sending");
   });
   const focused = button("Close");
   focused.focus();

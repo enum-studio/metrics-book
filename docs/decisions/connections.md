@@ -76,10 +76,13 @@ file, checked and written to the page catalog, and the sender holds an action to
   again and gives the operation, or refuses: one that is not in `uses`, or one that writes
   for a `read`. Today's single call goes through it, and a handler's calls must too, each
   with its connection's name. So a check that was skipped opens nothing.
-- **`reads: true` is for a `POST` only,** and is outside the operation digest, since the
-  sender asks the deployed file at each call. A project that writes it over a call that
-  changes something is wrong in a reviewed file, which no check can see. So is one that
-  lets a `read` use a `GET` that changes something.
+- **`reads` answers one question, whether a call changes something.** A `GET` reads and
+  every other method writes unless the entry says otherwise: `reads: true` on a `POST`,
+  `reads: false` on a `GET`, and on nothing else. An action that creates, updates or deletes
+  must use at least one operation that writes (`actions.write_reads`). Refusing every
+  changing `GET` would lock out services that only have that. It is outside the operation digest,
+  since the sender asks the deployed file at each call. A project that says it wrongly is
+  wrong in a reviewed file, which no check can see.
 - **`within` holds what is typed, and the service must apply it.** The field is required, or
   leaving it out would get past the limit: `mb check` asks for `required: true`, and the api
   refuses a press without it (`actions.field_required`). It counts for
@@ -237,8 +240,13 @@ typed and a handler's sentence are kept nowhere new. This stops being right when
 must see their team's sends: that is a rule about people, and needs a policy of its own.
 
 The page is in the navigation of whoever may run an action that sends, or has sent something
-before: a person who lost their role still finds what they did. A project without actions has
-no entry.
+before: a person who lost their role still finds what they did. Whoever may read everyone's has
+it as soon as the project has an action that sends, since watching what others send needs no
+send of their own, and it opens on everyone's while they have none. A project without actions
+has no entry.
+
+A read of the list takes one token of the caller's query allowance, as the other lists that
+count do: a read decides every line again, may query the dataset and writes an audit row.
 
 This stops being right when a press must hold longer than the row it is kept in: a
 press is forgotten with its send, and a database put back from a backup does not
@@ -289,6 +297,16 @@ An action may have a policy of its own (`policy: refund`), for rules such as "up
   a yes at it and a no one step past it. Where the answer says that more rules apply, only the no
   past it is proven, since a no at it may be another rule's.
   This stops being right when Cerbos gives such a bound itself.
+- **Who may do what is the same reading, for somebody else.** The access screens' table and one
+  person's reading (`services/action-rights.ts`) ask Cerbos too, and no file says what a rule
+  means in words. A role has no assigned values, so the plan is asked with stand-ins whose
+  values are turned back into names, and then checked against everyone who holds the role, since
+  a rule that names one value does not show for a stand-in. That is a few questions for each holder
+  and policy, for at most 500 holders of a role and about 2,000 questions a table, on a page an
+  administrator opens now and then. A role that nobody holds cannot be checked, so its line says
+  that more rules apply. This stops being right
+  when Cerbos says which attributes a policy reads, or when a role is held by so many that the
+  check says little.
 - **A number has a unit, and the row may say it.** The unit of each number the policy
   decides on is stored with the send, by field (`decided_units`), and the release compares it:
   the policy may allow the same number of either currency, and the row or the deployed action may

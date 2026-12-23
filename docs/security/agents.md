@@ -239,11 +239,20 @@ agent. It answers these, in writing, in the pull request:
     token for that one part, at most 200 keys a request, a tagged column's keys only where the app's reviewed
     file lists the tag under `unmask` and the person sees the value unmasked, and never a masked key, and the
     answer is checked and handled as data. A figure without a key sends one empty key. It is one line in
-    `.semgrep-exceptions.yml`; a second call to an app is a new decision.
+    `.semgrep-exceptions.yml`; a second call from a page to an app is a new decision.
+  - The feeds job reads what an app of `apps/<name>.yml` declares under `feeds`. It is the
+    Python guard's one read that no grant issues: `FeedReader` in `sync_sender.py`, which only
+    `stack/runner/src/metrics_book_runner/feed_read.py` may use (`feed-reader-confined`). GET
+    alone, to the declared path at the app's origin or the operator's `APP_ORIGINS`, with
+    `SOURCES__<APP>__TOKEN` as a Bearer token. https on port 443, a public address checked and
+    dialled for each page, no redirect, no proxy, 5 MiB and 30 seconds a page, 5 minutes an
+    app. The answer is data: checked against the declared columns, and never in a log, a
+    step or an error.
   - `mb apps verify` calls an app from the machine that runs the command, never from
     the stack. Its client (`apps/cli/src/metrics_book/app_backends/verify.py`) is for
     that alone: GET, and for each part under `provides` one OPTIONS preflight and
-    POSTs with no keys, one with no token and one with each wrong token, to the
+    POSTs with no keys, one with no token and one with each wrong token, and for each
+    feed one GET with no credential and one with a value made up for the call, to the
     origin in `apps/<name>.yml` or `--url`,
     over https or to this machine, no redirect, no proxy or credential of the environment, a bounded
     answer that is never unpacked, and one deadline for all of them. The tokens it

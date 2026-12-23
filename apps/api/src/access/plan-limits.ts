@@ -98,7 +98,7 @@ function plain(node: PlanExpressionOperand): PlainLimit | undefined {
 }
 
 /** Whether the limit is a most. */
-const isUpper = ({ op }: PlainLimit) => op === "<" || op === "<=";
+export const isUpper = ({ op }: PlainLimit) => op === "<" || op === "<=";
 const isLower = ({ op }: PlainLimit) => op === ">" || op === ">=";
 
 /** Whether bound a lets through less than b, both of one direction. */
@@ -158,11 +158,25 @@ export function readPlan(
   plan: Plan,
   sums: ReadonlyMap<string, string> = new Map(),
 ): PlanReading {
+  const { allowed, limits, more } = readConditions(plan, sums);
+  const left = allowed ? settled(limits) : null;
+  return left === null ? DENIED : { allowed, limits: left, more };
+}
+
+/**
+ * The same before the limits of one subject are made one: each condition as the
+ * policy states it, so one that another person's values would loosen still shows.
+ */
+export function readConditions(
+  plan: Plan,
+  sums: ReadonlyMap<string, string> = new Map(),
+): PlanReading {
   if (plan.kind === "denied") return DENIED;
-  if (plan.kind !== "conditional") return NO_LIMIT;
+  if (plan.kind !== "conditional")
+    return plan.readsMore === true ? UNREAD : NO_LIMIT;
   const read: PlainLimit[] = [];
   const unread: string[] = [];
-  let more = false;
+  let more = plan.readsMore === true;
   for (const node of flat("and", plan.condition)) {
     if ("value" in node && node.value === true) continue;
     if ("value" in node && node.value === false) return DENIED;
@@ -184,8 +198,136 @@ export function readPlan(
   );
   for (const [total, field] of pairs) if (hidden.has(total)) hidden.add(field);
   for (const [total, field] of pairs) if (hidden.has(field)) hidden.add(total);
-  const limits = settled(read.filter(({ subject }) => !hidden.has(subject)));
-  return limits === null ? DENIED : { allowed: true, limits, more };
+  return {
+    allowed: true,
+    limits: read.filter(({ subject }) => !hidden.has(subject)),
+    more,
+  };
+}
+
+const HELD = /^(?:request\.principal|P)\.attr\.([A-Za-z_]\w*)$/u;
+
+/**
+ * Whether this is a map written out that holds nothing under `name`. Reading a
+ * field a map lacks fails whoever asks, whichever map it is.
+ */
+const holdsNo = (node: PlanExpressionOperand, name: string): boolean =>
+  "value" in node
+    ? typeof node.value === "object" &&
+      node.value !== null &&
+      !Array.isArray(node.value) &&
+      !Object.hasOwn(node.value, name)
+    : "operator" in node &&
+      node.operator === "struct" &&
+      node.operands.every((entry) => {
+        if (!("operator" in entry) || entry.operator !== "set-field")
+          return false;
+        const [key] = entry.operands;
+        return key !== undefined && "value" in key && key.value !== name;
+      });
+
+/**
+ * Whether the operand is this value of the person. Where they lack it, Cerbos
+ * writes it as a field read from the map of the values they do have.
+ */
+function isHeld(
+  node: PlanExpressionOperand | undefined,
+  attribute: string,
+): boolean {
+  if (node === undefined) return false;
+  if ("name" in node) return HELD.exec(node.name)?.[1] === attribute;
+  if (!("operator" in node) || node.operator !== "get-field") return false;
+  const [map, field] = node.operands;
+  return (
+    node.operands.length === 2 &&
+    map !== undefined &&
+    field !== undefined &&
+    "name" in field &&
+    field.name === attribute &&
+    holdsNo(map, attribute)
+  );
+}
+
+/**
+ * Whether every press must compare the subject with this value of the person.
+ * Where they lack it, that comparison holds for no press.
+ */
+export function mustCompare(
+  plan: Plan,
+  { subject, op }: Pick<PlainLimit, "subject" | "op">,
+  attribute: string,
+): boolean {
+  if (plan.kind !== "conditional") return false;
+  const isIt = (node: PlanExpressionOperand | undefined) =>
+    isHeld(node, attribute);
+  return flat("and", plan.condition).some((node) => {
+    if (!("operator" in node) || node.operands.length !== 2) return false;
+    const [left, right] = node.operands;
+    if (node.operator === "in")
+      return op === "in" && subjectOf(left) === subject && isIt(right);
+    if (!Object.hasOwn(COMPARISONS, node.operator)) return false;
+    const written = COMPARISONS[node.operator as keyof typeof COMPARISONS];
+    return (
+      (written === op && subjectOf(left) === subject && isIt(right)) ||
+      (TURNED[written] === op && subjectOf(right) === subject && isIt(left))
+    );
+  });
+}
+
+/** Past this many ways to a yes, a plan is not compared with another. */
+const MOST_WAYS = 64;
+
+/** Each set of conditions that is enough for a yes; undefined where too many. */
+function waysOf(node: PlanExpressionOperand): string[][] | undefined {
+  if ("value" in node && typeof node.value === "boolean")
+    return node.value ? [[]] : [];
+  if (!("operator" in node) || !["and", "or"].includes(node.operator))
+    return [[JSON.stringify(node)]];
+  let ways: string[][] = node.operator === "and" ? [[]] : [];
+  for (const operand of node.operands) {
+    const more = waysOf(operand);
+    if (more === undefined) return undefined;
+    ways =
+      node.operator === "or"
+        ? [...ways, ...more]
+        : ways.flatMap((way) => more.map((each) => [...way, ...each]));
+    if (ways.length > MOST_WAYS) return undefined;
+  }
+  return ways;
+}
+
+/**
+ * Whether the plan says yes exactly where one of the others does. The conditions
+ * are compared as they are written, so a doubt is a no.
+ */
+export function sameAsAny(plan: Plan, others: readonly Plan[]): boolean {
+  const ways = (each: Plan) =>
+    each.kind === "conditional"
+      ? waysOf(each.condition)
+      : each.kind === "allowed"
+        ? [[]]
+        : [];
+  const written = (all: string[][]) => {
+    const sets = all.map((way) => new Set(way));
+    // One that needs all that another needs, and more, adds nothing.
+    return new Set(
+      sets
+        .filter(
+          (way) =>
+            !sets.some(
+              (less) =>
+                less.size < way.size && [...less].every((at) => way.has(at)),
+            ),
+        )
+        .map((way) => JSON.stringify([...way].sort())),
+    );
+  };
+  const whole = ways(plan);
+  const parts = others.map(ways);
+  if (whole === undefined || parts.includes(undefined)) return false;
+  const a = written(whole);
+  const b = written(parts.flatMap((each) => each ?? []));
+  return a.size === b.size && [...a].every((way) => b.has(way));
 }
 
 const sameSide = (a: PlainLimit, b: PlainLimit) =>
@@ -256,7 +398,7 @@ export const leaveSomething = (limits: readonly PlainLimit[]): boolean =>
   settled(limits) !== null;
 
 /** What is left of limits that must all hold; null where no value is left. */
-function settled(all: readonly PlainLimit[]): PlainLimit[] | null {
+export function settled(all: readonly PlainLimit[]): PlainLimit[] | null {
   const limits: PlainLimit[] = [];
   for (const subject of new Set(all.map((each) => each.subject))) {
     const own = settledOne(all.filter((each) => each.subject === subject));

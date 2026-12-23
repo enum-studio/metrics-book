@@ -68,8 +68,9 @@ export const TAGS: readonly {
   },
   {
     name: "Notifications",
-    description: "A person's notifications and how they are delivered.",
-    prefixes: ["/me/notifications", "/me/notification-settings"],
+    description:
+      "A person's notifications, how they are delivered, and what waits for them in the project's apps.",
+    prefixes: ["/me/notifications", "/me/notification-settings", "/me/work"],
   },
   {
     name: "Metrics",
@@ -237,6 +238,7 @@ export function securityRequirements(
   extraScopes: readonly string[] = [],
 ): Record<string, string[]>[] {
   if (who === "renderer") return [{ renderTicket: [] }];
+  if (who === "service_account") return [{ bearerAuth: [] }];
   const appReads = readsOnlyRequest(method, path);
   const requirements: Record<string, string[]>[] = [];
   if (who === "any" || who === "no_app" || who === "session_or_service_account")

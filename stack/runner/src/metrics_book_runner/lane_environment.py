@@ -22,12 +22,13 @@ from metrics_book_runner.context import (
     SYNC_MASKING_NAMES,
     SYNC_READER_NAMES,
 )
+from metrics_book_runner.feed_read import apps_with_feeds, token_name
 from metrics_book_runner.warehouses import child_environment, warehouse_module
 
 # False explicitly embeds the CLI in a host that owns its process boundary.
 CONSOLE_ENTRY: ContextVar[bool | None] = ContextVar("console_entry", default=None)
 
-LaneEnvironment = Literal["build", "sync", "observer", "scheduler"]
+LaneEnvironment = Literal["build", "sync", "feeds", "observer", "scheduler"]
 PUBLIC = frozenset(
     {
         "PATH",
@@ -88,6 +89,8 @@ BUILD = (
             "REPORT_PREVIEW_API_URL",
             "REPORT_PREVIEW_ASSETS_URI",
             "PUBLIC_BASE_URL",
+            # Where this deployment runs each app, whose feeds the feeds job reads.
+            "APP_ORIGINS",
             # The kit render's dev-only folder, and the provider it checks
             # to refuse outside the dev stack (jobs/kit_preview.py).
             "KIT_PREVIEW_URI",
@@ -132,6 +135,8 @@ def lane_of(argv: Sequence[str]) -> LaneEnvironment:
         return "scheduler"
     if "sync-worker" in argv:
         return "sync"
+    if "feeds-worker" in argv:
+        return "feeds"
     if "worker" in argv or "run" in argv:
         return "build"
     return "observer"
@@ -165,7 +170,7 @@ def lane_environment(
         )
         if lane == "observer":
             names.update({"MARTS_URI", "ANFRA_CONFIG_URI"})
-        elif lane in ("build", "sync"):
+        elif lane in ("build", "sync", "feeds"):
             if project is None:
                 secrets = set()
                 entries = read_entries(CORE_MANIFEST, core=True)
@@ -180,7 +185,7 @@ def lane_environment(
                 entries = manifest.secrets
             core = {secret.name for secret in entries if secret.core}
             names.update(MONITORING)
-            if lane == "build":
+            if lane in ("build", "feeds"):
                 names.update(
                     name for name in BUILD if name not in core or name in secrets
                 )
@@ -193,11 +198,24 @@ def lane_environment(
                             project.stack.warehouse, "dlt_pipeline", secrets
                         ).inherited
                     )
-                names.update(
-                    name
-                    for name in secrets
-                    if name.startswith(("SOURCES__", "DBT_ENV_SECRET_"))
-                )
+                if lane == "build":
+                    names.update(
+                        name
+                        for name in secrets
+                        if name.startswith(("SOURCES__", "DBT_ENV_SECRET_"))
+                    )
+                else:
+                    # It loads, so it needs the warehouse. Of the other secrets it
+                    # holds the feeds' own.
+                    names -= BUILD_SECRETS - {"DATABASE_URL"}
+                    if project is not None:
+                        names.update(
+                            secrets
+                            & {
+                                token_name(a.name)
+                                for a in apps_with_feeds(project.root)
+                            }
+                        )
             else:
                 names.update(SYNC)
                 if project is not None:

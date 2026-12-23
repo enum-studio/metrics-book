@@ -2801,7 +2801,7 @@ Ops reports, request inspection and job writes each use their own two-connection
 pool with statement and client deadlines. Separate credential and query-evidence
 pools keep reads from occupying authentication, revocation, rollback or evidence
 connections. API-key checks keep ten credential connections. One API process
-can open at most 68 connections, 72 with syncs, keeps an idle one five
+can open at most 71 connections, 75 with syncs, keeps an idle one five
 minutes and holds as many of the audit, rate-limit and main pools open as it has anfra query slots (2 to 6 each) while it runs; the shared Postgres budget is recorded in
 `docs/decisions/postgres_connections.md`. An exhausted credential pool answers
 503 without database details. The existing
@@ -8808,7 +8808,7 @@ quiet hours use the recipient's IANA zone and postpone delivery to their end.
 Alerts leave as one message per person, channel, rule and period, from a queue
 of their own (`alert_message`, `alert_message_event`,
 [notification delivery decision](../decisions/notification_delivery.md)).
-Daily digests and question events stay on the queue above.
+Daily digests, question events and the messages about an app's work stay on the queue above.
 
 - No role writes either table. `api_rw` queues and approves, and
   `sync_grant_consumer` takes, releases and finishes, each through a
@@ -12757,6 +12757,33 @@ to name, and tells it to whoever may run it and whom the policy does not refuse 
 Proof: `access/plan-limits.test.ts`, `services/action-limits-shown_security_test.ts` and
 `services/action-release_security_test.ts`.
 
+**An administrator reads what others may do.** `GET /admin/access/actions` says it for each role
+and `GET /admin/people/{id}/actions` for one person. Both need a person with `read_access`, in
+their own browser or `mb`, are decided by Cerbos before anything is looked up and audited, the
+second with the person's id. Everyone else gets the same 403, which names no action, also about
+themselves. An administrator now learns of another person: which actions they may run and through
+which role, the limits with their assigned values filled in, and how much is left of each running
+total of their own, so how much they have used of it in its span, such as 4,360 DKK in 7 days. They
+do not learn of the presses behind it here. A total for everyone gives its cap, and never how much
+is left, but for one thing: where that is too little for a press, the reading says that nothing is
+left, since the person may not press then. They also
+learn conditions of the policies, such as a status or a limit, without reading the project's files.
+No row is read, so no value of one is in the answer. Asking holds nothing, and counts on the
+administrator's own rate: 10 a minute for the table, 60 for a person.
+The table asks Cerbos about made-up people with random values. A condition that still holds such
+a value once the names are put back is left out and the line says "more rules apply"; so does one
+that is not true of somebody who holds the role, every line of a role that nobody holds, those of
+roles that together give somebody something else than each does, and a policy that reads the clock.
+That check sends the id, verified address, roles
+and values of at most 500 holders of each role to Cerbos, as their own presses do, and the answer
+names none of them. Beyond 500, and past about 2,000 such questions for one table, the line says
+that more rules apply. Reads run one at a time and have at most 4 questions with Cerbos at once,
+half of what the api asks at once. A finished table is kept for 30 seconds, and each call is still
+decided, counted and audited. So a change to access may show in it 30 seconds late. A Cerbos or Postgres that does not answer
+refuses the whole answer. It is a help and never the decision.
+Proof: `services/action-rights_security_test.ts`, `access/policy-reads_security_test.ts`,
+`rest/admin-people_security_test.ts` and `rest/authorization-matrix_security_test.ts`.
+
 **A number counts what its row says.** A field's `unit` may be a column of the row, such as
 its currency. It is read with the row, never from what is typed, and a row that says none
 refuses the press after the policy's yes. The send keeps the unit of each number the policy
@@ -12869,7 +12896,14 @@ Proofs: `rest/actions-connection_security_test.ts`,
 `rest/action-sends_security_test.ts` and `rest/actions_security_test.ts`,
 against real Postgres and Cerbos.
 
-`GET /api/v1/action-sends` lists sends. Without `everyone` the database gives only the
+`GET /api/v1/action-sends` lists sends. Each call first takes one token of the caller's query
+allowance (60 a minute, shared with their queries), before anything is decided or read, since a
+read decides each line, may query a dataset and writes an audit row. Over it the api answers
+429 `rate_limited` with `Retry-After`, and only a window's first refusal is audited. The page Sent
+asks again every 15 seconds while a send waits, 60 after a failure, and only with one page of the
+list open, so it takes 4 of the 60 a minute. The same
+decision that gives everyone's list gives the navigation entry to whoever has sent nothing; it
+opens nothing by itself. Without `everyone` the database gives only the
 caller's own, by id and principal kind. `everyone=true` takes a person who holds the admin
 role, their own browser session or `mb`'s short-lived token, and Cerbos' yes to
 `admin/read_audit`; a service account and any other client get 403. Each page is one audit
@@ -13231,7 +13265,8 @@ destination's logs hold it. `mb check` warns about the second.
 **An action's file says what it does, and the child holds it to that.** Right before the
 call `DeclaredAction.operation` reads the deployed `actions/<name>.yml` and refuses an
 operation outside its `uses`, on whichever connection, and for `does: read` any that does
-not read (a GET, or a POST with `reads: true`). It does not trust that `mb check` ran.
+not read (a GET without `reads: false`, or a POST with `reads: true`). It does not trust
+that `mb check` ran.
 The child also refuses a create that names a row and an update that names none. An
 action that declares a `result` gets the body of a 2xx answer inside the child only:
 `action_result.py` keeps the declared columns in their types, at most 1,000 rows of an
@@ -13239,8 +13274,9 @@ answer of at most 64 KiB (1 MiB once every empty cell is written out; a handler'
 is at most 1 MiB too), and takes out the run's secrets, its token, the header values made from them, the token in a secret URL (below), a
 signing key without its `whsec_` and their base64 and URL-encoded forms. An answer that breaks a rule is refused whole, and
 the reason names no value. What is left goes to the app database and to the person who
-asked (above, "a destination's answer is kept"). What remains: a read over a call that changes something, `reads: true` on a POST or
-a GET that is not one, is a reviewed file's mistake. So is a service that ignores the
+asked (above, "a destination's answer is kept"). What remains: a read over a call that
+changes something, a POST that says `reads: true` or a GET that leaves out `reads: false`, is
+a reviewed file's mistake. So is a service that ignores the
 value of a `within`: the core holds only what may be typed. A handler's call that carries
 neither the typed value nor the row's key is refused in the child
 (`handlers/host.py`, `check_scope`), but one that carries it and another market under a name
@@ -13300,7 +13336,8 @@ What stands between the two, each on its own:
 - **What a send held of a total is given back only on proof that nothing was done.** The
   database gives it back for a `failed` send with any reason but `sender_failed`. After a call
   left, a handler's child writes such a reason only where the action only reads, or where each
-  call was refused by a 4xx other than 408, never left, or was a `GET` answered with a 2xx. A
+  call was refused by a 4xx other than 408, never left, or was a `GET` without `reads: false`
+  answered with a 2xx. A
   word in the project's file about a body that the handler writes is no proof. So a 2xx of a
   `POST` with `reads: true` counts as a call that may have written: a run that then fails is
   `unknown` and keeps what it held. An action that only reads is trusted as declared: its
@@ -14946,10 +14983,21 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **`mb apps verify`** calls an app from the machine of who runs it, with nothing secret
   (`docs/security/agents.md`, rule 4). What the app answers chooses no address: `protected`
   is a plain path on the same origin. All its answers together have one minute, none is
-  unpacked, and its words are printed short and in plain ASCII.
+  unpacked, and its words are printed short and in plain ASCII. It asks each feed with no
+  credential and with one made up for the call, never with the project's own.
 - **`mb apps new`** writes a name, an origin and an owner into a file that gives rights. A
   value with a line break or a control sign, or one YAML reads as something else, is
-  refused, so no value adds a key.
+  refused, so no value adds a key. It adds the name of the feed's secret, and no value.
+- **The app's feed.** `feed` of `@metrics-book/app` answers 401 to every call while the app
+  has no token set, and compares digests in the same time wherever they differ. A person's
+  token opens no feed.
+- **The app's work.** `work` of `@metrics-book/app` sends the account's key to the one origin
+  it was made with, over https or to this machine, and follows no redirect. A name or key of `.` or `..` is
+  refused before the call, since an address drops them.
+- **`mb apps feed`** writes dbt and semantic files from the app's file. dbt renders a
+  description, so one with a template sign, three quotes or a control sign is refused. The
+  columns' policy tags go on the source and on both models. Who reads the dataset is the
+  domain a person names.
 - **`mb dev up --app`** gives the development stack an app at `http://<name>.localhost`. It
   refuses `localhost` itself, and the api checks again at start.
 - **What a refusal says.** An app the person may not open answers with the bytes, the one
@@ -15072,6 +15120,46 @@ Residual risks:
   not check the signature. It cannot find one that ignores the audience of a well signed
   token, since it holds none.
 
+### The feeds an app gives back
+
+The feeds job calls the project's apps, each hour, with a credential, and loads what they
+answer into the warehouse. That is a new way out of `jobs` and a new way in for data nobody
+here wrote. The app is as little trusted as above.
+
+- **Where the call goes.** To the declared path, at the origin the reviewed file or the
+  operator's `APP_ORIGINS` names, by the rules the api starts by
+  (`apps/cli/src/metrics_book/project/app_origins.py`; the cases both must answer alike are in
+  `stack/tests/fixtures/app_origins.json`). `FeedReader` in the runner's `sync_sender.py`
+  holds the send's guard: https on port 443, verified TLS, every address public and the
+  checked one dialled, for each page again, no redirect and no proxy. An app on a
+  developer's machine is not called.
+- **The credential.** `SOURCES__<APP>__TOKEN`, one for each app and apart from every signing
+  key. The feeds worker holds the apps' own and no other source's secret. The child that
+  loads the rows gets none.
+- **What comes back.** At most 5 MiB decoded and 30 seconds a page; 2,000 pages, 1,000,000
+  rows and 5 minutes an app. The worker parses the JSON and compares each value with the
+  declared type, without changing it to fit. One wrong value, or a limit reached, fails that
+  feed, and the last good table stays. A column nobody declared is left out.
+- **What is said.** App, feed, counts, HTTP status, the rule and column names. An undeclared
+  column's name is said only when it reads as a name. No answer, value, `after` or
+  credential is in a step, a log or an error. The load child silences dlt and the
+  drivers and gives error types, since a warehouse quotes the value it refused.
+- **What it can hold up.** Nothing that builds: reading holds the feeds lane's lock alone.
+  One load holds the build lock for at most 30 minutes, for rows on disk already.
+- **State.** What the next read goes on from is stored in the warehouse with the rows. The
+  worker's note of it is its own, mode 0700. When the two differ, as after a restore, the
+  whole table is read again.
+
+Residual risks:
+
+- An app that is taken over can put any value of the right type in its own tables, and so in
+  the models that read them. It reaches no other table.
+- A text column can hold instructions to an assistant that reads it later. It is data, as
+  every source is.
+- The worker, which holds the app database's login, parses the answers' TLS, HTTP and JSON.
+  It does so in Python alone, within the limits above.
+- A feed's `policy_tags` protect a column once the dbt source and models carry them.
+
 ### The reads an app declares
 
 `POST /api/v1/apps/{name}/reads/{read}` hands governed numbers to the app's origin and to
@@ -15107,8 +15195,10 @@ its server. That is a new way out of the warehouse's answers, to code we do not 
   calls past their own limit take nothing from the account's. One person's loop therefore does
   not stop the app for the others, short of the ceiling below. The api refuses to start on a total under twenty times
   `MB_APP_READS_PER_MINUTE`. A token that names nobody is counted apart and not in the total.
-  An API key's 120 a minute does not count declared reads; a key stops at ten times the
-  account's limit on this path, a ceiling on a flood that a loop of one person can reach.
+  An API key's 120 a minute does not count what an app's server calls: its declared reads, its
+  work and its people. A key stops at ten times each of the account's two limits, the reads under one count
+  and the work and people under another, so neither raises the other's:
+  a ceiling on a flood that a loop of one person can reach.
 - **The audit.** A row `read_app` names the person the numbers are for, the app, the read
   and, for a server, the account. It is written before the queries run and again with the
   outcome. Each query has its own row besides.
@@ -15131,7 +15221,80 @@ Residual risks:
   the first answers 403 with the permission's words.
 - The service account's own numbers follow its roles. Give it the roles the app needs.
 
-Tests: `vectors_security_test.ts` and `browser_security_test.ts` (`packages/app`),
+### Work that waits, and an app's people
+
+Two things cross here: text an app chose reaches people in our pages, and the names of people
+reach an app's server (`apps/api/src/services/app-work.ts`, `app-holders.ts`).
+
+- **Who may ask.** `PUT` and `DELETE /api/v1/apps/{name}/work/{work}/{key}` and
+  `GET /api/v1/apps/{name}/people` take the service account the app's file names, which
+  Cerbos lets `set_work` and `list_people` for its own app and no other. Another account and
+  an app that does not exist get the same 404. A person is refused, an administrator too.
+- **What an app learns of people.** The id, name and permissions in this app of those who
+  hold the permission it asks about. Never an address: `nameFor` refuses a service account a
+  name that holds one, and such a person, or one with no name, is `Unnamed person`. This is
+  the one place a service account is given a list of names. Setting work never says whether
+  a named person exists, is suspended or may see it.
+- **Who sees a piece.** It is worked out when a person looks, from their roles and values of
+  that moment, and a title and a count follow one rule: it is for them, they hold the
+  permission of what it opens, and that of the screen its work stands on. `where` takes only
+  attributes the app's file lists. A person with no value for one does not match, and neither
+  does anybody once the file no longer lists it. `GET /api/v1/me/work` answers a person's own
+  browser session alone.
+- **What a piece can say.** One line of plain text, at most 140 characters, without control
+  characters, marks that turn the direction of text, `://` or `www.`, beside the app's name. It names an entry of the app's
+  `opens` and a key, never an address. Our link is built from the reviewed path. A
+  key that could leave that path, however often it is decoded, is refused.
+- **How much.** 10,000 open pieces an app (`MB_APP_OPEN_WORK`), held by one lock an app, 600
+  sets and ends a minute (`MB_APP_WORK_PER_MINUTE`) and 60 reads of the people. Refused calls
+  count too, and are counted before what they sent is read. `where` holds at most 2 KiB. Cerbos is asked about at most 1,000 people, 8 at a time, once a minute an app.
+- **Its own connections.** Sets wait for each other on that lock, so this work has a pool of
+  three connections with 30 calls waiting at most (`appWorkPool`). Past that it answers 503. The
+  rate limits, the check of revoked tokens and the decision on a message that leaves are on
+  another pool and do not wait for it.
+- **The table.** `app_work` is read and written through three functions alone; the api's role
+  has no right on the table. It is in the backup. An ended piece is removed 30 days later, by
+  a later set of any app.
+- **Who is sent a message.** A new piece is told by email or Slack to those it is for and who
+  chose that channel. Whether each may see it is decided again when the message leaves, by the
+  same function as their list, and audited. A piece that ended, a person who left or is
+  suspended, or an access change in between ends the message: nothing is sent, not even a line
+  without the title, and a digest does not count it. The message is never in the inbox. An
+  update that changes whom a piece is for ends the messages still waiting for the others, and a
+  release with nothing left frees the sender at once, so refused messages do not hold the queue.
+- **Beside other messages.** In a digest an app's work comes after alerts and questions, in the
+  sixteen items the api decides, in what is released and in the text. It takes no place of theirs.
+- **What a message holds.** The app's label and the work's from the reviewed file, the title, the
+  day it is due and our own link. The database refuses any link outside `/apps/<that app>`, the
+  lane checks its form again, and the title is escaped as every item field is.
+- **How many messages.** 20 a UTC day to one person from one app (`MB_APP_MESSAGES_PER_DAY`), counted
+  in `query_rate` apart from the pieces, so ending one and setting it again starts no new count.
+  Everyone together gets 2,000 a day from one app (`MB_APP_MESSAGES_PER_DAY_TOTAL`), counted the same way.
+  An update sends none. A piece is counted on the day it is set, on however many channels it goes.
+- **The audit.** Every set, end and read of the people is recorded for the account, before
+  it is done and with its outcome, with the app and the work. The key is the app's own text,
+  so its digest is recorded.
+
+Residual risks:
+
+- An app that is taken over can put up to 10,000 lines of its own text in the lists of people who
+  may open it, under its own name, and learns the names of those people.
+- Such an app can also send each of those people 20 lines of its own text a day by email or Slack,
+  under its label, 2,000 in all. A title with `://` or `www.` is refused, and a mail holds it with a
+  zero-width space after each dot before a letter, so a bare `example.com` is no link; Slack is sent
+  `parse: none`. Both rest on how the clients read text. The messages share a queue with digests and
+  question events, which can wait behind that day's 2,000. A person can turn the
+  work's messages off, and removing the app's file ends them at the next deploy.
+- A burst of one app's sets can make other calls about apps' work, a person's own list of what
+  waits included, answer 503 for some seconds. No other request waits for it.
+- A person who lost a permission can be in an app's list of people for up to a minute. Their
+  own list of work follows at once.
+- An app can guess at what a person's values are only from what its own people tell it: no
+  answer says whom a piece reached.
+
+Tests: `rest/app-work_security_test.ts`, `rest/app-work-messages_security_test.ts` and
+`test_notify_lane.py` (runner) for this part. For the whole section:
+`vectors_security_test.ts` and `browser_security_test.ts` (`packages/app`),
 `apps_verify_security_test.py`, `guide_python_security_test.py` and
 `app_origins_security_test.py` (CLI), `rest/records_security_test.ts`,
 `rest/apps_security_test.ts`, `rest/app-reads_security_test.ts`,
