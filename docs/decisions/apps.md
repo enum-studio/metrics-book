@@ -6,11 +6,11 @@ person can do there and which roles may. The
 design. This page holds the decisions of the parts that are built.
 
 Built so far: the file, its checks, its policies, the compiled catalog, `@metrics-book/app`,
-the starter, and `mb apps list`, `show`, `new` and `verify`. In the api: the token, the reads, the apps in `/shell`,
-the page's `frame-src` and `APP_ORIGINS`. In the web app: the frame, the bridge and the entries in
-the navigation. In the runner: the feeds job. An app opens, reads and gives its tables back. What
-it accepts and tells people of its work is checked and not run. `mb apps show` does not say so of
-feeds yet.
+the starter, and `mb apps list`, `show`, `new`, `feed` and `verify`. In the api: the token, the reads,
+the routes for work and people, the apps in `/shell`, the page's `frame-src` and `APP_ORIGINS`. In the
+web app: the frame, the bridge and the entries in the navigation. In the runner: the feeds job. An app
+opens, reads and gives its tables back. What it accepts is checked and not run, and no screen shows its
+work yet.
 
 ## Decision
 
@@ -97,6 +97,18 @@ feeds yet.
   lives in a repository of its own. `DIR` is refused inside the project's own folders. The
   copy takes `@metrics-book/app` from a file, since npm does not have it. The wheel carries the files of `examples/app-starter` by
   name (`assets/public_documents.py`), and no copy of them is in the source.
+- **`mb apps new` names the feed's secret and does not require it.** The starter gives its
+  orders as a feed, so `secrets.yml` gets `SOURCES__<APP>__TOKEN`. An app is declared before
+  it runs: a required name without a value would fail the project's secrets check until then. The feeds
+  job says when it is missing.
+- **A feed of the package pages on a change number.** The app gives rows above a number, and
+  the package refuses two with the same one, since a page could end between them. It keeps
+  no state. An app that cannot number its changes answers the wire itself.
+- **`mb apps feed` counts rows and adds nothing up.** A declaration does not say whether a
+  number is a total, a price or a share, and a wrong sum would be a governed one. It asks
+  for the domain, because that decides who reads the numbers.
+- **`mb apps feed` writes files once.** A feed declared later gets yml files of its own
+  beside the first ones, so nothing that was shaped by hand is rewritten.
 - **`mb dev up --app` is not remembered.** Each start says it again, so a stack never opens
   an app from a machine by surprise.
 - **Record reads have a limit a person, 600 a minute.** The web app's own pages share it: one
