@@ -1,10 +1,11 @@
 # Ask AI in search, 23 December 2026
 
-Status: proposed, 23 December 2026. No product code is built. The maintainer has
+Status: decided, 23 December 2026. No product code is built. The maintainer has
 decided that it is built beside finding, that a project chooses Claude, OpenAI or
 Gemini, and that there are cost limits for the project and for each person, set
-from the app and from the command line. The choices at the end are open. It is the
-second track on `feature/answers-in-search`, beside
+from the app and from the command line. The choices at the end are decided as
+proposed. Step 0 comes first, and the work stops if step 0 misses the bar. It is
+the second track on `feature/answers-in-search`, beside
 [Each block says what it answers](2026-12-23-questions-on-blocks.md), called
 "finding" below.
 
@@ -711,11 +712,11 @@ upgrade tests on a server.
 **Undo:** remove the setting and it is off. To remove the code, revert its pull
 requests and run the down migration.
 
-## Open points
+## Decided choices
 
-For the maintainer.
+The maintainer accepted all six on 23 December 2026.
 
-| | Choice | Recommended |
+| | Choice | Decided |
 |---|---|---|
 | C1 | The bar in "Acceptance", and dropping the work if step 0 misses it | yes. Finding and the connector stay either way |
 | C2 | The default Claude model | Sonnet 5.6, the one that passed; Haiku is about 20 times cheaper |
