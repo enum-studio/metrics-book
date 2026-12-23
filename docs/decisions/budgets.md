@@ -346,11 +346,12 @@ While only one chain was ever served, there is nothing to roll back to.
 Every records load, a chain's or a refresh's, keeps the versions it read before
 the rows, and once its publish passes they are served. So a save the chain
 served asks for no run, a save during a run asks for exactly one after it, and
-a save whose run stopped before its publish is kept. A refresh that
-was skipped or stopped is asked for again too, and so is one that refused
+a save whose run stopped before its publish is kept. A refresh that was skipped,
+or stopped before it began, is asked for again too, and so is one that refused
 because an earlier run was never served, after the next good chain. Any other
-that failed is not, until the next save, so a build that cannot pass does not
-run every five seconds.
+that failed, or stopped partway, is not, until the next save, so a build that
+cannot pass does not run every five seconds. The next chain that loads serves
+the save too.
 
 The run loads only that type's `raw_records` table, builds what reads it
 (`source:records.<type>+`, which takes in every synced mart too) without loading
