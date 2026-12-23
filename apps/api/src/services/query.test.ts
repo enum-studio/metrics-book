@@ -1857,6 +1857,14 @@ it("sorts a dataset's measures into queries by the joins the catalog holds", asy
       AbortSignal.timeout(30_000),
     );
     expect(unknown?.([sold, plain, sold], [day])).toEqual([[sold], [plain]]);
+    // A slow read is no answer: the callers keep the measures together.
+    fixture.engine.show = () => new Promise(() => undefined);
+    await expect(
+      service(fixture.engine).measureGroups?.(
+        "ecommerce_inventory",
+        AbortSignal.timeout(500),
+      ),
+    ).rejects.toThrow();
   } finally {
     fixture.close();
   }

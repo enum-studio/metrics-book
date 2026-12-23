@@ -1501,7 +1501,10 @@ function leafReader(
     ),
   ]);
   const models = new Set(definition.models?.map((model) => model.name));
-  const modelsBehind = fieldModels(definition, listing);
+  // Only `listing` asks for it, and it reads every field of the dataset.
+  let behind: ReturnType<typeof fieldModels> | undefined;
+  const modelsBehind = (field: string) =>
+    (behind ??= fieldModels(definition, listing))(field);
   // Leaves are kept once per model and context, and a definition is walked
   // once per context: a metric built from the same ratio twice, many levels
   // deep, would otherwise walk it twice at every level (2^depth).
@@ -3409,7 +3412,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
     },
     async measureGroups(dataset, signal) {
       const { definition } = await governedMetricNames(dataset, signal);
-      // Nobody can tell, and the query's own check could not either.
+      // A slow read says nothing: the query's own check asks again.
+      signal.throwIfAborted();
+      // Nobody can tell, and that check could not either.
       if (definition === undefined)
         return (measures) => [...new Set(measures)].map((each) => [each]);
       if (!switchesJoins(definition))

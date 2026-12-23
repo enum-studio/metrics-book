@@ -6379,8 +6379,9 @@ still run on anfra's compiled SQL for every query it lets through or splits.
 - **Work.** It reads text a caller writes, on the event loop. One query may take
   500,000 steps (`WorkBudget`) and nest 400 brackets. A text is charged by its
   length before it is scanned, and a definition is scanned once per query. A word
-  over 200 characters is not read. The maps' keys are made of numbers, not of the
-  caller's words, since a map takes as long as its keys are. Past a limit the
+  over 200 characters is not read. What is kept for each set of filters and joins
+  is found by numbers, not by the caller's words, since a map takes as long as
+  its keys are. Past a limit the
   check gives up, and the query runs with `warnings_not_checked`. Tests count
   steps and the characters scanned and used as keys, not time
   (`shared-lists.test.ts`).
@@ -6391,10 +6392,11 @@ still run on anfra's compiled SQL for every query it lets through or splits.
   model it is on. No rule value and no row shows.
   `row_scoped_expression` already says that a rule applies.
 - **A failed lookup.** A page whose lookup fails or takes over 5 s keeps the figures
-  together, and the query service checks each query again. Where the dataset's
-  definitions cannot be read, each figure gets a query of its own. If they are
-  unreadable only at that second check, the query runs without it, and a wrong
-  number can show. The lookup reads
+  together, and the query service checks each query again. If only the joins are
+  still unread by then, a figure that switches a join gets a query of its own.
+  Where the dataset's definitions cannot be read, each figure does, up to the
+  120. A query that is checked while they are unreadable, a direct one too, runs
+  without the check, and a wrong number can show. The lookup reads
   definitions and joins, never rows, and runs before the read's token clears, as
   the rest of the plan does.
 
