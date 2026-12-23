@@ -10,7 +10,6 @@ import { readFileSync } from "node:fs";
 import { join, resolve as path } from "node:path";
 import { parseArgs } from "node:util";
 import type { Answer } from "../../src/ask/build.js";
-import type { Reply } from "../../src/ask/reply.js";
 import { readProject } from "./project.js";
 import { type Expected, keyedQuestions } from "./questions.js";
 
@@ -33,7 +32,6 @@ type Row = {
   why: string | null;
   commit: string;
   changed: boolean;
-  reply: Reply | null;
   answer: Answer | null;
 };
 const rows = readFileSync(join(options.out, "results.jsonl"), "utf8")
@@ -78,8 +76,8 @@ function seen(answer: Answer) {
 }
 
 function judge(key: Expected, row: Row) {
-  const { answer, reply } = row;
-  if (!answer || !reply)
+  const { answer } = row;
+  if (!answer)
     return {
       right: false,
       whole: false,

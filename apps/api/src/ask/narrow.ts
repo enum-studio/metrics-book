@@ -17,6 +17,8 @@ import {
 
 /** The share of the list that blocks and their metrics may fill. */
 const BLOCK_SHARE = 0.5;
+/** Characters kept for the field lines. */
+const FIELD_ROOM = 1000;
 
 type Words = {
   n: number;
@@ -92,14 +94,18 @@ export async function narrowList(
     ),
   ]);
 
-  // What one item adds to the text, taken generously: its own line and fields.
-  const length = (b: readonly ListBlock[], m: readonly ListMetric[]) =>
-    renderList(b, m).text.length;
-  const empty = length([], []);
+  // What one item adds to the text: its own line. The field lines are few and
+  // shared, so room is left for them once.
+  const lineLength = (list: AskList, ref: string) =>
+    (list.text.split("\n").find((line) => line.startsWith(`${ref} | `))
+      ?.length ?? 0) + 1;
+  const costOfMetric = (metric: ListMetric) =>
+    lineLength(renderList([], [metric]), "m1") + metric.splits.length * 4;
+  const costOfBlock = (block: ListBlock) =>
+    lineLength(renderList([block], []), "b1") + block.metrics.length * 5;
   const takenBlocks = new Set<number>();
   const takenMetrics = new Map<string, ListMetric>();
-  let used = empty;
-  const costOf = (metric: ListMetric) => length([], [metric]) - empty;
+  let used = renderList([], []).text.length + FIELD_ROOM;
   for (const at of blockOrder) {
     const block = blocks[at];
     if (block === undefined) continue;
@@ -108,9 +114,8 @@ export async function narrowList(
       return metric && !takenMetrics.has(key) ? [metric] : [];
     });
     const cost =
-      length([block], []) -
-      empty +
-      added.reduce((sum, each) => sum + costOf(each), 0);
+      costOfBlock(block) +
+      added.reduce((sum, each) => sum + costOfMetric(each), 0);
     if (used + cost > most * BLOCK_SHARE) break;
     used += cost;
     takenBlocks.add(at);
@@ -119,7 +124,7 @@ export async function narrowList(
   const order = metricOrder.flatMap((at) => metrics[at] ?? []);
   for (const metric of order) {
     if (takenMetrics.has(metricKey(metric))) continue;
-    const cost = costOf(metric);
+    const cost = costOfMetric(metric);
     if (used + cost > most) break;
     used += cost;
     takenMetrics.set(metricKey(metric), metric);

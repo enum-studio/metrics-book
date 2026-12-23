@@ -12,7 +12,7 @@
 // relay that holds the provider's key, so this script never sees it.
 
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve as path } from "node:path";
 import { parseArgs } from "node:util";
 import { stringify } from "yaml";
@@ -145,8 +145,26 @@ function seen(answer: Answer) {
   };
 }
 
+// A run that stopped goes on where it was: what is written is not asked again.
+const done = new Set(
+  existsSync(results)
+    ? readFileSync(results, "utf8")
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line) => {
+          const { run, id } = JSON.parse(line) as { run: number; id: string };
+          return `${String(run)} ${id}`;
+        })
+    : [],
+);
+let skipped = 0;
+
 async function one(run: number, question: (typeof questions)[number]) {
-  if (spent + ONE_MOST > budget) return;
+  if (done.has(`${String(run)} ${question.id}`)) return;
+  if (spent + ONE_MOST > budget) {
+    skipped += 1;
+    return;
+  }
   spent += ONE_MOST;
   const started = performance.now();
   const got = await provider.ask({
@@ -194,7 +212,7 @@ for (let run = 1; run <= Number(options.runs); run += 1) {
     `run ${String(run)}: ${(spent / 1_000_000).toFixed(3)} USD so far\n`,
   );
 }
-if (spent + ONE_MOST > budget)
+if (skipped > 0)
   process.stderr.write(
-    "stopped at the budget; some questions were not asked\n",
+    `stopped at the budget: ${String(skipped)} asks were not made\n`,
   );

@@ -21,7 +21,11 @@ export async function readProject(folder: string) {
       ["run", "python", path(import.meta.dirname, "dump.py"), path(folder)],
       { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
     ),
-  ) as { catalog: unknown; nodes: CatalogRow[] };
+  ) as {
+    catalog: unknown;
+    nodes: CatalogRow[];
+    listed: Record<string, string[]>;
+  };
   const scratch = mkdtempSync(join(tmpdir(), "ask-project-"));
   mkdirSync(join(scratch, "catalog"));
   writeFileSync(
@@ -50,17 +54,20 @@ export async function readProject(folder: string) {
     ]),
   );
   const blocks = listBlocks(seen, pages, fields);
-  const names = new Map<string, FieldValues>(
-    (pages.value_names ?? []).map((each) => [
-      each.field,
-      {
-        names: each.names,
-        alsoCalled: each.also_called,
-      },
-    ]),
+  const named = new Map(
+    (pages.value_names ?? []).map((each) => [each.field, each]),
   );
+  const values = (field: string): FieldValues | undefined => {
+    const own = named.get(field);
+    const listed =
+      dumped.listed[field] ??
+      dumped.listed[field.slice(field.indexOf(".") + 1)];
+    return own === undefined && listed === undefined
+      ? undefined
+      : { names: own?.names, alsoCalled: own?.also_called, listed };
+  };
   const project: Project = {
-    values: (field) => names.get(field),
+    values,
     filterable: new Set(
       pages.shell.filters.flatMap((each) =>
         each.dimension ? [each.dimension] : [],
