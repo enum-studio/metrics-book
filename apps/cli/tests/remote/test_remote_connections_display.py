@@ -21,6 +21,7 @@ def inventory() -> JsonObject:
         "client": {"id": "public_client", "name": "Sample client"},
         "person": {"id": "person_sample", "email": "person@example.com"},
         "scopes": ["metrics:read", "offline_access"],
+        "expires_at": "2026-11-26",
         "revoke": "DELETE /api/v1/admin/connections/consent_sample",
     }
     return {

@@ -1856,18 +1856,33 @@ file and grants no read or write operation.
   teams they may edit. It cannot change access, curation, owners, titles or
   warehouse limits (`access:write`), run jobs or syncs (`ops:write`) or read the
   names of secrets (`secrets:read`). An admin's also reads who has access, with
-  email addresses, and the audit log. A declared app and a connector hold the
-  same scope and only read. The approval pages say this in
+  email addresses, and the audit log. With a role that may read operations it
+  also reads the checks, jobs, syncs, step times and server load. That includes
+  the compiled SQL and plans of other people's queries on datasets the person may
+  query, literals included, and the names of service accounts. No read under
+  `/ops/` names who started a run: the audit log and the `ops_busy` refusal do, to
+  an admin. A declared app and a connector hold the same scope and only read; they
+  are refused everything under `/ops/`. The approval pages say this in
   `apps/api/src/auth/grants.ts`, one line for each group of operations or tools.
   `grants_security_test` fails when the contract opens an operation to a CLI
-  token that changes something or reads under `/admin/`, or an MCP tool changes
-  something, that no line names.
+  token that changes something, or reads what only an admin or an operator may, or
+  an MCP tool changes something, that no line names. Role reads outside `/admin/`
+  and `/ops/` stand in a list in that test, kept by hand.
   `grant-scopes_security_test` sends an admin's ordinary sign-in to every
   operation the contract keeps for `access:write` and expects the refusal.
 - A grant of `access:write`, `ops:write` or `secrets:read` lasts at most an hour
-  and is a signed token with no row, so "My connected apps" cannot list it. The
-  page after the approval says so. Signing out of the browser session that
-  approved it ends it at once. What it made outlives it: an API key for at most
+  and is a signed token with no refresh token. The transaction that issues it
+  also writes a row in `oauth_access_token`, so an admin's list of connections
+  and "My connected apps" show it until it or its browser session ends. A grant
+  from before the upgrade that brought this is not listed, for its hour, nor is
+  one past the 500 connections a list holds, which says that it is cut. The row
+  only lists: it holds no token and no digest of one, and a
+  request is still held to the live session and the revocations. Revoking it, or
+  any other sign-in of `mb` that the same browser session approved, ends all of
+  them, because a revocation names a person, a client and a session. Signing out
+  of that browser session ends it at once too. Issuing locks the person,
+  then the session, then the code, the order a sign-out takes, so neither can make
+  Postgres give the other up. What it made outlives it: an API key for at most
   90 days, a signing key until it is revoked. The approval page says that too.
 - The shipped CLI selects an origin before credentials: leaf `--url`, then
   `MB_URL`, then the saved active origin. Credential precedence is `MB_API_KEY`,
