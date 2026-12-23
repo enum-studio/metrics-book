@@ -12956,9 +12956,10 @@ What stands between the two, each on its own:
 - **Answers are cleaned first.** Every secret of the run's connections, every token and what
   was made of them are taken out before the handler reads a byte: plain, URL-encoded,
   JSON-escaped, HTML-escaped, in hex, in base64, and inside longer base64. A text that
-  shows one only once its backslash, HTML or percent escapes and NULs are read off, a
-  layer at a time, is dropped whole, and so is one with layers left after six. A
-  declared result is cleaned the same way. An answer with a NUL byte, as UTF-16 has, is
+  shows one only once its escapes and NULs are read off, a layer at a time, is dropped
+  whole, and so is one with layers left after six. Read are a backslash before `u`, `x`,
+  an octal number or one character, an HTML entity and a percent escape. A declared
+  result is cleaned the same way. An answer with a NUL byte, as UTF-16 has, is
   not text. No answer header is passed on. What the handler gives back is cleaned again,
   its sentence before it is cut.
 - **An end in every case.** Time, calls and sizes come from the action's `limits`. When the
@@ -12979,7 +12980,8 @@ What it does not hold against:
   anywhere but in `{entity_key}`: another path field, the query or the body.
   Review of `handlers/`, `actions/` and `connections/` is what stops that.
 - **A service that hands a secret back in a form not listed above,** such as reversed,
-  encrypted or cut in two, gives it to the handler. The handler can only pass it on to the
+  encrypted, cut in two, split by a character nobody sees, or spelled in another escape
+  (`%u0074`, a CSS escape, a pair of surrogates), gives it to the handler. The handler can only pass it on to the
   action's own services or into a declared result.
 - **A flaw in the kernel** behind one of the 29 calls, as for every process here.
 - **Time and memory.** A handler can use its whole time and 512 MiB. The lane serves one run

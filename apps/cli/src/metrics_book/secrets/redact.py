@@ -8,7 +8,7 @@ MINIMUM_LENGTH = 4
 REDACTED = "[redacted]"
 # A character written with a backslash, as JSON and JavaScript do.
 _ESCAPE = re.compile(
-    r"\\(u\{[0-9a-fA-F]{1,6}\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[0-7]{1,3}|.)",
+    r"\\(u\{0*[0-9a-fA-F]{1,6}\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[0-3]?[0-7]{1,2}|.)",
     re.DOTALL,
 )
 _CONTROLS = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
@@ -60,22 +60,38 @@ def written_redactor(values: Iterable[str]) -> Callable[[str], str]:
 
     Backslash escapes, HTML entities, percent escapes and NULs are read off, a layer
     at a time. Where a value shows only then, or layers are still left after a few,
-    nothing of the text is kept.
+    nothing of the text is kept. A value with escapes of its own is looked for as it
+    reads too, since reading the text takes those off as well.
     """
-    clean = redactor(values)
+    known = set(values)
+    for value in tuple(known):
+        known.update(_layers(value)[0])
+    clean = redactor(known)
 
     def cleaned_whole(text: str) -> str:
-        cleaned = plain = clean(text)
-        for _ in range(_DEPTH):
-            once = _read_once(plain)
-            if once == plain:
-                return cleaned
-            plain = once
-            if clean(plain) != plain:
-                return REDACTED
-        return cleaned if _read_once(plain) == plain else REDACTED
+        cleaned = clean(text)
+        layers, all_read = _layers(cleaned)
+        if not all_read or any(clean(layer) != layer for layer in layers):
+            return REDACTED
+        return cleaned
 
     return cleaned_whole
+
+
+def _layers(text: str) -> tuple[list[str], bool]:
+    """The text with one more layer of escapes read off each time, and whether none
+    is left. A number too long to read leaves some."""
+    layers: list[str] = []
+    try:
+        for _ in range(_DEPTH):
+            once = _read_once(text)
+            if once == text:
+                return layers, True
+            layers.append(once)
+            text = once
+        return layers, _read_once(text) == text
+    except ValueError:
+        return layers, False
 
 
 def _read_once(text: str) -> str:

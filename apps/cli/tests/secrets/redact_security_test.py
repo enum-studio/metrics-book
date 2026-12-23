@@ -114,3 +114,26 @@ def test_a_service_cannot_spell_a_secret_past_the_redaction(written: str) -> Non
 )
 def test_text_without_a_secret_stays_as_the_service_wrote_it(text: str) -> None:
     assert written_redactor([SERVICE_SECRET])(text) == text
+
+
+@pytest.mark.parametrize(
+    "secret,written",
+    [
+        ("K&lt9xQ-secret", r"K\u0026lt9xQ-secret"),
+        ("pa%41ss-word", r"\u0070\u0061\u0025\u0034\u0031ss-word"),
+        ("a%2Fb-secret", r'{"k":"\u0061%2Fb-secret"}' + "\n{}"),
+        ("a%2Fb-secret", "a%252fb-secret"),
+        ("to-ken-value", r"\u{00000074}o-ken-value"),
+        ("RS-secret-value", r"\122S-secret-value"),
+    ],
+)
+def test_a_value_with_escapes_of_its_own_is_found_too(
+    secret: str, written: str
+) -> None:
+    assert written_redactor([secret])(f"echo: {written}.") == "[redacted]"
+
+
+def test_a_number_too_long_to_read_keeps_nothing_of_the_text() -> None:
+    text = "&#" + "9" * 5000 + ";"
+
+    assert written_redactor([SERVICE_SECRET])(text) == "[redacted]"

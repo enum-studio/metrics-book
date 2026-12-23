@@ -81,8 +81,10 @@ const press = async () => {
     });
   });
 };
+// The button alone waits half of the second vi.waitFor gives by default.
+const until = (holds: () => void) => vi.waitFor(holds, { timeout: 20_000 });
 const settled = () =>
-  vi.waitFor(() => {
+  until(() => {
     expect(button().textContent).not.toBe("Saving");
   });
 const UNCONFIRMED = {
@@ -95,18 +97,18 @@ it("does not let the press that asked to delete also confirm it", async () => {
   answering([409, UNCONFIRMED], [200, { status: "done" }]);
   show();
   await press();
-  await vi.waitFor(() => {
+  await until(() => {
     expect(document.body.textContent).toContain("This deletes task P-1.");
   });
   expect(button().textContent).toBe("Delete");
   expect(button().disabled).toBe(true);
   await press();
   expect(sent).toHaveLength(1);
-  await vi.waitFor(() => {
+  await until(() => {
     expect(button().disabled).toBe(false);
   });
   await press();
-  await vi.waitFor(() => {
+  await until(() => {
     expect(sent).toHaveLength(2);
   });
   expect(sent[1]).toMatchObject({ confirm: "token" });
@@ -121,11 +123,11 @@ it("still says it may have been sent after a later try is refused", async () => 
   show();
   await press();
   await settled();
-  await vi.waitFor(() => {
+  await until(() => {
     expect(document.body.textContent).toContain("It may have been sent.");
   });
   await press();
-  await vi.waitFor(() => {
+  await until(() => {
     expect(document.body.textContent).toContain("Wait a little.");
   });
   expect(document.body.textContent).toContain("It may have been sent.");

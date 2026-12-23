@@ -567,13 +567,13 @@ def test_the_secrets_are_looked_up_once_for_an_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     built: list[object] = []
-    real = action_result.redactor
+    real = action_result.written_redactor
 
     def counted(values: Iterable[str]) -> Callable[[str], str]:
         built.append(values)
         return real(values)
 
-    monkeypatch.setattr(action_result, "redactor", counted)
+    monkeypatch.setattr(action_result, "written_redactor", counted)
     rows = read([{"id": f"<{TOKEN}> {number}"} for number in range(50)], (TOKEN,))
     assert [row["id"] for row in rows] == [f"<[redacted]> {n}" for n in range(50)]
     # A key file has over a thousand forms: built for each cell, a full table
