@@ -49,6 +49,8 @@ export type RowList = {
   conditions: string[];
   /** The governed metric or measure this is, when it is one whole. */
   name: string | null;
+  /** The governed metric or measure whose rows a condition keeps some of. */
+  narrows: string | null;
   /** The plain field whose empty rows add nothing, when there is one. */
   present: string | null;
   /** On a count and a distinct count, the field it counts. */
@@ -487,6 +489,7 @@ export function planRows(
       ignores: [],
       conditions: [],
       name: null,
+      narrows: null,
       present: isKey ? null : how === "sum" ? null : field,
       of: counts ? field : null,
       reads: counts ? [] : fields,
@@ -624,6 +627,7 @@ export function planRows(
       aql,
       number,
       name: null,
+      narrows: where ? (part.name ?? part.narrows) : part.narrows,
       reads,
       conditions,
       switches: bothOf([
@@ -674,6 +678,7 @@ export function planRows(
         aql,
         number: aql,
         name: null,
+        narrows: null,
         present: null,
         of: null,
         conditions: unique(
@@ -734,7 +739,7 @@ export function planRows(
               return scaled.kind === "list" &&
                 scaled.number === scaled.aql &&
                 SCALES.has(scaled.how)
-                ? { ...scaled, aql, number: aql, name: null }
+                ? { ...scaled, aql, number: aql, name: null, narrows: null }
                 : scaled.kind === "constant"
                   ? { kind: "constant", aql }
                   : { kind: "parts", parts: partsOf(scaled) };

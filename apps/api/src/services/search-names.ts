@@ -28,11 +28,19 @@ import { ServiceError } from "./service-error.js";
 /** A list this long is not searched by name: anfra's largest JSON page. */
 export const NAMES_MAX = 10_000;
 /**
- * Failures of the engine or of a limit that answer as a bad request. They say
- * nothing about the names, so the reader is told; every other refusal below
- * 500 is the reader's answer, the same as no such name.
+ * Failures of the engine, of a limit or of the list's own definition that
+ * answer as a bad request. They say nothing about the names, so the reader is
+ * told; every other refusal below 500 is the reader's answer, the same as no
+ * such name. The search writes the query itself and the typed text is no part
+ * of it, so one that does not compile is a definition that no longer does. A
+ * policy tag refuses with codes of its own, which stay out of here.
  */
-const FAILED = ["engine_query_failed", "demo_result_too_large"];
+const FAILED = [
+  "engine_query_failed",
+  "demo_result_too_large",
+  "invalid_query",
+  "unrelated_dimensions",
+];
 /** At most this many kinds of entity are searched, the first in the menu. */
 export const LISTS_MAX = 10;
 
@@ -76,6 +84,12 @@ export function tierFor(sought: string): (name: string) => number {
     return held.includes(sought) ? TIERS.indexOf("inside") : -1;
   };
 }
+
+/** The error is the reader leaving, not a fault: the signal's own reason. */
+const leftWith = (error: unknown, ends?: AbortSignal) =>
+  ends?.aborted === true &&
+  (error === ends.reason ||
+    (error instanceof Error && error.name === "AbortError"));
 
 type Found = { key: string; name: string; tier: number };
 type Listed = { page: CatalogPage; entity: EntityParameter };
@@ -283,7 +297,7 @@ export function createNameSearch(
         return (names ?? []).map((hit) => ({ ...hit, ...each, place }));
       } catch (error) {
         // The visitor has left: nobody reads what this list would have said.
-        if (ends?.aborted === true) {
+        if (leftWith(error, ends)) {
           unsearched.add(each);
           return [];
         }

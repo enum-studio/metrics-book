@@ -87,6 +87,37 @@ def test_an_unsafe_archive_is_refused_with_the_reason(
     assert not (tmp_path / "out").exists()
 
 
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("repo-abc/a/SKILL.md", "repo-abc/a/skill.md"),
+        ("repo-abc/Scripts/one.sh", "repo-abc/scripts/two.sh"),
+        ("repo-abc/caf\u00e9.md", "repo-abc/cafe\u0301.md"),
+        ("repo-abc/\u1fb7.md", "repo-abc/\u0391\u0342\u0345.md"),
+    ],
+)
+def test_two_names_that_are_one_name_on_a_mac_are_refused(
+    tmp_path: Path, first: str, second: str
+) -> None:
+    archive = write_archive(tmp_path / "a.tar.gz", {first: "x", second: "y"}, SHA)
+
+    with pytest.raises(UnsafeArchiveError, match="are one name on some systems"):
+        extract_archive(archive, tmp_path / "target", SHA)
+
+    assert not (tmp_path / "target").exists()
+
+
+def test_a_name_the_system_refuses_is_an_error_without_the_name(tmp_path: Path) -> None:
+    name = "repo-abc/\x1b[2K\n" + "a" * 300
+    archive = write_archive(tmp_path / "a.tar.gz", {name: "x"}, SHA)
+
+    with pytest.raises(UnsafeArchiveError) as refused:
+        extract_archive(archive, tmp_path / "target", SHA)
+
+    assert str(refused.value).startswith("the archive cannot be unpacked: ")
+    assert "\x1b" not in str(refused.value)
+
+
 def test_an_archive_that_unpacks_too_large_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1384,6 +1384,19 @@ it("marks the first month of a daily window partial when it starts mid-month", a
   });
 });
 
+it("marks the first week of a daily window partial when it starts mid-week, and a whole one not", async () => {
+  // The 90 days that end on 20 October 2026 begin on Thursday 23 July.
+  const { read } = serviceWith(totals("1", "1"), {}, "2026-10-20T09:00:00Z");
+  const cut = await read({ period: "90d", grain: "week", compare: "none" });
+  expect(cut.from).toBe("2026-07-23");
+  expect(cut.series[0]?.points.slice(0, 2)).toMatchObject([
+    { start: "2026-07-20", partial: true },
+    { start: "2026-07-27", partial: false },
+  ]);
+  const days = await read({ period: "90d", grain: "day", compare: "none" });
+  expect(days.series[0]?.points[0]).toMatchObject({ partial: false });
+});
+
 describe("project week boundaries", () => {
   it.each([
     ["sunday", "2026-10-18"],
