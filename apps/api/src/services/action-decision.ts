@@ -33,8 +33,9 @@ import {
 import {
   type ActionLimits,
   capsOf,
-  limitsAnswer,
   limitsOf,
+  limitsReading,
+  type SaidLimits,
 } from "./action-limits-shown.js";
 import {
   type DatasetCatalog,
@@ -304,7 +305,12 @@ export function createActionDecision({
       request: Request,
       datasets: readonly string[],
       target: Pick<Asked, "entity_key">,
-    ): Promise<{ answer: ActionLimits; submitted?: Submitted } | null> {
+    ): Promise<{
+      answer: ActionLimits;
+      /** The same in parts, for a sentence about somebody else. */
+      said: SaidLimits;
+      submitted?: Submitted;
+    } | null> {
       const { principal, action, type } = request;
       const named = target.entity_key !== undefined;
       const columns = columnsRead(action);
@@ -315,14 +321,12 @@ export function createActionDecision({
       const { row } = found;
       const { policy } = action;
       if (policy === undefined)
-        return {
-          answer: limitsAnswer(
-            action,
-            heldWithin(principal, action, NO_LIMIT),
-            null,
-            named,
-          ),
-        };
+        return limitsReading(
+          action,
+          heldWithin(principal, action, NO_LIMIT),
+          null,
+          named,
+        );
       try {
         const question = await questionOf(request, policy, target, row, () =>
           emailOf(principal),
@@ -360,7 +364,7 @@ export function createActionDecision({
           ),
         );
         return {
-          answer: limitsAnswer(action, reading, counted, named, left),
+          ...limitsReading(action, reading, counted, named, left),
           submitted: submittedOf(action, policy),
         };
       } catch (cause) {

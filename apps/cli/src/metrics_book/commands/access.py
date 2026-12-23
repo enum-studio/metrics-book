@@ -8,11 +8,15 @@ from metrics_book.output import codes
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.remote import JsonObject
 from metrics_book.remote.access import (
+    action_rights_text,
     apply_change,
     change_file,
     explain_person,
     issue_password_link,
+    list_action_rights,
     list_roles,
+    person_actions,
+    person_actions_text,
     person_text,
     read_access,
     test_address,
@@ -145,6 +149,33 @@ def explain(
         result,
         json_output=json_output,
         text=person_text(data),
+    )
+
+
+@people.command("actions")
+@refusing("access people actions", ACCESS_CODES)
+def actions_of(
+    person: Annotated[str, typer.Argument(help="The person's address or ID.")],
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show what one person may do with each action now, and through which role.
+
+    It is what mb actions show tells that person themselves, with no row named:
+    their own values, how much each time and what is left of their totals. Where a
+    rule cannot be read it says that more rules apply. It says why, where they may
+    not. A help and never the decision, which each press makes with the real values.
+
+    Example: mb access people actions person@example.com --json
+    """
+    result = person_actions(person, url=url)
+    data = result.details["data"]
+    assert isinstance(data, dict)
+    emit(
+        "access people actions",
+        result,
+        json_output=json_output,
+        text=person_actions_text(data),
     )
 
 
@@ -430,6 +461,29 @@ def roles(url: UrlOption = None, json_output: JsonOption = False) -> None:
     Example: mb access roles --json
     """
     answer("access roles", list_roles(url=url), json_output)
+
+
+@app.command("actions")
+@refusing("access actions", ACCESS_CODES)
+def actions(url: UrlOption = None, json_output: JsonOption = False) -> None:
+    """List the actions, and what each role may do with them.
+
+    Each role that may run an action has a line: how many people hold it, on which
+    rows, how much each time and how much in total. A person's own values stand as
+    names, such as own markets. The words are read from the action's policy, and
+    what cannot be read says that more rules apply.
+
+    Example: mb access actions --json
+    """
+    result = list_action_rights(url=url)
+    data = result.details["data"]
+    assert isinstance(data, dict)
+    emit(
+        "access actions",
+        result,
+        json_output=json_output,
+        text=action_rights_text(data),
+    )
 
 
 @app.command("test")

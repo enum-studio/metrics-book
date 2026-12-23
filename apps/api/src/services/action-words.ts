@@ -149,6 +149,128 @@ export function limitWords(
   return `${words(name)} ${WORDS[op]} ${listed(value, unit)}`;
 }
 
+/** What a reading says where a rule decides and cannot be put in words. */
+export const MORE_RULES = "more rules apply";
+
+/** A bound of one press as a size, such as "under 1,000 DKK"; undefined for no most. */
+export function mostWords({
+  op,
+  value,
+  unit,
+  column,
+}: Limit): string | undefined {
+  if (typeof value !== "number" || (op !== "<" && op !== "<="))
+    return undefined;
+  const each =
+    unit === null && column !== null
+      ? `${number.format(value)} (${inTheRows(column)})`
+      : written(value, unit);
+  return `${op === "<" ? "under " : ""}${each}`;
+}
+
+/** What one press may take of a field, for a sentence about a person. */
+export function eachWords(
+  name: string,
+  /** The action has several numbers, so the sentence says which. */
+  named: boolean,
+  limit: Limit,
+): string {
+  const most = mostWords(limit);
+  if (most === undefined) return limitWords(name, limit);
+  const size = most.startsWith("under ") ? most : `up to ${most}`;
+  return `${named ? `${words(name)} ` : ""}${size} each time`;
+}
+
+/** What each person was given under a name, said of everyone who holds a role. */
+export const ownWords = (attribute: string) => `own ${words(attribute)}`;
+
+/** A field or a column held to what each person was given, or to themselves. */
+export const againstOwn = (
+  name: string,
+  op: Op,
+  /** The assigned value's name; null for their address or id. */
+  attribute: string | null,
+) =>
+  `${words(name)} ${WORDS[op]} ${attribute === null ? "their own" : `their ${ownWords(attribute)}`}`;
+
+/** The span of a total as a rate: "a day", "in 7 days". */
+export const spanWords = (within: string) =>
+  within === "1d"
+    ? "a day"
+    : within === "1h"
+      ? "an hour"
+      : `in ${span(within)}`;
+
+/** The cap of a total in a column of its own, without its span. */
+export function capWords(
+  total: Total,
+  limit: Limit,
+  /** The assigned value that is the cap, in place of a figure. */
+  attribute: string | null,
+): string {
+  const { op, value } = limit;
+  const most =
+    attribute !== null
+      ? `${op === "<" ? "under " : ""}${ownWords(attribute)}`
+      : !("sum" in total) &&
+          typeof value === "number" &&
+          (op === "<" || op === "<=")
+        ? `${number.format(presses({ op, value }))} ${times(presses({ op, value }))}`
+        : mostWords(limit);
+  return `${capital(most ?? "a limit")}${total.per === "everyone" ? " for everyone" : ""}`;
+}
+
+/** What one press is of, where the action takes no number: "1 product". */
+export const oneOf = (entity: string | undefined) =>
+  `1 ${words((entity?.split(".").at(-1) ?? "time").replace(/_(?:id|key|code|number)$/u, ""))}`;
+
+/** One column of a role's line: its parts, or what stands there without any. */
+export const columnText = (
+  parts: readonly string[],
+  none: string,
+  more: boolean,
+) =>
+  parts.length > 0
+    ? capital([...new Set(parts)].join(", "))
+    : more
+      ? capital(MORE_RULES)
+      : none;
+
+/** A person's reading: which rows, how much each time, what is left in total. */
+export function personText(
+  parts: {
+    on: readonly string[];
+    each: readonly string[];
+    total: readonly string[];
+  },
+  more: boolean,
+): string {
+  const said = [
+    [...new Set(parts.on)].join(", "),
+    parts.each.join(", "),
+    ...parts.total,
+    more ? MORE_RULES : "",
+  ].filter((each) => each !== "");
+  return said.length === 0
+    ? "No limit."
+    : said.map((each) => `${capital(each)}.`).join(" ");
+}
+
+/** Why a person may not, in the words of whoever reads about them. */
+export const notAllowed = {
+  noRole: "Not allowed. They have no role now.",
+  roles: (roles: readonly string[]) =>
+    `Not allowed. ${capital(together.format(roles.map(words)))} may.`,
+  policy: "Not allowed. The access policies refuse it.",
+  data: "Not allowed. They may not read its data.",
+  rule: "Not allowed. The action's own rule refuses it.",
+  unread: "Not allowed. It cannot be run now.",
+  without: (attributes: readonly string[]) =>
+    `Not allowed. They were given no ${together.format(attributes.map(words))}.`,
+  usedUp: (full: readonly string[]) =>
+    `Not now. ${full.map((each) => `${capital(each)}.`).join(" ")}`,
+};
+
 /** The limit of a total whose rest is not told: the figure and the span. */
 export function totalWords(
   total: Total | undefined,

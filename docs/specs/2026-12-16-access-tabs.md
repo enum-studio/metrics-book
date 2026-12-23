@@ -141,6 +141,8 @@ Each pull request below brings both sides.
 |---|---|
 | People, with what each has on top of the role | `mb access people list` |
 | One person: what they can do, and what gives it | `mb access people explain ADDRESS` |
+| One person: what they may do with each action, and what is left | `mb access people actions ADDRESS` |
+| Each action: which roles may run it, on what and how much | `mb access actions` |
 | Add a person | `mb access invitations create` |
 | Give or take one role or right, and see what changes first | `mb access give` and `mb access take`, with `--dry-run` |
 | Suspend, title, remove | `mb access people suspend`, `mb access title`, `mb access assignments revoke` |

@@ -20,6 +20,7 @@ import {
   type AdminActions,
 } from "./admin-action.js";
 import { heldRightsShape, type AccessRolesReader } from "./access-roles.js";
+import type { ActionRightsReader } from "./action-rights.js";
 import { createConnections } from "./connections.js";
 import { notFound, ServiceError } from "./query.js";
 import type { Authorizer } from "../access/authorize.js";
@@ -313,6 +314,7 @@ export function createAdminPeople(deps: {
   audit: AuditLog;
   metricOwners: MetricOwners;
   accessRoles: AccessRolesReader;
+  actionRights: ActionRightsReader;
 }) {
   const { pool, access, act } = deps;
   const rate = databaseRateLimitStorage(pool, deps.logger);
@@ -340,6 +342,50 @@ export function createAdminPeople(deps: {
         reasonOf: () => "completed",
       }),
     );
+  /** Whoever has this id, and what access_person gives their next request. */
+  async function personNow(id: string) {
+    if (!USER_ID.test(id)) throw notFound("access.target_unavailable");
+    const { rows } = await pool.query<{
+      email: string;
+      title: string | null;
+      banned: boolean | null;
+      access: unknown;
+    }>(
+      `select u.email, t.title, u.banned, access_person(u.id) as access
+        from "user" u left join person_title t on t.email = access_fold(u.email)
+       where u.id = $1`,
+      [id],
+    );
+    const person = rows[0];
+    if (person === undefined) throw notFound("access.target_unavailable");
+    const { assignments, ...grant } = grantShape
+      .extend({ assignments: z.array(assignmentEvidence) })
+      .parse(person.access);
+    return {
+      id,
+      email: person.email,
+      title: person.title,
+      suspended: person.banned === true,
+      grant,
+      assignments,
+    };
+  }
+  const wait = (message: string, after: number) =>
+    new ServiceError(429, "rate_limited", message, after);
+  /** One read of who may do what, of at most `max` a minute. */
+  async function countedRead(key: string, max: number) {
+    const counted = await rate.consume(key, { window: 60, max });
+    if (!counted.allowed)
+      throw wait(
+        "Wait before reading what people may do again.",
+        counted.retryAfter ?? 1,
+      );
+  }
+  async function inLine<T>(read: Promise<T> | null): Promise<T> {
+    if (read === null)
+      throw wait("Ask again when the other reads are done.", 2);
+    return await read;
+  }
   return {
     title: (
       principal: Principal,
@@ -528,23 +574,7 @@ export function createAdminPeople(deps: {
               "Wait before reading another person's access.",
               counted.retryAfter ?? 1,
             );
-          if (!USER_ID.test(id)) throw notFound("access.target_unavailable");
-          const { rows } = await pool.query<{
-            email: string;
-            title: string | null;
-            banned: boolean | null;
-            access: unknown;
-          }>(
-            `select u.email, t.title, u.banned, access_person(u.id) as access
-              from "user" u left join person_title t on t.email = access_fold(u.email)
-             where u.id = $1`,
-            [id],
-          );
-          const person = rows[0];
-          if (person === undefined) throw notFound("access.target_unavailable");
-          const { assignments, ...grant } = grantShape
-            .extend({ assignments: z.array(assignmentEvidence) })
-            .parse(person.access);
+          const { assignments, grant, ...person } = await personNow(id);
           const held = deps.accessRoles.held({ id, ...grant });
           if (held === null)
             throw new ServiceError(
@@ -554,13 +584,50 @@ export function createAdminPeople(deps: {
               2,
             );
           return {
-            id,
-            email: person.email,
-            title: person.title,
-            suspended: person.banned === true,
+            ...person,
             ...(await held),
             attributes: grant.attributes,
             assignments,
+          };
+        },
+        {
+          permission: "read_access",
+          ...(USER_ID.test(id) && { detail: `person:${id}` }),
+        },
+      ),
+    /** Every action of the project, and what each role may do with it. */
+    actionRights: (principal: Principal, requestId: string) =>
+      run(
+        principal,
+        requestId,
+        "list_action_rights",
+        async () => {
+          await countedRead(`action_rights:${principal.id}`, 10);
+          return await inLine(deps.actionRights.table());
+        },
+        { permission: "read_access" },
+      ),
+    /**
+     * What one person may do with each action now, with their own values and
+     * what is left of their totals: what their own limits answer tells them.
+     */
+    personActions: (principal: Principal, requestId: string, id: string) =>
+      run(
+        principal,
+        requestId,
+        "get_person_actions",
+        async () => {
+          await countedRead(`person_actions:${principal.id}`, 60);
+          const { grant, email, title, suspended } = await personNow(id);
+          return {
+            id,
+            email,
+            title,
+            suspended,
+            ...grant,
+            ...(await inLine(
+              deps.actionRights.held({ id, ...grant }, requestId),
+            )),
           };
         },
         {
