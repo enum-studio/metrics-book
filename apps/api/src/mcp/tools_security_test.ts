@@ -488,8 +488,12 @@ function appWith(
     authorizer: contentAuthorizer,
     pool: api,
     pages,
-    // The pivot's dataset is the project's, not the fixture's.
-    ...(maskedPivot && { catalog: datasets }),
+    // The pivot's dataset is the project's, not the fixture's, and it reads
+    // the weeks the sample data holds.
+    ...(maskedPivot && {
+      catalog: datasets,
+      days: clockDays(() => new Date("2026-10-20T12:00:00Z")),
+    }),
     catalogService: maskedPivot ? catalog : services.catalog,
   });
   services.pageExports = createPageExports({

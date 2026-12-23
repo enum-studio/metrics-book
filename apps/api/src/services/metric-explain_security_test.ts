@@ -558,9 +558,11 @@ it("reads a guide's last 90 days against the same days a year before without dat
     headers.viewer,
   );
   expect(response.status).toBe(200);
-  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
   expect(await response.json()).toMatchObject({
-    period: { to: today, comparison_from: expect.any(String) as unknown },
+    period: { to: yesterday, comparison_from: expect.any(String) as unknown },
   });
   const half = await get(
     `/metrics/${String(dataset)}/${String(metric)}/bridge?from=2026-01-01`,

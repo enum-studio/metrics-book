@@ -1721,7 +1721,11 @@ describe("who may read a page's data", () => {
     expect(lines[0]).toMatchObject({
       answer: { result_id: null, next_cursor: null },
     });
-    expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
+    expect(parts(lines).map((line) => "answer" in line)).toEqual([
+      true,
+      true,
+      true,
+    ]);
     await expect(readLines(visitor, "finance/costs")).rejects.toMatchObject({
       status: 404,
       code: "page_not_found",
@@ -4046,8 +4050,9 @@ describe("a pivot's parts", () => {
           field: CUSTOMER,
         });
       }
-      // Tile, its comparison, the trend's two ranges, the table and its total.
-      expect(asked).toBe(6);
+      // Tile, its complete days, its comparison, the trend's two ranges, the
+      // table and its total.
+      expect(asked).toBe(7);
       await expect(
         ownQueries().queryDataset(viewer, {
           dataset: SALES.dataset,
@@ -5001,6 +5006,7 @@ describe("an anonymous visitor's read", () => {
     expect(rest.at(-1)).toEqual({
       done: true,
       queries: 2,
+      days: { today: "2026-10-20", through: "2026-10-19" },
       timings: expect.any(Array) as unknown,
     });
     expect(parts(rest).map((line) => line.block)).toContain("4.0");
@@ -5068,7 +5074,7 @@ describe("an anonymous visitor's read", () => {
   });
 
   it("stops with an error line before its next line would pass the byte cap", async () => {
-    const cap = 2_000;
+    const cap = 4_000;
     const demo = await anonymousServer({ anonymousAnswerBytes: cap });
     const response = await demo.read("sales/long");
     expect(response.status).toBe(200);
@@ -5094,7 +5100,7 @@ describe("an anonymous visitor's read", () => {
   });
 
   it("sends the line that stops it only once the client took the lines before it", async () => {
-    const { pageRead } = services([], { anonymousAnswerBytes: 2_000 });
+    const { pageRead } = services([], { anonymousAnswerBytes: 4_000 });
     const started = await pageRead.start(
       anonymousPrincipal({ version: 1, roles: ["viewer"] }, "api"),
       "sales/long",
