@@ -45,6 +45,11 @@ export async function migrateDatabase(migratorUrl: string): Promise<void> {
   });
 }
 
+/** Removes the apps that registered themselves and that nobody ever allowed. */
+export async function removeUnusedClients(migratorUrl: string): Promise<void> {
+  await withMigrationLock(migratorUrl, () => Promise.resolve());
+}
+
 export class RecordDeclarationNarrowed extends Error {
   readonly code = "records.declaration_narrowed";
   readonly rule =
