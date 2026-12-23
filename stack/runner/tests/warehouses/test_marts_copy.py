@@ -338,8 +338,16 @@ class Dated:
             column("note", "VARCHAR"),
         )
         size = len(self.rows)
+        times = [each.modified for each in self.partitions().values()]
         return SourceTable(
-            self.name, columns, size, size * 100, "day", self.grain, **self.config
+            self.name,
+            columns,
+            size,
+            size * 100,
+            "day",
+            self.grain,
+            modified=max(times, default=None),
+            **self.config,
         )
 
     def served(self) -> list[tuple[Any, ...]]:
@@ -544,7 +552,9 @@ def test_a_mart_with_odd_names_and_types_is_still_copied_in_part(
             }
         )
 
-    table = SourceTable("fct_odd", columns, 2, 20, "date", "month", ("order",))
+    table = SourceTable(
+        "fct_odd", columns, 2, 20, "date", "month", ("order",), modified=MOMENT
+    )
     copier.give("fct_odd", [batch("2.5")])
     copier.copy(table)
     copier.give("fct_odd", [batch("3.5")])
@@ -583,7 +593,11 @@ def stale(copier: Copier) -> tuple[Dated, dict[str, Any]]:
     lying = {"20260101": Partition(1, 50, MOMENT), "20260102": before["20260102"]}
     copier.reserved.clear()
     copier.context.steps.clear()
-    return mart, {"before": {"fct_days": before}, "after": {"fct_days": lying}}
+    return mart, {
+        "before": {"fct_days": before},
+        "after": {"fct_days": lying},
+        "started": {"fct_days": mart.table().modified},
+    }
 
 
 def test_a_mart_whose_rows_differ_is_read_whole_once_and_the_others_again(

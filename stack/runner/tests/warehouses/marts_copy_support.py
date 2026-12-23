@@ -23,6 +23,7 @@ import signal
 import sys
 import textwrap
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -361,6 +362,7 @@ class Copier:
         sorted_by: Mapping[str, tuple[str, ...]] | None = None,
         before: Mapping[str, Mapping[str, Partition]] | None = None,
         after: Mapping[str, Mapping[str, Partition]] | None = None,
+        started: Mapping[str, datetime | None] | None = None,
         limit: int = PLENTY,
         reserve: Callable[[int], None] | None = None,
     ) -> None:
@@ -373,6 +375,7 @@ class Copier:
             sorted_by=sorted_by or {},
             before=before or {},
             after=after or {},
+            started=started or {},
             count=self.count,
             source=SOURCE,
             credential=CREDENTIAL,

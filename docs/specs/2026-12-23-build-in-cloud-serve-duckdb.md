@@ -301,9 +301,23 @@ matches nothing leaves one.
 - it is new, built in full, or no `incremental` mart with a date partition;
 - the lake holds it with other columns, column order, types, partitioning or sort keys;
 - the partitions of reading 3 do not add up to the table's own number of rows;
+- the table changed after its newest partition did, and after this run started from it;
 - a partition has an id the core does not know;
 - it changed in more than 500 separate ranges of dates. Neighbouring partitions are one
   range. A query takes 1 MB of text, and a range names its column twice.
+
+**A record that is late.** The view is in preview, and Google's page promises nothing
+about how soon it shows a write. Of its sibling `TABLE_STORAGE` it says that updates are
+["typically delayed by a few seconds to a few
+minutes"](https://docs.cloud.google.com/bigquery/docs/information-schema-table-storage). A
+late record of an update that keeps the number of rows would leave the old value served.
+So the table's own time is compared too: a write gives the table and each partition it
+touches the same time. A table that is newer than all its partitions is read in full. On
+23 December 2026 the trial made 35 writes, an update, a delete, an insert, a `merge` or a
+whole day replaced, and read the view right after each. It showed every one at once, and
+the newest partition had the table's time to the millisecond. A change of the table's
+description moves the table's time alone, so a mart with dbt's `persist_docs` is read in
+full on every run that changes its description or writes it again.
 
 The decision is one function over the three readings that reads nothing itself
 (`warehouses/changed_partitions.py`). The query's condition and the lake's `delete` are
@@ -691,6 +705,11 @@ In a real BigQuery project, the same day, with the e-commerce example at its ful
   a deleted day as a missing partition. A `merge` that matched nothing added an empty
   `__NULL__` partition and changed no other. Each reading is billed as 10 MiB.
 
+- **What a query of partitions bills.** With the ranges as parameters BigQuery processed
+  33,014 bytes, which is what the partitions' own record adds up to, for three days in two
+  ranges and the rows without a date, beside a row dated 9999-12-31. The condition of a full
+  read was accepted by a table with `require_partition_filter`.
+
 Prices and quotas are from Google's pages, read the same day.
 
 ## What only a real account can prove
@@ -699,17 +718,6 @@ Prices and quotas are from Google's pages, read the same day.
 - D7's price, on a bill, and its speed from a server.
 - dbt's own `merge`, `insert_overwrite` and `microbatch` in D5's comparison. The trial ran
   the statements they send, not dbt.
-- **How soon `INFORMATION_SCHEMA.PARTITIONS` shows a write.** The view is in preview, and
-  [Google's page](https://docs.cloud.google.com/bigquery/docs/information-schema-partitions)
-  promises nothing about it. Of its sibling `TABLE_STORAGE` it says that updates are
-  "typically delayed by a few seconds to a few minutes". A late reading 3 that misses added
-  or deleted rows does not add up to the table's rows, so the mart is read in full. One that
-  misses an update with the same number of rows would leave the old value served, with no
-  error. Read the view directly after a copy job and after each kind of statement, many
-  times, and compare it with a reading some minutes later. If it lags, D5 needs another
-  proof, such as the table's own modified time.
-- That a query with D5's ranges as parameters is billed for the partitions they name alone,
-  and that the condition of a full read satisfies `require_partition_filter`.
 - What reading the partitions of many marts bills, against its limit of 100 MiB.
 
 The tests' emulator, `bigquery-emulator`, documents the Storage Read API for Python

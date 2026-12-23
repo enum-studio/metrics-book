@@ -824,6 +824,18 @@ class BigQueryWarehouse(PruningWarehouse):
             marts.append(source_table(name, table))
         return tuple(marts)
 
+    def modified(self, names: Collection[str]) -> dict[str, datetime | None]:
+        """When BigQuery last changed each of these marts of the run."""
+        if not names:
+            return {}
+        driver = self._driver()
+        dataset = self._refuse_foreign_run(driver)
+        times: dict[str, datetime | None] = {}
+        for name in names:
+            table = driver.table(dataset, name)
+            times[name] = None if table is None else table.modified
+        return times
+
     def partitions(self, names: Collection[str]) -> dict[str, dict[str, Partition]]:
         """BigQuery's record of each partition of these marts of the run, from one
         query. A mart without a partition, or with a record that lacks a value, has
@@ -1050,6 +1062,7 @@ def source_table(name: str, table: bigquery.Table) -> SourceTable:
         partition_grain=partitioning.type_.lower() if column else None,
         clustering=tuple(table.clustering_fields or ()),
         filter_required=bool(table.require_partition_filter),
+        modified=table.modified,
     )
 
 

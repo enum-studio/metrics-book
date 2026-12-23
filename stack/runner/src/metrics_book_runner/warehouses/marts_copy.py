@@ -18,6 +18,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -406,6 +407,7 @@ def copy_marts(
     tables: Sequence[SourceTable],
     sorted_by: Mapping[str, tuple[str, ...]],
     before: Mapping[str, Mapping[str, Partition]],
+    started: Mapping[str, datetime | None],
     after: Mapping[str, Mapping[str, Partition]],
     count: Callable[[Sequence[Wanted]], Mapping[str, ServedMart]],
     source: BigQuerySource,
@@ -419,7 +421,8 @@ def copy_marts(
     transaction. A mart of the lake that is not in tables is left alone.
 
     before and after are the warehouse's partitions of the marts this run started
-    from, before dbt built and now. count says how the lake holds a mart. reserve
+    from, before dbt built and now. started is each such table's own time before dbt.
+    count says how the lake holds a mart. reserve
     takes bytes from the project's daily limit or refuses.
 
     When rows differ and each such mart was copied by its partitions, those marts are
@@ -444,6 +447,7 @@ def copy_marts(
             served.get(table.name),
             before.get(table.name),
             after.get(table.name, {}),
+            started.get(table.name),
         )
         for table in tables
     }

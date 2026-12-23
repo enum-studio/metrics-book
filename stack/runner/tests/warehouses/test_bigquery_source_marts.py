@@ -207,6 +207,7 @@ def test_a_mart_that_requires_a_filter_says_so(warehouse: RecordedWarehouse) -> 
     assert not mart.filter_required
 
 
+MILLISECOND = timedelta(milliseconds=1)
 STAMP = datetime(2026, 12, 23, 3, 0, 0, 123456, tzinfo=UTC)
 
 
@@ -270,6 +271,18 @@ def test_the_partitions_of_several_marts_are_one_capped_query(
     warehouse.cloud.rows = []
     warehouse.partitions(["fct"])
     assert admitted[-1] == 7
+
+
+def test_a_table_carries_its_own_time(warehouse: RecordedWarehouse) -> None:
+    add_mart(
+        warehouse,
+        {"name": "value", "type": "DATE"},
+        lastModifiedTime=str((STAMP - datetime(1970, 1, 1, tzinfo=UTC)) // MILLISECOND),
+    )
+    (mart,) = warehouse.source_marts(["fct"])
+    assert mart.modified == STAMP.replace(microsecond=123000)
+    assert warehouse.modified(["fct"]) == {"fct": mart.modified}
+    assert warehouse.modified([]) == {}
 
 
 def test_no_partition_is_asked_of_no_mart_or_another_s_dataset(

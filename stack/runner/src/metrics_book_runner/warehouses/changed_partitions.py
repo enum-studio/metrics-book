@@ -34,6 +34,10 @@ OTHER_LAYOUT = (
     "the served lake holds it with other columns, types, partitioning or sort keys"
 )
 ROWS_UNKNOWN = "its partitions do not add up to its rows"
+RECORD_BEHIND = (
+    "the table changed after its newest partition: the record of its partitions is "
+    "late, or something else of the table was changed, as persist_docs does"
+)
 UNKNOWN_PARTITION = "it has a partition the core does not know"
 OUT_OF_RANGE_CHANGED = "rows with a date before 1960 or after 2159 changed"
 TOO_MANY_RANGES = f"it changed in more than {MAX_RANGES} separate ranges of dates"
@@ -113,15 +117,30 @@ def rows_of(reading: Mapping[str, Partition], partition_id: str) -> int:
     return reading[partition_id].rows if partition_id in reading else 0
 
 
+def record_behind(
+    table: SourceTable, started: datetime | None, after: Mapping[str, Partition]
+) -> bool:
+    """Whether a write of the table may be missing from the record of its partitions.
+    A write gives the table and each partition it touches one time. `started` is the
+    table's time before dbt: with the same one now, nothing was written."""
+    if table.modified is None:
+        return True
+    if table.modified == started:
+        return False
+    return all(partition.modified < table.modified for partition in after.values())
+
+
 def decide(
     table: SourceTable,
     layout: Layout,
     served: ServedMart | None,
     before: Mapping[str, Partition] | None,
     after: Mapping[str, Partition],
+    started: datetime | None,
 ) -> Read:
     """What the copy reads of a mart that it will hold as `layout`. `before` is None
-    for a mart that this run did not start from the served run's."""
+    for a mart that this run did not start from the served run's, and `started` is
+    that table's time then."""
 
     def whole(reason: str) -> Read:
         return Read(table.logical_bytes, whole=reason)
@@ -136,6 +155,8 @@ def decide(
         return whole(OTHER_LAYOUT)
     if sum(partition.rows for partition in after.values()) != table.rows:
         return whole(ROWS_UNKNOWN)
+    if record_behind(table, started, after):
+        return whole(RECORD_BEHIND)
     kind = dict(layout.columns)[table.partition_column]
     changed: list[str] = []
     ranges: list[Range] = []

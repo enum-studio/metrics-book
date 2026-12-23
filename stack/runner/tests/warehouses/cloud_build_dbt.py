@@ -69,6 +69,8 @@ def write_partitions(
     new = Counter(tuple(row.values()) for row in rows)
     for _, value, _ in new - Counter(tuple(row.values()) for row in old):
         held["times"][partition_id(value, grain)] = now
+    if new != Counter(tuple(row.values()) for row in old):
+        held["written"] = now
     path.write_text(json.dumps(held))
 
 
@@ -93,6 +95,7 @@ def merge_visits(cloud: Path, node: Mapping[str, Any], full: bool) -> None:
                     "grain": config["partition_by"]["granularity"],
                     "filter": bool(config.get("require_partition_filter")),
                     "times": {},
+                    "written": 0,
                 }
             )
         )

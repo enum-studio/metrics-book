@@ -83,11 +83,13 @@ order by s.id desc limit 1
 @dataclass(frozen=True)
 class Start:
     """The served run whose marts a run's build was started from, and the build
-    half's partitions of each one it copied, as they were before dbt."""
+    half's partitions of each one it copied, and the table's own time, as they were
+    before dbt."""
 
     run_id: str
     served_run: str | None
     partitions: Mapping[str, Mapping[str, Partition]]
+    modified: Mapping[str, datetime | None]
 
 
 def contract_type(declared: str) -> str:
@@ -353,7 +355,12 @@ class CloudBuildWarehouse:
         if served is not None:
             self.build.copy_served_marts(served, models)
         # After the copies: a copied partition has a time of its own.
-        self._start = Start(run_id, served, self.build.partitions(models))
+        self._start = Start(
+            run_id,
+            served,
+            self.build.partitions(models),
+            self.build.modified(models),
+        )
 
     def _kept_runs(self) -> set[str]:
         """The runs whose datasets stay: the served one and each one a rollback can
@@ -396,6 +403,7 @@ class CloudBuildWarehouse:
                 tables=tables,
                 sorted_by=sort_keys(manifest),
                 before=before,
+                started=self._start.modified,
                 after=build.partitions(
                     [
                         table.name

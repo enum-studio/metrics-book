@@ -78,6 +78,7 @@ For a large mart, write both settings in the model:
 - **One changed row reads its whole partition again.** So let the model write only rows that are new or changed. A `merge` that writes old rows again, with the same values, makes each of their partitions count as changed.
 - `hour`, `day`, `month` and `year` work, on a `DATE`, `DATETIME` or `TIMESTAMP` column. BigQuery cuts partitions in UTC.
 - A mart is read whole the first time, after `full_refresh`, and when its columns, types, partitioning or sort keys changed. It is also read whole when it changed in more than 500 separate stretches of dates, or when a row dated before 1960 or after 2159 changed.
+- **Leave `persist_docs` off for a large mart.** It makes dbt change the table's description after the build. The copy cannot tell that from a write it has not seen, so it reads the mart whole.
 - `require_partition_filter: true` works on a mart with such a partition. On a mart partitioned any other way the run is refused with `copy.plan_refused`, before BigQuery bills the copy.
 
 After the copy, each mart must have as many rows on the server as in BigQuery. If a mart that was copied by its partitions has not, the run reads that mart whole, once. The run's list of steps then shows `marts_copy` twice, the first one failed. If the rows still differ, the run is refused with `copy.rows_differ` and the served run stays.

@@ -124,6 +124,22 @@ def test_a_run_copies_the_partitions_it_changed_and_no_other(
     )
 
 
+def test_an_update_the_record_of_partitions_does_not_show_yet_is_served(
+    shop: Shop,
+) -> None:
+    shop.add_visits()
+    shop.cloud.visits(VISITS)
+    run(shop)
+    shop.cloud.late = True
+    shop.cloud.visits([(1, "2026-01-05", "west")])
+    late = shop.visits_read(run(shop))
+    assert late["read"] == "whole"
+    assert late["reason"].startswith("the table changed after its newest partition")
+    # A run that writes nothing has nothing to miss.
+    shop.cloud.visits([])
+    assert shop.visits_read(run(shop))["partitions"] == 0
+
+
 def test_a_lake_file_that_project_code_changed_is_never_served(
     shop: Shop, tmp_path: Path
 ) -> None:

@@ -124,6 +124,9 @@ class LocalCloud:
         self.visits([])
         # Added to each count of rows BigQuery gives, for a copy that then differs.
         self.miscount = 0
+        # The record of the partitions does not show what dbt wrote.
+        self.late = False
+        self.answered: list[tuple[Any, ...]] = []
 
     def script(self, **script: Any) -> None:
         """What the next build and copy do beyond answering."""
@@ -210,6 +213,7 @@ class LocalCloud:
                     "field": "visited_at",
                 },
                 "requirePartitionFilter": marks["filter"],
+                "lastModifiedTime": str(marks["written"] // 1000),
             }
         found: bigquery.Table = bigquery.Table.from_api_repr(
             {
@@ -239,6 +243,8 @@ class LocalCloud:
         if marks := self.partitioned(source, name):
             now = time.time_ns() // 1000
             marks["times"] = dict.fromkeys(marks["times"], now)
+            # A copy job's own time need not be its partitions'.
+            marks["written"] = now + 5000
             path = self.folder / destination / f"{name}.partitions.json"
             path.write_text(json.dumps(marks))
         shutil.copyfile(
@@ -266,6 +272,8 @@ class LocalCloud:
         assert asked is not None, sql
         (names,) = parameters
         self.readings.append((asked[1], tuple(names.values)))
+        if self.late and self.readings[-2:-1] and self.readings[-2][0] == asked[1]:
+            return self.answered
         found = []
         for name in names.values:
             if marks := self.partitioned(asked[1], name):
@@ -283,6 +291,7 @@ class LocalCloud:
                     )
                     for id, rows in counted.items()
                 ]
+        self.answered = found
         return found
 
 

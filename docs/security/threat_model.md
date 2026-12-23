@@ -8559,14 +8559,14 @@ reads anywhere.
   one that every Viewer of the Google Cloud project can read. A model in another
   Google Cloud project refuses before the build. SQL in a project's own hook can
   still make a dataset: that is reviewed code with the owner's credential.
-- Three risks stay with a BigQuery build. Whoever can write a retained run dataset
+- Two risks stay with a BigQuery build. Whoever can write a retained run dataset
   can change a later number: an incremental mart of the next run starts from the
   served run's dataset, and the copy compares row counts, so a value changed
-  between runs is not noticed until its partition is next read. Google does not say
-  how soon its record of a partition shows a write: a late one that misses an update
-  with the same number of rows leaves the old value served. And a query's result stays
-  about a day in a temporary table that only the owner's account can read, with the
-  values of masked columns in it.
+  between runs is not noticed until its partition is next read. And a query's result
+  stays about a day in a temporary table that only the owner's account can read, with
+  the values of masked columns in it. Google does not say how soon its record of a
+  partition shows a write, so a table that is newer than its newest partition is read
+  whole.
 - `jobs` is on `egress`. Each source's credentials are in the jobs
   container's own secrets, which no other container can decrypt.
 - Raw columns tagged `meta: {pii: true}` stay out of marts unless their

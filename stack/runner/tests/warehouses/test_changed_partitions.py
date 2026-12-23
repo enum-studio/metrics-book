@@ -58,6 +58,7 @@ def read(
     kind: str = "DATE",
     rows: int | None = None,
     held: Layout | None = None,
+    started: datetime | None = NOW,
     **changed: Any,
 ) -> Read:
     counted = sum(each.rows for each in after.values()) if rows is None else rows
@@ -68,6 +69,7 @@ def read(
         12345,
         "day",
         grain,
+        modified=max((each.modified for each in after.values()), default=NOW),
     )
     wanted = layout(kind, grain)
     return decide(
@@ -76,6 +78,7 @@ def read(
         ServedMart(held or wanted, served),
         before,
         after,
+        started,
     )
 
 
@@ -234,6 +237,27 @@ def test_an_id_of_no_known_kind_reads_the_mart_whole(unknown: str, where: str) -
     before, after = (odd, known) if where == "before" else (known, odd)
     found = read({"20260101": 5}, before, after)
     assert found.whole == changes.UNKNOWN_PARTITION
+
+
+def test_a_table_that_changed_after_its_newest_partition_is_read_whole() -> None:
+    before = {"20260101": part(5), "20260102": part(6)}
+    served = {"20260101": 5, "20260102": 6}
+    # An update that keeps the rows, and a record that does not show it yet.
+    late = read(served, before, before, modified=LATER)
+    assert late == Read(12345, whole=changes.RECORD_BEHIND)
+    second = NOW + timedelta(milliseconds=1)
+    assert read(served, before, before, modified=second).whole == changes.RECORD_BEHIND
+    # One write of two is in it: the newest decides.
+    half = {**before, "20260102": part(6, at=NOW + timedelta(minutes=1))}
+    assert read(served, before, half, modified=LATER).whole == changes.RECORD_BEHIND
+    shown = {**before, "20260102": part(6, at=LATER)}
+    assert read(served, before, shown, modified=LATER).partitions == 1
+    # Nothing was written since the run started, whatever time a copy job left.
+    assert read(served, before, before, modified=LATER, started=LATER).nothing
+    # A time that BigQuery does not give proves nothing.
+    assert read(served, before, before, modified=None).whole == changes.RECORD_BEHIND
+    unknown = read(served, before, before, modified=None, started=None)
+    assert unknown.whole == changes.RECORD_BEHIND
 
 
 def test_a_mart_without_a_date_partition_is_read_whole() -> None:

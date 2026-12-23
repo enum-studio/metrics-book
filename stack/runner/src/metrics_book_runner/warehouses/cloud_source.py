@@ -31,6 +31,8 @@ class SourceTable:
     clustering: tuple[str, ...] = ()
     # The warehouse refuses a query of the table without a condition on that column.
     filter_required: bool = False
+    # When the warehouse last changed the table, by its own clock.
+    modified: datetime | None = None
 
 
 @dataclass(frozen=True)

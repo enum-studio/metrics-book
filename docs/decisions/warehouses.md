@@ -97,7 +97,9 @@ No column of the project decides it: a filter on `created_at` misses a later cha
 No state is kept between runs, so a failed run or a rollback has nothing to put right.
 In doubt the mart is read whole, because reading too much costs money and reading too little serves a wrong number.
 The step that counts the lake's rows holds no credential, and runs before the limits are checked.
-Google does not say how soon `INFORMATION_SCHEMA.PARTITIONS` shows a change, and the view is in preview. A late record of an update that keeps the number of rows would serve the old value, so the real-account run has to check it.
+Google does not say how soon `INFORMATION_SCHEMA.PARTITIONS` shows a change, and the view is in preview. A late record of an update that keeps the number of rows would serve the old value, so a table that changed after its newest partition is read whole.
+On the trial account the view showed each of 35 writes at once.
+Revisit the comparison if whole reads for that reason become common.
 Revisit when a project changes a few rows in many partitions each night, which reads each of them whole, or when a warehouse without such a record builds.
 The rules are in D5 of `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`.
 
