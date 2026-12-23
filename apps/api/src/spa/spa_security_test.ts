@@ -696,8 +696,8 @@ describe("the section of each screen path", () => {
     expect(isScreenPath("/search", off("catalog"))).toBe(true);
     expect(isScreenPath("/apps/purchasing", off("apps"))).toBe(false);
     expect(isScreenPath("/pages/sales", off("apps"))).toBe(true);
-    // A project that turned its pages off before there were apps gets none.
-    expect(isScreenPath("/apps/purchasing", off("pages"))).toBe(false);
+    expect(isScreenPath("/apps/purchasing", off("pages"))).toBe(true);
+    expect(isScreenPath("/pages/sales", off("pages"))).toBe(false);
   });
 });
 

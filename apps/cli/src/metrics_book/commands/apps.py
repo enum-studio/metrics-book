@@ -96,7 +96,7 @@ def _served(root: Path) -> bool:
         ui = default_ui(load_shell(root).get("ui"))
     except ProjectError as error:
         raise project_unusable(error, field="shell.yml") from error
-    return bool(ui["enabled"]) and not {"apps", "pages"} & {*ui["sections"]["off"]}
+    return bool(ui["enabled"]) and "apps" not in ui["sections"]["off"]
 
 
 def _permission_line(name: str, permission: dict[str, Any]) -> str:

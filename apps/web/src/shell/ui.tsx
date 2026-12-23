@@ -11,6 +11,7 @@ import {
   served,
   type Ui,
 } from "../../../api/src/services/ui-core";
+import { isAppEntry } from "../apps/contract";
 import type { Shell } from "../pages/data";
 import { shellQueryKey } from "../pages/shell-key";
 
@@ -55,6 +56,23 @@ export function entryOn(ui: Ui, entry: { app?: string }) {
         : "apps",
   );
 }
+
+/**
+ * Whether the navigation has groups to draw: the project's pages, or an app a
+ * group lists while the pages are off.
+ */
+export function groupsOn(shell: Pick<Shell, "ui" | "groups"> | undefined) {
+  const ui = uiOf(shell);
+  return (
+    sectionOn(ui, "pages") ||
+    (shell?.groups ?? []).some(({ pages }) =>
+      pages.some((entry) => isAppEntry(entry) && entryOn(ui, entry)),
+    )
+  );
+}
+
+export const useGroupsOn = () =>
+  groupsOn(useQuery<Shell>({ queryKey: shellQueryKey, enabled: false }).data);
 
 /** The section a path belongs to: its first segment, and the home for "/". */
 export function sectionOfPath(path: string): Section | undefined {

@@ -66,7 +66,7 @@ import { PolicyTagsNav } from "../catalog/policy-tags/nav";
 import { DataSourcesNav, ReverseEtlNav } from "./pipeline-navigation";
 import { ModelFoldersNav } from "../catalog/models/folder-tree";
 import { useViewing } from "./viewing";
-import { pathOn, sectionOn, useSectionOn, useUi } from "./ui";
+import { pathOn, sectionOn, useGroupsOn, useSectionOn, useUi } from "./ui";
 import { isSettingsPath, settingsGroups } from "../settings/navigation";
 import { AlertsBell } from "./alerts-bell";
 import { TopBarActions } from "./page-actions";
@@ -745,6 +745,7 @@ function NavContent({
     select: (location) => location.pathname.split("/")[1],
   });
   const ui = useUi();
+  const withGroups = useGroupsOn();
   return (
     <div
       className={`flex h-full min-h-0 flex-col ${compact ? "items-center" : ""}`}
@@ -792,7 +793,7 @@ function NavContent({
             </div>
           )}
           <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2">
-            {sectionOn(ui, "pages") && (
+            {withGroups && (
               <div className="pt-2 empty:hidden">
                 <TeamMenu compact={compact} />
               </div>
@@ -820,7 +821,7 @@ function NavContent({
                 </li>
               )}
             </ul>
-            {sectionOn(ui, "pages") && (
+            {withGroups && (
               <div className="flex flex-col gap-2 py-2">
                 <ShellPages compact={compact} />
               </div>

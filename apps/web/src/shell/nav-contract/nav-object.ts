@@ -24,7 +24,7 @@ import { foldersIn, itemsIn } from "../../space/order";
 import { brandFile, type Brand } from "../brand";
 import { resourceSection, RESOURCE_SECTIONS } from "../section";
 import { pageAddress } from "../sub-pages";
-import { pathOn, sectionOn, uiOf } from "../ui";
+import { groupsOn, pathOn, sectionOn, uiOf } from "../ui";
 import { pageIconName, RESOURCE_ICONS, SAVED_ICONS } from "./icons";
 import {
   CONTRACT,
@@ -483,7 +483,7 @@ export function navObject(given: NavInput): NavObject {
     })),
   };
   const ui = uiOf(shell);
-  const pagesOn = sectionOn(ui, "pages");
+  const withGroups = groupsOn(shell);
   const section = input.path.split("/")[1] ?? "";
   const { groups, choices, selected } = teamChoice(
     shell,
@@ -544,7 +544,7 @@ export function navObject(given: NavInput): NavObject {
   const resources = resourcesGroup({ ...input, shell }, book, addresses);
   const entries: NavEntry[] = [
     ...(sectionOn(ui, "home") ? [home] : []),
-    ...(pagesOn
+    ...(withGroups
       ? [
           ...(space && selected === "" ? spaceEntries(input) : []),
           ...pageGroups,
@@ -582,7 +582,7 @@ export function navObject(given: NavInput): NavObject {
       href: pageHref(guide.path),
     });
   if (
-    pagesOn &&
+    withGroups &&
     space &&
     selected === "" &&
     input.space !== undefined &&
@@ -595,7 +595,7 @@ export function navObject(given: NavInput): NavObject {
     });
 
   const teams =
-    pagesOn && input.person !== undefined
+    withGroups && input.person !== undefined
       ? [...choices].map(([id, label]) => ({ id, label }))
       : [];
   const panel = panelOf({ ...input, shell });

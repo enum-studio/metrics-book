@@ -77,9 +77,11 @@ def test_list_without_apps_says_where_one_is_declared(root: Path) -> None:
     assert "apps/<name>.yml" in text
 
 
-@pytest.mark.parametrize("off", ["apps", "pages"])
-def test_an_app_is_not_served_while_its_section_is_off(root: Path, off: str) -> None:
-    ui = {"ui": {"sections": {"off": [off]}}}
+def test_an_app_is_served_until_its_own_section_is_off(root: Path) -> None:
+    ui = {"ui": {"sections": {"off": ["pages"]}}}
+    (root / "shell.yml").write_text(yaml.safe_dump(ui))
+    assert [row["served"] for row in run("list")["apps"]] == [True]
+    ui = {"ui": {"sections": {"off": ["apps"]}}}
     (root / "shell.yml").write_text(yaml.safe_dump(ui))
 
     assert [row["served"] for row in run("list")["apps"]] == [False]

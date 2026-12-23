@@ -75,7 +75,7 @@ A dimension with a policy tag is no key or filter without `unmask: [<tag>]`.
 `shell.yml` lists an app in a group, as it lists a page. `{app: purchasing}` is
 the first screen the reader may open, and `{app: purchasing, screen: orders}` is one.
 The sidebar shows them to people who hold the permission, and to nobody else.
-`mb shell sections off apps` turns all apps off. Without `pages` there are none either.
+`mb shell sections off apps` turns all apps off. `pages` off leaves them on.
 
 What works now: the screens; `mb.token()`, with the person's name, address,
 permissions and the listed `attributes`; `mb.records` for the listed `records`;

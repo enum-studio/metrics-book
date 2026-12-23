@@ -62,9 +62,8 @@ checked and not run.
   operator sets it, and it passes the rules of the file.
 - **One audit row per token, for now.** One per visit needs the table `app_visit`, and a
   migration. `recordVisit` in `apps/api/src/services/apps.ts` is where it will be asked.
-- **`/apps/*` is the section `apps`, and goes off with `pages` too.** Its entries stand in
-  the groups of pages. A project that turned its pages off before there were apps would
-  otherwise get a screen from an upgrade. Off means no entry, no card, 404 and no token.
+- **`/apps/*` is the section `apps`, apart from `pages`.** A project can have its own apps in
+  our navigation and none of our pages. Off means no entry, no card, 404 and no token.
 - **A name nobody may open costs what an unknown one does.** Each token asks Cerbos about
   every app of the project, so a long answer says nothing. Stops being right when a project
   has so many apps that the question is slow.

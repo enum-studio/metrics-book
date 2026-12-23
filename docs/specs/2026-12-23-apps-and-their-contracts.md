@@ -685,8 +685,8 @@ slashes, backslashes and their encoded forms are refused, and a `{key}` is encod
 The shell keeps one frame while a person moves between an app's screens, so nothing
 reloads. It removes the frame when the person, their access or the declaration
 changes. `apps` joins the sections a project can turn off: then there is no entry, no
-card, no token and `/apps/...` answers like an unknown path. Turning `pages` off turns
-`apps` off as well, so a project that did that before gets no screen it did not ask for.
+card, no token and `/apps/...` answers like an unknown path. `pages` and `apps`
+go off apart from each other, so a project can have its own apps and none of our pages.
 
 **On a developer's machine** the stack is at `localhost` and the app at
 `purchasing.localhost`, which browsers send no `localhost` cookie. `mb dev up --app

@@ -371,7 +371,8 @@ describe("navObject", () => {
     expect(ids(off())).toContain("app:purchasing/orders");
     expect(ids(off("apps"))).not.toContain("app:purchasing/orders");
     expect(ids(off("apps"))).toContain("page:products/stock");
-    expect(ids(off("pages"))).not.toContain("app:purchasing/orders");
+    expect(ids(off("pages"))).toContain("app:purchasing/orders");
+    expect(ids(off("pages", "apps"))).not.toContain("group:Supply");
     expect(ids(off("pages"))).not.toContain("resource:guides");
     expect(ids(off("book"))).not.toContain("guide:book/start");
     expect(ids(off("saved"))).not.toContain("space:f1");

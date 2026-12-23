@@ -184,18 +184,27 @@ it("marks one row where two lead to the open screen", async () => {
 });
 
 it("shows no app and no row for one while the section is off", async () => {
-  for (const off of ["apps", "pages"] as const) {
-    await openAt("/apps/purchasing/orders", (client) => {
-      client.setQueryData(shellQuery.queryKey, {
-        ...shellWith(),
-        ui: { enabled: true, sections: { off: [off] }, links: {} },
-      });
+  await openAt("/apps/purchasing/orders", (client) => {
+    client.setQueryData(shellQuery.queryKey, {
+      ...shellWith(),
+      ui: { enabled: true, sections: { off: ["apps"] }, links: {} },
     });
-    expect(frame(), off).toBeNull();
-    expect(main(), off).toContain("Page not found");
-    expect(document.querySelector("a[href^='/apps/']"), off).toBeNull();
-    close();
-  }
+  });
+  expect(frame()).toBeNull();
+  expect(main()).toContain("Page not found");
+  expect(document.querySelector("a[href^='/apps/']")).toBeNull();
+});
+
+it("keeps the apps and their rows while the project's pages are off", async () => {
+  await openAt("/apps/purchasing/orders", (client) => {
+    client.setQueryData(shellQuery.queryKey, {
+      ...shellWith(),
+      ui: { enabled: true, sections: { off: ["pages"] }, links: {} },
+    });
+  });
+  expect(frame()).not.toBeNull();
+  expect(document.querySelector("aside a[href^='/apps/']")).not.toBeNull();
+  expect(document.querySelector("aside a[href^='/pages/']")).toBeNull();
 });
 
 it("keeps the frame between the app's screens and tells it the path", async () => {

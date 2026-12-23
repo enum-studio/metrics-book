@@ -41,7 +41,7 @@ import {
 } from "../http/security-headers.js";
 import { appTokenLimiter, createApps, servedApps } from "../services/apps.js";
 import { createPageService } from "../services/pages.js";
-import { DEFAULT_UI, type Section } from "../services/ui.js";
+import { DEFAULT_UI, type Ui } from "../services/ui.js";
 import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 /** Two apps: one a buyer opens, one only payroll does. */
@@ -784,27 +784,33 @@ describe("the shell", () => {
     });
   });
 
-  it("names no app, signs nothing and frames none while the section, or that of the pages, is off", async () => {
-    for (const off of ["apps", "pages"] satisfies Section[]) {
-      const ui = { ...DEFAULT_UI, sections: { off: [off] } };
-      const closed = withApps(apps, {}, ui);
-      const { answer, text } = await shell(buyer.cookie, closed.app);
-      expect(answer.apps, off).toBeUndefined();
-      expect(answer.groups, off).toEqual([]);
-      expect(text, off).not.toContain("purchasing");
-      expect((await ask(buyer, {}, closed.app)).status, off).toBe(404);
-      const screen = await from(closed.app, "/apps/purchasing/orders", {
-        headers: { cookie: buyer.cookie, accept: "text/html" },
-      });
-      expect(screen.status, off).toBe(404);
-      const home = await from(closed.app, "/", {
-        headers: { cookie: buyer.cookie, accept: "text/html" },
-      });
-      expect(home.status, off).toBe(200);
-      expect(home.headers.get("content-security-policy"), off).toBe(
-        CONTENT_SECURITY_POLICY,
-      );
-    }
+  it("names no app, signs nothing and frames none while the section is off", async () => {
+    const ui: Ui = { ...DEFAULT_UI, sections: { off: ["apps"] } };
+    const closed = withApps(apps, {}, ui);
+    const { answer, text } = await shell(buyer.cookie, closed.app);
+    expect(answer.apps).toBeUndefined();
+    expect(answer.groups).toEqual([]);
+    expect(text).not.toContain("purchasing");
+    expect((await ask(buyer, {}, closed.app)).status).toBe(404);
+    const screen = await from(closed.app, "/apps/purchasing/orders", {
+      headers: { cookie: buyer.cookie, accept: "text/html" },
+    });
+    expect(screen.status).toBe(404);
+    const home = await from(closed.app, "/", {
+      headers: { cookie: buyer.cookie, accept: "text/html" },
+    });
+    expect(home.status).toBe(200);
+    expect(home.headers.get("content-security-policy")).toBe(
+      CONTENT_SECURITY_POLICY,
+    );
+  });
+
+  it("opens an app while the project's pages are off", async () => {
+    const ui: Ui = { ...DEFAULT_UI, sections: { off: ["pages"] } };
+    const { app } = withApps(apps, {}, ui);
+    expect((await shell(buyer.cookie, app)).answer.apps).toHaveLength(1);
+    expect((await ask(buyer, {}, app)).status).toBe(200);
+    expect((await ask(outsider, {}, app)).status).toBe(404);
   });
 
   it("answers someone who may open none as a project without apps", async () => {

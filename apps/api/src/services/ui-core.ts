@@ -69,17 +69,11 @@ export const DEFAULT_UI: Ui = {
 };
 
 /**
- * True while the web app serves the section's screens. Apps stand in the
- * groups of pages in the navigation, so a project that turned `pages` off has
- * no apps either, without naming them.
+ * True while the web app serves the section's screens. Apps and pages go off
+ * apart from each other, so a project can have its own apps and none of our pages.
  */
 export function served(ui: Ui, section: Section): boolean {
-  const { off } = ui.sections;
-  return (
-    ui.enabled &&
-    !off.includes(section) &&
-    !(section === "apps" && off.includes("pages"))
-  );
+  return ui.enabled && !ui.sections.off.includes(section);
 }
 
 const PLACEHOLDER = /\{([^{}]*)\}/gu;

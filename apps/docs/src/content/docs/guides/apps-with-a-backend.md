@@ -64,7 +64,7 @@ groups:
       - {app: purchasing, screen: orders}
 ```
 
-`{app: purchasing}` without a screen opens the first screen the person may use. To turn every app off, run `mb shell sections off apps`. With the `pages` section off there are no apps either.
+`{app: purchasing}` without a screen opens the first screen the person may use. To turn every app off, run `mb shell sections off apps`. The two go apart: a project with the `pages` section off keeps its apps in the navigation.
 
 ## Make the app's page ready
 
