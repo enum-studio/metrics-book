@@ -1320,10 +1320,12 @@ it("pins a windowed month trend to its own months and last year's, and no earlie
           : [];
       })[0];
     if (condition === undefined) throw new Error("Missing pinned period");
-    // The window, 13 months to the period's end, and the same months a year earlier.
+    // The window, 13 months to today, and the same months a year earlier, to the
+    // last complete day.
     expect(condition).toContain(">= @2025-12-01 and");
     expect(condition).toContain(">= @2024-12-01 and");
-    expect(condition).toContain("<= @2025-12-05)");
+    expect(condition).toContain("<= @2025-12-04)");
+    expect(condition).not.toContain("@2025-12-05");
     const earliest = [...condition.matchAll(/@(\d{4}-\d{2}-\d{2})/gu)]
       .map((match) => match[1] ?? "")
       .sort()[0];
