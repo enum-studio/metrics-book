@@ -222,11 +222,11 @@ and `size` always filled in. A project without a script gets the answer it got b
   The names beside a narrow column of icons are drawn by the host, since a frame
   cannot draw outside itself. So are search, alerts, help and the account menu.
 - **What a drawing loses.** The browser's find in page and its own menu on a link may
-  not work in the frame as in our page. Step P4 measures both in three browsers, and
-  the help says what it found.
+  not work in the frame as in our page. Neither is measured yet, so the help claims
+  nothing about them.
 - **Its place is the layout's.** `side` is 56 to 480 px wide, `top` 40 to 120 px high.
   Below 1024 the host's bar has the menu button, and the same script draws `menu`.
-- **It cannot take the app down.** When a script throws (any uncaught error or
+- **A script that fails gives ours.** When a script throws (any uncaught error or
   rejection, at any time), or has drawn nothing 2 seconds after it was started, the host
   puts ours of the same place, `side` or `top`, in its place and the person goes on
   working, until the script, person, access or view changes. The timer does not run
@@ -236,13 +236,15 @@ and `size` always filled in. A project without a script gets the answer it got b
   then reads one line: the project's navigation did not start,
   ours is shown, and `mb shell preview` says why. Everyone else just sees ours.
 - **An endless loop can freeze the tab.** In Chrome the frame runs apart and the page
-  goes on; in Safari's engine the whole page freezes, timers and all. So the host notes
+  goes on; in Safari's engine and in Firefox the whole page freezes, timers and all
+  (Firefox runs the frame in the page's own process). So the host notes
   in the browser that a script is starting, and clears the note when it has drawn or the
   person leaves the page. Each tab writes its own note and clears no other. A note still
   there later means that start never ended: that load gets ours, and the one after tries
   the drawing again, since a browser also closes tabs on its own. After two such starts
   in a row, with none drawn or given up on between them, ours stands for a day. A loop that starts
-  later, in a handler, freezes the tab each time.
+  later, in a handler, freezes such a tab each time. The note is tested without a real
+  browser: that it outlives a frozen tab is not measured.
 - **It is made again** when the person, their access, viewing as someone or the
   script's hash changes, so nothing of one person's navigation is left for the next.
 - **Its own document, `GET /nav-frame`, with a tighter policy than a report's:** no
@@ -259,20 +261,25 @@ and `size` always filled in. A project without a script gets the answer it got b
   folders in a policy of its own.
 - **What can still leave.** The frame knows the names and counts of private apps. The
   file is reviewed with the project, and the threat model names what follows.
-  Measured on 23 December 2026 in Chrome 159 and in Safari's engine on macOS 27, each
-  way also without the policy to show that it was seen. Firefox is not measured.
+  Measured on 23 December 2026 in Chrome 159, in Safari's engine on macOS 27 and in
+  Playwright's build of Firefox 157.0, each way also without the policy to show that
+  it was seen. "Not shown" means that nothing was seen without the policy either, so
+  the measurement says nothing about that browser. A worker is not shown in any of the
+  three, so no row names it. The sandbox's flags are there to refuse a new window, a
+  form, `top` and `parent`; the measurement cannot show that they do, since the run
+  without the policy has the same sandbox.
 
   A pinned font's folder is the one place a request with data in it can go: to the
   CDN, whose logs the script's author does not read.
 
-  | What a script tries | Chrome | Safari's engine |
-  |---|---|---|
-  | A request with data in its path or query: fetch, XHR, beacon, socket, image, style, script, frame, `a ping`, `import()` | nothing arrives | nothing arrives |
-  | Sending its own frame elsewhere: `location`, meta refresh, a link | nothing arrives, but the host name is looked up and a connection opened | nothing arrives |
-  | A new window, `target`, a form, `top` or `parent` | refused by the sandbox | refused by the sandbox; a `_blank` link opens a connection |
-  | `preconnect` | a connection opened | a connection opened |
-  | `dns-prefetch` | the name is looked up, also with `X-DNS-Prefetch-Control: off` | not observed |
-  | A WebRTC lookup, as [measured for reports](../decisions/reports.md) | leaves | not measured |
+  | What a script tries | Chrome | Safari's engine | Firefox |
+  |---|---|---|---|
+  | A request with data in its path or query: fetch, XHR, beacon, socket, image, style, script, frame, `a ping`, `import()` | nothing arrives; one run saw a connection for a frame | nothing arrives | nothing arrives; `a ping` not shown |
+  | Sending its own frame elsewhere: `location`, meta refresh, a link | nothing arrives, but the host name is looked up and a connection opened | nothing arrives; a lookup could not be observed | nothing arrives, but a link's host name is looked up |
+  | A new window, `target`, a form, `top` or `parent` | not shown | not shown, but a `_blank` link opens a connection | not shown |
+  | `preconnect` | a connection opened | a connection opened | not shown |
+  | `dns-prefetch` | the name is looked up, also with `X-DNS-Prefetch-Control: off` as a header or as a tag in the frame's document | not observable: the probe sees no lookups in this engine | the name is looked up |
+  | A WebRTC lookup, as [measured for reports](../decisions/reports.md) | leaves | not measured | not measured |
 
   So a script can send what it knows out in a host name it chooses, in small pieces.
   No policy or sandbox flag closes that, as none closes WebRTC. A browser matches a
