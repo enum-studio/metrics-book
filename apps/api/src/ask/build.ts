@@ -41,7 +41,19 @@ export type Selection = {
   values: Filter[];
 };
 
-type Read = { period: Reply["period"]; compare: Reply["compare"] };
+type Read = {
+  period: Reply["period"];
+  compare: Reply["compare"];
+  values: Typed[];
+};
+
+/** A value the person typed, what it was matched to and whether it narrows. */
+export type Typed = {
+  typed: string;
+  field: string;
+  value: string | null;
+  applied: boolean;
+};
 
 export type Answer = { gaps: Gap[]; open: string[] } & (
   | ({
@@ -248,6 +260,7 @@ export function resolve(
     );
   };
   const read = { period: reply.period, compare: reply.compare };
+  const values: Typed[] = [];
   const filters: Filter[] = [];
   const unmet: Gap[] = [];
   /** Puts a matched value on its field, beside any already there. */
@@ -277,6 +290,15 @@ export function resolve(
       const split = splitBy.some(
         (label) => label.toLowerCase() === each.label.toLowerCase(),
       );
+      values.push({
+        typed: each.typed,
+        field: each.label,
+        value: value?.value ?? null,
+        applied:
+          field !== undefined &&
+          value !== null &&
+          block.filters.includes(field),
+      });
       if (field !== undefined && value === null)
         unmet.push({ code: "value_not_found", typed: each.typed });
       else if (
@@ -294,6 +316,7 @@ export function resolve(
       choice: choice?.field ?? null,
       filters,
       ...read,
+      values,
       gaps: [
         ...stated([...splitBy, ...filters.map(({ label }) => label)]),
         ...unmet,
@@ -331,6 +354,14 @@ export function resolve(
     const field = split(each.field);
     if (typeof field !== "string") return none(field);
     const value = matchValue(each.typed, project.values(field) ?? {});
+    values.push({
+      typed: each.typed,
+      field: each.label,
+      value: value?.value ?? null,
+      applied:
+        value !== null &&
+        (make.kind !== "pivot" || project.filterable.has(field)),
+    });
     if (value === null)
       unmet.push({ code: "value_not_found", typed: each.typed });
     else narrow(field, each.label, value.value);
@@ -360,6 +391,7 @@ export function resolve(
     outcome: "made",
     ...built,
     ...read,
+    values,
     gaps: [
       ...stated([
         ...[make.rows, make.columns].flatMap((ref) =>

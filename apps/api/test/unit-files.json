@@ -84,5 +84,6 @@
   "src/ask/build.test.ts",
   "src/ask/catalog.test.ts",
   "src/ask/claude.test.ts",
-  "src/ask/list.test.ts"
+  "src/ask/list.test.ts",
+  "src/ask/words.test.ts"
 ]
