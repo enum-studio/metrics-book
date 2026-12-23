@@ -9,10 +9,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
-- In a project with policy tags, a target saved shortly before a restart is served by the run that
-  starts again by itself. Before, that run could refuse to publish with `policy_tags.new_locks_held`,
-  and the target waited for the next chain. As long as the same commit runs, a stopped run now leaves
-  only the models it was building in doubt, not every model.
+- In a project with policy tags, a restart that stops the run serving a saved target no longer keeps
+  that target back. The run that starts again by itself used to refuse with
+  `policy_tags.new_locks_held`, and the target waited for the next chain. A run that had named the
+  models it would build now leaves only those in doubt, for builds of the same commit. A stopped run
+  that had not named them still leaves every model in doubt, unless it served a saved target and had
+  not started dbt.
 
 ## 0.5.37 (2026-12-23)
 
