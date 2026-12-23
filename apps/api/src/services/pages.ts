@@ -69,6 +69,7 @@ import { withParameter } from "./page-export-scope.js";
 import { readableValueNames } from "./value-names.js";
 import { ServiceError } from "./service-error.js";
 import { openApps, servedApps, shellApp, shellAppEntry } from "./apps.js";
+import { frontPagePaths, shellParts } from "./shell-parts.js";
 import {
   authorizeEach,
   authorizeInChunks,
@@ -979,6 +980,14 @@ export function createPageService({
           const page = byPath.get(path);
           return page === undefined ? [] : [page, ...subpagesOf(page)];
         });
+        const ui = catalogUi(pages);
+        // Only the web shell carries parts. A front screen's page is decided
+        // with the others, also when no group lists it.
+        const parts = options.apps === true ? pages.shell.parts : undefined;
+        for (const path of frontPagePaths(parts, ui)) {
+          const page = byPath.get(path);
+          if (page !== undefined && !listed.includes(page)) listed.push(page);
+        }
         // A project without apps asks nothing more here.
         const [decisions, opened] = await Promise.all([
           decide(principal, listed),
@@ -1106,7 +1115,6 @@ export function createPageService({
                   ),
                 ),
               );
-        const ui = catalogUi(pages);
         // A key number shows only where the catalog tree shows its metric:
         // the same described datasets, so the shell names no hidden one.
         // Only the dataset's describe decision: mb check and
@@ -1158,6 +1166,15 @@ export function createPageService({
           .filter(({ metrics }) => metrics.length > 0);
         const homeHidden =
           keyNumbers.length === 0 ? leads.filter((each) => !seen(each)) : [];
+        const chosen = shellParts(
+          parts,
+          ui,
+          (path) => {
+            const page = byPath.get(path);
+            return page !== undefined && visible.has(page);
+          },
+          opened,
+        );
         return {
           // ui says what the stack serves, so it does not vary by principal.
           answer: {
@@ -1180,6 +1197,7 @@ export function createPageService({
             ...(opened.length > 0 && {
               apps: opened.map((each) => shellApp(each, principal, linked)),
             }),
+            ...(chosen !== undefined && { parts: chosen }),
           },
           // The goals entry and an app's are navigation, not a page read:
           // leave them out.

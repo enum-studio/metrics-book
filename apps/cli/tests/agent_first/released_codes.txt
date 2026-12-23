@@ -772,8 +772,12 @@ shell.home_team_unknown
 shell.link_kind_unknown
 shell.link_not_https
 shell.link_placeholder
+shell.part_choice
+shell.part_unknown
+shell.screen_audience
 shell.section_unknown
 shell.sections_without_ui
+shell.setting_unknown
 shell.unknown_default
 sign_in_line_control_character
 sign_in_line_length

@@ -1,0 +1,272 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The navigation object",
+  "description": "What every navigation draws (docs/specs/2026-12-23-parts-and-templates.md, D2).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "brand",
+    "teams",
+    "team",
+    "no_team",
+    "entries",
+    "tools",
+    "compact",
+    "place"
+  ],
+  "properties": {
+    "contract": {
+      "const": "trial-1"
+    },
+    "brand": {
+      "$ref": "#/$defs/brand"
+    },
+    "teams": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/team"
+      }
+    },
+    "team": {
+      "type": "string"
+    },
+    "no_team": {
+      "type": "string"
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/tool"
+      }
+    },
+    "compact": {
+      "description": "A narrow column of icons. Every group is open, and tabs, counts of entries and the catalog's panels are left out.",
+      "type": "boolean"
+    },
+    "place": {
+      "enum": ["side", "top", "menu"]
+    },
+    "panel": {
+      "$ref": "#/$defs/panel"
+    },
+    "grouped": {
+      "description": "The project lists pages or apps in groups, also when the person sees none.",
+      "const": true
+    },
+    "own_space": {
+      "description": "The person's own space is shown, also while it holds nothing.",
+      "const": true
+    }
+  },
+  "$defs": {
+    "brand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string",
+          "pattern": "^/(?![/\\\\])"
+        },
+        "logo": {
+          "type": "string",
+          "pattern": "^/(?![/\\\\])"
+        },
+        "mark": {
+          "type": "string",
+          "pattern": "^/(?![/\\\\])"
+        },
+        "logo_dark": {
+          "type": "string",
+          "pattern": "^/(?![/\\\\])"
+        },
+        "mark_dark": {
+          "type": "string",
+          "pattern": "^/(?![/\\\\])"
+        }
+      }
+    },
+    "team": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "label"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "home",
+            "group",
+            "space",
+            "item",
+            "page",
+            "tab",
+            "app",
+            "guide",
+            "resource",
+            "goals"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "title": {
+          "description": "Hover text, where it says more than the label.",
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string",
+          "pattern": "^/(?![/\\\\])"
+        },
+        "current": {
+          "enum": ["page", "section", "parent"]
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "empty": {
+          "description": "The row only says that the section above it holds nothing.",
+          "const": true
+        },
+        "count": {
+          "$ref": "#/$defs/any_count"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entry"
+          }
+        }
+      }
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "icon"],
+      "properties": {
+        "id": {
+          "enum": ["search", "alerts", "help", "new_section"]
+        },
+        "label": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string",
+          "pattern": "^/(?![/\\\\])"
+        },
+        "shortcut": {
+          "type": "string"
+        },
+        "current": {
+          "const": "page"
+        },
+        "count": {
+          "$ref": "#/$defs/any_count"
+        }
+      }
+    },
+    "any_count": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/count"
+        },
+        {
+          "$ref": "#/$defs/uncounted"
+        }
+      ]
+    },
+    "count": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "short", "full", "says"],
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "short": {
+          "type": "string"
+        },
+        "full": {
+          "type": "string"
+        },
+        "says": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "uncounted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unavailable", "says"],
+      "properties": {
+        "unavailable": {
+          "const": true
+        },
+        "says": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "description": "Hover text.",
+          "type": "string"
+        }
+      }
+    },
+    "panel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "replaces_entries"],
+      "properties": {
+        "id": {
+          "enum": [
+            "settings",
+            "metrics",
+            "datasets",
+            "terms",
+            "models",
+            "data_sources",
+            "reverse_etl",
+            "policy_tags",
+            "reports"
+          ]
+        },
+        "replaces_entries": {
+          "description": "The panel stands in place of the entries, Search and the team switcher. The brand and the bell stay.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

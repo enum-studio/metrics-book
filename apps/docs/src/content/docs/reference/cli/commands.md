@@ -2688,7 +2688,7 @@ Print a help topic, or list the topics.
 **Usage**
 
 ```text
-mb help [OPTIONS] [TOPIC]
+mb help [OPTIONS] [TOPIC] [PART]
 ```
 
 **Options**
@@ -2698,7 +2698,7 @@ mb help [OPTIONS] [TOPIC]
 **Example**
 
 ```bash
-mb help reports --json
+mb help reports --json, or mb help parts nav
 ```
 
 **Refusal codes**
@@ -5496,6 +5496,30 @@ mb shell links unset metric
 **Refusal codes**
 
 `shell.section_unknown`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
+### `mb shell parts`
+
+List each part of the screen, what the project chose and what else it could.
+
+**Usage**
+
+```text
+mb shell parts [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb shell parts --json
+```
+
+**Refusal codes**
+
+`repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
 
 ### shell sections
 
