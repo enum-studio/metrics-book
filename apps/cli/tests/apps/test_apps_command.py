@@ -127,6 +127,21 @@ def test_show_says_who_can_do_what_and_what_is_not_served(root: Path) -> None:
     assert "In the sidebar: Supply (orders)" in text
 
 
+def test_a_feed_is_served_and_named_with_its_columns(root: Path) -> None:
+    feed = {
+        "path": "/metrics-book/feeds/orders",
+        "key": "order_id",
+        "columns": {"order_id": {"type": "text", "description": "Its number."}},
+    }
+    (root / "apps/purchasing.yml").write_text(
+        yaml.safe_dump({**APP, "feeds": {"orders": feed}}, sort_keys=False)
+    )
+
+    assert run("show", "purchasing")["not_served"] == ["work"]
+    text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
+    assert "Gives the warehouse:\n  orders: /metrics-book/feeds/orders" in text
+
+
 def test_live_columns_for_a_page_are_served(root: Path) -> None:
     part = {
         "path": "/metrics-book/provides/on_order",

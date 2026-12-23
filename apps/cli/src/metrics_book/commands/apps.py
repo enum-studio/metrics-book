@@ -8,7 +8,12 @@ from typing import Annotated, Any
 
 import typer
 
-from metrics_book.app_backends.starter import PACKAGE_FILE, new_app, write_app
+from metrics_book.app_backends.starter import (
+    PACKAGE_FILE,
+    feed_secret,
+    new_app,
+    write_app,
+)
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
@@ -28,8 +33,9 @@ app = typer.Typer(
     help=(
         "Declare an app with its own backend, start one from a working example, "
         "show who can do what in it, and check a running one. An app opens in the "
-        "web app's sidebar. Actions, feeds and work are checked and not "
-        "served yet."
+        "web app's sidebar, shows governed numbers, puts live columns on pages, and "
+        "gives its tables to the warehouse. Actions and work are checked and not "
+        "shown yet."
     )
 )
 CODES = (
@@ -52,11 +58,11 @@ CONTRACTS = {
     "reads": "Governed numbers it may read",
     "provides": "Live values for pages",
     "views": "Views for pages",
-    "feeds": "Feeds the warehouse",
+    "feeds": "Gives the warehouse",
     "work": "Work it tells people about",
 }
 # The contracts this version runs. A step that serves another one adds it here.
-SERVED = ("screens", "records", "links", "reads", "provides", "views")
+SERVED = ("screens", "records", "links", "reads", "provides", "views", "feeds")
 
 
 def _root() -> Path:
@@ -312,8 +318,9 @@ def new(
 ) -> None:
     """Declare an app with its own backend in apps/NAME.yml, and start its code.
 
-    The file holds a screen and two permissions to change into your own, with
-    each key explained. Without --origin and --owner it holds example values.
+    The file holds a screen, two permissions and a feed to change into your own,
+    with each key explained. Without --origin and --owner it holds example values.
+    secrets.yml gets the name of the secret the feed is read with, never a value.
     --starter writes the app itself to a folder of its own, usually beside the
     project and in a repository of its own. All of it is written, or nothing.
 
@@ -333,6 +340,9 @@ def new(
         f"Set label, owner, origin and the roles in {FOLDER}/{name}.yml",
         f"List it in a group of shell.yml: - {{app: {name}}}",
         "Run mb check",
+        f"Have a person set {feed_secret(name)} with mb secrets set, and give the app "
+        "the same value as METRICS_BOOK_FEED_TOKEN, before it runs on its https "
+        f"address; or take feeds out of {FOLDER}/{name}.yml",
         *(
             []
             if starter is None
@@ -421,6 +431,7 @@ def verify(
     Book alone, with no credentials, and 401 to a POST with no token.
     5. Each view's path, with {key} written as verify, names your Metrics Book in
     frame-ancestors as the first screen does.
+    6. Each feed's path answers 401 to a GET with no credential and with a wrong one.
 
     Its calls are GET, but for that preflight and that POST. The app has one
     minute for all of its answers.

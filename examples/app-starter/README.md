@@ -11,16 +11,16 @@ Copy it with `mb apps new purchasing --starter ../purchasing`, which fills in th
 3. For each call to this server, `mb.fetch` asks Metrics Book for a signed statement of the person and sends it along. It lives one minute.
 4. The server checks the statement with `person(request)`, and the permission with `need(who, "edit_orders")`.
 
-Nobody signs in here, and the app keeps no session and no cookie. The app holds no secret: the keys that check a statement are public.
+Nobody signs in here, and the app keeps no session and no cookie. The keys that check a statement are public. The app's one secret is the token its feed is read with, and it runs without one.
 
 | File | What it holds |
 | --- | --- |
 | `src/app.ts` | The routes, the token check, the permissions, the page's headers and the manifest |
 | `src/page.ts` | The screen: what it asks of Metrics Book and of this server |
 | `src/index.html`, `src/style.css` | The page and its look, in your project's colours |
-| `src/server.ts`, `src/config.ts` | Node's server and the two addresses |
+| `src/server.ts`, `src/config.ts` | Node's server, the two addresses and the feed's token |
 | `src/node.ts` | Node's request handed to the app, and `MAX_BODY_BYTES`, the longest body it may have |
-| `src/app.test.ts` | Every wrong token refused, every permission refused, what a person who holds them gets, the frame allowed |
+| `src/app.test.ts` | Every wrong token refused, every permission refused, what a person who holds them gets, the feed closed without its token, the frame allowed |
 
 ## Get the package
 
@@ -82,7 +82,11 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 
 **Show the project's numbers.** Take the `#` away from `reads` in the project's `apps/app_starter.yml` and name metrics your project has. `src/page.ts` asks for them with `mb.read("sales", ...)` and draws them above the orders, with the person's own rows and masks. The app sends no query. To act on a number, read it again on your server: `mb help apps` shows how.
 
-**Put a column on a page.** Take the `#` away from `provides` in the project's `apps/app_starter.yml`, set `by` to the field whose values your app knows, and add `{from: app_starter.on_order, column: units}` after a table's own columns. The person's browser then asks this server for the rows on the screen, at `/metrics-book/provides/on_order`, with a token for that part alone. `provides` in `src/app.ts` answers it, with the headers that let your Metrics Book's origin read the answer and no other. The page draws its own numbers first and never waits for the app. Sorting, totals and files leave these columns out: load the data with a pipeline for those, until feeds are served.
+**Put a column on a page.** Take the `#` away from `provides` in the project's `apps/app_starter.yml`, set `by` to the field whose values your app knows, and add `{from: app_starter.on_order, column: units}` after a table's own columns. The person's browser then asks this server for the rows on the screen, at `/metrics-book/provides/on_order`, with a token for that part alone. `provides` in `src/app.ts` answers it, with the headers that let your Metrics Book's origin read the answer and no other. The page draws its own numbers first and never waits for the app. Sorting, totals and files leave these columns out: give the data to the warehouse with a feed for those.
+
+**Make metrics of your data.** `feeds` in the project's `apps/app_starter.yml` declares the orders as a table, and `ordersFeed` in `src/app.ts` gives them. Metrics Book asks each hour for the rows that changed since the last time, and once a week for all of them. Each order has a `change` number that grows with every change of any order: with a database, take it from one counter row in the transaction that changes the order, since a sequence or a time can lose a row. The example's numbers start again with the server, which the next whole table puts right; a database keeps them. Give every declared column in every row, `null` where it is empty, and a decimal as text. A person makes a token, such as with `openssl rand -hex 32`, and sets it twice: in the project with `mb secrets set SOURCES__APP_STARTER__TOKEN`, and here as `METRICS_BOOK_FEED_TOKEN`. A feed is read over `https` from a public address alone, so not from your machine. Then `mb apps feed app_starter` in the project writes the models and a dataset with a first metric, for you to shape.
+
+**Tell people what waits.** Take the `#` away from `service_account`, `opens` and `work` in the project's `apps/app_starter.yml`, and the `//` from the lines with `waiting` in `src/app.ts`. The server then says with `waiting.set` that an order waits for whoever holds a permission, and with `waiting.done` that it no longer does. `waiting.people("edit_orders")` names who holds a permission, to give an order to one of them. The account's key is `METRICS_BOOK_KEY`, in the server's environment alone.
 
 **Put a piece of your screen on a page.** Take the `#` away from `views` in the project's `apps/app_starter.yml` and add `- app: {view: app_starter.open_orders, height: 240}` to a page. The frame loads `/views/open-orders` from this server, with the page's product where the view has `entity`. `src/page.ts` draws it and says how high it is with `mb.height`. Its token is for that view alone, so `/view-data/open_orders` in `src/app.ts` checks it with `part`. A view cannot ask `mb.read` or `mb.records`: ask from your server, or open the app.
 
@@ -100,7 +104,8 @@ It needs Node 24 and `https` on a host of its own, not the host of Metrics Book,
 | --- | --- |
 | `METRICS_BOOK_URL` | Your Metrics Book, such as `https://metrics.example.com` |
 | `APP_ORIGIN` | The `origin` in `apps/app_starter.yml`, exactly |
+| `METRICS_BOOK_FEED_TOKEN` | The value of `SOURCES__APP_STARTER__TOKEN` in your project. Left out, the feed refuses every call |
 | `HOST` | `0.0.0.0` in a container. Left out, only this machine reaches it |
 | `PORT` | `5174` when left out |
 
-Then run `mb apps verify app_starter --stack https://metrics.example.com`. It holds no secret and changes nothing.
+Then run `mb apps verify app_starter --stack https://metrics.example.com`. It holds no secret, asks the feed only with none and a wrong one, and changes nothing.

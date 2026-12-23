@@ -17,6 +17,16 @@
  *
  *   const figures = numbers({ stack, app: "purchasing", key });
  *   await figures.for(who).read("stock", { keys: ["A-1"] }); // the person's
+ *
+ *   const orders = feed({ token: process.env.METRICS_BOOK_FEED_TOKEN });
+ *   return orders(request, ({ after, limit }) => changedOrders(after, limit));
+ *
+ * gives a table to the warehouse, and
+ *
+ *   const waiting = work({ stack, app: "purchasing", key });
+ *   await waiting.set("order_to_approve", "PO-1042", { for: ..., title, open });
+ *
+ * tells people that something waits.
  */
 import {
   createRemoteJWKSet,
@@ -372,20 +382,65 @@ export function need(person: Person, permission: string): void {
     });
 }
 
-/** Thrown when Metrics Book refuses a read. `code` is stable, as its API names it. */
-export class ReadRefused extends Error {
+/** Metrics Book refused a call of the app's server. `code` is stable, as its API names it. */
+class StackRefused extends Error {
   readonly status: number;
   readonly code: string;
   constructor(status: number, code: string, message: string) {
     super(message);
-    this.name = "ReadRefused";
     this.status = status;
     this.code = code;
   }
 }
 
-/** How long one read may take. */
-const READ_MS = 30_000;
+/** Thrown when Metrics Book refuses a read. */
+export class ReadRefused extends StackRefused {
+  override readonly name = "ReadRefused";
+}
+
+/** Thrown when Metrics Book refuses to set or end work, or to say who holds a permission. */
+export class WorkRefused extends StackRefused {
+  override readonly name = "WorkRefused";
+}
+
+/** How long one call to Metrics Book may take. */
+const CALL_MS = 30_000;
+
+/** One call with the key of the app's service account, and its answer. */
+async function callStack<Answer>(
+  Refusal: new (status: number, code: string, message: string) => StackRefused,
+  address: string,
+  key: string,
+  {
+    method,
+    body,
+    headers,
+  }: { method: string; body?: unknown; headers?: Record<string, string> },
+): Promise<Answer> {
+  const response = await fetch(address, {
+    method,
+    headers: {
+      authorization: `Bearer ${key}`,
+      ...(body !== undefined && { "content-type": "application/json" }),
+      ...headers,
+    },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+    // Neither the key nor a person's token follows anywhere else.
+    redirect: "error",
+    signal: AbortSignal.timeout(CALL_MS),
+  });
+  const answer = (await response.json().catch(() => null)) as
+    (Answer & { error?: unknown; message?: unknown }) | null;
+  if (!response.ok || answer === null)
+    throw new Refusal(
+      response.status,
+      typeof answer?.error === "string" ? answer.error : "unknown",
+      typeof answer?.message === "string"
+        ? answer.message
+        : `Metrics Book answered ${String(response.status)}.`,
+    );
+  return answer;
+}
 
 export type Reader = {
   read(name: string, ask?: ReadAsk): Promise<ReadAnswer>;
@@ -412,35 +467,12 @@ export function numbers({
   const origin = exactOrigin("stack", stack);
   const address = (name: string) =>
     `${origin}/api/v1/apps/${encodeURIComponent(app)}/reads/${encodeURIComponent(name)}`;
-  const ask = async (
-    token: string | undefined,
-    name: string,
-    what: ReadAsk = {},
-  ): Promise<ReadAnswer> => {
-    const response = await fetch(address(name), {
+  const ask = (token: string | undefined, name: string, what: ReadAsk = {}) =>
+    callStack<ReadAnswer>(ReadRefused, address(name), key, {
       method: "POST",
-      headers: {
-        authorization: `Bearer ${key}`,
-        "content-type": "application/json",
-        ...(token !== undefined && { "metrics-book-person": token }),
-      },
-      body: JSON.stringify(what),
-      // Neither the key nor the token follows anywhere else.
-      redirect: "error",
-      signal: AbortSignal.timeout(READ_MS),
+      body: what,
+      ...(token !== undefined && { headers: { "metrics-book-person": token } }),
     });
-    const body = (await response.json().catch(() => null)) as
-      (ReadAnswer & { error?: unknown; message?: unknown }) | null;
-    if (!response.ok || body === null)
-      throw new ReadRefused(
-        response.status,
-        typeof body?.error === "string" ? body.error : "unknown",
-        typeof body?.message === "string"
-          ? body.message
-          : `Metrics Book answered ${String(response.status)}.`,
-      );
-    return body;
-  };
   return {
     read: (name, what) => ask(undefined, name, what),
     for(person) {
@@ -463,5 +495,222 @@ export function numbers({
         },
       };
     },
+  };
+}
+
+/**
+ * One value of a feed's row. A decimal is text such as "12.50", since a number
+ * already lost digits. A `Date` is a timestamp; a day is "2026-12-23".
+ */
+export type FeedValue = string | number | boolean | Date | null;
+
+/** One row of a feed, with the number of its last change. */
+export type FeedChange = {
+  /**
+   * The app's own change number: a whole number above 0 that no other row of
+   * the feed has now, and that grows with every change of any row.
+   */
+  change: number;
+  /** Each column the app's file declares, null where it has no value. */
+  row: Readonly<Record<string, FeedValue>>;
+  /** The row is gone: `row` needs its key alone. */
+  deleted?: boolean;
+};
+
+/** What the warehouse asks for: the rows changed after this number, in order. */
+export type FeedAsk = {
+  /** 0 for the whole table. */
+  after: number;
+  /** At most this many. */
+  limit: number;
+};
+
+const sha256 = async (text: string) =>
+  new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+  );
+
+/** Whether two texts are one, in the same time wherever they differ. */
+async function sameText(one: string, other: string): Promise<boolean> {
+  const [left, right] = await Promise.all([sha256(one), sha256(other)]);
+  // Digests, so their length says nothing of the texts'.
+  return left.reduce((found, byte, at) => found | (byte ^ right[at]!), 0) === 0;
+}
+
+/** The number an `after` of ours holds; nothing for any other text. */
+function changeNumber(after: string | null): number | undefined {
+  if (after === null) return 0;
+  const number = /^(?:0|[1-9]\d{0,15})$/u.test(after) ? Number(after) : NaN;
+  return Number.isSafeInteger(number) ? number : undefined;
+}
+
+/** A row as it is sent. What no feed can hold is said here, by its column. */
+function feedRow({ row, deleted }: FeedChange): Record<string, unknown> {
+  for (const [column, value] of Object.entries<unknown>(row)) {
+    if (value === undefined)
+      throw new Error(`Feed column ${column} has no value: send null`);
+    if (typeof value === "number" && !Number.isSafeInteger(value))
+      throw new Error(
+        `Feed column ${column} is not a whole number: send a decimal as text, such as "12.50"`,
+      );
+  }
+  return deleted === true ? { ...row, _deleted: true } : { ...row };
+}
+
+/**
+ * A table the app gives to the warehouse, as `feeds` in apps/<name>.yml declares
+ * it. The function it returns answers a whole request: it lets in only who sends
+ * the token, asks for the rows that changed and says where the next call goes on.
+ *
+ * `changes` gives the rows whose change number is above `after`, lowest first,
+ * at most `limit`, deleted ones too. A lower number may never be saved after a
+ * higher one was read, or that row is missed until the next whole table: take
+ * the number from one counter row, in the transaction that changes the row. A
+ * database sequence does not wait for a transaction that is still open.
+ */
+export function feed({
+  token,
+  limit = 1000,
+}: {
+  /**
+   * The value of SOURCES__<APP>__TOKEN in the project, from the server's
+   * environment. Without one every call is refused.
+   */
+  token: string | undefined;
+  /** The rows of one page, which may hold 5 MiB. */
+  limit?: number;
+}): (
+  request: Request,
+  changes: (
+    ask: FeedAsk,
+  ) => readonly FeedChange[] | Promise<readonly FeedChange[]>,
+) => Promise<Response> {
+  if (!Number.isSafeInteger(limit) || limit < 1)
+    throw new Error("limit must be a whole number above 0");
+  const json = (status: number, body: unknown) =>
+    Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+  return async (request, changes) => {
+    const sent = /^Bearer (\S+)$/iu.exec(
+      request.headers.get("authorization") ?? "",
+    )?.[1];
+    if (!token || sent === undefined || !(await sameText(sent, token)))
+      return json(401, {
+        error: "invalid_token",
+        message: token
+          ? "The token was refused."
+          : "This feed has no token set, so nobody may read it.",
+      });
+    if (request.method !== "GET")
+      return json(405, {
+        error: "invalid_request",
+        message: "Ask a feed with GET.",
+      });
+    const after = changeNumber(new URL(request.url).searchParams.get("after"));
+    if (after === undefined)
+      return json(400, {
+        error: "invalid_request",
+        message: "after is not one this feed gave.",
+      });
+    const found = await changes({ after, limit });
+    let last = after;
+    const rows = found.slice(0, limit).map((each) => {
+      // Two rows of one number could fall on two pages, and the second be lost.
+      if (!Number.isSafeInteger(each.change) || each.change <= last)
+        throw new Error(
+          `The changes of a feed come in order, each with a number of its own above ${String(last)}`,
+        );
+      last = each.change;
+      return feedRow(each);
+    });
+    return json(200, {
+      contract: CONTRACT,
+      rows,
+      after: String(last),
+      more: found.length >= limit,
+    });
+  };
+}
+
+/** What waits, and for whom. */
+export type Work = {
+  /** Up to 50 people by id, or everyone who holds a permission of the app. */
+  for:
+    | { people: readonly string[] }
+    | {
+        permission: string;
+        /** Only those whose assigned values hold one of these, by a name under `attributes`. */
+        where?: Readonly<Record<string, readonly string[]>>;
+      };
+  /** Plain text of one line, at most 140 characters. */
+  title: string;
+  /** A name under `opens` in the app's file, and the key when its path has one. */
+  open: { name: string; key?: string };
+  /** YYYY-MM-DD. */
+  due?: string;
+};
+
+/** Who holds a permission of the app. Never an address: work names the id. */
+export type PeopleAnswer = {
+  people: readonly {
+    id: string;
+    /** "Unnamed person" for one without a name of their own. */
+    name: string;
+    /** All they hold in this app. */
+    permissions: readonly string[];
+  }[];
+  /** False when more people have access to Metrics Book than were looked at. */
+  complete: boolean;
+};
+
+/**
+ * What waits for the app's people, by the names under `work` in apps/<app>.yml,
+ * and who it can be given to. Metrics Book works out who sees a piece when they
+ * look, so end it with `done` as soon as nobody has to act on it.
+ */
+export function work({
+  stack,
+  app,
+  key,
+}: {
+  /** Your Metrics Book: `https://metrics.example.com`. */
+  stack: string;
+  /** The app's name, as apps/<name>.yml has it. */
+  app: string;
+  /** The API key of the app's service account, from the server's environment. */
+  key: string;
+}): {
+  /** Says that something waits. The same key again updates it. */
+  set(work: string, key: string, what: Work): Promise<void>;
+  /** Ends it. One that does not wait answers the same, so it can be repeated. */
+  done(work: string, key: string): Promise<void>;
+  /** Who holds this permission of the app. */
+  people(permission: string): Promise<PeopleAnswer>;
+} {
+  const base = `${exactOrigin("stack", stack)}/api/v1/apps/${encodeURIComponent(app)}`;
+  const address = (...names: string[]) => {
+    // fetch takes these out of an address, which would then name something else.
+    if (names.some((name) => ["", ".", ".."].includes(name)))
+      throw new Error("A piece of work needs a name and a key, not . or ..");
+    return [base, "work", ...names.map(encodeURIComponent)].join("/");
+  };
+  return {
+    async set(name, piece, what) {
+      await callStack(WorkRefused, address(name, piece), key, {
+        method: "PUT",
+        body: what,
+      });
+    },
+    async done(name, piece) {
+      await callStack(WorkRefused, address(name, piece), key, {
+        method: "DELETE",
+      });
+    },
+    people: (permission) =>
+      callStack<PeopleAnswer>(
+        WorkRefused,
+        `${base}/people?permission=${encodeURIComponent(permission)}`,
+        key,
+        { method: "GET" },
+      ),
   };
 }
