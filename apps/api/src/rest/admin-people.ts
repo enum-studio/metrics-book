@@ -86,6 +86,9 @@ export function adminPeopleRoutes(
           response,
           ...(body === undefined ? {} : { body }),
           session: path.startsWith("/me/"),
+          ...(operation === "set_person_title" && {
+            scope: ACCESS_WRITE_SCOPE,
+          }),
           ...(path.includes(":email") && {
             parameters: [
               {

@@ -28,6 +28,7 @@ import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
 import { createLogger } from "../log.js";
 import { createAuth } from "./auth.js";
 import { DIFFERENT_NETWORK } from "./device-page.js";
+import { CLI_GRANTS, grantTexts } from "./grants.js";
 import { CLI_CLIENT_ID, DEVICE_CODE_SECONDS } from "./oauth.js";
 import { authorizeReturn } from "./sign-in-page.js";
 
@@ -198,7 +199,7 @@ describe("the CLI's device sign-in", () => {
       "Metrics Book CLI",
       CLI_CLIENT_ID,
       "Read the metrics",
-      "Stay connected",
+      "Stay signed in",
       API,
       userCode,
       `Requested from ${cli}, less than a minute ago.`,
@@ -749,17 +750,14 @@ it.each([
   "gives no code when the provider would read another %s than the checks",
   async (name, hidden) => {
     const shown = { client_id: CLI_CLIENT_ID, scope: SCOPE, resource: API };
-    for (const { type, body } of twoReadings(shown, name, hidden)) {
+    for (const { type, body, refusal } of twoReadings(shown, name, hidden)) {
       const refused = await send("/api/auth/device/code", {
         method: "POST",
         headers: { "content-type": type },
         body,
       });
-      expect(refused.status).toBe(400);
-      expect(await json(refused)).toMatchObject({
-        error: "invalid_request",
-        error_description: `${name} must read the same in the body and its content type.`,
-      });
+      expect(refused.status).toBe(refusal.status);
+      expect(await json(refused)).toMatchObject(refusal.body);
     }
   },
 );
@@ -781,18 +779,41 @@ it.each([
       device_code: "no-such-code",
     };
     // This endpoint takes no plain JSON.
-    for (const { type, body } of twoReadings(shown, name, hidden).slice(0, 2)) {
+    for (const { type, body, refusal } of twoReadings(
+      shown,
+      name,
+      hidden,
+    ).slice(0, 2)) {
       const refused = await send("/api/auth/oauth2/token", {
         method: "POST",
         headers: { "content-type": type },
         body,
       });
-      expect(refused.status).toBe(400);
-      expect(await json(refused)).toMatchObject({
-        error: "invalid_request",
-        error_description: `${name} must read the same in the body and its content type.`,
-      });
+      expect(refused.status).toBe(refusal.status);
+      expect(await json(refused)).toMatchObject(refusal.body);
     }
+  },
+);
+
+it.each([
+  "application/x-www-form-urlencoded; charset=utf-8",
+  "application/x-www-form-urlencoded;charset=UTF-8",
+])(
+  "reads a token request sent as %s, as many clients send it",
+  async (type) => {
+    const refused = await send("/api/auth/oauth2/token", {
+      method: "POST",
+      headers: { "content-type": type },
+      body: new URLSearchParams({
+        client_id: CLI_CLIENT_ID,
+        resource: API,
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+        device_code: "no-such-code",
+      }).toString(),
+    });
+    // The provider looked the code up: the type did not turn the form away.
+    expect(refused.status).toBe(400);
+    expect(await json(refused)).toMatchObject({ error: "invalid_grant" });
   },
 );
 
@@ -845,6 +866,35 @@ it.each(["access:write", "secrets:read"])(
     ];
     for (const fields of invalidScopes)
       expect((await start(fields)).status).toBe(400);
+  },
+);
+
+it.each([
+  ["metrics:read offline_access", "The connection now shows under Settings"],
+  ["access:write", "To end it sooner, sign out of this browser."],
+  ["metrics:read ops:write", "To end it sooner, sign out of this browser."],
+  ["secrets:read", "To end it sooner, sign out of this browser."],
+])(
+  "shows all that %s opens before the answer, and after it where that ends",
+  async (scope, ending) => {
+    const { cookie } = await signIn(["admin"]);
+    const grant = await start({ scope });
+    const asked = await page(cookie, { user_code: grant.userCode });
+    expect(asked.status).toBe(200);
+    const unescaped = async (response: Response) =>
+      (await response.text()).replaceAll("&#39;", "'").replaceAll(/\s+/g, " ");
+    const text = await unescaped(asked);
+    // Every token of the command line reads and acts too, whatever else it holds.
+    for (const line of grantTexts(CLI_GRANTS, [
+      ...new Set(["metrics:read", ...scope.split(" ")]),
+    ]))
+      expect(text).toContain(line);
+    const answered = await page(cookie, {
+      user_code: grant.userCode,
+      decision: "approve",
+    });
+    expect(answered.status).toBe(200);
+    expect(await unescaped(answered)).toContain(ending);
   },
 );
 

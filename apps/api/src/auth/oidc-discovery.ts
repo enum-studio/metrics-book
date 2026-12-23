@@ -152,7 +152,7 @@ type BuiltProvider = {
 };
 
 /**
- * Better Auth 1.7.12 verifies ID tokens only with the issuer and keys of its
+ * Better Auth 1.7.16 verifies ID tokens only with the issuer and keys of its
  * own discovery, which it fetches with no deadline and with redirects. So the
  * authorization and token endpoints are handed to it (oidcProviderFor) and
  * its copy is held to the checked one here, before the api serves anything:

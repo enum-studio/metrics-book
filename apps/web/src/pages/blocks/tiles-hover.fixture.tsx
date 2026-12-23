@@ -25,6 +25,8 @@ import { STANDARD_LAYOUT } from "../test-layouts";
  * follow. Drawn by the app's own router from answers already in the cache.
  * Only tiles-hover-browser.test.ts serves it.
  */
+/** With #long, the first tile is a north star with a value of many digits. */
+const LONG = location.hash === "#long";
 const TODAY = new Date().toISOString().slice(0, 10);
 const SHELL: Shell = {
   guides: [],
@@ -149,7 +151,7 @@ function seed(client: QueryClient) {
   });
   const data = { current: { points: [], columns: [], rows: [] } };
   for (const [metric, label, format, scale] of [
-    [TILES[0], "Net sales", "€#,##0", 4300],
+    [TILES[0], "Net sales", LONG ? "[$DKK] #,##0" : "€#,##0", 4300],
     [TILES[1], "Orders", "#,##0", 57],
     [TILES[2], "Return rate", "0.0%", 0.001],
     [TILES[3], "Stock risk", STATUS, 1],
@@ -163,7 +165,8 @@ function seed(client: QueryClient) {
       format,
       direction: "higher",
       tags: [],
-      value: 55 * scale,
+      ...(LONG && metric === TILES[0] ? { hero: true } : {}),
+      value: LONG && metric === TILES[0] ? 12_345_678 : 55 * scale,
       comparison: 52 * scale,
       // The status has a week without a value.
       spark: weeks("2026-09-07", scale).map((week, index) =>
