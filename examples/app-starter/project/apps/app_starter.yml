@@ -1,0 +1,20 @@
+# Who may open this app and what each role can do there. mb help apps explains
+# every key. A change here is reviewed: it can give a role a right.
+label: App starter
+description: Follow the orders that are on their way.
+owner: owner@example.com
+contract: trial-1
+origin: https://app-starter.example.com
+
+permissions:
+  see_orders:
+    label: See orders
+    roles: [viewer]
+  edit_orders:
+    label: Mark orders as received
+    roles: [admin]
+    writes: true
+
+screens:
+  orders:
+    { label: Orders, path: /orders, icon: package, permission: see_orders }

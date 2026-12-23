@@ -1,0 +1,309 @@
+/**
+ * For the app's page: what it may ask of the Metrics Book page around it.
+ *
+ *   const mb = connect({ stack: "https://metrics.example.com" });
+ *   const { theme, path } = await mb.ready;
+ *   const orders = await mb.fetch("/api/orders");
+ *
+ * Call `connect` at the top of the page's first module script, not after an
+ * `await` or in a chunk loaded later: Metrics Book takes the page for the app's
+ * only when it says hello before its `load` event ends.
+ */
+
+/** The contract this package speaks, as `contract` in apps/<name>.yml names it. */
+export const CONTRACT = "trial-1";
+
+/** What the shell tells the page as it opens. */
+export type Opened = {
+  theme: string;
+  /** A language tag such as `en`. */
+  language: string;
+  /** The path and query to show, such as `/orders/17`. */
+  path: string;
+  /** The names of the app's permissions the person holds. */
+  permissions: readonly string[];
+};
+
+/** What the shell says later, by name. `on` calls back with the value. */
+export type Events = {
+  theme: string;
+  /** The person moved to another screen of the app from the sidebar, or went back. */
+  path: string;
+  permissions: readonly string[];
+};
+
+export type Token = {
+  token: string;
+  /** Unix seconds. */
+  expires_at: number;
+  permissions: readonly string[];
+};
+
+/** One published record, as the person may see it. */
+export type AppRecord = {
+  id: string;
+  key: string | null;
+  fields: Readonly<Record<string, unknown>>;
+  updated_at: string;
+};
+
+/**
+ * A call that was refused. `code` is stable. From this package: `not_framed`,
+ * `no_answer`, `disconnected`, `other_origin` and `not_available`. From the
+ * shell, among others: `forbidden`, `too_many_calls` and `app_changed`.
+ */
+export class CallRefused extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "CallRefused";
+    this.code = code;
+  }
+}
+
+/** Named by the contract and not answered yet: it always refuses with `not_available`. */
+export type NotAvailableYet = (...args: unknown[]) => Promise<never>;
+
+export type MetricsBook = {
+  /** What the page opens with. Refuses with `not_framed` when it stands alone. */
+  readonly ready: Promise<Opened>;
+  /** Calls back on each later change. Returns the function that stops it. */
+  on<Name extends keyof Events>(
+    name: Name,
+    listener: (value: Events[Name]) => void,
+  ): () => void;
+  /**
+   * Whether to draw a button. It protects nothing: the server refuses with
+   * `need`. A permission the app's file does not declare is refused.
+   */
+  can(permission: string): Promise<boolean>;
+  /** The title after the app's name. */
+  title(text: string): Promise<void>;
+  /** The page moved: its path and query, for the address bar. */
+  path(path: string): Promise<void>;
+  /** While true, the shell asks before the person leaves. */
+  unsaved(unsaved: boolean): Promise<void>;
+  /** A short message, drawn by the shell under the app's name. */
+  notice(text: string): Promise<void>;
+  /**
+   * Opens a page listed under `links`, written exactly as the file has it, at
+   * one key; `null` for a page without one. Only on the person's own press.
+   */
+  open(key: string | number | null, page: string): Promise<void>;
+  /** The records of a type listed under `records`, on 1 to 200 keys. */
+  records(
+    type: string,
+    keys: string | number | readonly (string | number)[],
+  ): Promise<{ records: readonly AppRecord[] }>;
+  /**
+   * The signed statement of the person, for one call to the app's server. It
+   * lives a minute. `fetch` sends it for you: use this only for a call `fetch`
+   * cannot make, and send it nowhere but to the app's own server.
+   */
+  token(): Promise<Token>;
+  /**
+   * `fetch` with a fresh token, to the page's own origin only. Another origin
+   * is refused before a token is asked for, and a redirect is an error, so the
+   * token cannot follow one.
+   */
+  fetch(input: string | URL, init?: RequestInit): Promise<Response>;
+
+  action: NotAvailableYet;
+  actions: NotAvailableYet;
+  sent: NotAvailableYet;
+  read: NotAvailableYet;
+  recordList: NotAvailableYet;
+  format: NotAvailableYet;
+  change: NotAvailableYet;
+  metricName: NotAvailableYet;
+};
+
+/** The shell says "isn't answering" after the same time. */
+const ANSWER_MS = 10_000;
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const notYet =
+  (name: string): NotAvailableYet =>
+  () =>
+    Promise.reject(
+      new CallRefused(
+        "not_available",
+        `mb.${name} is not available yet in ${CONTRACT}.`,
+      ),
+    );
+
+/** Says hello to the Metrics Book page around this one. Call it once. */
+export function connect({
+  stack,
+}: {
+  /** The origin of your Metrics Book, exactly: `https://metrics.example.com`. */
+  stack: string;
+}): MetricsBook {
+  if (URL.parse(stack)?.origin !== stack)
+    throw new Error(
+      "stack must be an exact origin such as https://metrics.example.com, with no path or trailing slash",
+    );
+  const shell = window.parent;
+  const { promise: ready, resolve, reject } = Promise.withResolvers<Opened>();
+  // A page that only makes calls never looks at it.
+  ready.catch(() => undefined);
+  const waiting = new Map<
+    number,
+    { resolve: (value: unknown) => void; reject: (error: unknown) => void }
+  >();
+  const listeners: {
+    [Name in keyof Events]: Set<(value: Events[Name]) => void>;
+  } = { theme: new Set(), path: new Set(), permissions: new Set() };
+  let port: MessagePort | undefined;
+  let closed = false;
+  let last = 0;
+
+  const disconnected = () =>
+    new CallRefused(
+      "disconnected",
+      "Metrics Book closed the connection to this page.",
+    );
+  const receive = ({ data }: MessageEvent<unknown>) => {
+    if (!record(data)) return;
+    if (typeof data.event === "string") {
+      if (Object.hasOwn(listeners, data.event))
+        for (const listener of listeners[data.event as keyof Events])
+          (listener as (value: unknown) => void)(data.value);
+      return;
+    }
+    const call = typeof data.id === "number" ? waiting.get(data.id) : undefined;
+    if (call === undefined) return;
+    waiting.delete(data.id as number);
+    if (data.ok === true) {
+      call.resolve(data.value);
+      return;
+    }
+    const { code, message } = record(data.error) ? data.error : {};
+    call.reject(new CallRefused(String(code), String(message)));
+  };
+
+  if (shell === window)
+    reject(
+      new CallRefused(
+        "not_framed",
+        "This page is not open inside Metrics Book. Open it from the sidebar there.",
+      ),
+    );
+  else {
+    const greeted = (event: MessageEvent<unknown>) => {
+      // The window and the origin: any page may frame or message this one.
+      if (event.source !== shell || event.origin !== stack) return;
+      const { data } = event;
+      const [given] = event.ports;
+      if (
+        !record(data) ||
+        data.type !== "mb.port" ||
+        data.contract !== CONTRACT ||
+        given === undefined
+      )
+        return;
+      window.removeEventListener("message", greeted);
+      port = given;
+      port.onmessage = receive;
+      port.addEventListener("close", () => {
+        closed = true;
+        for (const call of waiting.values()) call.reject(disconnected());
+        waiting.clear();
+      });
+      const { theme, language, path, permissions } = data as Opened;
+      resolve({ theme, language, path, permissions });
+    };
+    window.addEventListener("message", greeted);
+    if (document.readyState === "complete")
+      console.warn(
+        "@metrics-book/app: connect() ran after the page's load event. Call it at the top of the first module script, or Metrics Book may drop the connection.",
+      );
+    // To that exact origin, so a page that frames this one hears nothing.
+    shell.postMessage({ type: "mb.hello", contract: CONTRACT }, stack);
+  }
+
+  /** The port, or a refusal when the shell says nothing. It may still answer later. */
+  const opened = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const silence = new Promise<never>((_, refuse) => {
+      timer = setTimeout(() => {
+        refuse(
+          new CallRefused(
+            "no_answer",
+            `Metrics Book at ${stack} did not answer. Is that the address this app is open in?`,
+          ),
+        );
+      }, ANSWER_MS);
+    });
+    try {
+      await Promise.race([ready, silence]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const call = async (name: string, args?: unknown): Promise<unknown> => {
+    if (port === undefined) await opened();
+    if (port === undefined || closed) throw disconnected();
+    const id = (last += 1);
+    const answer = Promise.withResolvers<unknown>();
+    // First: an argument that cannot be sent throws here and waits for nothing.
+    port.postMessage({ id, call: name, args });
+    waiting.set(id, answer);
+    return answer.promise;
+  };
+  const token = () => call("token") as Promise<Token>;
+
+  return {
+    ready,
+    on(name, listener) {
+      listeners[name].add(listener);
+      return () => {
+        listeners[name].delete(listener);
+      };
+    },
+    can: (permission) => call("can", permission) as Promise<boolean>,
+    async title(text) {
+      await call("title", text);
+    },
+    async path(path) {
+      await call("path", path);
+    },
+    async unsaved(unsaved) {
+      await call("unsaved", unsaved);
+    },
+    async notice(text) {
+      await call("notice", text);
+    },
+    async open(key, page) {
+      await call("open", { key, page });
+    },
+    records: (type, keys) =>
+      call("records", { type, keys }) as Promise<{
+        records: readonly AppRecord[];
+      }>,
+    token,
+    async fetch(input, init) {
+      const url = new URL(input, location.href);
+      if (url.origin !== location.origin)
+        throw new CallRefused(
+          "other_origin",
+          `mb.fetch sends the person's token to ${location.origin} alone, not to ${url.origin}.`,
+        );
+      // Asked first: the request's own headers and body are read after it.
+      const { token: fresh } = await token();
+      const headers = new Headers(init?.headers);
+      headers.set("Authorization", `Bearer ${fresh}`);
+      return fetch(url, { ...init, headers, redirect: "error" });
+    },
+    action: notYet("action"),
+    actions: notYet("actions"),
+    sent: notYet("sent"),
+    read: notYet("read"),
+    recordList: notYet("recordList"),
+    format: notYet("format"),
+    change: notYet("change"),
+    metricName: notYet("metricName"),
+  };
+}

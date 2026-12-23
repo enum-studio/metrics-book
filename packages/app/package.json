@@ -1,0 +1,59 @@
+{
+  "name": "@metrics-book/app",
+  "version": "0.5.36",
+  "description": "What an app with its own backend needs inside Metrics Book: the check of the person's token for its server, and the calls to the shell for its page.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/enum-studio/metrics-book.git",
+    "directory": "packages/app"
+  },
+  "homepage": "https://metricsbook.io/docs/guides/apps-with-a-backend/",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./server": {
+      "types": "./src/server.ts",
+      "default": "./src/server.ts"
+    },
+    "./browser": {
+      "types": "./src/browser.ts",
+      "default": "./src/browser.ts"
+    },
+    "./vectors.json": "./vectors.json"
+  },
+  "files": [
+    "dist",
+    "vectors.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "exports": {
+      "./server": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      },
+      "./browser": {
+        "types": "./dist/browser.d.ts",
+        "default": "./dist/browser.js"
+      },
+      "./vectors.json": "./vectors.json"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "prepack": "node scripts/build.ts",
+    "gen:vectors": "node scripts/make-vectors.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "jose": "6.2.13"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "6.0.3",
+    "vitest": "5.0.5"
+  }
+}

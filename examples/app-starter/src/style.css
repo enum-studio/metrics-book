@@ -1,0 +1,112 @@
+/* The --mb- names come from your Metrics Book: palette.css and look.css. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--mb-page);
+  color: var(--mb-ink);
+  font: var(--mb-type-body) / var(--mb-leading-body) var(--mb-font-text);
+}
+main {
+  padding: var(--mb-space-4);
+}
+#status {
+  margin: 0 0 var(--mb-space-4);
+  color: var(--mb-ink-secondary);
+}
+#status:empty {
+  display: none;
+}
+
+/* A card for each order. From 1024 on, a row of the same columns. */
+.orders {
+  display: grid;
+  gap: var(--mb-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.orders[hidden] {
+  display: none;
+}
+.order {
+  display: grid;
+  gap: var(--mb-space-1);
+  padding: var(--mb-space-4);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-card);
+  background: var(--mb-surface);
+}
+.order h2 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+.order p {
+  margin: 0;
+  color: var(--mb-ink-secondary);
+}
+.order .units {
+  font-variant-numeric: tabular-nums;
+}
+button {
+  min-height: 44px;
+  margin-top: var(--mb-space-2);
+  padding: 0 var(--mb-space-4);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-button);
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+  font: inherit;
+  cursor: pointer;
+}
+button:hover {
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    var(--mb-surface)
+  );
+}
+button:focus-visible {
+  outline: 2px solid var(--mb-accent);
+  outline-offset: 2px;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+@media (min-width: 1024px) {
+  main {
+    padding: var(--mb-space-6);
+  }
+  .orders {
+    gap: 0;
+    border: 1px solid var(--mb-border);
+    border-radius: var(--mb-radius-card);
+    background: var(--mb-surface);
+  }
+  .order {
+    grid-template-columns: 2fr 2fr 1fr 1.5fr 11rem;
+    align-items: center;
+    gap: var(--mb-space-4);
+    min-height: 60px;
+    padding: var(--mb-space-2) var(--mb-space-4);
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .order + .order {
+    border-top: 1px solid var(--mb-border);
+  }
+  .order .units {
+    text-align: right;
+  }
+  button {
+    min-height: 36px;
+    margin: 0;
+  }
+}
