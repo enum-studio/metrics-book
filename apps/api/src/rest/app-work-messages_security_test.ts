@@ -493,6 +493,23 @@ describe("a message that waits", () => {
     ]);
   });
 
+  it("is not sent when its piece is pointed at others after the api decided", async () => {
+    const first = await person(["buyer"], ["email"], { markets: ["DK"] });
+    await set("PO-1");
+    expect(
+      await deliver({
+        between: () =>
+          set("PO-1", {
+            for: { permission: "edit_orders", where: { markets: ["SE"] } },
+            title: "For the Swedes now",
+          }),
+      }),
+    ).toBeNull();
+    expect(await queued(first)).toMatchObject([
+      { status: "failed", reason: "recipient_unavailable" },
+    ]);
+  });
+
   it("is not sent to someone suspended", async () => {
     const buyer = await person(["buyer"], ["email"]);
     await set("PO-1");

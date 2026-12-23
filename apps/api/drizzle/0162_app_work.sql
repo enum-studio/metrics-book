@@ -324,7 +324,8 @@ begin
     from public.notification n where d.notification_id=n.id and d.batch_id=handle and d.status='sending'
       and n.team_rule_id is not null and not (n.id=any(reviewed_ids));
   -- Work the api was not shown waits for the next digest. Of the rest, a piece that ended,
-  -- is not this person's any more or was decided before an access change is told in no way:
+  -- changed since the lane took it (whom it is for and what it says may both have), is not
+  -- this person's any more or was decided before an access change is told in no way:
   -- not as a line without its title, and not in the count.
   update public.notification_delivery d set status='pending',attempted_at=null,batch_id=null,review_pending=false,allowed_ids=null,access_revision=null
     from public.notification n where d.notification_id=n.id and d.batch_id=handle and d.status='sending'
@@ -332,7 +333,8 @@ begin
   update public.notification_delivery d set status='failed',reason='recipient_unavailable',review_pending=false,allowed_ids=null
     from public.notification n join public.app_work w on w.id=n.work_id
     where d.notification_id=n.id and d.batch_id=handle and d.status='sending' and n.kind='work'
-      and (w.ended_at is not null or anchor.access_revision is distinct from current_revision or not (n.id=any(anchor.allowed_ids)));
+      and (w.ended_at is not null or w.updated_at>anchor.attempted_at
+        or anchor.access_revision is distinct from current_revision or not (n.id=any(anchor.allowed_ids)));
   -- A personal alert requires a current entitlement and source even for a
   -- link-only payload. Reject and count from the same catalog snapshot.
   with published_catalog as (
