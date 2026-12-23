@@ -1854,33 +1854,48 @@ it("reads whether a join the catalog leaves out is on", async () => {
 }, 300_000);
 
 it("claims no missed filter where metrics with other joins share a query", async () => {
-  // Through a range join, anfra can hand one metric the days of the other.
+  // Through a range join, anfra can hand one metric the days a filter chose
+  // for the other. Orders reach new customers and miss active ones.
   const fixture = queryFixture();
+  const NEW = "number_of_new_customers";
+  const ACTIVE = "number_of_active_customers";
+  const CHANNEL = "fct_orders_base__orders.sales_channel";
   const mark = (pairs: string[][]) =>
     migrator.query(
       "update catalog_node set attrs = attrs || jsonb_build_object('uncatalogued_joins', $1::jsonb) where id = 'dataset:ecommerce_customers'",
       [JSON.stringify(pairs)],
     );
-  const codes = async (...measures: string[]) => [
-    ...new Set(
-      (
-        await completedQuery(service(fixture.engine), {
-          dataset: "ecommerce_customers",
-          aql: `explore { measures { ${measures.join(", ")} } filters { fct_ecommerce_high_level__cohort_months.cohort_month_sk != 'none' } }`,
-        })
-      ).warnings.map((w) => w.code),
-    ),
-  ];
-  const NEW = "number_of_new_customers";
-  const ACTIVE = "number_of_active_customers";
+  const missed = async (...metrics: string[]) => {
+    const queries = service(fixture.engine);
+    const { warnings } = await completedQuery(queries, {
+      dataset: "ecommerce_customers",
+      aql: `explore { measures { ${metrics.join(", ")} } filters { ${CHANNEL} == 'web' } }`,
+    });
+    const page = await queries.fieldsMissed?.(
+      person(["admin"]),
+      "ecommerce_customers",
+      metrics,
+      [CHANNEL],
+      AbortSignal.timeout(30_000),
+    );
+    return {
+      query: warnings.flatMap((each) =>
+        each.code === "filter_not_applied" ? [each.metric] : [],
+      ),
+      unchecked: warnings.some((each) => each.code === "warnings_not_checked"),
+      page: page?.map((each) => each.metric),
+    };
+  };
+  const claimed = { query: [ACTIVE], unchecked: false, page: [ACTIVE] };
   try {
-    expect(await codes(NEW, ACTIVE)).toEqual(["filter_not_applied"]);
+    expect(await missed(NEW, ACTIVE)).toEqual(claimed);
     await mark([["rates", "tariffs"]]);
-    expect(await codes(NEW, ACTIVE)).toEqual(["warnings_not_checked"]);
-    expect(await codes(NEW)).toEqual(["filter_not_applied"]);
-    expect(await codes(NEW, "number_of_ordering_customers")).toEqual([
-      "filter_not_applied",
-    ]);
+    expect(await missed(NEW, ACTIVE)).toEqual({
+      query: [],
+      unchecked: true,
+      page: [],
+    });
+    expect(await missed(ACTIVE)).toEqual(claimed);
   } finally {
     await mark([]);
     fixture.close();
