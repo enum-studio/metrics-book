@@ -330,7 +330,12 @@ it.each([
 
 it("is not in a file", async () => {
   const app = answered({ rows: {} });
-  const { token } = await show({ app, search: "?export=pdf" });
+  // A file draws only the blocks of a page that offers its format.
+  const { token } = await show({
+    app,
+    search: "?export=pdf",
+    live: { ...HELD, exports: ["pdf"] },
+  });
   await vi.waitFor(() => {
     expect(said()).toContain(
       "Live columns from Purchasing are not in this file.",

@@ -280,6 +280,25 @@ it("keeps a few pages, all of them under the storage limit", () => {
 });
 
 // Last: it leaves the module keeping nothing until the page goes away.
+// Above the sign-out below: after it this module keeps nothing more.
+it("keeps no value an app answered", () => {
+  kept(
+    '<p data-live-cell data-kpi-missing="" style="--value-length: 9" title="Held back">Held back</p>' +
+      '<div class="command-notice-region"><p>Said by the app</p></div>' +
+      "<span>Sales 20</span>",
+  );
+  const stored = sessionStorage.getItem(LAST_VIEW_KEY) ?? "";
+  expect(stored).toContain("Sales 20");
+  expect(stored).toContain("data-live-cell");
+  for (const gone of [
+    "Held back",
+    "Said by the app",
+    "value-length",
+    "data-kpi-missing",
+  ])
+    expect(stored).not.toContain(gone);
+});
+
 it("goes with the kept answers at sign-out, and stays gone", () => {
   kept("<p>Kept</p>");
   document.body.insertAdjacentHTML(
@@ -474,22 +493,4 @@ it("keeps nothing once the page definition the HTML carried was read for someone
     answer: { title: "Bo's overview" },
   });
   expect(leave()).toBeNull();
-});
-
-it("keeps no value an app answered", () => {
-  kept(
-    '<p data-live-cell data-kpi-missing="" style="--value-length: 9" title="Held back">Held back</p>' +
-      '<div class="command-notice-region"><p>Said by the app</p></div>' +
-      "<span>Sales 20</span>",
-  );
-  const stored = sessionStorage.getItem(LAST_VIEW_KEY) ?? "";
-  expect(stored).toContain("Sales 20");
-  expect(stored).toContain("data-live-cell");
-  for (const gone of [
-    "Held back",
-    "Said by the app",
-    "value-length",
-    "data-kpi-missing",
-  ])
-    expect(stored).not.toContain(gone);
 });

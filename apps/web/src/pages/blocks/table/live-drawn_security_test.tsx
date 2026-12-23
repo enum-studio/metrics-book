@@ -96,11 +96,20 @@ async function show({
   await openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      // A file draws only the blocks of a page that offers its format.
+      exports: ["pdf" as const],
       live_parts: { "purchasing.on_order": PART },
       sections: [{ blocks: [{ table: INPUTS }] }],
     });
     client.setQueryData(
-      tableQuery(INPUTS, FILTERS, null, undefined, "person:viewer").queryKey,
+      // A drawn block's inputs name the block (content.tsx), and they key the read.
+      tableQuery(
+        { ...INPUTS, block: "table" },
+        FILTERS,
+        null,
+        undefined,
+        "person:viewer",
+      ).queryKey,
       {
         rows,
         key: "shop.name",

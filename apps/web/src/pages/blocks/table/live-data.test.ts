@@ -84,12 +84,10 @@ it.each([null, [], "rows", {}, { rows: [] }, { rows: { a: 3 } }])(
 );
 
 it("asks about each raw key once and never a missing one", () => {
-  expect(
-    liveKeys(
-      [{ k: "a" }, { k: null }, { k: "" }, {}, { k: 7 }, { k: "a" }],
-      "k",
-    ),
-  ).toEqual(["a", "7"]);
+  const rows = [{ k: "a" }, { k: null }, { k: "" }, {}, { k: 7 }, { k: "a" }];
+  expect(liveKeys(rows, "k")).toEqual(["7", "a"]);
+  // In one order, so sorting the rows asks the app nothing again.
+  expect(liveKeys([...rows].reverse(), "k")).toEqual(["7", "a"]);
 });
 
 it("cuts a long text and writes a decimal string as it came", () => {

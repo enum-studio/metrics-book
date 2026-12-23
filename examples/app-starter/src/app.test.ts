@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import vectors from "@metrics-book/app/vectors.json" with { type: "json" };
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { createApp } from "./app.ts";
 import { readConfig } from "./config.ts";
 import { MAX_BODY_BYTES, nodeListener } from "./node.ts";
@@ -22,6 +22,7 @@ const listening = async (listener: RequestListener) => {
   return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
 };
 let app: ReturnType<typeof createApp>;
+let keysAt: string;
 beforeAll(async () => {
   const keys = [
     ...vectors.keys.keys,
@@ -35,10 +36,14 @@ beforeAll(async () => {
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify({ keys }));
   });
+  keysAt = `${address}/keys`;
+});
+// A test that marks an order as received changes it for that test alone.
+beforeEach(() => {
   app = createApp({
     stack: vectors.stack,
     origin: vectors.origin,
-    keys: `${address}/keys`,
+    keys: keysAt,
   });
 });
 afterAll(() => {
