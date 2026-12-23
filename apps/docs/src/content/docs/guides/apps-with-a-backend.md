@@ -12,8 +12,9 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Works now | Checked, but not run yet |
 |---|---|
 | The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
-| A token that says who the person is, what they may do and the `attributes` you list | `work` |
-| Governed numbers under `reads`, for the app's page and its server | Opening the app from a page (`opens`), and pausing an app |
+| A token that says who the person is, what they may do and the `attributes` you list | Opening the app from a page (`opens`), and pausing an app |
+| Governed numbers under `reads`, for the app's page and its server | |
+| `work`: what waits for a person, under Waiting for you on the inbox page and as a number beside the app's entry | |
 | The record types under `records` | |
 | Tables the app gives back (`feeds`), loaded each hour into `raw_<app>` | |
 | Opening the pages under `links`, for a person who may see them | |

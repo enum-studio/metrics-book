@@ -22,6 +22,7 @@ it.each([
   ["GET", "/api/v1/me/saved/state?kind=page"],
   ["GET", "/api/v1/me/saved"],
   ["GET", "/api/v1/me/views?page=a"],
+  ["GET", "/api/v1/me/work"],
   ["POST", "/api/v1/me/recents"],
   ["GET", "/api/v1/usage/page/a"],
   ["GET", "/api/v1/questions/summary?x=1"],
