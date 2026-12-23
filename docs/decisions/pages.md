@@ -1059,16 +1059,14 @@ asked of a block is the sixth documentation type, `documentation.block`.
   fail each of them on upgrade, and the format keeps its version.
 - **A kind, never a drawing.** `applies_to: block:table` holds for every drawing
   of a table.
-- **One check per page in the quality score,** the share of its blocks with
+- **One check per page in `mb quality --local`,** the share of its blocks with
   every asked section, weighed like one of the page's sections. A sub page is
-  scored on its blocks also without rows of its own. Page scores fall until a
-  project writes the lines.
-- **A quality gap names a block by place and kind,** never by its title, and
-  only to a reader who gets every block of the page whole. Anyone else sees no
-  score for a page whose score counts its blocks: a score that no gap explains,
-  or a smaller count, would tell of the block they may not see. Leaving only the
-  block check out of their score would need the day-by-day history worked out
-  again for each reader.
+  scored there on its blocks also without rows of its own.
+- **The served score counts no blocks.** The api shows a page's score to everyone
+  who may open the page, and a viewer may get fewer of its blocks than the file
+  holds. A count, a gap or a smaller score would tell them of a block they may not
+  see, and so would withholding the score from them alone. `mb check` and
+  `mb quality --local` read the files, so their reader has them already.
 - **A guide is asked nothing:** no missing, title or repeated-question warning.
 
 This stops being right when projects need a different weight for blocks than

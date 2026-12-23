@@ -18,7 +18,7 @@ from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError
 from metrics_book.project.pages import block_catalog, load_pages
-from metrics_book.quality.build import quality_document
+from metrics_book.quality.build import quality_document, quality_json
 from metrics_book.quality.score import gaps, resource_scores
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.block_about import check_block_about
@@ -91,7 +91,7 @@ def page_findings(root: Path) -> list[Problem]:
 def block_scores(root: Path) -> dict[str, float]:
     return {
         r["key"]: c["earned"]
-        for r in quality_document(root)["resources"]
+        for r in quality_document(root, count_blocks=True)["resources"]
         if r["kind"] == "page"
         for c in r["checks"]
         if c["check"] == "block_about"
@@ -414,7 +414,7 @@ def test_quality_scores_the_share_of_blocks_and_names_no_title(
         table(title="Margin by store"),
         about=[{**ASKS, "decision": "Who.", "action": "Call."}],
     )
-    document = quality_document(page_project)
+    document = quality_document(page_project, count_blocks=True)
     [resource] = [r for r in document["resources"] if r["kind"] == "page"]
     checks = {c["check"]: c for c in resource["checks"]}
     assert [c["points"] for c in resource["checks"]] == [25, 25, 25, 25]
@@ -429,6 +429,41 @@ def test_quality_scores_the_share_of_blocks_and_names_no_title(
     ]
     assert gap["checks"][0]["suggestion"].endswith("in pages/partners/overview.yml")
     assert "under about: on each block" in gap["checks"][0]["suggestion"]
+
+
+@pytest.mark.parametrize("title", ["Scale\nand usage", "Scale\u2028usage"])
+def test_a_tile_title_is_one_line(page_project: Path, title: str) -> None:
+    page(page_project, tiles(title=title))
+    with pytest.raises(ProjectError, match="a title is one line of text"):
+        load_pages(page_project)
+
+
+def test_the_written_document_counts_no_blocks(page_project: Path) -> None:
+    """The api serves it to everyone who may open a page, so a count over blocks
+    would tell of one they may not see. A sub page stays unscored, as it was."""
+    page(page_project, tiles(about=[ASKS]), subpages=["managers"])
+    page(page_project, tiles(), path="partners/overview/managers")
+    written = quality_json(page_project)
+    assert "block_about" not in written
+    assert "blocks lack" not in written
+    assert [
+        r["name"] for r in json.loads(written)["resources"] if r["kind"] == "page"
+    ] == ["partners/overview"]
+
+
+def test_a_page_of_many_blocks_has_a_short_detail(page_project: Path) -> None:
+    write(page_project, [{"blocks": [tiles() for _ in range(40)]}])
+    document = quality_document(page_project, count_blocks=True)
+    [detail] = [
+        c["detail"]
+        for r in document["resources"]
+        if r["kind"] == "page"
+        for c in r["checks"]
+        if c["check"] == "block_about"
+    ]
+    assert detail.startswith("40 of 40 blocks lack a section: sections[0].blocks[0] ")
+    assert detail.endswith("; and 35 more")
+    assert len(detail) <= 500
 
 
 def test_show_lists_the_sections_of_all_six_types(page_project: Path) -> None:

@@ -13898,12 +13898,10 @@ hides are left out, as the catalog lists them. A page is no catalog node: the
 request asks Cerbos to `view` every page of the page catalog with
 `pageResourcesOf`, the page and, for a sub page, its parent, and the query reads
 only the paths it allowed. Cerbos failing answers 503, and a print or preview
-session reads no page's score. A page's `block_about` check counts its blocks
-and names them by place and kind, so where the caller does not get every block
-of a page whole (`services/page-view.ts`: a dataset they may not open, or a
-figure limited to a field they see masked), a page with that check has no score
-for them at all, in the gaps, its own answer and its history. A page without
-the check keeps its score. An invisible resource gives the
+session reads no page's score. A page's stored score counts no blocks: the check
+of a page's blocks (`block_about`) exists only in `mb quality --local`, which
+reads the project's files, so no served score, gap, rank or total differs by
+what a page holds that its reader may not get. An invisible resource gives the
 same `node_not_found` 404 as a missing one. A resource's `rank` and `of` count
 only the resources of its type the caller sees, so a hidden resource's score
 cannot be read off them. The project score, the type scores, counts and Poor

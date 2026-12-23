@@ -36,8 +36,8 @@ word for a metric or a value (that belongs in the definition); no figure. You ma
 draft a block's questions from its metrics and fields, and a person reviews them
 in the pull request. A `decision` or an `action`, on a block as on a page, is a
 person's to give: never make one up. A block never takes its page's or parent's
-rows. `mb check` warns with `pages.block_about_missing`, and `mb quality --json`
-lists what is missing. Where `.metrics_book/conventions.md` lists block
+rows. `mb check` warns with `pages.block_about_missing` and names each block and
+what it lacks. Where `.metrics_book/conventions.md` lists block
 documentation, write those sections too.
 
 Use `mb blocks list --json` for the built-in inputs and examples.

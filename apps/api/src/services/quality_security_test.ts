@@ -390,90 +390,58 @@ describe("visibility", () => {
       ).toMatchObject({ rank: 3, of: 3 });
     });
 
-    it("tells a reader nothing of the blocks of a page they get less of", async () => {
+    it("answers a page a reader gets cut like a page they get whole", async () => {
       const block = (dataset: string) => ({
         trend: { metrics: [{ dataset, metric: "net_sales" }] },
       });
-      const counted = qualityCheck("block_about", 50, 0.5, {
-        detail: "1 of 2 blocks lack a section: sections[0].blocks[1] (trend)",
-      });
-      const asked = qualityCheck("question", 50, 1);
-      // Both pages are open to everyone; a viewer may not open finance.
-      const mixed = (path: string): CatalogPage => ({
-        ...page(path, "everyone"),
-        sections: [{ blocks: [block(fixture.sales), block(fixture.finance)] }],
-      });
-      const whole: CatalogPage = {
-        ...page("sales/week", "everyone"),
-        sections: [{ blocks: [block(fixture.sales)] }],
-      };
-      const paths = ["sales/mixed", "sales/uncounted", "sales/week"];
-      await seedQuality(fixture, [
-        ...paths.map((key) => ({
+      // Both are open to everyone; a viewer may not open finance.
+      const pages = [
+        {
+          ...page("sales/mixed", "everyone"),
+          sections: [
+            { blocks: [block(fixture.sales), block(fixture.finance)] },
+          ],
+        },
+        {
+          ...page("sales/week", "everyone"),
+          sections: [{ blocks: [block(fixture.sales)] }],
+        },
+      ];
+      await seedQuality(
+        fixture,
+        pages.map(({ path }) => ({
           kind: "page" as const,
-          key,
+          key: path,
           weight: 1,
-          score: 75,
-          checks: key === "sales/uncounted" ? [asked] : [asked, counted],
+          score: 50,
+          checks: [qualityCheck("question", 50, 0)],
         })),
-      ]);
+      );
       const quality = createQualityService({
         pool: fixture.pool,
         authorizer,
         catalog: fixture.datasetCatalog,
-        pages: {
-          shell: PAGES.shell,
-          pages: [mixed("sales/mixed"), mixed("sales/uncounted"), whole],
-        },
+        pages: { shell: PAGES.shell, pages },
         audit,
       });
       const viewer = person(["viewer"], "quality-test-");
-      const admin = person(["admin"], "quality-test-");
-      const gaps = async (principal: typeof viewer) =>
-        (await quality.overview(principal, { type: "page" })).gaps
-          .map(({ resource }) => resource.key)
-          .sort();
-
-      // A page that counts its blocks has no score for a reader who gets it
-      // cut; one that counts none keeps the score it has.
-      expect(await gaps(viewer)).toEqual(["sales/uncounted", "sales/week"]);
-      expect(await gaps(admin)).toEqual(["sales/mixed", "sales/week"]);
-      const missing = await refusal(
-        quality.resource(viewer, { kind: "page", key: "sales/missing" }),
-      );
-      expect(
-        await refusal(
-          quality.resource(viewer, { kind: "page", key: "sales/mixed" }),
-        ),
-      ).toBe(missing);
-      expect(
-        await quality.resource(viewer, { kind: "page", key: "sales/week" }),
-      ).toMatchObject({ of: 2 });
-      expect(
-        await quality.resource(admin, { kind: "page", key: "sales/mixed" }),
-      ).toMatchObject({ of: 3, checks: [asked, counted] });
-
-      // The same over REST.
-      const session = build([]);
-      const app = createApp({
-        pool: sessionPool,
-        gitSha: "3b5aa24".padEnd(40, "0"),
-        logger,
-        auth: session.auth,
-        quality,
+      const read = async (key: string) => {
+        const { resource, ...answer } = await quality.resource(viewer, {
+          kind: "page",
+          key,
+        });
+        expect(resource.key).toBe(key);
+        return answer;
+      };
+      // No answer of one tells a reader the other has a block they do not get.
+      expect(await read("sales/mixed")).toEqual(await read("sales/week"));
+      const { gaps } = await quality.overview(viewer, { type: "page" });
+      const [mixed, week] = ["sales/mixed", "sales/week"].map((key) => {
+        const gap = gaps.find(({ resource }) => resource.key === key);
+        return gap && { score: gap.score, gain: gap.gain, checks: gap.checks };
       });
-      const headers = { cookie: await signIn(session, ["viewer"]) };
-      const listedOver = await from(app, "/api/v1/quality?type=page", {
-        headers,
-      });
-      expect(listedOver.status).toBe(200);
-      expect(JSON.stringify(await body(listedOver))).not.toContain(
-        "sales/mixed",
-      );
-      const hidden = await from(app, "/api/v1/quality/page/sales/mixed", {
-        headers,
-      });
-      expect(hidden.status).toBe(404);
+      expect(mixed).toBeDefined();
+      expect(mixed).toEqual(week);
     });
 
     it("names no page to a print, and answers 503 when Cerbos cannot decide", async () => {

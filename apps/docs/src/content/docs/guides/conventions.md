@@ -283,6 +283,7 @@ documentation:
   own is written in one row only.
 - `mb conventions apply` writes these sections into
   `.metrics_book/conventions.md`, which agents read.
-- A page's quality score has one check for its blocks: the share of them that
+- `mb quality --local` has one check for a page's blocks: the share of them that
   have every section asked for. It weighs as much as one of the page's own
-  sections.
+  sections. The score the app shows counts no blocks, so that it tells nobody of
+  a block they may not see.

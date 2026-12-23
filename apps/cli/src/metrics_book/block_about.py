@@ -17,6 +17,9 @@ from metrics_book import page_about
 from metrics_book.project.pages import Page, block_catalog
 from metrics_book.quality.templates import Section, Template, applies
 
+# The most blocks a quality detail names.
+NAMED_MOST = 5
+
 
 @cache
 def data_blocks() -> frozenset[str]:
@@ -95,9 +98,8 @@ def gaps(page: Page, template: Template) -> list[tuple[Block, list[Section]]]:
 
 def quality_answer(page: Page, template: Template) -> tuple[float, str] | None:
     """The share of the page's blocks that have every asked section, and the
-    gaps; None where nothing is asked of its blocks. A gap names a block by its
-    place and kind, never by its title: the api serves this text to everyone who
-    may open the page, also to one who may not see the block."""
+    first gaps by place and kind; None where nothing is asked of its blocks.
+    `mb check` names every one."""
     lacking = gaps(page, template)
     if not lacking:
         return None
@@ -110,7 +112,10 @@ def quality_answer(page: Page, template: Template) -> tuple[float, str] | None:
         return 1.0, "written"
     earned = (len(lacking) - len(named)) / len(lacking)
     said = f"{len(named)} of {len(lacking)} blocks lack a section: "
-    return earned, said + "; ".join(named)
+    shown = "; ".join(named[:NAMED_MOST])
+    if len(named) > NAMED_MOST:
+        shown += f"; and {len(named) - NAMED_MOST} more"
+    return earned, said + shown
 
 
 class Served(list[list[dict[str, Any]]]):
