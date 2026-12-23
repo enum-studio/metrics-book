@@ -1044,3 +1044,65 @@ it("says a source planned every hour is late at any minute, once nothing loads",
     await done();
   }
 });
+
+it("tells a copy, a source that reads nothing and one that asked and got nothing apart", async () => {
+  const { fixture, admin, service, run, step, source, resource, done } =
+    await world("2026-12-19T03:30:00Z");
+  const read = async () => (await service.catalogSources(admin, {})).sources[0];
+  const load = async (at: string, rows: number, answered: boolean | null) => {
+    const id = await run("load", "manual", at, "passed");
+    await step(id, "dlt_pipeline", source, at, "passed");
+    await step(
+      id,
+      "dlt_resource",
+      `${source}.${resource}`,
+      at,
+      "passed",
+      rows,
+      answered === null ? {} : { answered },
+    );
+  };
+  const attrs = (value: object) =>
+    fixture.db.query(
+      "update catalog_node set attrs = attrs || $2::jsonb where id=$1",
+      [fixture.id.source, JSON.stringify(value)],
+    );
+  try {
+    await load("2026-12-08T02:00:00Z", 96, true);
+    // An older runner did not record whether anything was asked: no claim.
+    await load("2026-12-15T02:00:00Z", 0, null);
+    expect((await read())?.freshness?.state).toBe("unscheduled");
+    // It asked and there were no changes.
+    await load("2026-12-16T02:00:00Z", 0, true);
+    expect((await read())?.freshness?.state).toBe("unscheduled");
+    // It read nothing at all.
+    await load("2026-12-17T02:00:00Z", 0, false);
+    const quiet = (await read())?.freshness;
+    expect(quiet?.state).toBe("quiet");
+    expect(quiet?.no_new_rows_since).toMatch(/^2026-12-08T02:0/u);
+    // Declared a copy: its age is no news, and the day it was copied is told.
+    await attrs({ frozen: true, copied_on: "2024-06-30" });
+    const copy = await read();
+    expect(copy?.freshness?.state).toBe("copy");
+    expect(copy?.freshness).not.toHaveProperty("no_new_rows_since");
+    expect(copy?.one_time_copy).toEqual({ copied_on: "2024-06-30" });
+    // The warehouse holds no row of it, however many loads passed.
+    await attrs({ loaded: false });
+    expect((await read())?.freshness).toMatchObject({
+      state: "never",
+      last_success_at: null,
+    });
+    // A failed load is the news before any of these.
+    const at = "2026-12-18T02:00:00Z";
+    const failed = await run("load", "manual", at, "failed");
+    await step(failed, "dlt_pipeline", source, at, "failed");
+    expect((await read())?.freshness?.state).toBe("failed");
+    // Rows that came less than 36 hours ago are recent enough to say nothing.
+    await attrs({ loaded: true, frozen: false });
+    await load("2026-12-18T18:00:00Z", 5, true);
+    await load("2026-12-19T01:00:00Z", 0, false);
+    expect((await read())?.freshness?.state).toBe("unscheduled");
+  } finally {
+    await done();
+  }
+});

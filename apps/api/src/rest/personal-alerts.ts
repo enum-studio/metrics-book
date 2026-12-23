@@ -9,6 +9,7 @@ import {
   personalAlertLimitShape,
   personalAlertShape,
   recipientPage,
+  recipientAddress,
   recipientQuery,
   personalAlertsShape,
   removedPersonalAlertShape,
@@ -32,6 +33,7 @@ import {
 callers(
   "own_sign_in",
   "list_alert_recipients",
+  "find_alert_recipient",
   "list_personal_alerts",
   "create_personal_alert",
   "set_personal_alert_limit",
@@ -66,6 +68,34 @@ export function personalAlertRoutes(
             c.get("principal"),
             c.get("requestId"),
             c.req.valid("query").cursor,
+          ),
+          200,
+          { "cache-control": "no-store" },
+        ),
+      ),
+  );
+  // A POST, so the address stands in no URL and no access log.
+  routes.post(
+    "/me/alert-recipients",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return crossSite(c) ?? next();
+    },
+    describe(
+      "find_alert_recipient",
+      "Find who personal alerts can be sent to by their whole address",
+      recipientPage,
+    ),
+    validate("query", emptyQuery),
+    jsonBody("Use a JSON object with the email address to find."),
+    validate("json", recipientAddress),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.findRecipient(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("json"),
           ),
           200,
           { "cache-control": "no-store" },

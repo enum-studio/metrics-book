@@ -723,6 +723,7 @@ it("opens demo screens and me without granting access to settings data", async (
   for (const write of [
     { method: "PUT", path: "/api/v1/me/notification-settings" },
     { method: "POST", path: "/api/v1/me/alerts" },
+    { method: "POST", path: "/api/v1/me/alert-recipients" },
     { method: "POST", path: "/api/v1/me/views" },
     { method: "POST", path: "/api/v1/me/pins" },
     { method: "PUT", path: "/api/v1/me/pins" },

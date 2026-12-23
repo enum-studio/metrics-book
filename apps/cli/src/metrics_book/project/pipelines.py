@@ -12,6 +12,7 @@ buffer_max_items: 1000
 file_max_bytes: 67108864
 extract_workers: 5
 frozen: One-time copy of the shop system we left in 2024.
+copied_on: 2024-06-30
 resources:
   customers:
     drop: [notes]
@@ -22,10 +23,12 @@ Column names are as the raw table names them, after dlt's snake_case
 normaliser, so a declaration reads the same as the warehouse.
 """
 
+import contextlib
 import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 from metrics_book.output import codes
@@ -38,6 +41,7 @@ MAX_BYTES = 64 * 1024
 # The core secret pseudonymize hashes under; core.yml declares it.
 PSEUDONYMIZE_KEY = "PIPELINES_PSEUDONYMIZE_KEY"
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]{0,62}\Z")
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 MIB = 1024 * 1024
 
 # Each knob: its default and the range a package may set. A default of None
@@ -105,6 +109,8 @@ class PipelineSettings:
     # Why the source brings no new rows, such as a one-time copy. Its inputs are
     # then never behind on a page. None for a source that loads.
     frozen: str | None = None
+    # The day a frozen source was copied, which the load's own date does not say.
+    copied_on: date | None = None
     resources: Mapping[str, ResourceColumns] = field(default_factory=dict)
 
     @property
@@ -145,7 +151,7 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
         raise PipelineSettingsError(
             relative, "file", document, "is a mapping of settings"
         )
-    known = {*LIMITS, "frozen", "resources", "store"}
+    known = {*LIMITS, "copied_on", "frozen", "resources", "store"}
     for key in document:
         if key not in known:
             raise PipelineSettingsError(
@@ -193,6 +199,30 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
             suggestion="Write why it is frozen, such as frozen: One-time copy of "
             "the old shop system. Remove frozen from a source that still loads.",
         )
+    copied_on = None
+    if "copied_on" in document:
+        # The strict loader leaves a day as the text it is.
+        day = document["copied_on"]
+        if isinstance(day, str) and DAY.fullmatch(day):
+            with contextlib.suppress(ValueError):  # 2024-02-31 is no day
+                copied_on = date.fromisoformat(day)
+        if copied_on is None:
+            raise PipelineSettingsError(
+                relative,
+                "copied_on",
+                day,
+                "is the day the copy was made, as YYYY-MM-DD",
+                suggestion="Write the day, such as copied_on: 2024-06-30.",
+            )
+    if copied_on is not None and frozen is None:
+        raise PipelineSettingsError(
+            relative,
+            "copied_on",
+            str(copied_on),
+            "goes with frozen, which says the source is a copy",
+            suggestion="Add frozen with the reason, or remove copied_on from a "
+            "source that still loads.",
+        )
     resources = parse_resources(relative, document.get("resources", {}))
     return PipelineSettings(
         timeout_minutes=numbers.get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES),
@@ -201,6 +231,7 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
         extract_workers=numbers.get("extract_workers"),
         store=store,
         frozen=frozen.strip() if isinstance(frozen, str) else None,
+        copied_on=copied_on,
         resources=resources,
     )
 
