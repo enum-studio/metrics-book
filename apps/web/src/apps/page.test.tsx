@@ -136,6 +136,7 @@ it("draws the app in a frame that may not move the window or fill the screen", a
     language: document.documentElement.lang,
     path: "/orders?size=1.0",
     permissions: ["see_orders"],
+    labels: { see_orders: "See orders", edit_orders: "Change orders" },
   });
 });
 

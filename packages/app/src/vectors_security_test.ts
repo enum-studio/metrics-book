@@ -1,7 +1,15 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import file from "../vectors.json" with { type: "json" };
 import { metricsBook, need, type Person, Refused } from "./server.js";
 
@@ -39,6 +47,9 @@ beforeAll(async () => {
 beforeEach(() => {
   answer = { status: 200, body: JSON.stringify(KEYS) };
   asked = 0;
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 afterAll(() => {
   server.close();
@@ -87,6 +98,9 @@ const NAMED = [
   "alg none",
   "missing claim permissions",
   "made for something else than an app",
+  "a permission that is no text",
+  "an expiry written as text",
+  "an email address that is no text",
 ];
 it("keeps a vector for each way a token is wrong", () => {
   expect(file.vectors.map(({ name }) => name)).toEqual(
@@ -165,6 +179,49 @@ it.each([
   const refused = await refusal(check().person(carrying(token)));
   expect(refused.status).toBe(503);
   expect(refused.body.error).toBe("keys_unavailable");
+});
+
+it("asks once in five seconds while the keys cannot be read, and lets nobody in", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  vi.advanceTimersByTime(60_000);
+  const { person } = check();
+  const good = file.vectors[0]?.parts.join(".") ?? "";
+  answer = { status: 500, body: "{}" };
+  for (let turn = 0; turn < 5; turn += 1)
+    expect((await refusal(person(carrying(good)))).status).toBe(503);
+  expect(asked).toBe(1);
+
+  // The keys are back. The answer is still no until it asks for them again.
+  answer = { status: 200, body: JSON.stringify(KEYS) };
+  vi.advanceTimersByTime(4_999);
+  expect((await refusal(person(carrying(good)))).status).toBe(503);
+  expect(asked).toBe(1);
+  vi.advanceTimersByTime(1);
+  await expect(person(carrying(good))).resolves.toMatchObject({
+    id: "person-1",
+  });
+  expect(asked).toBe(2);
+});
+
+it("still lets in who it knows the key of while a new read fails", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "performance"], now: Date.now() });
+  vi.advanceTimersByTime(60_000);
+  const { person } = check();
+  const good = file.vectors[0]?.parts.join(".") ?? "";
+  const unknown =
+    file.vectors
+      .find(({ name }) => name === "names a key nobody serves")
+      ?.parts.join(".") ?? "";
+  await person(carrying(good));
+  vi.advanceTimersByTime(31_000);
+  answer = { status: 500, body: "{}" };
+  for (let turn = 0; turn < 3; turn += 1) {
+    expect((await refusal(person(carrying(unknown)))).status).toBe(503);
+    await expect(person(carrying(good))).resolves.toMatchObject({
+      id: "person-1",
+    });
+  }
+  expect(asked).toBe(2);
 });
 
 it.each([

@@ -131,6 +131,13 @@ const vectors = [
   refused("permissions as one text", {
     claims: { permissions: "see_orders edit_orders" },
   }),
+  refused("a permission that is no text", {
+    claims: { permissions: ["see_orders", 7] },
+  }),
+  refused("an expiry written as text", {
+    claims: { exp: String(claims.exp) },
+  }),
+  refused("an email address that is no text", { claims: { email: 7 } }),
 ];
 
 const file = {

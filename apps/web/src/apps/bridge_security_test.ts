@@ -64,6 +64,7 @@ function start(calls: Record<string, Call> = {}) {
       language: "en",
       path: "/orders",
       permissions: ["see_orders"],
+      labels: { see_orders: "See orders" },
     }),
     calls,
     onOpen,
@@ -93,6 +94,7 @@ it("answers a hello with one port, to the exact origin", () => {
     language: "en",
     path: "/orders",
     permissions: ["see_orders"],
+    labels: { see_orders: "See orders" },
   });
   expect(onOpen).toHaveBeenCalledTimes(1);
 });

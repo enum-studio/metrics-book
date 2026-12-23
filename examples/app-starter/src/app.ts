@@ -94,7 +94,9 @@ export function createApp(config: Config) {
     const asked = `${request.method} ${pathname}`;
 
     // Public: the page holds no data, and asks for it with the person's token.
-    if (asked === "GET /orders")
+    // Served at each path the page can show: a reload or a shared link of
+    // /orders/17 loads that path, not /orders. A new screen needs its own here.
+    if (/^GET \/orders(?:\/.*)?$/u.test(asked))
       return file("index.html", "text/html", ["{{stack}}", stack]);
     if (asked === "GET /page.js")
       return file("../dist/page.js", "text/javascript");

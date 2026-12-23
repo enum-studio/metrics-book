@@ -51,11 +51,13 @@ function deliver(
   );
   return port1;
 }
+const LABELS = { see_orders: "See orders", edit_orders: "Change orders" };
 const PORT = {
   type: "mb.port",
   contract: "trial-1",
   ...HELLO,
   permissions: ["see_orders"],
+  labels: LABELS,
 };
 type Answer = { value: unknown } | { error: { code: string; message: string } };
 /** The shell's end of a port that answers each call by its name. */
@@ -93,6 +95,7 @@ it("says hello at once, to the exact address of the stack", async () => {
   await expect(mb.ready).resolves.toEqual({
     ...HELLO,
     permissions: ["see_orders"],
+    labels: LABELS,
   });
 });
 
@@ -177,6 +180,35 @@ it("sends a fresh token with each call to the page's own origin", async () => {
   expect(new Headers(second?.[1]?.headers).get("content-type")).toBe(
     "application/json",
   );
+});
+
+it("shares one token between the calls of one moment, and asks again after", async () => {
+  const { mb, calls } = opened();
+  // The shell gives five at once and refuses a sixth.
+  await Promise.all(
+    Array.from({ length: 6 }, (_, at) => mb.fetch(`/api/orders/${String(at)}`)),
+  );
+  expect(calls.map(({ call }) => call)).toEqual(["token"]);
+  expect(sent).toHaveBeenCalledTimes(6);
+  for (const [, init] of sent.mock.calls)
+    expect(new Headers(init?.headers).get("authorization")).toBe(
+      `Bearer ${TOKEN.token}`,
+    );
+  await mb.fetch("/api/orders");
+  expect(calls).toHaveLength(2);
+});
+
+it("asks again after a token was refused, and shares no refusal", async () => {
+  const mb = connect({ stack: STACK });
+  const port = deliver(PORT);
+  const refused = { error: { code: "rate_limited", message: "Wait." } };
+  answering(port, { token: refused });
+  expect(
+    await Promise.all([refusal(mb.token()), refusal(mb.fetch("/api/orders"))]),
+  ).toEqual(["rate_limited", "rate_limited"]);
+  answering(port, { token: { value: TOKEN } });
+  await mb.fetch("/api/orders");
+  expect(sent).toHaveBeenCalledTimes(1);
 });
 
 it.each([
@@ -291,20 +323,12 @@ it("sends each call the shell answers in the words of the contract", async () =>
   ]);
 });
 
-it.each([
-  "action",
-  "actions",
-  "sent",
-  "read",
-  "recordList",
-  "format",
-  "change",
-  "metricName",
-] as const)(
-  "says that %s is not available yet, and asks nobody",
-  async (name) => {
-    const { mb, calls } = opened();
-    expect(await refusal(mb[name]())).toBe("not_available");
-    expect(calls).toEqual([]);
-  },
-);
+it("has no call that Metrics Book does not answer yet", () => {
+  const { mb } = opened();
+  expect(Object.keys(mb).sort()).toEqual(
+    [
+      ...["can", "fetch", "notice", "on", "open", "path"],
+      ...["ready", "records", "title", "token", "unsaved"],
+    ].sort(),
+  );
+});

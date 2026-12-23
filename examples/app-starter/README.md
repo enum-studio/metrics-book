@@ -19,7 +19,21 @@ Nobody signs in here, and the app keeps no session and no cookie. The app holds 
 | `src/page.ts` | The screen: what it asks of Metrics Book and of this server |
 | `src/index.html`, `src/style.css` | The page and its look, in your project's colours |
 | `src/server.ts`, `src/config.ts` | Node's server and the two addresses |
-| `src/app.test.ts` | Every wrong token refused, every permission refused, the frame allowed |
+| `src/node.ts` | Node's request handed to the app, and `MAX_BODY_BYTES`, the longest body it may have |
+| `src/app.test.ts` | Every wrong token refused, every permission refused, what a person who holds them gets, the frame allowed |
+
+## Get the package
+
+`@metrics-book/app` holds the token check and the page's calls. It is not on npm yet, so `package.json` names a file in this folder, and `npm install` never asks npm for the name. Make the file once, in a checkout of [Metrics Book's repository](https://github.com/enum-studio/metrics-book) at your version, which `mb --version` prints:
+
+```sh
+git clone --depth 1 --branch v<version> https://github.com/enum-studio/metrics-book.git
+cd metrics-book
+corepack enable && pnpm install --frozen-lockfile
+pnpm --dir packages/app pack --pack-destination <this folder>
+```
+
+Commit the `.tgz` with your app, so a server and a colleague install the same bytes. Inside Metrics Book's own repository there is no file to make: `pnpm install` at the root links the package.
 
 ## Run it beside a stack on your machine
 
@@ -33,7 +47,7 @@ MB_DEV_PORT=8787 mb dev up --app app_starter=http://app-starter.localhost:5174
 
 `--app` says where the app runs, for this start of the development stack only. Give it again the next time you run `mb dev up`. The file keeps the `https` address.
 
-Then here:
+Then here, with [the package](#get-the-package) in the folder:
 
 ```sh
 npm install
@@ -58,15 +72,19 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 
 **Add a permission.** Three places name it: `permissions` in the project's `apps/app_starter.yml`, with the roles that hold it; `need` in `src/app.ts`; and `MANIFEST` in the same file. `mb apps verify` finds the one you forgot.
 
-**Add a screen.** Add it under `screens` in the project's file, with a path and a permission. Serve the page at that path in `src/app.ts`. When the person changes screen in the sidebar, Metrics Book does not load the frame again. It says so with `mb.on("path", ...)`, and the page draws the other screen. When the person moves inside the page, tell Metrics Book with `mb.path("/orders/17")`.
+**Add a screen.** Add it under `screens` in the project's file, with a path and a permission. In `src/app.ts`, serve the page at that path and at each path below it that the page can show, as it does for `/orders` and `/orders/17`. A reload or a shared link asks the server for that very path. When the person changes screen in the sidebar, Metrics Book does not load the frame again. It says so with `mb.on("path", ...)`, and the page draws the other screen. When the person moves inside the page, tell Metrics Book with `mb.path("/orders/17")`.
+
+**Take a form or a file.** The request reaches your route with its body: `await request.json()`. A body above 1 MiB is refused with 413 before your code runs. `MAX_BODY_BYTES` in `src/node.ts` sets that.
+
+**Test it.** `holding("see_orders")` in `src/app.test.ts` signs a token with a key made for the run. Give it your own permissions to test what a person who holds them gets.
 
 **Show only some rows.** List the row values you need under `attributes` in the project's file, such as `[markets]`. They arrive in `who.attributes`, and your query filters on them.
 
 **Store data.** Use any database. Keep `who.id` as the person's key, since an address and a name can change.
 
-**Work on phones.** Below 1024 pixels each order is a card, and from 1024 on it is a row. Keep that when you add a column, and look at the screen at 1920, 1280, 768 and 375.
+**Work on phones.** The page is as wide as its frame, not as the window: beside the sidebar a window of 1280 pixels leaves about 1010. A CSS width such as `min-width: 860px` means the frame's. Below 860 each order is a card, and from there on it is a row, since that is where the columns fit. Keep that when you add a column, move the 860 when the row needs more, and look at the screen in windows of 1920, 1280, 768 and 375.
 
-**Keep the look.** `src/style.css` uses the `--mb-` names your Metrics Book serves in `/brand/palette.css` and `/brand/look.css`, so a change of the project's colours reaches the app. A font your project ships is not served to other sites yet. The app falls back to the next font in the list.
+**Keep the look.** `src/style.css` uses the `--mb-` names your Metrics Book serves in `/brand/palette.css` and `/brand/look.css`, so a change of the project's colours reaches the app. Your Metrics Book serves the project's fonts to the origins of its declared apps, so the app draws them too. The page's background is `--mb-surface`, the panel around the frame.
 
 ## Put it on a server
 

@@ -11,22 +11,29 @@
  */
 
 /** The contract this package speaks, as `contract` in apps/<name>.yml names it. */
-export const CONTRACT = "trial-1";
+const CONTRACT = "trial-1";
+
+export type Theme = "light" | "dark";
 
 /** What the shell tells the page as it opens. */
 export type Opened = {
-  theme: string;
+  theme: Theme;
   /** A language tag such as `en`. */
   language: string;
   /** The path and query to show, such as `/orders/17`. */
   path: string;
   /** The names of the app's permissions the person holds. */
   permissions: readonly string[];
+  /**
+   * Each permission of the app's file by name, in the file's words, also those
+   * the person lacks: what to say when the server refuses one.
+   */
+  labels: Readonly<Record<string, string>>;
 };
 
 /** What the shell says later, by name. `on` calls back with the value. */
 export type Events = {
-  theme: string;
+  theme: Theme;
   /** The person moved to another screen of the app from the sidebar, or went back. */
   path: string;
   permissions: readonly string[];
@@ -48,9 +55,27 @@ export type AppRecord = {
 };
 
 /**
- * A call that was refused. `code` is stable. From this package: `not_framed`,
- * `no_answer`, `disconnected`, `other_origin` and `not_available`. From the
- * shell, among others: `forbidden`, `too_many_calls` and `app_changed`.
+ * A call that was refused. `code` is stable, and `message` is a sentence.
+ *
+ * From this package:
+ * - `not_framed`: the page stands alone, outside Metrics Book
+ * - `no_answer`: Metrics Book said nothing for 10 seconds
+ * - `disconnected`: it closed the connection to this page
+ * - `other_origin`: `fetch` was asked to send the token somewhere else
+ *
+ * From Metrics Book, for any call:
+ * - `forbidden`: not declared in the app's file, a wrong argument, or no press
+ *   of the person's where one is needed
+ * - `too_many_calls`: slow down; `rate_limited` is the same for a minute's tokens
+ * - `app_changed`: someone else signed in, or the app moved. The page is loaded again
+ * - `unknown_call`, `not_available`: this version of Metrics Book has no such call
+ * - `failed`: anything else. Try again
+ *
+ * `token` and `fetch` also: `app_not_found` (the person may no longer open the
+ * app), `unauthorized` (signed out), `unavailable`, `unreachable` and `unknown`.
+ *
+ * `records` also: `unauthenticated` (signed out), `query_failed` (refused, or too
+ * many reads this minute), `internal_server_error` and `connection_failed`.
  */
 export class CallRefused extends Error {
   readonly code: string;
@@ -60,9 +85,6 @@ export class CallRefused extends Error {
     this.code = code;
   }
 }
-
-/** Named by the contract and not answered yet: it always refuses with `not_available`. */
-export type NotAvailableYet = (...args: unknown[]) => Promise<never>;
 
 export type MetricsBook = {
   /** What the page opens with. Refuses with `not_framed` when it stands alone. */
@@ -97,8 +119,9 @@ export type MetricsBook = {
   ): Promise<{ records: readonly AppRecord[] }>;
   /**
    * The signed statement of the person, for one call to the app's server. It
-   * lives a minute. `fetch` sends it for you: use this only for a call `fetch`
-   * cannot make, and send it nowhere but to the app's own server.
+   * lives a minute, and calls made at the same moment share one. `fetch` sends
+   * it for you: use this only for a call `fetch` cannot make, and send it
+   * nowhere but to the app's own server.
    */
   token(): Promise<Token>;
   /**
@@ -107,15 +130,6 @@ export type MetricsBook = {
    * token cannot follow one.
    */
   fetch(input: string | URL, init?: RequestInit): Promise<Response>;
-
-  action: NotAvailableYet;
-  actions: NotAvailableYet;
-  sent: NotAvailableYet;
-  read: NotAvailableYet;
-  recordList: NotAvailableYet;
-  format: NotAvailableYet;
-  change: NotAvailableYet;
-  metricName: NotAvailableYet;
 };
 
 /** The shell says "isn't answering" after the same time. */
@@ -123,16 +137,6 @@ const ANSWER_MS = 10_000;
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
-const notYet =
-  (name: string): NotAvailableYet =>
-  () =>
-    Promise.reject(
-      new CallRefused(
-        "not_available",
-        `mb.${name} is not available yet in ${CONTRACT}.`,
-      ),
-    );
 
 /** Says hello to the Metrics Book page around this one. Call it once. */
 export function connect({
@@ -212,8 +216,8 @@ export function connect({
         for (const call of waiting.values()) call.reject(disconnected());
         waiting.clear();
       });
-      const { theme, language, path, permissions } = data as Opened;
-      resolve({ theme, language, path, permissions });
+      const { theme, language, path, permissions, labels } = data as Opened;
+      resolve({ theme, language, path, permissions, labels });
     };
     window.addEventListener("message", greeted);
     if (document.readyState === "complete")
@@ -253,7 +257,13 @@ export function connect({
     waiting.set(id, answer);
     return answer.promise;
   };
-  const token = () => call("token") as Promise<Token>;
+  // Metrics Book counts each call for a token, five at once and then one a
+  // second, so those of one moment share one. The next asks for a fresh one.
+  let asked: Promise<Token> | undefined;
+  const token = () =>
+    (asked ??= (call("token") as Promise<Token>).finally(() => {
+      asked = undefined;
+    }));
 
   return {
     ready,
@@ -297,13 +307,5 @@ export function connect({
       headers.set("Authorization", `Bearer ${fresh}`);
       return fetch(url, { ...init, headers, redirect: "error" });
     },
-    action: notYet("action"),
-    actions: notYet("actions"),
-    sent: notYet("sent"),
-    read: notYet("read"),
-    recordList: notYet("recordList"),
-    format: notYet("format"),
-    change: notYet("change"),
-    metricName: notYet("metricName"),
   };
 }

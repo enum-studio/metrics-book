@@ -8,10 +8,16 @@
  * Call both on every request that reads or changes something. A button the page
  * hides protects nothing.
  */
-import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from "jose";
+import {
+  createRemoteJWKSet,
+  customFetch,
+  errors,
+  jwtVerify,
+  type JWTPayload,
+} from "jose";
 
 /** The contract this package speaks, as `contract` in apps/<name>.yml names it. */
-export const CONTRACT = "trial-1";
+const CONTRACT = "trial-1";
 
 /** The person in front of the app, as Metrics Book signed it a minute ago or less. */
 export type Person = {
@@ -55,7 +61,7 @@ export class Refused extends Error {
 }
 
 /** A web `Request`, a Node `IncomingMessage`, or anything with their headers. */
-export type WithHeaders = {
+type WithHeaders = {
   headers:
     Headers | Readonly<Record<string, string | readonly string[] | undefined>>;
 };
@@ -63,6 +69,9 @@ export type WithHeaders = {
 const TOKEN_TYPE = "mb-app+jwt";
 /** The clocks of two servers differ. A token outlives itself by this and no more. */
 const LEEWAY_SECONDS = 30;
+
+/** After a read of the keys that failed, no other for this long. */
+const QUIET_MS = 5_000;
 
 const LOOPBACK = /^(?:localhost|[a-z0-9-]+\.localhost|127\.0\.0\.1|\[::1\])$/u;
 
@@ -135,7 +144,8 @@ function readPerson(claims: JWTPayload): Person {
 /**
  * The check for one app. Make it once, when the server starts: it keeps the
  * public keys for ten minutes, and reads them again at most every 30 seconds
- * when a token names a key it does not know.
+ * when a token names a key it does not know. While the keys cannot be read it
+ * asks for them every 5 seconds at most, however many requests arrive.
  */
 export function metricsBook({
   stack,
@@ -153,10 +163,16 @@ export function metricsBook({
   const audience = exactOrigin("origin", origin);
   const address = new URL(keys);
   exactOrigin("the origin of keys", address.origin);
+  // Of a clock that only runs forward: a corrected one must not close the app.
+  let quietUntil = 0;
   const keySet = createRemoteJWKSet(address, {
     timeoutDuration: 5_000,
     cooldownDuration: 30_000,
     cacheMaxAge: 600_000,
+    [customFetch]: (url, options) =>
+      performance.now() < quietUntil
+        ? Promise.reject(new Error("the keys could not be read a moment ago"))
+        : fetch(url, options),
   });
   return {
     async person(request) {
@@ -177,6 +193,8 @@ export function metricsBook({
           cause.code !== errors.JWKSInvalid.code
         )
           throw invalid(cause.message, cause);
+        if (performance.now() >= quietUntil)
+          quietUntil = performance.now() + QUIET_MS;
         throw new Refused(
           503,
           {

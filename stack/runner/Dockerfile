@@ -132,8 +132,9 @@ COPY examples/app-starter/project/CODEOWNERS examples/app-starter/project/
 COPY examples/app-starter/project/apps/app_starter.yml examples/app-starter/project/apps/
 COPY examples/app-starter/src/app.test.ts examples/app-starter/src/app.ts \
   examples/app-starter/src/config.ts examples/app-starter/src/index.html \
-  examples/app-starter/src/page.ts examples/app-starter/src/server.ts \
-  examples/app-starter/src/style.css examples/app-starter/src/
+  examples/app-starter/src/node.ts examples/app-starter/src/page.ts \
+  examples/app-starter/src/server.ts examples/app-starter/src/style.css \
+  examples/app-starter/src/
 COPY templates templates
 COPY stack/runner/src stack/runner/src
 # Local source and public documents can change while the shared uv cache is warm.

@@ -1,40 +1,81 @@
+import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import vectors from "@metrics-book/app/vectors.json" with { type: "json" };
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createApp } from "./app.ts";
 import { readConfig } from "./config.ts";
+import { MAX_BODY_BYTES, nodeListener } from "./node.ts";
 
-// The app as it runs, at the address the package's test tokens were made for,
-// with their public keys served the way Metrics Book serves its own.
-let keyServer: Server;
+// The app as it runs, at the address the package's test tokens were made for.
+// Its keys are the package's public ones and one made for this run, served the
+// way Metrics Book serves its own.
+const own = generateKeyPairSync("ed25519");
+const servers: Server[] = [];
+const listening = async (listener: RequestListener) => {
+  const server = createServer(listener);
+  servers.push(server);
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+};
 let app: ReturnType<typeof createApp>;
 beforeAll(async () => {
-  keyServer = createServer((_request, response) => {
+  const keys = [
+    ...vectors.keys.keys,
+    {
+      ...own.publicKey.export({ format: "jwk" }),
+      kid: "made-for-this-run",
+      alg: "EdDSA",
+    },
+  ];
+  const address = await listening((_request, response) => {
     response.setHeader("Content-Type", "application/json");
-    response.end(JSON.stringify(vectors.keys));
+    response.end(JSON.stringify({ keys }));
   });
-  await new Promise<void>((resolve) => {
-    keyServer.listen(0, "127.0.0.1", resolve);
-  });
-  const { port } = keyServer.address() as AddressInfo;
   app = createApp({
     stack: vectors.stack,
     origin: vectors.origin,
-    keys: `http://127.0.0.1:${String(port)}/keys`,
+    keys: `${address}/keys`,
   });
 });
 afterAll(() => {
-  keyServer.close();
+  for (const server of servers) server.close();
 });
 
-/** Asks the app for a path, carrying the test token of that name. */
-const ask = (path: string, name?: string, method = "GET") => {
+/** A good token of a person who holds these, whatever your permissions are called. */
+function holding(...permissions: string[]) {
+  const now = Math.floor(Date.now() / 1000);
+  const text = [
+    { alg: "EdDSA", typ: "mb-app+jwt", kid: "made-for-this-run" },
+    {
+      iss: vectors.stack,
+      aud: vectors.origin,
+      contract: vectors.contract,
+      use: "app",
+      sub: "person-1",
+      email: "buyer@example.com",
+      name: "Example Buyer",
+      permissions,
+      // The values under `attributes` in the app's file, such as {markets: ["DK"]}.
+      attributes: {},
+      visit: "visit-1",
+      iat: now,
+      exp: now + 60,
+      jti: "token-1",
+    },
+  ]
+    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+    .join(".");
+  return `${text}.${sign(null, Buffer.from(text), own.privateKey).toString("base64url")}`;
+}
+
+/** Asks the app for a path, with a token or none. */
+const ask = (path: string, token?: string, method = "GET") => {
   const headers = new Headers();
-  const vector = vectors.vectors.find((each) => each.name === name);
-  if (name !== undefined)
-    headers.set("Authorization", `Bearer ${(vector?.parts ?? []).join(".")}`);
+  if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
   return app(new Request(`${vectors.origin}${path}`, { method, headers }));
 };
 const ROUTES = [
@@ -49,9 +90,9 @@ it.each(ROUTES)("refuses %s %s without a token", async (method, path) => {
 
 it.each(vectors.vectors.filter(({ valid }) => !valid))(
   "refuses every /api/ route to a token that is wrong: $name",
-  async ({ name }) => {
+  async ({ parts }) => {
     for (const [method, path] of ROUTES)
-      expect((await ask(path, name, method)).status).toBe(401);
+      expect((await ask(path, parts.join("."), method)).status).toBe(401);
   },
 );
 
@@ -60,7 +101,7 @@ it("refuses each permission the person lacks, by name", async () => {
     ["GET", "/api/orders", "see_orders"],
     ["POST", "/api/orders/1/received", "edit_orders"],
   ] as const) {
-    const answer = await ask(path, "valid, holding nothing", method);
+    const answer = await ask(path, holding(), method);
     expect(answer.status).toBe(403);
     expect(await answer.json()).toMatchObject({
       error: "missing_permission",
@@ -70,15 +111,50 @@ it("refuses each permission the person lacks, by name", async () => {
 });
 
 it("shows the orders, and marks one as received", async () => {
-  const { orders } = (await (await ask("/api/orders", "valid")).json()) as {
+  const token = holding("see_orders", "edit_orders");
+  const { orders } = (await (await ask("/api/orders", token)).json()) as {
     orders: { id: number; received: boolean }[];
   };
   expect(orders.find(({ id }) => id === 1)?.received).toBe(false);
-  const answer = await ask("/api/orders/1/received", "valid", "POST");
+  const answer = await ask("/api/orders/1/received", token, "POST");
   expect(await answer.json()).toMatchObject({ order: { received: true } });
-  expect((await ask("/api/orders/9/received", "valid", "POST")).status).toBe(
-    404,
+  expect((await ask("/api/orders/9/received", token, "POST")).status).toBe(404);
+});
+
+it("shows the orders to who may not change them", async () => {
+  const token = holding("see_orders");
+  expect((await ask("/api/orders", token)).status).toBe(200);
+  expect((await ask("/api/orders/1/received", token, "POST")).status).toBe(403);
+});
+
+it("serves the page at each path it can show, and at no other", async () => {
+  for (const path of ["/orders", "/orders/17", "/orders/17/lines"])
+    expect((await ask(path)).headers.get("content-type")).toMatch(
+      /^text\/html/u,
+    );
+  for (const path of ["/", "/ordersheet", "/other"])
+    expect((await ask(path)).status).toBe(404);
+});
+
+it("hands the app a request's body, up to its limit", async () => {
+  const address = await listening(
+    nodeListener(
+      async (request) =>
+        new Response(
+          `${request.method} ${String((await request.arrayBuffer()).byteLength)}`,
+        ),
+      vectors.origin,
+    ),
   );
+  const send = (method: string, body?: Uint8Array<ArrayBuffer>) =>
+    fetch(address, { method, body: body ?? null });
+  expect(await (await send("GET")).text()).toBe("GET 0");
+  expect(await (await send("POST")).text()).toBe("POST 0");
+  const longest = await send("POST", new Uint8Array(MAX_BODY_BYTES));
+  expect(await longest.text()).toBe(`POST ${String(MAX_BODY_BYTES)}`);
+  const refused = await send("PUT", new Uint8Array(MAX_BODY_BYTES + 1));
+  expect(refused.status).toBe(413);
+  expect(await refused.json()).toMatchObject({ error: "too_large" });
 });
 
 it("lets its Metrics Book frame the page, and nobody else", async () => {

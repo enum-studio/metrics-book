@@ -6,7 +6,8 @@
 }
 body {
   margin: 0;
-  background: var(--mb-page);
+  /* The surface of the panel around the frame, so both look like one page. */
+  background: var(--mb-surface);
   color: var(--mb-ink);
   font: var(--mb-type-body) / var(--mb-leading-body) var(--mb-font-text);
 }
@@ -21,13 +22,17 @@ main {
   display: none;
 }
 
-/* A card for each order. From 1024 on, a row of the same columns. */
+/* A card for each order, and a row of the same columns where they fit. The width
+   is the frame's: Metrics Book's sidebar takes about 270 pixels of the window. */
 .orders {
   display: grid;
   gap: var(--mb-space-3);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+#again {
+  margin: 0 0 var(--mb-space-4);
 }
 .orders[hidden] {
   display: none;
@@ -79,7 +84,7 @@ button:disabled {
   opacity: 0.6;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 860px) {
   main {
     padding: var(--mb-space-6);
   }
@@ -90,9 +95,9 @@ button:disabled {
     background: var(--mb-surface);
   }
   .order {
-    grid-template-columns: 2fr 2fr 1fr 1.5fr 11rem;
+    grid-template-columns: 1fr 1fr 7rem 10rem 11rem;
     align-items: center;
-    gap: var(--mb-space-4);
+    gap: var(--mb-space-6);
     min-height: 60px;
     padding: var(--mb-space-2) var(--mb-space-4);
     border: 0;
@@ -102,10 +107,12 @@ button:disabled {
   .order + .order {
     border-top: 1px solid var(--mb-border);
   }
+  /* Room between a number at the right edge and the words that follow it. */
   .order .units {
+    padding-right: var(--mb-space-4);
     text-align: right;
   }
-  button {
+  .order button {
     min-height: 36px;
     margin: 0;
   }

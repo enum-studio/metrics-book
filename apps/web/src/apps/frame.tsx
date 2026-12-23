@@ -182,6 +182,7 @@ export function AppFrame({
           language: document.documentElement.lang,
           path: known.current,
           permissions: held,
+          labels: app.labels,
         };
       },
       calls: appCalls({

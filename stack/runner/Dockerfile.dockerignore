@@ -19,6 +19,7 @@
 !examples/app-starter/src/app.ts
 !examples/app-starter/src/config.ts
 !examples/app-starter/src/index.html
+!examples/app-starter/src/node.ts
 !examples/app-starter/src/page.ts
 !examples/app-starter/src/server.ts
 !examples/app-starter/src/style.css

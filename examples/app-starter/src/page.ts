@@ -1,4 +1,4 @@
-import { connect } from "@metrics-book/app/browser";
+import { CallRefused, connect, type Theme } from "@metrics-book/app/browser";
 import type { Order } from "./app.ts";
 
 const script = document.querySelector<HTMLScriptElement>("script[data-stack]");
@@ -7,9 +7,12 @@ const mb = connect({ stack: script?.dataset.stack ?? "" });
 
 const list = document.querySelector<HTMLUListElement>("#orders")!;
 const status = document.querySelector<HTMLParagraphElement>("#status")!;
+const again = document.querySelector<HTMLButtonElement>("#again")!;
 const root = document.documentElement;
+/** The permissions in the words of the app's file, which the person can ask for. */
+let labels: Readonly<Record<string, string>> = {};
 
-function showTheme(theme: string) {
+function showTheme(theme: Theme) {
   root.dataset.theme = theme;
   root.classList.toggle("dark", theme === "dark");
 }
@@ -17,16 +20,42 @@ mb.on("theme", showTheme);
 // A role can be given or taken while the page is open.
 mb.on("permissions", () => void load());
 
+again.addEventListener("click", () => void load());
+
+const NO_ANSWER = "The orders are not answering. Try again.";
+
+/** The server's refusal, as one sentence for the person. */
+class Refusal extends Error {
+  /** The permission the person lacks, when that is why. */
+  readonly permission: string | undefined;
+  constructor({
+    message,
+    permission,
+  }: {
+    message?: string;
+    permission?: string;
+  }) {
+    super(
+      permission === undefined
+        ? (message ?? NO_ANSWER)
+        : `You can't do this. Ask an administrator for: ${labels[permission] ?? permission}.`,
+    );
+    this.permission = permission;
+  }
+}
 /** The answer, or an error a person can read. */
 async function ask<T>(path: string, init?: RequestInit): Promise<T> {
   const answer = await mb.fetch(path, init);
-  const body = (await answer.json()) as T & { message?: string };
+  // A server in front of this one may answer a failure with a page.
   if (!answer.ok)
-    throw new Error(body.message ?? "The orders are not answering. Try again.");
-  return body;
+    throw new Refusal((await answer.json().catch(() => ({}))) as Refusal);
+  return (await answer.json()) as T;
 }
+/** A refusal's own words. A browser's, such as "Failed to fetch", help nobody. */
 const words = (error: unknown) =>
-  error instanceof Error ? error.message : "Something went wrong. Try again.";
+  error instanceof Refusal || error instanceof CallRefused
+    ? error.message
+    : NO_ANSWER;
 
 /** Text only: `textContent` draws what an order holds and never runs it. */
 function element(tag: string, text: string, className = "") {
@@ -62,6 +91,7 @@ function drawn(order: Order, mayEdit: boolean) {
           // Read again first: the list may be why it was refused.
           (error: unknown) =>
             load().then(() => {
+              button.disabled = false;
               status.textContent = words(error);
             }),
         );
@@ -72,6 +102,7 @@ function drawn(order: Order, mayEdit: boolean) {
 }
 
 async function load() {
+  again.hidden = true;
   try {
     // `can` hides the button. The server refuses the click all the same.
     const [{ orders }, mayEdit] = await Promise.all([
@@ -82,15 +113,20 @@ async function load() {
     list.hidden = false;
     status.textContent = orders.length === 0 ? "No orders yet." : "";
   } catch (error) {
-    list.hidden = true;
+    // The orders read before stay on the screen, unless the person may no
+    // longer see them.
+    if (error instanceof Refusal && error.permission !== undefined)
+      list.hidden = true;
+    else again.hidden = false;
     status.textContent = words(error);
   }
 }
 
 mb.ready.then(
-  ({ theme, language }) => {
-    showTheme(theme);
-    root.lang = language;
+  (opened) => {
+    labels = opened.labels;
+    showTheme(opened.theme);
+    root.lang = opened.language;
     void load();
   },
   (error: unknown) => {

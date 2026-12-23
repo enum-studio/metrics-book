@@ -4,7 +4,7 @@
  * one private port, so no other window hears or speaks.
  *
  *   app  -> window  {type: "mb.hello", contract}
- *   shell -> window {type: "mb.port", contract, theme, language, path, permissions} and one port
+ *   shell -> window {type: "mb.port", contract, theme, language, path, permissions, labels} and one port
  *   app  -> port    {id, call, args}      `args` is the call's one argument
  *   shell -> port   {id, ok: true, value} or {id, ok: false, error: {code, message}}
  *   shell -> port   {event: "theme" | "path" | "permissions", value}
@@ -22,6 +22,8 @@ export type Hello = {
   language: string;
   path: string;
   permissions: readonly string[];
+  /** The app's own words for each permission of its file, by name. */
+  labels: Readonly<Record<string, string>>;
 };
 
 export type AppEvent = "theme" | "path" | "permissions";

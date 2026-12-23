@@ -19,6 +19,7 @@ APP_STARTER_FILES = (
     "src/app.ts",
     "src/config.ts",
     "src/index.html",
+    "src/node.ts",
     "src/page.ts",
     "src/server.ts",
     "src/style.css",

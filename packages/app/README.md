@@ -2,6 +2,8 @@
 
 For an app with its own backend that opens inside Metrics Book. It has two parts: the check of who is asking, for the app's server, and the calls to the Metrics Book page around it, for the app's page. The [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter) uses both, and [the guide](https://metricsbook.io/docs/guides/apps-with-a-backend/) explains the app's file.
 
+It is not on npm yet. [The starter's README](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter#get-the-package) says how to take it from a file until it is.
+
 ## On the server
 
 ```ts
@@ -33,7 +35,7 @@ A refusal is JSON with one shape: `{"error", "message", "permission"}`, the last
 | --- | --- | --- |
 | `invalid_token` | 401 | No token, or one that is wrong or old |
 | `missing_permission` | 403 | The person does not hold `permission` |
-| `keys_unavailable` | 503 | The public keys of Metrics Book cannot be read. Nobody is let in |
+| `keys_unavailable` | 503 | The public keys of Metrics Book cannot be read. Nobody is let in, and the keys are asked for again after 5 seconds |
 
 ## On the page
 
@@ -44,7 +46,7 @@ import { connect } from "@metrics-book/app/browser";
 const mb = connect({ stack: "https://metrics.example.com" });
 
 mb.on("theme", showTheme);
-const { theme, language, path, permissions } = await mb.ready;
+const { theme, language, path, permissions, labels } = await mb.ready;
 
 const orders = await mb.fetch("/api/orders"); // with a fresh token
 if (await mb.can("edit_orders")) drawButton();
@@ -62,7 +64,21 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.token()` | The token itself, for a call `mb.fetch` cannot make |
 | `mb.on(name, listener)` | Later changes of `theme`, `path` and `permissions`. Returns the function that stops it |
 
-A refused call throws `CallRefused` with a stable `code`. `mb.action`, `actions`, `sent`, `read`, `recordList`, `format`, `change` and `metricName` are named by the contract and always refuse with `not_available` in this version.
+`labels` has each permission in the words of the app's file. A server's refusal names the permission as `edit_orders`: show the person `labels[body.permission]`, which they can ask an administrator for.
+
+A refused call throws `CallRefused` with a `message` and a stable `code`:
+
+| `code` | When |
+| --- | --- |
+| `not_framed`, `no_answer`, `disconnected` | The page stands alone, Metrics Book said nothing for 10 seconds, or it closed the connection |
+| `other_origin` | `mb.fetch` was given another origin than the page's own |
+| `forbidden` | Not declared in the app's file, a wrong argument, or no press of the person's where one is needed |
+| `too_many_calls`, `rate_limited` | Too many calls at once, or tokens in this minute |
+| `app_changed` | Someone else signed in, or the app moved. Metrics Book loads the page again |
+| `app_not_found`, `unauthorized` | For a token: the person may no longer open the app, or is signed out |
+| `unauthenticated`, `query_failed` | For records: the person is signed out, or the read was refused |
+| `unknown_call`, `not_available` | This version of Metrics Book has no such call |
+| `failed`, `unavailable`, `unreachable`, `connection_failed`, `internal_server_error`, `unknown` | It went wrong. Try again |
 
 Metrics Book hands out up to five tokens at once and then one a second. Calls made at the same moment share one, so load a screen with one call or with several together, not one after the other.
 
