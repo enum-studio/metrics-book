@@ -1855,14 +1855,17 @@ file and grants no read or write operation.
   questions, and changes that person's alerts and settings and the alerts of
   teams they may edit. It cannot change access, curation, owners, titles or
   warehouse limits (`access:write`), run jobs or syncs (`ops:write`) or read the
-  names of secrets (`secrets:read`). An admin's also reads who has access, with
+  names of secrets (`secrets:read`). It reads the names and email addresses of the
+  owners of metrics the person may read. An admin's also reads who has access, with
   email addresses, and the audit log. With a role that may read operations it
   also reads the checks, jobs, syncs, step times and server load. That includes
   the compiled SQL and plans of other people's queries on datasets the person may
   query, literals included, and the names of service accounts. No read under
   `/ops/` names who started a run: the audit log and the `ops_busy` refusal do, to
   an admin. A declared app and a connector hold the same scope and only read; they
-  are refused everything under `/ops/`. The approval pages say this in
+  are refused everything under `/ops/`. An app of a person who may read operations
+  still gets the load history of the sources they may read, from
+  `/catalog/sources`. The approval pages say this in
   `apps/api/src/auth/grants.ts`, one line for each group of operations or tools.
   `grants_security_test` fails when the contract opens an operation to a CLI
   token that changes something, or reads what only an admin or an operator may, or
