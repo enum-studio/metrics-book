@@ -81,6 +81,11 @@ const write = (status: number | null, started = true) => ({
   started,
 });
 const read = (status: number | null) => ({ ...write(status), write: false });
+/** Refused as the handler named at the call. */
+const named = (status: number) => ({ ...write(status), expected: true });
+/** A 200 that holds a refusal, and one nobody can read for one. */
+const inside = { ...write(200), refused: true };
+const unread = { ...write(200), unclear: true };
 const old = (status: number | null) => ({
   operation: "crm.create_task",
   status,
@@ -106,6 +111,21 @@ it.each([
   ["done", null, handler, [write(502)], "unknown"],
   ["done", null, handler, [write(422), write(408)], "unknown"],
   ["done", null, handler, [write(422)], "none"],
+  // A refusal the handler named leaves no part undone, and is still a refusal.
+  ["done", null, handler, [named(409), write(200)], "all"],
+  ["done", null, handler, [write(201), named(409), named(404)], "all"],
+  ["done", null, handler, [write(201), named(409), write(422)], "part"],
+  ["done", null, handler, [write(201), named(409), write(502)], "part"],
+  ["done", null, handler, [named(409), write(502)], "unknown"],
+  ["done", null, handler, [named(409)], "none"],
+  // Only a refusal can be named, whatever a record says.
+  ["done", null, handler, [write(201), named(408)], "part"],
+  ["done", null, handler, [write(201), named(500)], "part"],
+  // A 200 is not taken by itself.
+  ["done", null, handler, [write(201), inside], "part"],
+  ["done", null, handler, [inside], "none"],
+  ["done", null, handler, [write(201), unread], "part"],
+  ["done", null, handler, [unread], "unknown"],
   // Failed.
   ["failed", "grant_expired", one, undefined, "none"],
   ["failed", "access_changed", handler, undefined, "none"],
@@ -115,6 +135,8 @@ it.each([
   ["failed", "destination_refused", handler, [read(404)], "none"],
   ["failed", "destination_refused", handler, [write(422)], "none"],
   ["failed", "destination_refused", one, [write(null, false)], "none"],
+  ["failed", "destination_refused", one, [inside], "none"],
+  ["failed", "destination_refused", handler, [named(409), inside], "none"],
   // The sender calls a 408 refused as well, and it may have been done.
   ["failed", "destination_refused", one, [write(408)], "unknown"],
   ["failed", "destination_refused", handler, [write(408)], "unknown"],
@@ -146,10 +168,14 @@ it.each([
         "unknown",
       ] as const,
   ),
-  ["unknown", "sender_failed", handler, [write(422)], "none"],
-  ["unknown", "sender_failed", handler, [write(422), read(null)], "none"],
-  ["unknown", "sender_failed", handler, [read(null)], "none"],
-  ["unknown", "sender_failed", handler, [write(null, false)], "none"],
+  ["unknown", "sender_failed", handler, [write(201), named(409)], "part"],
+  ["unknown", "sender_failed", handler, [unread], "unknown"],
+  // It holds what it took of a total, so it never reads as nothing done.
+  ["unknown", "sender_failed", handler, [], "unknown"],
+  ["unknown", "sender_failed", handler, [write(422)], "unknown"],
+  ["unknown", "sender_failed", handler, [write(422), read(null)], "unknown"],
+  ["unknown", "sender_failed", handler, [read(null)], "unknown"],
+  ["unknown", "sender_failed", handler, [write(null, false)], "unknown"],
 ] as const)("says what a send did: %s, %s, %j, %j", (...row) => {
   const [status, reason, kind, calls, effect] = row;
   const run = calls === undefined ? undefined : { status, calls };
@@ -165,12 +191,9 @@ it.each([
     [write(201), write(null)],
     "Part of it was done. Check the service before doing the rest.",
   ],
-  [
-    "sender_failed",
-    [write(422)],
-    "The service refused every change, and nothing was done.",
-  ],
-  ["sender_failed", [read(null)], "It stopped before anything was changed."],
+  ["sender_failed", [write(422)], LOOK],
+  ["sender_failed", [read(null)], LOOK],
+  ["destination_refused", [inside], "The service refused it."],
   ["destination_refused", [write(408)], LOOK],
   ["destination_refused", undefined, LOOK],
   ["destination_refused", [write(422)], "The service refused it."],

@@ -31,7 +31,26 @@ nothing at the service. `mb help actions` explains what an action may do.
 allow:
   - {operation: list_categories, method: GET, path: /categories}
   - {operation: search, method: POST, path: /graphql, reads: true}
+  - operation: create_product
+    method: POST
+    path: /graphql
+    refused_at: [data.productCreate.userErrors]
 ```
+
+**A service that refuses inside a 200,** as GraphQL APIs do, says so in the body. Name the
+place in `refused_at`, and the sender reads each 2xx answer there. Each path, at most five, is
+names joined by dots, and must be empty: missing, `null`, an empty list or an empty object.
+Anything else there means that the service refused the call. A single operation
+then ends as `destination_refused`, and a handler's `.ok` is false. An answer that is not a
+JSON object, a path that runs through a list or a text, and an empty text, `0` or `false` at its
+end cannot be read: such a write is `unknown`, never done. No text of the answer is kept.
+
+Name only a place that is filled where nothing was done, since a refused send gives back what
+it held of a running total. A path with the name of a mutation fits that mutation alone, so
+give each its own operation. GraphQL's own `errors` needs care. An answer with `errors` alone
+has nothing at the path above, so it reads as done unless you name `errors` too. But `errors`
+can also stand beside a change that was made, when only a field you asked back failed. Name it
+where that cannot happen.
 
 ## Ways to sign in
 

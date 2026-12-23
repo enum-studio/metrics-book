@@ -193,7 +193,10 @@ def test_several_calls_make_one_action(
     ]
     # Which of them write is the connection's word, never the handler's.
     assert [each["write"] for each in run["calls"]] == [False, True, True]
-    assert set(run["calls"][0]) == {"operation", "status", "ms", "write", "started"}
+    assert set(run["calls"][0]) == {
+        *("operation", "status", "ms", "write", "started"),
+        *("expected", "refused", "unclear"),
+    }
 
 
 SPLIT = json.dumps("".join(f"\\u{ord(letter):04x}" for letter in TOKEN)).replace(
@@ -524,6 +527,51 @@ def test_only_a_run_that_wrote_is_unknown(
     assert run is not None and run["status"] == status
     # Never a second time.
     assert len(transport.requests) == sent
+
+
+def test_the_record_says_which_refusals_were_expected(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = crm(
+        tmp_path,
+        "call('create', path={'list': 1}, json={}, expect=[409])\n"
+        "call('create', path={'list': 2}, json={})\nreturn action.done()",
+    )
+    answers(monkeypatch, (409, b""), (409, b""))
+    row, _, run = ran(database, root)
+    assert row == ("done", None)
+    assert run is not None
+    assert [each["expected"] for each in run["calls"]] == [True, False]
+
+
+@pytest.mark.parametrize(
+    "answer,row,ok",
+    [
+        (b'{"errors": [{"message": "Ida has it"}]}', "destination_refused", False),
+        (b"Ida has it", "sender_failed", False),
+        (b'{"errors": [], "id": "Ida"}', "sender_failed", True),
+    ],
+)
+def test_the_sender_judges_a_200_and_keeps_nothing_of_it(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: bytes,
+    row: str,
+    ok: bool,
+) -> None:
+    root = crm(
+        tmp_path,
+        "made = call('create', path={'list': 1}, json={})\n"
+        "return action.fail(f'It is {made.ok}.')",
+    )
+    redeclare(root, allow=[FIND, {**CREATE, "refused_at": ["errors"]}, REMOVE])
+    answers(monkeypatch, (200, answer))
+    found, result, run = ran(database, root)
+    assert (found, result) == (("failed", row), None)
+    assert run is not None and run["message"] == f"It is {ok}."
+    assert "Ida" not in json.dumps(run)
 
 
 @pytest.mark.parametrize("lost", ["answer", "sender"])

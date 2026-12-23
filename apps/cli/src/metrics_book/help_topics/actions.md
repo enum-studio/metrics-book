@@ -484,15 +484,17 @@ through: check the service before doing it again.
 | `effect` | What it means |
 |---|---|
 | `none` | nothing was changed: no write was made, or the service refused every one |
-| `part` | at least one write was done, and another was not or the run broke off. Repeating it does that part twice |
+| `part` | at least one write was done, and another was not or the run broke off. Repeating it does that part twice. A refusal the handler named (`expect`) does not make a finished run `part` |
 | `all` | everything it asked for was done |
-| `unknown` | nobody can tell. Check the service first |
+| `unknown` | nobody can tell. Check the service first. Where the status is `unknown`, this is `unknown` or `part`, never `none` |
 | `null` | it has not ended, or it is a handler's done run from more than 24 hours ago |
 
 A write is every call but a `GET` or an operation with `reads: true`. So say `reads: true`
 only of one that changes nothing: a `GET` that does is not counted. A refusal is a 4xx other
-than 408. After 24 hours the calls are forgotten, and a refused or partly done send reads
-`unknown`. The person who asked also sees each call of a handler in `run`, with `write`.
+than 408, or a 2xx with a refusal where the connection says one stands (`refused_at` in
+`mb help connections`). After 24 hours the calls are forgotten, and a refused or partly done send reads
+`unknown`. The person who asked also sees each call of a handler in `run`, with `write`,
+`expected`, `refused` and `unclear`.
 
 **The result** is given with the status to the person who asked, for 24 hours, and to
 nobody else. It is not given to someone who no longer holds a value it was asked with. A
@@ -546,13 +548,27 @@ def run(action, call):
 | `action.entity_key` | the row's key, `None` for an action that starts from no row |
 | `action.person` | `id`, `email` and `roles` of who asked; `email` may be `None` |
 | `action.id` | this run's own id, for a service that takes an idempotency key |
-| `call(operation, path=, query=, json= or form=)` | one operation under `uses`. `path` fills every `{name}` of its path |
-| `.status`, `.ok`, `.json`, `.text` | the answer. A 4xx or 5xx is an answer too, so ask `.ok` |
+| `call(operation, path=, query=, json= or form=, expect=)` | one operation under `uses`. `path` fills every `{name}` of its path. `expect` lists the refusals you reckon with |
+| `.status`, `.ok`, `.json`, `.text` | the answer. A 4xx or 5xx is an answer too, so ask `.ok`. It is false for a 200 that holds a refusal, or cannot be read for one, where the connection has `refused_at` |
 | `return action.done(name=value)` | the end, with the values `result` declares |
 | `return action.fail("...")` | the end, with a sentence for the person |
 
 **Several services:** `target: {connections: [shop, books], handler: add_product}`, at most
 four. Each operation is then written as `connection.operation`.
+
+**A refusal you expect.** "Create it, and update it where it is there already" is refused once
+on purpose. Name that status at the call, or the finished run reads as partly done:
+
+```py
+made = call("shop.create_tag", json={"name": "sale"}, expect=[409])
+if made.status == 409:
+    made = call("shop.update_tag", path={"name": "sale"}, json={"shown": True})
+```
+
+`expect` takes 4xx statuses, never 408, which does not say that nothing was done. Any other
+value ends the run before the call is made (`call_expect` in `mb actions test`). It counts for
+that call alone. A refusal you did not name still makes the run `part`, also after `action.done`.
+A named one is a refusal all the same: where every write was refused, nothing was done.
 
 **It computes and calls, and nothing else.** It has no network, file, environment,
 process or secret. It imports only modules that compute, such as `json`, `datetime`, `re`,

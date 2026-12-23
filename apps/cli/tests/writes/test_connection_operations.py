@@ -87,3 +87,60 @@ def test_check_explains_ambiguous_connection_auth(declared: Path) -> None:
     assert refusal.field == "secret_names"
     assert refusal.value == 2
     assert "CONNECTION__CRM__TOKEN" in refusal.suggestion
+
+
+REFUSED_AT = ["errors", "data.create.userErrors"]
+
+
+@pytest.mark.parametrize(
+    "answer,verdict",
+    [
+        (b"{}", "taken"),
+        (b'{"errors": null, "data": null}', "taken"),
+        (b'{"errors": [], "data": {"create": {"userErrors": []}}}', "taken"),
+        (b'{"errors": {}, "data": {"create": null}}', "taken"),
+        (b'{"data": {"create": {"userErrors": [{"message": "No"}]}}}', "refused"),
+        (b'{"errors": [{"message": "No"}], "data": []}', "refused"),
+        (b'{"errors": "No"}', "refused"),
+        # It may stand for no refusal, and it may not.
+        (b'{"errors": ""}', "unclear"),
+        (b'{"errors": 0}', "unclear"),
+        (b'{"errors": false}', "unclear"),
+        # The path cannot be followed.
+        (b'{"data": []}', "unclear"),
+        (b'{"data": {"create": "done"}}', "unclear"),
+        (b"[]", "unclear"),
+        (b"null", "unclear"),
+        # No JSON.
+        (b"", "unclear"),
+        (None, "unclear"),
+        (b"<html>", "unclear"),
+        (b"\xff\xfe", "unclear"),
+        (b"[" * 100_000, "unclear"),
+    ],
+)
+def test_a_2xx_is_taken_only_where_no_refusal_stands_in_it(
+    declared: Path, answer: bytes | None, verdict: str
+) -> None:
+    # Without the declaration nobody looks, as before.
+    before = load_connection_operation(declared, "crm", "create_task")
+    assert before.verdict(answer) == "taken"
+    document = yaml.safe_load((declared / "connections/crm.yml").read_text())
+    document["allow"][0]["refused_at"] = REFUSED_AT
+    write(declared, "connections/crm.yml", document)
+    operation = load_connection_operation(declared, "crm", "create_task")
+    assert operation.verdict(answer) == verdict
+    # Outside the digest, so the api's own reading of it still matches.
+    assert operation.digest == before.digest
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [[], "errors", [""], ["a..b"], ["a.0"], ["a[0]"], ["$.a"], ["a", "a"], ["a"] * 6],
+)
+def test_a_place_no_answer_can_have_is_refused(declared: Path, paths: object) -> None:
+    document = yaml.safe_load((declared / "connections/crm.yml").read_text())
+    document["allow"][0]["refused_at"] = paths
+    write(declared, "connections/crm.yml", document)
+    problems = check_writes(declared / "semantic", read_repo(declared / "semantic"))
+    assert "connections.invalid" in [problem.code for problem in problems]

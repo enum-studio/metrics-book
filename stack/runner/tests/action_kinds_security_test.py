@@ -277,7 +277,57 @@ def test_a_refused_write_keeps_the_status_that_tells_a_408_from_a_refusal(
         "status": status,
         "write": True,
         "started": True,
+        "expected": False,
+        "refused": False,
+        "unclear": False,
     }
+
+
+@pytest.mark.parametrize(
+    "answer,writes,reads",
+    [
+        ({"errors": []}, None, None),
+        ({}, None, None),
+        ({"errors": ["Ida has it"]}, "destination_refused", "destination_refused"),
+        # Nobody can read it, so the write may have been done.
+        ("Ida has it", "sender_failed", "answer_refused"),
+        ({"errors": ""}, "sender_failed", "answer_refused"),
+    ],
+)
+@pytest.mark.parametrize("does", ["update", "read"])
+def test_a_refusal_inside_a_200_is_never_taken_for_done(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    answer: object,
+    writes: str | None,
+    reads: str | None,
+    does: str,
+) -> None:
+    answer_with(monkeypatch, "POST", answer)
+    root = operation_project(tmp_path / "project")
+    entry = {"operation": "create_task", "method": "POST", "path": "/tasks"}
+    allow(root, {**entry, "reads": True, "refused_at": ["errors"]})
+    declare_action(root, does=does)
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, descriptor.digest)
+        assert deliver_pending(connection, root, send_id, CREDENTIALS)
+        row = connection.execute(
+            "select s.status,s.reason,r.result,r.run from action_send s "
+            "left join action_send_result r on r.send_id=s.id where s.id=%s",
+            (send_id,),
+        ).fetchone()
+    assert row is not None
+    reason = reads if does == "read" else writes
+    assert row[:3] == ("done" if reason is None else "failed", reason, None)
+    if reason == "destination_refused":
+        assert [each["refused"] for each in row[3]["calls"]] == [True]
+    assert "Ida" not in json.dumps(row[3])
+    assert "Ida" not in "".join(capfd.readouterr())
+    assert len(transport.requests) == 1
 
 
 def test_a_body_too_large_to_send_is_not_a_lost_answer(

@@ -7479,6 +7479,9 @@
                           "items": {
                             "additionalProperties": false,
                             "properties": {
+                              "expected": {
+                                "type": "boolean"
+                              },
                               "ms": {
                                 "maximum": 9007199254740991,
                                 "minimum": -9007199254740991,
@@ -7486,6 +7489,9 @@
                               },
                               "operation": {
                                 "type": "string"
+                              },
+                              "refused": {
+                                "type": "boolean"
                               },
                               "status": {
                                 "anyOf": [
@@ -7498,6 +7504,9 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "unclear": {
+                                "type": "boolean"
                               },
                               "write": {
                                 "type": "boolean"

@@ -552,9 +552,13 @@ it("never says that nothing was done where a write may have gone through", async
     ["sender_failed", [recorded(422), recorded(null)], "unknown"],
     ["sender_failed", [old], "unknown"],
     ["destination_refused", [recorded(408)], "unknown"],
+    // It holds what it took of a total, so it says no more than that.
+    ["sender_failed", [recorded(422)], "unknown"],
+    ["sender_failed", [recorded(null, false)], "unknown"],
+    ["sender_failed", [{ ...recorded(200), unclear: true }], "unknown"],
     // These may say it.
     ["destination_refused", [recorded(422)], "none"],
-    ["sender_failed", [recorded(null, false)], "none"],
+    ["destination_refused", [{ ...recorded(200), refused: true }], "none"],
   ] as const) {
     const answer = await status(cookie, await ended(cookie, reason, { calls }));
     expect(answer).toMatchObject({ reason, effect });

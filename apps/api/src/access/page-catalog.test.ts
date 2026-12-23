@@ -281,6 +281,12 @@ it("serves every kind of action, with what it does and may call", () => {
       [
         { operation: "categories", method: "GET", path: "/categories" },
         { operation: "search", method: "POST", path: "/q", reads: true },
+        {
+          operation: "change",
+          method: "POST",
+          path: "/q",
+          refused_at: ["data.change.userErrors"],
+        },
       ],
     );
     expect(served.actions.map(({ name }) => name)).toEqual([

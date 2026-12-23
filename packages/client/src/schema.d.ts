@@ -5127,9 +5127,12 @@ export interface operations {
             };
             run?: {
               calls: {
+                expected?: boolean;
                 ms: number;
                 operation: string;
+                refused?: boolean;
                 status: number | null;
+                unclear?: boolean;
                 write?: boolean;
               }[];
               cause: string | null;

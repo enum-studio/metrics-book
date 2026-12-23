@@ -168,6 +168,12 @@ export const sendRun = z.object({
       ms: z.number().int(),
       /** Not a read, by the connection's declaration. A run kept before this has none. */
       write: z.boolean().optional(),
+      /** Refused with a status the handler named when it made the call. */
+      expected: z.boolean().optional(),
+      /** The answer is a 2xx that holds a refusal. */
+      refused: z.boolean().optional(),
+      /** The answer is a 2xx that could not be read for a refusal. */
+      unclear: z.boolean().optional(),
     }),
   ),
 });
@@ -180,9 +186,14 @@ const recordedCalls = z.object({
       write: z.boolean(),
       /** False only where the sender knows that the call never left. */
       started: z.boolean(),
+      expected: z.boolean().default(false),
+      /** A 2xx by itself says nothing where one of these two is set. */
+      refused: z.boolean().default(false),
+      unclear: z.boolean().default(false),
     }),
   ),
 });
+type Call = z.infer<typeof recordedCalls>["calls"][number];
 
 const EFFECTS = ["none", "part", "all", "unknown"] as const;
 type Effect = (typeof EFFECTS)[number];
@@ -196,15 +207,23 @@ type Did = {
   run: unknown;
 };
 
-const took = (status: number | null) =>
-  status !== null && status >= 200 && status < 300;
+const answered = (call: Call) =>
+  call.status !== null && call.status >= 200 && call.status < 300;
+const took = (call: Call) => answered(call) && !call.refused && !call.unclear;
 /** A 408 is no refusal: the service may have done it and answered too late. */
-const refused = (status: number | null) =>
-  status !== null && status >= 400 && status < 500 && status !== 408;
+const refused = (call: Call) =>
+  answered(call)
+    ? call.refused
+    : call.status !== null &&
+      call.status >= 400 &&
+      call.status < 500 &&
+      call.status !== 408;
 
 /**
  * What a send did at the service. Where a write may have gone through it is never
- * `none`: a wrong "nothing was done" makes a person do it a second time.
+ * `none`: a wrong "nothing was done" makes a person do it a second time. So `none`
+ * asks for the proof that gives back what the send held of a total, and a send whose
+ * status is unknown has none.
  */
 export function sendEffect(
   status: SendAnswer["status"],
@@ -223,10 +242,16 @@ export function sendEffect(
       : "unknown";
   }
   const writes = record.data.calls.filter((call) => call.write && call.started);
-  if (status === "done" && writes.every((call) => took(call.status)))
+  const done = writes.some(took);
+  // A refusal the handler named is no part left undone, once it ended well.
+  if (
+    status === "done" &&
+    (done || writes.length === 0) &&
+    writes.every((call) => took(call) || (call.expected && refused(call)))
+  )
     return "all";
-  if (writes.some((call) => took(call.status))) return "part";
-  return writes.every((call) => refused(call.status)) ? "none" : "unknown";
+  if (done) return "part";
+  return status !== "unknown" && writes.every(refused) ? "none" : "unknown";
 }
 
 /** What to do about a send that was not done, in a sentence its effect bears out. */
@@ -238,14 +263,10 @@ function sendAdvice(reason: Reason, effect: Effect | null, run: unknown) {
   const calls = record.success ? record.data.calls : undefined;
   const stopped = "It stopped before anything was changed.";
   switch (reason) {
-    case "sender_failed":
-      return calls?.some((call) => call.write && call.started)
-        ? "The service refused every change, and nothing was done."
-        : stopped;
     case "destination_refused":
       if (calls === undefined) return "It was refused. Nothing was changed.";
       // An address the sender refused, or a handler that stopped by itself.
-      return calls.some((call) => call.started && !took(call.status))
+      return calls.some((call) => call.started && !took(call))
         ? ADVICE.destination_refused
         : stopped;
     case "destination_unavailable":

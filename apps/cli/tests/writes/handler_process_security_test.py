@@ -666,3 +666,89 @@ def test_a_nul_hides_no_secret_in_the_sentence(declared: Path) -> None:
         clean=lambda text: text.replace("s3cr3t-value", "[redacted]"),
     )
     assert ended.message == "[redacted]"
+
+
+@pytest.mark.parametrize("named", ["[408]", "[500]", "[200]", "[True]", "['409']"])
+def test_only_a_refusal_that_says_nothing_was_done_can_be_named(
+    declared: Path, named: str
+) -> None:
+    handler_action(
+        declared, f"call('create_task', expect=[409, *{named}])\nreturn action.done()"
+    )
+    ended, calls = drive(declared)
+    assert (ended.status, ended.reason, calls) == ("failed", "request_refused", [])
+    assert (ended.cause, ended.detail) == ("call_refused", "call_expect")
+
+
+def test_a_refusal_is_expected_only_at_the_call_that_names_it(declared: Path) -> None:
+    handler_action(
+        declared,
+        "call('create_task', expect=[409, 404])\ncall('create_task')\n"
+        "call('create_task', expect=(404,))\nreturn action.done()",
+    )
+    ended = held(declared, lambda *_: Reply(409, "{}"))
+    assert ended.status == "done"
+    assert [each.expected for each in ended.calls] == [True, False, False]
+
+
+REFUSED = json.dumps({"errors": [{"message": "Taken by Ida"}]})
+
+
+def refuses_inside(root: Path) -> None:
+    crm = yaml.safe_load((root / "connections/crm.yml").read_text())
+    for entry in crm["allow"]:
+        entry["refused_at"] = ["errors"]
+    write(root, "connections/crm.yml", crm)
+
+
+@pytest.mark.parametrize(
+    "answer,ok,flags,ends",
+    [
+        ('{"errors": []}', True, (False, False), "unknown"),
+        (REFUSED, False, (True, False), "failed"),
+        ("<html>", False, (False, True), "unknown"),
+        (None, False, (False, True), "unknown"),
+    ],
+)
+def test_the_host_reads_a_refusal_inside_a_200(
+    declared: Path,
+    answer: str | None,
+    ok: bool,
+    flags: tuple[bool, bool],
+    ends: str,
+) -> None:
+    handler_action(
+        declared,
+        # It says that it saw a success, and has no say in what is kept.
+        "made = call('create_task')\nreturn action.fail(f'{made.status} {made.ok}')",
+    )
+    refuses_inside(declared)
+    ended = held(declared, lambda *_: Reply(200, answer))
+    assert (ended.status, ended.message) == (ends, f"200 {ok}")
+    [call] = ended.calls
+    assert (call.refused, call.unclear) == flags
+    assert "Ida" not in repr(ended)
+
+
+def test_mb_actions_test_reads_a_refusal_as_the_sender_does(declared: Path) -> None:
+    body = """
+    made = call('create_task', json={}, expect=[409])
+    return action.done() if made.ok else action.fail(f'Not made: {made.status}.')
+    """
+    handler_action(declared, body)
+    refuses_inside(declared)
+    sent = [{"operation": "create_task", "json": {}}]
+    for answer, status in ((REFUSED, 200), ("{}", 409)):
+        test_file(
+            declared,
+            responses=[{"operation": "create_task", "status": status, "text": answer}],
+            expect={"fail": f"Not made: {status}.", "requests": sent},
+        )
+        [test] = run_action_tests(declared, NAME)
+        assert test.refusals == ()
+    handler_action(declared, "call('create_task', expect=[408])\nreturn action.done()")
+    assert ending(declared) == {
+        "status": "failed",
+        "cause": "call_refused",
+        "detail": "call_expect",
+    }

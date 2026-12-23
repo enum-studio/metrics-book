@@ -152,7 +152,7 @@ lane serves syncs, sends and handlers in turn, so a long run holds the others up
 
 - `action.entity_key`, `action.fields`, `action.person` (id, email and roles) and
   `action.id` (usable as an idempotency key). Later `action.state`, with `again`.
-- `call(operation, path=, query=, json= or form=)`: one declared operation. It
+- `call(operation, path=, query=, json= or form=, expect=)`: one declared operation. It
   returns the status, the JSON or the bytes. A 4xx or 5xx is an answer the
   handler reads, not a failure.
 - `action.done(...)`, `action.fail(message)` and, not built, `action.again(seconds=, ...)`.
@@ -192,7 +192,13 @@ the caller, and the database holds one send per requester and press:
   with whether the connection declares it a read, and the api decides `none`, `part`,
   `all` or `unknown` from that. The record is stored when the run ends, so a sender that
   is killed leaves none, and that reads `unknown`. Where a write may have gone through,
-  it is never `none`.
+  it is never `none`. "Nothing was done" and giving back a held amount ask for the same
+  proof, so a send whose status is `unknown` never reads `none`.
+- A handler names the refusals it reckons with at the call (`expect=[409]`), so a finished
+  run with one is not `part`. A named refusal is still a refusal: it never counts as done.
+- A service may refuse inside a 200. The connection says where (`refused_at`), since the
+  handler must not judge what was done, and the sender reads it from the deployed file. It is
+  outside the operation digest, as `reads` is. An answer that cannot be read there is unclear.
 - The api holds `within` and a delete's confirmation, so no door can skip them. A
   delete is refused with the text of what goes and a value that stands for exactly
   those values; a screen or an agent shows the text and sends the value back.

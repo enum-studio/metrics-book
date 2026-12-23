@@ -12817,7 +12817,7 @@ against real Postgres and Cerbos.
 **The boundary moved on 23 December 2026: a destination's answer is kept in the
 app database and read by a person.** `action_send_finish` stores a declared
 result, a handler's run record and the one refused call of an action without a
-handler (operation, HTTP status, time and two flags) in `action_send_result`: at most 2 MiB and
+handler (operation, HTTP status, time and flags) in `action_send_result`: at most 2 MiB and
 512 KiB by constraint, deleted after 24 hours by the hourly recovery and the
 api's reconcile, left out of backups (`backup_reader` holds MAINTAIN, not
 SELECT) and readable by no role. `api_rw` reaches it through
@@ -13222,9 +13222,19 @@ What stands between the two, each on its own:
 - **What was done is never understated.** The trusted host notes each call before it
   leaves, with whether the connection declares it a read; the handler has no say. A sender
   that is killed stores no record, which reads as the effect `unknown`. `none` needs a
-  record in which no write started or each was refused with a 4xx other than 408, or a
-  reason that is only given where no write was made. This trusts the declaration: a `GET`
-  that changes something is no write here, so `none` can stand beside the status `unknown`.
+  record in which no write started or each was refused, with a 4xx other than 408 or by a
+  refusal inside a 2xx (below), or a reason that is only given where no write was made. It
+  never stands beside the status `unknown`, which holds what the send took of a total.
+- **A handler names a refusal, and no more.** `expect` lists statuses of one call. The child
+  refuses all but a 4xx other than 408 before the call leaves, and notes on the record whether
+  the answer was one of them. A named refusal keeps a finished run from reading `part`. It is
+  never counted as a write that was done.
+- **The child reads a refusal inside a 2xx.** Where the connection declares `refused_at`,
+  `ConnectionOperation.verdict` says of the body one of three words: taken, refused or unclear.
+  Only that word is kept, never a value of the answer. A body that is no JSON object, or
+  cannot be followed to the path, is unclear: a write then ends as `unknown`. The declaration is
+  trusted: one that names a place which is also filled after a change was made reads as refused,
+  and gives back what the send held. Review of `connections/` is what stops that.
 
 What it does not hold against:
 

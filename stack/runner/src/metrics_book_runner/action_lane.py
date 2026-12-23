@@ -24,7 +24,7 @@ from metrics_book.project.action_result import (
     ResultTooLargeError,
     read_result,
 )
-from metrics_book.project.connection_operations import ConnectionOperation
+from metrics_book.project.connection_operations import ConnectionOperation, Verdict
 from metrics_book_runner.credential_forms import answer_forms
 from metrics_book_runner.handler_lane import deliver_handler
 from metrics_book_runner.records import Connection
@@ -194,6 +194,14 @@ def deliver_pending(
                 # whether it only reads. A GET does not: an update may call one.
                 refused = sent.status is not None and 400 <= sent.status < 500
                 reason = "destination_refused" if refused else "sender_failed"
+            said: Verdict = "taken"
+            if reason is None:
+                said = descriptor.verdict(answers[0][0] if answers else None)
+            if said == "refused":
+                # A refusal inside a 2xx, where the connection says it would stand.
+                reason = "destination_refused"
+            elif said == "unclear":
+                reason = "answer_refused" if declared.reads_only else "sender_failed"
             if reason == "destination_refused":
                 # The reason alone does not tell a 422 from a 408, which may have been
                 # done, or from an address that was refused before anything was sent.
@@ -203,6 +211,7 @@ def deliver_pending(
                     sent.elapsed_ms,
                     not descriptor.reads,
                     sent.began,
+                    refused=said == "refused",
                 )
             if reason is None and declared.result:
                 # The service did what it was asked. Nothing below undoes that, so no

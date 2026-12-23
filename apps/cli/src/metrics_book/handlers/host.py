@@ -23,7 +23,7 @@ from metrics_book.project.action_kinds import (
     DeclaredAction,
 )
 from metrics_book.project.action_result import ResultRefusedError, ResultTooLargeError
-from metrics_book.project.connection_operations import ConnectionOperation
+from metrics_book.project.connection_operations import ConnectionOperation, Verdict
 
 MAX_MESSAGE_CHARACTERS = 500
 _CONTENT_TYPES = {
@@ -78,6 +78,8 @@ class HandlerCall:
     query: tuple[tuple[str, str], ...]
     content: str | None
     body: bytes = field(repr=False)
+    # The refusals the handler reckons with, each a 4xx.
+    expect: frozenset[int] = frozenset()
 
     @property
     def name(self) -> str:
@@ -108,6 +110,12 @@ class CallRecord:
     # It may have reached the service. False only where the sender knows that it
     # never left.
     started: bool = True
+    # Refused with a status the handler named when it made the call.
+    expected: bool = False
+    # A 2xx whose body holds a refusal, or one nobody can read for a refusal. Both by
+    # the connection's own `refused_at`, and judged here.
+    refused: bool = False
+    unclear: bool = False
 
 
 @dataclass(frozen=True)
@@ -125,10 +133,26 @@ class HandlerEnding:
     calls: tuple[CallRecord, ...] = ()
 
 
+def _is_refusal(status: object) -> bool:
+    """A status that says the service did nothing. A 408 does not: it may have done it
+    and answered too late."""
+    return type(status) is int and 400 <= status < 500 and status != 408
+
+
 def handler_call(declared: DeclaredAction, message: Mapping[str, Any]) -> HandlerCall:
     """The call, or a refusal. `DeclaredAction.operation` decides which may be made."""
-    if message.keys() != {"type", "operation", "path", "query", "content", "body"}:
+    if message.keys() - {"expect"} != {
+        "type",
+        "operation",
+        "path",
+        "query",
+        "content",
+        "body",
+    }:
         raise CallRefusedError("call_shape")
+    expect = message.get("expect", [])
+    if not isinstance(expect, list) or not all(map(_is_refusal, expect)):
+        raise CallRefusedError("call_expect")
     name, path, query = (message[key] for key in ("operation", "path", "query"))
     content, text = message["content"], message["body"]
     if (
@@ -164,7 +188,7 @@ def handler_call(declared: DeclaredAction, message: Mapping[str, Any]) -> Handle
         raise CallRefusedError("call_body")
     if len(body) > declared.limits.request_bytes:
         raise CallRefusedError("call_size")
-    return HandlerCall(found, path, tuple(pairs), content, body)
+    return HandlerCall(found, path, tuple(pairs), content, body, frozenset(expect))
 
 
 def _carried(name: str, value: Any) -> Iterator[tuple[str, str]]:
@@ -296,6 +320,7 @@ def run_handler(
                 started = time.monotonic()
                 status: int | None = None
                 left = True
+                said: Verdict | None = None
                 write = not call.operation.reads
                 # Before it leaves, so nothing that goes wrong from here on can
                 # keep a call that was made off the record.
@@ -305,6 +330,8 @@ def run_handler(
                     reply = send(call, deadline)
                     status = reply.status
                     spent += reply.attempts - 1
+                    if 200 <= status < 300:
+                        said = call.operation.verdict(reply.body)
                     # A GET of an action that changes something may change it too.
                     # Only a 2xx or a 4xx answer to one says that it did not.
                     if not call.operation.reads or not (
@@ -313,7 +340,9 @@ def run_handler(
                         or 400 <= reply.status < 500
                     ):
                         wrote = True
-                        took = took or not 400 <= reply.status < 500
+                        took = took or not (
+                            400 <= reply.status < 500 or said == "refused"
+                        )
                 except CallUnansweredError as error:
                     # The action says whether a lost call can have changed anything,
                     # as for one without a handler: an update may call such a GET.
@@ -333,11 +362,19 @@ def run_handler(
                         round((time.monotonic() - started) * 1000),
                         write,
                         left,
+                        status in call.expect,
+                        said == "refused",
+                        said == "unclear",
                     )
                 if status is None:
                     return ended("call_unanswered", unanswered)
                 channel.send(
-                    {"type": "answer", "status": reply.status, "body": reply.body},
+                    {
+                        "type": "answer",
+                        "status": reply.status,
+                        "ok": said == "taken",
+                        "body": reply.body,
+                    },
                     deadline,
                 )
             elif kind == "done" and message.keys() == {"type", "values"}:

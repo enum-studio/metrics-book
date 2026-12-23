@@ -15,7 +15,7 @@ import pkgutil
 import re
 import sys
 import types
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NoReturn
 from urllib.parse import urlencode
@@ -71,11 +71,9 @@ class Answer:
     """What the service answered. A 4xx or a 5xx is an answer too."""
 
     status: int
+    # A 2xx that holds no refusal. The other side reads the answer for one.
+    ok: bool
     _body: str | None = field(repr=False)
-
-    @property
-    def ok(self) -> bool:
-        return 200 <= self.status < 300
 
     @property
     def text(self) -> str:
@@ -98,6 +96,7 @@ def _call(
     query: Mapping[str, Any] | None = None,
     json: Any = _NOTHING,
     form: Mapping[str, Any] | None = None,
+    expect: Iterable[int] = (),
 ) -> Answer:
     if json is not _NOTHING and form is not None:
         raise HandlerError("A call has json or form, not both")
@@ -115,10 +114,11 @@ def _call(
             "query": dict(query or {}),
             "content": content,
             "body": body,
+            "expect": list(expect),
         },
     )
     answer = read_blocking(_IN)
-    return Answer(answer["status"], answer["body"])
+    return Answer(answer["status"], answer["ok"], answer["body"])
 
 
 def _json_text(value: Any) -> str:
