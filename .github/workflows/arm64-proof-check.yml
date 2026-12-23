@@ -1,0 +1,56 @@
+# One proof of the warehouse gateway's arm64 case with stack/dev/test-vm.sh,
+# unchanged, on a real arm64 machine, set up as stack/dev/README.md says.
+# This branch is never merged.
+name: arm64-proof-check
+
+on:
+  push:
+    branches: [claude/arm64-proof-check]
+
+permissions: {}
+
+env:
+  TARGET: c9ae2d1357ffc443480f31a5e7b803796dfd27e5
+
+jobs:
+  arm64:
+    name: Proof on arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - name: A test server's folders and its uid 1000
+        run: |
+          uname -m
+          test "$(uname -m)" = aarch64
+          df -h / | cat
+          getent passwd 1000 || sudo useradd --uid 1000 --create-home mbtest
+          sudo usermod --append --groups docker "$(id -nu 1000)"
+          sudo install -d -o 1000 -g 1000 /srv/checkouts /srv/mb.git
+          sudo -u "#1000" git clone --quiet --mirror "https://github.com/$GITHUB_REPOSITORY.git" /srv/mb.git
+          sudo -u "#1000" git clone --quiet /srv/mb.git /srv/checkouts/main
+          sudo -u "#1000" git -C /srv/checkouts/main checkout --quiet --detach "$TARGET"
+          sudo -u "#1000" git -C /srv/checkouts/main status --short
+      - name: Build and start the test container
+        run: sudo /srv/checkouts/main/stack/dev/test-vm.sh install
+      - name: The arm64 case, unchanged
+        run: >-
+          sudo /srv/checkouts/main/stack/dev/test-vm.sh proof --minutes 15 "$TARGET" --
+          uv run --frozen pytest -v -p no:cacheprovider
+          "stack/tests/warehouse_gateway_network_security_test.py::test_real_main_and_relay_isolate_every_transport[arm64]"
+      - name: What the run wrote
+        if: always()
+        run: |
+          df -h / | cat
+          mkdir -p "$RUNNER_TEMP/proof"
+          for file in summary.json log.txt; do
+            sudo sh -c "cat /srv/checkouts/results/$TARGET/proof-*/$file" > "$RUNNER_TEMP/proof/$file"
+          done
+          cat "$RUNNER_TEMP/proof/summary.json" "$RUNNER_TEMP/proof/log.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: arm64-proof
+          path: ${{ runner.temp }}/proof
+          retention-days: 7
