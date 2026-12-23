@@ -20,9 +20,10 @@ do](2026-12-23-what-an-action-can-do.md), [apps](2026-12-23-apps-and-their-contr
 
 1. **The real files, never a copy.** A test names an action, a person and values. Roles,
    levels, policies and operations come from the project.
-2. **The real code, never a second version of it.** The decision is made by the api's own
-   code and the pinned Cerbos, the request by the sender's own code. `mb check` runs both
-   from the images the project already pins. A rule written again in the test tool would drift.
+2. **The real code, never a second version of it.** The policy question is asked by the same
+   function the api's route uses, one with no database in it, and answered by the pinned
+   Cerbos. The request is built by the sender's own code. A rule written again in the test tool
+   would drift.
 3. **What can be known from a file is tested without being asked.** The author writes only
    what the business decided.
 4. **What is not proven is said.** In the answer, beside what is.
@@ -34,89 +35,123 @@ The tests of an action stay where they were planned, in `tests/actions/`. Three 
 
 ```yaml
 # tests/people.yml, used by every test
-anna: {roles: [support], markets: [DK]}
-bo: {roles: [viewer]}
+anna: {roles: [support], assigned: {markets: [DK]}}
+lea: {roles: [support, support_lead], assigned: {markets: [DK]}}
 
 # tests/actions/refund.yml
-- name: Support refunds a small amount in its own market
+- name: Support refunds up to 1,000 in its own market
   who: anna
-  row: {key: "1001", status: paid, country: DK}
-  fields: {amount: 400}
+  row: {key: "1001", status: open, country: DK}
+  fields: {amount: 1000}
   responses: [{operation: refund, json: {id: r1}}]
   expect:
-    outcome: sent
-    requests: [{operation: refund, json: {order: "1001", amount: 400}}]
+    outcome: done
+    requests: [{operation: refund, json: {order: "1001", amount: 1000}}]
 
-- name: Above 1,000 needs a lead
+- name: One more needs a lead
   who: anna
-  row: {key: "1001", status: paid, country: DK}
-  fields: {amount: 4000}
+  row: {key: "1001", status: open, country: DK}
+  fields: {amount: 1001}
   expect: {outcome: refused, by: policy}
+
+- name: A lead refunds more
+  who: lea
+  row: {key: "1001", status: open, country: DK}
+  fields: {amount: 1001}
+  responses: [{operation: refund, json: {id: r1}}]
+  expect: {outcome: done}
 
 - name: Anna's assistant may only ask
   who: anna
   via: assistant
-  row: {key: "1001", status: paid, country: DK}
-  fields: {amount: 400}
+  row: {key: "1001", status: open, country: DK}
+  fields: {amount: 1000}
   expect: {outcome: waits_for_press}
 ```
 
-- **`via`** is `browser`, `mb`, `assistant`, `app` or `service_account`; `browser` when left
-  out.
-- **`outcome`** is `sent`, `refused`, `waits_for_press`, `failed` or `unknown`, the last one
-  when a call that writes got no answer. **`by`** says which rule refused: `role`, `within`,
-  `row`, `policy`, `level`, `ceiling`, `choice`, `field`. A test that is refused for another
-  reason than it says fails, since it proves something else.
+- **`via`** is the door: `browser`, `mb`, `assistant` or `app`; `browser` when left out. `mb`
+  counts as an assistant, so an action that writes waits for a press there too. A service
+  account is no door but a kind of person: `kind: service_account` in `people.yml`.
+- **`outcome`** is `done`, `refused`, `waits_for_press`, `failed` or `unknown`, the last one
+  when a call that writes got no answer.
+- **`by`** says which rule refused: `role`, `within`, `row`, `policy`, `missing_value`,
+  `field`, and with assistants `level`, `ceiling` and `person_choice`. A test that is refused
+  for another reason than it says fails, since it proves something else. `rule:` may name the
+  rule of the policy as well.
 - **A refused test also proves that nothing left.**
-- **Between the click and the send:** `then: {roles: []}` or `then: {row: {status: refunded}}`
-  changes the world in between.
-- A test without `who` proves only the request, as planned.
+- **`row: hidden`** is a row this person may not read. Which rows those are is the semantic
+  layer's to decide, so `mb actions try` proves it, not this test.
+- **A test without `who`** proves only the request, as planned.
 
-What somebody may see has the same words, in `tests/access/`:
+**A misspelt name must not pass as a refusal.** Cerbos refuses when a value is missing, so
+`contry: DK` would be refused and the test would be green for the wrong reason. Every role,
+assigned value, field and column in a test must be one a project file names. A value the
+policy reads and the test leaves out is an error, unless the test says `missing: [status]`.
 
-```yaml
-- name: Margin is for people, not for their assistants
-  who: anna
-  via: assistant
-  can: [{page: sales/overview}, {dataset: orders}]
-  cannot: [{tag: margin}]
-```
+**A limit is tested at the limit and just past it.** With 400 and 4,000, somebody could move
+the limit to 3,000 unnoticed.
+
+Where an app asks `can`, its permissions are tested in the same way, in `tests/apps/`. What an
+assistant sees comes with the assistants, in the same words. The Cerbos suites in
+`access/tests/` stay for the policies all actions share. An action's own policy is tested only
+in `tests/actions/`, so there is one place to look.
 
 ## What is tested without being written
 
-For every action, from its own files:
+Each case starts from one of the action's own tests that ends `done`, and changes one thing.
+An action with a policy or a handler and no such test is refused.
 
 | The case | Expected |
 |---|---|
-| somebody with none of its roles, and an administrator who lacks them | refused by role |
-| each required field left out, each limit passed by one | refused by field |
+| somebody with none of its roles | refused by role |
+| an administrator who lacks its roles | refused by role; a project that allows it sees it as a widened right |
 | a value outside what the person was given, and a person who was given none | refused by `within` |
-| a row the person may not read | refused by row |
-| the role taken away between the click and the send | refused, nothing sent |
-| the same send twice | sent once |
+| a column the policy reads is masked for this person | refused, `missing_value` |
+| a number the policy limits only from above, with zero and a negative one | refused, or the check asks for a `min` |
 | no answer to a call that writes, at each call in turn | `unknown`, never "try again" |
-| the service answers with an error, with nonsense, or with the secret in its text | failed, and the secret is nowhere |
-| an assistant, for an action with no level, `look` or `ask` | no tool, reads only, waits for a press |
-
-For an app: each permission is held by the roles in its file and by nobody else, and each
-screen and link follows its permission.
+| the service answers with an error, with nonsense, or with the secret in its text | ends as the handler says, and the secret is nowhere |
 
 This list is ours to extend. A mistake one project made becomes a case every project gets with
 the next version.
 
+**What the core proves once, for everybody.** The database decides these, so a project's check
+cannot answer them without one, and a copy of the rule would be a second validator:
+
+- one press sends once, also when the browser repeats it;
+- the role, the market, the connection or the row changed between showing, pressing and
+  sending; the person was suspended, or the app paused;
+- somebody who views as another person, or presses what another person was shown;
+- a person who may run the action and not read its dataset;
+- each type, limit and choice of a field.
+
+Our own suite holds them on a real Postgres, for every kind of action. `mb check` says in one
+line that they are the core's, so nobody wonders.
+
 ## Do the tests notice anything?
 
-`mb check` takes each condition out of a project's policy, one at a time, and runs that
-policy's tests again. If none fails, nobody has proven that the condition matters:
+For an action's own policy and an app's permissions, `mb check` makes one change at a time and
+runs the tests again. If none fails, nobody has proven that this part matters:
+
+- each entry of an `all`, `any` or `none`, and each such group, is taken out;
+- each deny rule, and each role in a list, is taken out;
+- each number in a comparison is moved to its nearest neighbours.
 
 ```text
-warning  scenarios.nothing_notices  access/policies/refund.yaml:14
-  R.attr.row.status == "paid" can be removed and every test still passes.
-  Add a test to tests/actions/refund.yml with another status, refused by policy.
+warning  scenarios.nothing_notices  access/policies/actions/refund.yaml:14
+  R.attr.row.status == "open" can be removed and every test still passes.
+  A refused test is missing. Add one to tests/actions/refund.yml with another status.
 ```
 
-This is the answer to an agent that writes the rule and its test together. It is cheap here,
-since a policy is small and Cerbos decides thousands of cases in a second.
+- **It says which test is missing.** A condition that narrows needs a refused one, and an
+  exception such as the lead's needs an allowed one.
+- **It leaves guards alone.** A line such as `has(...)` only turns an error into a refusal, and
+  either way the answer is no.
+- **It says what it cannot take apart:** conditions joined inside one expression, and those in
+  a variable. `mb access policies new` writes them as separate entries.
+- **A derived role** in a shared file runs the tests of every action that uses it. The policies
+  the core ships are tested by the core.
+
+This is the answer to an agent that writes the rule and its test together.
 
 ## What an agent gets back
 
@@ -124,26 +159,37 @@ since a policy is small and Cerbos decides thousands of cases in a second.
   and line, and what to do.
 - **What is not proven,** as a list of its own: a policy with only one side tested, an action
   whose handler has a path no test takes, a connection nobody has tried with its real secret.
-- **What changed for people,** against the base branch: "support gains: Refund an order, up to
-  1,000". It stands in the check's answer and in the pull request.
-- **Sentences for a person.** `mb actions explain refund` prints the tests as plain sentences,
-  so the person who asked can say "no, 500" without reading a policy. That is the only thing
+- **What changed for people,** against the base branch: which roles gain or lose the action, and
+  which tests of the base branch now end differently: "One more needs a lead: was refused, is
+  done". It stands in the check's answer and in the pull request. `mb` does not read the
+  conditions themselves, so it never claims to say what a rule means.
+- **Sentences for a person.** `mb actions test refund` prints the tests as plain sentences, with
+  their values, so the person who asked can say "no, 500" without reading a policy. That is the only thing
   that catches a rule that was misunderstood from the start.
 
 ## Three places to run it
 
 | Where | What it proves | Time |
 |---|---|---|
-| **`mb check`**, on any machine | everything above. No stack, no network, no secret | only what the change touches, under 30 seconds for a project with 50 actions |
+| **`mb check`**, on any machine | everything above. No stack, no database, no network, no secret | the actions a change touches; all of them when a shared policy, `people.yml` or the core's version changes |
 | **`mb actions try`**, `mb apps try`, `mb assistants try` on a development stack | the same tests through the real doors: a signed-in browser, the connector, `mb`, the app's frame, against a stand-in for the service | minutes, before a pull request |
 | **`mb verify`**, after a deploy | that the deployment has the rights git says. It only reads | seconds |
 
 The same files are used in the first two, so a test that passes in one and fails in the other
 has found a mistake of ours.
 
-A real service can still behave in another way than the answers somebody wrote down.
-`mb actions record refund`, run by a person against the service's own test account, saves what
-it really answered as a test, with secrets taken out and a person's yes before it is kept.
+**Time.** The target is 30 seconds for all tests of a project with 50 actions, to be measured in
+T2. Nothing is known yet: today's Cerbos tests take about five seconds, most of it starting.
+So a run starts each image once, and all cases and all changed policies go through that one
+start.
+
+**What it needs.** Today a project pins the images of anfra and Cerbos by digest, and the core's
+own by version. The check runs only images pinned by digest and never pulls one by itself, so
+the api and jobs images get a digest too, and the check names the command that pulls them.
+
+**Later: answers recorded from a real service.** A service can behave in another way than the
+answers somebody wrote down. Recording them needs a live secret, a reviewed connection and
+customers' data taken out, so it waits for a design of its own.
 
 ## Checks
 
@@ -151,19 +197,20 @@ it really answered as a test, with secrets taken out and a person's yes before i
 |---|---|---|
 | `scenarios.failed` | a test did not end as it says | refused |
 | `scenarios.wrong_reason` | refused, but by another rule | refused, with the rule |
-| `scenarios.missing` | a handler or a policy without a test, a policy with only one side | refused |
-| `scenarios.unknown_person` | `who` is not in `tests/people.yml` | refused, with the nearest |
-| `scenarios.nothing_notices` | a condition can be removed unnoticed | warned; a project can make it a refusal |
+| `scenarios.missing` | a handler or a policy without a test, a policy with only one side. It replaces `actions.policy_untested` | refused |
+| `scenarios.unknown_name` | a person, role, assigned value, field or column no project file names | refused, with the nearest |
+| `scenarios.value_missing` | the policy reads a value the test leaves out without saying so | refused |
+| `scenarios.nothing_notices` | a part of a policy can change unnoticed | warned; a project can make it a refusal |
 
 ## Delivery
 
 | Step | With | What |
 |---|---|---|
 | **T1** | A1 (handlers) | `tests/actions/` for requests and results, run by `mb check` |
-| **T2** | A2 and A5, their api half | `who`, `via`, `outcome`; the api's own decision code as a command in its image; the cases nobody writes; `mb actions explain` |
-| **T3** | A5 | taking conditions out, what is not proven, what changed for people |
+| **T2** | A2 and A5, their api half | `who`, `outcome`; the decision as one function without a database, used by the route and by a command in the api's image; both images pinned by digest; the cases nobody writes; the tests as sentences |
+| **T3** | A5 | changing a policy one part at a time, what is not proven, what changed for people |
 | **T4** | B3, 7 | the same tests on a development stack, for actions and apps |
-| **T5** | M1 to M3 | `via: assistant`, `tests/access/` |
+| **T5** | M1 to M3 | `via: assistant`, its three reasons, and what an assistant sees |
 
 T1 to T3 are part of round 1. An action is not finished in this branch until its tests can say
 who may not run it.
@@ -171,10 +218,12 @@ who may not run it.
 ## Acceptance
 
 1. An agent that reads only `mb help actions` builds "refund, up to 1,000, paid orders in your
-   own markets" with its tests. The maintainer changes the limit in the policy alone, and
-   `mb check` fails with the name of the test.
+   own markets" with its tests. The maintainer moves the limit by one in the policy alone,
+   and `mb check` fails with the name of the test.
 2. The roles in an action's file are widened. No test was written for it, and the check still
    says who gains what.
 3. One condition is deleted from a policy with weak tests: `mb check` had already warned.
 4. Every case in the table above is shown to fail against a build with that protection taken
    out, so we know that our own cases notice too.
+5. A test with a misspelt column, role or market is refused with the right name, not passed.
+6. The core's own policies and the example project give no warning that is not worth acting on.

@@ -151,6 +151,11 @@ resourcePolicy:
 - **Nothing changes for an action without `policy:`.** The shared `actions.yaml` stays the
   project's to edit, as today. One that lacks the line for `everyone` is named by `mb check`,
   with the line.
+- **One press sends once.** Each press carries an id the screen made when it showed the action.
+  A second request with the same id, from the same person and with the same values, answers with
+  the first send and queues nothing. With other values it is refused. Without this, a browser
+  that repeats a request after a lost answer would refund twice. The id is unique in the
+  database, and `mb` and assistants send one too.
 - **A missing value refuses.** Cerbos runs with strict evaluation, so a rule about a column
   the person may not see says no.
 - **A refusal can say why.** A rule may carry a fixed sentence as its `output`, "Over 1,000
