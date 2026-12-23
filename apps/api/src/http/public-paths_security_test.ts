@@ -127,6 +127,12 @@ const deps = {
   actionService: { run: unreachable, limits: unreachable, status: unreachable },
   apps: { token: unreachable, frameOrigins: unreachable, origins: [] },
   appReads: { read: unreachable },
+  appWork: {
+    set: unreachable,
+    end: unreachable,
+    people: unreachable,
+    mine: unreachable,
+  },
   pagePreviews: {
     get: unreachable,
     recordRefusal: () => Promise.resolve(false),
@@ -832,8 +838,10 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/alerts/preview",
   "/api/v1/answers/:id",
   "/api/v1/answers/:id/verify",
+  "/api/v1/apps/:name/people",
   "/api/v1/apps/:name/reads/:read",
   "/api/v1/apps/:name/token",
+  "/api/v1/apps/:name/work/:work/:key",
   "/api/v1/book",
   "/api/v1/book/areas/:area",
   "/api/v1/brand.schema.json",
@@ -1044,7 +1052,12 @@ describe("every REST endpoint", () => {
     // 156: /api/v1/apps/:name/reads/:read, the answer of a read an app declares.
     // The walk above proves it refuses without a credential, and
     // rest/app-reads_security_test.ts who is answered, with whose numbers.
-    expect(paths.size).toBe(156);
+    // 159: /api/v1/apps/:name/work/:work/:key, what an app says waits for its
+    // people, /api/v1/apps/:name/people, who holds a permission in it, and
+    // /api/v1/me/work, what waits for the person asking. The walk above proves
+    // each refuses without a credential, and rest/app-work_security_test.ts which
+    // account may call the first two and who sees what in the third.
+    expect(paths.size).toBe(159);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1095,6 +1108,9 @@ describe("every REST endpoint", () => {
       "/api/v1/pages/:path{.+}/opened",
       "/api/v1/apps/:name/token",
       "/api/v1/apps/:name/reads/:read",
+      "/api/v1/apps/:name/work/:work/:key",
+      "/api/v1/apps/:name/people",
+      "/api/v1/me/work",
     ])
       expect(paths.has(path), path).toBe(true);
     expect(paths.has("/api/v1/me")).toBe(true);

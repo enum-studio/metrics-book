@@ -12,8 +12,10 @@ import {
   readAppServerReadsPerMinute,
   readAppReadKeys,
   readAppReadRows,
+  readAppOpenWork,
   readAppReadsPerMinute,
   readAppTokensPerMinute,
+  readAppWorkPerMinute,
   readRecordReadsPerMinute,
   readAnonymousReadBudget,
   readCerbosUrl,
@@ -162,6 +164,21 @@ describe("loadConfig", () => {
     ).toThrow("MB_APP_READS_PER_MINUTE must be an integer from 1 to 600");
   });
 
+  it("reads what an app's work may take, within bounds", () => {
+    expect(readAppWorkPerMinute({})).toBe(600);
+    expect(readAppOpenWork({})).toBe(10_000);
+    expect(readAppWorkPerMinute({ MB_APP_WORK_PER_MINUTE: "6000" })).toBe(6000);
+    expect(readAppOpenWork({ MB_APP_OPEN_WORK: "1" })).toBe(1);
+    for (const value of ["", "0", "59", "-60", "60.5", "6001"])
+      expect(() =>
+        readAppWorkPerMinute({ MB_APP_WORK_PER_MINUTE: value }),
+      ).toThrow("MB_APP_WORK_PER_MINUTE must be an integer from 60 to 6000");
+    for (const value of ["", "0", "-1", "1.5", "100001"])
+      expect(() => readAppOpenWork({ MB_APP_OPEN_WORK: value })).toThrow(
+        "MB_APP_OPEN_WORK must be an integer from 1 to 100000",
+      );
+  });
+
   it("defaults the anonymous disk to root and accepts another location", () => {
     expect(loadConfig(VALID).anonymousDiskPath).toBe("/");
     expect(
@@ -288,6 +305,8 @@ describe("loadConfig", () => {
       recordReadsPerMinute: 600,
       appReadsPerMinute: 30,
       appServerReadsPerMinute: 1200,
+      appWorkPerMinute: 600,
+      appOpenWork: 10_000,
       appReadKeys: 200,
       appReadRows: 1000,
       anonymousDiskPath: "/",

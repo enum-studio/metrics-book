@@ -151,6 +151,12 @@ import { createPageExports } from "./services/page-exports.js";
 import { createPageMarkdown } from "./services/page-markdown.js";
 import { deployedApps } from "./access/app-origins.js";
 import { appTokenLimiter, createApps, servedApps } from "./services/apps.js";
+import { createAppHolders } from "./services/app-holders.js";
+import {
+  appPeopleLimiter,
+  appWorkLimiter,
+  createAppWork,
+} from "./services/app-work.js";
 import {
   appReadCallLimiter,
   appReadLimiter,
@@ -390,7 +396,7 @@ const reverseEtl = loadReverseEtlCatalog(
   config.anonymous === null ? [] : catalog.syncExamples,
 );
 const ops = createOpsRuntime({
-  appServerReadsPerMinute: config.appServerReadsPerMinute,
+  appCallsPerMinute: config.appServerReadsPerMinute + config.appWorkPerMinute,
   publishSetsOff: {
     alertRules: pages.alert_rules.length,
     syncs: reverseEtl.syncs.filter(
@@ -971,6 +977,16 @@ const app = createApp({
       calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
       server: appServerReadLimiter(limiterPool, config.appServerReadsPerMinute),
       limits: { keys: config.appReadKeys, rows: config.appReadRows },
+    }),
+    appWork: createAppWork({
+      apps: servedApps(pages),
+      authorizer,
+      audit,
+      pool: limiterPool,
+      holders: createAppHolders({ pool: limiterPool, authorizer }),
+      limiter: appWorkLimiter(limiterPool, config.appWorkPerMinute),
+      peopleLimiter: appPeopleLimiter(limiterPool),
+      most: config.appOpenWork,
     }),
   }),
   syncReview: sync.review,

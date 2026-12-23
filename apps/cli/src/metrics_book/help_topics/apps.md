@@ -91,8 +91,9 @@ permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records`
 the listed `records`; `mb.open` for the listed `links` that the person may see;
 live columns in a page's table and live figures in its tiles for `provides`, and
 views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
-`mb.unsaved` and `mb.notice`. Not yet: `opens`, `operations`, `actions`, `feeds`,
-`work`, and pausing an app.
+`mb.unsaved` and `mb.notice`. The app's server can set `work` and read its people. Not
+yet: showing that work in the web app, `opens`, `operations`, `actions`, `feeds`, and
+pausing an app.
 
 ## Numbers in the app
 
@@ -142,6 +143,30 @@ for a person the header `metrics-book-person` with their token.
   `keys` or filters, or split it.
 - Over HTTP, `app_token_refused` means the token is old or of another app. Read with
   the one that came with the page's call, within its minute.
+
+## Work that waits, and people
+
+The app's server says what waits for its people, with the key of its `service_account`:
+
+```http
+PUT /api/v1/apps/purchasing/work/order_to_approve/PO-1042
+{"for": {"permission": "edit_orders", "where": {"markets": ["DK"]}},
+ "title": "PO-1042 to Example Supplier",
+ "open": {"name": "order", "key": "PO-1042"}, "due": "2027-01-04"}
+```
+
+`DELETE` on the same address ends it, and may be repeated. A second `PUT` of an open key
+updates it. The path holds a name under `work` and the app's own key.
+
+- `for` is `{"people": [ids]}`, at most 50, or a `permission` with an optional `where` over
+  names in the file's `attributes`. `open` names an entry of `opens`.
+- A person sees the title and is counted only if it is for them and they hold the
+  permission of what it opens and of the `work` entry's `screen`.
+- `GET /api/v1/apps/purchasing/people?permission=edit_orders` answers the `id`, `name` and
+  `permissions` of those who hold it, up to a minute old. It never holds an address; a
+  person without a name of their own is `Unnamed person`.
+- Limits: 10,000 open pieces an app, or `app_work_limit`, and 600 sets and ends a minute.
+  The operator sets `MB_APP_OPEN_WORK` and `MB_APP_WORK_PER_MINUTE`.
 
 ## Live columns on a page
 
