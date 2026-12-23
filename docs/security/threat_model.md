@@ -8528,26 +8528,37 @@ reads anywhere.
   the mart, never the provider's text. Its environment is a list of its own, so it
   gets none of the project's secrets. The runner ends every process of the step
   identity before it, and stops if one is left, because dbt and dlt ran the
-  project's code as that identity. The `lake_` steps get no credential.
-  It connects to three fixed hosts: `oauth2.googleapis.com`,
+  project's code as that identity. The `lake_` steps get no credential. One of them,
+  `lake_count`, runs before the copy and says how the restored lake holds a mart and
+  how many rows each partition has. The supervisor checks the shape and size of that
+  answer and only compares it: none of it reaches SQL.
+  The copy connects to three fixed hosts: `oauth2.googleapis.com`,
   `bigquery.googleapis.com` and `bigquerystorage.googleapis.com`. `egress` does not
   hold it to them; the code does. Its bytes are bounded by
-  `max_copy_bytes_per_run`, counted from table metadata. Before a row is read they
-  are reserved in the day's allowance, each mart for at least the 10 MiB that
-  BigQuery bills a query for. The manifest that names the marts is read only once
+  `max_copy_bytes_per_run`, counted from table and partition metadata: the changed
+  partitions of a mart that is copied in part, and the whole of any other. Before a
+  row is read they are reserved in the day's allowance, each mart that is read for at
+  least the 10 MiB that BigQuery bills a query for. When the rows of a mart copied in
+  part differ, a second step reads it whole, once. Its plan is reserved first, and
+  both plans fit the same limit. The manifest that names the marts is read only once
   no process that ran the project's code is left.
   Column names and types reach SQL only as quoted identifiers and through the
-  core's own type table. The catalog it writes is as untrusted to the supervisor
-  as the one a DuckDB build writes, and publish checks it the same way.
+  core's own type table. A partition's id reaches SQL only as dates that the core
+  parsed from it. The step checks them again, refuses any other plan, and binds them
+  as parameters in the query and in the lake's delete. The catalog it writes is as
+  untrusted to the supervisor as the one a DuckDB build writes, and publish checks it
+  the same way.
 - Before dlt loads and before dbt builds, the core makes every dataset they will
   use; for dbt it reads them from dbt's own parse. dbt or dlt would make a missing
   one that every Viewer of the Google Cloud project can read. A model in another
   Google Cloud project refuses before the build. SQL in a project's own hook can
   still make a dataset: that is reviewed code with the owner's credential.
-- Two risks stay with a BigQuery build. Whoever can write a retained run dataset
+- Three risks stay with a BigQuery build. Whoever can write a retained run dataset
   can change a later number: an incremental mart of the next run starts from the
   served run's dataset, and the copy compares row counts, so a value changed
-  between runs is not noticed. And a query's result stays about a day in a
+  between runs is not noticed until its partition is next read. Google does not say
+  how soon its record of a partition shows a write: a late one that misses an update
+  with the same number of rows leaves the old value served. And a query's result stays about a day in a
   temporary table that only the owner's account can read, with the values of
   masked columns in it.
 - `jobs` is on `egress`. Each source's credentials are in the jobs

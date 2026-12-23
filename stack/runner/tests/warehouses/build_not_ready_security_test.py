@@ -71,8 +71,11 @@ def test_a_warehouse_that_builds_in_bigquery_loads_without_its_credential(
         monkeypatch.delenv(OWNER_VARIABLE, raising=False)
     else:
         monkeypatch.setenv(OWNER_VARIABLE, credential)
-    monkeypatch.setenv("MARTS_URI", tmp_path.as_uri())
-    monkeypatch.setenv("ANFRA_CONFIG_URI", tmp_path.as_uri())
+    for variable, mode in (("MARTS_URI", 0o755), ("ANFRA_CONFIG_URI", 0o750)):
+        folder = tmp_path / variable
+        folder.mkdir()
+        folder.chmod(mode)
+        monkeypatch.setenv(variable, folder.as_uri())
     warehouse = load_warehouse(BIGQUERY)
     # What the api's side of a run asks: DuckDB answers, and knows no login.
     assert warehouse.current_run() is None
