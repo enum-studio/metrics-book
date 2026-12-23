@@ -7,6 +7,7 @@ import {
   type PageCatalog,
   loadPageCatalog,
 } from "../access/page-catalog.js";
+import { CLI_CLIENT_ID } from "../auth/client-ids.js";
 import { readDatabaseUrl, readProjectRoot } from "../config.js";
 import { deliveryConfiguration } from "./delivery-configuration.js";
 import type { DeliveryConfiguration } from "../services/delivery-configuration.js";
@@ -45,9 +46,37 @@ export async function migrateDatabase(migratorUrl: string): Promise<void> {
   });
 }
 
-/** Removes the apps that registered themselves and that nobody ever allowed. */
+/** Days a registration waits for somebody to allow it. */
+const UNUSED_CLIENT_DAYS = 30;
+
+/**
+ * Removes the apps that registered themselves and that nobody ever allowed.
+ * It runs here, at start and as the tables' owner, so the api itself needs no
+ * right to delete a client. A client with any sign of use stays: a consent, a
+ * token, or a revocation, which still refuses the tokens issued before it. So
+ * does a disabled one, which could register again without its row. The clients
+ * the api makes itself stay too: `mb`, the declared apps and the service
+ * accounts. A row that somebody is allowing right now is locked, and
+ * skipped.
+ */
 export async function removeUnusedClients(migratorUrl: string): Promise<void> {
-  await withMigrationLock(migratorUrl, () => Promise.resolve());
+  await withMigrationLock(migratorUrl, async (client) => {
+    await client.query(
+      `delete from oauth_client where id in (
+         select c.id from oauth_client c
+         where greatest(c.created_at, c.updated_at) < now() - make_interval(days => $1)
+           and c.client_id <> $2 and c.client_id not like 'app:%'
+           and c.client_id not like 'sa:%' and c.disabled is not true
+           and not exists (select from oauth_consent x where x.client_id = c.client_id)
+           and not exists (select from oauth_revocation x where x.client_id = c.client_id)
+           and not exists (select from oauth_refresh_token x where x.client_id = c.client_id)
+           and not exists (select from oauth_access_token x where x.client_id = c.client_id)
+           and not exists (select from service_account_key x where x.client_id = c.client_id)
+           and not exists (select from device_code x where x.oauth_client_id = c.client_id)
+         for update of c skip locked)`,
+      [UNUSED_CLIENT_DAYS, CLI_CLIENT_ID],
+    );
+  });
 }
 
 export class RecordDeclarationNarrowed extends Error {
@@ -194,6 +223,7 @@ export async function deployProjectConfiguration(
 if (import.meta.main) {
   const url = readDatabaseUrl(process.env, "MIGRATOR_DATABASE_URL");
   await migrateDatabase(url);
+  await removeUnusedClients(url);
   const root = readProjectRoot(process.env);
   const catalog = loadPageCatalog(root);
   await deployProjectConfiguration(

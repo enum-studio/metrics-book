@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- When the api starts, it removes apps that registered themselves more than 30 days ago and that nobody ever allowed. An app that is connected, was disconnected or is disabled stays
 
 ## 0.5.35 (2026-12-23)
 

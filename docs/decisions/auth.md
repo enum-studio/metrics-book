@@ -276,12 +276,18 @@ one of them, and a client is linked only to `/api/mcp`.
   An earlier version signed the query before any of that, so `/consent`
   trusted a request nobody had validated; there is no replicated signer now.
   `/consent` accepts only the provider's own signature.
-- **Registration rows with no credential are not cleaned up yet.** A client
-  row with no consent on it is never removed. The per-origin fetch policy is
+- **A registration nobody allows is removed after 30 days.** `db/migrate.ts`
+  does it when the api starts, as the tables' owner, so the api itself holds no
+  right to delete a client. A row stays while it has a consent, a token or a
+  revocation, or is disabled: a revocation still refuses the tokens issued
+  before it, and a client removed with its revocation could register the same
+  address again. An app that comes back after its row is gone registers anew.
+  Nothing is removed between two starts. The per-origin fetch policy is
   lowered to what one real client needs (2 in flight and 6 a minute for an
   origin), and a signed-in person (one a rule names) or dynamic
   registration's rate limit (5 a minute for an address) bounds how many are
-  made. A cleanup job is owed before launch.
+  made. It stops being right when an api runs for months while many register;
+  then the same clean-up runs on a schedule.
 - **The consent page** shows a client's name capped at 64 characters, without
   control or bidi characters, inside `<bdi>`.
 
