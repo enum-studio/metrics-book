@@ -82,6 +82,44 @@ def test_only_a_post_says_that_it_reads(declared: Path, method: str) -> None:
     assert "connections.invalid" in codes(declared)
 
 
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_only_a_get_says_that_it_changes_something(declared: Path, method: str) -> None:
+    operation(declared, method, reads=False)
+    assert "connections.invalid" in codes(declared)
+
+
+@pytest.mark.parametrize(
+    "method,says,reading,writing",
+    [
+        ("GET", {}, [], ["actions.write_reads"]),
+        ("GET", {"reads": False}, ["actions.read_writes"], []),
+        ("POST", {}, ["actions.read_writes"], []),
+        ("POST", {"reads": True}, [], []),
+    ],
+)
+def test_a_get_reads_and_a_post_writes_unless_the_connection_says_otherwise(
+    declared: Path,
+    method: str,
+    says: dict[str, bool],
+    reading: list[str],
+    writing: list[str],
+) -> None:
+    operation(declared, method, **says)
+    action(declared, does="read")
+    assert codes(declared) == reading
+    for does in ("create", "update", "delete"):
+        action(declared, does=does, confirm=True)
+        assert [c for c in codes(declared) if c != "actions.unscoped"] == writing
+
+
+def test_a_write_through_one_get_names_the_line_that_allows_it(declared: Path) -> None:
+    operation(declared, "GET")
+    [problem] = [p for p in found(declared) if p.code == "actions.write_reads"]
+    assert (problem.field, problem.value) == ("target.operation", "create_task")
+    assert "reads: false" in problem.suggestion
+    assert "connections/crm.yml" in problem.suggestion
+
+
 def test_uses_opens_no_write_and_no_second_connection(declared: Path) -> None:
     crm = declarations()["connections/crm.yml"]
     crm["allow"] = [
@@ -108,14 +146,18 @@ def test_uses_opens_no_write_and_no_second_connection(declared: Path) -> None:
     action(declared, does="read", uses=["create_task", "books.add_item"])
     assert codes(declared) == ["actions.read_writes", "actions.unknown_operation"]
     action(declared, uses=["create_task", "books.add_item"])
-    assert codes(declared) == ["actions.unknown_operation"]
+    assert sorted(codes(declared)) == [
+        "actions.unknown_operation",
+        "actions.write_reads",
+    ]
     action(declared, does="read", uses=["crm.remov"])
     assert codes(declared) == ["actions.unknown_operation"] * 2
 
 
 @pytest.mark.parametrize("does", ["create", "read"])
 def test_nothing_to_narrow_it_needs_a_reason(declared: Path, does: str) -> None:
-    operation(declared, "GET")
+    changing = {} if does == "read" else {"reads": False}
+    operation(declared, "GET", **changing)
     action(declared, does=does, entity=None)
     [problem] = found(declared, "markets")
     assert (problem.code, problem.field) == ("actions.unscoped", "entity")
@@ -123,7 +165,7 @@ def test_nothing_to_narrow_it_needs_a_reason(declared: Path, does: str) -> None:
     action(declared, does=does, entity=None, unscoped=WHY)
     assert codes(declared, "markets") == []
     # Sent by the path of a GET, so the service can apply it.
-    operation(declared, "GET", path="/tasks/{market}")
+    operation(declared, "GET", path="/tasks/{market}", **changing)
     action(declared, does=does, entity=None, fields=[MARKET])
     assert codes(declared, "markets") == []
 
@@ -133,14 +175,15 @@ def test_nothing_to_narrow_it_needs_a_reason(declared: Path, does: str) -> None:
 def test_a_value_the_service_never_gets_narrows_nothing(
     declared: Path, method: str, entity: str | None
 ) -> None:
-    operation(declared, method)
+    changing = {"reads": False} if method == "GET" else {}
+    operation(declared, method, **changing)
     action(declared, does="create", entity=entity, fields=[MARKET], confirm=True)
     [problem] = found(declared, "markets")
     assert problem.code == "actions.unscoped"
     assert f"{method} sends no body" in problem.suggestion
     assert "Put {market} in the path of create_task" in problem.suggestion
     # One of two fields that hold the same value is enough.
-    operation(declared, method, path="/tasks/{market}")
+    operation(declared, method, path="/tasks/{market}", **changing)
     second = {**MARKET, "name": "other"}
     action(
         declared, does="create", entity=entity, fields=[MARKET, second], confirm=True
@@ -191,6 +234,8 @@ def test_every_operation_under_uses_is_narrowed_and_not_the_target_alone(
 ) -> None:
     crm = declarations()["connections/crm.yml"]
     target = {"operation": "create_task", "method": "GET", "path": path}
+    if does != "read":
+        target["reads"] = False
     more = {"operation": "more", "method": "GET", "path": "/more"}
     crm["allow"] = [target, more]
     write(declared, "connections/crm.yml", crm)

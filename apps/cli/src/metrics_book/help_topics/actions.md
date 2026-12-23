@@ -657,8 +657,9 @@ through: check the service before doing it again.
 | `unknown` | nobody can tell. Check the service first. Where the status is `unknown`, this is `unknown` or `part`, never `none` |
 | `null` | it has not ended, or it is a handler's done run from before the effect was kept |
 
-A write is every call but a `GET` or an operation with `reads: true`. So say `reads: true`
-only of one that changes nothing: a `GET` that does is not counted. A refusal is a 4xx other
+A write is every call but a `GET`, or a `POST` with `reads: true`. A `GET` that changes
+something says `reads: false` in the connection and is a write like any other: left out, what
+it did is not counted. So say `reads: true` only of a `POST` that changes nothing. A refusal is a 4xx other
 than 408. For an action without a handler it is also a 2xx with a refusal where the connection
 says one stands (`refused_at` in `mb help connections`). A handler writes its own requests, so
 there such an answer proves nothing: another change in the same request may have been made. Nor
@@ -699,8 +700,13 @@ column with a policy tag is masked or left out as it would be in a read.
 included. Left out, it is that one. The sender asks this list right before each call.
 
 A `read` may use only operations that read: a `GET`, or a `POST` with `reads: true` in
-the connection, as a GraphQL query needs. `mb check` refuses another
-(`actions.read_writes`), and the sender does too.
+the connection, as a GraphQL query needs. A `GET` with `reads: false` is not one. `mb check`
+refuses another (`actions.read_writes`), and the sender does too.
+
+An action that creates, updates or deletes, and calls one operation that is a `GET`, is
+nearly always a mistake, so `mb check` refuses it (`actions.write_reads`). Where the service
+does change something by `GET`, say `reads: false` on that operation in the connection. A lost
+answer then reads as `unknown`, and nothing is given back without proof.
 
 ## Several calls: a handler
 

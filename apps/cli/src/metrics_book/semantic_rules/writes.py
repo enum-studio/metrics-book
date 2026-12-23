@@ -912,6 +912,25 @@ def check_writes(
                     f"to it in connections/{connection}.yml. Otherwise say what the "
                     "action does: create, update or delete.",
                 )
+            one = (own[0], target.get("operation"))
+            if (
+                does != "read"
+                and (connection, operation) == one
+                and entry is not None
+                and entry["method"] == "GET"
+                and operation_reads(entry)
+            ):
+                refuse(
+                    d,
+                    "write_reads",
+                    "target.operation",
+                    operation,
+                    f"An action with does: {does} changes something, and "
+                    f"{connection}.{operation} is a GET, which only reads",
+                    f"If {operation} does change something at the service, add "
+                    f"reads: false to it in connections/{connection}.yml. If it "
+                    "only reads, say does: read in the action.",
+                )
             if connection not in own:
                 refuse(
                     d,

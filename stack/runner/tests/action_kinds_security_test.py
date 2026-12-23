@@ -89,11 +89,21 @@ def answer_with(
     monkeypatch.setattr(Handler, f"do_{method}", respond, raising=False)
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"method": "POST"},
+        {"method": "PUT"},
+        {"method": "PATCH"},
+        {"method": "DELETE"},
+        {"method": "GET", "reads": False},
+    ],
+)
 def test_a_read_never_reaches_an_operation_that_writes(
-    tmp_path: Path, database, transport: Receiver, method: str
+    tmp_path: Path, database, transport: Receiver, entry: dict[str, Any]
 ) -> None:
-    root = operation_project(tmp_path / "project", method)
+    root = operation_project(tmp_path / "project", entry["method"])
+    allow(root, {"operation": "create_task", "path": "/tasks", **entry})
     declare_action(root, does="read")
     assert delivered(database, root, CREDENTIALS) == ("failed", "request_refused")
     assert transport.requests == []
@@ -160,7 +170,9 @@ def test_a_call_outside_uses_is_refused_for_an_update_too(tmp_path: Path) -> Non
     "entry,changes,reason",
     [
         ({"method": "GET"}, {}, "sender_failed"),
+        ({"method": "GET", "reads": False}, {}, "sender_failed"),
         ({"method": "GET"}, {"does": "delete", "confirm": True}, "sender_failed"),
+        ({"method": "POST"}, {}, "sender_failed"),
         ({"method": "POST", "reads": True}, {}, "sender_failed"),
         # Only what changes nothing may be tried again without a look first.
         ({"method": "GET"}, {"does": "read"}, "destination_unavailable"),

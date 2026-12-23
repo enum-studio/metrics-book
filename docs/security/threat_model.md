@@ -13256,7 +13256,8 @@ destination's logs hold it. `mb check` warns about the second.
 **An action's file says what it does, and the child holds it to that.** Right before the
 call `DeclaredAction.operation` reads the deployed `actions/<name>.yml` and refuses an
 operation outside its `uses`, on whichever connection, and for `does: read` any that does
-not read (a GET, or a POST with `reads: true`). It does not trust that `mb check` ran.
+not read (a GET without `reads: false`, or a POST with `reads: true`). It does not trust
+that `mb check` ran.
 The child also refuses a create that names a row and an update that names none. An
 action that declares a `result` gets the body of a 2xx answer inside the child only:
 `action_result.py` keeps the declared columns in their types, at most 1,000 rows of an
@@ -13264,8 +13265,9 @@ answer of at most 64 KiB (1 MiB once every empty cell is written out; a handler'
 is at most 1 MiB too), and takes out the run's secrets, its token, the header values made from them, the token in a secret URL (below), a
 signing key without its `whsec_` and their base64 and URL-encoded forms. An answer that breaks a rule is refused whole, and
 the reason names no value. What is left goes to the app database and to the person who
-asked (above, "a destination's answer is kept"). What remains: a read over a call that changes something, `reads: true` on a POST or
-a GET that is not one, is a reviewed file's mistake. So is a service that ignores the
+asked (above, "a destination's answer is kept"). What remains: a read over a call that
+changes something, a POST that says `reads: true` or a GET that leaves out `reads: false`, is
+a reviewed file's mistake. So is a service that ignores the
 value of a `within`: the core holds only what may be typed. A handler's call that carries
 neither the typed value nor the row's key is refused in the child
 (`handlers/host.py`, `check_scope`), but one that carries it and another market under a name
@@ -13325,7 +13327,8 @@ What stands between the two, each on its own:
 - **What a send held of a total is given back only on proof that nothing was done.** The
   database gives it back for a `failed` send with any reason but `sender_failed`. After a call
   left, a handler's child writes such a reason only where the action only reads, or where each
-  call was refused by a 4xx other than 408, never left, or was a `GET` answered with a 2xx. A
+  call was refused by a 4xx other than 408, never left, or was a `GET` without `reads: false`
+  answered with a 2xx. A
   word in the project's file about a body that the handler writes is no proof. So a 2xx of a
   `POST` with `reads: true` counts as a call that may have written: a run that then fails is
   `unknown` and keeps what it held. An action that only reads is trusted as declared: its

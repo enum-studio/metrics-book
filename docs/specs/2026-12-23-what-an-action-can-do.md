@@ -84,7 +84,8 @@ roles: [buyer]
   without `confirm: true` since the first release that had `DELETE`, so `mb upgrade` has no step.
 - **`uses: [create_product, add_picture]`** lists the operations the handler may call for
   this action, so a `read` cannot reach one that writes. An operation that reads by another
-  method than `GET`, as a GraphQL query does, says `reads: true` in the connection.
+  method than `GET`, as a GraphQL query does, says `reads: true` in the connection, and a
+  `GET` that changes something says `reads: false`.
 - **`entity` may be left out for a `create` or a `read`** about something the warehouse does
   not hold. No row rule can then help, so the action needs `within`, a `policy`, or
   `unscoped: <why everyone with the role may>`. A result's columns take `policy_tags`, as a
@@ -527,7 +528,8 @@ signature was refused, or the call was. An agent can act on each.
 | `connections.secret_undeclared` | a name that is not in `secrets.yml` | refused, with the lines to add |
 | `connections.token_url_unsafe` | a token address that is not `https`, or is one of the allowed operations | refused |
 | `connections.script_untested` | a script with no test | refused |
-| `connections.check_writes`, `actions.read_writes` | `check:` or a `read` uses an operation that is not `GET` or `reads: true` | refused |
+| `connections.check_writes`, `actions.read_writes` | `check:` or a `read` uses an operation that does not read: not a `GET` or a `POST` with `reads: true`, or a `GET` with `reads: false` | refused |
+| `actions.write_reads` | An action creates, updates or deletes, and its one operation is a `GET` without `reads: false` | refused |
 | `connections.key_in_address` | `query` is used | noted: such a key can end up in the service's own logs |
 
 ## Security
