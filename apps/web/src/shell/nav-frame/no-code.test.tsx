@@ -48,6 +48,10 @@ it.each(["side", "top"] as const)(
     await expect
       .poll(() => document.querySelector("[role=status]")?.textContent)
       .toContain("did not start");
+    // No screen names a command.
+    expect(document.querySelector("[role=status]")?.textContent).not.toContain(
+      "mb ",
+    );
     expect(document.querySelector("[data-nav-frame]")).toBeNull();
   },
 );

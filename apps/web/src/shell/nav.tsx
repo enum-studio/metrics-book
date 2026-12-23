@@ -706,8 +706,8 @@ function DidNotStart({ className }: { className: string }) {
       role="status"
       className={`rounded-md border border-border bg-surface px-3 py-2 text-xs ${className}`}
     >
-      The project&apos;s navigation did not start, so ours is shown. Run{" "}
-      <code>mb shell preview</code> to see why.
+      Your own navigation did not start, so the standard one is shown. Only
+      administrators see this.
     </p>
   );
 }
