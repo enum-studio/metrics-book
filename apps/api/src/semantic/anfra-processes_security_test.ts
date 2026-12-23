@@ -86,10 +86,11 @@ async function standIns(
 const compile = (
   engine: ReturnType<typeof createSemanticEngine>,
   process?: string,
+  probe = "probe",
 ) =>
   engine.compile({
     dataset: "sales",
-    aql: "explore { measures { probe: 1 } }",
+    aql: `explore { measures { ${probe}: 1 } }`,
     ...(process !== undefined && { process }),
   });
 
@@ -135,7 +136,7 @@ test("a query that ended for lack of memory goes to one other process, once", as
     },
     ["127.0.0.2", "127.0.0.3", "127.0.0.4"],
   );
-  await expect(compile(engine)).rejects.toMatchObject({
+  await expect(compile(engine, undefined, "spread")).rejects.toMatchObject({
     status: 422,
     reason: "out_of_memory",
   });
@@ -148,8 +149,20 @@ test("a call meant for one process stays there when it ran out of memory", async
     { "127.0.0.2": "answer", "127.0.0.3": "out_of_memory" },
     ["127.0.0.2", "127.0.0.3"],
   );
-  await expect(compile(engine, "127.0.0.3")).rejects.toThrow();
-  expect(new Set(received)).toEqual(new Set(["127.0.0.3"]));
+  await expect(compile(engine, "127.0.0.3", "pinned")).rejects.toThrow();
+  expect(received).toEqual(["127.0.0.3", "127.0.0.3"]);
+});
+
+test("a query that ran out of memory keeps that answer when the other process is down", async () => {
+  // 127.0.0.3 resolves and refuses. The first call goes to 127.0.0.2.
+  const { engine, received } = await standIns(
+    { "127.0.0.2": "out_of_memory" },
+    ["127.0.0.2", "127.0.0.3"],
+  );
+  await expect(compile(engine, undefined, "other")).rejects.toMatchObject({
+    reason: "out_of_memory",
+  });
+  expect(received).toEqual(["127.0.0.2"]);
 });
 
 test("a call is sent only to an address the resolver answered, whatever process it names", async () => {

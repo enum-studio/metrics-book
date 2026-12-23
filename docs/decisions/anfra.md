@@ -666,7 +666,9 @@ A query its data source could not run (a mart not built yet, a dropped table,
 SQLSTATE 53100) is 422 `query_failed`. One that DuckDB stopped for lack of memory
 is told apart by its message, `run query: Out of Memory Error:`: it has ended, so
 the api runs it once more, in another process where there is one, and then answers
-503 `unavailable` (23 December 2026). The API answers the others as 400
+503 `engine_out_of_memory` (23 December 2026). A query that filled its scratch disk
+gets the same error with `max_temp_directory_size` in it; it would fill it again, so
+it is not repeated. The API answers the others as 400
 `engine_query_failed` and passes none of anfra's message, which can carry the
 source's cause. Other anfra 4xx answers stay 400 `invalid_query`. Its 500
 `internal_server_error` covers both the sidecar resets above and the 580

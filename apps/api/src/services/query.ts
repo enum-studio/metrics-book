@@ -5137,7 +5137,7 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
   if (error instanceof AnfraError && error.reason === "out_of_memory")
     return new ServiceError(
       503,
-      "unavailable",
+      "engine_out_of_memory",
       "The query engine is too busy right now. Try again in a moment.",
       undefined,
       {

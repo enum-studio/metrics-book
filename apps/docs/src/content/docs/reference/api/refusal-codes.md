@@ -72,6 +72,7 @@ An ambiguous name lists only visible candidates.
 | `demo_disk_low` | 503 | Ask the operator to expand the VM disk and filesystem above the free-space guard. |
 | `demo_rate_limited` | 429 | Wait for `Retry-After` before more anonymous requests. |
 | `demo_result_too_large` | 400 | Narrow the date range, select fewer columns or aggregate the query. |
+| `engine_out_of_memory` | 503 | The query engine had no memory left for this query, also on a second try. Retry in a few seconds. If it fails again, narrow the period or select fewer columns. |
 | `engine_query_failed` | 400 | The AQL was accepted but the warehouse could not run it. Check the warehouse and the dataset's models with `mb ops doctor --json` and `mb ops run --json`, then retry. |
 | `engine_unavailable` | 502 | Retry after the query engine recovers. |
 | `expiry_too_long` | 400 | Shorten `expires_in_days` to the stated limit. |
@@ -237,7 +238,7 @@ An ambiguous name lists only visible candidates.
 | `sync.uncertain` | 503 | The outcome is not known. Inspect the sync with `mb sync status` before asking again. |
 | `term_not_found` | 404 | Search for terms, then use a returned name or id. |
 | `too_many_live_keys` | 409 | Revoke one of the two live keys before adding another. |
-| `unavailable` | 503 | Retry after a few seconds: the query engine is busy or out of memory, or the authorization, database or audit service has to recover. If a query keeps failing, narrow the period or select fewer columns. |
+| `unavailable` | 503 | Retry after authorization, database or audit service recovery. |
 | `unknown_field` | 400 | Remove the unrecognized body field. |
 | `unknown_filter` | 400 | Use only the documented audit filters. |
 | `unrelated_dimensions` | 400 | Query the unrelated facts separately. |

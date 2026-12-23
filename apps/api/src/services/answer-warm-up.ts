@@ -561,10 +561,13 @@ export function createAnswerWarmUp(deps: {
      * Whether a read failed, as against a refusal a reader of that shape gets
      * too: the engine failed (500 or more), or a 429, which the warm
      * account's queries no longer get from the query rate limit
-     * (rate-limit.ts) but may from anything else that sheds load.
+     * (rate-limit.ts) but may from anything else that sheds load. A query that
+     * ran out of memory was tried twice already: read again and again, it would
+     * hold what readers need.
      */
     const failedOf = (error: unknown) => {
-      const status = (error as { status?: number }).status;
+      const { status, code } = error as { status?: number; code?: string };
+      if (code === "engine_out_of_memory") return false;
       return status === undefined || status >= 500 || status === 429;
     };
     const settle = async (
@@ -675,6 +678,7 @@ export function createAnswerWarmUp(deps: {
               if (failed !== undefined)
                 throw Object.assign(new Error(failed.code), {
                   status: failed.status,
+                  code: failed.code,
                 });
             });
             if (!ok) failures.push({ ...pair, tries: pair.tries + 1 });

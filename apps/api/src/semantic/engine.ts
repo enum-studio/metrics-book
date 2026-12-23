@@ -717,8 +717,10 @@ const RELATIONSHIP_NOT_FOUND =
 const RELATIONSHIP_NOT_FOUND_V2 =
   /^compile AQL for dataset "[^"\n]*": Relationship not found\. Cannot resolve relationship between selected fields/u;
 
-// DuckDB's own refusal when a query needs more than its share of the process.
-const OUT_OF_MEMORY = /^run query: Out of Memory Error: /u;
+// DuckDB's own refusal when a query finds no memory left in its process. A query
+// that filled its scratch disk gets the same error, and would fill it again.
+const OUT_OF_MEMORY =
+  /^run query: Out of Memory Error: (?![^]*max_temp_directory_size)/u;
 
 /** What anfra's refusal says, from its status, code and message. */
 export function refusalReason(
@@ -814,6 +816,7 @@ async function withAnfraResponse<T>(
   let lease: AnfraLease | undefined;
   let release: (() => void) | undefined;
   let retried = false;
+  let outOfMemory: AnfraError | undefined;
   const delivery = { delivered: false };
   try {
     if (operation === "/core.query") {
@@ -880,6 +883,8 @@ async function withAnfraResponse<T>(
           retried = true;
           continue;
         }
+        // The other process is down: the answer is still the first one's.
+        if (sent.refused && outOfMemory !== undefined) throw outOfMemory;
         if (!(cause instanceof AnfraError)) throw cause;
         error = cause;
       }
@@ -894,9 +899,11 @@ async function withAnfraResponse<T>(
       )
         throw error;
       const logger = options.logger ?? createLogger("warn");
-      const full = error.reason === "out_of_memory";
+      if (error.reason === "out_of_memory") outOfMemory = error;
       logger.warn(
-        full ? "retrying anfra out of memory" : "retrying anfra sidecar blip",
+        outOfMemory === undefined
+          ? "retrying anfra sidecar blip"
+          : "retrying anfra out of memory",
         {
           operation,
           kind,
@@ -913,7 +920,11 @@ async function withAnfraResponse<T>(
         signal.throwIfAborted();
       });
       // Another process has its own memory, and fewer queries in it.
-      if (full && options.process === undefined && processes.count() > 1) {
+      if (
+        outOfMemory !== undefined &&
+        options.process === undefined &&
+        processes.count() > 1
+      ) {
         const before = lease.address;
         lease.release();
         lease = processes.take(undefined, before);

@@ -1156,7 +1156,7 @@ it("says the engine is busy, not broken, when a query ran out of memory", async 
   expect(response.status).toBe(503);
   const body = JSON.parse(response.body) as Record<string, unknown>;
   expect(body).toMatchObject({
-    error: "unavailable",
+    error: "engine_out_of_memory",
     message: "The query engine is too busy right now. Try again in a moment.",
   });
   expect(JSON.stringify(body)).toContain("Out of Memory Error");
