@@ -118,7 +118,10 @@ describe("a stored name asked for as a condition", () => {
     "%j finds its own row and no other, as the filter does",
     async (name, index) => {
       const sent = withOneValueConditions(asked(name), () => true);
-      const stays = name.includes("space (") || name.startsWith("repeat (");
+      const stays =
+        /[\n\r]/u.test(name) ||
+        name.includes("space (") ||
+        name.startsWith("repeat (");
       expect(sent?.conditions).toHaveLength(stays ? 0 : 1);
       expect(sent?.filters).toHaveLength(stays ? 1 : 0);
       const own = [[1, (index + 1) * 1000 + index]];
