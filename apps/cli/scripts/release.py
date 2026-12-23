@@ -541,10 +541,10 @@ def collected(root: Path, paths: list[str], run: Runner) -> dict[str, set[str]]:
 def found_by_pytest(root: Path, targets: list[str], run: Runner) -> dict[str, set[str]]:
     """The test ids pytest itself finds in some files or folders, by file."""
     argv = ["uv", "run", "--frozen", "pytest", "--collect-only", "-q"]
-    return test_ids(run([*argv, "-p", "no:cacheprovider", *targets], root))
+    return listed_ids(run([*argv, "-p", "no:cacheprovider", *targets], root))
 
 
-def test_ids(listing: str) -> dict[str, set[str]]:
+def listed_ids(listing: str) -> dict[str, set[str]]:
     ids: dict[str, set[str]] = {}
     for line in listing.splitlines():
         path, separator, test = line.partition("::")
@@ -571,19 +571,26 @@ def pytest_runs(
             return found_by_pytest(root, targets, run)
         except subprocess.CalledProcessError as error:
             # pytest lists what it could collect before it exits on an error.
-            return test_ids(error.output or "")
+            print(error.output or error, file=sys.stderr)
+            return listed_ids(error.output or "")
 
     ids: dict[str, set[str]] = {}
-    for area in sorted({"/".join(path.split("/")[:2]) for path in listed}):
+    left_out: list[str] = []
+    areas: dict[str, list[str]] = {}
+    for path in sorted(listed):
+        areas.setdefault("/".join(path.split("/")[:2]), []).append(path)
+    for area, paths in areas.items():
         ids |= found([area])
-    left_out = [
-        path
-        for path in sorted(set(listed) - set(ids))
-        if TEST_DEFINITION.search((root / path).read_text())
-    ]
-    for path in left_out:
-        ids |= {name: tests for name, tests in found([path]).items() if name == path}
-    outcomes = Outcomes(sorted(ids))
+        by_name = [
+            path
+            for path in paths
+            if path not in ids and TEST_DEFINITION.search((root / path).read_text())
+        ]
+        if by_name:
+            named = found(by_name)
+            ids |= {path: named[path] for path in by_name if path in named}
+            left_out += [path for path in by_name if path not in named]
+    outcomes = Outcomes(sorted([*ids, *left_out]))
     ignored = read_results(results, commit, outcomes, "its log names no test found")
     passed = {
         path: tests <= outcomes.passed.get(path, set()) for path, tests in ids.items()
@@ -595,11 +602,11 @@ def pytest_runs(
         [],
         commit=commit,
         found=len(ids),
-        passed=len(ids) - len(rest) - len(outcomes.failed),
+        passed=len(ids.keys() - rest - outcomes.failed),
         failed=sorted(outcomes.failed),
         partly_run=sorted(path for path in rest if outcomes.passed.get(path)),
         not_run=sorted(path for path in rest if not outcomes.passed.get(path)),
-        not_collected=[path for path in left_out if path not in ids],
+        not_collected=left_out,
         ignored_results=ignored,
     )
 
