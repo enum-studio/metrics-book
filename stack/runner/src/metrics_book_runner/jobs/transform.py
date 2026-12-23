@@ -67,10 +67,11 @@ from metrics_book_runner.artifacts import (
     statuses,
     validate_manifest,
 )
-from metrics_book_runner.baseline import EVALUATOR_PACKAGE, SELECT_STEP, Baseline
+from metrics_book_runner.baseline import SELECT_STEP, Baseline
 from metrics_book_runner.catalog.graph import dbt_model_id
 from metrics_book_runner.context import JobContext, StepFailed
 from metrics_book_runner.dbt_parse import KEPT_PARSE
+from metrics_book_runner.dbt_select import EVALUATOR_PACKAGE
 from metrics_book_runner.disk_floor import (
     FloorWatch,
     build_floor_bytes,
@@ -842,9 +843,9 @@ def skipped_views(
                 PARTIAL_BUILD_VIEW_SKIPPED,
                 "args.select" if "select" in chosen else "args.exclude",
                 (" ".join(views) or shown)[:256],
-                "A view keeps the SQL of its last build, while the policy tag check "
-                "reads the SQL the project has now. So a run builds every view "
-                "whose SQL changed, or whose last SQL is not on record.",
+                "A view or a function keeps the SQL of its last build, while the "
+                "policy tag check reads the SQL the project has now. So a run builds "
+                "each one whose SQL changed, or whose last SQL is not on record.",
                 suggestion,
             )
         ],

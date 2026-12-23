@@ -168,6 +168,9 @@ def stand_in_dbt(cloud: Path, argv: list[str]) -> None:
         nodes[unique_id]["compiled_code"] = compiled(nodes[unique_id], nodes)
         make(cloud, nodes[unique_id])
         results.append(result(unique_id, "success"))
+    results += [
+        result(id, "success") for id in sorted(building) if id.startswith("function.")
+    ]
     failed = bool(script.get("fail_test"))
     for unique_id, node in nodes.items():
         if node["resource_type"] == "test" and unique_id in building:

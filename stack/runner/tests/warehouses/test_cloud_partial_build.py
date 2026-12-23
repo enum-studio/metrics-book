@@ -209,6 +209,25 @@ def test_a_mart_that_was_never_served_is_refused_before_the_build(shop: Shop) ->
     run(shop, select="dim_customers fct_totals")
 
 
+def test_a_function_that_read_a_mart_is_built_when_its_sql_changed(shop: Shop) -> None:
+    """BigQuery keeps the SQL it had, which names an older run's dataset."""
+    folder = shop.project.root / "transform/functions"
+    folder.mkdir()
+    (folder / "schema.yml").write_text(
+        "functions:\n  - name: newest\n    returns: {data_type: int64}\n"
+    )
+    body = "(select max(order_id) from {{ ref('fct_orders') }})"
+    (folder / "newest.sql").write_text(body)
+    run(shop)
+    (folder / "newest.sql").write_text(body.replace("fct_", "stg_"))
+    refusal = refused(shop, RefusalError, select="stg_orders fct_orders")
+    assert refusal.code == "partial_build_view_skipped"
+    assert refusal.value == "function.shop.newest"
+    run(shop, select="stg_orders fct_orders newest")
+    # Its SQL is what it was, and names no mart.
+    run(shop, select="fct_orders")
+
+
 def test_a_first_run_builds_every_mart(shop: Shop) -> None:
     failed = shop.failed(WarehouseRefusal, select="stg_orders fct_orders")
     assert BUILD_STEP not in shop.step_names(failed)
@@ -217,13 +236,14 @@ def test_a_first_run_builds_every_mart(shop: Shop) -> None:
     run(shop, select="stg_orders fct_orders dim_customers")
 
 
+@pytest.mark.parametrize("arguments", [{}, {"full_refresh": True}])
 def test_a_lost_volume_is_named_before_a_mart_that_is_left_out(
-    shop: Shop, tmp_path: Path
+    shop: Shop, tmp_path: Path, arguments: dict[str, object]
 ) -> None:
     """Its rows may be in the dataset of the last run alone."""
     run(shop)
     lose_the_volumes(tmp_path)
-    failed = shop.failed(WarehouseRefusal, select="dim_customers")
+    failed = shop.failed(WarehouseRefusal, select="dim_customers", **arguments)
     assert BUILD_STEP not in shop.step_names(failed)
     assert getattr(shop.error, "code", None) == "build.served_mart_missing"
     assert "fct_orders" in str(getattr(shop.error, "value", None))
@@ -289,8 +309,9 @@ def test_no_run_builds_a_materialized_view_of_a_mart(shop: Shop) -> None:
         assert refusal.suggestion.endswith("a view or a table: stg_kept.")
 
 
-def test_a_view_that_the_project_now_calls_a_table_is_still_a_view(
-    shop: Shop, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("now", ["table", "materialized_view"])
+def test_a_view_that_the_project_now_makes_as_something_else_is_still_a_view(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch, now: str
 ) -> None:
     """BigQuery says so, also where no earlier build is known to compare with."""
     shop.add("intermediate/int_orders", "view", "select * from {{ ref('fct_orders') }}")
@@ -298,15 +319,17 @@ def test_a_view_that_the_project_now_calls_a_table_is_still_a_view(
         "marts/fct_totals", "table", "select count(*) as n from {{ ref('int_orders') }}"
     )
     run(shop)
-    shop.edit("intermediate/int_orders.sql", "'view'", "'table'")
-    shop.cloud.source([(2, "bo")])
+    shop.edit("intermediate/int_orders.sql", "'view'", f"'{now}'")
+    # No materialized view may read a mart.
+    shop.edit("intermediate/int_orders.sql", "fct_orders", "stg_orders")
+    shop.cloud.source([(2, "bo"), (3, "cy")])
     monkeypatch.setattr(transform, "find_baseline", lambda context, chosen: None)
     refusal = refused(shop, select="stg_orders fct_orders fct_totals")
     assert refusal.code == "partial_build_view_skipped"
     assert refusal.value == "model.shop.int_orders"
     run(shop, select="stg_orders fct_orders int_orders fct_totals")
     assert shop.served_marts()["fct_totals"] == [(2,)]
-    # It is a table now, so it may be left out.
+    # It was built as what it is now, so it may be left out.
     run(shop, select="dim_customers")
 
 

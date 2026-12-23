@@ -554,9 +554,11 @@ these points:
   run's dataset even when it is built. One that reads a mart through a plain view counts
   too. Every run refuses it before dbt with `project.unusable` and says to make it a view
   or a table. One that reads no mart is fine.
-- **A view that the project now calls a table is a view until it is built.** So a partial
-  run asks BigQuery which of the models it leaves out are views there, and refuses one that
-  the project makes a table. The manifest of an earlier run may be missing.
+- **A view that the project now makes as something else is a view until it is built.** So a
+  partial run asks BigQuery which of the models it leaves out are views there, and refuses
+  one that the project makes a table or a materialized view. The manifest of an earlier run
+  may be missing. A function whose SQL changed is refused when it is left out, as a view is,
+  on `duckdb` too.
 - **Two answers of dbt must agree.** The marts that dbt built, by its results, are those it
   said it would build. The copy goes by the one, and tags, tests and freshness by the other,
   so a run where they differ is refused before the copy, a whole run too.
@@ -820,12 +822,14 @@ there: `publish()` gets a `replace_served` argument in every adapter.
 - That a policy tag or masked column behaves as on `duckdb`: lineage reads BigQuery's
   SQL, and the masking proofs read DuckDB's.
 - `docs/security/threat_model.md` and the outbound list in `docs/security/agents.md`
-  name the copy, and two risks that stay:
+  name the copy, and three risks that stay:
   - Whoever can write a kept run dataset can change a later number. D5 compares the lake
     with BigQuery by row counts, so a value changed between runs is not noticed, and is
     served when its partition is next read.
   - A query's result stays in a temporary table for about a day, with the values of masked
     columns in it. Only the owner's account can read it.
+  - BigQuery's record of the partitions could show a run's last write and not an earlier
+    one, whose old value would then be served (D5).
 
 ## Tests
 

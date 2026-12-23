@@ -63,6 +63,7 @@ from metrics_book_runner.artifacts import (
 )
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.dbt_select import (
+    EVALUATOR_PACKAGE,
     columns_of,
     depends_on,
     hooks_of,
@@ -78,7 +79,6 @@ from metrics_book_runner.warehouses.run_schemas import run_schema
 SELECT_STEP = "dbt select"
 # mb check builds dbt_project_evaluator on its own to lint the project; a run
 # builds and reads none of it.
-EVALUATOR_PACKAGE = "dbt_project_evaluator"
 # What dbt build runs, and what another node can read.
 BUILT_TYPES = frozenset({"model", "seed", "snapshot", "test", "unit_test", "function"})
 READ_TYPES = frozenset({"model", "seed", "snapshot", "function"})
@@ -650,10 +650,10 @@ def left_out_views(
     building: Collection[str],
     changed_sql: Collection[str] | None,
 ) -> list[str]:
-    """The models, seeds and snapshots this build leaves out that are, or may
-    still be, a view with other SQL than this manifest gives them. The warehouse
-    runs a view's old SQL over the parents this build makes, while the policy tag
-    check traces the new SQL. What was a view and is a table now is still that view
+    """The models, seeds, snapshots and functions this build leaves out that are, or
+    may still be, a view or a function with other SQL than this manifest gives it.
+    The warehouse runs the old SQL over the parents this build makes, while the policy
+    tag check traces the new SQL. What was a view and is a table now is still that view
     until it is built, and so is what takes a view's name. changed_sql None is no
     answer, which leaves every view in doubt.
 
@@ -674,8 +674,12 @@ def left_out_views(
         unique_id
         for unique_id, node in built_nodes(manifest)
         # A unit test's name is free text, and it leaves no view.
-        if unique_id.split(".", 1)[0] in ("model", "seed", "snapshot")
-        and (unique_id in stored or node.get("relation_name") in stored)
+        if unique_id.split(".", 1)[0] in ("model", "seed", "snapshot", "function")
+        and (
+            unique_id.startswith("function.")
+            or unique_id in stored
+            or node.get("relation_name") in stored
+        )
         and unique_id not in building
         # Nothing reads its relation any more.
         and materialized(node) != "ephemeral"

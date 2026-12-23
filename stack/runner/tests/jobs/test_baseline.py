@@ -921,6 +921,14 @@ def test_only_a_view_the_warehouse_may_still_have_is_left_out_with_other_sql(
     assert baseline.left_out_views(start, seeded, {STG_ORDERS}, None) == [
         "seed.shop.stg_items"
     ]
+    # A function keeps its SQL as a view does.
+    function = "function.shop.newest"
+    seeded["functions"] = {function: {"config": {"materialized": "function"}}}
+    assert baseline.left_out_views(start, seeded, {STG_ORDERS}, {function}) == [
+        function
+    ]
+    assert baseline.left_out_views(start, seeded, {function}, {function}) == []
+    assert baseline.left_out_views(start, seeded, set(), set()) == []
     # Without an answer or a baseline every view is in doubt.
     assert baseline.left_out_views(None, now, set(), None) == [STG_ORDERS]
 

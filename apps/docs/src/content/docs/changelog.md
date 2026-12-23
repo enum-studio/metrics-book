@@ -34,6 +34,7 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 
 **Changed**
 
+- A build of part of the project that leaves out a dbt function whose SQL changed is refused with `partial_build_view_skipped`, as it is for a view. The warehouse would keep the function's old SQL. Add the function to `select`.
 - A mart is a `table` or `incremental` model on every warehouse, and `sorted_by` satisfies the date order rule on every warehouse.
 - Syncs work on every project that runs.
 - The shop template builds in BigQuery as it does in DuckDB. Models that need the first day of a week use the new macro `monday_of_week`, because BigQuery starts a week on a Sunday.

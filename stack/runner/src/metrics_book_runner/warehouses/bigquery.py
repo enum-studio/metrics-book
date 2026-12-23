@@ -143,7 +143,7 @@ class BigQueryDriver(Protocol):
     def list_datasets(self, *, include_all: bool = False) -> tuple[str, ...]: ...
     def list_tables(self, dataset: str) -> tuple[TableInfo, ...]: ...
     def table_names(self, dataset: str) -> frozenset[str]: ...
-    def view_names(self, dataset: str) -> frozenset[str]: ...
+    def view_kinds(self, dataset: str) -> dict[str, str]: ...
     def table(self, dataset: str, name: str) -> bigquery.Table | None: ...
     def copy_table(
         self, name: str, source: str, destination: str, location: str
@@ -267,21 +267,21 @@ class GoogleBigQueryDriver:
 
     def table_names(self, dataset: str) -> frozenset[str]:
         """The dataset's tables, without its views, snapshots and the like."""
-        return self._names(dataset, "TABLE")
+        return frozenset(self._kinds(dataset, "TABLE"))
 
-    def view_names(self, dataset: str) -> frozenset[str]:
-        """The dataset's views, materialized ones too."""
-        return self._names(dataset, "VIEW", "MATERIALIZED_VIEW")
+    def view_kinds(self, dataset: str) -> dict[str, str]:
+        """The dataset's views, by name: `view` or `materialized_view`."""
+        return self._kinds(dataset, "VIEW", "MATERIALIZED_VIEW")
 
-    def _names(self, dataset: str, *kinds: str) -> frozenset[str]:
+    def _kinds(self, dataset: str, *kinds: str) -> dict[str, str]:
         cloud_sql.refuse_name(dataset)
-        return frozenset(
-            table.table_id
+        return {
+            table.table_id: table.table_type.lower()
             for table in self.client.list_tables(
                 dataset, timeout=self.job_timeout_seconds, retry=self.retry
             )
             if table.table_type in kinds
-        )
+        }
 
     def _reference(self, dataset: str, name: str) -> bigquery.TableReference:
         return bigquery.DatasetReference(
@@ -771,14 +771,15 @@ class BigQueryWarehouse(PruningWarehouse):
         for dataset in missing:
             driver.create_dataset(dataset, self.location, wanted[dataset])
 
-    def views(self, datasets: Collection[str]) -> set[tuple[str, str]]:
-        """Each view that BigQuery has in these datasets, by dataset and name."""
+    def views(self, datasets: Collection[str]) -> dict[tuple[str, str], str]:
+        """Each view that BigQuery has in these datasets, by dataset and name, and
+        whether it is a `view` or a `materialized_view`."""
         driver = self._driver()
         return {
-            (dataset, name)
+            (dataset, name): kind
             for dataset in sorted(datasets)
             if driver.dataset_exists(dataset)
-            for name in driver.view_names(dataset)
+            for name, kind in driver.view_kinds(dataset).items()
         }
 
     def refuse_missing_served_marts(

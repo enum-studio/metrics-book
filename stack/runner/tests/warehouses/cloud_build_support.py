@@ -191,9 +191,9 @@ class LocalCloud:
     def table_names(self, dataset: str) -> frozenset[str]:
         return frozenset(path.stem for path in (self.folder / dataset).glob("*.arrow"))
 
-    def view_names(self, dataset: str) -> frozenset[str]:
+    def view_kinds(self, dataset: str) -> dict[str, str]:
         views = {path.stem for path in (self.folder / dataset).glob("*.sql")}
-        return frozenset(views) - self.table_names(dataset)
+        return dict.fromkeys(views - self.table_names(dataset), "view")
 
     def list_tables(self, dataset: str) -> tuple[TableInfo, ...]:
         return tuple(

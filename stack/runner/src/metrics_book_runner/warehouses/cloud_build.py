@@ -36,7 +36,11 @@ from metrics_book_runner.artifacts import (
     statuses,
 )
 from metrics_book_runner.context import JobContext, end_step_processes
-from metrics_book_runner.dbt_select import NAMED_VIEWS, depends_on
+from metrics_book_runner.dbt_select import (
+    EVALUATOR_PACKAGE,
+    NAMED_VIEWS,
+    depends_on,
+)
 from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import (
     EngineLimit,
@@ -281,23 +285,51 @@ def view_left_out(
     )
 
 
-def once_views(
+def not_views(
     manifest: Mapping[str, Any], building: Collection[str], project: str
 ) -> dict[str, tuple[str, str]]:
-    """The dataset and name of each node a build leaves out that the project says
-    holds rows. It may have been a view before, and is one until it is built."""
+    """The dataset and name of each node a build leaves out that is no plain view in
+    the project. It may have been one before, and is one until it is built."""
     marts = manifest_mart_nodes(manifest)
     return {
         unique_id: (str(node.get("schema")), str(node.get("alias")))
         for unique_id, node in sorted(manifest["nodes"].items())
         if node["resource_type"] in ("model", "seed", "snapshot")
-        and (node.get("config") or {}).get("materialized")
-        not in ("view", "materialized_view", "ephemeral")
+        and (node.get("config") or {}).get("materialized") not in ("view", "ephemeral")
         and node.get("database") == project
+        # No run builds it (transform.plan), so it was never a view either.
+        and node.get("package_name") != EVALUATOR_PACKAGE
         and unique_id not in building
         # A run's dataset gets a copy of each, which is a table.
         and unique_id not in marts
     }
+
+
+def refuse_kept_views(
+    manifest: Mapping[str, Any],
+    building: Collection[str],
+    arguments: Mapping[str, object],
+    build: "BigQueryWarehouse",
+) -> None:
+    """The manifest of an earlier run may be missing, so BigQuery says what is still a
+    view there."""
+    names = not_views(manifest, building, build.project)
+    views = build.views({dataset for dataset, _ in names.values()})
+    left = [
+        unique_id
+        for unique_id, name in names.items()
+        if name in views
+        and views[name] != manifest["nodes"][unique_id]["config"]["materialized"]
+    ]
+    if left:
+        raise view_left_out(
+            left,
+            arguments,
+            "BigQuery has a view where the project now makes something else of each of "
+            "these. A view may name an older run's marts, so a run that leaves it out "
+            "would read their rows. dbt puts no seed or snapshot in the place of a "
+            "view: drop that view first.",
+        )
 
 
 def refuse_other_marts(
@@ -549,16 +581,7 @@ class CloudBuildWarehouse:
             store_failures=bool((settings.get("flags") or {}).get("store_failures")),
         )
         if "select" in context.args or "exclude" in context.args:
-            once = once_views(manifest, building, self.build.project)
-            views = self.build.views({dataset for dataset, _ in once.values()})
-            if left := [unique_id for unique_id, name in once.items() if name in views]:
-                raise view_left_out(
-                    left,
-                    context.args,
-                    "The project makes each of these a table, and BigQuery still has "
-                    "the view it was before. A view may name an older run's marts, so "
-                    "a run that leaves it out would read their rows.",
-                )
+            refuse_kept_views(manifest, building, context.args, self.build)
         run_id = self.build._run_id
         served = self.serve.current_run()
         # It may refuse, and a run that does drops nothing.

@@ -25,7 +25,11 @@ from metrics_book_runner.warehouses import (
     pipeline_child,
 )
 from metrics_book_runner.warehouses.bigquery import OWNER_VARIABLE
-from metrics_book_runner.warehouses.cloud_build import PREPARE_STEP
+from metrics_book_runner.warehouses.cloud_build import (
+    PREPARE_STEP,
+    Start,
+    refuse_other_marts,
+)
 
 FOREIGN = "publish_foreign_marts"
 
@@ -261,6 +265,32 @@ def test_a_mart_dbt_built_is_never_served_as_it_was_before(
         "dim_customers",
     )
     assert shop.warehouse.current_run() == first
+
+
+def test_the_last_manifest_names_the_marts_of_the_first() -> None:
+    """One that came up during the build was neither built nor left out."""
+
+    def manifest(*names: str) -> dict[str, Any]:
+        return {
+            "metadata": {"project_name": "shop"},
+            "nodes": {
+                f"model.shop.{name}": {
+                    "resource_type": "model",
+                    "package_name": "shop",
+                    "fqn": ["shop", "marts", name],
+                    "alias": name,
+                    "config": {"materialized": "table"},
+                }
+                for name in names
+            },
+        }
+
+    start = Start("run", None, ("built",), frozenset({"left"}), {}, {})
+    results = {"model.shop.built": "success"}
+    refuse_other_marts(start, manifest("built", "left"), results)
+    for names in (("built",), ("built", "left", "new"), ("built", "renamed")):
+        with pytest.raises(WarehouseRefusal, match=r"project\.unusable"):
+            refuse_other_marts(start, manifest(*names), results)
 
 
 def test_a_copy_that_differs_serves_nothing(shop: Shop) -> None:

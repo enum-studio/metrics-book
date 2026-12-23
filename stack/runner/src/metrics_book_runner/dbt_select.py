@@ -90,6 +90,8 @@ COLUMNS_READ = re.compile(
 COLUMN_PROSE = frozenset({"description", "doc_blocks"})
 # Beside the state manifest, where views_manifest goes when it holds more.
 VIEWS_FOLDER = "views"
+# Lints the project in mb check. No run builds it.
+EVALUATOR_PACKAGE = "dbt_project_evaluator"
 # How many views a refusal names before it names the selector for all of them.
 NAMED_VIEWS = 10
 SOURCE_FIELDS = ("database", "schema", "identifier", "quoting", "external")

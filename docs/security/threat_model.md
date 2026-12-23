@@ -7899,8 +7899,9 @@ guard in Phase 7.
   BigQuery a selected run that leaves out a view or a function that reads a mart is
   refused whatever its SQL, because it names the dataset of the run that made it. A
   materialized view of a mart is refused in every run, because dbt never replaces
-  its SQL (`cloud_build.refuse_old_marts`). What the project makes a table and
-  BigQuery still has as a view is refused too when it is left out. These see the
+  its SQL (`cloud_build.refuse_old_marts`). What BigQuery still has as a view
+  and the project now makes as something else is refused too when it is left out,
+  and so is a function whose SQL changed, on every warehouse. These see the
   reads that dbt records: SQL that names a mart without `ref` is reviewed code. The
   marts a BigQuery run built, by dbt's results, must be the ones dbt said it would
   build, or the run is refused before the copy: the copy goes by the one answer and
