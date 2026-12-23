@@ -41,15 +41,16 @@ jobs:
         run: |
           uv run --frozen ruff check .
           uv run --frozen ruff format --check .
-      # Nine file checks that take seconds: no machine-local paths in tracked
+      # Ten file checks that take seconds: no machine-local paths in tracked
       # files, atomic writes, every migration listed in the chain the Postgres
       # suites pin, every function and view a migration creates known to
       # restore, the unique() check against its recorded join shapes, an API
-      # contract the CLI can read, and the two guards that keep a project from
-      # declaring a core setting. testkit/name_guards.py fails this step when
-      # either guard is skipped, pytest fails it when either is renamed, and
+      # contract the CLI can read, monitoring images that match their recorded
+      # evidence, and the two guards that keep a project from declaring a core
+      # setting. testkit/name_guards.py fails this step when either guard is
+      # skipped, pytest fails it when either is renamed, and
       # reserved_name_guards_security_test.py when a line of the two is gone.
-      - name: Public repository, atomic writes, migrations, restore, unique(), API contract and core settings
+      - name: Public repository, atomic writes, migrations, restore, unique(), API contract, monitoring images and core settings
         run: >-
           uv run --frozen pytest -q
           apps/cli/tests/agent_first/test_public_repository.py
@@ -58,6 +59,7 @@ jobs:
           stack/runner/tests/restore_inventory_security_test.py
           apps/cli/tests/agent_first/test_unique_source_shapes.py
           apps/cli/tests/agent_first/test_api_contract.py
+          stack/monitoring/tests/test_probe.py::test_the_evidence_names_the_images_compose_starts
           apps/cli/tests/agent_first/reserved_name_guards_security_test.py
           apps/cli/tests/secrets/host_launch_security_test.py::test_every_compose_interpolation_is_reserved_for_projects
           apps/cli/tests/secrets/test_core_secrets.py::test_every_variable_a_core_container_reads_is_declared_or_not_a_secret

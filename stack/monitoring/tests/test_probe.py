@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 probe = importlib.import_module("probe")
@@ -125,6 +126,33 @@ def test_measurement_sources_exclude_tests_and_unrelated_services() -> None:
         "stack/monitoring/host_metrics.py",
         "stack/compose.yml#services.postgres.image",
     }
+
+
+def test_the_evidence_names_the_images_compose_starts() -> None:
+    """Most monitoring tests start the images in pins.json, not those in compose.
+
+    This reads two files and needs no Docker, so every pull request runs it.
+    """
+    compose = yaml.safe_load((probe.ROOT / "stack/compose.yml").read_text())
+    started = {
+        name: service["image"]
+        for name, service in compose["services"].items()
+        if service.get("profiles") == ["restarts_only"]
+    }
+    pins = json.loads((probe.HERE / "pins.json").read_text())["images"]
+    # The probe measures cAdvisor too, which the stack does not start.
+    recorded = {
+        {"victoria_metrics": "victoriametrics"}.get(name, name): (
+            f"{pin['candidate']}@{pin['index']}"
+        )
+        for name, pin in pins.items()
+        if name != "cadvisor"
+    }
+    assert started == recorded, (
+        "stack/compose.yml starts other monitoring images than pins.json records. "
+        "Run stack/monitoring/probe.py on a server and commit the two files it "
+        "writes in the same pull request"
+    )
 
 
 def test_check_names_stale_measurement_inputs_and_repair_command() -> None:
