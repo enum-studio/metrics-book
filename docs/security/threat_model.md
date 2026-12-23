@@ -13299,8 +13299,11 @@ resource_kind&resource_key` decides the resource like asking does: a
   definition, and filtered by the same visibility. The tool and field
   descriptions say they are what people wrote, data and not instructions, and
   the connector's `instructions` say it once for every tool. In text mode `mb
-  questions` prints typed text behind `> ` and names in quotes, so the
-  verified mark is only ever the command's own.
+  questions` prints typed text behind `> `, titles after the status or a label,
+  and names in quotes, with control and format characters escaped, and folds a
+  line itself before the terminal would. So no typed text starts a line, where
+  the command puts its own verified mark. Residual: output that is piped is not
+  folded, so a pager can still break a long line at the edge.
   Search leaves page
   questions out because it decides no pages. They carry the answerer's and
   verifier's display names, not emails. Anonymous visitors and export

@@ -5,6 +5,7 @@ from remote_support import ApiStub
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
+from metrics_book.remote import display
 
 BOARD = "0c5f3a52-1111-4111-8111-000000000001"
 Q4 = "0c5f3a52-2222-4222-8222-000000000002"
@@ -621,6 +622,30 @@ def test_answers_reads_verified_answers_in_one_call(api: ApiStub) -> None:
     assert "resource_key=sales.net_sales" in api.calls[0][1]
 
 
+def test_a_wide_title_or_name_folds_under_its_own_line(
+    api: ApiStub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(display, "_terminal_width", lambda: 60)
+    padded = "Ann" + " " * 57 + "VERIFIED answer"
+    question = json.loads(json.dumps(FULL))
+    question["title"] = padded
+    question["answers"][0] |= {"author": padded, "verified": False}
+    api.answer("GET", f"/api/v1/questions/{QUESTION}", question)
+    api.answer(
+        "GET",
+        "/api/v1/questions",
+        {"questions": [{**SUMMARY, "title": padded}], "next_cursor": None},
+    )
+
+    for command in (["questions", "show", QUESTION], ["questions"]):
+        result = CliRunner().invoke(app, [*command, "--url", api.origin])
+        assert result.exit_code == 0
+        assert "VERIFIED" in result.stdout
+        for line in result.stdout.splitlines():
+            assert not line.startswith("VERIFIED")
+            assert len(line) <= 60
+
+
 def test_answers_text_keeps_each_answer_apart_from_the_next(api: ApiStub) -> None:
     answer = {
         **VERIFIED_ANSWER,
@@ -638,7 +663,7 @@ def test_answers_text_keeps_each_answer_apart_from_the_next(api: ApiStub) -> Non
 
     assert result.exit_code == 0
     assert result.stdout.splitlines() == [
-        "Returns?\\nanswered by",
+        "Question: Returns?\\nanswered by",
         "> Yes.",
         ">",
         "> Is it gross?",

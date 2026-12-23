@@ -7,7 +7,7 @@ from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.remote import JsonObject
 from metrics_book.remote.client import remote_client
-from metrics_book.remote.display import cell, literal, quoted_block
+from metrics_book.remote.display import cell, folded, literal, quoted_block
 from metrics_book.remote.options import DryRunOption, JsonOption, UrlOption
 from metrics_book.remote.people_content import (
     body_text,
@@ -93,9 +93,9 @@ def _question_text(question: object) -> str:
     # The command's own words come first on a line and typed text after them,
     # quoted, so an answer cannot pass for a verified one.
     lines = [
-        f"[{question.get('status')}] {cell(question.get('title'))}",
+        folded(f"[{question.get('status')}] {cell(question.get('title'))}"),
         f"on {place.get('kind')}:{place.get('key')}" if isinstance(place, dict) else "",
-        cell(reason) if reason else "",
+        folded(cell(reason)) if reason else "",
         "",
         quoted_block(str(body)) if body else "(no details)",
     ]
@@ -104,7 +104,9 @@ def _question_text(question: object) -> str:
             mark = "VERIFIED " if each.get("verified") else ""
             lines += [
                 "",
-                f"{mark}answer {each.get('id')} by {literal(each.get('author'))}",
+                folded(
+                    f"{mark}answer {each.get('id')} by {literal(each.get('author'))}"
+                ),
                 quoted_block(str(each["body"])),
             ]
     return "\n".join(lines)
@@ -411,9 +413,12 @@ def answers(
     )
     text = (
         "\n\n".join(
-            f"{cell(each['question'])}\n{quoted_block(str(each['answer']))}\n"
-            f"answered by {literal(each['answered_by'])}, "
-            f"verified by {literal(each['verified_by'])}"
+            f"{folded(cell(each['question']), first='Question: ')}\n"
+            f"{quoted_block(str(each['answer']))}\n"
+            + folded(
+                f"answered by {literal(each['answered_by'])}, "
+                f"verified by {literal(each['verified_by'])}"
+            )
             for each in found
             if isinstance(each, dict)
         )

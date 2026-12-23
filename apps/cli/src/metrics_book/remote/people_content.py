@@ -10,7 +10,7 @@ from metrics_book.output.result import Result
 from metrics_book.remote import JsonObject, JsonValue
 from metrics_book.remote.access import proposed
 from metrics_book.remote.client import ApiClient
-from metrics_book.remote.display import cell
+from metrics_book.remote.display import cell, folded
 from metrics_book.remote.results import remote_result
 
 RESOURCE_KINDS = ("metric", "dataset", "page", "report")
@@ -170,4 +170,4 @@ def table(headers: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
     lines.extend(
         "  ".join(each.ljust(widths[i]) for i, each in enumerate(row)) for row in cells
     )
-    return "\n".join(line.rstrip() for line in lines)
+    return "\n".join(folded(line) for line in lines)

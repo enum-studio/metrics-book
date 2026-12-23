@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Changed**
+
+- The text output of `mb questions`, `mb saved` and `mb usage` is laid out differently, so a script that reads it needs a look; `--json` is unchanged. In `mb questions` the status or the verified mark comes first on its line, what people typed stands behind `> `, and names are in quotes. In all three a list keeps one row per item, and on a terminal a line that is too wide is folded under itself.
 
 ## 0.5.35 (2026-12-23)
 
