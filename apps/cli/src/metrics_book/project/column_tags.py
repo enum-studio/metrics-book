@@ -10,6 +10,8 @@ sqlglot and says:
   with a reason (`gaps`, `policy_tags.lineage_untagged`);
 - which tagged column passes an upstream column through, unchanged or
   renamed, that lacks the tag (`upward`, `policy_tags.upstream_untagged`);
+- which source column a model reads that no YAML declares, so that it can
+  carry no tag (`undeclared`, `policy_tags.source_column_undeclared`);
 - for `mb tags apply`, every column derived from a column and every column a
   column passes through unchanged.
 
@@ -73,6 +75,11 @@ Artifact = Mapping[str, Any]
 Tags = frozenset[str]
 NONE: Final[Tags] = frozenset()
 LINEAGE: Final = frozenset({"pass_through", "rename", "transformation"})
+# The columns dlt adds to every table it loads: a load's id and a row's place in
+# it. dlt names them, so no value of the source is ever in them.
+DLT_COLUMNS: Final = frozenset(
+    {"_dlt_id", "_dlt_load_id", "_dlt_parent_id", "_dlt_root_id", "_dlt_list_idx"}
+)
 # The edges a value crosses unchanged, along which a tag also goes up.
 UNCHANGED: Final = frozenset({"pass_through", "rename"})
 UNKNOWN_TYPE: Final = "unknown"
@@ -425,6 +432,19 @@ class Upward:
 
 
 @dataclass
+class UndeclaredColumn:
+    """A source column that models read and no YAML declares."""
+
+    source: str
+    name: str
+    address: str
+    # Where dbt read the source from, below its project folder.
+    file: str
+    # The names of the models whose SQL reads it.
+    models: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Lineage:
     """Each column's lineage and what the guard finds on it."""
 
@@ -450,6 +470,8 @@ class Lineage:
     package_hooks: list[PackageHook] = field(default_factory=list)
     # Each incremental model whose later-run SQL mb check could not compile.
     later_unread: list[str] = field(default_factory=list)
+    # Each source column a model reads that no YAML declares, by address.
+    undeclared: list[UndeclaredColumn] = field(default_factory=list)
 
     def effective(self, id: str) -> dict[str, str]:
         """The tags a column carries or must carry, each with its origin, less
@@ -526,6 +548,7 @@ def trace_lineage(
     # all such origins, those of a model that reads its own table included.
     unbuilt: dict[str, str] = {}
     old_rows: set[str] = set()
+    undeclared: dict[str, UndeclaredColumn] = {}
 
     def register(id: str, owner: Artifact, names: Iterable[str]) -> None:
         relation = owner.get("relation_name")
@@ -708,16 +731,19 @@ def trace_lineage(
         names = [c.name for c in listed]
         # Every relation its SQL reads, in each form it compiles to.
         reads: list[str] = []
+        unlisted_reads: set[tuple[str, str]] = set()
         # What a later run of an incremental model compiles, where it differs.
         later = model.get("compiled_code_incremental")
         if isinstance(later, str) and later.strip():
-            reads += trace_model(
+            run = trace_model(
                 CompiledModel(model["name"], str(relation or ""), later, []),
                 schema,
                 dialect,
                 partial,
                 open_relations,
-            ).relations
+            )
+            reads += run.relations
+            unlisted_reads.update(run.undeclared)
         branch = production_branch(model, manifest)
         hooked = hook_reason(model, manifest, everywhere)
         if sql is None or branch or hooked:
@@ -740,6 +766,7 @@ def trace_lineage(
                     kept,
                 )
                 reads += dev.relations
+                unlisted_reads.update(dev.undeclared)
         else:
             trace = trace_model(
                 CompiledModel(model["name"], str(relation or ""), sql, names),
@@ -750,6 +777,7 @@ def trace_lineage(
                 kept,
             )
             reads += trace.relations
+            unlisted_reads.update(trace.undeclared)
             if trace.columns is None and not enforced:
                 result.unlisted[id] = trace.reason
             for name in trace.columns or ():
@@ -788,7 +816,8 @@ def trace_lineage(
                             "does not depend on"
                         )
                     elif owner in complete:
-                        # An undeclared column of a source or seed carries no tag.
+                        # An undeclared column of a source or seed carries no
+                        # tag; `undeclared` names a source's.
                         continue
                     else:
                         result.columns[child].untraced = (
@@ -799,6 +828,15 @@ def trace_lineage(
                 result.parents.setdefault(child, []).append((read, edge.edge_type))
                 if edge.same_value:
                     result.same_value.add((child, read))
+        for read_from, name in unlisted_reads:
+            origin_id = relation_owner[read_from]
+            if origin_id in sources and name not in DLT_COLUMNS:
+                source = sources[origin_id]
+                address = _address(origin_id, source, name)
+                file = str(source.get("original_file_path") or "")
+                undeclared.setdefault(
+                    address, UndeclaredColumn(origin_id, name, address, file)
+                ).models.append(str(model["name"]))
         # Its own relation is not outside: its rows are what earlier runs built.
         outside = [r for r in reads if r not in relations and r != relation]
         if relation in reads:
@@ -933,6 +971,9 @@ def trace_lineage(
             if not complete_model:
                 partial.add(relation)
         _upward(result, id, columns, depends, gives)
+    result.undeclared = [undeclared[address] for address in sorted(undeclared)]
+    for each in result.undeclared:
+        each.models.sort()
     return result
 
 
@@ -1053,6 +1094,25 @@ def gap_text(gap: Gap) -> tuple[str, str]:
         f"mb tags apply {gap.tag} {gap.origin} --downstream; or, when it "
         f"no longer carries the value, meta: {{ declassify: {{ {gap.tag}: "
         f'"<why>" }} }} on {column.address}.',
+    )
+
+
+def undeclared_text(column: UndeclaredColumn) -> tuple[str, str]:
+    """What a `policy_tags.source_column_undeclared` refusal says and its
+    suggestion."""
+    table = column.address.removesuffix(f".{column.name}")
+    shown = ", ".join(column.models[:3])
+    if len(column.models) > 3:
+        shown += f" and {len(column.models) - 3} more"
+    return (
+        f"{column.address} is read by {shown}, and no YAML declares it, so it "
+        "carries no policy tag and its values would show in full",
+        f"Look at what {column.name} holds and declare it under {table}'s "
+        "columns. When it names, reaches or describes a person, give it "
+        f"meta: {{ policy_tags: [<tag>] }}, then run mb tags apply <tag> "
+        f"{column.address} --downstream. When the name in the YAML is an old or "
+        "misspelt one, correct it there and keep its tag. When it is another "
+        "table's column, write that table's name before it in the SQL.",
     )
 
 

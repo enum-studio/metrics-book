@@ -222,14 +222,14 @@ const rangeQuery = z
     compare_to: isoDate.optional(),
   })
   .refine((input) => (input.from === undefined) === (input.to === undefined), {
-    message:
+    error:
       "Send from and to together, or neither for the last 90 days against the same days a year before.",
     path: ["to"],
   })
   .refine(
     (input) => input.from !== undefined || input.compare_from === undefined,
     {
-      message: "Send compare_from and compare_to only with from and to.",
+      error: "Send compare_from and compare_to only with from and to.",
       path: ["compare_from"],
     },
   )
@@ -237,7 +237,7 @@ const rangeQuery = z
     (input) =>
       (input.compare_from === undefined) === (input.compare_to === undefined),
     {
-      message: "Send compare_from and compare_to together, or neither.",
+      error: "Send compare_from and compare_to together, or neither.",
       path: ["compare_to"],
     },
   )
@@ -248,7 +248,7 @@ const rangeQuery = z
       (span(input.from, input.to) >= 0 &&
         span(input.from, input.to) <= LONGEST_DAYS),
     {
-      message: `Send a from on or before to, at most ${String(LONGEST_DAYS)} days apart.`,
+      error: `Send a from on or before to, at most ${String(LONGEST_DAYS)} days apart.`,
       path: ["to"],
     },
   )
@@ -259,7 +259,7 @@ const rangeQuery = z
       (span(input.compare_from, input.compare_to) >= 0 &&
         span(input.compare_from, input.compare_to) <= LONGEST_DAYS),
     {
-      message: `Send a compare_from on or before compare_to, at most ${String(LONGEST_DAYS)} days apart.`,
+      error: `Send a compare_from on or before compare_to, at most ${String(LONGEST_DAYS)} days apart.`,
       path: ["compare_to"],
     },
   );

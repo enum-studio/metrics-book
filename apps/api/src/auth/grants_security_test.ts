@@ -26,8 +26,11 @@ const named = (grants: Readonly<Record<string, readonly GrantLine[]>>) =>
  * Kept by hand: the contract does not say which role an operation needs.
  */
 const ROLE_READS = [
+  // With manage=true an admin reads what every team's home shows.
+  "get_curated_team",
   "get_warehouse_resources",
   "list_alert_editors",
+  "list_curated_teams",
   "list_syncs",
   "read_sync_review",
   "sync_status",
@@ -59,7 +62,7 @@ describe("what an approval page says a grant opens", () => {
         expect(extra.length, operation.operationId).toBeLessThan(2);
         opened.push(`${extra[0] ?? DATA_SCOPE} ${operation.operationId}`);
       }
-    expect(opened.length).toBeGreaterThan(88);
+    expect(opened.length).toBeGreaterThan(90);
     expect(named(CLI_GRANTS)).toEqual(opened.sort());
   });
 

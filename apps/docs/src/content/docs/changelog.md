@@ -9,8 +9,20 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 There is a database migration, which the api applies when it starts.
 
+**To upgrade**
+
+- Run `mb check` with this version before you deploy. In a project that tags a column it now refuses a source column that a model reads and no YAML declares (`policy_tags.source_column_undeclared`). Declare the column, with a policy tag when it points to a person.
+
+**Security**
+
+- A model's row preview, its column profile and the details of its dbt tests now follow a policy tag that is written on a dimension and not on the column it reads, as queries already did. A dimension over several columns gives its tags to each. Before, a reader without the tag saw the column's values there. A tag declared on the column was always followed. `mb check` now names each dimension whose tag its column does not declare (`policy_tags.unplaced_dimension`, a warning): declare the tag on the column too, then run `mb tags apply TAG COLUMN --downstream`.
+
 **Changed**
 
+- `mb check` names each source column a model reads that no YAML declares. Such a column can carry no policy tag, so a model that showed it under a new name would show its values in full. A read in a filter, in a join condition or through a `select *` of the same model counts too.
+- When the YAML tags a source column that the loaded table does not have, the catalog sync names the column in the job's log and on its step. It gave only a count before.
+- Alertmanager moves from v0.34.1 to v0.35.1. A Slack message refused because Slack is busy is now sent again instead of dropped.
+- Monitoring moves to VictoriaMetrics and vmalert v1.159.0 and node_exporter v1.13.1. VictoriaMetrics now keeps a new index for each day: going back to an earlier version keeps the data, but that version cannot find what was stored after the upgrade.
 - Each caller may run 120 declared actions a minute, dry runs included, and have 20 sends to a connection waiting at once. A call with 400 targets counts once, so saving targets and backfilling them with `mb budgets set` work as before. Over a limit the answer is 429 `rate_limited` and says when to try again.
 - A send to a connection leaves only while the person who asked for it is not suspended and still holds the roles they asked with. Otherwise it ends as failed with the reason `access_changed`, and nothing is sent.
 - A target saved after a run that failed, or that only loaded data, waits for the next good run, and the Targets tab says so. The
@@ -26,12 +38,15 @@ There is a database migration, which the api applies when it starts.
 - An HTML app's script reads only the datasets its own queries and filters name, as a `custom` block reads only those it lists. An app that passes `mb build` names them all, so nothing changes for it.
 - What a browser keeps to open a page faster holds a short number for the filters set on other pages. Their values are in it only where the page's own address has them. Records from earlier versions are removed when the app is next opened.
 - `mb alerts recipients --email ADDRESS` finds the person a whole email address belongs to, so you can send them a shared alert. It answers with their name or with nobody, never with an address. The MCP tool `list_alert_recipients` takes `email` too, and the API has `POST /me/alert-recipients`. Each look-up takes 10 queries from your allowance. A signed-in person can learn this way whether an address has access. The page where you connect an app now says that the app sees the names of people and can find who an address belongs to
-- The audit log now has a row for each browser session that somebody ends: signing out (`sign_out`), and ending one or more sessions (`end_session`). It says who ended it and which session it was. A session that runs out by itself writes nothing. If the row cannot be written, a sign-out still goes through and the api's log says so. Only an admin's sign-out while viewing as another person waits for its row
+- The audit log now has a row for each browser session that somebody ends: signing out (`sign_out`), and ending one or more sessions (`end_session`). It says who ended it and which session it was. A session that runs out by itself writes nothing. If the row cannot be written, an ordinary sign-out still goes through and the api's log says so. An admin who signs out while viewing as another person stays signed in then
 - A command line sign-in for an hour (`access:write`, `ops:write` or `secrets:read`) now shows in the admin's list of connected apps and under My connected apps, with its scopes and when it ends. Disconnect it there to end it sooner. That also ends the other `mb` sign-ins approved in the same browser session
-- The page where you approve a command line sign-in now also says what it reads for someone who may read operations: how the stack runs, and the SQL other people ran on data they may read, with the values they filtered by. What a sign-in may do has not changed
+- The page where you approve a command line sign-in now also says what it reads for someone who may read operations: how the stack runs, and the SQL other people ran on data they may read, with the values they filtered by. It also says that a sign-in reads the names and email addresses of the people who own what you may read, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. What a sign-in may do has not changed
+- The page where you connect an app now says that, if you may read operations, the app sees when each data source was loaded, and how each load and the build after it went. It could see that before
 - When two readers ask at the same moment for a query result that was never finished, both are now told to run the query again (`result_publication_failed`). One of them used to be told to try again shortly
 - A tile whose metric has no date stays on a partner's, store's or client's page and says "No value". It used to be listed under "Doesn't apply here"
 - Ending all sessions of a person with more than a hundred old ones now ends every live one. It used to look at a hundred only
+- Reports, page pictures and exports are drawn by Chromium 161, up from 156. The api, the runner, the web app and `mb` move to the newest minor versions of the libraries they use.
+- `mb` refuses an empty label file or shell file with a message that names the file. It used to stop with a Python error.
 
 - Data sources says where each source stands:
   - A source marked `frozen:` reads "One-time copy, 30 Jun 2024". The day comes from the new `copied_on: 2024-06-30` in its `pipeline.yml`.

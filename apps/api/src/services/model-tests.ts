@@ -11,6 +11,7 @@ import { servedRun, type Queryable } from "./freshness.js";
 import { VISIBLE } from "./lineage.js";
 import { servedLineageFlags } from "./lineage-flags.js";
 import { catalogNames } from "./catalog-names.js";
+import { carried } from "./column-tags-sql.js";
 import { type WithheldField, withheldEntries } from "./lineage-untagged.js";
 import {
   authorizeModelPreviewDatasets,
@@ -149,6 +150,8 @@ export const FOLD = (column: string) =>
 // at status, admins included. The flags come from that step's table, never
 // the catalog's copy.
 const FLAGGED = `lower(catalog_node.id) = any($3::text[])`;
+// A dimension's own tag counts on the column it reads, as in a query.
+const TAGS = carried("policy_tags");
 // The catalog nodes a test refers to, by id as the test spells it ($2, which
 // the database folds), and whether the caller sees each one: VISIBLE, with $1
 // the allowed datasets, and not hidden by AML. dbt keeps a model's file name,
@@ -162,7 +165,7 @@ const NODES = `select asked.spelled as id,
                   and not jsonb_exists(coalesce(attrs->'declassified', '{}'::jsonb), 'pii')
                 or ${FLAGGED}
            end) as pii,
-           jsonb_agg(coalesce(attrs->'policy_tags', '[]'::jsonb)) as tags,
+           jsonb_agg(${TAGS}) as tags,
            bool_and(${VISIBLE}
             and not (attrs @> '{"hidden": true}'::jsonb)) as visible
       from (select spelled, ${FOLD("spelled")} as folded
@@ -182,7 +185,7 @@ const COLUMNS = `select model.spelled as model, named.spelled as name,
                   and not jsonb_exists(coalesce(attrs->'declassified', '{}'::jsonb), 'pii')
                 or ${FLAGGED}
            end) as pii,
-           coalesce(attrs->'policy_tags', '[]'::jsonb) as tags,
+           ${TAGS} as tags,
            (${VISIBLE}
             and not (attrs @> '{"hidden": true}'::jsonb)) as visible
       from (select spelled, ${FOLD("spelled")} as folded
@@ -213,7 +216,7 @@ const SQL_READS = `with spoken as (
                   and not jsonb_exists(coalesce(attrs->'declassified', '{}'::jsonb), 'pii')
                 or ${FLAGGED}
            end) as pii,
-           coalesce(attrs->'policy_tags', '[]'::jsonb) as tags,
+           ${TAGS} as tags,
            (${VISIBLE}
             and not (attrs @> '{"hidden": true}'::jsonb)) as visible
       from (select catalog_node.*,

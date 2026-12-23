@@ -193,6 +193,7 @@ def apply_policy_tags(
     blocks: tuple[AmlBlock, ...],
     warnings: dict[str, int] | None = None,
     *,
+    missing: list[str] | None = None,
     catalog: Artifact | None = None,
     dialect: str | None = None,
     flags: "Flags | None" = None,
@@ -205,8 +206,9 @@ def apply_policy_tags(
 
     `manifest` is None when the graph has no dbt layer. `warnings` counts,
     under `policy_tags`, the source column tags that name no column of a
-    loaded raw table. `flags` are the run's lineage flags the
-    policy_tag_lineage step wrote before publish; they are copied onto
+    loaded raw table, and `missing` takes the name of each. `flags` are the
+    run's lineage flags the policy_tag_lineage step wrote before publish; they
+    are copied onto
     `policy_tags_lineage_untagged` and `policy_tags_lineage` for display
     only, since every data exit reads them from that step's table. Without
     them and with `dialect`, the warehouse's SQL dialect, it runs the lineage
@@ -221,7 +223,11 @@ def apply_policy_tags(
     }
     masks = {name: str(attrs["mask"]) for name, attrs in attrs_of.items()}
     if manifest is not None:
-        _transform_tags(graph, manifest, policies, every, found, warnings)
+        unmatched = _transform_tags(graph, manifest, policies, every, found)
+        if unmatched and warnings is not None:
+            warnings[WARNING] = warnings.get(WARNING, 0) + len(unmatched)
+        if missing is not None:
+            missing += unmatched
     _semantic_tags(graph, blocks, every, found, masks)
     for id in sorted(found.tags.keys() | found.declassified.keys()):
         node = graph.nodes.get(id)
@@ -496,9 +502,9 @@ def _transform_tags(
     policies: Mapping[str, PolicyTag],
     every: Tags,
     found: _Found,
-    warnings: dict[str, int] | None,
-) -> None:
-    """Each raw and dbt column's own declared tags, and nothing more.
+) -> list[str]:
+    """Each raw and dbt column's own declared tags, and nothing more. Returns
+    each tagged source column that its loaded table does not have.
 
     A source column's tags go on the raw column dlt loaded, a project model
     column's on its dbt column, matched by name without case. No tag is
@@ -514,7 +520,7 @@ def _transform_tags(
         if item.kind == "raw_column":
             table = id.removesuffix(item.name)
             raw_columns.setdefault((table, item.name.lower()), id)
-    missing = 0
+    missing: list[str] = []
     for source in sources.values():
         loaded = raw_table_id(source["schema"], source["identifier"]) in graph.nodes
         prefix = raw_column_id(source["schema"], source["identifier"], "")
@@ -526,9 +532,7 @@ def _transform_tags(
             if raw is not None:
                 tags[raw] = tags.get(raw, NONE) | direct
             elif loaded:
-                missing += 1
-    if missing and warnings is not None:
-        warnings[WARNING] = warnings.get(WARNING, 0) + missing
+                missing.append(f"{source['source_name']}.{source['name']}.{name}")
 
     contained: dict[str, list[str]] = {}
     for edge in graph.edges:
@@ -579,6 +583,7 @@ def _transform_tags(
             tags_of = given(id, frozenset())
             for key in _relation_keys(relation):
                 found.relations[key] = found.relations.get(key, NONE) | tags_of
+    return missing
 
 
 def _relation_keys(relation: str) -> list[str]:

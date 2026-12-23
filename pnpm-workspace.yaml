@@ -47,3 +47,7 @@ overrides:
   # and the selector enums svgo reads, with the same values; it drops only the
   # CommonJS build, and svgo imports it as an ES module.
   "css-what@<8.1.0": 8.1.0
+  # Six advisories in domutils (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr and
+  # four more) are fixed in 4.1.0. svgo 4.1, its newest, pins css-select 6,
+  # which pins domutils 3. css-select 7 takes domutils 4 and css-what 8.
+  "css-select@<7.0.0": 7.0.0

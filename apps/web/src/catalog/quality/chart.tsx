@@ -86,6 +86,7 @@ export function qualityChartOption(
   const low = Math.max(0, Math.floor((Math.min(100, ...all) - 5) / 10) * 10);
   return {
     animation: false,
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- its successor measures the labels another way and moves the plot
     grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
     tooltip: {
       trigger: "axis",
