@@ -5704,18 +5704,22 @@ const LISTS_RULE =
 const clipped = (text: string) =>
   text.length > 2_000 ? `${text.slice(0, 2_000)}...` : text;
 
-/** What a page's reader calls a measure: its metric's label, or how it is written. */
+/**
+ * What a page's reader calls a measure: its metric's label, or how it is written,
+ * or the name the query gives it where that is long.
+ */
 const calledBy =
   ({ metrics = [] }: Pick<ShowDataset, "metrics">) =>
   (measure: string) => {
-    const written = measure.replace(/^\w+\s*:\s*/, "");
+    const given = /^(\w+)\s*:\s*/.exec(measure);
+    const written = measure.slice(given?.[0].length ?? 0);
     const name = /^[a-zA-Z_]\w*(?=\s*(?:\||$))/.exec(written)?.[0];
     const metric = metrics.find((each) => each.name === name);
     // A hidden metric keeps the name the caller wrote.
     return metric && !metric.hidden
       ? (metric.label ?? metric.name)
       : written.length > 80
-        ? `${written.slice(0, 80)}...`
+        ? (given?.[1] ?? `${written.slice(0, 80)}...`)
         : written;
   };
 

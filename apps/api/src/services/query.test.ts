@@ -1946,7 +1946,7 @@ it("refuses measures one query would answer wrong, and says when it cannot tell"
     });
     // A page's reader sees the message.
     expect((refused as ServiceError).message).toContain(
-      "cannot be shown together yet. Each number is right",
+      "a and b cannot be shown together yet. Each number is right",
     );
     // The next query to send is in the refusal, word for word.
     const suggestion = (refused as ServiceError).suggestion ?? "";
