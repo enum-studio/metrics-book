@@ -30,7 +30,7 @@ sections:
           about:
             - question: Where does each euro of sales go?
             - question: What did the goods we sold cost us?
-            - question: What do shipping, payment fees and returns cost us?
+            - question: What do fulfilment and returns cost us?
             - question: Can I see the profit and loss month by month?
           lines:
             - section: Sales and goods

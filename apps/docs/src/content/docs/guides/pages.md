@@ -79,7 +79,7 @@ refuse both keys.
 | `opens` in a row with a question | `{split: <dimension>}`, one of the dimensions in the table's `rows` list, where the answer needs that button. A period is never named |
 | any other key in a row | a [documentation section for blocks](/docs/guides/conventions/#what-a-block-documents), one line of at most 500 characters |
 
-Write what a colleague would type rather than the metric's name, only what the block answers as it opens or after one of its own buttons, and no figure. Another word for a metric or a value, such as Facebook for Meta, belongs in the definition. Leave `title` out where the section's title already names the block. An agent may draft a block's questions for a person to review, and never makes up a `decision` or an `action`.
+Write what a colleague would type rather than the metric's name, only what the block answers as it opens or after one of its own buttons, and no figure. Ask only for what a reader can see in the block: a share per country answers who buys the largest share, not who buys most, and two costs drawn as one line answer for the line, not for one of them. Another word for a metric or a value, such as Facebook for Meta, belongs in the definition. It means the same thing, not a part of it: an iPad is one kind of tablet. Leave `title` out where the section's title already names the block. An agent may draft a block's questions for a person to review, and never makes up a `decision` or an `action`.
 
 Everyone who may open a page can read its title and its sections' titles, whatever figures of it they get. Put no limited figure's name or value in either.
 

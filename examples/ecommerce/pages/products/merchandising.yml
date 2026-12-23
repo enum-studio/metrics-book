@@ -15,7 +15,7 @@ sections:
           about:
             - question: How much of what we sell goes at full price?
             - question: How hard are we marking prices down?
-            - question: Which countries buy the most at full price?
+            - question: Which countries buy the largest share at full price?
           breakdown: country
           query_together: true
           metrics:

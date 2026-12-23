@@ -271,7 +271,9 @@ metric average_order_value_excl_vat {
   variance", not "plan variance". Another word for a stored value, such as
   Facebook for Meta, goes beside its name in `value_names` of
   `semantic/metric_values.yml`, `{name: Meta Ads, also_called: [Facebook]}`,
-  never in a metric's description or a page.
+  never in a metric's description or a page. Give only words that mean the same
+  thing, not a part of it or a neighbour: an iPad is one kind of tablet, and in a
+  shop a voucher is often a discount code rather than a gift card.
 - **Short name**: what people say out loud, such as "Visits" for "Total confirmed
   visits". Add it when the label is too long for a tile. The label keeps saying
   exactly what the number is.
@@ -327,6 +329,9 @@ A good question line:
   the metric's name, short name and "Also called".
 - Write only what the block answers as it opens, or after pressing one of its
   own buttons. Where that is a button of a table's `rows`, name it with `opens:`.
+- Ask only for what a reader can see in the block. A share per country answers
+  "which country buys the largest share", not "which buys the most". Two costs
+  drawn as one line answer for the line, not for one of them.
 - Leave out another word for a metric or a value, such as Facebook for Meta. It
   belongs in the definition, where every block gets it.
 - State no figure. It will be wrong next month.
