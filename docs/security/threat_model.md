@@ -3082,8 +3082,8 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
     build environment and the runner's, and a `ref()` in a branch not taken at
     compile, which records no `depends_on` edge (`execute` is the same in
     compile and run and is not one of them); `mb check` compiles on DuckDB,
-    the only warehouse that builds today, so once a cloud warehouse builds, its
-    project can first see a refusal at `mb build`; and the transform job does not yet recheck the run's own
+    so a project that builds in BigQuery can first see a refusal at `mb build`;
+    and the transform job does not yet recheck the run's own
     compiled manifest before publish; and moving a model or dataset out of a
     restricted domain is an edit to `transform/` or `semantic/`, listed by
     `domains.changed` and reviewed through the CODEOWNERS paths
@@ -6288,7 +6288,7 @@ count across the next seven days exceeds that budget. The installed CLI prefers
 its bundled runner manifest over adjacent files when selecting release image
 extras. Unknown and non-text warehouse types select no extra; stack.yml refuses
 them. Offline dbt stand-ins exercise parsing without real credentials. BigQuery
-and Snowflake remain planned until real-account tests pass.
+builds as early access until a real-account run passes. Snowflake is refused.
 
 The planned Snowflake adapter holds `WAREHOUSE_SNOWFLAKE_PRIVATE_KEY`
 in jobs. A dlt child inherits only
@@ -7167,8 +7167,9 @@ payload and releasing the lease. An expired lease permits no load.
 A sync reads one published run's files, never raw or build data, and uses no
 warehouse login. Those files are read-only to the sync uid, which cannot open the
 build database or a mart no sync may read.
-BigQuery and Snowflake projects are refused today. When they build, syncs read
-the same sealed DuckDB generation, so no cloud reader account is needed.
+A project that builds in BigQuery syncs from the same sealed DuckDB generation:
+the sync gets no cloud credential, and there is no cloud reader account.
+A Snowflake project is refused.
 The delivery session also refuses run, resume and preview before admission.
 This records a failed sync run step with the registered code, without an
 API authorization request, decision audit, read grant or quota reservation.
@@ -8415,8 +8416,8 @@ Crossing: source systems' APIs and databases, embedding requests.
 `egress` has no list of allowed hosts, so a compromised `jobs` can send what it
 reads anywhere.
 
-- The planned BigQuery adapter reads one owner service account JSON variable
-  in `jobs` only. dlt inherits only the owner's variable. dbt
+- A project that builds in BigQuery (early access) has one owner service account
+  JSON variable, in `jobs` only. dlt inherits only the owner's variable. dbt
   receives three derived secret variables; its profile contains references.
   These references are not a boundary against project code.
   A dbt model can read its profile's resolved credential
@@ -8440,13 +8441,34 @@ reads anywhere.
   combinations of leap year and first weekday. It counts schedules only; runs
   started by hand get what the busiest day leaves free, counted by request_chain.
   Server enforcement, IAM isolation and byte-cap refusal require the
-  real-account run. BigQuery stays planned until that passes.
-  Two risks will stay once BigQuery builds and its marts are copied into DuckDB
-  (`docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`). Whoever can write a
-  retained run dataset can change a later number: the copy compares row counts,
-  so a value changed between runs is not noticed. And a query's result stays
-  about a day in a temporary table that only the owner's account can read, with
-  the values of masked columns in it.
+  real-account run. BigQuery stays early access until that passes.
+- The `marts_copy` step brings the finished marts of a BigQuery build into the
+  DuckLake (`docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`, D4). It runs
+  after dbt's tests, as the step identity, under `python -I`, with core code only.
+  It holds the owner's credential, which it reads from a pipe: the value is in no
+  argument, environment, log line or step record, and an error names a code and
+  the mart, never the provider's text. Its environment is a list of its own, so it
+  gets none of the project's secrets. The runner ends every process of the step
+  identity before it, and stops if one is left, because dbt and dlt ran the
+  project's code as that identity. The `lake_` steps get no credential.
+  It connects to three fixed hosts: `oauth2.googleapis.com`,
+  `bigquery.googleapis.com` and `bigquerystorage.googleapis.com`. `egress` does not
+  hold it to them; the code does. Its bytes are bounded by
+  `max_copy_bytes_per_run` and reserved in the day's allowance before a row is read.
+  Column names and types reach SQL only as quoted identifiers and through the
+  core's own type table. The catalog it writes is as untrusted to the supervisor
+  as the one a DuckDB build writes, and publish checks it the same way.
+- Before dlt loads and before dbt builds, the core makes every dataset they will
+  use; for dbt it reads them from dbt's own parse. dbt or dlt would make a missing
+  one that every Viewer of the Google Cloud project can read. A model in another
+  Google Cloud project refuses before the build. SQL in a project's own hook can
+  still make a dataset: that is reviewed code with the owner's credential.
+- Two risks stay with a BigQuery build. Whoever can write a retained run dataset
+  can change a later number: an incremental mart of the next run starts from the
+  served run's dataset, and the copy compares row counts, so a value changed
+  between runs is not noticed. And a query's result stays about a day in a
+  temporary table that only the owner's account can read, with the values of
+  masked columns in it.
 - `jobs` is on `egress`. Each source's credentials are in the jobs
   container's own secrets, which no other container can decrypt.
 - Raw columns tagged `meta: {pii: true}` stay out of marts unless their

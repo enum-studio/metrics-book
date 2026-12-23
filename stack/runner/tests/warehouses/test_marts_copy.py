@@ -22,6 +22,7 @@ from metrics_book.project import Project
 from metrics_book.project.bigquery_types import lake_type
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses.cloud_source import SourceTable
+from metrics_book_runner.warehouses.marts_copy import time_limit
 
 UTC = datetime.UTC
 MOMENT = datetime.datetime(2025, 12, 31, 23, 30, 0, 123456)
@@ -137,7 +138,6 @@ def test_each_mart_is_one_bounded_query_that_names_its_columns(copier: Copier) -
             "sql": "select `order_id`, `ordered_at` from `marts__run`.`fct_orders`",
             "maximum_bytes_billed": 10**9,
             "job_timeout_ms": "60000",
-            "use_query_cache": True,
             "job_retry": None,
             "result": {"timeout": 60, "job_retry": None},
         }
@@ -167,41 +167,33 @@ def test_a_second_run_replaces_what_it_copies_and_leaves_the_rest(
     assert copier.rows(counted + "dim_days") == [(4, 3)]
 
 
-def test_rows_that_differ_are_read_again_and_then_kept(copier: Copier) -> None:
-    copier.give("fct_orders", order_batches(8))
-    copier.give("fct_orders", order_batches(10), read=1)
-    copier.copy(orders(10))
-    assert copier.rows("select count(*) from lake.marts.fct_orders") == [(10,)]
-    # The second read is a read of the table, not of the first one's result.
-    assert [query["use_query_cache"] for query in copier.saw["queries"]] == [
-        True,
-        False,
-    ]
-
-
-@pytest.mark.parametrize(("limit", "reads"), [(2000, 2), (1999, 1)])
-def test_rows_that_still_differ_drop_every_mart(
-    copier: Copier, limit: int, reads: int
+@pytest.mark.parametrize("arrived", [8, 12])
+def test_another_number_of_rows_drops_every_mart_after_one_read(
+    copier: Copier, arrived: int
 ) -> None:
     copier.give("dim_days", order_batches(4))
     copier.copy(orders(4, "dim_days"))
     copier.give("dim_days", order_batches(6))
-    copier.give("fct_orders", order_batches(8))
-    small = SourceTable("dim_days", orders(6).columns, 6, 0)
+    copier.give("fct_orders", order_batches(arrived))
     with pytest.raises(StepRefusal) as refused:
-        copier.copy(small, orders(10), limit=limit)
+        copier.copy(orders(6, "dim_days"), orders(10))
     assert refused.value.code == "copy.rows_differ"
     assert (refused.value.refused.field, refused.value.refused.value) == (
         "fct_orders",
         10,
     )
-    # A second read stays within the limit on what one run copies.
+    # No other run writes the dataset, so a second read would say the same.
     marts = [query["mart"] for query in copier.saw["queries"]]
-    assert marts == ["dim_days", *["fct_orders"] * reads]
+    assert marts == ["dim_days", "fct_orders"]
     assert copier.rows("select count(*) from lake.marts.dim_days") == [(4,)]
     assert copier.rows(
         "select table_name from duckdb_tables() where schema_name = 'marts'"
     ) == [("dim_days",)]
+
+
+@pytest.mark.parametrize(("gibibytes", "hours"), [(0, 4), (50, 4), (10 * 1024, 291.3)])
+def test_a_copy_has_the_time_its_bytes_need(gibibytes: int, hours: float) -> None:
+    assert time_limit(gibibytes * 1024**3) / 3600 == pytest.approx(hours, abs=0.1)
 
 
 @pytest.fixture

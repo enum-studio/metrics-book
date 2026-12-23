@@ -1,0 +1,194 @@
+"""What a build in BigQuery may never do: show the owner's credential, watch or hand
+it to a lake step, make a dataset others can read, or drop one that is not its own."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from bigquery_support import OWNER_EMAIL
+from cloud_build_support import Shop, run_schema
+from marts_copy_support import key_digest
+from warehouses_support import served_path
+
+from metrics_book_runner.context import is_lake_step
+from metrics_book_runner.jobs.transform import BUILD_STEP
+from metrics_book_runner.refusals import StepRefusal
+from metrics_book_runner.warehouses import WarehouseRefusal, pipeline_child
+from metrics_book_runner.warehouses.bigquery import OWNER_VARIABLE
+from metrics_book_runner.warehouses.cloud_build import PREPARE_STEP
+
+FOREIGN = "publish_foreign_marts"
+
+
+@pytest.fixture
+def shop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Shop:
+    return Shop(tmp_path, monkeypatch)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_credential_reaches_the_copy_alone_and_no_record_of_it(
+    shop: Shop, capfd: pytest.CaptureFixture[str], fails: bool
+) -> None:
+    key = json.loads(os.environ[OWNER_VARIABLE])["private_key"]
+    shop.cloud.source([(1, "ann")])
+    if fails:
+        shop.cloud.script(stream_error="cut: " + os.environ[OWNER_VARIABLE])
+        shop.failed(StepRefusal)
+        assert_no_key(key, str(shop.error))
+    else:
+        shop.run()
+    saw = json.loads((shop.cloud.folder / "saw.json").read_text())
+    assert saw["key_digest"] == key_digest(key)
+    assert OWNER_VARIABLE not in saw["environment"]
+    assert_no_key(key, json.dumps([saw["environment"], saw["arguments"]]))
+    assert_no_key(key, "".join(capfd.readouterr()))
+    assert_no_key(key, json.dumps(shop.ledger.steps))
+
+
+def assert_no_key(key: str, text: str) -> None:
+    # A line of it, however the text it stands in was quoted.
+    assert not any(line in text for line in key.splitlines()[1:-1])
+
+
+def test_nothing_that_is_served_names_the_cloud(shop: Shop, tmp_path: Path) -> None:
+    shop.cloud.source([(1, "ann")])
+    shop.run()
+    assert served_path(shop.warehouse.serve).exists()
+    for path in (tmp_path / "anfra_config").rglob("*"):
+        if path.is_file():
+            content = path.read_bytes()
+            assert b"bigquery" not in content.lower(), path.name
+            assert OWNER_EMAIL.encode() not in content, path.name
+
+
+def test_only_the_steps_that_submit_jobs_are_monitored(shop: Shop) -> None:
+    """A lake step runs no job, and the copy reserves its bytes itself. A monitor on
+    either would refuse the program and end the run."""
+    shop.cloud.source([(1, "ann")])
+    context = shop.build()
+    names = [
+        step["name"]
+        for step in shop.ledger.steps
+        if step["kind"] == "dbt_build" and step["run_id"] == context.run_id
+    ]
+    assert names == [
+        "dbt select",
+        BUILD_STEP,
+        "lake_prepare",
+        "marts_copy",
+        "lake_maintain",
+    ]
+    assert shop.warehouse.local.monitored == ["dbt_build", "dbt_build"]
+    assert not is_lake_step("dbt build", "dbt_build")
+    # A pipeline that takes a lake step's name is monitored all the same.
+    assert not is_lake_step("lake_prepare", "dlt_pipeline")
+
+
+def test_the_select_step_runs_under_the_monitor_and_nothing_else_new_does() -> None:
+    script = pipeline_child.SELECT_SCRIPT
+    argv = pipeline_child.monitored_command([sys.executable, "-I", script, "x"])
+    assert argv[-2:] == ["dbt_select", "x"]
+    for other in (
+        [sys.executable, "-I", script + "x"],
+        [sys.executable, script],
+        [script],
+    ):
+        with pytest.raises(RuntimeError, match="unknown_entrypoint"):
+            pipeline_child.monitored_command(other)
+
+
+def test_every_dataset_is_made_before_dbt_and_for_the_owner(shop: Shop) -> None:
+    shop.cloud.source([(1, "ann")])
+    context = shop.context()
+    context.warehouse.prepare_load(["raw_shop"])
+    # The one dlt stages a merge in too.
+    assert {"raw_shop", "raw_shop_staging"} <= set(shop.cloud.list_datasets())
+    # The stand-in for dbt stops on a dataset it would have to make.
+    run = shop.run()
+    assert {"staging", run_schema(run)} <= set(shop.cloud.list_datasets())
+    assert all(map(shop.cloud.dataset_owned, shop.cloud.list_datasets()))
+
+
+@pytest.mark.parametrize("dataset", ["raw_shop", "staging"])
+def test_a_dataset_others_can_read_takes_no_rows(shop: Shop, dataset: str) -> None:
+    context = shop.context()
+    context.warehouse.prepare_load([dataset])
+    path = shop.cloud.folder / dataset / "dataset.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "owned": False}))
+    with pytest.raises(WarehouseRefusal, match=f"^{FOREIGN}"):
+        context.warehouse.prepare_load([dataset])
+    if dataset == "staging":
+        failed = shop.failed(WarehouseRefusal)
+        assert BUILD_STEP not in shop.step_names(failed)
+        assert shop.step(failed, PREPARE_STEP)["detail"]["error"] == FOREIGN
+
+
+def test_a_model_in_another_cloud_project_refuses_before_dbt_builds(
+    shop: Shop,
+) -> None:
+    """The project's own macro keeps every mart in the target project, so only
+    another layer's model can name one."""
+    path = shop.project.root / "transform/models/staging/stg_orders.sql"
+    path.write_text(path.read_text().replace("(mater", "(database='other', mater"))
+    failed = shop.failed(WarehouseRefusal)
+    assert "model.shop.stg_orders" in str(shop.error)
+    assert BUILD_STEP not in shop.step_names(failed)
+    # Its own dataset, which dbt_environment makes for the owner before the parse.
+    assert shop.cloud.runs() == {run_schema(failed.run_id)}
+
+
+def test_another_installations_datasets_are_never_dropped(shop: Shop) -> None:
+    shop.cloud.source([(1, "ann")])
+    shop.run()
+    theirs = {}
+    for name, change in {
+        "marts__aaaaaaaaaaaa": {"mb_installation": "another"},
+        "marts__bbbbbbbbbbbb": None,
+    }.items():
+        labels = {"made_by": "a_person"}
+        if change is not None:
+            own = next(iter(shop.cloud.runs()))
+            labels = {**shop.cloud.dataset_labels(own), **change}
+        shop.cloud.create_dataset(name, "EU", labels)
+        theirs[name] = labels
+    shop.run()
+    shop.warehouse.prune_published()
+    assert theirs.keys() <= shop.cloud.runs()
+
+
+def test_a_process_of_the_project_ends_before_the_copy_starts(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shop.cloud.source([(1, "ann")])
+    order: list[str] = []
+    monkeypatch.setattr(
+        "metrics_book_runner.warehouses.cloud_build.end_step_processes",
+        lambda: order.append("ended"),
+    )
+    original = subprocess.Popen
+
+    class Watched(original):  # type: ignore[misc,valid-type]
+        def __init__(self, args: object, *rest: object, **options: object) -> None:
+            for name in ("lake_step.py", "child.py", "/dbt"):
+                if isinstance(args, list) and any(
+                    str(each).endswith(name) for each in args[:4]
+                ):
+                    order.append(name)
+            super().__init__(args, *rest, **options)
+
+    monkeypatch.setattr(subprocess, "Popen", Watched)
+    shop.build()
+    assert "ended" in order
+    after = order[order.index("ended") + 1 :]
+    assert "child.py" in after
+    assert "/dbt" not in after
+
+
+def test_a_copy_that_differs_serves_nothing(shop: Shop) -> None:
+    shop.cloud.source([(1, "ann")])
+    shop.cloud.miscount = 1
+    shop.failed(StepRefusal)
+    assert shop.warehouse.current_run() is None

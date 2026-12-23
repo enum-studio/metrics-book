@@ -6,10 +6,11 @@ environment. Only the two clients are stood in for, by the `clients` argument of
 that main. No argument, setting or environment variable of a run reaches it, so the
 stand-in is a script this module writes and a test points the supervisor at.
 
-A stand-in reads Arrow files the test wrote: `<mart>.0.arrow` for the first query of
-a mart and `<mart>.1.arrow` for the second. It writes what it saw to saw.json.
+A stand-in reads Arrow files the test wrote, `<mart>.arrow` for each mart or, where
+the dataset has a folder, `<dataset>/<mart>.arrow`. It writes what it saw to saw.json.
 """
 
+import hashlib
 import inspect
 import json
 import os
@@ -57,8 +58,8 @@ def bound(method: Any, *args: Any, **options: Any) -> dict[str, Any]:
 
 
 class StandInJob:
-    def __init__(self, stand_in: "StandIn", mart: str, read: int) -> None:
-        self.stand_in, self.mart, self.read = stand_in, mart, read
+    def __init__(self, stand_in: "StandIn", dataset: str, mart: str) -> None:
+        self.stand_in, self.dataset, self.mart = stand_in, dataset, mart
 
     def result(self, **options: Any) -> "StandInJob":
         call = bound(QueryJob.result, **options)
@@ -77,9 +78,10 @@ class StandInJob:
         if made := self.stand_in.script.get("made_batches"):
             yield from self.made(made)
             return
-        file = self.stand_in.folder / f"{self.mart}.{self.read}.arrow"
-        if not file.exists():
-            file = file.with_name(f"{self.mart}.0.arrow")
+        folder = self.stand_in.folder
+        if (folder / self.dataset).is_dir():
+            folder /= self.dataset
+        file = folder / f"{self.mart}.arrow"
         with pa.ipc.open_stream(file.read_bytes()) as reader:
             for index, batch in enumerate(reader):
                 if index and self.stand_in.script.get("kill") == "during":
@@ -125,6 +127,7 @@ class StandIn:
     ) -> tuple[Any, Any]:
         self.saw["source"] = dict(source)
         self.saw["has_credential"] = account["private_key"] == SECRET_TEXT
+        self.saw["key_digest"] = key_digest(account["private_key"])
         self.write()
         if self.script.get("kill") == "before":
             os.kill(os.getpid(), signal.SIGKILL)
@@ -133,17 +136,15 @@ class StandIn:
     def query(self, sql: str, **options: Any) -> StandInJob:
         call = bound(bigquery.Client.query, sql, **options)
         config = call["job_config"]
-        found = re.search(r"`\.`([a-z0-9_]+)`$", sql)
+        found = re.search(r"`([a-z0-9_]+)`\.`([a-z0-9_]+)`$", sql)
         assert found is not None
-        mart = found[1]
-        read = sum(query["mart"] == mart for query in self.saw["queries"])
+        dataset, mart = found.groups()
         self.saw["queries"].append(
             {
                 "mart": mart,
                 "sql": sql,
                 "maximum_bytes_billed": config.maximum_bytes_billed,
                 "job_timeout_ms": config.job_timeout_ms,
-                "use_query_cache": config.use_query_cache,
                 "job_retry": call["job_retry"],
             }
         )
@@ -156,7 +157,7 @@ class StandIn:
                 f"a row said {SECRET_TEXT}",
                 errors=[{"reason": reason, "message": SECRET_TEXT}],
             )
-        return StandInJob(self, mart, read)
+        return StandInJob(self, dataset, mart)
 
 
 def stand_in(folder: str) -> NoReturn:
@@ -206,6 +207,26 @@ def order_batches(count: int, *, batches: int = 2) -> list[Any]:
     ]
 
 
+def key_digest(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def child_script(folder: Path) -> Path:
+    """The step's script, with the stand-in that reads folder for Google's clients."""
+    script = folder / "child.py"
+    script.write_text(
+        textwrap.dedent(f"""
+            import sys
+
+            sys.path.insert(0, {str(Path(__file__).parent)!r})
+            from marts_copy_support import stand_in
+
+            stand_in({str(folder)!r})
+        """)
+    )
+    return script
+
+
 class CopyContext(JobContext):
     """A job context with no database: the run's locks are held and the steps it
     records are kept in a list. The child, its environment, its descriptors and its
@@ -243,18 +264,7 @@ class Copier:
             "insert_step",
             lambda connection, **step: self.context.steps.append(step),
         )
-        script = self.folder / "child.py"
-        script.write_text(
-            textwrap.dedent(f"""
-                import sys
-
-                sys.path.insert(0, {str(Path(__file__).parent)!r})
-                from marts_copy_support import stand_in
-
-                stand_in({str(self.folder)!r})
-            """)
-        )
-        monkeypatch.setattr(marts_copy, "CHILD_SCRIPT", script)
+        monkeypatch.setattr(marts_copy, "CHILD_SCRIPT", child_script(self.folder))
         self.script()
         self.empty_lake()
 
@@ -262,9 +272,9 @@ class Copier:
         """What the stand-in does beyond answering with the rows it was given."""
         (self.folder / "script.json").write_text(json.dumps(script))
 
-    def give(self, mart: str, batches: Sequence[Any], *, read: int = 0) -> None:
+    def give(self, mart: str, batches: Sequence[Any]) -> None:
         with pa.ipc.new_stream(
-            self.folder / f"{mart}.{read}.arrow", batches[0].schema
+            self.folder / f"{mart}.arrow", batches[0].schema
         ) as writer:
             for batch in batches:
                 writer.write_batch(batch)

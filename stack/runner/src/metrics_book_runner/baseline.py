@@ -101,7 +101,7 @@ CUT_OFF_BUILDS = (
     "and b.kind = 'dbt_build' and b.detail ? 'nothing_built')"
 )
 # A build after it that never said what it would run. Only an earlier core left
-# one: every build on a warehouse that takes partial builds now has a select step.
+# one: every build but a benchmark's now has a select step.
 UNKNOWN_BUILD = (
     "select exists (select 1 from run_step s join run r on r.id = s.run_id "
     "where r.trigger <> 'bench' and s.kind = 'dbt_build' and s.id > %(latest)s "

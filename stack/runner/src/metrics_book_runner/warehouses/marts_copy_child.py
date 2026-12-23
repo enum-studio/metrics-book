@@ -108,7 +108,6 @@ class Mart:
     # Each column's name and its type in the lake.
     columns: list[list[str]]
     rows: int
-    logical_bytes: int
     # A column and the parts of it that split the files, or None.
     partition: list[Any] | None
     sort: list[str]
@@ -176,7 +175,7 @@ class Source:
         self.streams = streams
         self.client, self.storage = clients(source, account)
 
-    def batches(self, mart: Mart, *, again: bool) -> Iterator[Any]:
+    def batches(self, mart: Mart) -> Iterator[Any]:
         """One query's rows as Arrow batches. No job is submitted a second time,
         since each submission is billed."""
         retry = DEFAULT_RETRY.with_deadline(self.deadline)
@@ -185,8 +184,6 @@ class Source:
             job_config=bigquery.QueryJobConfig(
                 maximum_bytes_billed=self.maximum_bytes_billed,
                 job_timeout_ms=self.deadline * 1000,
-                # A second read that came from the first one's result proves nothing.
-                use_query_cache=not again,
             ),
             job_id_prefix="mb_copy_",
             retry=retry,
@@ -307,8 +304,10 @@ def insert(connection: Any, mart: Mart, batches: Iterator[Any]) -> None:
         raise failure or CopyError(WRITE_FAILED, mart.name) from None
 
 
-def fill(connection: Any, source: Source, mart: Mart, *, again: bool) -> int:
-    """Makes the mart's table anew from one full read, and counts its rows."""
+def fill(connection: Any, source: Source, mart: Mart) -> None:
+    """Makes the mart's table anew from one full read. As many rows as the metadata
+    counted must arrive: only this run writes the dataset, so another count is a
+    fault that a second read of the same bytes would only repeat."""
     try:
         connection.execute(create_statement(mart))
         if mart.partition is not None:
@@ -317,20 +316,16 @@ def fill(connection: Any, source: Source, mart: Mart, *, again: bool) -> int:
             connection.execute(sort_statement(mart.name, mart.sort))
     except duckdb.Error:
         raise CopyError(WRITE_FAILED, mart.name) from None
-    insert(connection, mart, source.batches(mart, again=again))
-    return int(connection.execute(count_statement(mart.name)).fetchone()[0])
+    insert(connection, mart, source.batches(mart))
+    if connection.execute(count_statement(mart.name)).fetchone() != (mart.rows,):
+        raise CopyError(ROWS_DIFFER, mart.name)
 
 
-def copy(connection: Any, source: Source, marts: list[Mart], spare_bytes: int) -> None:
+def copy(connection: Any, source: Source, marts: list[Mart]) -> None:
     """Every mart in one transaction: readers of the lake see all of them or none."""
     connection.execute("begin transaction")
     for mart in marts:
-        rows = fill(connection, source, mart, again=False)
-        if rows != mart.rows and mart.logical_bytes <= spare_bytes:
-            spare_bytes -= mart.logical_bytes
-            rows = fill(connection, source, mart, again=True)
-        if rows != mart.rows:
-            raise CopyError(ROWS_DIFFER, mart.name)
+        fill(connection, source, mart)
     try:
         connection.execute("commit")
     except duckdb.Error:
@@ -351,7 +346,7 @@ def run(plan: Mapping[str, Any], clients: Clients) -> None:
         source = Source(
             plan["source"], json.loads(plan["credential"]), plan["threads"], clients
         )
-        copy(connection, source, marts, plan["spare_bytes"])
+        copy(connection, source, marts)
 
 
 def silence() -> None:

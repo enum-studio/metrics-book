@@ -62,6 +62,7 @@ SUPPORT_MODULES = frozenset(
         "pruning",
         "export",
         "run_schemas",
+        "cloud_build",
         "cloud_source",
         "cloud_sql",
         "native",
@@ -243,8 +244,11 @@ class Warehouse(Protocol):
     """The warehouse a job builds in, as docs/build/README.md fixes it."""
 
     type: str
-    sql_dialect: str
-    dlt_loader_file_format: "TLoaderFileFormat"
+
+    @property
+    def sql_dialect(self) -> str: ...
+    @property
+    def dlt_loader_file_format(self) -> "TLoaderFileFormat": ...
 
     def bind_run(self, connection: "Connection", run_id: str) -> None: ...
     def monitor_child(self, kind: str) -> WarehouseChildMonitor | None: ...
@@ -254,6 +258,11 @@ class Warehouse(Protocol):
         kind, or None when the engine runs outside the jobs container or the
         container's limit leaves it no budget. A step the kernel kills for
         memory names it; it is computed only then."""
+        ...
+
+    def prepare_load(self, schemas: Collection[str]) -> None:
+        """Asked before anything loads, with every raw schema this run loads. A
+        warehouse where dlt's own schema would be open to others makes each one."""
         ...
 
     def dlt_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
@@ -326,13 +335,30 @@ class Warehouse(Protocol):
     def current_run(self) -> str | None: ...
     def serving_catalog_missing(self) -> bool: ...
     def refuse_partial_build(self) -> None: ...
-    def refuse_unreadable_served_generation(self) -> None: ...
+    def refuse_unreadable_served_generation(self, context: "JobContext") -> None:
+        """Asked before a chain loads anything. Refuses when the build could not
+        start from what is served."""
+        ...
+
     def build_disks(self) -> tuple[Path, ...]: ...
     def clear_stale_build(self) -> None: ...
-    def prepare_lake(self, context: "JobContext") -> None: ...
+    def prepare_lake(
+        self,
+        context: "JobContext",
+        manifest: Mapping[str, object] | None = None,
+        building: Collection[str] | None = None,
+    ) -> None:
+        """Before dbt builds: what the build starts from. manifest is the project as
+        dbt parsed it and building the ids of what dbt will build; both None when dbt
+        did not say."""
+        ...
+
+    def fill_lake(self, context: "JobContext", manifest: Mapping[str, object]) -> None:
+        """Once dbt has built and tested everything: the lake as publish seals it.
+        manifest is the build's own."""
+        ...
 
     def refuse_unbuilt_marts(self, manifest: Mapping[str, object]) -> None: ...
-    def maintain_lake(self, context: "JobContext") -> None: ...
     def rollback_target(self) -> tuple[str, str]: ...
     def rollback(self, *, expected: tuple[str, str] | None = None) -> str: ...
     def explain(self, sql: str) -> QueryPlan: ...
@@ -411,6 +437,10 @@ def load_warehouse(config: WarehouseConfig) -> Warehouse:
             rule=refusal.rule,
             suggestion=refusal.suggestion or "",
         )
+    if config.type != "duckdb":
+        from metrics_book_runner.warehouses.cloud_build import CloudBuildWarehouse
+
+        return CloudBuildWarehouse(config)
     warehouse: Warehouse = warehouse_module(config).warehouse(config)
     return warehouse
 
@@ -419,7 +449,10 @@ def child_environment(
     config: WarehouseConfig, kind: str, declared: set[str]
 ) -> ChildEnvironment:
     config = settings_override(config)
-    module = warehouse_module(config)
+    # A sync reads the sealed marts, which DuckDB serves wherever they were built.
+    module = warehouse_module(
+        WarehouseConfig("duckdb", {}) if kind == "sync" else config
+    )
     policy: ChildEnvironment = module.child_environment(kind, declared)
     if "benchmark_run_id" in config.settings:
         inherited = {"MARTS_URI", "BUILD_ARTIFACTS_URI"}
@@ -816,18 +849,19 @@ def manifest_marts(
 
 def prepare_sync_inputs(config: WarehouseConfig) -> None:
     """Install the reviewed file reader's ACL before any build or sync claim."""
-    if config.type != "duckdb":
+    if build_not_ready(config.type):
         raise WarehouseError("export_permissions")
     import sys
 
     from metrics_book_runner.identity import run_child
+    from metrics_book_runner.warehouses.cloud_build import serve_half
     from metrics_book_runner.warehouses.duckdb import (
         close_unpublished_inputs,
         input_permissions,
         warehouse,
     )
 
-    store = warehouse(config)
+    store = warehouse(config) if config.type == "duckdb" else serve_half(config)
     with store.serving_lock():
         from metrics_book_runner.warehouses.duckdb import install_published_input_acl
 

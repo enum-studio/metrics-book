@@ -226,7 +226,13 @@ agent. It answers these, in writing, in the pull request:
     fixed-host map tile archive
     (`stack/runner/src/metrics_book_runner/map_tiles/archive.py`: ranged GETs
     to `https://build.protomaps.com` alone, no redirects, no credential, every
-    size bounded); no URL outside the named transports joins them. The sync path adds no API relay,
+    size bounded). A project that builds in BigQuery adds the step that copies its
+    marts to the server
+    (`stack/runner/src/metrics_book_runner/warehouses/marts_copy_child.py`): Google's
+    clients to `oauth2.googleapis.com`, `bigquery.googleapis.com` and
+    `bigquerystorage.googleapis.com` alone, with the owner's credential from a pipe
+    and the bytes bounded before a row is read. No URL outside the named transports
+    joins them. The sync path adds no API relay,
     network or destination credential in API. See `threat_model.md` for each scope.
 - **No SQL to anfra but its own.** `runCompiled` in
   `apps/api/src/semantic/engine.ts` is the only sender of `lang: "sql"`, and

@@ -14,6 +14,7 @@ LOCATION = "MB_WAREHOUSE_PIPELINE_LOCATION"
 
 
 LOAD_MODULE = "metrics_book_runner.jobs.load"
+SELECT_SCRIPT = str(Path(__file__).parents[1] / "dbt_select.py")
 
 
 def monitored_command(argv: Sequence[str]) -> list[str]:
@@ -21,6 +22,8 @@ def monitored_command(argv: Sequence[str]) -> list[str]:
         entrypoint, args = "dlt", argv[3:]
     elif argv and argv[0] == str(Path(sys.executable).with_name("dbt")):
         entrypoint, args = "dbt", argv[1:]
+    elif list(argv[:3]) == [sys.executable, "-I", SELECT_SCRIPT]:
+        entrypoint, args = "dbt_select", argv[3:]
     else:
         raise RuntimeError("warehouse_pipeline_unknown_entrypoint")
     return [sys.executable, "-I", "-m", __name__, entrypoint, *args]
@@ -55,6 +58,9 @@ def main() -> None:
         executable = str(Path(sys.executable).with_name("dbt"))
         sys.argv = [executable, *args]
         runpy.run_path(executable, run_name="__main__")
+    elif entrypoint == "dbt_select":
+        sys.argv = [SELECT_SCRIPT, *args]
+        runpy.run_path(SELECT_SCRIPT, run_name="__main__")
     else:
         raise RuntimeError("warehouse_pipeline_unknown_entrypoint")
 

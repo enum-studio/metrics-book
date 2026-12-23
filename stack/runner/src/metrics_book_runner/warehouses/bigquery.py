@@ -89,6 +89,7 @@ service_account_info: Callable[[Mapping[str, str]], Credentials] = (
 MAX_QUERY_BYTES = 2**63 - 1
 # The same deadline bounds dbt's model builds, so it allows a slow model.
 DEFAULT_JOB_TIMEOUT_SECONDS = 600
+DEFAULT_COPY_BYTES = 50 * 1024**3
 COPY_POLL_SECONDS = 1.0
 INSTALLATION_LABEL = "mb_installation"
 STAGING_LAYOUT = "%s_staging"
@@ -105,6 +106,7 @@ SETTINGS = frozenset(
         "location",
         "max_bytes_billed_per_query",
         "max_chain_runs_per_day",
+        "max_copy_bytes_per_run",
         "job_timeout_seconds",
         "threads",
     }
@@ -492,6 +494,7 @@ def driver_from_env(
 
 class BigQueryWarehouse(PruningWarehouse):
     type = sql_dialect = "bigquery"
+    provider_errors = (GoogleAPIError, GoogleAuthError)
     dlt_loader_file_format: TLoaderFileFormat = "jsonl"
     prune_driver_errors = (GoogleAPIError,)
     prune_transactional = False
@@ -505,6 +508,10 @@ class BigQueryWarehouse(PruningWarehouse):
         )
         self.job_timeout_seconds = query_deadline(
             config.settings.get("job_timeout_seconds", DEFAULT_JOB_TIMEOUT_SECONDS)
+        )
+        self.max_copy_bytes = byte_cap(
+            config.settings.get("max_copy_bytes_per_run", DEFAULT_COPY_BYTES),
+            "max_copy_bytes_per_run",
         )
         self.threads = threads(config)
 
@@ -532,6 +539,10 @@ class BigQueryWarehouse(PruningWarehouse):
 
             driver.admit_query = admit_query
         return driver
+
+    def reserve_copy(self, amount: int) -> None:
+        """Takes the bytes from the project's daily limit, before they are read."""
+        reserve(self.confirm_prune_locks(), self.type, amount)
 
     def monitor_child(self, kind: str) -> WarehouseChildMonitor | None:
         from metrics_book_runner.warehouses.bigquery_pipeline import (
@@ -999,7 +1010,7 @@ def query_deadline(value: object) -> int:
     return value
 
 
-def byte_cap(value: object) -> int:
+def byte_cap(value: object, setting: str = "max_bytes_billed_per_query") -> int:
     if (
         not isinstance(value, int)
         or isinstance(value, bool)
@@ -1007,10 +1018,10 @@ def byte_cap(value: object) -> int:
     ):
         raise WarehouseRefusal(
             "warehouse_byte_cap",
-            field="warehouse.settings.max_bytes_billed_per_query",
+            field=f"warehouse.settings.{setting}",
             value=value,
-            rule=f"The query byte cap must be an integer from 1 to {MAX_QUERY_BYTES}.",
-            suggestion="Use a positive signed 64-bit max_bytes_billed_per_query.",
+            rule=f"The byte cap must be an integer from 1 to {MAX_QUERY_BYTES}.",
+            suggestion=f"Use a positive signed 64-bit {setting}.",
         )
     return value
 

@@ -1,7 +1,9 @@
 # DuckDB serves, and a cloud warehouse only builds
 
 DuckDB serves every project. Postgres is the app database, not a warehouse.
-`bigquery` and `snowflake` are planned as places to build, and `mb check` refuses them with `warehouse.build_not_ready` until the finished marts can be copied to DuckDB.
+With `bigquery`, dlt loads and dbt builds in BigQuery, and each run's finished marts are copied to DuckDB on the server, which publishes, serves and rolls back.
+It is early access: no run has passed against a real account.
+`snowflake` is planned as a place to build, and `mb check` refuses it with `warehouse.build_not_ready`.
 The design, and why serving from a cloud warehouse or from Postgres was removed on 23 December 2026, is in `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`.
 One way of serving means one set of answers, one security boundary for anfra and no bill per question.
 A support claim for a warehouse still needs a recorded real-account run.
@@ -76,7 +78,13 @@ labels and access lists. Real IAM must restrict those writers.
 Prune examines dependencies only inside the configured project or database.
 Dependents elsewhere are invisible. Drops are not transactional, so a later drop can fail after earlier drops landed.
 No backup covers the cloud warehouse; reloading cannot recover rows a source has lost.
-Revisit this when the copy to DuckDB is built.
+
+A build starts from the served run's dataset: its incremental marts are copied into the new run's before dbt starts.
+So a run whose tests or copy failed, or that was rolled back, is never built on.
+If the served dataset has lost such a mart, the run refuses with `build.served_mart_missing` before it loads, because building the mart from nothing would drop every row its sources no longer hold.
+The dataset of a run goes when its sealed generation does, and a failed run's goes when the next build starts.
+Where nothing is served though runs were published, as with a lost volume, none of their datasets is dropped.
+Revisit the copy when a project's kept copies cost more than its queries.
 
 ## Turn JIT off on the stack's Postgres
 

@@ -205,6 +205,18 @@ PREVIEW_SESSION_MIB = int(DUCKDB_MEMORY_LIMIT.removesuffix("MiB")) + 256
 PREVIEW_SHARE = 8
 
 
+@dataclass(frozen=True)
+class MartsOrigin:
+    """Where dbt builds the marts of a run, as its database and schema, and what
+    DuckDB calls a type of their contracts."""
+
+    place: Callable[[str], tuple[str, str]]
+    column_type: Callable[[str], str]
+
+
+IN_THE_LAKE = MartsOrigin(lambda run_id: (lake.ALIAS, lake.MARTS_SCHEMA), str)
+
+
 @dataclass
 class Built:
     """What a publish installs: the lake's marts, as validated, and where they came
@@ -1051,7 +1063,9 @@ class DuckdbWarehouse(PruningWarehouse):
         export_access: bool = True,
         export_max_bytes: int = PUBLISH_MAX_BYTES,
         lake_folder: Path | None = None,
+        origin: MartsOrigin = IN_THE_LAKE,
     ) -> None:
+        self.origin = origin
         self.build_path = build_path
         self.marts = marts
         self.threads = threads
@@ -1313,6 +1327,9 @@ class DuckdbWarehouse(PruningWarehouse):
                 )
             )
         )
+
+    def prepare_load(self, schemas: Collection[str]) -> None:
+        """dlt makes its schemas in the build file, which only the stack reads."""
 
     def dlt_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
         from metrics_book_runner.warehouses.duckdb_pipeline import DuckdbDestination
@@ -1813,7 +1830,7 @@ class DuckdbWarehouse(PruningWarehouse):
                 (
                     {}
                     if current != UNPUBLISHED and self._empty(current)
-                    else read_marts(manifest_path)
+                    else read_marts(manifest_path, self.origin.column_type)
                 )
                 if empty
                 else None
@@ -1902,22 +1919,32 @@ class DuckdbWarehouse(PruningWarehouse):
     def refuse_partial_build(self) -> None:
         """The lake keeps the marts a build skips, as the last publish left them."""
 
-    def refuse_unreadable_served_generation(self) -> None:
+    def served_generations(self) -> tuple[str | None, list[str]]:
+        """The served run, and the runs whose generations are kept."""
+        with self.serving_lock():
+            return self.current_run(), self._served()
+
+    def served_marts(self, run: str) -> tuple[str, ...]:
+        """The marts a served generation holds, by name."""
+        return () if self._empty(run) else self._published_marts(run)
+
+    def refuse_unreadable_served_generation(self, context: "JobContext") -> None:
         """A chain checks, before it loads anything, that its build can start from
         what is served: the same check prepare_lake makes (D15), so a refusal costs
         seconds rather than the chain's loads."""
-        with self.serving_lock():
-            current = self.current_run()
-            kept = list(self._served())
+        current, kept = self.served_generations()
         with lake_steps.served_generation(
             self.marts.resolve(), current, identity.current_uid(), kept
         ):
             pass
 
-    def _lake_step(self, operation: str, context: "JobContext") -> None:
-        with self.serving_lock():
-            current = self.current_run()
-            kept = list(self._served())
+    def _lake_step(
+        self,
+        operation: str,
+        context: "JobContext",
+        generations: tuple[str | None, list[str]] | None = None,
+    ) -> None:
+        current, kept = generations or self.served_generations()
         lake_steps.run_lake_step(
             operation,
             run_step=context.run_watched_step,
@@ -1977,7 +2004,12 @@ class DuckdbWarehouse(PruningWarehouse):
             total += lake_size(self.lake.folder, set())
         return total
 
-    def prepare_lake(self, context: "JobContext") -> None:
+    def prepare_lake(
+        self,
+        context: "JobContext",
+        manifest: Mapping[str, object] | None = None,
+        building: Collection[str] | None = None,
+    ) -> None:
         # The step's floor watch can stop it before its first line.
         self.clear_stale_build()
         copied = raw_lake.copy_weekly(
@@ -1991,14 +2023,33 @@ class DuckdbWarehouse(PruningWarehouse):
             self._settle_raw_lake()
         self._lake_step("prepare", context)
 
+    def restore_lake(self, context: "JobContext", served_run: str | None) -> None:
+        """prepare_lake's own step alone, for marts built elsewhere on top of
+        served_run's. Refuses when another run is served by now: the lake would keep
+        that run's marts beside the ones copied into it."""
+        current, kept = self.served_generations()
+        if current != served_run:
+            raise lake.lake_refused(
+                "served_generation",
+                current,
+                "The lake is restored from the run this build started from, which is "
+                f"{served_run or 'none'}.",
+                "Run the chain again: it starts from what is served now.",
+            )
+        self._lake_step("prepare", context, (current, kept))
+
     def maintain_lake(self, context: "JobContext") -> None:
         self._lake_step("maintain", context)
+
+    def fill_lake(self, context: "JobContext", manifest: Mapping[str, object]) -> None:
+        """dbt built the marts in the lake, so what is left is to compact it."""
+        self.maintain_lake(context)
 
     def refuse_unbuilt_marts(self, manifest: Mapping[str, object]) -> None:
         """A selected build stops, before publish, when a mart of the manifest is
         not in the lake: it was skipped and nothing ever built it. The catalog is
         read the way publish reads it (frozen copy, uid 1000 parser, allowlist)."""
-        refuse_marts_outside_the_lake(manifest)
+        refuse_marts_outside_the_lake(manifest, self.origin.place(self._run_id))
         names = tuple(
             sorted(
                 ddl.identifier(name) for name in manifest_mart_nodes(manifest).values()
@@ -2977,7 +3028,7 @@ class DuckdbWarehouse(PruningWarehouse):
             names = () if empty else manifest_marts(manifest, materialized=required)
             names = tuple(ddl.identifier(name) for name in names)
             if not empty:
-                refuse_marts_outside_the_lake(manifest)
+                refuse_marts_outside_the_lake(manifest, self.origin.place(run_id))
             if not empty and not names:
                 raise WarehouseError("publish_no_marts: manifest names no marts")
             exports = self._exports(names, manifest, export_models)
@@ -4050,8 +4101,11 @@ def first_not_plain(top: Path) -> Path | None:
     return None
 
 
-def read_marts(manifest_path: Path) -> dict[str, list[tuple[str, str]]]:
-    """Each mart dbt writes to the lake, with its contract's (column, type) pairs.
+def read_marts(
+    manifest_path: Path, column_type: Callable[[str], str] = str
+) -> dict[str, list[tuple[str, str]]]:
+    """Each mart the project serves, with its contract's (column, type) pairs, each
+    type as column_type gives DuckDB's name for it.
 
     A mart is a model in the project's own marts folder; another package's marts
     folder, such as dbt_project_evaluator's, is not served.
@@ -4087,27 +4141,33 @@ def read_marts(manifest_path: Path) -> dict[str, list[tuple[str, str]]]:
                 f"{', '.join(untyped) or 'any column'}; serving needs every "
                 "column's data_type for an empty view before its first run"
             )
-        marts[ddl.identifier(name)] = columns
+        marts[ddl.identifier(name)] = [
+            (column, column_type(kind)) for column, kind in columns
+        ]
     return marts
 
 
-def refuse_marts_outside_the_lake(manifest: Mapping[str, object] | None) -> None:
-    """Every mart of the manifest is a table of `lake.marts`. A project that edits
-    its database or schema macro can build a mart into the build file instead; the
-    lake would then still hold an old table of that name, and publish would serve
-    it as the new run."""
+def refuse_marts_outside_the_lake(
+    manifest: Mapping[str, object] | None,
+    place: tuple[str, str] = (lake.ALIAS, lake.MARTS_SCHEMA),
+) -> None:
+    """Every mart of the manifest was built where the lake gets it from: in
+    `lake.marts` itself, or where a cloud build puts the run's marts. A project
+    that edits its database or schema macro can build a mart into the build file
+    instead; the lake would then still hold an old table of that name, and publish
+    would serve it as the new run."""
     nodes = manifest.get("nodes") if manifest is not None else None
     for unique_id in manifest_mart_nodes(manifest):
         node = nodes[unique_id] if isinstance(nodes, Mapping) else {}
         # dbt writes both into every node; a hand-built node that names neither
         # says nothing against the lake, and one that names another place does.
-        database = node.get("database", lake.ALIAS)
-        schema = node.get("schema", lake.MARTS_SCHEMA)
-        if database != lake.ALIAS or schema != lake.MARTS_SCHEMA:
+        database = node.get("database", place[0])
+        schema = node.get("schema", place[1])
+        if (database, schema) != place:
             raise lake.lake_refused(
                 f"nodes.{unique_id}",
                 f"{database}.{schema}",
-                f"A mart is built into {lake.ALIAS}.{lake.MARTS_SCHEMA}.",
+                f"A mart is built into {place[0]}.{place[1]}.",
             )
 
 
@@ -4150,7 +4210,9 @@ def export_max_bytes(config: WarehouseConfig) -> int:
     return value
 
 
-def warehouse(config: WarehouseConfig) -> DuckdbWarehouse:
+def warehouse(
+    config: WarehouseConfig, origin: MartsOrigin = IN_THE_LAKE
+) -> DuckdbWarehouse:
     refuse_unknown_settings(config, SETTINGS)
     if "benchmark_run_id" in config.settings:
         root = diagnostics.benchmark_root(config.settings["benchmark_run_id"])
@@ -4181,4 +4243,5 @@ def warehouse(config: WarehouseConfig) -> DuckdbWarehouse:
         if "ANFRA_CONFIG_URI" in os.environ
         else None,
         export_max_bytes=export_max_bytes(config),
+        origin=origin,
     )

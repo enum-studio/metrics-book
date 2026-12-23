@@ -80,6 +80,7 @@ READERS: dict[str, tuple[str, ...]] = {
     ),
     "where dbt builds: the daily limit of what it bills": (
         "runner/warehouses/bigquery.py::BigQueryWarehouse._driver.admit_query",
+        "runner/warehouses/bigquery.py::BigQueryWarehouse.reserve_copy",
         "runner/warehouses/bigquery_pipeline.py::monitor_bigquery_child",
         "runner/warehouses/snowflake.py::SnowflakeWarehouse._driver.admit_query",
         "runner/warehouses/snowflake_pipeline.py::monitor_snowflake_child",
@@ -104,6 +105,10 @@ READERS: dict[str, tuple[str, ...]] = {
     ),
     "DuckDB's own publish setting": ("runner/warehouses/duckdb.py::export_max_bytes",),
     "makes the warehouse that serves": ("runner/warehouses/duckdb.py::warehouse",),
+    "joins the warehouse that builds with the DuckDB that serves": (
+        "runner/warehouses/cloud_build.py::CloudBuildWarehouse.__init__",
+        "runner/warehouses/cloud_build.py::serve_half",
+    ),
     "where dbt builds: bench is refused there": (
         "runner/warehouses/snowflake.py::SnowflakeWarehouse._benchmark_refusal",
     ),

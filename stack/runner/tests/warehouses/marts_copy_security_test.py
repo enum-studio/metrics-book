@@ -338,7 +338,7 @@ def test_a_name_that_is_not_plain_reaches_neither_warehouse(
         copier.copy(SourceTable("fct_orders", (column(name, "BIGINT"),), 1, 1))
     assert copier.reserved == [] and not copier.started
     # The child checks each name again as it writes it.
-    good = marts_copy_child.Mart("fct_orders", [["order_id", "BIGINT"]], 1, 1, None, [])
+    good = marts_copy_child.Mart("fct_orders", [["order_id", "BIGINT"]], 1, None, [])
     named = replace(good, name=name)
     columned = replace(good, columns=[[name, "BIGINT"]])
     writers: list[Callable[[], str]] = [

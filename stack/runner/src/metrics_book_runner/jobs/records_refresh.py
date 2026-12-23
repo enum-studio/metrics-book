@@ -259,7 +259,7 @@ def run(context: JobContext) -> None:
             "was never served; the next good chain serves the save"
         )
     # As the chain asks before it loads: a refusal here costs seconds.
-    context.warehouse.refuse_unreadable_served_generation()
+    context.warehouse.refuse_unreadable_served_generation(context)
     # What reads the type may read other sources too, as the last load left
     # them, so that load must have ended, as for a chain's skip_load.
     load.refuse_unless_complete(

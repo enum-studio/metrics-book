@@ -161,9 +161,10 @@ def generate_artifacts(
     its build compiled and ran the ones it selected. The profile is transform's
     prod target and holds no password.
     With `run_id`, dbt reads that run's own build, published or not; without
-    it, the served generation. `failed` describes this run's failed build, and
-    only with the SQL that build ran: compiled again, a model finds the table
-    it just wrote and may take another branch.
+    it, the served generation. `failed` describes this run's build though it is
+    never served (policy_tag_lineage.record_failed_build), and only with the SQL
+    that build ran: compiled again, a model finds the table it just wrote and may
+    take another branch.
     """
     environment = {
         "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
@@ -197,9 +198,9 @@ def generate_artifacts(
     built = context.connection.execute(
         "select r.git_sha, s.detail ? 'selection' from run r "
         "join run_step s on s.run_id = r.id where r.id = %s and r.trigger <> 'bench' "
-        "and s.kind = 'dbt_build' and s.name = 'dbt build' and s.status = %s "
+        "and s.kind = 'dbt_build' and s.name = 'dbt build' and s.status = any(%s) "
         "order by s.id desc limit 1",
-        (context.run_id, "failed" if failed else "passed"),
+        (context.run_id, ["failed", "passed"] if failed else ["passed"]),
     ).fetchone()
     partial = built is not None and built[1]
     if partial and not (context.project.root / "access/anonymous.yml").is_file():

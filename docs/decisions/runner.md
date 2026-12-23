@@ -853,8 +853,7 @@ parses again what changed. It cannot check that the file is what dbt wrote, and
 the lineage step takes the policy tags from it. So the worker reads the file
 right after the select step, which parses and lists nodes but runs no SQL. The
 build that follows runs the models, whose SQL can write any file of the run's
-folder. Only a warehouse that takes partial builds has a select step; on another
-every dbt call parses cold. The worker keeps the file for runs of the same commit
+folder. Every build but a benchmark's has a select step. The worker keeps the file for runs of the same commit
 in the same project folder, and drops it when the core's build, dbt, the adapter or their versions differ, or
 when the run's secret values do: dbt keeps the value of each environment
 variable the project read. It

@@ -101,10 +101,10 @@ def test_postgres_is_no_warehouse_type() -> None:
 
 
 @pytest.mark.parametrize("kind", ["duckdb", *SETTINGS])
-def test_only_duckdb_builds_in_this_version(kind: str) -> None:
+def test_only_duckdb_and_bigquery_build_in_this_version(kind: str) -> None:
     refusal = build_not_ready(kind)
 
-    if kind == "duckdb":
+    if kind in ("duckdb", "bigquery"):
         assert refusal is None
         return
     assert refusal is not None
@@ -115,7 +115,7 @@ def test_only_duckdb_builds_in_this_version(kind: str) -> None:
         "rule": (
             f"Building in {kind} and serving from DuckDB is not ready in this version."
         ),
-        "suggestion": "Use warehouse.type: duckdb.",
+        "suggestion": "Use warehouse.type: duckdb or bigquery.",
     }
 
 

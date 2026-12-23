@@ -123,7 +123,9 @@ def test_chain_continues_after_orphan_failure_even_if_step_recording_fails(
             args={},
             record_step=record_step,
             # The chain checks the served generation before loading (#395).
-            warehouse=SimpleNamespace(refuse_unreadable_served_generation=lambda: None),
+            warehouse=SimpleNamespace(
+                refuse_unreadable_served_generation=lambda context: None
+            ),
         )
     )
     assert called == [

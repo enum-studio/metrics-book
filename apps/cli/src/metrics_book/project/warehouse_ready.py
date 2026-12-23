@@ -1,7 +1,7 @@
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 
-BUILDS = frozenset({"duckdb"})
+BUILDS = frozenset({"bigquery", "duckdb"})
 
 
 def build_not_ready(warehouse_type: str) -> Refusal | None:
@@ -14,7 +14,7 @@ def build_not_ready(warehouse_type: str) -> Refusal | None:
         warehouse_type,
         f"Building in {warehouse_type} and serving from DuckDB is not ready in "
         "this version.",
-        "Use warehouse.type: duckdb.",
+        "Use warehouse.type: duckdb or bigquery.",
     )
 
 

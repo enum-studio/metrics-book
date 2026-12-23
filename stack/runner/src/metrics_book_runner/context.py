@@ -201,6 +201,12 @@ def copies_marts(name: str, kind: str) -> bool:
     return kind == "dbt_build" and name == MARTS_COPY_STEP
 
 
+def is_lake_step(name: str, kind: str) -> bool:
+    """Whether a step is one of the core's lake steps, which reach no warehouse but
+    the lake. A pipeline may have such a name too."""
+    return kind == "dbt_build" and name.startswith(LAKE_STEP_PREFIX)
+
+
 @dataclass(frozen=True)
 class SyncEnvironmentPolicy:
     # The sync worker supplies its declared grant/result-writer names. No prefix
@@ -491,11 +497,13 @@ class JobContext:
         environment = self._step_environment(name, kind, env, secrets)
         self._confirm_locks(name)
         # A monitor adds names to the child's environment and follows dbt and dlt.
-        # marts_copy takes no name but its own, and reserves its bytes up front.
+        # marts_copy takes no name but its own, and reserves its bytes up front. A
+        # lake step submits no job.
         monitor = (
             self.warehouse.monitor_child(kind)
             if kind in {"dlt_pipeline", "dbt_build", "lineage"}
             and not copies_marts(name, kind)
+            and not is_lake_step(name, kind)
             else None
         )
         started_at = datetime.now(UTC)
@@ -1003,7 +1011,7 @@ class JobContext:
             # they hold no model: no dbt secret reaches them (D9).
             dbt_secrets = (
                 set()
-                if name.startswith(LAKE_STEP_PREFIX)
+                if is_lake_step(name, kind)
                 else {
                     secret_name
                     for secret_name in declared

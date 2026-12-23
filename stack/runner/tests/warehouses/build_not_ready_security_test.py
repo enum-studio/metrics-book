@@ -1,5 +1,5 @@
-"""A project that names a cloud warehouse is refused before a login is read:
-its build half exists, and serving its marts from DuckDB does not yet."""
+"""A project that names a cloud warehouse that cannot build yet is refused before a
+login is read. One that can build reads its login only for a request to the cloud."""
 
 from pathlib import Path
 from signal import SIGTERM
@@ -22,10 +22,10 @@ from metrics_book_runner.warehouses import (
     load_warehouse,
     prepare_sync_inputs,
 )
+from metrics_book_runner.warehouses.bigquery import OWNER_VARIABLE
 
 MARKER = "private-marker"
 CLOUD = [
-    pytest.param(BIGQUERY, "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON", id="bigquery"),
     pytest.param(
         WarehouseConfig("snowflake", SETTINGS),
         "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY",
@@ -59,8 +59,27 @@ def test_a_cloud_warehouse_is_refused_without_its_credential_being_read(
         f"Building in {config.type} and serving from DuckDB is not ready "
         "in this version."
     )
-    assert refusal.suggestion == "Use warehouse.type: duckdb."
+    assert refusal.suggestion == "Use warehouse.type: duckdb or bigquery."
     assert MARKER not in str(refusal)
+
+
+@pytest.mark.parametrize("credential", [None, MARKER])
+def test_a_warehouse_that_builds_in_bigquery_loads_without_its_credential(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, credential: str | None
+) -> None:
+    if credential is None:
+        monkeypatch.delenv(OWNER_VARIABLE, raising=False)
+    else:
+        monkeypatch.setenv(OWNER_VARIABLE, credential)
+    monkeypatch.setenv("MARTS_URI", tmp_path.as_uri())
+    monkeypatch.setenv("ANFRA_CONFIG_URI", tmp_path.as_uri())
+    warehouse = load_warehouse(BIGQUERY)
+    # What the api's side of a run asks: DuckDB answers, and knows no login.
+    assert warehouse.current_run() is None
+    # The first request to the cloud reads it, and says only its name.
+    with pytest.raises(WarehouseError) as caught:
+        warehouse.dbt_environment("0" * 8 + "-0000-4000-8000-" + "0" * 12)
+    assert MARKER not in str(caught.value)
 
 
 def test_a_type_nobody_listed_as_ready_is_refused(
@@ -112,7 +131,7 @@ def test_the_worker_says_so_once_and_keeps_taking_requests(
 ) -> None:
     stack_path = project.root / "stack.yml"
     document = yaml.safe_load(stack_path.read_text())
-    document["warehouse"] = {"type": "bigquery", "settings": dict(BIGQUERY.settings)}
+    document["warehouse"] = {"type": "snowflake", "settings": dict(SETTINGS)}
     stack_path.write_text(yaml.safe_dump(document))
     with psycopg.connect(database.url("jobs_rw"), autocommit=True) as connection:
         connection.execute(

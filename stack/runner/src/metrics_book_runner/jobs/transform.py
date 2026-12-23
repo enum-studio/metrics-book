@@ -24,10 +24,10 @@ something that can change every model did, an on-run-start hook or an override o
 one of dbt's own macros. Only a parse shows that, so a chain that loads parses the
 project once before it does, in the `dbt compare` step.
 
-Before every build on a warehouse that takes partial ones, the `dbt select` step
-asks dbt which nodes the build will run and which differ from the baseline. The
-run prints the answer in one line, records the nodes it is about to build, so a
-run that dies without results leaves exactly those in doubt, and:
+Before every build but a benchmark's, the `dbt select` step asks dbt which nodes
+the build will run and, on a warehouse that takes partial builds, which differ from
+the baseline. The run prints the answer in one line, records the nodes it is about
+to build, so a run that dies without results leaves exactly those in doubt, and:
 
 - adds the marts a sync sends to the selection, since a sync reads its mart's
   own build and tests;
@@ -87,6 +87,9 @@ from metrics_book_runner.warehouses import (
 DBT = Path(sys.executable).with_name("dbt")
 # The step publish looks for: a run's marts are served only once it passed.
 BUILD_STEP = "dbt build"
+# On that step, when dbt passed and its marts then did not get into the lake as
+# publish seals it. Nothing of such a run is served, though the step passed.
+LAKE_FAILED = "lake_failed"
 # How many views a refusal names before it names the selector for all of them.
 NAMED_VIEWS = 10
 # dbt projects branch on target.name; a run is production, never dev.
@@ -209,13 +212,17 @@ def uses_state(chosen: Mapping[str, str]) -> bool:
 def compares(context: JobContext) -> bool:
     """Whether a later state: selector can compare with this run: not on a
     warehouse that always builds the whole project, and not a benchmark."""
-    if context.build_artifacts_uri != context.live_build_artifacts_uri:
+    if in_benchmark(context):
         return False
     try:
         context.warehouse.refuse_partial_build()
     except WarehouseRefusal:
         return False
     return True
+
+
+def in_benchmark(context: JobContext) -> bool:
+    return context.build_artifacts_uri != context.live_build_artifacts_uri
 
 
 def state_in_benchmark(chosen: Mapping[str, str]) -> RefusalError:
@@ -289,6 +296,8 @@ class Plan:
     old_rows: tuple[str, ...] = ()
     # What changed itself, without what is downstream of it.
     changed_sql: tuple[str, ...] | None = None
+    # The project as dbt parsed it for this answer.
+    manifest: Mapping[str, Any] | None = None
     # Only for a build of no node: dbt warns that nothing matches, and a project's
     # warn_error would turn that into a failure. A build of a node keeps its warnings.
     quiet: tuple[str, ...] = ()
@@ -416,7 +425,7 @@ def plan(
         record["state_run_id"] = start.served
         if start.built != start.served:
             record["state_build_run_id"] = start.built
-    if not chosen and not compares(context):
+    if not chosen and in_benchmark(context):
         return Plan(tuple(flags), record)
     synced = sorted({sync.model for sync in context.project.syncs})
     asked = [*flags, *(["--select", chosen["select"]] if "select" in chosen else [])]
@@ -509,6 +518,7 @@ def plan(
         None if changed is None else tuple(changed),
         tuple(old_rows),
         None if changed_sql is None else tuple(sorted(changed_sql)),
+        manifest,
         # The answer comes from a process that ran the project's code: it names one
         # of three ways and gives no flag or variable of its own.
         *(() if building else dbt_select.QUIET.get(answered["quiet"], ())),
@@ -658,9 +668,10 @@ def run(context: JobContext) -> None:
         known = compares(context) and (
             start is not None or not chosen or served is None
         )
-        # A warehouse that builds in a lake restores it from the served generation
-        # first, and compacts it once dbt has passed.
-        context.warehouse.prepare_lake(context)
+        # The build starts from the served marts, and ends with every mart in the
+        # lake that publish seals.
+        context.warehouse.prepare_lake(context, planned.manifest, planned.building)
+        dbt_passed = False
         try:
             # The floor guards the disks dbt writes, before it starts and while
             # it runs (D14).
@@ -676,8 +687,11 @@ def run(context: JobContext) -> None:
                 build_environment,
                 watch=FloorWatch(disks, floor),
             )
-            context.warehouse.maintain_lake(context)
-        except (StepFailed, StepRefusal) as failed:
+            dbt_passed = True
+            context.warehouse.fill_lake(
+                context, read_json(run_dir / "target" / "manifest.json")
+            )
+        except (StepFailed, StepRefusal, WarehouseError) as failed:
             if (
                 start is not None
                 and planned.building is None
@@ -688,6 +702,8 @@ def run(context: JobContext) -> None:
                 # dbt could not read the project, twice: no node ran, so what
                 # the data was built from is what it was.
                 built["nothing_built"] = True
+            if dbt_passed:
+                built[LAKE_FAILED] = True
             record_detail(context, BUILD_STEP, built)
             # dbt writes no results when it stops before running a node, as on a
             # parse error. One it was stopped in may be cut short, and is no

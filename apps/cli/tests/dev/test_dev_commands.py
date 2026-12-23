@@ -55,7 +55,7 @@ def test_build_json_is_one_document_and_nothing_else(
 
 
 @pytest.mark.parametrize("command", [("build",), ("dev", "up")])
-def test_a_cloud_warehouse_is_refused_before_anything_is_built_or_stopped(
+def test_a_warehouse_that_cannot_build_is_refused_before_anything_is_built_or_stopped(
     in_acme: Path, executor: FakeExecutor, command: tuple[str, ...]
 ) -> None:
     stack = in_acme / "stack.yml"
@@ -65,9 +65,10 @@ def test_a_cloud_warehouse_is_refused_before_anything_is_built_or_stopped(
     stack.write_text(
         text.replace(
             duckdb,
-            "  type: bigquery\n  settings:\n    project: sample-project\n"
-            "    location: EU\n    max_bytes_billed_per_query: 1\n"
-            "    max_chain_runs_per_day: 24\n",
+            "  type: snowflake\n  settings:\n    account: sample\n"
+            "    database: sample\n    warehouse: sample\n"
+            "    owner_user: owner\n    owner_role: owner\n"
+            "    statement_timeout_seconds: 1\n    max_chain_runs_per_day: 24\n",
         )
     )
 
@@ -78,7 +79,7 @@ def test_a_cloud_warehouse_is_refused_before_anything_is_built_or_stopped(
     assert (refusal["code"], refusal["field"], refusal["value"]) == (
         "warehouse.build_not_ready",
         "warehouse.type",
-        "bigquery",
+        "snowflake",
     )
     assert executor.calls == []
 

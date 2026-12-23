@@ -106,10 +106,10 @@ returns it for every type but `duckdb`. No code outside
 
 | | Methods |
 |---|---|
-| Build half | `dlt_loader_file_format`, `dlt_destination`, `dlt_read_destination`, `source_tables`, `sql_dialect`, `dbt_target`, `dbt_catalog_target`, `dbt_environment`, `explain_model`, `orphaned_keys`, `plan_prune`, `apply_prune` |
+| Build half | `prepare_load` (D11), `monitor_child`, `dlt_loader_file_format`, `dlt_destination`, `dlt_read_destination`, `source_tables`, `sql_dialect`, `dbt_target`, `dbt_catalog_target`, `dbt_environment`, `explain_model`, `orphaned_keys`, `plan_prune`, `apply_prune` |
 | Build half, which refuses or answers nothing as today | `dlt_lake_destination`, `refuse_unsafe_raw_lake`, `refuse_moved_raw`, `refuse_unsafe_build_file`, `refuse_partial_build`, `read_model_previews`, `defined_functions`, `profile_model`, `benchmark_environment`, `benchmark_size_bytes` |
 | Serve half | `publish`, `rollback`, `rollback_target`, `current_run`, `prepare_serving`, `create_unpublished_views`, `serving_catalog_missing`, `read_published`, `explain`, `build_disks`, `clear_stale_build`, `remove_stale_staging`, `engine_limit_mib`, `refuse_unbuilt_marts`, and the two of `ServesTables`, `tables_wanted` and `write_tables` |
-| Its own | `type`, `bind_run` (binds both), `monitor_child` (D4), `prepare_lake` (D3), `fill_lake` (D4), `maintain_lake` (nothing: `fill_lake` runs that step), `prune_published` (D9), `storage` (both halves' parts), `dbt_catalog_environment`, `refuse_unreadable_served_generation` (the serve half's, then D3's check) |
+| Its own | `type`, `bind_run` (binds both), `prepare_lake` (D3), `fill_lake` (D4), `prune_published` (D9), `storage` (both halves' parts), `dbt_catalog_environment`, `refuse_unreadable_served_generation` (the serve half's, then D3's check) |
 
 A test fails on a method of the protocol, or of `ServesTables`, that this object does
 not assign on purpose. `ServesTables` is found by its shape at run time, so leaving it
@@ -147,7 +147,11 @@ the numbers. `duckdb` gets this by restoring the served catalog before every bui
   `build.served_mart_missing`, naming the mart. Building it in full without a word would
   drop every row its sources no longer hold and then publish the result. The way on is a
   person's choice: `{"full_refresh": true}`. A chain asks this before it loads
-  anything.
+  anything. No project is parsed by then, so it asks about the marts that were
+  incremental in the newest recorded build of this commit, or in the served run where the
+  commit has none. A mart that this commit made incremental is found only when
+  `prepare_lake` asks again with the parsed project, after the load. One that this commit
+  made a full table can refuse too early.
 - A copy job that fails stops the run before dbt starts.
 
 This refusal is what a project meets when it moves from `duckdb` to `bigquery`, when
@@ -182,10 +186,10 @@ On `duckdb`, `lake_prepare` runs before dbt. Here it runs after, for two reasons
 failed build costs the server nothing, and no project code runs between the restore
 and the seal.
 
-The protocol gains `fill_lake(context, manifest)`, called where transform calls
-`maintain_lake` today; the other warehouses keep their behaviour. `prepare_lake` records
-the served run it copied from, and `fill_lake` refuses when the lake would be restored
-from another.
+The protocol's `fill_lake(context, manifest)` takes the place of `maintain_lake`, which
+`duckdb` runs under that name. `prepare_lake` gets the project as dbt parsed it and the
+nodes it will build, so every warehouse has the `dbt select` step, and records the served
+run it copied from. `fill_lake` refuses when the lake would be restored from another.
 
 **The step.** `marts_copy` is a child of the step identity under `python -I`, like the
 lake steps: core code only, no project code, no dbt. It opens the lake with the lake
@@ -204,8 +208,8 @@ could read that. The supervisor ends every process of the step identity before i
 restores the lake, and refuses to go on if one is left.
 
 **The daily allowance.** `monitor_child` follows dbt and dlt by the jobs they submit,
-and refuses any other program. The new object asks for no monitor on `lake_*` and
-`marts_copy`. `marts_copy` reserves the bytes it is about to read in the same ledger
+and refuses any other program but the `dbt select` step's. No monitor is asked for on
+`lake_*` and `marts_copy`. `marts_copy` reserves the bytes it is about to read in the same ledger
 before it reads, so the project's daily limit covers it and refuses it with
 `warehouse_budget_exhausted`. The copy jobs of D3 process no query bytes and are not
 counted.
@@ -215,7 +219,10 @@ transform catches, so the model and test records are kept. The served generation
 dbt's build did pass, and `record_failed_build` looks only at builds that failed, so it
 would leave what those rows may hold unrecorded, and a later run could flag columns
 that hold nothing. It therefore also judges a passed build whose copy or lake step
-failed.
+failed, which transform marks `lake_failed` on the build's step.
+
+**Its time limit** is four hours, or the time its bytes take at 10 MiB per second where
+that is more.
 
 ### D5. The copy is incremental where the mart has a date
 
@@ -268,9 +275,12 @@ are a partition like any other. If the partition of out-of-range dates changed
 (`__UNPARTITIONED__`), the mart is read in full. Partition bounds are UTC, as BigQuery's
 are.
 
-After the writes, each mart's row count in the lake must equal BigQuery's. If it does
-not, that mart is read in full once, within D8's limit. If it still does not, the step
-refuses with `copy.rows_differ` and the transaction is dropped.
+After the writes, each mart's row count in the lake must equal BigQuery's. If a mart that
+was copied by its partitions does not, it is read in full once, within D8's limit, and
+those bytes are reserved before they are read. If it still does not, or if it was copied
+whole, the step refuses with `copy.rows_differ` and the transaction is dropped. A second
+read of a mart that was copied whole would prove nothing: only this run writes the
+dataset.
 
 **In the lake**, a mart that is partitioned in BigQuery is partitioned by month, or by
 year when BigQuery's is by year. Every mart is sorted by its `sorted_by`, else by its

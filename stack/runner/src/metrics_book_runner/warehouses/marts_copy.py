@@ -39,6 +39,8 @@ CHILD_SCRIPT = Path(__file__).with_name("marts_copy_child.py")
 # A reply is one short object, and a pipe holds this much without a reader.
 MAX_REPLY_BYTES = 4096
 LARGEST_NAMED = 5
+# A copy slower than this is stuck: D7 measured about four times as much.
+SLOWEST_BYTES_PER_SECOND = 10 * 1024**2
 # A day's change then rewrites one month's file. DuckLake's month() is the month of
 # the year alone, so the year stands before it.
 PARTITION_PARTS = {
@@ -205,7 +207,6 @@ def mart_plan(table: SourceTable, sorted_by: Sequence[str]) -> dict[str, Any]:
         "name": name,
         "columns": [[column.name, column.lake] for column in table.columns],
         "rows": table.rows,
-        "logical_bytes": table.logical_bytes,
         "partition": partition,
         "sort": sort,
     }
@@ -282,6 +283,11 @@ def read_reply(
     )
 
 
+def time_limit(total: int) -> float:
+    """Seconds one copy of total bytes may take."""
+    return max(STEP_TIMEOUT_SECONDS, total / SLOWEST_BYTES_PER_SECOND)
+
+
 def copy_marts(
     context: JobContext,
     *,
@@ -298,9 +304,7 @@ def copy_marts(
     """Copies every mart whole into the lake lake_prepare restored, in one
     transaction. A mart of the lake that is not in tables is left alone.
 
-    reserve takes the bytes from the project's daily limit or refuses. A mart whose
-    rows differ is read a second time only within max_copy_bytes, and that second
-    read is not reserved."""
+    reserve takes the bytes from the project's daily limit or refuses."""
     if not tables:
         return
     cloud_sql.refuse_name(source.dataset)
@@ -319,7 +323,6 @@ def copy_marts(
         "threads": threads,
         "source": asdict(source),
         "credential": credential,
-        "spare_bytes": max_copy_bytes - total,
         "marts": marts,
     }
     reserve(total)
@@ -344,7 +347,7 @@ def copy_marts(
                     *(str(descriptor) for descriptor in handover.child_ends),
                 ],
                 {},
-                timeout_seconds=STEP_TIMEOUT_SECONDS,
+                timeout_seconds=time_limit(total),
                 watch=watch,
                 pass_fds=handover.child_ends,
             )

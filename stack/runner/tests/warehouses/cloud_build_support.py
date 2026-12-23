@@ -1,0 +1,485 @@
+"""A project that builds in BigQuery, with everything real but BigQuery, dbt's build
+and, for the tests without a container, the app database.
+
+The cloud is a folder: one folder for each dataset with its labels and access, and an
+Arrow file for each table. `LocalCloud` is the driver the warehouse uses, `marts_copy`
+reads the same files through the stand-in of marts_copy_support, and `dbt build` is a
+script that fills them from `source.json`, as the project's models would. Everything
+else is the runner's: the transform and publish jobs, dbt's own parse of the project
+for BigQuery, the lake steps, the DuckLake, the sealed generations and what is served.
+"""
+
+import json
+import os
+import shutil
+import sys
+import textwrap
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from uuid import uuid4
+
+import duckdb
+import pyarrow as pa
+import pytest
+import yaml
+from bigquery_support import (
+    CONFIG,
+    INSTALLATION,
+    throwaway_service_account,
+)
+from cloud_build_dbt import read_table
+from google.cloud import bigquery
+from marts_copy_support import child_script
+from psycopg.pq import TransactionStatus
+from runner_support import GIT_SHA, REPOSITORY, write_project
+from warehouses_support import served_path
+
+from metrics_book.project import Project, WarehouseConfig, load_project
+from metrics_book_runner.catalog import dbt as catalog_dbt
+from metrics_book_runner.context import JobContext, secret_values
+from metrics_book_runner.jobs import publish, transform
+from metrics_book_runner.warehouses import WarehouseChildMonitor, marts_copy
+from metrics_book_runner.warehouses.bigquery import (
+    OWNER_VARIABLE,
+    BigQueryDriver,
+    BigQueryWarehouse,
+    TableInfo,
+)
+from metrics_book_runner.warehouses.cloud_build import SAME_COMMIT, CloudBuildWarehouse
+from metrics_book_runner.warehouses.run_schemas import run_schema
+
+__all__ = ["Shop", "run_schema"]
+
+SETTINGS = {**CONFIG.settings, "max_bytes_billed_per_query": 10**9}
+ASSETS = REPOSITORY / "apps/cli/src/metrics_book/assets/project"
+MODELS = {
+    "staging/stg_orders.sql": """
+        {{ config(materialized='table') }}
+        select order_id, customer from {{ source('shop', 'orders') }}
+    """,
+    "marts/fct_orders.sql": """
+        {{ config(materialized='incremental', unique_key='order_id',
+                  sorted_by='order_id') }}
+        select order_id, customer from {{ ref('stg_orders') }}
+        {% if is_incremental() %}
+        where order_id not in (select order_id from {{ this }})
+        {% endif %}
+    """,
+    "marts/dim_customers.sql": """
+        {{ config(materialized='table') }}
+        select distinct customer from {{ ref('stg_orders') }}
+    """,
+    "schema.yml": """
+        version: 2
+        sources:
+          - name: shop
+            schema: raw_shop
+            tables: [{name: orders}]
+        models:
+          - name: fct_orders
+            columns:
+              - {name: order_id, data_type: int64, data_tests: [unique]}
+              - {name: customer, data_type: string}
+          - name: dim_customers
+            columns: [{name: customer, data_type: string}]
+    """,
+}
+# `dbt build` and `dbt docs generate`: what they leave behind, without BigQuery.
+DBT = """
+import json, sys
+from pathlib import Path
+
+sys.path.insert(0, {tests!r})
+from cloud_build_dbt import stand_in_dbt
+
+stand_in_dbt(Path({cloud!r}), sys.argv[1:])
+"""
+
+
+class LocalCloud:
+    """The BigQueryDriver over the folder."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        folder.mkdir()
+        self.script()
+        self.source([])
+        self.copied: list[tuple[str, str]] = []
+        # Added to each count of rows BigQuery gives, for a copy that then differs.
+        self.miscount = 0
+
+    def script(self, **script: Any) -> None:
+        """What the next build and copy do beyond answering."""
+        (self.folder / "script.json").write_text(json.dumps(script))
+
+    def source(self, rows: Sequence[tuple[int, str]]) -> None:
+        """What the project's source holds now."""
+        (self.folder / "source.json").write_text(
+            json.dumps([{"order_id": id, "customer": name} for id, name in rows])
+        )
+
+    def rows(self, dataset: str, table: str) -> list[Any]:
+        found = read_table(self.folder / dataset / f"{table}.arrow").to_pylist()
+        return [row["order_id"] for row in found]
+
+    def runs(self) -> set[str]:
+        return {name for name in self.list_datasets() if name.startswith("marts__")}
+
+    def _meta(self, dataset: str) -> Path:
+        return self.folder / dataset / "dataset.json"
+
+    def dataset_exists(self, dataset: str) -> bool:
+        return self._meta(dataset).exists()
+
+    def create_dataset(
+        self, dataset: str, location: str, labels: Mapping[str, str]
+    ) -> None:
+        (self.folder / dataset).mkdir()
+        self._meta(dataset).write_text(
+            json.dumps({"labels": dict(labels), "owned": True})
+        )
+
+    def dataset_labels(self, dataset: str) -> dict[str, str]:
+        return dict(json.loads(self._meta(dataset).read_text())["labels"])
+
+    def dataset_owned(self, dataset: str) -> bool:
+        return bool(json.loads(self._meta(dataset).read_text())["owned"])
+
+    def delete_dataset(self, dataset: str) -> None:
+        shutil.rmtree(self.folder / dataset)
+
+    def list_datasets(self, *, include_all: bool = False) -> tuple[str, ...]:
+        return tuple(
+            sorted(path.parent.name for path in self.folder.glob("*/dataset.json"))
+        )
+
+    def table_names(self, dataset: str) -> frozenset[str]:
+        return frozenset(path.stem for path in (self.folder / dataset).glob("*.arrow"))
+
+    def list_tables(self, dataset: str) -> tuple[TableInfo, ...]:
+        return tuple(
+            TableInfo(name, "table", 10) for name in sorted(self.table_names(dataset))
+        )
+
+    def table(self, dataset: str, name: str) -> bigquery.Table | None:
+        if name not in self.table_names(dataset):
+            return None
+        held = read_table(self.folder / dataset / f"{name}.arrow")
+        kinds = {pa.int64(): "INTEGER", pa.string(): "STRING"}
+        found: bigquery.Table = bigquery.Table.from_api_repr(
+            {
+                "tableReference": {
+                    "projectId": "test",
+                    "datasetId": dataset,
+                    "tableId": name,
+                },
+                "type": "TABLE",
+                "numRows": str(held.num_rows + self.miscount),
+                "numBytes": str(held.nbytes),
+                "schema": {
+                    "fields": [
+                        {"name": field.name, "type": kinds[field.type]}
+                        for field in held.schema
+                    ]
+                },
+            }
+        )
+        return found
+
+    def copy_table(
+        self, name: str, source: str, destination: str, location: str
+    ) -> None:
+        self.copied.append((source, name))
+        shutil.copyfile(
+            self.folder / source / f"{name}.arrow",
+            self.folder / destination / f"{name}.arrow",
+        )
+
+
+class LocalBuild(BigQueryWarehouse):
+    def __init__(self, config: WarehouseConfig, cloud: LocalCloud) -> None:
+        super().__init__(config)
+        self.cloud = cloud
+        self.monitored: list[str] = []
+
+    def monitor_child(self, kind: str) -> WarehouseChildMonitor | None:
+        self.monitored.append(kind)
+        return super().monitor_child(kind)
+
+    def _driver(self) -> BigQueryDriver:
+        return self.cloud  # type: ignore[return-value]
+
+
+class LocalCloudBuild(CloudBuildWarehouse):
+    """The production object with a build half that reaches the folder."""
+
+    def __init__(self, config: WarehouseConfig, cloud: LocalCloud) -> None:
+        super().__init__(config)
+        self.local = LocalBuild(config, cloud)
+        self.__dict__["build"] = self.local
+
+
+class Ledger:
+    """The app database's answers to a transform and a publish, from the steps it was
+    given. For tests that start no container; it knows only these statements."""
+
+    autocommit = True
+    broken = False
+
+    def __init__(self) -> None:
+        self.info = SimpleNamespace(transaction_status=TransactionStatus.IDLE)
+        self.steps: list[dict[str, Any]] = []
+        self.daily_limit: int | None = None
+        self.reserved: list[int] = []
+        self.answer: list[Any] = []
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        yield
+
+    @contextmanager
+    def cursor(self) -> Iterator[Any]:
+        yield SimpleNamespace(
+            executemany=lambda *_: None, execute=lambda *_, **__: None
+        )
+
+    def of(self, run_id: str, name: str) -> dict[str, Any] | None:
+        found = [s for s in self.steps if (s["run_id"], s["name"]) == (run_id, name)]
+        return found[-1] if found else None
+
+    def served(self) -> list[Any]:
+        return [
+            (step["id"], step["kind"], step["detail"])
+            for step in self.steps
+            if step["kind"] in ("publish", "rollback") and step["status"] == "passed"
+        ]
+
+    def execute(self, statement: str, parameters: Any = ()) -> "Ledger":
+        self.answer = self._answer(" ".join(statement.split()), parameters)
+        return self
+
+    def _answer(self, sql: str, parameters: Any) -> list[Any]:
+        if sql.startswith("insert into run_step"):
+            run_id, name, kind, *_, status, detail, _log = parameters
+            held = detail if isinstance(detail, dict) else getattr(detail, "obj", None)
+            self.steps.append(
+                {
+                    "id": len(self.steps) + 1,
+                    "run_id": run_id,
+                    "name": name,
+                    "kind": kind,
+                    "status": status,
+                    "detail": json.loads(json.dumps(held or {}, default=str)),
+                }
+            )
+            return []
+        if sql.startswith("update run_step set detail = detail || %s::jsonb"):
+            detail, status, run_id, name = parameters
+            if step := self.of(run_id, name):
+                step["detail"].update(json.loads(detail))
+                step["status"] = status or step["status"]
+            return []
+        if sql.startswith("update run_step set detail = detail || %s where id"):
+            detail, id = parameters
+            self.steps[id - 1]["detail"].update(detail.obj)
+            return []
+        if sql == " ".join(SAME_COMMIT.split()):
+            built = [
+                step["run_id"]
+                for step in self.steps
+                if step["name"] == "dbt build" and "artifact_sha256" in step["detail"]
+            ]
+            return [(built[-1],)] if built and parameters == (GIT_SHA,) else []
+        if sql.startswith("select s.id, s.status, r.git_sha, r.status"):
+            step = self.of(parameters[0], "dbt build")
+            digest = step and step["detail"].get("artifact_sha256")
+            return (
+                [
+                    (
+                        step["id"],
+                        step["status"],
+                        GIT_SHA,
+                        "running",
+                        None,
+                        digest,
+                        "manual",
+                    )
+                ]
+                if step
+                else []
+            )
+        if sql.startswith("select status from run_step where run_id = %s and name"):
+            step = self.of(*parameters)
+            return [(step["status"],)] if step else []
+        if sql.startswith("select s.id,s.kind,s.detail from run_step"):
+            return self.served()
+        if sql.startswith("select run_id from (select distinct on (chain)"):
+            return [(detail["run_id"],) for _, _, detail in self.served()]
+        if "public.warehouse_resource_reserve" in sql:
+            self.reserved.append(parameters[1])
+            spent = self.daily_limit is not None and (
+                sum(self.reserved) > self.daily_limit
+            )
+            return [(not spent,)]
+        if "public.installation" in sql:
+            return [(INSTALLATION,)]
+        if "pg_locks" in sql:
+            return [(True,)]
+        if "sync_generation_leased" in sql:
+            return [(False,)]
+        unanswered = (
+            "public.warehouse_resource_pipeline_pending",
+            "public.warehouse_resource_policy",
+            "publish_intent",
+            "alert_check_enqueue",
+            # What artifacts.retain keeps beside the published runs' bundles.
+            "select detail->>'run_id' from run_step where kind = 'rollback'",
+            "select s.id, r.id::text from run_step s join run r",
+            "select r.id::text from run r join run_step s",
+        )
+        assert any(known in sql for known in unanswered), sql
+        return []
+
+    def fetchone(self) -> Any:
+        return self.answer[0] if self.answer else None
+
+    def fetchall(self) -> list[Any]:
+        return self.answer
+
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self.answer)
+
+
+class Shop:
+    """The project, its cloud and its server, for as many runs as a test makes."""
+
+    def __init__(
+        self, folder: Path, monkeypatch: pytest.MonkeyPatch, connection: Any = None
+    ) -> None:
+        self.cloud = LocalCloud(folder / "cloud")
+        self.monkeypatch = monkeypatch
+        self.ledger: Any = connection or Ledger()
+        for name in ("marts", "anfra_config"):
+            (folder / name).mkdir(exist_ok=True)
+        (folder / "anfra_config").chmod(0o750)
+        for name, value in {
+            "MARTS_URI": (folder / "marts").as_uri(),
+            "ANFRA_CONFIG_URI": (folder / "anfra_config").as_uri(),
+            "BUILD_DISK_FLOOR_BYTES": "0",
+            OWNER_VARIABLE: json.dumps(throwaway_service_account()),
+        }.items():
+            monkeypatch.setenv(name, value)
+        monkeypatch.setattr(
+            "metrics_book_runner.warehouses.duckdb.DEFAULT_BUILD_PATH",
+            folder / "build" / "build.duckdb",
+        )
+        (folder / "build").mkdir(exist_ok=True)
+        monkeypatch.setattr(marts_copy, "CHILD_SCRIPT", child_script(self.cloud.folder))
+        stand_in = folder / "dbt"
+        stand_in.write_text(
+            f"#!{sys.executable}\n"
+            + DBT.format(tests=str(Path(__file__).parent), cloud=str(self.cloud.folder))
+        )
+        stand_in.chmod(0o755)
+        monkeypatch.setattr(transform, "DBT", stand_in)
+        monkeypatch.setattr(catalog_dbt, "DBT", stand_in)
+        self.project = self.write_project(folder / "project")
+        self.warehouse = self.fresh()
+
+    def write_project(self, root: Path) -> Project:
+        write_project(root)
+        stack = yaml.safe_load((root / "stack.yml").read_text())
+        stack["warehouse"] = {"type": "bigquery", "settings": SETTINGS}
+        (root / "stack.yml").write_text(yaml.safe_dump(stack, sort_keys=False))
+        transform_dir = root / "transform"
+        for name, text in MODELS.items():
+            path = transform_dir / "models" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(textwrap.dedent(text).strip() + "\n")
+        (transform_dir / "macros").mkdir()
+        shutil.copy(ASSETS / "generate_schema_name.sql", transform_dir / "macros")
+        (transform_dir / "dbt_project.yml").write_text(
+            "name: shop\nversion: 1.0.0\nconfig-version: 2\nprofile: metrics_book\n"
+        )
+        self.monkeypatch.setenv("PROJECT_ROOT", str(root))
+        return load_project(root)
+
+    def fresh(self) -> LocalCloudBuild:
+        """The warehouse as a new run of the worker loads it."""
+        return LocalCloudBuild(self.project.stack.warehouse, self.cloud)
+
+    def context(self, **arguments: object) -> JobContext:
+        self.warehouse = self.fresh()
+        return JobContext(
+            connection=self.ledger,
+            run_id=str(uuid4()),
+            project=self.project,
+            warehouse=self.warehouse,
+            git_sha=GIT_SHA,
+            args=arguments,
+            secret_values=secret_values(self.project, os.environ),
+        )
+
+    def build(self, **arguments: object) -> JobContext:
+        """One run up to publish, which a failure stops."""
+        context = self.context(**arguments)
+        transform.run(context)
+        return context
+
+    def run(self, **arguments: object) -> str:
+        context = self.build(**arguments)
+        self.publish(context)
+        return context.run_id
+
+    def publish(self, context: JobContext) -> None:
+        # Publish refuses full_refresh on its own: the chain hands it none.
+        context.args = {}
+        publish.run(context)
+
+    def failed(self, error: type[Exception], **arguments: object) -> JobContext:
+        """One run whose transform fails."""
+        context = self.context(**arguments)
+        with pytest.raises(error) as raised:
+            transform.run(context)
+        self.error = raised.value
+        return context
+
+    def roll_back(self) -> str:
+        context = self.context()
+        served = self.warehouse.current_run()
+        target = context.warehouse.rollback()
+        assert target != served
+        context.record_step(
+            "rollback",
+            "rollback",
+            started_at=datetime.now(UTC),
+            wall_ms=0,
+            status="passed",
+            detail={"run_id": target},
+        )
+        return target
+
+    def step(self, context: JobContext, name: str) -> dict[str, Any]:
+        found = self.ledger.of(context.run_id, name)
+        assert found is not None, name
+        return dict(found)
+
+    def step_names(self, context: JobContext) -> list[str]:
+        return [
+            step["name"]
+            for step in self.ledger.steps
+            if step["run_id"] == context.run_id
+        ]
+
+    def served(self, mart: str = "fct_orders") -> list[Any]:
+        """The served mart's rows, as anfra reads them."""
+        column = "customer" if mart == "dim_customers" else "order_id"
+        with duckdb.connect(
+            str(served_path(self.warehouse.serve)), read_only=True
+        ) as connection:
+            rows = connection.sql(f"select {column} from marts.{mart} order by 1")
+            return [value for (value,) in rows.fetchall()]
