@@ -270,9 +270,30 @@ const settings = z
     }),
   )
   .max(16);
+/**
+ * The `about:` rows of a page or a block as mb build writes them: each answer
+ * with its section's id, name and origin.
+ */
+const aboutRows = z
+  .array(
+    z
+      .array(
+        z.strictObject({
+          section: name,
+          name,
+          origin: z.enum(["core", "project"]),
+          text: name,
+        }),
+      )
+      .min(1),
+  )
+  .min(1);
+/** A block's own name and questions, the same on every kind of data block. */
+const words = { title: name.optional(), about: aboutRows.optional() } as const;
 const inputs = z
   .object({
     ...hint,
+    ...words,
     settings: settings.optional(),
     exports: exportsSchema.optional(),
     code: z
@@ -355,6 +376,7 @@ const inputs = z
 const waterfall = z
   .strictObject({
     ...hint,
+    ...words,
     width: z.enum(["full", "half", "third"]).optional(),
     exports: exportsSchema.optional(),
     count: metric,
@@ -614,21 +636,7 @@ const page = z
      * key and name, whether the core or the project named it, and the answer.
      * Left out when the page answers nothing.
      */
-    about: z
-      .array(
-        z
-          .array(
-            z.strictObject({
-              section: name,
-              name,
-              origin: z.enum(["core", "project"]),
-              text: name,
-            }),
-          )
-          .min(1),
-      )
-      .min(1)
-      .optional(),
+    about: aboutRows.optional(),
     /** The app routes a guide helps with, such as /goals; only a guide in the Guides tree has them. */
     screens: z.array(name).optional(),
     sections: z.array(

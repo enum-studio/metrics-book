@@ -1020,6 +1020,32 @@ project adds the questions its own meetings need or turns a core one off.
 This stops being right if reports are built by people who never touch a page
 file; then the answers need an editor in the app.
 
+## Search finds the chart, not only the page
+
+The design is `docs/specs/2026-12-23-questions-on-blocks.md`. Search returns
+the kind `block`, one chart or table that a page shows.
+
+- **A block counts with one asked word.** A page needs half of them, but in a
+  trial of 30 questions the right block often shared only one. So blocks are
+  ranked without that rule and cut by `limit`.
+- **A rare word counts for more.** "Sales" stands on half the sample shop's
+  blocks and says little. A word weighs by how few of the reader's blocks hold
+  it, and by where: the block's title and its section's, then its questions,
+  then the names of its metrics, fields and values, then the page's title.
+- **Ranked over the reader's own blocks.** The api takes the pages Cerbos lets
+  them open, their view of each, and hands Postgres those blocks alone, so a
+  hidden one changes no rank and no count. Nothing is stored or indexed.
+- **The declaration and the definitions only.** No drawing, script or template
+  setting is read, so how a block is drawn never changes what finds it.
+- **A trimmed block loses its title and questions** everywhere: the page, search
+  and `get_page`. The author wrote them for the whole block, and nothing can
+  tell which line is about the part that is gone.
+- **Words only.** Block text goes to no embedding provider, as page text does
+  not.
+
+This stops being right when a project has so many blocks that reading their
+words on each search is too slow; then they need an index of their own.
+
 ## A reader chooses a chart's step
 
 A trend opens on the step its author set, and a menu beside Chart and Table

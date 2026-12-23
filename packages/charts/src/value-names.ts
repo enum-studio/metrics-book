@@ -23,7 +23,7 @@ export type ValueNames = Readonly<
       readonly key?: true;
       readonly names?: Readonly<Record<string, string>>;
       /** Other words people use for a value, by stored value: searched, never drawn. */
-      readonly also_called?: Readonly<Record<string, readonly string[]>>;
+      readonly also_called?: Readonly<Record<string, string[]>>;
       readonly order?: string[];
       readonly tones?: Readonly<Record<string, ValueTone>>;
       /** What each stored value means, in one or two sentences, by stored value. */

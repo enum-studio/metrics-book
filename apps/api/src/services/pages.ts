@@ -40,6 +40,7 @@ import type { PageDataFreshness } from "./page-freshness.js";
 import { invalidName } from "./audit-name.js";
 import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
 import { auditedRead } from "./audited-read.js";
+import { withoutWords } from "./block-about.js";
 import { catalogTag } from "./catalog-tree.js";
 import type { EntityLookup } from "./entity-lookup.js";
 import { entityParameter, type EntityParameter } from "./entity-parameter.js";
@@ -366,13 +367,15 @@ export function blockInView(
   key: string | undefined,
   place: string,
 ): Block | undefined {
-  const shown = tableInView(
+  const cut = tableInView(
     mapInView(block, datasets, queryable),
     datasets,
     queryable,
   );
-  if (shown === undefined || !blockVisible(shown, datasets, queryable))
+  if (cut === undefined || !blockVisible(cut, datasets, queryable))
     return undefined;
+  // A block this reader gets less of goes without the words written for it.
+  const shown = cut === block ? cut : withoutWords(cut);
   const [first] = tableSplitsOf(shown.table);
   if (key === undefined || first === undefined || shown.table === undefined)
     return shown;
