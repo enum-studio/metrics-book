@@ -8,6 +8,7 @@ import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createCatalogService } from "./catalog.js";
 import { createOpsAction } from "./ops-action.js";
+import type { DatasetCatalog } from "./query.js";
 import { loadReverseEtlCatalog } from "./pipeline-catalog.js";
 import { createRateLimiter } from "./rate-limit.js";
 
@@ -446,7 +447,10 @@ it("tells only a signed-in person who may read load history of a source that nev
       const answer = await service.catalogSources(told);
       const names = answer.sources.map((entry) => entry.name);
       expect(names).toContain(never);
-      expect(names).toEqual([...names].sort());
+      const shown = answer.sources.map((entry) => entry.label ?? entry.name);
+      expect(shown).toEqual(
+        [...shown].sort((left, right) => left.localeCompare(right, "en")),
+      );
       const entry = answer.sources.find(({ name }) => name === never);
       expect(entry).toMatchObject({
         description: "Card payments.",
@@ -458,22 +462,81 @@ it("tells only a signed-in person who may read load history of a source that nev
       expect(JSON.stringify(answer)).not.toContain(unused);
       expect(JSON.stringify(answer)).not.toContain(hidden);
     }
+    // A source beside it whose every dataset has a row rule keeps its loads.
+    const ruled = await serviceOf(fixture, {
+      rowRules: (() => [{}]) as unknown as DatasetCatalog["rowRules"],
+    }).catalogSources(admin);
+    const beside = ruled.sources.find(({ id }) => id === fixture.id.source);
+    expect(beside).toBeDefined();
+    expect(beside?.history_visible).toBeFalsy();
+    expect(beside).not.toHaveProperty("freshness");
+    expect(ruled.sources.some(({ name }) => name === never)).toBe(true);
     const anonymous = anonymousPrincipal(
       { version: 1, roles: ["viewer"] },
       "browser",
     );
     const machine = { ...person(["admin"]), kind: "service_account" as const };
-    for (const [caller, from] of [
-      [viewer, service],
-      [none, service],
-      [machine, serviceOf(fixture, { audit: accepting })],
-      [impersonated, serviceOf(fixture, { audit: accepting })],
-      [anonymous, service],
-      [anonymous, serviceOf(fixture, { allowAnonymousModelPaths: true })],
-    ] as const)
-      expect(JSON.stringify(await from.catalogSources(caller))).not.toContain(
-        never,
-      );
+    const refusing = {
+      ...authorizer,
+      authorize: ((caller, action, resources) =>
+        resources[0]?.id === "source_history"
+          ? Promise.resolve(resources.map(() => false))
+          : authorizer.authorize(
+              caller,
+              action,
+              resources,
+            )) as typeof authorizer.authorize,
+    };
+    const outside = [
+      ["a viewer", viewer, service],
+      ["no role", none, service],
+      ["a service account", machine, serviceOf(fixture, { audit: accepting })],
+      [
+        "an impersonated admin",
+        impersonated,
+        serviceOf(fixture, { audit: accepting }),
+      ],
+      ["a visitor", anonymous, service],
+      [
+        "a visitor of the open demo",
+        anonymous,
+        serviceOf(fixture, { allowAnonymousModelPaths: true }),
+      ],
+      [
+        "an admin refused load history",
+        admin,
+        serviceOf(fixture, { authorizer: refusing }),
+      ],
+    ] as const;
+    const read = async () => {
+      const answers = new Map<string, string>();
+      for (const [who, caller, from] of outside)
+        answers.set(
+          who,
+          JSON.stringify(
+            await from.catalogSources(caller, { day: "2026-12-18" }),
+            // The moment of the read is the one thing that differs by itself.
+            (key, value: unknown) =>
+              key === "generated_at" ? undefined : value,
+          ),
+        );
+      return answers;
+    };
+    const withThem = await read();
+    await fixture.db.query(
+      "delete from catalog_node where name = any($1::text[])",
+      [[never, unused, hidden]],
+    );
+    // Not a name, a count or a flag of any answer changes with them gone.
+    expect(withThem).toEqual(await read());
+    // A decision that cannot be made lists nothing in part.
+    const failing = {
+      ...authorizer,
+      authorize: () => Promise.reject(new Error("no decision")),
+    };
+    await expect(
+      serviceOf(fixture, { authorizer: failing }).catalogSources(admin),
+    ).rejects.toThrow();
   } finally {
     await fixture.remove();
     await migrator.query(
@@ -485,14 +548,20 @@ it("tells only a signed-in person who may read load history of a source that nev
 
 function serviceOf(
   fixture: Awaited<ReturnType<typeof seedCatalog>>,
-  more: { audit?: typeof audit; allowAnonymousModelPaths?: boolean } = {},
+  more: {
+    audit?: typeof audit;
+    authorizer?: typeof authorizer;
+    allowAnonymousModelPaths?: boolean;
+    rowRules?: DatasetCatalog["rowRules"];
+  } = {},
 ) {
+  const { rowRules, ...rest } = more;
   return createCatalogService({
     commit: "0000000000000000000000000000000000000000",
     pool: fixture.pool,
-    catalog: { ...fixture.datasetCatalog, rowRules: () => [] },
+    catalog: { ...fixture.datasetCatalog, rowRules: rowRules ?? (() => []) },
     authorizer,
     audit,
-    ...more,
+    ...rest,
   });
 }

@@ -315,8 +315,12 @@ export function groupSources(
     }
     if (row.raw_table) resource.tables.push(displayNode(row.raw_table, text));
   }
+  // By the name a reader sees, which a project may give apart from the folder's.
+  const shown = (entry: SourceNode) => entry.label ?? entry.name;
   return {
-    sources: [...sources.values()],
+    sources: [...sources.values()].sort((left, right) =>
+      shown(left).localeCompare(shown(right), "en"),
+    ),
     truncated: rows.length > SOURCE_LIMIT,
   };
 }

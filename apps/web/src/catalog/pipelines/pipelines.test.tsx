@@ -433,7 +433,7 @@ it("counts a source that never loaded and a copy neither late nor on time, and s
     "1 source is up to date",
   );
   const panel = text('main section[aria-label="Sources"]');
-  expect(panel).toContain("One-time copy, 30 Jun 2024");
+  expect(panel).toContain("One-time copy30 Jun 2024");
   expect(panel).toContain("Not loaded yet");
   close();
 
@@ -442,7 +442,8 @@ it("counts a source that never loaded and a copy neither late nor on time, and s
   expect(text("main h1")).toBe("Card payments");
   expect(text("main")).toContain("Payments from the card service.");
   expect(text("main")).toContain("Not loaded yet");
-  expect(text("main")).not.toContain("Passed");
+  // Its loads pass each night: no word of the page may call that a good load.
+  expect(text("main")).not.toContain("Succeeded");
   expect(document.querySelector("#source-feeds")).toBeNull();
   expect(document.querySelector("[data-resource-meta]")).toBeNull();
   close();

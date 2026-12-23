@@ -2794,13 +2794,6 @@ function catalogService(
                 [SOURCE_LIMIT + 1],
               );
               rows.push(...waiting.rows);
-              rows.sort((left, right) =>
-                left.source.name < right.source.name
-                  ? -1
-                  : left.source.name > right.source.name
-                    ? 1
-                    : 0,
-              );
             }
             const hasDescription = rows.some(
               (row) =>

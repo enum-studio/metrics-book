@@ -146,8 +146,8 @@ export function sourceState(
       return {
         kind,
         tone: "idle",
-        words: `One-time copy${day ? `, ${dayWords(day, "UTC")}` : ""}`,
-        note: null,
+        words: "One-time copy",
+        note: day ? dayWords(day, "UTC") : null,
         at: null,
       };
     }
@@ -156,10 +156,8 @@ export function sourceState(
       return {
         kind,
         tone: "idle",
-        words: since
-          ? `No new rows since ${dayWords(since, zone)}`
-          : "No new rows",
-        note: loading ? "Loading now" : null,
+        words: "No new rows",
+        note: since ? `since ${dayWords(since, zone)}` : null,
         at: since,
       };
     }

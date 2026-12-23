@@ -179,7 +179,12 @@ const holdsNothing = (source: Source) =>
  * never loaded, a one-time copy, or one whose loads read nothing. */
 function standsApart(source: Source, now: number) {
   const state = sourceState(source, now, readerZone());
-  return ["never", "copy", "quiet"].includes(state.kind) ? state : null;
+  if (!["never", "copy", "quiet"].includes(state.kind)) return null;
+  const { kind, words, note } = state;
+  return {
+    kind,
+    words: note ? `${words}${kind === "copy" ? "," : ""} ${note}` : words,
+  };
 }
 
 function SourceOverview({ source }: { source: Source }) {
@@ -212,7 +217,13 @@ function SourceOverview({ source }: { source: Source }) {
         <Stat label="Latest load">
           {source.history_visible ? (
             <>
-              <StatusPill status={execution?.latest_status} />
+              {apart?.kind === "never" ? (
+                <strong className="font-medium">
+                  {latestRun ? "Brought no rows" : "None yet"}
+                </strong>
+              ) : (
+                <StatusPill status={execution?.latest_status} />
+              )}
               {latestRun && (
                 <span className="text-meta text-ink-muted">
                   <ExecutionTime value={latestRun.started_at} />
@@ -226,7 +237,7 @@ function SourceOverview({ source }: { source: Source }) {
         <Stat label="Last good load">
           <strong className="font-medium">
             {apart?.kind === "never" ? (
-              apart.words
+              "None yet"
             ) : execution?.last_success_at ? (
               <ExecutionTime value={execution.last_success_at} />
             ) : source.history_visible ? (

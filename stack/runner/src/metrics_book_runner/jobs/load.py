@@ -819,7 +819,6 @@ def load_in_child(
             f"{type(data).__name__}, not a dlt source; decorate it with @dlt.source"
         )
     maps = apply_column_maps(data, settings, key)
-    answered = note_answers(data)
     warehouse = load_warehouse(load_project(project_root).stack.warehouse)
     in_lake = settings.store == LAKE_STORE
     warehouse.refuse_moved_raw(f"raw_{package}", in_lake=in_lake)
@@ -837,7 +836,7 @@ def load_in_child(
     loader_file_format = (
         warehouse.dlt_loader_file_format if records_input is None else None
     )
-    apply_plain_values(data, loader_file_format)
+    values = apply_plain_values(data, loader_file_format)
     steps = run_steps(pipeline, destination, data, loader_file_format)
     steps.loaded.raise_on_failed_jobs()
     reports = [
@@ -846,27 +845,10 @@ def load_in_child(
         else report
         for report in report_resources(pipeline, data, steps)
     ]
-    reports = [replace(report, answered=report.name in answered) for report in reports]
+    reports = [
+        replace(report, answered=values[report.name].answered) for report in reports
+    ]
     result.write_text(json.dumps({"resources": [asdict(r) for r in reports]}))
-
-
-def note_answers(data: DltSource) -> set[str]:
-    """The names of the resources that hand dlt anything, filled in while they
-    run. Noted before the incremental step, which leaves out rows already loaded."""
-    answered: set[str] = set()
-
-    def noting(name: str) -> Callable[[Any, Any], Any]:
-        def note(items: Any, meta: Any = None) -> Any:
-            answered.add(name)
-            # dlt drops an item a step returns as None, and an imported file
-            # carries no data of its own: an empty list keeps it in the pipe.
-            return [] if items is None else items
-
-        return note
-
-    for name, selected in data.resources.selected.items():
-        selected.add_step(noting(name), insert_at=1)
-    return answered
 
 
 def record_engine() -> "Engine":

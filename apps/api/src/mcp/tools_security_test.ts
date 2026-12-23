@@ -2295,9 +2295,8 @@ it("names no source that never loaded, whoever asks and however", async () => {
         query,
         include_templates: false,
       });
-      expect(
-        JSON.stringify(found.structuredContent.anchors ?? []),
-      ).not.toContain(id);
+      expect(found.isError).toBeFalsy();
+      expect(JSON.stringify(found.structuredContent.anchors)).not.toContain(id);
     }
     const asked = await call(role, "trace_lineage", { node: id });
     const missing = await call(role, "trace_lineage", {

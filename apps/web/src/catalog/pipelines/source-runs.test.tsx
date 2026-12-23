@@ -602,7 +602,7 @@ it("says where each source stands, and what the reader can still trust", () => {
     stands(
       fresh({ state: "quiet", no_new_rows_since: "2026-12-08T23:30:00Z" }),
     ),
-  ).toEqual(["idle", "No new rows since 9 Dec 2026", null]);
+  ).toEqual(["idle", "No new rows", "since 9 Dec 2026"]);
   // A copy says so to a reader who may not see its loads, too.
   for (const history_visible of [true, false])
     expect(

@@ -411,7 +411,7 @@ file and grants no read or write operation.
   reached the warehouse. Only a signed-in person who may read load history
   (`read` on ops `source_history`) is told its name, description, code owner,
   schedule and loads. A viewer, a service account, an impersonated session, an
-  anonymous visitor and every MCP tool are told nothing of it, as is anyone of a
+  anonymous visitor and every MCP tool are not told of it, as is anyone of a
   source that did load and feeds no dataset. Reverse ETL
   inventory at `GET /api/v1/catalog/syncs` returns a bounded projection of
   the current build's declarations after the existing ops list authorizes
