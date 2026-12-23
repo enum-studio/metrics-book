@@ -30,11 +30,11 @@ import { useShownTheme, type Theme } from "../theme";
 import {
   type FrameContent,
   type IconShape,
-  mountNav,
   type NavAct,
   navDocument,
   type Pointed,
 } from "./mount";
+import { mountNav } from "../../reports/nav-host";
 import { noteStart } from "./hang";
 
 /** How long a script may take to draw something, counted while it can be seen. */

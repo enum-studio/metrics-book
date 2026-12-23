@@ -50,7 +50,8 @@ export async function withNavFrame(
       <iframe id="outer" src="/nav-frame" style="width:300px;height:600px;border:0"></iframe>
       <button id="after">After</button>
       <script type="module">
-        import {mountNav, navDocument} from "/src/shell/nav-frame/mount.ts";
+        import {navDocument} from "/src/shell/nav-frame/mount.ts";
+        import {mountNav} from "/src/reports/nav-host.ts";
         import {NO_LOOK} from "/src/pages/blocks/custom/look.ts";
         window.asked = [];
         window.addEventListener("keydown", event => { if (!event.isTrusted) window.asked.push(["key", event.key, event.metaKey]); });
