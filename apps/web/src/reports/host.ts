@@ -3,7 +3,11 @@ import { numberPlugin } from "./numbers";
 import { valueNamesPlugin } from "./value-names";
 import { settledPlugin } from "./settled";
 import { DataAppError, fromHttpStatus } from "@holistics/anfra-sdk/common";
-import { type Plugin, createHost } from "@holistics/anfra-sdk/host";
+import {
+  type Middleware,
+  type Plugin,
+  createHost,
+} from "@holistics/anfra-sdk/host";
 import {
   corePlugin,
   exportPlugin,
@@ -18,6 +22,27 @@ export type { Plugin };
 export function forbidden(message: string) {
   return new DataAppError({ code: "forbidden", scope: "user", message });
 }
+
+/**
+ * Holds a script to the datasets its block or app declares, for its queries, its
+ * filters' suggestions and its exports. The api still decides each as the reader.
+ */
+export const declaredDatasets = (
+  datasets: readonly string[],
+  holder: "on the block" | "for this app",
+): Middleware => ({
+  name: "declared-datasets",
+  match: ["core.submitQuery", "core.fieldSuggestions", "export.query"],
+  handle(request, _context, next) {
+    const dataset: unknown =
+      typeof request === "object" && request !== null
+        ? Reflect.get(request, "dataset")
+        : undefined;
+    if (typeof dataset !== "string" || !datasets.includes(dataset))
+      throw forbidden(`This dataset is not declared ${holder}`);
+    return next();
+  },
+});
 
 // Match the stored-result CSV download cap used by the CLI.
 const MAX_CSV_BYTES = 512 * 1024 * 1024;
@@ -374,6 +399,10 @@ export function mountReport(
       ...(app === undefined ? [] : [app]),
       valueNamesPlugin(names),
     ],
+    // A block's own plugin holds it to the datasets it declares.
+    ...(block === undefined && {
+      middleware: [declaredDatasets(Object.keys(datasets), "for this app")],
+    }),
     theme: reportTheme(scheme),
   });
   const mounted = host.mount({

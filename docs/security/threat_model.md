@@ -532,10 +532,17 @@ file and grants no read or write operation.
   in that tab's `sessionStorage` until the tab next opens a page with filters
   or is closed. An open page's read can start from the
   HTML (`apps/web/src/boot.ts`, a script of its own under the same CSP): the
-  SPA records in `localStorage` (`mb-early-reads`, 50 addresses, a week) the
-  body of each read it sent whose filters are all in the page's address, so a
-  record is a function of the address alone and never holds stored shared
-  values. An address holds row keys where a reader opened rows of a table
+  SPA records in `localStorage` (`mb-page-reads`, 50 addresses, a week) the
+  body of each read it sent whose filters are all in the page's address, so what
+  it sends is a function of the address alone. The address and the body hold the
+  filter values the address names, one a shared filter filled in there included.
+  Beside them stands a 32-bit digest of all the shared filters the tab held, to
+  tell whether they have changed since. It gives back neither the filters nor
+  whose they were, but whoever reads this storage can test a guess of the whole
+  against it. The boot script removes the records of earlier versions, which held
+  that text, on every load of any of the app's screens
+  (`apps/web/src/pages/early-read.test.ts`).
+  An address holds row keys where a reader opened rows of a table
   (`open`, `closed`), as the api gave them to that reader: a masked key as
   masked. They travel with a shared link and stay in the browser's history,
   as a filter's values do, and go in no query. An export is asked with them in
@@ -1414,6 +1421,13 @@ file and grants no read or write operation.
   The api leaves `actions` out for an anonymous reader, and the host passes
   none unless it knows the reader is a person. A report preview declares
   nothing and admits no action POST.
+  Both are held to their declared datasets by one guard in the host
+  (`declaredDatasets`, `reports/host.ts`), for queries, filter suggestions and
+  exports. A block lists its own; an app's are those its queries and filters name
+  as `mb build` read them, less any the reader may not see. The guard adds
+  no access and replaces no decision: the api decides each query as the reader
+  (`reports/query-scope_security_test.ts`,
+  `pages/blocks/custom/settings_security_test.ts`).
   `block.open` crosses the same way and changes only the address. The host
   builds the path from the block's `link`, or from one of its `links`, in the
   page file and one key of at most 512 characters, written as one path segment.
