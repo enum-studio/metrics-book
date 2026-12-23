@@ -65,8 +65,9 @@ one part. An outside column carries the app's name and "live". It has no sort, f
 total, and it is not in a CSV, a PDF, a message or an assistant's answer. Who lacks the
 permission sees the table without it.
 
-A table with `draw`, `code` or `splits` takes no live column yet. A figure in a tile and
-a piece of an app's screen as a block are declared and not served yet.
+A table keeps a metric column of its own, and takes no live column yet when it is drawn
+(`draw`) or splits its rows (a list of `rows`). A figure in a tile and a piece of an app's
+screen as a block are declared and not served yet.
 
 ## Numbers in an app
 

@@ -12,10 +12,11 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Works now | Checked, but not run yet |
 |---|---|
 | The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
-| A token that says who the person is, what they may do and the `attributes` you list | Live columns and views on a page (`provides`, `views`) |
+| A token that says who the person is, what they may do and the `attributes` you list | Views on a page (`views`) |
 | Governed numbers under `reads`, for the app's page and its server | Tables the app gives back (`feeds`), and `work` |
 | The record types under `records` | Opening the app from a page (`opens`), and pausing an app |
 | Opening the pages under `links`, for a person who may see them | |
+| [Live columns](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table (`provides`) | |
 
 `mb apps show` marks the second column.
 

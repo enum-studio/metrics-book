@@ -67,7 +67,7 @@ permission it needs:
 | `operations` | what the backend accepts from an action: `path`, `object`, and a permission with `writes: true` |
 | `actions`, `records`, `links` | the actions, record types and pages the app's page may ask for |
 | `reads` | governed numbers: `permission`, `rows`, `metrics`, `filters` and `unmask` |
-| `provides` | live columns for a page: `path`, `by` and typed `columns` |
+| `provides` | live columns for a page: `path`, `by` and typed `columns`. A table takes one as `{from: <app>.<part>, column: <name>}` (mb help mixing) |
 | `views` | a piece of the app as a block: `path`, `entity`, `takes` |
 | `feeds` | tables the app gives back: `path`, `key`, `full` and typed `columns`. It needs `SOURCES__<APP>__TOKEN` in `secrets.yml` |
 | `work` | what waits for a person, and the `screen` that shows it |
@@ -90,7 +90,8 @@ What works now: the screens; `mb.token()`, with the person's name, address,
 permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records` for
 the listed `records`; `mb.open` for the listed `links` that the person may see; and
 `mb.can`, `mb.title`, `mb.path`, `mb.unsaved` and `mb.notice`. Not yet: `opens`,
-`operations`, `actions`, `provides`, `views`, `feeds`, `work`, and pausing an app.
+`operations`, `actions`, `views`, `feeds`, `work`, and pausing an app. A page's answer and
+the token for one `provides` part are served; check that your web app draws the column.
 
 ## Numbers in the app
 

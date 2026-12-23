@@ -542,6 +542,9 @@ starts from:
 - app: {view: purchasing.order_timeline, height: 400}
 ```
 
+- **Served first: a table's columns.** A `from` in a tile, a chart or a header, and a
+  table that is drawn or splits its rows, are refused as not served yet. A table also keeps
+  a metric column of its own.
 - **How columns arrive.** The table is read first, as today. The page then asks the app's
   backend for the keys of the rows it shows, at most 200 at a time, and puts the answer beside
   each row. The numbers never wait for the app. The browser asks, so the api still calls

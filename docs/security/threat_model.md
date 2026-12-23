@@ -14661,6 +14661,27 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   middleware lets a route add only origins the project declares, to exactly our own
   policy (`shellPolicy` in `apps/api/src/http/security-headers.ts`). With Cerbos down, the
   page opens and frames no app.
+- **Live columns on a page.** A table takes `{from: <app>.<part>, column: <name>}`, and the
+  person's browser asks that app; the api still calls nobody. The page's answer names a
+  part's address in `live_parts` only to a person's own browser session, for an app Cerbos
+  lets them open and a part whose permission they hold. Everyone else, a file and an
+  assistant included, gets the app's name in `live_left_out` and no address
+  (`apps/api/src/services/live-columns.ts`). `mb build` takes these columns out of
+  `columns`, so no query, sort, total or CSV holds one, and Markdown says they are not in
+  the file.
+- **The token for one part.** `POST /api/v1/apps/{name}/token` with `part` signs `use:
+  part:<name>` and that part's permission alone, under the same checks and the same count,
+  and the audit row names the part. A person without the permission gets 403. `/api/v1`
+  refuses the token like every app token, and the reads an app declares take only `use:
+  app`, so a part's backend cannot ask for numbers with it.
+- **What leaves.** The keys of the rows on the screen go to the app's origin, with the
+  person's token. The web app sends no masked and no empty key, and `mb check` refuses a
+  `by` with a policy tag the part does not list under `unmask`. What the app answers is data:
+  it is drawn as text and stored in no query cache.
+- **What the policy lets out.** The same signed-in page names those origins in
+  `connect-src`, so its script may send to them. A visitor, a signed-out answer and a view
+  as someone name none, and the navigation frame's and report frames' policies are
+  unchanged.
 - **Windows.** The web app's screens send `Cross-Origin-Opener-Policy: same-origin`, so a
   window an app opens has no hold on ours. Sign-in, consent, the device page and
   `/api/auth` do not send it: a client may open them in a window and wait for its answer
@@ -14680,6 +14701,10 @@ Residual risks:
   app's own page is told these words too, so it can say what to ask for. The answer
   never says which roles hold them, and names only the pages the person may open.
 - There is one audit row per token, not per visit, until the table of visits exists.
+- An app that is taken over learns which rows each person with its permission looks at, by
+  their keys, and can answer anything in its columns. It learns no number of the page.
+- `connect-src` lets a script on our own page send to an app the person may open. It is our
+  script; a flaw that let another run there would have those origins to send to.
 - We cannot see whether an app checks its tokens well. `mb apps verify` finds one that does
   not check the signature. It cannot find one that ignores the audience of a well signed
   token, since it holds none.
