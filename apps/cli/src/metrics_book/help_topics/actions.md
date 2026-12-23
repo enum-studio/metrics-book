@@ -292,8 +292,9 @@ the list, and it is empty.
 
 A name that no file has is refused with the nearest one, and is never a no.
 
-A whole example, a refund with a limit, is in `examples/ecommerce/demo/refund_order` of the
-Metrics Book repository.
+A whole example, a refund with a limit, is at
+https://github.com/enum-studio/metrics-book/tree/main/examples/ecommerce/demo/refund_order:
+copy each file to the same path in your project and add its secret to `secrets.yml`.
 
 ## Running it
 

@@ -41,7 +41,7 @@ _LITERAL = re.compile(r"""\s*(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')\s*""")
 _RESOURCE = re.compile(r"(?<![\w.])(?:R|request\.resource)(?!\w)((?:\.\w+)*)")
 # `.R` with nothing before the dot is R itself, and `request` alone holds it.
 _LEADING_DOT = re.compile(
-    r"""(?:(?<![\w\s)\]}"])|(?<!\w)in)\s*\.\s*(?:R|request)(?!\w)"""
+    r"""(?:(?<![\w\s)\]}"])|(?<!\w)in)\s*\.\s*(?:R|P|request)(?!\w)"""
 )
 _WHOLE_REQUEST = re.compile(
     r"(?<![\w.])request(?!\w)(?!\.(?:resource|principal)(?!\w))"
@@ -50,6 +50,8 @@ _WHOLE_REQUEST = re.compile(
 _PRINCIPAL = re.compile(
     r"(?<![\w.])(?:P|request\.principal)\.(?:attr\.([A-Za-z_]\w*)|id(?!\w))"
 )
+# The person, to hold every read of their values to one that names the value.
+_PERSON = re.compile(r"(?<![\w.])(?:P|request\.principal)(?!\w)((?:\.\w+)*)")
 _ASKED = r"(?:R|request\.resource)\.attr\.(?:fields|row)\.\w+"
 _HELD = r"(?:P|request\.principal)\.attr\.(\w+)"
 # A typed value or a column against an assigned value, by which one stands first.
@@ -239,8 +241,9 @@ def _minimums(policy: dict[Any, Any]) -> Iterator[str]:
 
 def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]:
     """The values of the question the conditions read, and each read that names
-    none of them: the request, the resource, its attributes, or all of fields or
-    row. A form that could hide a read from this is one of those too."""
+    none of them: the request, the resource, its attributes, all of fields or row,
+    or the person or their attributes whole or by index. A form that could hide a
+    read from this is one of those too."""
     reads: set[tuple[str, str]] = set()
     unnamed: list[str] = []
     for expression in expressions:
@@ -252,6 +255,9 @@ def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]
         unnamed += [found[0].strip() for found in _LEADING_DOT.finditer(spaced)]
         code = _close_dots(spaced)
         unnamed += [found[0] for found in _WHOLE_REQUEST.finditer(code)]
+        for found in _PERSON.finditer(code):
+            if found[1] in ("", ".attr"):
+                unnamed.append(found[0])
         for found in _RESOURCE.finditer(code):
             parts = found[1].split(".")[1:]
             if parts[:1] not in ([], ["attr"]):
@@ -343,9 +349,10 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
             read,
             "A condition names each value it reads, so mb check can hold it to "
             "decide_on",
-            "Write R.attr.fields.<field> or R.attr.row.<column>, not the whole "
-            "request or resource, not an index and no dot in front. Write text in "
-            "plain quotes, not as a raw or triple-quoted string.",
+            "Write R.attr.fields.<field>, R.attr.row.<column> or P.attr.<name>, not "
+            "the whole request, resource or person, not an index and no dot in "
+            "front. Write text in plain quotes, not as a raw or triple-quoted "
+            "string.",
         )
     return ActionPolicy(
         frozenset(reads), tuple(faults), tuple(_minimums(policy)), unfinished

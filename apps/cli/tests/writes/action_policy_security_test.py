@@ -96,6 +96,29 @@ def test_a_policy_that_is_named_exists(refund: Path) -> None:
             """'""\"a" + R.attr.row.owner == ""\"b""\"'""",
             '"""',
         ),
+        # A person's value read by an index or whole names no value either, and
+        # `mb actions can` would answer as for somebody without it.
+        (
+            "R.attr.row.country in P.attr.markets",
+            'R.attr.row.country in P.attr["markets"]',
+            "P.attr",
+        ),
+        ("R.attr.row.country in P.attr.markets", '"markets" in P.attr', "P.attr"),
+        (
+            "R.attr.row.country in P.attr.markets",
+            'R.attr.row.country in P["attr"].markets',
+            "P",
+        ),
+        (
+            "R.attr.row.country in P.attr.markets",
+            'R.attr.row.country in request.principal.attr["markets"]',
+            "request.principal.attr",
+        ),
+        (
+            "R.attr.row.country in P.attr.markets",
+            "R.attr.row.country in .P.attr.markets",
+            "in .P",
+        ),
         ("  version: refund\n", "  version: refund\n  scope: shop\n", "shop"),
         ("resourcePolicy:\n", "disabled: true\nresourcePolicy:\n", "True"),
     ],
