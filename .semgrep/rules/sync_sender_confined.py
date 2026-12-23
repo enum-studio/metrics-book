@@ -72,6 +72,10 @@ sender._resolve("private.test")
 from metrics_book_runner.sync_sender import SyncSender, SendResult
 
 # ok: sync-adapter-confined, sync-sender-test-seams
+# ruleid: feed-reader-confined
+from metrics_book_runner.sync_sender import FeedReader
+
+# ok: sync-adapter-confined, sync-sender-test-seams
 from decimal import Decimal
 
 # ok: sync-adapter-confined, sync-sender-test-seams

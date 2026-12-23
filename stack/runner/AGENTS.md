@@ -35,6 +35,8 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   from, which a `state:` selector compares with. `dbt_select.py` is the child
   that compares each node with this run's manifest and asks dbt which nodes a
   selection names; it imports dbt only where the child runs it.
+- `src/metrics_book_runner/feed_read.py`, `feed_load.py` and `jobs/feeds.py`: the feeds
+  of the project's apps: reading and checking them, loading them, and the job.
 - `src/metrics_book_runner/catalog/`: graph readers, column lineage, search text,
   embeddings and the transactional graph store, called by `jobs/catalog.py`.
 - `Dockerfile`: the jobs image, also used by `serve_init`.
@@ -89,6 +91,14 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   No redirect, proxy, SDK socket or additional jobs-to-api route is permitted.
   Existing renderer and fixed-host embedding/monitoring transports retain their
   own controls. Python confinement does not weaken the TypeScript API guard.
+- **An app's feed is read only by `FeedReader`** in `sync_sender.py`, for `feed_read.py`.
+  The feeds worker (`mbr feeds-worker`, only where an app declares a feed) holds a lock of
+  its own while it reads, so no build waits for an app. Each load of rows already read takes
+  the build lock for itself. Every value is checked before dlt sees a row. The load child
+  never holds the app's credential, and says error types alone: a warehouse's message
+  quotes the value it refused. Where a feed goes on from is stored in dlt's state with the
+  rows; the worker's note of it, in `mb_feed_state` beside the scratch folders, is held
+  against that before changes are merged.
 - **Every unit of work is a recorded step** in `run_step`, with wall time,
   CPU time, peak memory, rows, status and the last 200 lines of output.
 - **Secret values never reach a record.** Every value named in the

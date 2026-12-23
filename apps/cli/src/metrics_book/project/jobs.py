@@ -13,6 +13,7 @@ JOB_NAMES = frozenset(
         "records_orphans",
         "sync",
         "load",
+        "feeds",
         "transform",
         "policy_tag_lineage",
         "publish",
