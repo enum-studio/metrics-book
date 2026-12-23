@@ -269,7 +269,7 @@ const post = (
   signedIn: string | null = cookie,
   format = "markdown",
   address?: string,
-  filters?: Record<string, string>,
+  filters?: Record<string, string | string[]>,
 ) =>
   from(
     app,
@@ -474,6 +474,32 @@ it("refuses to export a page whose needed filter is open, before any data read o
     });
   }
   expect(runtime.reads).toEqual([]);
+});
+it("refuses to export several values of a pick: one filter, before any data read or job", async () => {
+  const country = pages.shell.filters.find(({ name }) => name === "country");
+  if (country === undefined) throw new Error("no country filter");
+  country.pick = "one";
+  try {
+    const { app, runtime } = application();
+    for (const format of ["markdown", "pdf"]) {
+      const result = await post(
+        app,
+        "sales/one-country",
+        cookie,
+        format,
+        undefined,
+        { country: ["DK", "SE"] },
+      );
+      expect(result.status).toBe(400);
+      expect(await result.json()).toMatchObject({
+        error: "pages.filter_takes_one",
+        field: "filters.country",
+      });
+    }
+    expect(runtime.reads).toEqual([]);
+  } finally {
+    delete country.pick;
+  }
 });
 it("refuses a trend's step the page does not offer, before any data read or job", async () => {
   const { app, runtime } = application();

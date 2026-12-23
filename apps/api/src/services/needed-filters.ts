@@ -7,8 +7,9 @@ import { ServiceError } from "./service-error.js";
 
 /**
  * Refuses a read or an export of a page whose needed filter has no value, or
- * has several where the page takes one. It answers what to pass and where the
- * values are, since an empty page would look like an answer.
+ * one with several where the page or a `pick: one` filter takes one. It answers
+ * what to pass, since an empty page would look like an answer, and a value
+ * picked among several would be a wrong one.
  */
 export function refuseOpenFilters(
   definitions: readonly PageFilterDefinition[],
@@ -16,8 +17,25 @@ export function refuseOpenFilters(
 ) {
   const [open] = openFilters(definitions, search);
   if (open === undefined) return;
-  const { name, dimension = name, needed, choices } = open;
+  const { name, dimension = name, needed, pick, choices } = open;
   const given = [search[name] ?? []].flat().filter(Boolean).length;
+  // With no value, only a needed filter is open: its message says more.
+  if (pick === "one" && given > 1)
+    throw new ServiceError(
+      400,
+      "pages.filter_takes_one",
+      `The filter ${name} takes one value, and ${String(given)} were given.`,
+      undefined,
+      {
+        field: `filters.${name}`,
+        value: given,
+        rule: `The project lets a reader pick one value of ${name} (${dimension}) at a time.`,
+        suggestion: `Pass filters: {"${name}": ["<value>"]}${
+          // Not "leave it out": a filter left out reads its default.
+          needed === undefined ? `, or {"${name}": []} for all` : ""
+        }.`,
+      },
+    );
   const count = needed === "one" ? "one value" : "one or more values";
   throw new ServiceError(
     400,

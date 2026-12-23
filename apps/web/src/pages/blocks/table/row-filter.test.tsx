@@ -195,3 +195,19 @@ it("offers none on a table without the setting", async () => {
     document.querySelectorAll("[data-block=table] tbody tr"),
   ).not.toHaveLength(0);
 });
+
+it("replaces the value of a pick: one filter with the pressed row's", async () => {
+  const { router } = await show({
+    search: { country: ["DK"] },
+    shell: {
+      ...SHELL,
+      filters: SHELL.filters.map((filter) =>
+        filter.name === "country"
+          ? { ...filter, pick: "one" as const }
+          : filter,
+      ),
+    },
+  });
+  await press(router, "SE");
+  expect(router.state.location.search).toEqual({ country: ["SE"] });
+});

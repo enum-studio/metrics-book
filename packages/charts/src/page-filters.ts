@@ -7,6 +7,8 @@ export type ShellFilter = {
   show?: "always" | undefined;
   /** The page reads nothing until this dimension has a value: one, or one or more. */
   needed?: "one" | "several" | undefined;
+  /** A reader picks one value at a time; none still means all. */
+  pick?: "one" | undefined;
   /** False where the filter's list is never narrowed by the other chosen filters. */
   narrowed?: boolean | undefined;
   /** The filter this one is under: it never narrows that one, nor anything above it. */
@@ -371,21 +373,23 @@ export const dimensionDefault = ({
     : [];
 
 /**
- * The needed filters a search leaves open: one with no value, or with several
- * where the page takes one. Until there is none the page reads nothing, so the
- * screen, the page read, the exports and the previews all ask here.
+ * The filters a search leaves open: a needed one with no value, or with several
+ * where the page takes one, and a `pick: one` filter with several. Until there
+ * is none the page reads nothing, so the screen, the page read, the exports and
+ * the previews all ask here.
  */
 export const openFilters = <T extends ShellFilter>(
   filters: readonly T[],
   search: FilterSearch,
 ): T[] =>
   filters.filter((filter) => {
-    if (filter.needed === undefined) return false;
+    const one = filter.needed === "one" || filter.pick === "one";
+    if (filter.needed === undefined && !one) return false;
     const asked = search[filter.name];
     const values = asked === undefined ? dimensionDefault(filter) : list(asked);
-    return (
-      values.length === 0 || (filter.needed === "one" && values.length > 1)
-    );
+    return values.length === 0
+      ? filter.needed !== undefined
+      : one && values.length > 1;
   });
 
 /**

@@ -166,6 +166,7 @@ def tile_link(
     listed = [name for name in listed if name in kinds]
     shown, _ = page_filters(dict(pages[source]), names) if source in pages else ([], {})
     dimensions = [name for name in listed if name in fields]
+    single = {str(each["name"]) for each in shell_filters if each.get("pick") == "one"}
     problems: list[LinkProblem] = []
     # A page that lists no period filter still follows the default period.
     if every_date and not reads_every_date(document):
@@ -244,6 +245,18 @@ def tile_link(
                     "tile's where keeps several",
                     f"Keep one value in where, or link to a page that takes "
                     f"several {name}",
+                )
+            )
+        elif name in single and len(values) > 1:
+            problems.append(
+                LinkProblem(
+                    place,
+                    codes.PAGES_FILTER_CONFLICT,
+                    each.name,
+                    f"shell.yml lets a reader pick one value of {name}, and the "
+                    "tile's where keeps several",
+                    f"Keep one value in where, or remove pick: one from {name} "
+                    "in shell.yml",
                 )
             )
     entity = (

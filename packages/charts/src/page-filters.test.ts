@@ -438,6 +438,11 @@ it("leaves a needed filter open until it has the values the page takes", () => {
   // A filter that is only listed or shown never holds the page back.
   expect(open(customer, {})).toBe(false);
   expect(open({ ...customer, show: "always" }, {})).toBe(false);
+  // One value or none: only several hold the page back.
+  const single: ShellFilter = { ...customer, pick: "one" };
+  expect(open(single, {})).toBe(false);
+  expect(open(single, { customer: "Acme" })).toBe(false);
+  expect(open(single, { customer: ["Acme", "Globex"] })).toBe(true);
 });
 
 describe("a reader's step", () => {

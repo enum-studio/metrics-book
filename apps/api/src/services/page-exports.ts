@@ -564,6 +564,10 @@ export function createPageExports(deps: {
           path,
           new Set(queryable),
         );
+        const single = deps.pageService.pickOneFiltersOf(
+          path,
+          new Set(queryable),
+        );
         const purpose = deps.pageService.purposeOf(path);
         return {
           path,
@@ -583,6 +587,12 @@ export function createPageExports(deps: {
                 ...(choices && { choices }),
               }),
             ),
+          }),
+          ...(single.length > 0 && {
+            pick_one_filters: single.map(({ name, dimension }) => ({
+              name,
+              dimension,
+            })),
           }),
           ...linked(ui, "page", { path }),
         };

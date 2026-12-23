@@ -463,7 +463,8 @@ def list_pages(json_output: JsonOption = False) -> None:
     in the page's picker, read from the page's statement, a table's or a map's label, or
     null when no block names one. needed_filters are the filters the page reads
     nothing without, with how many values each takes (one or several); pass one
-    with --filter, such as --filter customer=Acme.
+    with --filter, such as --filter customer=Acme. pick_one_filters are the
+    page's filters that take one value or none (pick: one in shell.yml).
     Example: mb page list --json
     """
     root = _root()
@@ -485,12 +486,21 @@ def list_pages(json_output: JsonOption = False) -> None:
             if "needed" in option and declared.get(name, {}).get("default") is None
         ]
 
+    def pick_one(page: Page) -> list[dict[str, str | None]]:
+        names, _ = page_filters(page.document, declared)
+        return [
+            {"name": name, "dimension": declared[name].get("dimension")}
+            for name in names
+            if declared.get(name, {}).get("pick") == "one"
+        ]
+
     pages = [
         {
             **asdict(page),
             "exports": page.document.get("exports", defaults),
             "entity_label": (entity_label(page, loaded) or {}).get("dimension"),
             "needed_filters": needed(page),
+            "pick_one_filters": pick_one(page),
         }
         for page in loaded
     ]
