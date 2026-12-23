@@ -35,7 +35,8 @@ export type AccessResource = {
     | "policy_tag"
     | "secret"
     | "app"
-    | "app_permission";
+    | "app_permission"
+    | "app_service";
   id: string;
   /** The version of the policy that decides; Cerbos takes `default` without one. */
   policyVersion?: string;

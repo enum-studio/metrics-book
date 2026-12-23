@@ -31,6 +31,8 @@ function calls({ arrived = true } = {}) {
   };
   const made = appCalls({
     app: {
+      name: "purchasing",
+      reads: ["stock"],
       labels: { see_orders: "See orders", edit_orders: "Change orders" },
       pages: ["products/[product]", "products/stock"],
       records: ["product_note"],
@@ -146,7 +148,7 @@ it("takes true or false for unsaved, and nothing that reads as one", async () =>
 
 it("answers every call of a later version with one code", async () => {
   const { run } = calls();
-  for (const name of ["action", "actions", "sent", "read"])
+  for (const name of ["action", "actions", "sent"])
     await expect(run(name, { name: "approve_order" })).rejects.toEqual(
       refused("not_available"),
     );
@@ -186,6 +188,42 @@ it("reads a listed record type, without values of the warehouse or an email addr
       },
     ],
   });
+});
+
+it("asks a declared read with the person's session, and hands over no one else's answer", async () => {
+  const post = vi.spyOn(api, "POST");
+  const answered = (reader: string) =>
+    post.mockResolvedValueOnce({
+      data: { read: "stock" },
+      response: new Response(null, { headers: { "x-answered-for": reader } }),
+    });
+  const { run } = calls();
+  for (const asked of [{ read: "margin" }, { read: "toString" }, {}, "stock"])
+    await expect(run("read", asked), JSON.stringify(asked)).rejects.toEqual(
+      refused("forbidden"),
+    );
+  expect(post).not.toHaveBeenCalled();
+  answered("person:p-1:v1");
+  await expect(
+    run("read", { read: "stock", keys: ["A-1"], aql: "explore {}" }),
+  ).resolves.toEqual({ read: "stock" });
+  // What the call takes, and nothing else of the app's.
+  expect(post.mock.calls[0]).toEqual([
+    "/api/v1/apps/{name}/reads/{read}",
+    {
+      params: { path: { name: "purchasing", read: "stock" } },
+      body: { keys: ["A-1"] },
+      signal,
+    },
+  ]);
+  answered("person:p-2:v1");
+  await expect(run("read", { read: "stock" })).rejects.toEqual(
+    refused("app_changed"),
+  );
+  post.mockRejectedValueOnce(new ApiError(429, "rate_limited", "Too many."));
+  await expect(run("read", { read: "stock" })).rejects.toEqual(
+    refused("rate_limited"),
+  );
 });
 
 const TOKEN = "a.token.of-one-minute";

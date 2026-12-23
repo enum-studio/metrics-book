@@ -1066,7 +1066,9 @@ export const projectApp = z
         z.strictObject({
           permission: appName,
           rows: name.optional(),
-          metrics: z.array(name).min(1),
+          metrics: z
+            .array(z.strictObject({ metric: name, dataset: name }))
+            .min(1),
           filters: z.array(name).optional(),
           unmask,
         }),

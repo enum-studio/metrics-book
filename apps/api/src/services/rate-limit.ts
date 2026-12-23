@@ -79,6 +79,24 @@ export const APP_TOKEN_LIMIT = { default: 120, min: 10, max: 1200 } as const;
  * sets it with MB_RECORD_READS_PER_MINUTE.
  */
 export const RECORD_READ_LIMIT = { default: 600, min: 60, max: 6000 } as const;
+/**
+ * Reads one app may make for one person in a minute (services/app-reads.ts).
+ * A screen asks once for each read it shows. Every query of a read counts
+ * against the person's query rate besides. The operator sets it with
+ * MB_APP_READS_PER_MINUTE.
+ */
+export const APP_READ_LIMIT = { default: 30, min: 1, max: 600 } as const;
+/** Keys one read may name. The operator sets it with MB_APP_READ_KEYS. */
+export const APP_READ_KEY_LIMIT = { default: 200, min: 1, max: 1000 } as const;
+/**
+ * Rows one read answers; a longer table comes cut, with complete false. The
+ * most is one page of a query. The operator sets it with MB_APP_READ_ROWS.
+ */
+export const APP_READ_ROW_LIMIT = {
+  default: 1000,
+  min: 1,
+  max: 1000,
+} as const;
 /** Visits a person may record in a minute: every resource page they open. */
 export const RECENT_VISIT_RATE_LIMIT: RateLimit = {
   limit: 120,

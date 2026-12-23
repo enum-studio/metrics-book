@@ -338,12 +338,18 @@ function freshnessTarget(hours: number) {
 }
 
 /** "2 pages, 4 reports"; a part that is zero is left out, and nothing at all reads "Not on a page yet". */
-function usedOnHint(usedOn: { pages: number; reports: number }) {
+function usedOnHint(usedOn: {
+  pages: number;
+  reports: number;
+  apps?: readonly unknown[];
+}) {
   const part = (count: number, noun: string) =>
     `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
+  const apps = usedOn.apps?.length ?? 0;
   const parts = [
     usedOn.pages > 0 ? part(usedOn.pages, "page") : null,
     usedOn.reports > 0 ? part(usedOn.reports, "report") : null,
+    apps > 0 ? part(apps, "app") : null,
   ].filter((entry) => entry !== null);
   return parts.length === 0 ? "Not on a page yet" : parts.join(", ");
 }
@@ -807,6 +813,22 @@ function MetricContent({
                     : `${String(metric.reports.length)} ${metric.reports.length === 1 ? "report" : "reports"}`
               }
             >
+              {metric.used_on?.apps && (
+                <ul className="mb-1 space-y-1">
+                  {metric.used_on.apps.map((app) => (
+                    <li key={app.name}>
+                      <Link
+                        to="/apps/$app/$"
+                        params={{ app: app.name, _splat: "" }}
+                        className="link break-words"
+                      >
+                        {app.label}
+                      </Link>
+                      <span className="ml-2 text-meta text-ink-muted">App</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {metric.reports.length === 0 ? (
                 <p className="text-ink-muted">No reports use this metric.</p>
               ) : (

@@ -96,6 +96,14 @@ export type Principal = {
    * reads it.
    */
   prefetch?: { id: string };
+  /**
+   * Set on a read an app asked for (services/app-reads.ts): the app, the read
+   * and the policy tags its reviewed file lists under `unmask`. Every other
+   * tag stays masked, whatever the caller may see, since the numbers leave for
+   * the app's origin. It only narrows: a tag listed is still Cerbos's to
+   * decide. Credentials never populate it.
+   */
+  app_read?: { app: string; read: string; unmask: readonly string[] };
   /** Internal alert preview context; credentials never populate it. */
   alert_test?: { actor: Principal; request_id: string };
   connection?: Connection;

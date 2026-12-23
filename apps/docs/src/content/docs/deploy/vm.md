@@ -403,6 +403,19 @@ A page reads records once for each chart that shows notes, and an app reads them
 may make in a minute, over all pages and apps: default 600, from 60 to 6000. Set it the
 same way. It does not count what `mb`, a service account or an assistant reads.
 
+## App read allowance
+
+An app shows governed numbers through the reads its file declares. `MB_APP_READS_PER_MINUTE`
+says how many queries one app's reads may run for one person in a minute: default 30, from
+1 to 600. A read of one dataset is one query. Calls, refused ones too,
+are held to ten times that: for one person, and for an app's server one count for each
+person whose token it holds. The server's API key takes 120 requests a minute besides, for
+all of them together.
+`MB_APP_READ_KEYS` says how many keys one read may name: default 200, from 1 to 1000.
+`MB_APP_READ_ROWS` says how many rows one read answers: default 1000, from 1 to 1000.
+The operator owns them. Set them the same way. Every query of a read also counts against
+the person's own query rate.
+
 ## Public sample demo
 
 Follow the [public demo runbook](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/public-demo.md).

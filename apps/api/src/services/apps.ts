@@ -36,9 +36,40 @@ export function ownBrowserSession(principal: Principal): boolean {
   );
 }
 
+/**
+ * Whether the caller is a service account with a credential of its own at
+ * /api/v1: what an app's backend signs in as (app-reads.ts). The warm-up's,
+ * the compile planner's and a preview renderer's principals are not one.
+ */
+export function holdsAccount(principal: Principal): boolean {
+  return (
+    principal.kind === "service_account" &&
+    principal.via === "api" &&
+    (principal.connection?.kind === "api_key" ||
+      principal.connection?.kind === "key_pair") &&
+    principal.page_export === undefined &&
+    principal.alert_test === undefined &&
+    principal.observePreviewCatalog === undefined
+  );
+}
+
 /** The project's apps, or none while its `apps` section is off (shell.yml). */
 export const servedApps = (pages: PageCatalog): readonly ProjectApp[] =>
   served(catalogUi(pages), "apps") ? (pages.apps ?? []) : [];
+
+/** The apps whose file reads this metric (the catalog's "used by"). */
+export const appsReading = (
+  apps: readonly ProjectApp[],
+  dataset: string,
+  metric: string,
+): ProjectApp[] =>
+  apps.filter((app) =>
+    Object.values(app.reads ?? {}).some(({ metrics }) =>
+      metrics.some(
+        (each) => each.dataset === dataset && each.metric === metric,
+      ),
+    ),
+  );
 
 /** An app a person may open, and the names of its permissions they hold. */
 export type OpenedApp = { app: ProjectApp; held: string[] };
@@ -73,16 +104,30 @@ function resourcesOf(app: ProjectApp): AccessResource[] {
 }
 
 /**
- * Which of these apps the person may open: Cerbos allows `open` on the app and
- * `hold` on one of its permissions at least. Cerbos failing answers 503 and
- * never an app.
+ * Which of these apps the person may open in their own browser: the only place
+ * one is shown or signed for.
  */
 export async function openApps(
   authorizer: Authorizer,
   principal: Principal,
   apps: readonly ProjectApp[],
 ): Promise<OpenedApp[]> {
-  if (apps.length === 0 || !ownBrowserSession(principal)) return [];
+  if (!ownBrowserSession(principal)) return [];
+  return decideApps(authorizer, principal, apps);
+}
+
+/**
+ * Which of these apps the person may open: Cerbos allows `open` on the app and
+ * `hold` on one of its permissions at least. Cerbos failing answers 503 and
+ * never an app. The caller says how the person is here: openApps for their own
+ * browser, app-reads.ts for one an app's token names.
+ */
+export async function decideApps(
+  authorizer: Authorizer,
+  principal: Principal,
+  apps: readonly ProjectApp[],
+): Promise<OpenedApp[]> {
+  if (apps.length === 0) return [];
   const asked = apps.map(resourcesOf);
   const all = asked.flat();
   const batches: AccessResource[][] = [];
@@ -145,6 +190,12 @@ const screensOf = ({ app, held }: OpenedApp): Screen[] =>
       : [],
   );
 
+/** The names of the app's reads whose permission the person holds. */
+const readsOf = ({ app, held }: OpenedApp): string[] =>
+  Object.entries(app.reads ?? {}).flatMap(([name, { permission }]) =>
+    held.includes(permission) ? [name] : [],
+  );
+
 /**
  * One app as the shell shows it to a person who may open it. `visible` holds
  * the pages this person may open: the others the file lists are not named.
@@ -181,6 +232,7 @@ export function shellApp(
       Object.entries(app.permissions).map(([name, { label }]) => [name, label]),
     ),
     actions: app.actions ?? [],
+    reads: readsOf(opened),
     records: app.records ?? [],
     pages,
     opens: app.opens ?? {},

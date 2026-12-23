@@ -9,6 +9,9 @@ import {
   loadConfig,
   readAnfraUrl,
   readAlertPreviewMultiple,
+  readAppReadKeys,
+  readAppReadRows,
+  readAppReadsPerMinute,
   readAppTokensPerMinute,
   readRecordReadsPerMinute,
   readAnonymousReadBudget,
@@ -115,6 +118,26 @@ describe("loadConfig", () => {
       ).toThrow(
         "MB_RECORD_READS_PER_MINUTE must be an integer from 60 to 6000",
       );
+  });
+
+  it("reads what an app's declared reads may take, within bounds", () => {
+    expect(readAppReadsPerMinute({})).toBe(30);
+    expect(readAppReadKeys({})).toBe(200);
+    expect(readAppReadRows({})).toBe(1000);
+    expect(readAppReadsPerMinute({ MB_APP_READS_PER_MINUTE: "600" })).toBe(600);
+    expect(readAppReadKeys({ MB_APP_READ_KEYS: "1000" })).toBe(1000);
+    expect(readAppReadRows({ MB_APP_READ_ROWS: "1" })).toBe(1);
+    for (const value of ["", "0", "-1", "1.5", "1001"]) {
+      expect(() => readAppReadKeys({ MB_APP_READ_KEYS: value })).toThrow(
+        "MB_APP_READ_KEYS must be an integer from 1 to 1000",
+      );
+      expect(() => readAppReadRows({ MB_APP_READ_ROWS: value })).toThrow(
+        "MB_APP_READ_ROWS must be an integer from 1 to 1000",
+      );
+    }
+    expect(() =>
+      readAppReadsPerMinute({ MB_APP_READS_PER_MINUTE: "601" }),
+    ).toThrow("MB_APP_READS_PER_MINUTE must be an integer from 1 to 600");
   });
 
   it("defaults the anonymous disk to root and accepts another location", () => {
@@ -241,6 +264,9 @@ describe("loadConfig", () => {
       alertPreviewMultiple: 8,
       appTokensPerMinute: 120,
       recordReadsPerMinute: 600,
+      appReadsPerMinute: 30,
+      appReadKeys: 200,
+      appReadRows: 1000,
       anonymousDiskPath: "/",
       docsDir: undefined,
       databaseUrl: VALID.DATABASE_URL,

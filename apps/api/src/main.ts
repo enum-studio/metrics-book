@@ -151,6 +151,13 @@ import { createPageExports } from "./services/page-exports.js";
 import { createPageMarkdown } from "./services/page-markdown.js";
 import { deployedApps } from "./access/app-origins.js";
 import { appTokenLimiter, createApps, servedApps } from "./services/apps.js";
+import {
+  appReadCallLimiter,
+  appReadLimiter,
+  createAppReads,
+} from "./services/app-reads.js";
+import { appTokenVerifier } from "./auth/app-token.js";
+import { publishedKeys, statedPerson } from "./auth/authenticate.js";
 import { createPageService } from "./services/pages.js";
 import { createRecordStore } from "./services/record-store.js";
 import { createActionReleases } from "./services/action-release.js";
@@ -942,6 +949,21 @@ const app = createApp({
       pool: limiterPool,
       sign: (body) => auth.api.signAppToken({ body }),
       limiter: appTokenLimiter(limiterPool, config.appTokensPerMinute),
+    }),
+    appReads: createAppReads({
+      apps: servedApps(pages),
+      authorizer,
+      audit,
+      catalog: catalogService,
+      datasets: catalog,
+      queries,
+      pages,
+      brand,
+      verify: appTokenVerifier(config.publicBaseUrl, publishedKeys(auth)),
+      person: (id) => statedPerson(limiterPool, id),
+      limiter: appReadLimiter(limiterPool, config.appReadsPerMinute),
+      calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
+      limits: { keys: config.appReadKeys, rows: config.appReadRows },
     }),
   }),
   syncReview: sync.review,

@@ -24,7 +24,7 @@ which is the file, its checks, policies and catalog, and `mb apps list` and `sho
 `can`, `title`, `path`, `unsaved`, `notice`, `open` for pages, `records` and `token`. An app
 opens in the web app. Not built of B2: `/brand/app.css` and the table of visits. Of B3:
 `@metrics-book/app`, the starter with a server and no database, `mb apps new` and `verify`,
-and `mb dev up --app`. Not built of B3: `mb apps try` and `preview`, and the SDK's session
+`mb dev up --app`, and the reads (D7, and asking for a person in D18). Not built of B3: `mb apps try` and `preview`, and the SDK's session
 for an app that has its own (D3).
 
 ## The design on one page
@@ -403,9 +403,9 @@ A file the person picks themselves is an app's job.
 ### D7. Reads: the app shows governed numbers without holding a key
 
 `mb.read("stock", {keys: ["A-1", "A-2"]})` in the app's page returns the declared
-read in the data contract a drawn table has: values with their short and full
-text, the metric's name, unit and direction, what is withheld, and how fresh it
-is. The shell asks `POST /api/v1/apps/{name}/reads/{read}` with the person's
+read as a drawn table holds it: values with their short and full
+text, the metric's name, unit and direction, what is withheld and masked, and how fresh it
+is. `for` says whose numbers these are. The shell asks `POST /api/v1/apps/{name}/reads/{read}` with the person's
 session, so row rules, masks, the audit row and the cache are the page read's own.
 
 - The app sends keys, values for the filters the read declares, and a period. It
@@ -416,12 +416,13 @@ session, so row rules, masks, the audit row and the cache are the page read's ow
   decides. The same holds for the columns an action reads, and for the service
   account. A masked column cannot be a key, a filter or a sort either, since the rows
   that come back would tell its value. `mb.records` follows the same rules and limits.
-- **A read has limits:** 200 keys or 1,000 rows, and its own share of the person's
-  query rate, so an app that is taken over cannot copy the warehouse through the one
+- **A read has limits:** 200 keys, 1,000 rows and 30 queries a person an app a minute,
+  one a dataset a read, beside the person's query rate, so an app that is taken over cannot copy the warehouse through the one
   person who may see most. The numbers are settings with those defaults.
-- `mb check` compiles each read, so a renamed metric fails the project's check and
-  not the app's screen. Lineage gains the app, so a metric's page says "Used by
-  Purchasing".
+- `mb check` holds each read to a table's rules: its metrics, dimensions and tags exist,
+  each metric is named once and each metric's dataset holds the rows and filters. So a
+  renamed metric fails the project's check and not the app's screen. Lineage gains the app,
+  so a metric's page says "Used by Purchasing" to who may open it.
 - The backend may ask the same route, as its own service account or for the person (D18). A
   backend must do this for a number it acts on, since what the browser hands it can be
   changed.
@@ -625,7 +626,8 @@ credential with the person's token beside it. The answer is the person's, with t
 masks, for a declared read alone. Both are needed. The token must be this
 app's, live, and one with `use: app`, the read has a `permission:` the person holds, and
 the audit row names the person and the app. The SDK has it as
-`numbers.for(person).read("stock", keys)`.
+`numbers.for(person).read("stock", {keys})`. The person's token travels in the header
+`metrics-book-person`.
 
 **What the person sees, whichever way it is:**
 
