@@ -13399,6 +13399,10 @@ not know exists.
   (`also_called`) are read only where the page may send them (`readableValueNames`).
   A metric's or field's label or alias that names something the reader may not
   see is left out, as a catalog hit leaves it out.
+- **Paper, previews and scripts get no questions.** A print and a report preview
+  are answered without any block's `about`, and a custom block's script is never
+  handed it. A print keeps the title its reader's screen has, also where the
+  export's pins cut the block further.
 - **An id opens nothing by itself.** It holds the page's path, the block's place
   in the reader's view and part of its key, and opening it reads the page under
   the page's own decision.
@@ -13894,7 +13898,10 @@ hides are left out, as the catalog lists them. A page is no catalog node: the
 request asks Cerbos to `view` every page of the page catalog with
 `pageResourcesOf`, the page and, for a sub page, its parent, and the query reads
 only the paths it allowed. Cerbos failing answers 503, and a print or preview
-session reads no page's score. An invisible resource gives the
+session reads no page's score. A page's stored score counts no blocks: the check
+of a page's blocks (`block_about`) exists only in `mb quality --local`, which
+reads the project's files, so no served score, gap, rank or total differs by
+what a page holds that its reader may not get. An invisible resource gives the
 same `node_not_found` 404 as a missing one. A resource's `rank` and `of` count
 only the resources of its type the caller sees, so a hidden resource's score
 cannot be read off them. The project score, the type scores, counts and Poor

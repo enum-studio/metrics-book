@@ -40,7 +40,7 @@ import type { PageDataFreshness } from "./page-freshness.js";
 import { invalidName } from "./audit-name.js";
 import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
 import { auditedRead } from "./audited-read.js";
-import { withoutWords } from "./block-about.js";
+import { withoutAbout, withoutWords } from "./block-about.js";
 import { catalogTag } from "./catalog-tree.js";
 import type { EntityLookup } from "./entity-lookup.js";
 import { entityParameter, type EntityParameter } from "./entity-parameter.js";
@@ -366,6 +366,7 @@ export function blockInView(
   queryable: ReadonlySet<string>,
   key: string | undefined,
   place: string,
+  words: (block: Block) => Block = withoutWords,
 ): Block | undefined {
   const cut = tableInView(
     mapInView(block, datasets, queryable),
@@ -375,7 +376,7 @@ export function blockInView(
   if (cut === undefined || !blockVisible(cut, datasets, queryable))
     return undefined;
   // A block this reader gets less of goes without the words written for it.
-  const shown = cut === block ? cut : withoutWords(cut);
+  const shown = cut === block ? cut : words(cut);
   const [first] = tableSplitsOf(shown.table);
   if (key === undefined || first === undefined || shown.table === undefined)
     return shown;
@@ -421,12 +422,20 @@ const sectionsInView = (
   sections: CatalogPage["sections"],
   datasets: ReadonlySet<string>,
   queryable: ReadonlySet<string>,
+  words?: (block: Block) => Block,
 ) => {
   const keys = tableSplitKeys(sections);
   return sections.flatMap((section, at) => {
     const blocks = section.blocks.flatMap((block, index) => {
       const place = `${String(at)}.${String(index)}`;
-      const shown = blockInView(block, datasets, queryable, keys[place], place);
+      const shown = blockInView(
+        block,
+        datasets,
+        queryable,
+        keys[place],
+        place,
+        words,
+      );
       return shown === undefined ? [] : [shown];
     });
     return blocks.length === 0 && section.blocks.length > 0
@@ -446,10 +455,13 @@ export const visibleSections = (
   sections: CatalogPage["sections"],
   datasets: ReadonlySet<string>,
   queryable: ReadonlySet<string>,
+  /** What becomes of a block this cuts: without its words, unless given. */
+  words?: (block: Block) => Block,
 ) => {
   const [open = []] = withoutApplies(
-    [sectionsInView(sections, datasets, queryable)],
+    [sectionsInView(sections, datasets, queryable, words)],
     ({ source }) => datasets.has(source) && queryable.has(source),
+    words,
   );
   return open.map((section) => ({
     ...withVisibleHint(section, datasets),
@@ -1471,6 +1483,12 @@ export function createPageService({
             onScreen === undefined
               ? [datasets, queryable]
               : [new Set(onScreen[0]), new Set(onScreen[1])];
+          // A block's words are cut by what its reader sees. Where an export's
+          // pins then cut a print further, it keeps the title of its screen.
+          const [onScreenSections = []] = withoutApplies(
+            [sectionsInView(page.sections, seen, askable)],
+            ({ source }) => seen.has(source) && askable.has(source),
+          );
           const {
             pages: [figures = []],
             masking,
@@ -1483,9 +1501,14 @@ export function createPageService({
               mayOpen: mayOpen(principal),
             },
             principal,
-            [sectionsInView(page.sections, seen, askable)],
+            [onScreenSections],
           );
-          const projected = visibleSections(figures, datasets, queryable);
+          const projected = visibleSections(
+            figures,
+            datasets,
+            queryable,
+            pins === undefined ? undefined : (block) => block,
+          );
           const header = visibleHeader(
             page.header,
             datasets,
@@ -1697,8 +1720,9 @@ export function createPageService({
             ),
             exports: page.exports,
             csv: page.csv,
+            // Paper and previews draw no block's questions, so they get none.
             sections: principal.page_export
-              ? sections.map((section) => ({
+              ? withoutAbout(sections).map((section) => ({
                   ...section,
                   blocks: section.blocks.map((block): typeof block => {
                     if (block.alerts)
@@ -1724,7 +1748,10 @@ export function createPageService({
                     return readableOrders(block, undefined);
                   }),
                 }))
-              : sections.map((section) => ({
+              : (principal.observePreviewCatalog
+                  ? withoutAbout(sections)
+                  : sections
+                ).map((section) => ({
                   ...section,
                   blocks: section.blocks.map((block) =>
                     readableOrders(block, descriptors),

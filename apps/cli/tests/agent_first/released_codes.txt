@@ -400,7 +400,11 @@ pages.about_unknown_section
 pages.app_guide_too_long
 pages.applies_when
 pages.area_too_long
+pages.block_about_missing
 pages.block_export_off
+pages.block_question_repeated
+pages.block_title_missing
+pages.block_title_repeated
 pages.book_group_repeated
 pages.book_too_long
 pages.breakdown_not_offered

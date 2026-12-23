@@ -1046,6 +1046,32 @@ the kind `block`, one chart or table that a page shows.
 This stops being right when a project has so many blocks that reading their
 words on each search is too slow; then they need an index of their own.
 
+## A block says what it answers, in the page file
+
+A data block takes the page's `about:` rows and the `title` that only tiles had
+(`docs/specs/2026-12-23-questions-on-blocks.md`, D1 to D3 and D10). What is
+asked of a block is the sixth documentation type, `documentation.block`.
+
+- **Only the question is asked.** `decision` and `action` are part of the
+  format, allowed and not asked. A block's rows are ways to ask one thing, so a
+  section is answered by any one of them, not by each row as on a page.
+- **Missing words warn.** Every project that exists has none, so a refusal would
+  fail each of them on upgrade, and the format keeps its version.
+- **A kind, never a drawing.** `applies_to: block:table` holds for every drawing
+  of a table.
+- **One check per page in `mb quality --local`,** the share of its blocks with
+  every asked section, weighed like one of the page's sections. A sub page is
+  scored there on its blocks also without rows of its own.
+- **The served score counts no blocks.** The api shows a page's score to everyone
+  who may open the page, and a viewer may get fewer of its blocks than the file
+  holds. A count, a gap or a smaller score would tell them of a block they may not
+  see, and so would withholding the score from them alone. `mb check` and
+  `mb quality --local` read the files, so their reader has them already.
+- **A guide is asked nothing:** no missing, title or repeated-question warning.
+
+This stops being right when projects need a different weight for blocks than
+for a page's own sections.
+
 ## A reader chooses a chart's step
 
 A trend opens on the step its author set, and a menu beside Chart and Table

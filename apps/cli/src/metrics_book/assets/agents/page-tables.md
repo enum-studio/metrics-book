@@ -47,9 +47,9 @@ long or not text (`value_descriptions.text`, `value_descriptions.shape`), and an
 over a field with a policy tag (`policy_tags.value_descriptions_tagged`). A reader
 sees it beside the value's name on hover and keyboard focus, and on a tap where the value is not itself a link or a filter choice, in pivot headings, table rows,
 tile breakdowns and filter lists; `get_page` lists it under "What values mean" and
-`get_dataset` gives it for a field named in `fields`. `title` puts a small
-heading above the block's tiles: a few words, at most 32 characters, on one
-line; what the tiles mean goes in `hint`. The tile picks the form: shares of one bar for
+`get_dataset` gives it for a field named in `fields`. `title` names the
+block in a small heading above its tiles: a few words, at most 32 characters, on
+one line; what the tiles mean goes in `hint`. The tile picks the form: shares of one bar for
 counts and amounts that add up, a meter for rates, dots for the rest.
 `get_page` gives each breakdown as a table.
 To show one value of a field, limit the figure, never add a metric for it:
