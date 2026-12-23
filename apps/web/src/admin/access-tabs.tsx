@@ -16,14 +16,20 @@ export function useAccessFilter(tab: AccessSearch["tab"]) {
 export function AccessTabs({
   tab,
   counts,
+  actions,
 }: {
   tab: AccessSearch["tab"];
   /** Undefined until they are read. */
   counts: { people: number; rules: number } | undefined;
+  /** Left out where the project has no actions, so it has no such tab. */
+  actions?: { count: number | undefined } | undefined;
 }) {
   const tabs = [
     { tab: undefined, label: "People", count: counts?.people },
     { tab: "rules", label: "Sign-in rules", count: counts?.rules },
+    ...(actions === undefined
+      ? []
+      : [{ tab: "actions", label: "Actions", count: actions.count } as const]),
   ] as const;
   return (
     <nav aria-label="Access tabs" className="tabs">

@@ -60,6 +60,8 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "access_test",
         "list_people",
         "get_person_access",
+        "list_action_rights",
+        "get_person_actions",
     }
     assert access_operations <= operations
     curation_operations = {

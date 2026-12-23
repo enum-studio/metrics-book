@@ -184,6 +184,76 @@ def explain_person(person: str, *, url: str | None) -> Result:
     )
 
 
+def list_action_rights(*, url: str | None) -> Result:
+    """Each action, and what each role may do with it."""
+    reply = remote_client(url).call("list_action_rights")
+    return remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+
+
+def person_actions(person: str, *, url: str | None) -> Result:
+    """What one person may do with each action now."""
+    client = remote_client(url)
+    reply = client.call(
+        "get_person_actions", path_parameters={"id": person_id(client, person)}
+    )
+    return remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+
+
+def _rows(data: JsonObject, key: str) -> list[JsonObject]:
+    rows = data[key]
+    assert isinstance(rows, list)
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _action_head(action: JsonObject) -> str:
+    services = _listed(action, "services")
+    return f"{action['label']}{f' ({", ".join(services)})' if services else ''}"
+
+
+def action_rights_text(data: JsonObject) -> str:
+    """Each action with a line for each role, in the api's own words and order."""
+    lines = []
+    for action in _rows(data, "actions"):
+        lines.append(_action_head(action))
+        for role in _rows(action, "roles"):
+            who = "Everyone signed in" if role["everyone"] else str(role["role"])
+            people = "1 person" if role["people"] == 1 else f"{role['people']} people"
+            totals = ", ".join(
+                f"{total['amount']} {total['span']}"
+                if total["span"] is not None
+                else str(total["amount"])
+                for total in _rows(role, "in_total")
+            )
+            lines.append(
+                f"  {who}, {people}. On: {role['on']}. "
+                f"Each time: {role['each_time']}. In total: {totals}."
+            )
+            if role["reads_data"] is False:
+                lines.append("    Needs another role that may read its data.")
+    return "\n".join(lines) or "The project has no actions."
+
+
+def person_actions_text(data: JsonObject) -> str:
+    """The person's roles and values, then a line for each action."""
+    lines = [f"{data['email']}{' (suspended)' if data['suspended'] else ''}"]
+    lines.append(f"Roles: {', '.join(_listed(data, 'roles')) or 'none'}")
+    held = data["attributes"]
+    assert isinstance(held, dict)
+    lines += [
+        f"{name}: {', '.join(map(str, value)) if isinstance(value, list) else value}"
+        for name, value in sorted(held.items())
+    ]
+    for action in _rows(data, "actions"):
+        through = _listed(action, "through")
+        by = f" (through {', '.join(through)})" if through else ""
+        lines.append(f"{_action_head(action)}: {action['text']}{by}")
+    return "\n".join(lines)
+
+
 def _listed(rights: JsonObject, key: str) -> list[str]:
     values = rights[key]
     assert isinstance(values, list)

@@ -85,6 +85,8 @@ const deps = {
     people: unreachable,
     accessRoles: unreachable,
     personAccess: unreachable,
+    actionRights: unreachable,
+    personActions: unreachable,
     accessTest: unreachable,
     serviceAccounts: unreachable,
     policyTagPeople: unreachable,
@@ -824,8 +826,10 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/access/changes",
   "/api/v1/admin/access/invitations",
   "/api/v1/admin/access/password-links",
+  "/api/v1/admin/access/actions",
   "/api/v1/admin/access/roles",
   "/api/v1/admin/people/:id/access",
+  "/api/v1/admin/people/:id/actions",
   "/api/v1/admin/audit",
   "/api/v1/admin/connections",
   "/api/v1/admin/connections/:id",
@@ -1060,15 +1064,19 @@ describe("every REST endpoint", () => {
     // 156: /api/v1/apps/:name/reads/:read, the answer of a read an app declares.
     // The walk above proves it refuses without a credential, and
     // rest/app-reads_security_test.ts who is answered, with whose numbers.
-    // 159: /api/v1/apps/:name/work/:work/:key, what an app says waits for its
+    // 157: /api/v1/action-sends, the sends of actions: your own, and everyone's
+    // for an administrator. The walk above proves it refuses without a
+    // credential, and services/action-sent_security_test.ts who may read whose.
+    // 159: /api/v1/admin/access/actions and /api/v1/admin/people/:id/actions, what
+    // each role and one person may do with the project's actions. The walk above
+    // proves they refuse without a credential, and
+    // services/action-rights_security_test.ts that only an admin reads them.
+    // 162: /api/v1/apps/:name/work/:work/:key, what an app says waits for its
     // people, /api/v1/apps/:name/people, who holds a permission in it, and
     // /api/v1/me/work, what waits for the person asking. The walk above proves
     // each refuses without a credential, and rest/app-work_security_test.ts which
     // account may call the first two and who sees what in the third.
-    // 160: /api/v1/action-sends, what was sent through actions. The walk above
-    // proves it refuses without a credential, and
-    // services/action-sent_security_test.ts who sees which sends.
-    expect(paths.size).toBe(160);
+    expect(paths.size).toBe(162);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",

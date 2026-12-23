@@ -300,6 +300,9 @@ functions; the request, runtime values, auxiliary data, the clock and any other
 function are reads. The api reads the file at start (`access/policy-reads.ts`):
 when it names a policy, is missing or does not parse, the authorizer keeps no
 answer and logs once for each file why. Cerbos still decides every question.
+Each listed file also says `clock`: whether it may call `now()` or `timeSince()`. Only the
+words about a person's limits read it, to say that more rules apply; a list without it says
+yes, and it never turns the store on.
 `policy_reads_security_test.py` proves the shipped policies read only the
 question and that each kind of read is found, and `policy-reads_security_test.ts`
 proves the api keeps nothing for each. A key written twice, a CEL comment and a file the walk cannot parse count as reads. The record and Cerbos's policies come from one `mb build`; images of different commits must be replaced together. An `mb check` refusal that shows the

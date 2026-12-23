@@ -38,6 +38,7 @@ from metrics_book.project.action_kinds import DeclaredAction, load_declared_acti
 from metrics_book.project.action_questions import for_everyone
 from metrics_book.project.action_result import (
     MAX_ANSWER_BYTES,
+    MAX_HANDLER_ANSWER_BYTES,
     ResultTooLargeError,
     read_result,
     read_values,
@@ -347,6 +348,11 @@ def _play(
             reply = Reply(answer.get("status", 200), body)
         if reply is None:
             raise CallUnansweredError("destination_unavailable", began=True)
+        # A handler gets no answer over its limit. Without one, _one_call holds the
+        # sender's smaller limit.
+        size = len((reply.body or "").encode())
+        if declared.handler is not None and size > MAX_HANDLER_ANSWER_BYTES:
+            raise CallUnansweredError("response_too_large", began=True)
         if 300 <= reply.status < 400:
             # The sender follows no redirect and gives the handler no answer.
             raise CallUnansweredError("destination_refused", began=True)
@@ -570,6 +576,19 @@ def _check_input(
     case: Mapping[str, Any],
     where: str,
 ) -> None:
+    for index, answer in enumerate(case.get("responses", [])):
+        key = "json" if "json" in answer else "text"
+        said = json.dumps(answer.get(key, ""), ensure_ascii=False)
+        try:
+            said.encode()
+        except UnicodeEncodeError:
+            raise _invalid(
+                f"{where}.responses.{index}.{key}",
+                key,
+                "An answer is text that UTF-8 can hold, and this one has half of a "
+                "character",
+                "Write the character itself, not the two halves of its \\u escape.",
+            ) from None
     if declared.from_nothing == (key_of(case) is not None):
         key = "row.key" if "who" in case else "entity_key"
         raise _invalid(

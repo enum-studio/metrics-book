@@ -16,7 +16,9 @@ import { api, ApiError } from "../api/client";
 import { viewingQuery } from "../shell/viewing";
 import {
   accessRolesQuery,
+  actionRightsQuery,
   personAccessQuery,
+  personActionsQuery,
   assignmentsQuery,
   changeAccess,
   testAccess,
@@ -266,6 +268,7 @@ async function open(
     complete: true,
   });
   client.setQueryData(accessRolesQuery.queryKey, ROLES);
+  client.setQueryData(actionRightsQuery.queryKey, { actions: [] });
   for (const [other, value] of more) client.setQueryData(other, value);
   if (state === "success") client.setQueryData(key, data);
   else if (state !== "pending")
@@ -350,11 +353,21 @@ const openPeople = (
   rules: readonly Assignment[] = [],
   path = "/admin/access",
   more: Given = [],
-) =>
-  open(path, ["people"], { people, complete: true }, "success", [
-    [assignmentsQuery.queryKey, { assignments: rules, complete: true }],
-    ...more,
-  ]);
+) => {
+  // The people say how many actions there are, as many as the table lists.
+  const rights = more.find(([key]) => key === actionRightsQuery.queryKey)?.[1];
+  const actions = (rights as { actions: unknown[] } | undefined)?.actions;
+  return open(
+    path,
+    ["people"],
+    { people, complete: true, actions: actions?.length ?? 0 },
+    "success",
+    [
+      [assignmentsQuery.queryKey, { assignments: rules, complete: true }],
+      ...more,
+    ],
+  );
+};
 const button = (name: string, within: ParentNode = document) =>
   [...within.querySelectorAll("button")].find(
     (each) => (each.getAttribute("aria-label") ?? each.textContent) === name,
@@ -1966,4 +1979,168 @@ it("asks whether the browser views as someone even when reading the person faile
   } finally {
     api.eject(answer);
   }
+});
+
+const LINE = {
+  role: "support",
+  everyone: false,
+  people: 12,
+  on: "Own market, status is open",
+  each_time: "1,000 DKK",
+  in_total: [{ amount: "5,000 DKK", span: "in 7 days" }],
+  more_rules: false,
+  reads_data: true,
+};
+const RIGHTS = {
+  actions: [
+    {
+      action: "refund",
+      label: "Refund an order",
+      services: ["Shop", "Books"],
+      roles: [
+        {
+          ...LINE,
+          role: "leads",
+          people: 1,
+          on: "More rules apply",
+          in_total: [{ amount: "No limit", span: null }],
+          more_rules: true,
+        },
+        LINE,
+      ],
+    },
+    {
+      action: "create",
+      label: "Create a product",
+      services: [],
+      roles: [
+        { ...LINE, role: "everyone", everyone: true, reads_data: false },
+        { ...LINE, more_rules: true },
+      ],
+    },
+  ],
+};
+const ACTIONS_TAB = "/admin/access?tab=actions";
+const tabs = () =>
+  [...document.querySelectorAll('nav[aria-label="Access tabs"] a')].map(
+    (tab) => tab.textContent,
+  );
+const openRights = (rights: unknown, path = ACTIONS_TAB) =>
+  openPeople([person("ann@example.com")], [], path, [
+    [actionRightsQuery.queryKey, rights],
+  ]);
+
+it("has a tab for actions only where the project has actions", async () => {
+  await openRights({ actions: [] }, "/admin/access");
+  expect(tabs()).toEqual(["People1", "Sign-in rules0"]);
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  await openRights(RIGHTS, "/admin/access");
+  expect(tabs()).toEqual(["People1", "Sign-in rules0", "Actions2"]);
+});
+
+it("lists each action once with a line for each role, in the api's words", async () => {
+  await openRights(RIGHTS);
+  expect(button("Add person")).toBeUndefined();
+  const [refund, create] = [...document.querySelectorAll("tbody.data-span")];
+  const title = refund?.querySelector('[role="rowheader"]');
+  expect(title?.getAttribute("rowspan")).toBe("2");
+  expect(title?.textContent).toBe("Refund an orderShop and Books");
+  const lines = [...(refund?.querySelectorAll("tr") ?? [])].map((row) =>
+    [...row.querySelectorAll("td")].map((cell) => cell.textContent),
+  );
+  expect(lines).toEqual([
+    ["Team leads 1 person", "More rules apply", "1,000 DKK", "No limit"],
+    [
+      "Support 12 people",
+      "Own market, status is open",
+      "1,000 DKK",
+      "5,000 DKK in 7 days",
+    ],
+  ]);
+  expect(
+    [...(refund?.querySelectorAll(".text-warning") ?? [])].map(
+      (each) => each.textContent,
+    ),
+  ).toEqual(["No limit"]);
+  // Where no column says that something else decides, the line does, and a role
+  // that cannot read the data says that in its own words.
+  const on = [...(create?.querySelectorAll('td[data-label="On"]') ?? [])];
+  expect(on.map((cell) => cell.textContent)).toEqual([
+    "Own market, status is openNeeds another role that may read its data",
+    "Own market, status is openMore rules apply",
+  ]);
+  expect(create?.textContent).toContain("Everyone signed in");
+});
+
+it("says that the actions could not be read, with a way to try again", async () => {
+  await open(ACTIONS_TAB, actionRightsQuery.queryKey, null, "503");
+  expect(document.querySelector("main [role=alert]")?.textContent).toContain(
+    "Ask your admin.",
+  );
+  expect(button("Try again")).toBeDefined();
+  expect(document.querySelector("main tbody")).toBeNull();
+  expect(tabs()).toContain("Actions");
+});
+
+const canDo = () => front().querySelector('[aria-label="Actions"]');
+const openPerson = async (state: unknown) => {
+  await openPeople([person("ann@example.com")], [], "/admin/access", [
+    [actionRightsQuery.queryKey, RIGHTS],
+    ...(state === undefined
+      ? []
+      : [[personActionsQuery("ann@example.com").queryKey, state] as const]),
+  ]);
+  press("ann@example.com");
+};
+
+it("says what a person may do with each action, and why not", async () => {
+  const shared = { everyone: false, more_rules: false, services: [] };
+  await openPerson({
+    actions: [
+      {
+        ...shared,
+        action: "refund",
+        label: "Refund an order",
+        allowed: true,
+        through: ["support"],
+        text: "Up to 1,000 DKK each time.",
+      },
+      {
+        ...shared,
+        action: "create",
+        label: "Create a product",
+        allowed: false,
+        through: [],
+        text: "Not allowed. Merchandisers may.",
+      },
+    ],
+  });
+  const [may, mayNot] = [...(canDo()?.querySelectorAll("li") ?? [])];
+  expect(may?.textContent).toBe(
+    "Refund an orderUp to 1,000 DKK each time.Through Support",
+  );
+  expect(mayNot?.textContent).toBe(
+    "Create a productNot allowed. Merchandisers may.",
+  );
+  expect(mayNot?.querySelector("h4")?.className).toContain("text-ink-muted");
+});
+
+it("does not show a person's actions as none while they load or after a failed read", async () => {
+  await openPerson(undefined);
+  expect(canDo()?.querySelector("[data-loading]")).not.toBeNull();
+  expect(canDo()?.querySelector("li")).toBeNull();
+  act(() => {
+    client
+      .getQueryCache()
+      .find({ queryKey: personActionsQuery("ann@example.com").queryKey })
+      ?.setState({
+        status: "error",
+        error: new ApiError(503, "refused", "Ask your admin."),
+      });
+  });
+  await until(() => canDo()?.querySelector("[role=alert]") != null);
+  expect(canDo()?.textContent).toContain("Ask your admin.");
+  expect(canDo()?.querySelector("li")).toBeNull();
+  expect(button("Try again", front())).toBeDefined();
 });

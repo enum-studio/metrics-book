@@ -1484,6 +1484,7 @@ export function createActionService({
       authorizer,
       catalog,
       audit,
+      limiter,
       queries,
     }),
     async run(

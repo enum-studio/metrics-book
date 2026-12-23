@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from writes_support import declarations, write
 
+from metrics_book.output.refusal import RefusalError
 from metrics_book.project.action_tests import run_action_tests
 
 TABLE = {"name": "tasks", "type": "table", "columns": [{"name": "id", "type": "text"}]}
@@ -23,6 +24,13 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "another shape": {"json": {"tasks": "none"}},
     "too many rows": {"json": {"tasks": [{"id": "a"}] * 1001}},
     "too many bytes": {"json": {"tasks": [{"id": "a" * 70}] * 900}},
+    # JSON may end in spaces, so these say their size to the byte.
+    "64 KiB": {"text": json.dumps(TAKEN["json"]).ljust(65536)},
+    "a byte over 64 KiB": {"text": json.dumps(TAKEN["json"]).ljust(65537)},
+    "over 64 KiB in bytes and not in characters": {
+        "text": json.dumps({"tasks": [{"id": "é" * 32768}]}, ensure_ascii=False)
+    },
+    "half a character": {"text": "\ud83d\ude00"},
 }
 
 
@@ -72,6 +80,9 @@ def ended(root: Path, does: str, answer: str, outcome: str) -> None:
         ("another shape", "unknown", "failed"),
         ("too many rows", "unknown", "failed"),
         ("too many bytes", "unknown", "failed"),
+        ("64 KiB", "done", "done"),
+        ("a byte over 64 KiB", "unknown", "failed"),
+        ("over 64 KiB in bytes and not in characters", "unknown", "failed"),
     ],
 )
 def test_it_never_fails_where_it_may_have_written(
@@ -79,3 +90,11 @@ def test_it_never_fails_where_it_may_have_written(
 ) -> None:
     ended(declared, "update", answer, writing)
     ended(declared, "read", answer, reading)
+
+
+def test_an_answer_that_is_no_text_is_refused_and_not_a_crash(declared: Path) -> None:
+    with pytest.raises(RefusalError) as raised:
+        ended(declared, "update", "half a character", "unknown")
+    [refusal] = raised.value.refusals
+    assert refusal.code == "actions.test_invalid"
+    assert refusal.field.endswith("responses.0.text")

@@ -282,9 +282,9 @@
           "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
           "path": { "type": "string", "minLength": 1 },
           "reads": {
-            "description": "The operation only reads although it is a POST, as a GraphQL query does. A GET reads without it.",
-            "const": true,
-            "suggestion": "Write reads: true, or leave reads out."
+            "description": "Whether the call only reads. A GET reads unless reads: false says that it changes something. A POST changes something unless reads: true says that it only reads, as a GraphQL query does.",
+            "type": "boolean",
+            "suggestion": "Write reads: true on a POST that only reads or reads: false on a GET that changes something, and leave reads out otherwise."
           },
           "refused_at": {
             "description": "Where a refusal stands in a 2xx answer, for a service that refuses inside a 200. Each is names joined by dots. The last must be empty: missing, null, an empty list or an empty object, and anything else there means that nothing was done. Where a name before it is missing or null, nobody can tell. Send one mutation in a document and no alias, and never name a bulk mutation that reports a partial success: its errors stand beside changes it made.",
@@ -301,15 +301,36 @@
           }
         },
         "required": ["operation", "method"],
-        "if": { "required": ["reads"] },
-        "then": {
-          "properties": {
-            "method": {
-              "const": "POST",
-              "suggestion": "Remove reads. It is for a POST that only reads: a GET always reads, and PUT, PATCH and DELETE never do."
+        "allOf": [
+          {
+            "if": {
+              "properties": { "reads": { "const": true } },
+              "required": ["reads"]
+            },
+            "then": {
+              "properties": {
+                "method": {
+                  "const": "POST",
+                  "suggestion": "Remove reads. reads: true is for a POST that only reads: a GET reads without it, and PUT, PATCH and DELETE never do."
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "reads": { "const": false } },
+              "required": ["reads"]
+            },
+            "then": {
+              "properties": {
+                "method": {
+                  "const": "GET",
+                  "suggestion": "Remove reads. reads: false is for a GET that changes something: every other method does without it."
+                }
+              }
             }
           }
-        }
+        ]
       }
     }
   },

@@ -912,8 +912,9 @@ const connection = z.strictObject({
       z.strictObject({
         operation: name,
         method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
-        // A POST that only reads. Its digest does not cover it.
-        reads: z.literal(true).optional(),
+        // A POST that only reads, or a GET that changes something. Its digest does
+        // not cover it: the sender asks the deployed file.
+        reads: z.boolean().optional(),
         // Where a refusal stands in a 2xx answer. The sender alone reads it, from
         // the deployed file. As connection.schema.json bounds it.
         refused_at: z

@@ -29,6 +29,8 @@ const routes = [
   ["GET", "/admin/people"],
   ["GET", "/admin/access/roles"],
   ["GET", "/admin/people/missing_person/access"],
+  ["GET", "/admin/access/actions"],
+  ["GET", "/admin/people/missing_person/actions"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
   ["GET", "/admin/policy-tags/matrix_tag/people"],

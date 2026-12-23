@@ -10,8 +10,10 @@ import type { Plan } from "./authorize.js";
 import {
   beside,
   leaveSomething,
+  mustCompare,
   passing,
   readPlan,
+  sameAsAny,
   withOwnBounds,
 } from "./plan-limits.js";
 
@@ -365,4 +367,80 @@ it("finds a value that passes, and the next number past one", () => {
   expect(
     passing("row.country", "text", read(call("ne", country, known(""))).limits),
   ).toBe("-");
+});
+
+const planOf = (wire: Wire): Plan => ({
+  kind: "conditional",
+  condition: received(wire),
+});
+const ownLimit = call("le", amount, {
+  variable: "request.principal.attr.refund_limit",
+});
+
+it("says that more rules apply where the policy reads more than the question", () => {
+  expect(readPlan({ kind: "allowed", readsMore: true })).toEqual(none);
+  expect(readPlan({ kind: "denied", readsMore: true }).allowed).toBe(false);
+  expect(readPlan({ ...planOf(most(1000)), readsMore: true })).toEqual({
+    ...said(limit("<=", 1000)),
+    more: true,
+  });
+});
+
+it("finds a comparison with a value of the person that every press must meet", () => {
+  const of = { subject: "fields.amount", op: "<=" } as const;
+  const needs = (wire: Wire) => mustCompare(planOf(wire), of, "refund_limit");
+  expect(needs(ownLimit)).toBe(true);
+  expect(needs(call("and", danish, ownLimit))).toBe(true);
+  expect(needs(call("ge", { variable: "P.attr.refund_limit" }, amount))).toBe(
+    true,
+  );
+  for (const other of [
+    call("or", ownLimit, most(1000)),
+    call("not", ownLimit),
+    call("ge", amount, { variable: "P.attr.refund_limit" }),
+    call("le", amount, { variable: "P.attr.team_limit" }),
+    most(1000),
+  ])
+    expect(needs(other)).toBe(false);
+  expect(mustCompare({ kind: "allowed" }, of, "refund_limit")).toBe(false);
+});
+
+it("tells whether a plan is what the others give between them", () => {
+  const open = call("eq", { variable: "R.attr.row.status" }, known("open"));
+  const support = planOf(call("and", danish, most(200)));
+  const lead = planOf(call("and", open, most(1000)));
+  const both = call(
+    "or",
+    call("and", most(1000), open),
+    call("and", danish, most(200)),
+  );
+  expect(sameAsAny(planOf(both), [support, lead])).toBe(true);
+  // A rule that both must meet, written once.
+  expect(
+    sameAsAny(planOf(call("and", open, call("or", danish, most(200)))), [
+      planOf(call("and", open, danish)),
+      planOf(call("and", open, most(200))),
+    ]),
+  ).toBe(true);
+  // One that has no condition takes the other in.
+  expect(sameAsAny({ kind: "allowed" }, [support, { kind: "allowed" }])).toBe(
+    true,
+  );
+  expect(sameAsAny({ kind: "denied" }, [{ kind: "denied" }])).toBe(true);
+  // Less than each, more than each, and something else.
+  expect(sameAsAny({ kind: "denied" }, [support, lead])).toBe(false);
+  expect(sameAsAny({ kind: "allowed" }, [support, lead])).toBe(false);
+  expect(sameAsAny(planOf(call("or", both, most(9000))), [support, lead])).toBe(
+    false,
+  );
+  // Too many ways to a yes to compare.
+  const many = planOf(
+    call(
+      "and",
+      ...Array.from({ length: 7 }, (_, at) =>
+        call("or", most(at), call("eq", country, known(String(at)))),
+      ),
+    ),
+  );
+  expect(sameAsAny(many, [many])).toBe(false);
 });

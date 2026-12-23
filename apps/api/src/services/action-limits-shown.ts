@@ -21,8 +21,10 @@ import {
 import type { Cap } from "./action-totals.js";
 import {
   cannotRun,
+  eachWords,
   leftWords,
   limitWords,
+  MORE_RULES,
   passingText,
   presses,
   totalWords,
@@ -103,12 +105,69 @@ type ShownLimit = z.infer<typeof shownLimit>;
 const nameOf = (subject: string) => subject.slice(subject.indexOf(".") + 1);
 
 /** The field each total sums, by the total's name. */
-const summedFields = (action: CatalogAction): Map<string, string> =>
+export const summedFields = (action: CatalogAction): Map<string, string> =>
   new Map(
     Object.entries(action.totals ?? {}).flatMap(([name, total]) =>
       "sum" in total ? [[name, total.sum] as const] : [],
     ),
   );
+
+/**
+ * The question as a press that passes the limits, or goes one step past one of
+ * them. A column that no limit names is left out: what it holds is not known.
+ */
+export function pressAt(
+  action: CatalogAction,
+  question: Question,
+  limits: readonly PlainLimit[],
+  /** The row in hand; without one, its columns pass the limits too. */
+  row?: AttributeValue,
+  past?: PlainLimit,
+): Question {
+  const kinds = new Map(action.fields.map(({ name, type }) => [name, type]));
+  const value = (subject: string): AttributeValue | undefined => {
+    if (past?.subject === subject && typeof past.value === "number") {
+      const up = past.op.startsWith("<");
+      return past.op.endsWith("=")
+        ? beside(past.value, up ? 1 : -1)
+        : past.value;
+    }
+    const type = subject.startsWith("fields.")
+      ? kinds.get(nameOf(subject))
+      : subject.startsWith("totals.")
+        ? "number"
+        : undefined;
+    return passing(
+      subject,
+      type === "number" || type === "bool" ? type : "text",
+      limits,
+    );
+  };
+  const given = (kind: "fields" | "row" | "totals", names: readonly string[]) =>
+    Object.fromEntries(
+      names.flatMap((name) => {
+        const found = value(`${kind}.${name}`);
+        return found === undefined ? [] : [[name, found]];
+      }),
+    );
+  const columns = limits.flatMap(({ subject }) =>
+    subject.startsWith("row.") ? [nameOf(subject)] : [],
+  );
+  return {
+    ...question,
+    resource: {
+      ...question.resource,
+      attr: {
+        ...question.resource.attr,
+        fields: given("fields", action.decide_on?.fields ?? []),
+        row: row ?? given("row", columns),
+        ...(action.totals !== undefined && {
+          totals: given("totals", Object.keys(action.totals)),
+        }),
+      },
+    },
+  };
+}
 
 /**
  * What Cerbos leaves open of the question. The plan is read, and then the
@@ -142,57 +201,16 @@ export async function limitsOf(
   if (!reading.allowed) return reading;
   if (rowMissing) return UNREAD;
 
-  const kinds = new Map(action.fields.map(({ name, type }) => [name, type]));
-  const press = (past?: PlainLimit) => {
-    const value = (subject: string): AttributeValue | undefined => {
-      if (past?.subject === subject && typeof past.value === "number") {
-        const up = past.op.startsWith("<");
-        return past.op.endsWith("=")
-          ? beside(past.value, up ? 1 : -1)
-          : past.value;
-      }
-      const type = subject.startsWith("fields.")
-        ? kinds.get(nameOf(subject))
-        : subject.startsWith("totals.")
-          ? "number"
-          : undefined;
-      return passing(
-        subject,
-        type === "number" || type === "bool" ? type : "text",
+  const press = (past?: PlainLimit) =>
+    ask(
+      pressAt(
+        action,
+        question,
         reading.limits,
-      );
-    };
-    const given = (
-      kind: "fields" | "row" | "totals",
-      names: readonly string[],
-    ) =>
-      Object.fromEntries(
-        names.flatMap((name) => {
-          const found = value(`${kind}.${name}`);
-          return found === undefined ? [] : [[name, found]];
-        }),
-      );
-    // A column no limit names is left out: what it holds is not known.
-    const columns = reading.limits.flatMap(({ subject }) =>
-      subject.startsWith("row.") ? [nameOf(subject)] : [],
+        rowKnown ? (question.resource.attr.row ?? {}) : undefined,
+        past,
+      ),
     );
-    return ask({
-      ...question,
-      resource: {
-        ...question.resource,
-        attr: {
-          ...question.resource.attr,
-          fields: given("fields", action.decide_on?.fields ?? []),
-          row: rowKnown
-            ? (question.resource.attr.row ?? {})
-            : given("row", columns),
-          ...(action.totals !== undefined && {
-            totals: given("totals", Object.keys(action.totals)),
-          }),
-        },
-      },
-    });
-  };
   const bounds = reading.limits.filter(
     ({ subject, op }) => !subject.startsWith("row.") && /[<>]/u.test(op),
   );
@@ -263,7 +281,7 @@ export function capsOf(
 }
 
 /** What a number typed in the field counts, and the column that says it. */
-function unitIn(
+export function unitIn(
   action: CatalogAction,
   field: string,
   units: Readonly<Record<string, string>> | null,
@@ -335,8 +353,25 @@ function mostOf(
 const sharedFirst = (a: Pick<Remaining, "per">, b: Pick<Remaining, "per">) =>
   Number(a.per === "person") - Number(b.per === "person");
 
+/** A reading in words, by what each part limits, for a sentence about another person. */
+export type SaidLimits = {
+  /** Which rows. */
+  on: string[];
+  /** How much one press takes. */
+  each: string[];
+  /** Each running total: what is left of their own, and the cap of everyone's. */
+  total: string[];
+  /** The totals that leave no press. Of everyone's it says no more than that. */
+  full: string[];
+};
+
 /** The one answer every door gives of a reading. */
-export function limitsAnswer(
+export const limitsAnswer = (
+  ...reading: Parameters<typeof limitsReading>
+): ActionLimits => limitsReading(...reading).answer;
+
+/** The answer, and the parts its line of text is made of. */
+export function limitsReading(
   action: CatalogAction,
   { allowed, limits, more }: PlanReading,
   /** What each number counts on the named row, by field; null without one. */
@@ -344,7 +379,7 @@ export function limitsAnswer(
   onRow: boolean,
   /** What each total of `capsOf` leaves now, by its name. */
   left: ReadonlyMap<string, number> = new Map(),
-): ActionLimits {
+): { answer: ActionLimits; said: SaidLimits } {
   const sums = summedFields(action);
   /** Of a field or a sum. A column of the row and a count have no unit. */
   const unitOf = (subject: string) => {
@@ -451,17 +486,74 @@ export function limitsAnswer(
       counts: each.field === null,
       unit: unitOf(`totals.${each.total}`).unit,
     });
+  const sayCap = (limit: ShownLimit) =>
+    totalWords(action.totals?.[nameOf(limit.subject)], {
+      ...limit,
+      column: unitOf(limit.subject).column,
+    });
+  const shared = ({ subject }: ShownLimit) =>
+    action.totals?.[nameOf(subject)]?.per === "everyone";
+  const sayLimit = (limit: ShownLimit) => {
+    const name = nameOf(limit.subject);
+    const asked = { ...limit, column: unitOf(limit.subject).column };
+    if (!isTotal(limit)) return [limitWords(name, asked)];
+    return left.has(name) ? [] : [sayCap(limit)];
+  };
   const said = [
-    ...shown.flatMap((limit) => {
-      const name = nameOf(limit.subject);
-      const asked = { ...limit, column: unitOf(limit.subject).column };
-      if (!isTotal(limit)) return [limitWords(name, asked)];
-      return left.has(name) ? [] : [totalWords(action.totals?.[name], asked)];
-    }),
+    ...shown.flatMap(sayLimit),
     ...remaining.map(sayLeft),
-    ...(more ? ["more rules apply"] : []),
+    ...(more ? [MORE_RULES] : []),
   ];
-  return {
+  const several =
+    action.fields.filter(({ type }) => type === "number").length > 1;
+  const typed = shown.filter(({ subject }) => subject.startsWith("fields."));
+  /** A field's own most, where the policy says none: a press is held to it too. */
+  const ownMost = action.fields.flatMap(({ name, type, max }) => {
+    const subject = `fields.${name}`;
+    return type !== "number" ||
+      max === undefined ||
+      typed.some((each) => each.subject === subject && !/>|!=/u.test(each.op))
+      ? []
+      : [
+          {
+            subject,
+            op: "<=" as const,
+            value: max,
+            unit: unitOf(subject).unit,
+          },
+        ];
+  });
+  const parts: SaidLimits = {
+    on: shown
+      .filter(({ subject }) => subject.startsWith("row."))
+      // A list of one value reads as that value, however Cerbos writes it.
+      .flatMap((limit) =>
+        sayLimit(
+          limit.op === "in" && [limit.value].flat().length === 1
+            ? { ...limit, op: "==" }
+            : limit,
+        ),
+      ),
+    each: [...typed, ...ownMost].map((limit) =>
+      eachWords(nameOf(limit.subject), several, {
+        ...limit,
+        column: unitOf(limit.subject).column,
+      }),
+    ),
+    total: [
+      ...shown
+        .filter(isTotal)
+        .flatMap((limit) =>
+          shared(limit) ? [sayCap(limit)] : sayLimit(limit),
+        ),
+      ...remaining.filter((each) => each.per === "person").map(sayLeft),
+    ],
+    // What is left of everyone's may be too little for a press and not nothing.
+    full: full.map((each) =>
+      sayLeft(each.per === "everyone" ? { ...each, value: 0 } : each),
+    ),
+  };
+  const answer: ActionLimits = {
     action: action.name,
     ...(action.summary !== undefined && { summary: action.summary }),
     ...(action.done !== undefined && { done: action.done }),
@@ -479,4 +571,5 @@ export function limitsAnswer(
       ? passingText(action.label, said)
       : cannotRun(action.label, full.map(sayLeft), onRow),
   };
+  return { answer, said: parts };
 }

@@ -30,6 +30,7 @@ import { createActionEffects } from "./action-effects.js";
 import { CHANGED_ROW, HIDDEN_ROW, UNREAD_ROW } from "./action-sent.js";
 import { createActionService } from "./actions.js";
 import type { QueryService } from "./query.js";
+import { createRateLimiter, type RateLimiter } from "./rate-limit.js";
 import { createRecordStore } from "./record-store.js";
 
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -107,7 +108,11 @@ const queryDataset = (
             .map((key) => [key]),
         },
       });
-const serviceOf = (declared: CatalogAction[], by = authorizer) =>
+const serviceOf = (
+  declared: CatalogAction[],
+  by = authorizer,
+  limiter: Pick<RateLimiter, "take"> = noLimit,
+) =>
   createActionService({
     pool,
     logger,
@@ -120,7 +125,7 @@ const serviceOf = (declared: CatalogAction[], by = authorizer) =>
       actions: declared,
       record_types: [],
     }),
-    limiter: noLimit,
+    limiter,
     queries: { queryDataset } as unknown as Pick<
       QueryService,
       "queryDataset" | "metricReading"
@@ -133,13 +138,17 @@ const serviceOf = (declared: CatalogAction[], by = authorizer) =>
     },
   });
 const built = build([]);
-const appOf = (declared: CatalogAction[], by = authorizer) =>
+const appOf = (
+  declared: CatalogAction[],
+  by = authorizer,
+  limiter?: Pick<RateLimiter, "take">,
+) =>
   createApp({
     pool,
     auth: built.auth,
     logger,
     gitSha: "test",
-    actionService: serviceOf(declared, by),
+    actionService: serviceOf(declared, by, limiter),
   });
 const app = appOf(actions);
 const keepEffects = createActionEffects({
@@ -450,7 +459,7 @@ it("names no row that the person can no longer see, in any field", async () => {
       }),
       expect.objectContaining({
         send_id: id,
-        on: { label: HIDDEN_ROW, visible: false },
+        on: { label: HIDDEN_ROW, visible: false, unnamed: "hidden" },
         effect: "none",
         opens: false,
       }),
@@ -478,20 +487,21 @@ it("names no row of an action that is gone or no longer the person's", async () 
     actions.map((action) =>
       action.name === "send_task" ? { ...action, ...more } : action,
     );
-  for (const [declared, label] of [
-    [[], CHANGED_ROW],
+  for (const [declared, label, unnamed] of [
+    [[], CHANGED_ROW, "changed"],
     [
       changed({ target: { connection: "crm", operation: "close_task" } }),
       CHANGED_ROW,
+      "changed",
     ],
-    [changed({ entity: "tenants.contract_id" }), CHANGED_ROW],
+    [changed({ entity: "tenants.contract_id" }), CHANGED_ROW, "changed"],
     // This action is as it was, and the person is refused it.
-    [others, HIDDEN_ROW],
+    [others, HIDDEN_ROW, "hidden"],
   ] as const) {
     const { sends, text } = await list(cookie, "", appOf([...declared]));
     expect(sends).toEqual([
       expect.objectContaining({
-        on: { label, visible: false },
+        on: { label, visible: false, unnamed },
         opens: false,
         // Who may not run it is not told what it calls.
         advice: "Check the service before you do it again.",
@@ -520,7 +530,7 @@ it("holds back the key of a row whose key column is masked for the person", asyn
   expect(sends).toEqual([
     expect.objectContaining({
       send_id: id,
-      on: { label: HIDDEN_ROW, visible: false },
+      on: { label: HIDDEN_ROW, visible: false, unnamed: "hidden" },
       opens: true,
     }),
   ]);
@@ -535,7 +545,7 @@ it("says that a row could not be checked, and still lists the send", async () =>
   expect(status).toBe(200);
   expect(sends).toEqual([
     expect.objectContaining({
-      on: { label: UNREAD_ROW, visible: false },
+      on: { label: UNREAD_ROW, visible: false, unnamed: "unread" },
       opens: false,
     }),
   ]);
@@ -745,5 +755,108 @@ it("pages the list, each send once, also where two were asked for at one moment"
     const { status, answer } = await list(cookie, asked);
     expect(status).toBe(400);
     expect(answer).toMatchObject({ error: "invalid_input", field });
+  }
+});
+
+it("counts each read of either list against the caller's queries, and refuses past them", async () => {
+  const admin = await somebody("admin");
+  const limited = appOf(
+    actions,
+    authorizer,
+    createRateLimiter(pool, { limit: 2, windowSeconds: 3600 }),
+  );
+  for (const query of ["", "?everyone=true"])
+    expect((await list(admin, query, limited)).status).toBe(200);
+  const first = await list(admin, "", limited);
+  expect(first.status).toBe(429);
+  expect(first.answer).toMatchObject({
+    error: "rate_limited",
+    message: expect.stringMatching(
+      /^Rate limited\. Retry after \d+ s\.$/u,
+    ) as string,
+  });
+  expect(first.sends).toEqual([]);
+  expect(first.audit).toEqual([
+    expect.objectContaining({
+      resource_id: "sent:mine",
+      decision: "deny",
+      status: "rate_limited",
+    }),
+  ]);
+  const second = await from(limited, "/api/v1/action-sends?everyone=true", {
+    headers: { cookie: admin },
+  });
+  expect(second.status).toBe(429);
+  expect(Number(second.headers.get("retry-after"))).toBeGreaterThan(0);
+  // A window's first refusal is the only one audited.
+  const { rows } = await migrator.query(
+    "select 1 from audit_event where request_id=$1",
+    [second.headers.get("x-request-id")],
+  );
+  expect(rows).toEqual([]);
+  // Another person has an allowance of their own.
+  expect((await list(await somebody(), "", limited)).status).toBe(200);
+});
+
+/**
+ * The plan of the query inside action_send_list for these arguments. The function
+ * is SECURITY DEFINER, so EXPLAIN of a call says nothing of what it reads: its own
+ * body is prepared here and explained with its owner's rights.
+ */
+async function listPlan(session: pg.PoolClient, args: string) {
+  const { rows } = await session.query<{ body: string; names: string[] }>(
+    `select prosrc as body,proargnames[1:pronargs] as names from pg_proc
+     where oid='public.action_send_list(text,text,boolean,timestamptz,uuid,integer)'::regprocedure`,
+  );
+  const { body: sql = "", names = [] } = rows[0] ?? {};
+  const prepared = names.reduce(
+    (text, name, at) =>
+      text.replace(new RegExp(`\\b${name}\\b`, "gu"), `$${String(at + 1)}`),
+    sql,
+  );
+  await session.query(
+    `prepare sent_list(text,text,boolean,timestamptz,uuid,integer) as ${prepared}`,
+  );
+  const plan = await session.query<{ "QUERY PLAN": string }>(
+    `explain execute sent_list(${args})`,
+  );
+  await session.query("deallocate sent_list");
+  return plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+}
+
+it("reads each of the two lists through its own index", async () => {
+  const id = await send(await somebody());
+  const session = await migrator.connect();
+  try {
+    await session.query("begin");
+    // Many senders, so one person's own are few among everyone's.
+    await session.query(
+      `insert into action_send
+         select (jsonb_populate_record(s,jsonb_build_object('id',gen_random_uuid(),'press_id',null,
+           'requested_by','sender-'||(n%100),'requested_at',s.requested_at-n*interval '1 second'))).*
+         from action_send s,generate_series(1,5000) n where s.id=$1`,
+      [id],
+    );
+    await session.query("analyze action_send");
+    // Planned for the arguments given, so the arm that is not asked for drops out.
+    await session.query("set local plan_cache_mode = force_custom_plan");
+    await session.query("set local enable_seqscan = off");
+    const mine = await listPlan(
+      session,
+      "'sender-1','person',false,null,null,26",
+    );
+    expect(mine).toContain("action_send_requester_idx");
+    expect(mine).not.toContain("action_send_requested_idx");
+    const everyone = await listPlan(
+      session,
+      "'sender-1','person',true,null,null,26",
+    );
+    expect(everyone).toContain("action_send_requested_idx");
+    expect(everyone).not.toContain("action_send_requester_idx");
+    for (const plan of [mine, everyone])
+      expect(plan).not.toMatch(/Seq Scan on action_send\b/u);
+  } finally {
+    await session.query("rollback");
+    session.release(true);
   }
 });

@@ -8,9 +8,15 @@ export type Person =
 export const PEOPLE_READ = 2000;
 export const peopleQuery = queryOptions({
   queryKey: ["people"],
-  queryFn: async () => {
+  // `actions` is how many the project has, which every page of people says.
+  queryFn: async (): Promise<{
+    people: Person[];
+    complete: boolean;
+    actions?: number;
+  }> => {
     const people: Person[] = [];
     let cursor: string | undefined;
+    let actions: number;
     do {
       const page = await read(
         api.GET("/api/v1/admin/people", {
@@ -18,9 +24,10 @@ export const peopleQuery = queryOptions({
         }),
       );
       people.push(...page.people);
+      actions = page.actions;
       cursor = page.next_cursor ?? undefined;
     } while (cursor !== undefined && people.length < PEOPLE_READ);
-    return { people, complete: cursor === undefined };
+    return { people, complete: cursor === undefined, actions };
   },
 });
 export type AuditUser = { id: string; email: string };

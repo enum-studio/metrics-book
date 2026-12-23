@@ -30,6 +30,7 @@ import { type AppEnv, crossSiteRefusal } from "../app.js";
 import { CLI_CLIENT_ID } from "../auth/oauth.js";
 import { createAdminPeople } from "../services/admin-people.js";
 import { noAccessRoles } from "../../test/no-access-roles.js";
+import { noActionRights } from "../../test/no-action-rights.js";
 import { createAuditRead } from "../services/audit-read.js";
 import { createConnections } from "../services/connections.js";
 import { adminPeopleRoutes } from "./admin-people.js";
@@ -197,6 +198,7 @@ async function adapters(anonymous: boolean) {
       resources.api,
       createAdminPeople({
         accessRoles: noAccessRoles,
+        actionRights: noActionRights,
         authorizer: createAuthorizer(cerbosUrl()),
         ...deps,
         metricOwners: createMetricOwners({
