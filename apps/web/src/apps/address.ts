@@ -92,6 +92,15 @@ export const shellAddress = (name: string, address: string) =>
 const LOCAL = /^(?:localhost|[a-z0-9-]+\.localhost|127\.0\.0\.1|\[::1\])$/u;
 
 /**
+ * An app on the developer's own machine: http on a loopback host, which the api
+ * allows only where the stack itself is on one.
+ */
+export function localOrigin(origin: string): boolean {
+  const url = URL.parse(origin);
+  return url?.protocol === "http:" && LOCAL.test(url.hostname);
+}
+
+/**
  * Whether an app may be drawn from this origin. The frame has
  * `allow-same-origin`, and a browser sends a cookie to every port of its host,
  * so an app on our own host would hold the person's session here. The api and

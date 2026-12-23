@@ -1155,6 +1155,11 @@ APPS_SENSITIVE_FOR_EVERYONE: Final = "apps.sensitive_for_everyone"
 APPS_SERVICE_ACCOUNT_SHARED: Final = "apps.service_account_shared"
 APPS_STARTER_FOLDER: Final = "apps.starter_folder"
 APPS_TOKEN_ACCEPTED: Final = "apps.token_accepted"
+# mb apps try: an app or a stack that is not on this machine, no local key, an
+# answer that is not the one expected.
+APPS_TRY_NOT_LOCAL: Final = "apps.try_not_local"
+APPS_TRY_NO_KEY: Final = "apps.try_no_key"
+APPS_TRY_UNEXPECTED: Final = "apps.try_unexpected"
 APPS_UNKNOWN_ACTION: Final = "apps.unknown_action"
 APPS_UNKNOWN_APP: Final = "apps.unknown_app"
 APPS_UNKNOWN_COLUMN: Final = "apps.unknown_column"

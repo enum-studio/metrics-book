@@ -20,7 +20,11 @@ import { meQuery } from "../api/account";
 import { ownerOf } from "../api/kept-answers";
 import { onReader } from "../api/reader";
 import { refreshMenu } from "../api/stale-menu";
-import { ActionSendStatus } from "../pages/blocks/table/action-send";
+import {
+  ActionSendStatus,
+  actionSendQuery,
+  sendState,
+} from "../pages/blocks/table/action-send";
 import { useSendWatch } from "../pages/blocks/table/send-watch";
 import { shellQuery } from "../pages/data";
 import { useActionConfirm } from "../reports/action-confirm";
@@ -29,7 +33,12 @@ import { Sheet } from "../shell/shell";
 import { SideSheet } from "../shell/side-sheet";
 import { ErrorState, Loading } from "../shell/states";
 import { viewingQuery } from "../shell/viewing";
-import { drawableOrigin, openedApp, shellAddress } from "./address";
+import {
+  drawableOrigin,
+  localOrigin,
+  openedApp,
+  shellAddress,
+} from "./address";
 import type { AppSend } from "./calls";
 import type { ShellApp } from "./contract";
 import { AppFrame, Later, Unconfirmed } from "./frame";
@@ -324,6 +333,7 @@ function OpenApp({
       {sent && (
         <SentPanel
           key={sent.id}
+          app={app}
           sent={sent}
           close={() => {
             setSent(undefined);
@@ -343,12 +353,20 @@ function OpenApp({
 
 /** What came of the send the person just confirmed. */
 function SentPanel({
+  app,
   sent: { id, label, key },
   close,
 }: {
+  app: Pick<ShellApp, "name" | "label" | "origin">;
   sent: AppSend;
   close: () => void;
 }) {
+  const send = useQuery(actionSendQuery(id));
+  const state = sendState(send.data, false);
+  // A send goes to public https addresses alone, so one to an app on this
+  // machine never arrives. Only a development stack has such an app.
+  const unreachable =
+    localOrigin(app.origin) && (state === "waiting" || state === "failed");
   return (
     <SideSheet
       label={label}
@@ -367,6 +385,13 @@ function SentPanel({
       }
     >
       <ActionSendStatus sendId={id} confirms rows={[["For", key]]} />
+      {unreachable && (
+        <p className="mt-5 break-words text-ink-secondary">
+          {app.label} runs on this computer, where a send never arrives: Metrics
+          Book sends to public https addresses only. If you build the app, try
+          the operation with <code>mb apps try {app.name}</code>.
+        </p>
+      )}
     </SideSheet>
   );
 }

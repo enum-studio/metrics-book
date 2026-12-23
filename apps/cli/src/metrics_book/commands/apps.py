@@ -1,8 +1,10 @@
 """mb apps: the project's apps with their own backend, as apps/<name>.yml
 declares them. list, show and new read and write the checkout alone. verify asks
-a running app (metrics_book.app_backends.verify)."""
+a running app (metrics_book.app_backends.verify), and try sends one of its
+operations to it on this machine (metrics_book.app_backends.try_operation)."""
 
 import difflib
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -12,12 +14,13 @@ from metrics_book.app_backends.starter import (
     PACKAGE_FILE,
     feed_secret,
     new_app,
+    signing_secret,
     write_app,
 )
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
-from metrics_book.output.result import Result, emit, refusing
+from metrics_book.output.result import Check, Result, emit, refusing
 from metrics_book.project import ProjectError, find_root
 from metrics_book.project.app_files import (
     FOLDER,
@@ -35,7 +38,7 @@ app = typer.Typer(
         "show who can do what in it, and check a running one. An app opens in the "
         "web app's sidebar, shows governed numbers, puts live columns on pages, and "
         "gives its tables to the warehouse and says what waits for its people. "
-        "Actions are checked and not run yet."
+        "An action may call one of its operations."
     )
 )
 CODES = (
@@ -348,12 +351,18 @@ def new(
         "Give the folder an owner in .github/CODEOWNERS, in a change of its own that "
         "is merged first: "
         + " and ".join(" ".join(line.split()) for line in made.owner_lines),
-        f"Set label, owner, origin and the roles in {FOLDER}/{name}.yml",
+        f"Set label, owner, origin and the roles in {FOLDER}/{name}.yml, and what "
+        f"its action says and does in actions/{made.action_name}.yml",
         f"List it in a group of shell.yml: - {{app: {name}}}",
         "Run mb check",
         f"Have a person set {feed_secret(name)} with mb secrets set, and give the app "
         "the same value as METRICS_BOOK_FEED_TOKEN, before it runs on its https "
         f"address; or take feeds out of {FOLDER}/{name}.yml",
+        f"Have a person set {signing_secret(name)} with mb secrets set, and give the "
+        "app the same value as METRICS_BOOK_SIGNING_KEY: it signs what "
+        f"actions/{made.action_name}.yml sends to the app",
+        f"Try the operation on this machine with mb apps try {name}, which lists the "
+        "command for each: on a development stack a press never reaches the app",
         *(
             []
             if starter is None
@@ -559,4 +568,151 @@ def verify(
         ),
         json_output=json_output,
         text="\n".join(f"pass  {check.field}: {check.rule}" for check in checks),
+    )
+
+
+class Expect(StrEnum):
+    done = "done"
+    refused = "refused"
+
+
+@app.command("try")
+@refusing(
+    "apps try",
+    (
+        *CODES,
+        codes.APPS_NOT_ANSWERING,
+        codes.APPS_TRY_NOT_LOCAL,
+        codes.APPS_TRY_NO_KEY,
+        codes.APPS_TRY_UNEXPECTED,
+        codes.USAGE_CONFLICT,
+    ),
+)
+def try_command(
+    name: str,
+    operation: Annotated[
+        str | None,
+        typer.Argument(help="The operation to send. Left out: list them."),
+    ] = None,
+    key: Annotated[
+        str | None,
+        typer.Option("--object", help="The key of the object it is about."),
+    ] = None,
+    fields: Annotated[
+        list[str] | None,
+        typer.Option("--field", help="A field as name=value. Repeat it."),
+    ] = None,
+    attributes: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--attribute",
+            help="An assigned value of the invented person, as name=a,b. Repeat it.",
+        ),
+    ] = None,
+    expect: Annotated[
+        Expect,
+        typer.Option(
+            help="done: one signed send, which the app must answer 2xx. refused: the "
+            "sends it must refuse, and a repeat it must answer as the first."
+        ),
+    ] = Expect.done,
+    origin: Annotated[
+        str | None,
+        typer.Option(
+            "--app",
+            help="Where the app runs here, as mb dev up takes it: "
+            "NAME=http://NAME.localhost:PORT, or the origin alone.",
+        ),
+    ] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Send an app's operation to the app running on this machine, as an action would.
+
+    It decides nothing about who may do it: mb actions test does.
+
+    The body and the signature are the sender's own. The person is invented, with
+    the id mb-apps-try and only the attributes given. It sends to localhost,
+    127.0.0.1, [::1] or a name under .localhost, which is never looked up, and
+    signs with CONNECTION__<APP>__SIGNING_KEY from .env.local, for a development
+    stack alone. Neither the key nor a signature is printed.
+
+    With --expect refused it sends a wrong key, a time outside the five minutes
+    and another operation in the body, each to be answered 4xx, then one good
+    send twice with the same id, to be answered 2xx and the same both times.
+
+    Example: mb apps try purchasing receive_order --object PO-1042 --json
+    """
+    root = _root()
+    declared = _named(root, name)
+    operations: dict[str, Any] = declared.document.get("operations", {})
+    if operation is None:
+        rows = [
+            {
+                "name": each,
+                "object": entry["object"],
+                "permission": entry.get("permission"),
+                "path": entry["path"],
+                "command": f"mb apps try {name} {each} --object <key>",
+            }
+            for each, entry in operations.items()
+        ]
+        emit(
+            "apps try",
+            Result(details={"app": name, "operations": rows}),
+            json_output=json_output,
+            text="\n".join(str(row["command"]) for row in rows)
+            or f"{FOLDER}/{name}.yml declares no operations.",
+        )
+    if operation not in operations or "permission" not in operations[operation]:
+        raise refuse(
+            codes.APPS_NOT_FOUND,
+            f"{FOLDER}/{name}.yml declares no operation {operation} with a permission",
+            field="operation",
+            value=operation,
+            suggestion=f"Run mb apps try {name} to list them.",
+        )
+    if not key:
+        raise refuse(
+            codes.USAGE_CONFLICT,
+            "name the object the operation is about",
+            field="--object",
+            suggestion=f"mb apps try {name} {operation} --object <key>",
+            exit_code=2,
+        )
+    from metrics_book.app_backends.try_operation import try_operation
+
+    made = try_operation(
+        root,
+        declared,
+        operation,
+        key=key,
+        fields=fields or [],
+        attributes=attributes or [],
+        refused=expect is Expect.refused,
+        origin=origin,
+    )
+    checks = tuple(
+        Check(
+            codes.APPS_TRY_UNEXPECTED,
+            each["case"],
+            each["status"],
+            f"the app answers {each['expected']}",
+            each["as_expected"],
+            f"Read the answer of {each['case']} under cases.",
+        )
+        for each in made["cases"]
+    )
+    emit(
+        "apps try",
+        Result(
+            checks=checks,
+            refusals=tuple(check.refusal() for check in checks if not check.passed),
+            details={"app": name, "operation": operation, **made},
+        ),
+        json_output=json_output,
+        text="\n".join(
+            f"{'pass' if each['as_expected'] else 'FAIL'}  {each['case']}: "
+            f"{each['status']} {each['answer']}"
+            for each in made["cases"]
+        ),
     )

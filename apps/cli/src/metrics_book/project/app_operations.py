@@ -18,6 +18,9 @@ from typing import Any
 from metrics_book.project import ProjectError
 from metrics_book.project.connection_operations import ConnectionOperation
 
+# The most a send's body may hold, as the database and the sender have it.
+BODY_BYTES = 32768
+
 
 @dataclass(frozen=True)
 class AppOperation(ConnectionOperation):

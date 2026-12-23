@@ -1,9 +1,9 @@
 import { createHmac } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   operations,
   type OperationAnswer,
@@ -263,4 +263,62 @@ it("records nothing of a change that throws, and keeps a refusal", async () => {
 it("says at start that a key is not one", () => {
   const { store } = sqlite();
   expect(() => app(store, "not-a-signing-key")).toThrow("whsec_");
+});
+
+/** The body and the signature the sender's own functions made (Python). */
+const VECTOR = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../stack/tests/fixtures/app_operation_vector.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+) as Record<
+  | "secret"
+  | "stack"
+  | "origin"
+  | "operation"
+  | "permission"
+  | "path"
+  | "id"
+  | "person"
+  | "object"
+  | "body"
+  | "signature",
+  string
+> & { timestamp: number };
+
+it("accepts what Metrics Book sends, byte for byte", async () => {
+  vi.useFakeTimers({ now: VECTOR.timestamp * 1000, toFake: ["Date"] });
+  try {
+    const { store, received } = sqlite();
+    const operation = operations({
+      key: `whsec_${Buffer.from(VECTOR.secret).toString("base64")}`,
+      stack: VECTOR.stack,
+      origin: VECTOR.origin,
+      store,
+    });
+    const answer = await operation(
+      new Request(`${VECTOR.origin}${VECTOR.path}`, {
+        method: "POST",
+        headers: {
+          "webhook-id": VECTOR.id,
+          "webhook-timestamp": String(VECTOR.timestamp),
+          "webhook-signature": VECTOR.signature,
+        },
+        body: VECTOR.body,
+      }),
+      { name: VECTOR.operation, permission: VECTOR.permission },
+      receive,
+    );
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({
+      received: VECTOR.object,
+      by: VECTOR.person,
+    });
+    expect(received()).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

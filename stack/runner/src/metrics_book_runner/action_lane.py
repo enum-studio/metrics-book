@@ -24,7 +24,7 @@ from metrics_book.project.action_result import (
     ResultTooLargeError,
     read_result,
 )
-from metrics_book.project.app_operations import AppOperation
+from metrics_book.project.app_operations import BODY_BYTES, AppOperation
 from metrics_book.project.apps import bare_origin
 from metrics_book.project.connection_operations import ConnectionOperation, Verdict
 from metrics_book.project.syncs import public_origin
@@ -66,7 +66,7 @@ _MARGIN_SECONDS = 3
 # older one would find each release run out.
 _ANSWER_SECONDS = 3.0
 # The body of one send, as the database and the sender hold it.
-_BODY_BYTES = 32768
+_BODY_BYTES = BODY_BYTES
 # Where this stack and its apps are. Neither is a secret, and only a send to an app is
 # given them: they are in what it signs.
 DEPLOYMENT = ("PUBLIC_BASE_URL", "APP_ORIGINS")
