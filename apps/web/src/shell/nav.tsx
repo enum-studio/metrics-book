@@ -695,16 +695,62 @@ export function SideNav({ brand }: { brand: Brand }) {
 
 const TEMPLATE_KEY = "mb-nav-template";
 const TopNav = lazy(() => import("./nav-top"));
+/** Said to an administrator alone: everyone else just sees ours. */
+function DidNotStart({ className }: { className: string }) {
+  const { data: me } = useQuery(meQuery);
+  if (me?.kind !== "person" || !me.may_admin) return null;
+  return (
+    <p
+      role="status"
+      className={`rounded-md border border-border bg-surface px-3 py-2 text-xs ${className}`}
+    >
+      The project&apos;s navigation did not start, so ours is shown. Run{" "}
+      <code>mb shell preview</code> to see why.
+    </p>
+  );
+}
+
+/** Ours where a project's own drawing should stand, from 1024 px. */
+export function OursInstead({
+  brand,
+  place,
+}: {
+  brand: Brand;
+  place: "side" | "top";
+}) {
+  return (
+    <>
+      {place === "top" ? <TopNav brand={brand} /> : <SideNav brand={brand} />}
+      <DidNotStart className="fixed right-3 bottom-3 z-40 hidden max-w-sm shadow-md lg:block" />
+    </>
+  );
+}
+
+/** Ours in the phone's drawer, where the project's drawing should be. */
+export function OursInDrawer({
+  brand,
+  edge,
+}: {
+  brand: Brand;
+  edge: ReactNode;
+}) {
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <DidNotStart className="m-2 shrink-0" />
+      <div className="min-h-0 flex-1">
+        <NavContent brand={brand} compact={false} edge={edge} />
+      </div>
+    </div>
+  );
+}
+
 // A project's own drawing, with the frame it runs in: only for one that has it.
 // Code that does not load gives ours back, as a drawing that fails does.
 const OwnNavigation = lazy(() =>
   import("./nav-frame/own").catch(() => ({
-    default: ({ brand, own }: { brand: Brand; own: OwnNav }) =>
-      own.place === "top" ? (
-        <TopNav brand={brand} />
-      ) : (
-        <SideNav brand={brand} />
-      ),
+    default: ({ brand, own }: { brand: Brand; own: OwnNav }) => (
+      <OursInstead brand={brand} place={own.place} />
+    ),
   })),
 );
 const OwnMenu = lazy(() =>
@@ -712,7 +758,7 @@ const OwnMenu = lazy(() =>
     ({ OwnMenu }) => ({ default: OwnMenu }),
     () => ({
       default: (props: { brand: Brand; own: OwnNav; edge: ReactNode }) => (
-        <NavContent brand={props.brand} compact={false} edge={props.edge} />
+        <OursInDrawer brand={props.brand} edge={props.edge} />
       ),
     }),
   ),

@@ -232,12 +232,13 @@ and `size` always filled in. A project without a script gets the answer it got b
   working, until the script, person, access or view changes. The timer does not run
   while the page or the frame is hidden. Drawn means the body holds something with a
   size. Ours also stands when the frame, the fonts or the brand's pictures have not
-  arrived in 20 seconds. An administrator then reads one line: the project's navigation did not start,
+  arrived in 20 seconds, or the code that draws them does not load. An administrator
+  then reads one line: the project's navigation did not start,
   ours is shown, and `mb shell preview` says why. Everyone else just sees ours.
 - **An endless loop can freeze the tab.** In Chrome the frame runs apart and the page
   goes on; in Safari's engine the whole page freezes, timers and all. So the host notes
   in the browser that a script is starting, and clears the note when it has drawn or the
-  person leaves the page. A note still there on the next load means the last start hung:
+  person leaves the page. Each tab writes its own note and clears no other. A note still there on the next load means the last start hung:
   ours is drawn until the script changes. A loop that starts later, in a handler, freezes
   the tab each time.
 - **It is made again** when the person, their access, viewing as someone or the
