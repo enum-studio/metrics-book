@@ -760,7 +760,10 @@ export function createActionService({
       if (accepted !== null) return accepted;
       throw await refuse(...refusal);
     };
-    /** Nobody could say. Past the row the person knows the action is there. */
+    /**
+     * Nobody could say, so it is "try again" and never a no: the row may well be
+     * theirs. They already know the action is there.
+     */
     const undecided = (cause: unknown): [ServiceError, string] => {
       if (!(cause instanceof Undecided)) throw cause;
       const row = cause.stage === "row";
@@ -770,9 +773,10 @@ export function createActionService({
           : "Action submit decision failed",
         { request_id: requestId, error: errorName(cause) },
       );
-      return row
-        ? [notFound("action_not_found"), "row_not_queryable"]
-        : [unavailable(cause.cause), "submit_undecided"];
+      return [
+        unavailable(cause.cause),
+        row ? "row_undecided" : "submit_undecided",
+      ];
     };
     let found: Awaited<ReturnType<typeof decision.findRow>>;
     try {
