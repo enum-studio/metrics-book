@@ -41,7 +41,7 @@ async function enqueue(client: pg.PoolClient, action: string, caller = "test") {
   await client.query("set local role api_rw");
   const result = await client.query<{ id: string }>(
     `select public.action_send_enqueue($1,'crm','create_task','42','{}','person',$4,
-       array['admin'],'browser',null,null,$2,'shop','[]',$3,'shop.order','shop.order_id',array['shop'],$5,null) as id`,
+       array['admin'],'browser',null,null,$2,'shop','[]',$3,'shop.order','shop.order_id',array['shop'],$5,null,false) as id`,
     [action, randomUUID(), OPERATION, caller, randomUUID()],
   );
   await client.query("reset role");
@@ -95,7 +95,8 @@ it("binds send lookup to caller identity and hides rows queued before scope exis
       `select has_column_privilege('action_send','fields','select') as fields,
         has_column_privilege('action_send','entity_key','select') as entity_key,
         has_function_privilege('public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text)','execute') as legacy_enqueue,
-        has_function_privilege('public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text,text,text,text[])','execute') as unpressed_enqueue`,
+        has_function_privilege('public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text,text,text,text[])','execute') as unpressed_enqueue,
+        has_function_privilege('public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text,text,text,text[],uuid,integer)','execute') as unasked_enqueue`,
     );
     expect(rows).toEqual([
       {
@@ -103,6 +104,7 @@ it("binds send lookup to caller identity and hides rows queued before scope exis
         entity_key: false,
         legacy_enqueue: false,
         unpressed_enqueue: false,
+        unasked_enqueue: false,
       },
     ]);
   });

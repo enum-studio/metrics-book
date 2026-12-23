@@ -65,6 +65,16 @@ export type AuditEvent = {
    * row's `after` column as confirmed.
    */
   confirmed?: { replaces?: string; rollback_run?: string };
+  /**
+   * What an action's own policy was asked about: its name, the typed fields and
+   * the row's columns. Kept in the row's `after` column as submitted. Names
+   * alone, since a value or an address does not belong in the log.
+   */
+  submitted?: {
+    policy: string;
+    fields: readonly string[];
+    row: readonly string[];
+  };
 };
 const SECRET_ACTIONS = ["list_secrets", "read_secret_hints"];
 
@@ -311,7 +321,7 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
 /**
  * What a row keeps in `after`: the tags a query read and the number whose rows
  * it lists, the positions of the secrets an answer held, or what a start of a
- * run confirmed.
+ * run confirmed, or what an action's own policy was asked about.
  */
 function after({
   action,
@@ -319,6 +329,7 @@ function after({
   rowsBehind,
   secrets,
   confirmed,
+  submitted,
 }: AuditEvent): string | null {
   if (secrets !== undefined) {
     if (!SECRET_ACTIONS.includes(action))
@@ -329,10 +340,19 @@ function after({
     });
   }
   if (confirmed !== undefined) return JSON.stringify({ confirmed });
-  return masking === undefined && rowsBehind === undefined
+  return masking === undefined &&
+    rowsBehind === undefined &&
+    submitted === undefined
     ? null
     : JSON.stringify(
         {
+          ...(submitted && {
+            submitted: {
+              policy: submitted.policy,
+              fields: submitted.fields,
+              row: submitted.row,
+            },
+          }),
           ...(masking && {
             unmasked: masking.unmasked,
             masked: masking.masked,

@@ -255,6 +255,15 @@ it("serves every kind of action, with what it does and may call", () => {
           ...base,
           fields: [{ ...base.fields[0], within: "markets" }],
         },
+        {
+          name: "decided",
+          ...base,
+          policy: "refund",
+          decide_on: {
+            fields: [base.fields[0]?.name],
+            row: [`${base.entity.split(".")[0] ?? ""}.status`],
+          },
+        },
       ],
       [
         { operation: "categories", method: "GET", path: "/categories" },
@@ -271,6 +280,7 @@ it("serves every kind of action, with what it does and may call", () => {
       "handled",
       "handled_by_two",
       "narrowed",
+      "decided",
     ]);
     expect(served.actions[1]).toEqual({
       name: "removes",
@@ -296,7 +306,20 @@ it("serves every kind of action, with what it does and may call", () => {
       { ...base, does: "update" },
       { ...base, does: "purge" },
       { ...base, starts_from: "a row" },
-      { ...base, policy: "refund" },
+      // A policy whose question would be short of what it decides on.
+      { ...base, policy: "default" },
+      { ...base, policy: "Refund" },
+      { ...base, decide_on: {} },
+      { ...base, policy: "refund", decide_on: { totals: ["refunded"] } },
+      { ...base, policy: "refund", decide_on: { fields: ["unknown"] } },
+      { ...base, policy: "refund", decide_on: { row: ["other_model.status"] } },
+      {
+        ...base,
+        policy: "refund",
+        does: "create",
+        starts_from: "nothing",
+        decide_on: { row: [base.entity] },
+      },
       { ...base, result: [{ ...result[0], type: "file" }] },
       { ...base, handler_digest: "changed" },
       {

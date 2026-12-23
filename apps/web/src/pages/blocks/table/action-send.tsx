@@ -6,7 +6,7 @@ type Send =
   operations["get_action_send"]["responses"][200]["content"]["application/json"];
 const reasons: Record<NonNullable<Send["reason"]>, string> = {
   grant_expired: "The write was not sent before its permission expired.",
-  access_changed: "The access of whoever sent it changed before it was sent.",
+  access_changed: "It was no longer allowed when it was about to be sent.",
   connection_changed: "The connection changed before the write was sent.",
   destination_refused: "The destination refused the write.",
   destination_unavailable: "The destination could not be reached.",

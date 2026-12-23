@@ -3441,6 +3441,13 @@ export const actionSend = pgTable(
     pressId: uuid("press_id"),
     /** How long a handler may run, so a run is not taken for abandoned. */
     runSeconds: integer("run_seconds"),
+    /** Whether it leaves only after the api asked again and released it. */
+    needsRelease: boolean("needs_release").notNull().default(false),
+    /** When the sender last asked for the release. Empty once it was given. */
+    releaseWantedAt: timestamp("release_wanted_at", { withTimezone: true }),
+    releasedUntil: timestamp("released_until", { withTimezone: true }),
+    /** What the person was assigned when they pressed, for action_send_take. */
+    requestedAttributes: jsonb("requested_attributes"),
   },
   (t) => [
     check(

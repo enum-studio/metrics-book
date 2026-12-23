@@ -588,3 +588,47 @@ it("counts a batch as one call, and refuses past the limit before anything else"
     retryAfter: 7,
   });
 });
+
+it("asks the policy of an action that writes a record, before it writes", async () => {
+  const decided = createActionService({
+    limiter: noLimit,
+    logger,
+    actions: [
+      {
+        name: "decided_note",
+        label: "Decided note",
+        entity: "partners.partner",
+        roles: ["admin"],
+        // No project policy has this name, so nothing allows it.
+        policy: "absent",
+        target: { records: "partner_note" },
+        fields: [{ name: "text", type: "text", required: true }],
+      },
+    ],
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer,
+    records: store,
+    audit: createAuditLog(auditPool, api),
+    catalog: {
+      names: () => ["partners"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+    },
+  });
+  const key = randomUUID();
+  for (const dryRun of [true, false])
+    await expect(
+      decided.run(
+        principal,
+        randomUUID(),
+        "decided_note",
+        { entity_key: key, fields: { text: "note" } },
+        dryRun,
+      ),
+    ).rejects.toMatchObject({ status: 403, code: "actions.refused" });
+  const { rows } = await owner.query(
+    "select id from record where entity_key=$1",
+    [key],
+  );
+  expect(rows).toEqual([]);
+});

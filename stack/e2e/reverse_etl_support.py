@@ -55,6 +55,62 @@ DESCRIPTOR = AdapterDescriptor(
     "all_rows_or_raise",
 )
 OWNER = "* @owner\n"
+_DECIDED_ATTRIBUTES = {
+    "name": "send_decided_task",
+    "roles": ["admin"],
+    "target_kind": "connection",
+    "does": "update",
+    "entity": "dim_sync_contacts.contact_id",
+    "connection": "action_fixture",
+    "row": {"published_id": "run"},
+}
+# A policy of an action has a test that allows and one that refuses.
+DECIDED_TASK_TEST = {
+    "name": "Decided task",
+    "principals": {
+        "admin": {
+            "id": "admin",
+            "roles": ["admin"],
+            "attr": {
+                "principal_kind": "person",
+                "email": "admin@metrics-book.test",
+                "via": "browser",
+                "asked_via": "browser",
+            },
+        }
+    },
+    "resources": {
+        note: {
+            "kind": "action",
+            "id": "send_decided_task",
+            "policyVersion": "decided_task",
+            "attr": {**_DECIDED_ATTRIBUTES, "fields": {"note": note}},
+        }
+        for note in ("allowed", "refused")
+    },
+    "tests": [
+        {
+            "name": "Only another note is sent",
+            "input": {
+                "principals": ["admin"],
+                "resources": ["allowed", "refused"],
+                "actions": ["submit"],
+            },
+            "expected": [
+                {
+                    "principal": "admin",
+                    "resource": "allowed",
+                    "actions": {"submit": "EFFECT_ALLOW"},
+                },
+                {
+                    "principal": "admin",
+                    "resource": "refused",
+                    "actions": {"submit": "EFFECT_DENY"},
+                },
+            ],
+        }
+    ],
+}
 
 
 def recipient_subnet(group: str, warehouse: str, offset: int) -> str:
@@ -201,7 +257,11 @@ limit 4
     (root / "semantic/sync_contacts.aml").write_text("""Model dim_sync_contacts {
   data_source_name: 'serve'
   table_name: '"marts"."dim_sync_contacts"'
-  dimension contact_id { type: 'text' definition: @sql {{ #SOURCE.contact_id }};; }
+  dimension contact_id {
+    type: 'text'
+    primary_key: true
+    definition: @sql {{ #SOURCE.contact_id }};;
+  }
   dimension score { type: 'number' definition: @sql {{ #SOURCE.score }};; }
   dimension published_id { type: 'text' definition: @sql {{ #SOURCE.published_id }};; }
   dimension private_note { type: 'text' definition: @sql {{ #SOURCE.private_note }};; }
@@ -507,9 +567,49 @@ def declare_sync(root: Path) -> None:
             "roles": ["admin"],
             "target": {"connection": "action_fixture", "operation": "create_task"},
         },
+        # Decided on a typed value, a column of the row and an address, and asked
+        # about again before it is sent.
+        "actions/send_decided_task.yml": {
+            "label": "Send decided task",
+            "entity": "dim_sync_contacts.contact_id",
+            "fields": [{"name": "note", "type": "text", "max": 100, "required": True}],
+            "roles": ["admin"],
+            "policy": "decided_task",
+            "decide_on": {
+                "fields": ["note"],
+                "row": ["dim_sync_contacts.published_id"],
+            },
+            "target": {"connection": "action_fixture", "operation": "create_task"},
+        },
+        "access/policies/actions/decided_task.yaml": {
+            "apiVersion": "api.cerbos.dev/v1",
+            "resourcePolicy": {
+                "resource": "action",
+                "version": "decided_task",
+                "rules": [
+                    {
+                        "actions": ["submit"],
+                        "effect": "EFFECT_ALLOW",
+                        "roles": ["admin"],
+                        "condition": {
+                            "match": {
+                                "all": {
+                                    "of": [
+                                        {"expr": "R.attr.fields.note != 'refused'"},
+                                        {"expr": "R.attr.row.published_id != ''"},
+                                        {"expr": "P.attr.email.endsWith('.test')"},
+                                    ]
+                                }
+                            }
+                        },
+                    }
+                ],
+            },
+        },
+        "access/tests/decided_task_test.yaml": DECIDED_TASK_TEST,
     }.items():
         path = root / relative
-        path.parent.mkdir(exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(document, sort_keys=False))
     (root / "secrets.yml").write_text(yaml.safe_dump(secrets))
     (root / "access/service_accounts.yml").write_text(yaml.safe_dump(accounts))

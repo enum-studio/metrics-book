@@ -923,7 +923,7 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
     assert enabled < reverse.index("test_issued_grants_enforce_hard_caps")
     from e2e_selection import REVERSE_ETL_SYNC_GROUPS
 
-    for warehouse, count in (("duckdb", 22), ("postgres", 5)):
+    for warehouse, count in (("duckdb", 23), ("postgres", 5)):
         assert (
             sum(
                 group

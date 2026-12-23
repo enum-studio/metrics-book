@@ -153,6 +153,7 @@ import { deployedApps } from "./access/app-origins.js";
 import { appTokenLimiter, createApps, servedApps } from "./services/apps.js";
 import { createPageService } from "./services/pages.js";
 import { createRecordStore } from "./services/record-store.js";
+import { createActionReleases } from "./services/action-release.js";
 import { createActionService } from "./services/actions.js";
 import {
   createRecordAdmission,
@@ -560,6 +561,20 @@ const actionService = createActionService({
   records: createRecordStore(pool, authorizer, pages),
   limiter,
 });
+// Asks again before a send leaves, for the actions that need it. A send of an
+// action that no longer does may still wait, so any action that sends starts it.
+const actionReleases = createActionReleases({
+  actions: pages.actions,
+  connections: pages.connections,
+  pool: limiterPool,
+  listener: () => limiterPool.connect(),
+  decision: actionService.decision,
+  access: config.access,
+  audit,
+  logger,
+});
+if (pages.actions.some(({ target }) => !("records" in target)))
+  actionReleases.start();
 const recordService = createRecordService({
   queries,
   store: createRecordStore(limiterPool, authorizer, pages),
@@ -1317,6 +1332,7 @@ function shutDown(signal: NodeJS.Signals): void {
       tagKeeper.stop(),
       proofWarm.stop(),
       alertChecks.stop(),
+      actionReleases.stop(),
       savedPrune.stop(),
       deliveryReconciliation.stop(),
       notificationDelivery.stop(),

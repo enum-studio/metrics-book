@@ -64,6 +64,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "actions.press_id_required",
     "actions.press_reused",
     "actions.outside_within",
+    "actions.refused",
     "actions.unconfirmed",
     "sync.unavailable",
     "sync.review_unverified",
