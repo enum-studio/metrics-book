@@ -1,4 +1,8 @@
-import { forbidden, type Plugin } from "../../../reports/host";
+import {
+  declaredDatasets,
+  forbidden,
+  type Plugin,
+} from "../../../reports/host";
 import {
   pageOpener,
   pastArrival,
@@ -710,21 +714,7 @@ export function blockPlugin(
           },
         },
       },
-      middleware: [
-        {
-          name: "block-datasets",
-          match: ["core.submitQuery", "core.fieldSuggestions", "export.query"],
-          handle(request, _context, next) {
-            if (
-              !record(request) ||
-              typeof request.dataset !== "string" ||
-              !datasets.includes(request.dataset)
-            )
-              throw new Error("This dataset is not declared on the block");
-            return next();
-          },
-        },
-      ],
+      middleware: [declaredDatasets(datasets, "on the block")],
     },
     frame: {
       setup: `var __anfraPlugin = { default(context) {

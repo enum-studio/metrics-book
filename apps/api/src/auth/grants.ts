@@ -26,7 +26,7 @@ export type GrantLine = {
 export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
   [DATA_SCOPE]: [
     {
-      text: "Read the metrics, dimensions and data that your roles let you read, and download pages as files",
+      text: "Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address",
       opens: [
         "access_test",
         "export_page",
@@ -42,6 +42,7 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
     {
       text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, and the limits on the data warehouse",
       opens: [
+        "get_curated_team",
         "get_person_access",
         "get_usage_report",
         "get_warehouse_resources",
@@ -49,6 +50,7 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
         "list_access_assignments",
         "list_access_invitations",
         "list_access_roles",
+        "list_curated_teams",
         "list_people",
         "list_policy_tag_people",
         "list_service_accounts",
@@ -214,6 +216,10 @@ export const APP_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
   [DATA_SCOPE]: [
     {
       text: "Read the metrics, dimensions and data that your roles let you read",
+      opens: [],
+    },
+    {
+      text: "If you may read operations, see when each data source was loaded, and how each load and the build after it went",
       opens: [],
     },
     {

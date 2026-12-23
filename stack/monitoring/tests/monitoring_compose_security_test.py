@@ -577,7 +577,7 @@ def native_monitoring_checks(host_address: str) -> Generator[NativeQuery]:
         )
         argv = ("compose", "--env-file", "/dev/null", "-p", project, "-f", str(path))
 
-        def fetch(url: str) -> str:
+        def fetch(url: str, *options: str) -> str:
             return docker(
                 *argv,
                 "exec",
@@ -586,6 +586,7 @@ def native_monitoring_checks(host_address: str) -> Generator[NativeQuery]:
                 "/usr/bin/wget",
                 "-qO-",
                 "--header=Authorization: " + AUTHORIZATION,
+                *options,
                 url,
             )
 
@@ -727,7 +728,10 @@ for path, expected in paths:
         try:
             with urllib.request.urlopen(urllib.request.Request(
                 "http://victoriametrics:8428" + path + suffix, headers=headers,
-                data=b"" if "delete_series" in path else None,
+                # VictoriaMetrics changes nothing on a GET, so these are posted.
+                data=b"" if path.startswith(
+                    ("/snapshot/", "/internal/", "/api/v1/admin/")
+                ) else None,
             ), timeout=15) as response:
                 return response.status
         except urllib.error.HTTPError as error:
@@ -794,7 +798,8 @@ print(json.dumps(observed))
                 "http://127.0.0.1:8428/api/v1/import/prometheus",
             )
             fetch(
-                "http://127.0.0.1:8428/internal/force_flush?authKey=synthetic-admin-key"
+                "http://127.0.0.1:8428/internal/force_flush?authKey=synthetic-admin-key",
+                "--post-data=",
             )
             deadline = time.monotonic() + 60
             while not (
