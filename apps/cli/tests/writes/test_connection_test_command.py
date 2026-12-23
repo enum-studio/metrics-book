@@ -16,6 +16,8 @@ from writes_support import write
 from metrics_book import help_topics
 from metrics_book.cli import app
 from metrics_book.project.connection_sign_in import EXAMPLES
+from metrics_book.semantic_rules.aml import read_repo
+from metrics_book.semantic_rules.writes import check_writes
 
 ID, SECRET, SIGNING = (
     f"CONNECTION__SHOP__{name}" for name in ("CLIENT_ID", "CLIENT_SECRET", "SIGNING")
@@ -215,6 +217,44 @@ def test_a_connection_that_is_missing_untested_or_unsound(declared: Path) -> Non
     ):
         exit_code, document = run(shop(declared, CASE, {**SHOP, "auth": auth}))
         assert (exit_code, document["refusals"][0]["code"]) == (1, code)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"auth": {"oauth": {}}},
+        {"auth": {"client_credentials": {}}},
+        {"kind": "grpc"},
+        {"origin": "http://shop.example.com"},
+        {"secret_names": [ID, SECRET]},
+        {
+            "allow": [
+                {"operation": "create", "method": "POST", "path": "/a/./{entity_key}"}
+            ]
+        },
+    ],
+)
+def test_the_command_refuses_what_check_refuses_in_the_same_words(
+    declared: Path, change: dict[str, Any]
+) -> None:
+    _, document = run(shop(declared, CASE, {**SHOP, **change}))
+    checked = [
+        problem
+        for problem in check_writes(
+            declared / "semantic", read_repo(declared / "semantic")
+        )
+        if problem.path.name == "shop.yml"
+        and problem.code.startswith("connections.")
+        and problem.code != "connections.secret_undeclared"
+    ]
+    assert checked
+    assert [
+        (each["code"], each["field"], each["rule"], each["suggestion"])
+        for each in document["refusals"]
+    ] == [
+        (p.code, f"connections/shop.yml:{p.field}", p.rule, p.suggestion)
+        for p in checked
+    ]
 
 
 def test_the_help_topic_shows_every_way_to_sign_in_and_its_examples_pass(

@@ -12,7 +12,7 @@ from typing import Any
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.project.connection_operations import connection_problems
-from metrics_book.project.connection_sign_in import shape_problems
+from metrics_book.project.connection_sign_in import ConnectionProblem, shape_problems
 from metrics_book.project.domain_exposure import POLICIES, POLICIES_SUGGESTION
 from metrics_book.project.metric_values import (
     expected_range,
@@ -127,6 +127,98 @@ def target_metrics(blocks: Sequence[AmlBlock]) -> list[tuple[AmlBlock, AmlField]
     )
 
 
+def _problem(
+    d: WriteDefinition,
+    document: Document,
+    code: str,
+    field: str,
+    value: object,
+    rule: str,
+    suggestion: str,
+    severity: str = "error",
+) -> Problem:
+    where: list[str | int] = list(field.split("."))
+    if len(where) > 1 and where[0] in ("fields", "allow"):
+        name_key = "name" if where[0] == "fields" else "operation"
+        for index, entry in enumerate(d.document[where[0]]):
+            if entry[name_key] == where[1]:
+                where[1] = index
+                break
+    line = document.problem(where, rule).line
+    return Problem(
+        d.path, line, rule, code, field, value, rule, suggestion, severity=severity
+    )
+
+
+def schema_findings(folder: str, document: Document) -> list[Problem]:
+    """What a declaration's schema refuses, in the words of its own rules."""
+    shapes = (
+        shape_problems(document.value.get("auth"))
+        if folder == "connections" and isinstance(document.value, dict)
+        else {}
+    )
+    found: list[Problem] = []
+    said: set[str] = set()
+    for broken in document.schema_problems(SCHEMAS[folder]):
+        shape = shapes.get(broken.field)
+        if shape is None:
+            found.append(replace(broken, code=f"{folder}.invalid"))
+        elif broken.field not in said:
+            # Once, however many settings the method misses.
+            said.add(broken.field)
+            found.append(
+                replace(
+                    broken,
+                    what=shape.rule,
+                    code=f"{folder}.{shape.code}",
+                    value=shape.value,
+                    rule=shape.rule,
+                    suggestion=shape.suggestion,
+                )
+            )
+    return found
+
+
+def connection_findings(d: WriteDefinition, document: Document) -> list[Problem]:
+    """What a schema-valid connection gets wrong by itself, without the project."""
+    doc = d.document
+    unsound = connection_problems(d.name, doc)
+    if problem := origin_problem(doc["origin"]):
+        unsound.insert(
+            0,
+            ConnectionProblem(
+                "origin_invalid",
+                "origin",
+                doc["origin"],
+                problem,
+                "https://crm.example.com",
+            ),
+        )
+    if doc["kind"] != "http":
+        unsound.insert(
+            0,
+            ConnectionProblem(
+                "kind_unsupported",
+                "kind",
+                doc["kind"],
+                "Only HTTP connections are supported",
+                "http",
+            ),
+        )
+    return [
+        _problem(
+            d,
+            document,
+            f"{d.folder}.{each.code}",
+            each.field,
+            each.value,
+            each.rule,
+            each.suggestion,
+        )
+        for each in unsound
+    ]
+
+
 def check_writes(
     root: Path,
     blocks: Sequence[AmlBlock],
@@ -166,56 +258,25 @@ def check_writes(
         area: str | None = None,
         severity: str = "error",
     ) -> None:
-        where: list[str | int] = list(field.split("."))
-        if len(where) > 1 and where[0] in ("fields", "allow"):
-            name_key = "name" if where[0] == "fields" else "operation"
-            for index, entry in enumerate(d.document[where[0]]):
-                if entry[name_key] == where[1]:
-                    where[1] = index
-                    break
-        line = documents[d.path].problem(where, rule).line
         found.append(
-            Problem(
-                d.path,
-                line,
-                rule,
+            _problem(
+                d,
+                documents[d.path],
                 f"{area or d.folder}.{code}",
                 field,
                 value,
                 rule,
                 suggestion,
-                severity=severity,
+                severity,
             )
         )
 
-    for folder, schema in SCHEMAS.items():
+    for folder in SCHEMAS:
         for d in read_writes(root.parent, folder):
             document = read_document(d.path, d.source)
             documents[d.path] = document
-            problems = document.schema_problems(schema)
-            shapes = (
-                shape_problems(document.value.get("auth"))
-                if folder == "connections" and isinstance(document.value, dict)
-                else {}
-            )
-            said: set[str] = set()
-            for broken in problems:
-                shape = shapes.get(broken.field)
-                if shape is None:
-                    found.append(replace(broken, code=f"{folder}.invalid"))
-                elif broken.field not in said:
-                    # Once, however many settings the method misses.
-                    said.add(broken.field)
-                    found.append(
-                        replace(
-                            broken,
-                            what=shape.rule,
-                            code=f"{folder}.{shape.code}",
-                            value=shape.value,
-                            rule=shape.rule,
-                            suggestion=shape.suggestion,
-                        )
-                    )
+            problems = schema_findings(folder, document)
+            found += problems
             if not problems:
                 definitions[folder][d.name] = d
     dimensions = {
@@ -670,33 +731,7 @@ def check_writes(
                 )
     for d in connections.values():
         doc = d.document
-        if doc["kind"] != "http":
-            refuse(
-                d,
-                "kind_unsupported",
-                "kind",
-                doc["kind"],
-                "Only HTTP connections are supported",
-                "http",
-            )
-        if problem := origin_problem(doc["origin"]):
-            refuse(
-                d,
-                "origin_invalid",
-                "origin",
-                doc["origin"],
-                problem,
-                "https://crm.example.com",
-            )
-        for unsound in connection_problems(d.name, doc):
-            refuse(
-                d,
-                unsound.code,
-                unsound.field,
-                unsound.value,
-                unsound.rule,
-                unsound.suggestion,
-            )
+        found += connection_findings(d, documents[d.path])
         if "query" in doc.get("auth", {}):
             refuse(
                 d,

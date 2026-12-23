@@ -20,6 +20,7 @@ from metrics_book.project.connection_sign_in import (
     SEND_ID,
     ConnectionProblem,
     TokenRequest,
+    ambiguous_path,
     one_line_secret,
     query_target,
     read_token,
@@ -306,17 +307,13 @@ def connection_problems(
                         "Remove path.",
                     )
                 )
-        elif (
-            path is None
-            or not _PATH.fullmatch(path)
-            or any(token in path for token in ("..", "//"))
-        ):
+        elif path is None or not _PATH.fullmatch(path) or ambiguous_path(path):
             found.append(
                 ConnectionProblem(
                     "path_invalid",
                     where,
                     path,
-                    "Paths start with / and have no query, traversal "
+                    "Paths start with / and have no query, /./, traversal "
                     "or ambiguous placeholders",
                     "/tasks",
                 )

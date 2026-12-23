@@ -46,7 +46,8 @@ a token also take:
 - `token`, the field of the answer that holds the token, `access_token` when left out.
 
 The token's address may be on another host. It is https on a public host, and no
-operation in `allow` may reach it. It must answer within 7 seconds. A token is
+operation in `allow` may reach it: a `{field}` of a path counts as any text, slashes
+included. Neither path may have a `.` or `..` between slashes. It must answer within 7 seconds. A token is
 fetched for each send, kept in memory and never stored.
 
 `refresh_token` works where the refresh token stays the same. A service that gives a
@@ -57,7 +58,8 @@ built. Certificates, AWS signatures and sign-in scripts are not built either.
 
 The secret may hold line breaks: `mb secrets set NAME < key.pem`. With `key_field` it is
 a JSON file, such as a Google service account, and `issuer`, `subject` and `key_id`
-may each name a field of it. All the secrets the sending lane holds fit in 16 KiB.
+may each name a field of it, but not the key's own. A key or its file is at most
+8 KiB, like any secret, and all the secrets the sending lane holds share 16 KiB.
 
 ```yaml
 # connections/sheets.yml

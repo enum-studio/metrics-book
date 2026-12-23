@@ -1,5 +1,6 @@
 """What each way to sign in builds, and which declarations it refuses."""
 
+import base64
 import json
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from writes_support import write
 
+from metrics_book.output.codes import MAX_CREDENTIAL_BYTES
 from metrics_book.page_catalog import bound_connection
 from metrics_book.project import ProjectError
 from metrics_book.project.connection_operations import (
@@ -185,7 +187,13 @@ def test_a_line_break_is_refused_where_no_key_is_expected(declared: Path) -> Non
         ),
         (client_credentials(url="https://login.example.com/a%2Fb"), "token_url_unsafe"),
         (client_credentials(url="https://login.example.com/t?a=b"), "token_url_unsafe"),
-        # The allowed operation is /tasks/{note}.
+        (client_credentials(url="https://login.example.com/a/./b"), "token_url_unsafe"),
+        (client_credentials(url="https://login.example.com/a/."), "token_url_unsafe"),
+        # The allowed operation is /tasks/{note}, and note may hold an encoded slash.
+        (
+            client_credentials(url="https://crm.example.com/tasks/oauth/token"),
+            "token_url_unsafe",
+        ),
         (client_credentials(url="https://crm.example.com/tasks/t"), "token_url_unsafe"),
         (
             client_credentials(url="https://crm.example.com/Tasks/t/"),
@@ -200,11 +208,19 @@ def test_a_line_break_is_refused_where_no_key_is_expected(declared: Path) -> Non
         (client_credentials(extra={"client_secret": "x"}), "auth_invalid"),
         (client_credentials(extra={"grant_type": "password"}), "auth_invalid"),
         (client_credentials(extra={"user_password": "x"}), "auth_invalid"),
+        (client_credentials(extra={"Grant_Type": "password"}), "auth_invalid"),
+        (client_credentials(extra={"SCOPE": "admin"}), "auth_invalid"),
         (refresh_token(send="basic"), "auth_invalid"),
         (jwt(claims={"exp": 1}), "auth_invalid"),
         (jwt(claims={"iss": "me"}), "auth_invalid"),
         (jwt(claims={"jti": "{entity_key}"}), "auth_invalid"),
+        (jwt(claims={"aud": ["crm", "{entity_key}"]}), "auth_invalid"),
         (jwt(issuer={"field": "client_email"}), "auth_invalid"),
+        *(
+            (jwt(key_field="private_key", **{name: value}), "auth_invalid")
+            for name in ("issuer", "subject", "key_id")
+            for value in ({"field": "private_key"}, "one\ntwo", "caf\u00e9", "\x7f")
+        ),
         (
             jwt(exchange={"url": TOKEN_URL, "grant": "bearer", "scope": "a"}),
             "auth_invalid",
@@ -219,6 +235,46 @@ def test_unsound_sign_ins_are_refused_by_check_and_by_the_sender(
     assert f"connections.{code}" in codes(declared, document)
     with pytest.raises((ValueError, ProjectError)):
         load_connection_operation(declared, "crm", "create_task")
+
+
+@pytest.mark.parametrize("path", ["/tasks/./{note}", "/./tasks", "/tasks/."])
+def test_a_dot_segment_in_an_operation_is_refused(declared: Path, path: str) -> None:
+    # A server drops it, so the path compared with the token's address would differ.
+    document = connection(
+        allow=[{"operation": "create_task", "method": "POST", "path": path}]
+    )
+    assert codes(declared, document) >= {"connections.path_invalid"}
+    with pytest.raises(ValueError, match="connection_path_invalid"):
+        load_connection_operation(declared, "crm", "create_task")
+    document["allow"][0]["path"] = "/tasks/.well-known/v1.0/{note}"
+    assert not connection_problems("crm", document)
+
+
+def test_a_mistaken_fixed_value_is_not_quoted() -> None:
+    pasted = "-----BEGIN PRIVATE KEY-----\nsynthetic"
+    [problem] = connection_problems("crm", jwt(issuer=pasted))
+    assert "synthetic" not in repr(problem)
+
+
+def test_the_send_id_is_filled_in_every_text_of_a_claim(declared: Path) -> None:
+    claims = {"jti": "{send_id}", "aud": ["crm", "send:{send_id}"], "level": 2}
+    operation = load(declared, jwt(claims=claims, issuer="my app"))
+    key = pem(ec.generate_private_key(ec.SECP256R1()))
+    _, headers = request(operation, {KEY: key})
+    part = headers["Authorization"].split(".")[1]
+    said = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    assert said["jti"] == "send-1"
+    assert said["aud"] == ["crm", "send:send-1"]
+    assert (said["level"], said["iss"]) == (2, "my app")
+
+
+def test_a_key_that_no_lane_could_hold_is_refused(declared: Path) -> None:
+    key = pem(ec.generate_private_key(ec.SECP256R1()))
+    operation = load(declared, jwt())
+    assert request(operation, {KEY: key.ljust(8192, "\n")})
+    with pytest.raises(ValueError, match="connection_secret_key"):
+        request(operation, {KEY: key.ljust(8193, "\n")})
+    assert MAX_CREDENTIAL_BYTES > 8192
 
 
 def test_a_connection_signs_in_for_one_token_beside_a_signature(

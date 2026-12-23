@@ -12,9 +12,11 @@ Each release gets an entry here, newest first, with what it adds, what it change
 1. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
 2. To declare an app in `apps/`, first merge owners for `/apps/`, `/handlers/`, `/actions/` and `/connections/` in `CODEOWNERS`, then add the folder in a second change and run `mb access policies sync`. A project without `apps/` and `handlers/` passes every check as before and needs no new owner. One that keeps anything else in a folder of either name at its root must move it.
 3. In a project with syncs, adding `apps/` or `handlers/` changes `CODEOWNERS`, so exports pause until a person records a new activation. A project without the two folders keeps its `CODEOWNERS` and its activation.
+4. A path under `allow` in `connections/<name>.yml` may no longer have a `.` between slashes, as in `/v1/./tasks`. `mb check` refuses it (`connections.path_invalid`), and an action over it sends nothing. Remove the `/.`: a server reads both paths as one.
 
 **Added**
 
+- A connection signs in to more services: with a key in the address (`query`), an id and a secret traded for a token (`client_credentials`), a token signed with a private key (`jwt`) or a refresh token that stays the same (`refresh_token`). It may name up to eight secrets. `mb connections test` shows the requests a connection would send, from made-up secrets, and sends nothing. `mb help connections` explains every setting
 - A project can declare an app with its own backend in `apps/<name>.yml`: its screens, what a person can do there and which roles may. `mb check` and `mb build` refuse a wrong file, `mb apps list` and `mb apps show` read it, and `mb help apps` explains every key. This version opens no app yet. [Apps with their own backend](/docs/guides/apps-with-a-backend/)
 
 **Security**
@@ -23,6 +25,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- An action whose destination took the request and never answered now says to check the destination before trying again. It used to say that the destination could not be reached, which can lead to the same write twice
 - The page where you approve a command line sign-in now says more of what the sign-in may do. An ordinary one also runs actions, asks and answers questions, and changes your alerts and settings, within your roles. An admin's also reads who has access, with email addresses, and the audit log. One with `access:write` also makes password links and service account keys, and the page says that a key keeps working after the hour. What a sign-in may do has not changed
 - After you approve access for an hour, the page says that it ends by itself and how to end it sooner. It used to say that the access shows under My connected apps, which it does not
 - The audit log now has a row for each answer to an app or command line that asks to connect, Allow and Deny alike: who answered, for which app, with which scopes and from which session (`approve_connection`). If the row cannot be written, nothing is approved and the page asks the person to try again

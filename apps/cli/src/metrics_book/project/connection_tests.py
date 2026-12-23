@@ -20,12 +20,13 @@ from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.project import ProjectError, as_refusal, parse_yaml, validate
 from metrics_book.project.connection_operations import (
     ConnectionOperation,
-    connection_problems,
     load_connection_operation,
 )
-from metrics_book.project.connection_sign_in import key_secrets, shape_problems
-from metrics_book.project.syncs import origin_problem, safe_input
+from metrics_book.project.connection_sign_in import key_secrets
+from metrics_book.project.syncs import safe_input
 from metrics_book.project.writes import WriteDefinition, read_writes
+from metrics_book.semantic_rules.terms import read_document
+from metrics_book.semantic_rules.writes import connection_findings, schema_findings
 
 _JWT = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]+")
 _MISSING = object()
@@ -84,52 +85,26 @@ def _connection(root: Path, name: str) -> WriteDefinition:
             suggestion=near[0] if near else "Add connections/<name>.yml.",
         )
     definition = found[name]
-    document, file = definition.document, f"connections/{name}.yml"
-    shapes = shape_problems(document.get("auth") if isinstance(document, dict) else {})
-    try:
-        validate(file, document, "connection")
-    except ProjectError as error:
-        shape = next(
-            (each for each in shapes.values() if each.code == "auth_unknown"),
-            shapes.get(str(error.field).partition(":")[2]),
+    document = read_document(definition.path, definition.source)
+    # What mb check says of the file, from the functions it says it with.
+    problems = schema_findings("connections", document) or connection_findings(
+        definition, document
+    )
+    if problems:
+        raise RefusalError(
+            [
+                Refusal(
+                    each.code,
+                    f"connections/{name}.yml:{each.field}",
+                    each.value
+                    if isinstance(each.value, str | int)
+                    else str(each.value),
+                    each.rule,
+                    each.suggestion,
+                )
+                for each in problems
+            ]
         )
-        if shape is not None:
-            raise RefusalError(
-                [
-                    Refusal(
-                        f"connections.{shape.code}",
-                        f"{file}:{shape.field}",
-                        str(shape.value),
-                        shape.rule,
-                        shape.suggestion,
-                    )
-                ]
-            ) from error
-        raise as_refusal(
-            error, file, code=codes.CONNECTIONS_INVALID, exit_code=1
-        ) from error
-    refusals = [
-        Refusal(
-            f"connections.{each.code}",
-            f"{file}:{each.field}",
-            each.value if isinstance(each.value, str | int) else str(each.value),
-            each.rule,
-            each.suggestion,
-        )
-        for each in connection_problems(name, document)
-    ]
-    if problem := origin_problem(document["origin"]):
-        refusals.append(
-            Refusal(
-                codes.CONNECTIONS_ORIGIN_INVALID,
-                f"{file}:origin",
-                document["origin"],
-                problem,
-                "https://crm.example.com",
-            )
-        )
-    if refusals:
-        raise RefusalError(refusals)
     return definition
 
 

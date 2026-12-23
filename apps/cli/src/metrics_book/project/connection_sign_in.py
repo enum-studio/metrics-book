@@ -8,7 +8,7 @@ rule that broke and never holds a value.
 import base64
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from difflib import get_close_matches
 from typing import Any
@@ -20,7 +20,8 @@ SEND_ID = "{send_id}"
 # Each gives the one token a send carries, so a connection has at most one.
 TOKEN_METHODS = ("client_credentials", "jwt", "refresh_token")
 _JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer"
-_KEY_BYTES = 65536
+# As much as any secret. All that one lane holds shares 16 KiB (MAX_CREDENTIAL_BYTES).
+_KEY_BYTES = 8192
 # A service refuses a token issued in its future, so one is dated a little back.
 _CLOCK_SKEW_SECONDS = 30
 _LIFETIME_SECONDS = 300
@@ -134,14 +135,19 @@ def key_secrets(auth: Mapping[str, Any] | None) -> set[str]:
     return {auth["jwt"]["key"]} if auth and "jwt" in auth else set()
 
 
+def ambiguous_path(path: str) -> bool:
+    """Whether a server may read a declared path as another one."""
+    return ".." in path or "//" in path or "." in path.split("/")
+
+
 def _token_url_problem(url: str) -> str | None:
     parts = re.fullmatch(r"(https://[^/?#]*)(/[^?#]*)", url)
     if parts is None:
         return "A token address is https, with a path and no query"
     if problem := origin_problem(parts[1]):
         return f"A token address is on a public host ({problem})"
-    if not _TOKEN_PATH.fullmatch(parts[2]) or any(t in parts[2] for t in ("..", "//")):
-        return "A token address has a plain path, without %, .. or //"
+    if not _TOKEN_PATH.fullmatch(parts[2]) or ambiguous_path(parts[2]):
+        return "A token address has a plain path, without %, /./, .. or //"
     return None
 
 
@@ -156,7 +162,8 @@ def _same_address(url: str, document: Mapping[str, Any]) -> str | None:
     path = token.path.rstrip("/").lower()
     for entry in document["allow"]:
         parts = _FIELD.split(entry.get("path", "").rstrip("/").lower())
-        if re.fullmatch("[^/]+".join(map(re.escape, parts)), path):
+        # A field's %2F is a slash to many servers, so it may span segments.
+        if re.fullmatch(".+".join(map(re.escape, parts)), path):
             return str(entry["operation"])
     return None
 
@@ -248,7 +255,7 @@ def sign_in_problems(document: Mapping[str, Any]) -> list[ConnectionProblem]:
                 "Add client_secret, or leave send out.",
             )
         for extra in exchange.get("extra", {}):
-            if extra in _TOKEN_FIELDS or _credential_field(extra):
+            if extra.lower() in _TOKEN_FIELDS or _credential_field(extra):
                 refuse(
                     f"{where}.extra",
                     extra,
@@ -282,7 +289,9 @@ def sign_in_problems(document: Mapping[str, Any]) -> list[ConnectionProblem]:
     return found
 
 
-def _jwt_problems(settings: Mapping[str, Any], refuse: Any) -> None:
+def _jwt_problems(
+    settings: Mapping[str, Any], refuse: Callable[[str, object, str, str], None]
+) -> None:
     for claim, value in settings.get("claims", {}).items():
         if claim in _CLAIMS:
             refuse(
@@ -293,7 +302,10 @@ def _jwt_problems(settings: Mapping[str, Any], refuse: Any) -> None:
                     claim, "lifetime: 300"
                 ),
             )
-        elif isinstance(value, str) and re.search(r"[{}]", value.replace(SEND_ID, "")):
+        elif any(
+            isinstance(each, str) and re.search(r"[{}]", each.replace(SEND_ID, ""))
+            for each in (value if isinstance(value, list) else [value])
+        ):
             refuse(
                 "jwt.claims",
                 claim,
@@ -301,12 +313,29 @@ def _jwt_problems(settings: Mapping[str, Any], refuse: Any) -> None:
                 "Remove the braces.",
             )
     for name in ("issuer", "subject", "key_id"):
-        if isinstance(settings.get(name), dict) and "key_field" not in settings:
+        value = settings.get(name)
+        if isinstance(value, dict):
+            if "key_field" not in settings:
+                refuse(
+                    f"jwt.{name}",
+                    name,
+                    "A field is read from a key that is a JSON file",
+                    "key_field: private_key",
+                )
+            elif value["field"] == settings["key_field"]:
+                refuse(
+                    f"jwt.{name}",
+                    value["field"],
+                    "The private key is no public part of a token",
+                    f"Name another field of the file, not {settings['key_field']}.",
+                )
+        elif value is not None and not one_line(value):
             refuse(
                 f"jwt.{name}",
+                # Its value may be the key, pasted here by mistake.
                 name,
-                "A field is read from a key that is a JSON file",
-                "key_field: private_key",
+                "A fixed value is one line of printable ASCII",
+                f"{name}: my-app",
             )
 
 
@@ -378,10 +407,13 @@ def signed_token(
     if not isinstance(pem, str):
         raise ValueError("connection_secret_key")
     issued = timestamp - _CLOCK_SKEW_SECONDS
-    claims: dict[str, Any] = {
-        name: value.replace(SEND_ID, send_id) if isinstance(value, str) else value
-        for name, value in settings.get("claims", {}).items()
-    }
+
+    def filled(value: Any) -> Any:
+        if isinstance(value, list):
+            return [filled(each) for each in value]
+        return value.replace(SEND_ID, send_id) if isinstance(value, str) else value
+
+    claims = {name: filled(each) for name, each in settings.get("claims", {}).items()}
     claims |= {
         "iat": issued,
         "exp": issued + settings.get("lifetime", _LIFETIME_SECONDS),
