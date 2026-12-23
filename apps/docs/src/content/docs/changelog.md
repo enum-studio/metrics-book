@@ -17,6 +17,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- In the rows behind a number, a part that keeps some rows of a metric has that metric's name, such as "Members who left". It used to be called after the first field of its condition, such as "Count of Is test". Where two parts would read the same, the narrower one says "(filtered)"
 - When the api starts, it removes apps that registered themselves more than 30 days ago and that nobody ever allowed. An app that is connected, was disconnected or is disabled stays
 - The list of people a shared alert can go to (`mb alerts recipients`, `GET /me/alert-recipients`) now gives names. Only admins get email addresses, as in the list of people. Until now every signed-in person's browser session and `mb` got the addresses
 - `mb skills sync --update` pins only the commits that were reviewed. `--yes` needs each one named with `--expect`, and a source that has moved since is refused with `skills.commit_not_reviewed`; no pin changes. With `--json` the command is `pin_command`. The diff starts from the pinned commit, not from the folders installed now, and names empty files and files that become executable. In a terminal it shows control and invisible characters as escapes. A source with two file names that differ only in case is refused.

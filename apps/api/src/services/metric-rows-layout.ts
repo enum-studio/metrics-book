@@ -82,8 +82,10 @@ const OF: Partial<Record<How, string>> = {
 };
 
 /**
- * The parts as a reader knows them: by the metric or measure they are. Only
- * the metric itself has the metric's name, so a caller can tell the two apart.
+ * The parts as a reader knows them: by the metric or measure they are, or whose
+ * rows they keep some of. Only the metric itself has the metric's name, so a
+ * caller can tell the two apart. A part that keeps some rows of a metric says
+ * so in its name, and in its label where another part has the same one.
  */
 export function describeParts(
   parts: readonly Part[],
@@ -100,7 +102,9 @@ export function describeParts(
     ...(definition.metrics ?? []).map((field) => [field.name, field] as const),
   ]);
   const used = new Set([metric.name]);
-  return parts.map((part, index) => {
+  const narrowed = ({ part }: Named) =>
+    part.kind === "list" && part.name === null && part.narrows !== null;
+  const named = parts.map((part, index): Named => {
     if (part.name === metric.name)
       return {
         name: metric.name,
@@ -108,19 +112,31 @@ export function describeParts(
         format: metric.format,
         part,
       };
-    const field = part.name === null ? undefined : known.get(part.name);
-    // A part no metric names is known by the first field it adds up.
+    const whole = part.name === null ? undefined : known.get(part.name);
+    const some =
+      part.kind === "list" && part.name === null && part.narrows !== null
+        ? known.get(part.narrows)
+        : undefined;
+    const field = whole ?? some;
+    // A part no metric names is known by the field it counts or the first one
+    // it adds up. A field only a condition names says nothing of the value.
     // One without a list is known by the first metric its expression names.
     const read =
       field !== undefined
         ? ""
         : part.kind === "list"
-          ? (part.reads[0] ?? part.of ?? "")
+          ? (part.of ??
+            part.reads.find((each) => !part.conditions.includes(each)) ??
+            part.reads[0] ??
+            "")
           : (part.aql
               .match(/[A-Za-z_][\w.]*/gu)
               ?.find((word) => known.has(word)) ?? "");
     const measured = known.get(read) ?? fields.get(read);
-    const base = field?.name ?? measured?.name ?? `part_${String(index + 1)}`;
+    const base =
+      some !== undefined
+        ? `${some.name}_filtered`
+        : (field?.name ?? measured?.name ?? `part_${String(index + 1)}`);
     let name = base;
     for (let count = 2; used.has(name); count++)
       name = `${base}_${String(count)}`;
@@ -137,6 +153,13 @@ export function describeParts(
       format: typeof field?.format === "string" ? field.format : null,
       part,
     };
+  });
+  return named.map((each) => {
+    const alike = named.filter(({ label }) => label === each.label);
+    if (alike.length === 1 || !narrowed(each)) return each;
+    const some = alike.filter(narrowed);
+    const which = some.length === 1 ? "" : ` ${String(some.indexOf(each) + 1)}`;
+    return { ...each, label: `${each.label} (filtered${which})` };
   });
 }
 
