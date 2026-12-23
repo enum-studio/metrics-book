@@ -175,6 +175,26 @@ it("answers the budget block to a visible metric and a hidden one as missing", a
   expect(
     await (await send(`/metrics/${metric}/owners`, "GET", admin)).json(),
   ).toMatchObject({ budget: { can_set: true } });
+  // How the last run went is told only to whoever may save a target.
+  const { rows } = await migrator.query<{ id: string }>(
+    "insert into run(job,trigger,git_sha,status) values('load','manual',repeat('a',40),'failed') returning id",
+  );
+  const failed = rows[0]?.id;
+  await migrator.query(
+    "insert into run_step(run_id,name,kind,status,started_at,wall_ms) values($1,'load_started','ops','passed',now(),0)",
+    [failed],
+  );
+  try {
+    for (const [cookie, waits] of [
+      [viewer, false],
+      [admin, true],
+    ] as const)
+      expect(
+        await (await send(`/metrics/${metric}/owners`, "GET", cookie)).json(),
+      ).toMatchObject({ budget: { waits_for_run: waits } });
+  } finally {
+    await migrator.query("delete from run where id=$1", [failed]);
+  }
   const outsider = await signIn(built, ["viewer"]);
   const hidden = await send(`/metrics/${metric}/owners`, "GET", outsider);
   const missing = await send("/metrics/missing.metric/owners", "GET", outsider);

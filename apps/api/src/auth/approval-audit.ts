@@ -8,10 +8,8 @@ import {
 import type { Pool } from "pg";
 import { databaseRolesForUser } from "../access/database-access.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import { REQUEST_ID_HEADER } from "./client-address.js";
 import { field } from "./oauth.js";
-
-/** Names the request's id for the row; app.ts sets it on the answers it passes on. */
-export const REQUEST_ID_HEADER = "x-request-id";
 
 const CONSENT = "/oauth2/consent";
 const DEVICE_ANSWERS = ["/device/approve", "/device/deny"];

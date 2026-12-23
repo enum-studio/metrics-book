@@ -595,9 +595,23 @@ it("says where each source stands, and what the reader can still trust", () => {
   // Nothing has loaded: no alarm, whatever was planned.
   expect(stands(fresh({ state: "never", last_success_at: null }))).toEqual([
     "idle",
-    "No load yet",
+    "Not loaded yet",
     null,
   ]);
+  expect(
+    stands(
+      fresh({ state: "quiet", no_new_rows_since: "2026-12-08T23:30:00Z" }),
+    ),
+  ).toEqual(["idle", "No new rows", "since 9 Dec 2026"]);
+  // A copy says so to a reader who may not see its loads, too.
+  for (const history_visible of [true, false])
+    expect(
+      stands({
+        ...fresh({ state: "copy" }),
+        history_visible,
+        one_time_copy: { copied_on: null },
+      }),
+    ).toEqual(["idle", "One-time copy", null]);
   expect(stands({ history_visible: false })[1]).toBe("Not shown");
 });
 
@@ -733,8 +747,22 @@ it.each<
     "one never loaded",
     ["never", "fresh"],
     "current",
-    "idle",
-    "A has not loaded yet",
+    "good",
+    "1 source is up to date",
+  ],
+  [
+    "one never loaded, one late",
+    ["never", "late"],
+    "current",
+    "bad",
+    "B needs attention",
+  ],
+  [
+    "a copy and one that reads nothing",
+    ["copy", "quiet", "fresh"],
+    "current",
+    "good",
+    "1 source is up to date",
   ],
   [
     "nothing loaded",

@@ -31,13 +31,24 @@ def test_read_sources_gives_each_package_its_resources_tables_and_columns(
     write_package(job_project.root, "pending", "import dlt\n")
 
     settings = job_project.root / "pipelines/shop/pipeline.yml"
-    settings.write_text("frozen: One-time copy of the old shop.\n")
+    settings.write_text(
+        "frozen: One-time copy of the old shop.\ncopied_on: 2024-06-30\n"
+    )
 
     graph = read_sources(job_project.root, warehouse)
 
+    # The warehouse says what was ever loaded, not the run history.
+    assert {
+        node.name: node.attrs["loaded"]
+        for node in graph.nodes.values()
+        if node.kind == "source"
+    } == {"fixture_orders": True, "pending": False, "shop": True}
+    assert graph.nodes["source:shop"].attrs["copied_on"] == "2024-06-30"
+    assert "copied_on" not in graph.nodes["source:pending"].attrs
     assert {
         id for id, node in graph.nodes.items() if node.attrs.get("frozen") is True
     } == {
+        "source:shop",
         "raw_table:raw_shop.customers",
         "raw_table:raw_shop.orders",
         "raw_table:raw_shop.orders__lines",
@@ -208,6 +219,46 @@ def test_resource_grain_disposition_and_primary_key() -> None:
     assert graph.nodes["raw_table:raw_shop.orders"].description == "One row per order."
     assert graph.nodes["raw_column:raw_shop.orders.id"].attrs["primary_key"] is True
     assert "primary_key" not in graph.nodes["raw_column:raw_shop.orders.amount"].attrs
+
+
+def test_a_table_no_row_reached_is_no_load() -> None:
+    from metrics_book_runner.catalog.graph import Node
+    from metrics_book_runner.catalog.sources import _add_tables
+
+    def loaded(*seen: bool) -> object:
+        graph = Graph([Node("source:shop", "source", "source", "shop")])
+        tables = [
+            [f"t{number}", None, "orders", [["id", "text", True]], "merge", each]
+            for number, each in enumerate(seen)
+        ]
+        _add_tables(graph, "shop", tables)
+        return graph.nodes["source:shop"].attrs["loaded"]
+
+    assert loaded() is False
+    assert loaded(False, False) is False
+    assert loaded(False, True) is True
+
+
+def test_a_source_is_called_by_its_name_and_the_second_of_a_name_by_its_folder() -> (
+    None
+):
+    from metrics_book_runner.catalog.graph import Node
+    from metrics_book_runner.catalog.sources import apply_source_docs
+
+    graph = Graph(
+        [Node(f"source:{it}", "source", "source", it) for it in ("ads", "shop")]
+    )
+    named: dict[str, str] = {}
+
+    assert apply_source_docs(graph, "ads", {"name": " Web shop "}, named) == []
+    (refused,) = apply_source_docs(
+        graph, "shop", {"name": "web shop", "owner": "@acme"}, named
+    )
+
+    assert graph.nodes["source:ads"].label == "Web shop"
+    assert graph.nodes["source:shop"].label is None
+    assert graph.nodes["source:shop"].attrs["owner"] == "@acme"
+    assert "pipelines/ads/catalog.json" in refused
 
 
 def test_a_refused_key_is_left_out_and_a_long_text_is_shortened() -> None:
