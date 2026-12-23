@@ -15,6 +15,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A job's log and errors no longer show the password of a `scheme://user:password@host` URL that a program prints without the URL. Only the whole URL was hidden. The password is hidden as it is written in the URL and with its percent codes decoded. One under 12 characters with only lowercase letters, digits and underscores is still hidden only inside its URL, since a model's name could contain it: use a longer one. A build now stops with `artifact bundle contains a secret value` if its models, SQL or descriptions contain the password: change the password then.
 
+**Fixed**
+
+- In a project with policy tags, a restart that stops the run serving a saved target no longer keeps
+  that target back. The run that starts again by itself used to refuse with
+  `policy_tags.new_locks_held`, and the target waited for the next chain. A run that had named the
+  models it would build now leaves only those in doubt, for builds of the same commit. A stopped run
+  that had not named them still leaves every model in doubt, unless it served a saved target and had
+  not started dbt.
+
 ## 0.5.37 (2026-12-23)
 
 Project format 4. To upgrade: `mb upgrade 0.5.37`.
