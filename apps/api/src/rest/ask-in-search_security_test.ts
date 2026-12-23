@@ -182,12 +182,17 @@ it("refuses an admin viewing as someone else, and audits it", async () => {
     expect((await body(response)).code).toBe("access.impersonation_read_only");
   }
   const { rows } = await migrator.query(
-    `select decision, count(*)::int as times from audit_event
+    `select resource_id, decision from audit_event
      where principal_id=$1 and status='access.impersonation_read_only'
-     group by decision`,
+     order by id`,
     [target.id],
   );
-  expect(rows).toEqual([{ decision: "deny", times: ROUTES.length }]);
+  expect(rows).toEqual(
+    ROUTES.map(([method]) => ({
+      resource_id: `${method} ${API}/ask-in-search`,
+      decision: "deny",
+    })),
+  );
 });
 
 it("opens nothing of access:write with limits:write, and no limit with access:write", async () => {
