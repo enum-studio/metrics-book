@@ -116,6 +116,28 @@ it("hears no other window and no other origin", () => {
   expect(onOpen).not.toHaveBeenCalled();
 });
 
+it("loses the port when the page that greeted late is gone", async () => {
+  const { frame, onOpen, onClose, port, opened } = start();
+  // The first page's load ends, and only then does it say hello.
+  opened.loaded();
+  say(frame);
+  expect(onOpen).toHaveBeenCalledTimes(1);
+  // It goes, and its end of the channel with it; the next page is silent.
+  port(0).close();
+  await vi.waitFor(() => {
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  opened.loaded();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  // The port before this one closing says nothing of the one that is open.
+  say(frame);
+  say(frame);
+  port(1).close();
+  await settle();
+  expect(onOpen).toHaveBeenCalledTimes(3);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 it("takes no hello of another kind or contract", () => {
   const { frame } = start();
   for (const data of [

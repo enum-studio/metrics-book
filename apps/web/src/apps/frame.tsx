@@ -11,6 +11,7 @@ import { shownTheme, useShownTheme } from "../shell/theme";
 import { openBridge, type Bridge } from "./bridge";
 import { appCalls } from "./calls";
 import type { ShellApp } from "./contract";
+import { framesBlocked, reloadOnce } from "./policy";
 import { tokenCall, type TokenFailure } from "./token";
 
 /** A page that is quick to answer never flashes a loading line. */
@@ -40,6 +41,16 @@ export function Later({ children }: { children: ReactNode }) {
   return due ? children : null;
 }
 
+/** What the shell says in an app's place, as large as what it says in place of the whole screen (page.tsx). */
+function AppState({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section role="alert">
+      <h2 className="page-title">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
 export function NotAnswering({
   label,
   onRetry,
@@ -48,19 +59,38 @@ export function NotAnswering({
   onRetry: () => void;
 }) {
   return (
-    <section
-      role="alert"
-      className="flex max-w-(--measure) flex-col items-start gap-2 py-6"
-    >
-      <h2 className="section-title">{label} isn't answering</h2>
-      <p className="text-ink-secondary">
+    <AppState title={`${label} isn't answering`}>
+      <p className="page-note">
         The app runs on its own server, and no answer came from it. Everything
         else in here works as usual.
       </p>
-      <button type="button" className="mb-button mt-1" onClick={onRetry}>
+      <button type="button" className="mb-button mt-4" onClick={onRetry}>
         Try again
       </button>
-    </section>
+    </AppState>
+  );
+}
+
+/** The browser refused to draw the app, and a fresh document did not change that. */
+function Blocked({ label }: { label: string }) {
+  return (
+    <AppState title={`This page may not show ${label}`}>
+      <p className="page-note">
+        Your browser blocked the app, because the address it answers at is not
+        one this page may show. Reload the page to try again. If that does not
+        help, ask the people who run Metrics Book here to check the app's{" "}
+        <code>origin</code>.
+      </p>
+      <button
+        type="button"
+        className="mb-button mt-4"
+        onClick={() => {
+          location.reload();
+        }}
+      >
+        Reload the page
+      </button>
+    </AppState>
   );
 }
 
@@ -93,7 +123,9 @@ export function AppFrame({
   address: string;
   onRetry: () => void;
 } & FrameEvents) {
-  const [phase, setPhase] = useState<"waiting" | "open" | "silent">("waiting");
+  const [phase, setPhase] = useState<"waiting" | "open" | "silent" | "blocked">(
+    "waiting",
+  );
   // What this opening was given: a new menu that says the same is no new app.
   const [app] = useState(declared);
   // The address the frame opened at. Later ones go over the port.
@@ -194,6 +226,19 @@ export function AppFrame({
     };
   }, [phase]);
 
+  // The policy came with the document, so an app the person was given since is
+  // blocked until the document is loaded again.
+  useLayoutEffect(() => {
+    const blocked = (event: SecurityPolicyViolationEvent) => {
+      if (framesBlocked(event, app.origin) && !reloadOnce(app))
+        setPhase("blocked");
+    };
+    document.addEventListener("securitypolicyviolation", blocked);
+    return () => {
+      document.removeEventListener("securitypolicyviolation", blocked);
+    };
+  }, [app]);
+
   const theme = useShownTheme();
   useEffect(() => {
     bridge.current?.send("theme", theme);
@@ -214,7 +259,7 @@ export function AppFrame({
         sandbox={SANDBOX}
         allow="clipboard-write"
         referrerPolicy="strict-origin"
-        data-silent={phase === "silent" ? "" : undefined}
+        data-silent={phase === "silent" || phase === "blocked" ? "" : undefined}
         src={src}
         onLoad={() => {
           bridge.current?.loaded();
@@ -230,6 +275,11 @@ export function AppFrame({
       {phase === "silent" && (
         <div className="app-cover">
           <NotAnswering label={app.label} onRetry={onRetry} />
+        </div>
+      )}
+      {phase === "blocked" && (
+        <div className="app-cover">
+          <Blocked label={app.label} />
         </div>
       )}
     </>

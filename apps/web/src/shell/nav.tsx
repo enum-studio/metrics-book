@@ -998,22 +998,19 @@ function TopBarSection() {
   const apps = useQuery(shellQuery).data?.apps;
   const app = appAt(apps, path);
   const appTitle = useAppTitle();
-  // The app's own name stays in the bar whatever title the app sets.
+  // The app's own name stays in the bar whatever title the app sets, which
+  // gives way first where the two do not fit.
   if (app !== undefined)
     return (
       <>
-        <span
-          data-topbar-section
-          className="topbar-section max-w-[45%] shrink-0"
-          title={app.label}
-        >
+        <span data-topbar-section className="topbar-section" title={app.label}>
           <span>{app.label}</span>
         </span>
         {appTitle !== "" && (
           <span
             data-topbar-title
             aria-current="page"
-            className="topbar-section"
+            className="topbar-section min-w-16! shrink-[1000000]"
             title={appTitle}
           >
             <bdi className="truncate">{appTitle}</bdi>

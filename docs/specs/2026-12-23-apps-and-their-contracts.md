@@ -668,7 +668,9 @@ The app's page loads in a frame from its declared origin:
 - **Only declared origins load,** and the list is private. The page sent to a
   signed-in person has a `frame-src` with the apps that person may open. Signed-out
   answers name none, since a policy that lists every app tells everyone they exist.
-  The shell reloads when a person's list changes.
+  A document keeps the policy it came with, so when that one blocks an app the menu
+  has, the shell loads the document again: once in a tab for an app's origin and version,
+  and then it says that the page may not show the app.
 - **The app names the stack** in its own `frame-ancestors`. The starter does, and
   `mb apps verify` checks.
 - **PDFs open in a new tab,** since browsers do not show one in a sandboxed frame
@@ -695,6 +697,12 @@ The page and the shell talk over a private channel. The app's page says hello, t
 shell checks the message's origin and window against the declaration, and answers
 with one port to that exact origin. A new hello replaces the port. A page that loads
 and says nothing closes it.
+
+**A page says hello before its `load` event ends.** From outside, a hello that comes
+later looks the same as the early hello of the next page. A page that is late still gets
+its port, and in a browser that reports a closed port (`MessagePort`'s `close` event)
+loses it when it goes. In any other browser its title and its unsaved mark stay until
+the next hello, so an app that is late cannot count on either.
 
 The names are the ones an HTML app's `mb` has today, so an agent learns one
 vocabulary:

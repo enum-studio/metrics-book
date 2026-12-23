@@ -118,8 +118,13 @@ export function openBridge({
     const { port, stop } = open;
     open = undefined;
     port.onmessage = null;
+    port.removeEventListener("close", gone);
     port.close();
     stop.abort();
+  };
+  /** The other end is no more: the document that said hello has gone. */
+  const gone = ({ target }: Event) => {
+    if (open?.port === target) drop();
   };
   const drop = () => {
     if (open === undefined) return;
@@ -192,6 +197,10 @@ export function openBridge({
     port.onmessage = ({ data }: MessageEvent<unknown>) => {
       if (open?.port === port) void answer(port, stop.signal, data);
     };
+    // A page that says hello after its load looks, at the next load, like the
+    // page that load belongs to. Its port knows: it closes with the page, in a
+    // browser that says so. The contract asks for a hello before the load ends.
+    port.addEventListener("close", gone);
     // The browser drops this if the frame has moved to another origin since.
     (window as Window).postMessage(
       { type: "mb.port", contract: CONTRACT, ...hello() },
