@@ -183,6 +183,9 @@ def hash_inputs(
         # The same for the interval_joins among them, which the plan of a list of
         # rows needs.
         "interval_joins": b"1",
+        # And for each of those joins' name and state, which the API's filter
+        # reach needs for a metric that switches one.
+        "uncatalogued_join_states": b"1",
         # Bumped on each change of what a description gives its node's attributes
         # (semantic.py description_attrs) or its search text (search_text.py), so
         # an unchanged project gets both, and its embeddings, rewritten.
