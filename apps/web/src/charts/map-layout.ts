@@ -86,9 +86,14 @@ export function topPoints(points: readonly MapPoint[], count: number) {
 
 /**
  * The view that holds every point with a margin around it: the map opens
- * fitted to its points, not to the world.
+ * fitted to its points, not to the world. The margin is a tenth each side, and
+ * at least `least` degrees: half a degree shows the land around one point or a
+ * city's worth of points.
  */
-export function fitBounds(points: readonly MapPoint[]): Bounds | null {
+export function fitBounds(
+  points: readonly MapPoint[],
+  least = 0.5,
+): Bounds | null {
   if (points.length === 0) return null;
   const latitudes = points.map((point) => point.latitude);
   const longitudes = points.map((point) => point.longitude);
@@ -96,9 +101,7 @@ export function fitBounds(points: readonly MapPoint[]): Bounds | null {
   const north = Math.max(...latitudes);
   const west = Math.min(...longitudes);
   const east = Math.max(...longitudes);
-  // A margin of a tenth each side, and at least half a degree, so one point
-  // or a city's worth of points still shows the land around them.
-  const pad = (span: number) => Math.max(span * 0.1, 0.5);
+  const pad = (span: number) => Math.max(span * 0.1, least);
   // Points reach the poles, so the box does too; clamping after padding keeps
   // south at or below north for a single point at 88.5 or 90.
   const clampLatitude = (latitude: number) =>
