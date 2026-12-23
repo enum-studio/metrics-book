@@ -85,7 +85,7 @@ def test_the_starter_holds_the_apps_own_name_and_takes_the_package_from_a_file(
     assert package["dependencies"] == {"@metrics-book/app": f"file:{PACKAGE_FILE}"}
     assert f"-{__version__}.tgz" in PACKAGE_FILE
     assert any(PACKAGE_FILE in step for step in done["next"])
-    assert [path.name for path in tmp_path.iterdir()] == ["project", "stock"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["project", "stock"]
 
 
 def test_a_dry_run_shows_every_file_and_writes_none(root: Path, tmp_path: Path) -> None:
@@ -292,5 +292,6 @@ def test_the_reads_it_offers_hold_in_the_example_project(root: Path) -> None:
     assert f'const READ = "{name}";' in (EXAMPLE / "src/page.ts").read_text()
     datasets = REPOSITORY / "examples/ecommerce/semantic/datasets"
     for each in read["metrics"]:
-        [dataset] = datasets.rglob(f"{each['dataset']}.dataset.aml")
-        assert f"metric {each['metric']} {{" in dataset.read_text()
+        name, metric = each.split(".")
+        [dataset] = datasets.rglob(f"{name}.dataset.aml")
+        assert f"metric {metric} {{" in dataset.read_text()

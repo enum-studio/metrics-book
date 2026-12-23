@@ -20,6 +20,7 @@ access.stale_revision
 access.target_unavailable
 action_not_found
 actions.assigned_minimum
+actions.assistant_door
 actions.batch_duplicate
 actions.batch_size
 actions.batch_unlimited
@@ -33,6 +34,7 @@ actions.entity_mismatch
 actions.everyone_closed
 actions.everyone_invalid
 actions.everyone_total
+actions.field_bound
 actions.field_duplicate
 actions.field_limits
 actions.field_required
@@ -74,6 +76,7 @@ actions.unknown_record_type
 actions.unscoped
 actions.value_missing
 actions.within_unknown
+actions.write_reads
 alert_editors.not_member
 alert_editors.unknown_team
 alerts.being_checked
@@ -700,6 +703,7 @@ records.declaration_narrowed
 records.drop_required
 records.edit_none
 records.edit_own
+records.field_bound
 records.field_duplicate
 records.field_limits
 records.field_out_of_range

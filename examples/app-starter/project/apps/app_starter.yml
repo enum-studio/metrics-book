@@ -30,8 +30,8 @@ screens:
 #   sales:
 #     permission: see_orders
 #     metrics:
-#       - { dataset: ecommerce_sales, metric: total_gross_sales_excl_vat }
-#       - { dataset: ecommerce_sales, metric: number_of_orders }
+#       - ecommerce_sales.total_gross_sales_excl_vat
+#       - ecommerce_sales.number_of_orders
 
 # Live columns a table of a page shows beside its numbers. The person's browser
 # asks the app for the rows on the screen. Take the # away, set `by` to the
