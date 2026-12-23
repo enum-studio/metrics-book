@@ -405,11 +405,11 @@ secret is needed. Any action may have such tests, and one with a policy must.
 |---|---|
 | `who` | a person in `tests/people.yml`: `roles`, and where they have them `assigned`, `email` and `kind: service_account`. They need a role that may query the action's dataset too, such as `viewer` |
 | `via` | the door: `browser`, `mb` or `app`. Left out, `browser` |
-| `row` | `key`, the row's key, and its columns as this person sees them |
+| `row` | `key`, the row's key, and its columns as this person sees them, each written in its column's type (below) |
 | `fields` | what they type |
 | `missing` | each column or field the policy reads that has no value here, such as `[status]` for one that is masked |
 | `so_far` | what each total holds before this press: `{refunded: 4500}` |
-| `metric` | the metric, for a budget or an annotation |
+| `metric` | the metric's name, without its dataset, for a budget or an annotation |
 | `expect.outcome` | `done`, `refused`, `failed` or `unknown`. The last is a call that writes and got no answer: `responses: [{operation: refund, no_answer: true}]` |
 | `expect.by` | what refuses it: `role`, `field`, `within`, `missing_value` or `policy`. A press that is refused by something else fails the test, since it proves something else |
 | `expect.rule` | the name of the policy's rule, where it has a `name` and an `output` |
@@ -418,11 +418,33 @@ secret is needed. Any action may have such tests, and one with a policy must.
 names `operation` and `path` there: the core writes its body. A test without `who` proves only
 the request.
 
+A column of the row arrives as the api hands it to the policy, so `mb check` refuses a value
+of another type (`actions.test_invalid`):
+
+| The column is | Write | It arrives as |
+|---|---|---|
+| `number` | `paid_total: 500`, without quotes | that number. A whole number above 9007199254740991 is left out: list it under `missing` |
+| `truefalse` | `is_paid: true` | true or false |
+| `text` | `status: "open"` | that text |
+| `date` | `ordered_on: "2026-01-31"` | its day. A longer text is cut to its first ten characters |
+| `datetime`, a timestamp | `created_at: "2026-01-31T13:45:00Z"` | that text, unchanged. Write it as the warehouse answers it: with `Z` for a column with a time zone, without for one that has none |
+
+A test gives what the route asks for before it decides: `row.key` where the action starts
+from a row and none where it starts from nothing, and `metric` for a budget or an annotation,
+which have no row. `.nan` and `.inf` are refused. A person's value that a `within` reads is a
+list, such as `markets: [DK]`.
+
 For an action on a connection `by: field` is a field that is missing, not declared or a text
 under its `min`. Postgres refuses a number outside `min` and `max`, a value of another type and an
-option that is not listed, after the decision, so no test here shows those.
+option that is not listed, after the decision, so no test here shows those. Remove such a test;
+do not change the policy for it.
 
-**What you need not write.** From the first test that ends `done`, `mb check` makes more, and
+A test counts as the policy's refused side only with `by: policy`, no `missing`, and a person
+who has every assigned value and address the policy reads. A value that is not there refuses
+whatever the rule says.
+
+**What you need not write.** From the first test that ends `done` for each set of roles,
+`mb check` makes more, and
 each must be refused: somebody with none of the action's roles, an administrator without them, a
 value outside what the person was given and a person who was given none, each column the policy
 reads masked, and 0 and -1 in a number that has no `min`. For a handler it also takes away the
@@ -440,7 +462,10 @@ the core proves these for every project, so there is no test to write for them.
 | `scenarios.missing` | a policy without a test on each side, or a handler without one that ends `done` |
 | `scenarios.unknown_name` | a person, role, assigned value, field or column that no project file names. The suggestion is the nearest |
 | `scenarios.value_missing` | the policy reads a value that the test neither gives nor lists under `missing` |
-| `actions.test_not_run` | not proven: Docker or an image is not here. A warning, and a refusal under `mb check --all` |
+| `actions.test_not_run` | not proven: Docker or an image is not here, or no test of an action with a policy became a question. A warning, and a refusal under `mb check --all` |
+
+A change to the tests, the people, a policy, `semantic/`, `records/` or the core's version runs
+the tests it can turn, since the cases are made from all of them.
 
 A refusal by the policy may say "This person has no value for refund_limit". That is a fact
 beside the refusal, and not always its cause.

@@ -1500,7 +1500,12 @@ def check_writes(
                     )
         everyone = for_everyone(doc)
         answers = tested_answers(root.parent, name, refused_person=everyone)
-        answers |= written_answers(root.parent, d.name, refused_person=everyone)
+        answers |= written_answers(
+            root.parent,
+            d.name,
+            root.parent / FOLDER / f"{name}.yaml",
+            refused_person=everyone,
+        )
         for answer, word, expect in (
             (ALLOW, "allowed", "{outcome: done}"),
             (DENY, "refused", "{outcome: refused, by: policy}"),
@@ -1518,6 +1523,11 @@ def check_writes(
                     else f"A policy has a test for both answers, and none is {word}",
                     f"Add a test with expect: {expect} to {tests_path(d.name)}"
                     + (" for a person" if person else "")
+                    + (
+                        " who has every value the policy reads"
+                        if answer == DENY
+                        else ""
+                    )
                     + f". A suite in {TESTS}/ counts here too: submit: {answer} of a "
                     f"resource with kind: action and policyVersion: {name}"
                     + (

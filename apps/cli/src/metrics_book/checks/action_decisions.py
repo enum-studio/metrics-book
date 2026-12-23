@@ -35,8 +35,17 @@ SECONDS = 240
 CERBOS_CONFIG = ASSETS / "stack/cerbos/config.yaml"
 # decide.js: a line is no case, and Cerbos did not answer.
 _NO_CASE, _NO_CERBOS = 2, 3
+# Docker's client config can give every container the proxies of this computer, with
+# a password in their address. An empty value of our own stands in front of it.
+_NO_PROXY = tuple(
+    part
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "NO_PROXY", "ALL_PROXY")
+    for spelled in (name, name.lower())
+    for part in ("--env", f"{spelled}=")
+)
 # As compose.yml runs both, with a health check left out: neither outlives one run.
 _HARDENED = (
+    *_NO_PROXY,
     *("--pull", "never", "--init", "--read-only", "--tmpfs", "/tmp:size=64m"),
     *("--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"),
     *("--pids-limit", "256", "--ulimit", "core=1"),

@@ -13289,18 +13289,24 @@ branch that may not be the author's own, so the project's files are taken as hos
   only interface is a loopback. No port is published.
 - **Neither holds a secret or the project.** Cerbos gets a copy of `access/policies/` and the
   core's own config, read only; a link among the policies is refused before it is copied. The api
-  gets the cases on stdin and one variable, `CERBOS_URL`. No variable of the person's own
-  environment is passed on.
+  gets the cases on stdin and one variable of its own, `CERBOS_URL`. No variable of the person's
+  own environment is passed on. Docker's client config can hand every container this computer's
+  proxies, with a password in their address, so both set each proxy variable empty.
 - **Both are held as in the stack:** read-only root, no capability, no new privileges, a user
   without rights, limits on memory, CPU, processes and time, and no core dump. Cerbos runs as the
   user who checks, since only they can read the copy. Both are removed however the run ends. One
   whose check was killed outright stays until it is removed by hand, or by `mb dev clean`
   where a test session owns it.
 - **No answer is no yes.** An image that is missing, a Cerbos that does not start, a case the
-  image does not take and one answer too few are each "not proven", which `mb check --all`
-  refuses. A test that is refused by another question than it names fails.
+  image does not take, one answer too few and a policy that no test asked about are each "not
+  proven", which `mb check --all` refuses. A test that is refused by another question than it
+  names fails.
+- **A test cannot pass on a press the api would answer otherwise for its form.** A row value of
+  another type than its column, a missing or extra row key and an unknown metric are refused. A
+  policy's refused side counts only where every value it reads is there.
 - **What it does not show:** a row the person may not see, an assistant's door, and values that
-  Postgres refuses after the yes, such as a number under a connection field's `min`. A policy that
+  Postgres refuses after the yes, such as a number under a connection field's `min`. Whether a
+  timestamp column has a time zone is the author's word. A policy that
   reads neither a value nor a role still passes where its author tests only what they thought of.
 
 Proofs: `action_decisions_security_test.py` in `apps/cli/tests/writes`,

@@ -75,6 +75,9 @@ def ran(
         ("stack.yml", [], [NAME]),
         ("tests/people.yml", [], [NAME]),
         ("access/policies/actions.yaml", [], [NAME]),
+        ("semantic/metric_values.yml", [], [NAME]),
+        ("semantic/models/orders.model.aml", [], [NAME]),
+        ("records/customer_note.yml", [], [NAME]),
         # The own policy of another action.
         ("access/policies/actions/other.yaml", [], []),
         ("README.md", [], []),

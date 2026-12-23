@@ -7,6 +7,7 @@ notices nothing would be worth nothing."""
 import json
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -94,11 +95,20 @@ def test_the_api_reaches_cerbos_alone_and_holds_nothing_of_the_project(
     ]
     assert str(example) not in " ".join(mounts)
     assert not [part for part in api if part.startswith("--mount")]
-    # One variable, and no name that docker would fill from this environment.
-    assert [api[at + 1] for at, part in enumerate(api) if part == "--env"] == [
-        "CERBOS_URL=http://127.0.0.1:3592"
+    # One variable of its own, and no name that docker would fill from this
+    # environment. Each proxy is set empty, so Docker's client config adds none.
+    empty = [
+        f"{name}="
+        for proxy in ("HTTP", "HTTPS", "FTP", "NO", "ALL")
+        for name in (f"{proxy}_PROXY", f"{proxy.lower()}_proxy")
     ]
-    assert "--env" not in cerbos
+    assert [api[at + 1] for at, part in enumerate(api) if part == "--env"] == [
+        *empty,
+        "CERBOS_URL=http://127.0.0.1:3592",
+    ]
+    assert [cerbos[at + 1] for at, part in enumerate(cerbos) if part == "--env"] == (
+        empty
+    )
     assert api[-2:] == [API, "dist/decide.js"]
     # One start of each for all cases, and both are gone after.
     assert docker.given[docker.commands.index(api)].count("\n") == len(CASES)
@@ -135,6 +145,19 @@ def test_without_an_answer_to_every_case_nothing_is_proven(
         decide(example, ProofImage(API), CASES)
     if any(each[1] == "run" for each in docker.commands):
         assert [each[1] for each in docker.commands[-2:]] == ["rm", "rm"]
+
+
+def test_a_policy_that_nothing_asked_about_is_not_proven(
+    example: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Docker(monkeypatch)
+    monkeypatch.setattr(outbound_tests, "scenarios", lambda *_: ([], [], []))
+    code, [finding], _ = ran(example, capsys, "--full")
+    assert (code, finding["code"], finding["value"]) == (
+        1,
+        "actions.test_not_run",
+        "not proven",
+    )
 
 
 def test_a_project_starts_no_cerbos_of_its_own(
@@ -263,6 +286,35 @@ def test_a_protection_that_is_gone_is_noticed(
     exit_code, findings, _ = ran(asked, capsys)
     assert exit_code == 1
     assert code in {each["code"] for each in findings if test in each["field"]}
+
+
+def quoted(text: str) -> str:
+    return text.replace("who:", '"who":')
+
+
+def spaced(text: str) -> str:
+    return text.replace("who:", "who :")
+
+
+def flowed(text: str) -> str:
+    return json.dumps(yaml.safe_load(text))
+
+
+@pytest.mark.parametrize("spelled", [quoted, spaced, flowed])
+def test_who_is_asked_however_the_file_writes_it(
+    asked: Path,
+    capsys: pytest.CaptureFixture[str],
+    spelled: Callable[[str], str],
+) -> None:
+    edit(asked, POLICY, "<= 1000.0", "<= 1001.0")
+    path = asked / TESTS
+    path.write_text(spelled(path.read_text()))
+    assert "who:" not in path.read_text()
+    code, findings, _ = ran(asked, capsys)
+    assert code == 1
+    assert "scenarios.failed" in {
+        each["code"] for each in findings if "One more needs" in each["field"]
+    }
 
 
 def test_a_number_without_a_floor_is_asked_for_one(

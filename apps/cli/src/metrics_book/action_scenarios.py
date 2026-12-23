@@ -7,8 +7,10 @@ decides anything: `checks/action_decisions.py` asks, and `verdicts` compares.
 """
 
 import json
+import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,8 +19,12 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project.action_handlers import tests_path
-from metrics_book.project.action_policies import FOLDER, values_read
-from metrics_book.project.action_questions import for_everyone, unit_columns
+from metrics_book.project.action_policies import FOLDER, refusal_proves, values_read
+from metrics_book.project.action_questions import (
+    SAFE_INTEGER,
+    for_everyone,
+    unit_columns,
+)
 from metrics_book.project.action_tests import (
     PEOPLE,
     ends_done,
@@ -40,6 +46,10 @@ NO_ROLE = "holds_no_role_of_the_action"
 SHARED_POLICY = "access/policies/actions.yaml"
 # Refused before the action's policy is asked, so what it reads is not told.
 _BEFORE_POLICY = ("role", "field", "within")
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}(T.*)?")
+_INSTANT = re.compile(
+    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?"
+)
 
 
 @dataclass(frozen=True)
@@ -117,7 +127,6 @@ class _Project:
         reads the names from the published catalog (recordDatasets in records.ts)."""
         entity = self.entity(action)
         model = None if entity is None else entity.partition(".")[0]
-        named = None if metric is None else metric.rpartition(".")[2]
         names = [
             block.name
             for block in self.blocks
@@ -126,7 +135,7 @@ class _Project:
                 model in (block.name, *block.models)
                 if model is not None
                 else any(
-                    each.kind == "metric" and each.name == named
+                    each.kind == "metric" and each.name == metric
                     for each in block.fields
                 )
             )
@@ -147,15 +156,33 @@ class _Project:
             if (found := self.datasets.get(name)) is not None
         ]
 
-    def columns(self, action: Mapping[str, Any]) -> set[str]:
-        """The columns of the model the action's row is of."""
+    def columns(self, action: Mapping[str, Any]) -> dict[str, str | None]:
+        """The columns of the model the action's row is of, each with its AML type."""
         entity = self.entity(action)
         model = None if entity is None else entity.partition(".")[0]
         return {
-            field.name
+            field.name: field.type
             for block in self.blocks
             for field in block.fields
             if field.kind == "dimension" and model in (field.owner, field.model)
+        }
+
+    def metrics(self, attach: Mapping[str, Any] | None) -> set[str]:
+        """The names a press may give as its metric, each without its dataset: those
+        the type attaches to, or any metric of a dataset (recordDatasets in
+        records.ts)."""
+        listed = None if attach is None else attach.get("metrics")
+        if isinstance(listed, list):
+            return {
+                str(each["metric"] if isinstance(each, dict) else each)
+                for each in listed
+            }
+        return {
+            field.name
+            for block in self.blocks
+            if block.kind == "dataset"
+            for field in block.fields
+            if field.kind == "metric"
         }
 
     def reads(
@@ -181,7 +208,15 @@ class _Project:
 
 
 def people_faults(project: _Project) -> list[Refusal]:
-    """The roles and assigned values of the people that no file of the project names."""
+    """The roles and assigned values of the people that no file of the project names,
+    and a number where a `within` reads a list."""
+    listed = {
+        field["within"]
+        for action in project.actions.values()
+        if "records" not in action["target"]
+        for field in action["fields"]
+        if "within" in field
+    }
     found = []
     for name, person in project.people.items():
         found += [
@@ -203,6 +238,18 @@ def people_faults(project: _Project) -> list[Refusal]:
             )
             for value in person.get("assigned", {})
             if value not in project.assigned
+        ]
+        found += [
+            Refusal(
+                codes.ACTIONS_TEST_INVALID,
+                f"{PEOPLE}:{name}.assigned.{value}",
+                str(held),
+                f"A within reads {value} as a list of text, and holds nothing with a "
+                "number",
+                f'Write {value}: ["{held}"].',
+            )
+            for value, held in person.get("assigned", {}).items()
+            if value in listed and not isinstance(held, list)
         ]
     return found
 
@@ -241,7 +288,8 @@ def scenarios(
                 for each in tests
                 if "who" not in each
             ]
-        base: tuple[Scenario, Mapping[str, Any]] | None = None
+        # One per set of roles: a rule for other roles is never asked by these.
+        bases: dict[frozenset[str], tuple[Scenario, Mapping[str, Any]]] = {}
         for test in written:
             wrong = list(_test_faults(project, action, test))
             if wrong:
@@ -249,9 +297,10 @@ def scenarios(
                 continue
             asked = _written(project, action, test, f"{name}:{len(cases)}")
             cases.append(asked)
-            if base is None and ends_done(test):
-                base = (asked, test)
-        if base is not None:
+            if ends_done(test):
+                roles = frozenset(asked.case["person"]["roles"])
+                bases.setdefault(roles, (asked, test))
+        for base in bases.values():
             cases += _unwritten(project, action, *base)
     return cases, faults, people_faults(project)
 
@@ -287,12 +336,24 @@ def _test_faults(
         return
     declared = [field["name"] for field in action["fields"]]
     yield from unknown_fields(name, declared, test)
+    yield from _start_faults(project, action, test)
     columns = project.columns(action)
     row = {key for key in test.get("row", {}) if key != "key"}
     missing = set(test.get("missing", ()))
-    for column in sorted(row - columns):
+    for column in sorted(row - columns.keys()):
         rule = f"A test's row has key and the columns of {project.entity(action)}"
-        yield unknown_name(f"{where}.row", column, columns | {"key"}, rule)
+        yield unknown_name(f"{where}.row", column, {*columns, "key"}, rule)
+    for column in sorted(row & columns.keys()):
+        value = test["row"][column]
+        if (form := _misfit(columns[column], value)) is not None:
+            yield Refusal(
+                codes.ACTIONS_TEST_INVALID,
+                f"{where}.row.{column}",
+                str(value),
+                f"{column} is {columns[column]} on the model, and the api hands the "
+                "policy a value of that type",
+                f"Write {column}: {form}",
+            )
     known = {*declared, *columns}
     for each in sorted(missing - known):
         rule = "missing: names a column of the row or a field of the action"
@@ -332,6 +393,81 @@ def _test_faults(
         )
 
 
+def _start_faults(
+    project: _Project, action: Mapping[str, Any], test: Mapping[str, Any]
+) -> Iterator[Refusal]:
+    """A row's key or a metric that the route refuses the press without, or with."""
+    name = str(action["name"])
+    where = place_of(name, test)
+    record = project.record_types(action).get("type")
+    attach = None if record is None else record.get("attach")
+    if record is None:
+        from_row = action.get("starts_from") != "nothing"
+    else:
+        from_row = attach is None
+    key = key_of(test)
+    if (key is None) == from_row:
+        yield Refusal(
+            codes.ACTIONS_TEST_INVALID,
+            f"{where}.row.key",
+            key or "missing",
+            f"{name} starts from a row" if from_row else f"{name} starts from no row",
+            'row: {key: "1001"}' if from_row else "Remove row.key.",
+        )
+    metric = test.get("metric")
+    if metric is None and attach is None:
+        return
+    known = project.metrics(attach)
+    if metric is None:
+        yield Refusal(
+            codes.ACTIONS_TEST_INVALID,
+            f"{where}.metric",
+            "missing",
+            f"{name} writes on a metric, so a press says which",
+            f"Add metric: {min(known, default='<metric>')}.",
+        )
+    elif metric not in known:
+        rule = "metric: is a metric's name, without its dataset, that the press takes"
+        yield unknown_name(f"{where}.metric", metric, known, rule)
+
+
+def _misfit(kind: str | None, value: Any) -> str | None:
+    """How to write a row's value, where this one is not what the api would hand the
+    policy for a column of this type (columnValue in action-row-scope.ts). None where
+    it is, or where the model gives no type."""
+    text = value if isinstance(value, str) else None
+    if kind == "number":
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return "500, a number without quotes."
+        if abs(value) > SAFE_INTEGER and float(value).is_integer():
+            return (
+                "nothing, and list it under missing: the api leaves out a whole "
+                "number this large."
+            )
+        return None
+    if kind == "truefalse":
+        return None if isinstance(value, bool) else "true or false, without quotes."
+    if kind == "text":
+        return None if text is not None else f'"{value}", as text in quotes.'
+    if kind == "date":
+        if text is not None and _DAY.fullmatch(text) and _reads_as(date, text[:10]):
+            return None
+        return '"2026-01-31", a date in quotes.'
+    if kind == "datetime":
+        if text is not None and _INSTANT.fullmatch(text) and _reads_as(datetime, text):
+            return None
+        return '"2026-01-31T13:45:00Z", a time as the warehouse answers it.'
+    return None
+
+
+def _reads_as(kind: type[date], text: str) -> bool:
+    try:
+        kind.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
 def _written(
     project: _Project, action: Mapping[str, Any], test: Mapping[str, Any], number: str
 ) -> Scenario:
@@ -344,6 +480,7 @@ def _written(
     }
     key = key_of(test)
     metric = test.get("metric")
+    types = project.columns(action)
     expect = test["expect"]
     return Scenario(
         name,
@@ -364,8 +501,9 @@ def _written(
             **({} if key is None else {"entity_key": key}),
             **({} if metric is None else {"attach_metric": metric}),
             "fields": test.get("fields", {}),
+            # A date is its day, as the api reads one. A time is as written.
             "row": {
-                column: value
+                column: value[:10] if types.get(column) == "date" else value
                 for column, value in test.get("row", {}).items()
                 if column in listed
             },
@@ -432,7 +570,18 @@ def _unwritten(
             "role",
             f"Only the roles under roles: in {file} may run it",
             f"Correct {SHARED_POLICY}, which decides run for every action.",
-            who={"roles": [NO_ROLE]},
+            # What else they hold stays, so only the action's roles are what they
+            # lack. Without them the refusal could be for the dataset.
+            who={
+                "roles": [
+                    *(
+                        role
+                        for role in person["roles"]
+                        if role not in {*action["roles"], "admin"}
+                    ),
+                    NO_ROLE,
+                ]
+            },
         )
         if "admin" not in action["roles"]:
             yield made(
@@ -450,8 +599,13 @@ def _unwritten(
             within, value = field.get("within"), case["fields"].get(field["name"])
             if within is None or value is None:
                 continue
-            held = person["assigned"].get(within, [])
-            others = [each for each in held if each != value] if held else []
+            held = person["assigned"].get(within)
+            # A number is a fault of the person, and holds no text.
+            others = [
+                each
+                for each in (held if isinstance(held, list) else [])
+                if each != value
+            ]
             rule = f"{field['name']} is one of the person's own {within}"
             fix = f"Report it: the core holds {field['name']} to within: {within}."
             yield made(
@@ -520,17 +674,24 @@ def missing_sides(
         if policy is None or error.refusals[0].code != codes.ACTIONS_TEST_MISSING:
             return  # Said where the file is read, or by actions.handler_untested.
         tests, people = [], {}
+    path = root / FOLDER / f"{policy}.yaml"
     if policy is None:
         sides = {"done": any(map(ends_done, tests))}
     else:
         sides = {
             "done": any("who" in test and ends_done(test) for test in tests),
             "refused": any(
-                test["expect"].get("by") in ("policy", "missing_value")
+                "who" in test
+                and test["who"] in people
+                and (
+                    # semantic_rules says where the policy is not there.
+                    not path.is_file()
+                    or refusal_proves(root, path, people[test["who"]], test)
+                )
                 # An action for everyone refuses a service account without its policy.
                 and (
                     not for_everyone(document)
-                    or people.get(test["who"], {}).get("kind", "person") == "person"
+                    or people[test["who"]].get("kind", "person") == "person"
                 )
                 for test in tests
             ),
@@ -549,6 +710,11 @@ def missing_sides(
             else f"{name} has a test in which its handler ends done",
             f"Add one with expect: {expect[side]}"
             + (f" and a who: from {PEOPLE}" if policy is not None else "")
+            + (
+                " that has every value the policy reads"
+                if policy is not None and side == "refused"
+                else ""
+            )
             + "; mb help actions has an example.",
         )
 
@@ -596,6 +762,21 @@ def _verdict(each: Scenario, answer: Mapping[str, Any]) -> Refusal | None:
         )
     if allowed and each.allowed:
         return None
+    if (
+        allowed
+        and each.by == "field"
+        and "records" not in each.case["action"]["target"]
+    ):
+        return Refusal(
+            codes.SCENARIOS_FAILED,
+            f"{each.where}.expect.outcome",
+            "allowed",
+            "The test expects a field to be refused, and the decision allows it. A "
+            "number outside min and max, a value of another type and an option not "
+            "listed are refused by Postgres, after the decision",
+            "Remove the test: no test here shows that refusal. Do not change the "
+            "policy for it.",
+        )
     if allowed:
         return Refusal(
             codes.SCENARIOS_FAILED,

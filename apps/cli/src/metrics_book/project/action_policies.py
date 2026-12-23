@@ -540,6 +540,22 @@ def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, 
     return found
 
 
+def refusal_proves(
+    root: Path, path: Path, person: Mapping[str, Any], test: Mapping[str, Any]
+) -> bool:
+    """Whether a test refused by the policy says something of its rule. Cerbos also
+    refuses where a value the rule reads is not there, whatever the rule says."""
+    if _mapping(test.get("expect")).get("by") != "policy" or test.get("missing"):
+        return False
+    held = _mapping(person.get("assigned"))
+    for kind, name in values_read(root, path, map(str, _items(person.get("roles")))):
+        if kind != "assigned" or name in CORE_ATTRIBUTES - {"email"}:
+            continue
+        if (person.get(name) if name == "email" else held.get(name)) is None:
+            return False
+    return True
+
+
 def other_answers(root: Path) -> list[tuple[Path, PolicyFault]]:
     """What elsewhere in access/policies/ could answer `submit` of an action, where
     the reader above does not look. Cerbos asks a principal's policy before any
@@ -616,7 +632,7 @@ def _named(path: Path, key: str) -> dict[Any, Any]:
 
 
 def written_answers(
-    root: Path, action: str, *, refused_person: bool = False
+    root: Path, action: str, policy: Path, *, refused_person: bool = False
 ) -> set[str]:
     """The answers to submit that the action's own tests expect of its policy, in
     tests/actions/<action>.yml. `refused_person` is as for `tested_answers`."""
@@ -633,10 +649,11 @@ def written_answers(
         expect = _mapping(test.get("expect"))
         if expect.get("outcome") != "refused":
             found.add(ALLOW)
-        elif expect.get("by") in ("policy", "missing_value") and not (
-            refused_person
-            and _mapping(people.get(test["who"])).get("kind") == "service_account"
-        ):
+            continue
+        person = _mapping(people.get(str(test["who"])))
+        if refused_person and person.get("kind") == "service_account":
+            continue
+        if policy.is_file() and refusal_proves(root, policy, person, test):
             found.add(DENY)
     return found
 

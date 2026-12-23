@@ -75,11 +75,19 @@ def test_the_example_asks_what_it_says_and_what_nobody_wrote(example: Path) -> N
     cases, found, people = scenarios(example, [ACTION])
     assert (found, people) == ([], [])
     unwritten = [each for each in cases if each.made_from]
-    assert [(each.where.rpartition("(")[2], each.by) for each in unwritten] == [
+    one_base = [
         ("by somebody with none of its roles)", "role"),
         ("by an administrator without its roles)", "role"),
         ("with financial_status masked)", "missing_value"),
         ("with shipping_country_code masked)", "missing_value"),
+    ]
+    # Once for the support role and once for the lead, whose rules differ.
+    assert [(each.where.rpartition("(")[2], each.by) for each in unwritten] == (
+        one_base * 2
+    )
+    assert [each.case["person"]["roles"] for each in unwritten[::4]] == [
+        ["viewer", "holds_no_role_of_the_action"],
+        ["viewer", "holds_no_role_of_the_action"],
     ]
     first = cases[0].case
     assert first["entity_key"] == "1001"
@@ -181,11 +189,15 @@ NO = {"allowed": False, "by": "within", "reason": "x", "message": "Not yours."}
         ({"One more needs": NO}, "scenarios.wrong_reason", "within"),
         ({"A lead refunds": NO}, "scenarios.failed", "refused by within"),
         ({"A lead refunds": {"undecided": "submit"}}, "scenarios.failed", "undecided"),
-        ({"none of its roles": {"allowed": True}}, "scenarios.failed", "allowed"),
+        (
+            {"own market (by somebody with none": {"allowed": True}},
+            "scenarios.failed",
+            "allowed",
+        ),
         # Refused for a dataset and not for the role, so the role proved nothing.
         (
             {
-                "none of its roles": {
+                "own market (by somebody with none": {
                     **NO,
                     "by": "role",
                     "reason": "dataset_not_queryable",
@@ -194,7 +206,11 @@ NO = {"allowed": False, "by": "within", "reason": "x", "message": "Not yours."}
             "scenarios.wrong_reason",
             "refused by role",
         ),
-        ({"financial_status masked": {"allowed": True}}, "scenarios.failed", "allowed"),
+        (
+            {"own market (with financial_status masked": {"allowed": True}},
+            "scenarios.failed",
+            "allowed",
+        ),
     ],
 )
 def test_an_answer_that_is_not_the_tests_fails_it(
@@ -218,7 +234,8 @@ def test_another_rule_of_the_policy_is_another_reason(example: Path) -> None:
 
 def test_an_administrator_who_may_is_said_and_stops_nothing(example: Path) -> None:
     cases, _, _ = scenarios(example, [ACTION])
-    [found] = verdicts(cases, answered(cases, {"administrator": {"allowed": True}}))
+    may = {"own market (by an administrator": {"allowed": True}}
+    [found] = verdicts(cases, answered(cases, may))
     assert found.warning
     assert "wider" in found.refusal.rule
 
@@ -274,6 +291,162 @@ def test_a_refused_test_says_who_and_what_it_proves(example: Path) -> None:
     ):
         change(example, TESTS, lambda d, wrong=wrong: d[0].update(expect=wrong))
         assert {code for code, _, _ in faults(example)} == {"actions.test_invalid"}
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("order_number", "500"),
+        ("order_number", True),
+        ("order_number", 2**60),
+        ("is_cancelled_order", "true"),
+        ("financial_status", 5),
+        ("order_created_date", "2026-02-30"),
+        ("order_created_timestamp", "2026-01-31"),
+    ],
+)
+def test_a_row_value_of_another_type_than_its_column_is_refused(
+    example: Path, column: str, value: object
+) -> None:
+    change(example, TESTS, lambda d: d[0]["row"].update({column: value}))
+    [(code, given, suggestion)] = faults(example)
+    assert (code, given) == ("actions.test_invalid", str(value))
+    assert str(suggestion).startswith(f"Write {column}: ")
+
+
+def test_a_date_arrives_as_its_day_and_a_time_as_written(example: Path) -> None:
+    columns = ["order_created_date", "order_created_timestamp", "order_number"]
+    change(
+        example,
+        f"actions/{ACTION}.yml",
+        lambda action: action["decide_on"]["row"].extend(
+            f"fct_orders_base__orders.{column}" for column in columns
+        ),
+    )
+    at = "2026-01-31T13:45:00Z"
+    given = dict(zip(columns, [at, at, 500], strict=True))
+    change(example, TESTS, lambda d: d[0]["row"].update(given))
+    cases, found, _ = scenarios(example, [ACTION])
+    assert found == []
+    row = cases[0].case["row"]
+    assert [row[column] for column in columns] == ["2026-01-31", at, 500]
+
+
+@pytest.mark.parametrize(
+    ("action", "test", "code", "where"),
+    [
+        (
+            ACTION,
+            {"row": {"financial_status": "paid", "shipping_country_code": "DK"}},
+            "actions.test_invalid",
+            ".row.key",
+        ),
+        ("add_order_note", {}, "actions.test_invalid", ".row.key"),
+        ("add_annotation", {}, "actions.test_invalid", ".metric"),
+        (
+            "add_annotation",
+            {"metric": "total_net_sales"},
+            "scenarios.unknown_name",
+            ".metric",
+        ),
+        # The route refuses a metric named with its dataset.
+        (
+            "add_annotation",
+            {"metric": "ecommerce_high_level.total_net_sales_excl_vat"},
+            "scenarios.unknown_name",
+            ".metric",
+        ),
+        (
+            "add_annotation",
+            {"metric": "total_net_sales_excl_vat", "row": {"key": "1001"}},
+            "actions.test_invalid",
+            ".row.key",
+        ),
+    ],
+)
+def test_a_press_the_route_refuses_before_it_decides_is_no_refused_test(
+    example: Path, action: str, test: dict[str, Any], code: str, where: str
+) -> None:
+    field = {"amount": 1} if action == ACTION else {}
+    refused = {"outcome": "refused", "by": "role"}
+    case = {"name": "a press", "who": "vera", "fields": field, **test}
+    write(example, f"tests/actions/{action}.yml", [{**case, "expect": refused}])
+    cases, found, _ = scenarios(example, [action])
+    assert cases == []
+    assert [
+        (each.refusal.code, each.refusal.field.endswith(where)) for each in found
+    ] == [(code, True)]
+
+
+def test_a_number_where_a_within_reads_a_list_is_said(example: Path) -> None:
+    def narrow(action: Any) -> None:
+        country = {"name": "country", "type": "text", "required": True}
+        action["fields"].append({**country, "within": "markets"})
+
+    change(example, f"actions/{ACTION}.yml", narrow)
+
+    def typed(tests: Any) -> None:
+        for each in tests:
+            each["fields"]["country"] = "DK"
+
+    change(example, TESTS, typed)
+    change(example, PEOPLE, lambda d: d["anna"].update(assigned={"markets": 5}))
+    _, _, people = scenarios(example, [ACTION])
+    assert [(each.code, each.field) for each in people] == [
+        ("actions.test_invalid", f"{PEOPLE}:anna.assigned.markets")
+    ]
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_a_number_that_json_cannot_hold_is_refused_where_it_is(
+    example: Path, value: float
+) -> None:
+    change(example, TESTS, lambda d: d[0]["fields"].update(amount=value))
+    [(code, _, _)] = faults(example)
+    assert code == "actions.test_invalid"
+    change(example, PEOPLE, lambda d: d["anna"].update(assigned={"markets": value}))
+    with pytest.raises(RefusalError) as raised:
+        scenarios(example, [ACTION])
+    assert "anna.assigned.markets" in raised.value.refusals[0].field
+
+
+@pytest.mark.parametrize(
+    ("who", "by"),
+    [("Somebody without", "policy"), ("One more needs", "missing_value")],
+)
+def test_a_refusal_for_a_value_that_is_not_there_is_no_refused_side(
+    example: Path, who: str, by: str
+) -> None:
+    def keep(tests: Any) -> None:
+        tests[:] = [
+            each
+            for each in tests
+            if each["expect"]["outcome"] != "refused" or each["name"].startswith(who)
+        ]
+        [refused] = [e for e in tests if e["expect"]["outcome"] == "refused"]
+        refused["expect"] = {"outcome": "refused", "by": by}
+
+    change(example, TESTS, keep)
+    action = yaml.safe_load((example / f"actions/{ACTION}.yml").read_text())
+    [refusal] = missing_sides(example, ACTION, action)
+    assert refusal.code == "scenarios.missing"
+    assert "every value the policy reads" in str(refusal.suggestion)
+    (example / f"access/tests/{ACTION}_test.yaml").unlink()
+    problems = check_writes(example / "semantic", read_repo(example / "semantic"))
+    assert [each.code for each in problems] == ["scenarios.missing"]
+
+
+def test_a_field_the_decision_lets_by_is_a_test_to_remove(example: Path) -> None:
+    change(
+        example,
+        TESTS,
+        lambda d: d[1].update(expect={"outcome": "refused", "by": "field"}),
+    )
+    cases, _, _ = scenarios(example, [ACTION])
+    yes = {"One more needs": {"allowed": True}}
+    [found] = verdicts(cases, answered(cases, yes))
+    assert found.refusal.value == "allowed"
+    assert str(found.refusal.suggestion).startswith("Remove the test")
 
 
 def kinds(root: Path) -> list[tuple[str, str]]:

@@ -53,6 +53,7 @@ from metrics_book.project.action_tests import (
     PEOPLE,
     ActionTest,
     read_people,
+    read_tests,
     run_action_tests,
 )
 from metrics_book.project.connection_tests import (
@@ -65,6 +66,7 @@ from metrics_book.project.connection_tests import (
 from metrics_book.project.domains import FILE as DOMAINS_FILE
 from metrics_book.project.policy_reads import POLICIES
 from metrics_book.project.writes import SCHEMAS, read_writes
+from metrics_book.semantic_roots import SEMANTIC_FOLDER
 from metrics_book.semantic_rules.aml import AmlReadError
 
 _FOLDERS = {
@@ -78,6 +80,8 @@ _FOLDERS = {
 # What the tests of every action rest on: the people, who may read what, the policies
 # they share, and the core's version, which stack.yml pins.
 _SHARED_FILES = (PEOPLE, DOMAINS_FILE, STACK_FILE)
+# The cases are made from the models, the metrics and the record types too.
+_SHARED_FOLDERS = (SEMANTIC_FOLDER, "records")
 _SHARED = "shared"
 # All a handler's test reads. A link stays a link, so nothing outside is copied in.
 _READ_BY_TESTS = ("actions", "connections", HANDLERS, ACTION_TESTS)
@@ -106,7 +110,9 @@ def _place(path: Path) -> tuple[Path, str] | None:
     folder = inside.parent.as_posix()
     if _FOLDERS.get(folder) == path.suffix:
         return home, folder
-    if inside.as_posix() in _SHARED_FILES or inside.is_relative_to(POLICIES):
+    if inside.as_posix() in _SHARED_FILES or any(
+        inside.is_relative_to(shared) for shared in (POLICIES, *_SHARED_FOLDERS)
+    ):
         return home, _SHARED
     return None
 
@@ -353,15 +359,26 @@ def decision_findings(
     tested = [
         name for name, document in actions.items() if _asks_who(home, name, document)
     ]
+    people_read = True
     try:
         if tested:
             read_people(home)
     except RefusalError as error:
         yield from (_finding(home, each, PEOPLE) for each in error.refusals)
-        tested = []
+        tested, people_read = [], False
     try:
         cases, faults, people = scenarios(home, tested) if tested else ([], [], [])
         found += faults
+        # Whatever the reason, a policy that nothing asked about is not proven.
+        judged = {case.action for case in cases} | {each.action for each in found}
+        unjudged = [
+            name
+            for name, document in actions.items()
+            if "policy" in document and name not in judged
+        ]
+        if unjudged and people_read:
+            why = f"No test of it became a question. Add a who: from {PEOPLE} to one."
+            yield _warning(_unasked(home, unjudged, why))
         found += [Found(tested[0], refusal) for refusal in people]
         if cases:
             api = _images(home)["api"]
@@ -388,11 +405,16 @@ def _name_own_build(image: ProofImage) -> None:
 
 
 def _asks_who(home: Path, name: str, document: Mapping[str, Any]) -> bool:
-    """Whether a test says who presses, as any of an action on a record does."""
+    """Whether a test says who presses, as any of an action on a record does. A file
+    that does not read is asked too, so that what is wrong with it is said."""
     if not _tested(home, ACTION_TESTS, name):
         return False
-    written = (home / ACTION_TESTS / f"{name}.yml").read_text(errors="replace")
-    return "who:" in written or "records" in document["target"]
+    if "records" in document["target"]:
+        return True
+    try:
+        return any("who" in test for test in read_tests(home, name))
+    except _UNREADABLE:
+        return True
 
 
 def _unasked(home: Path, names: list[str], why: str) -> dict[str, object]:
