@@ -46,6 +46,17 @@ screens:
 #       units: { type: integer, label: On order, unit: units }
 #       expected: { type: date, label: Expected }
 
+# A piece of this app's screen as a block of a page. Take the # away, and add to
+# a section's blocks of that dimension's entity page:
+#   - app: { view: app_starter.open_orders, height: 240 }
+# The open entity's key stands for {key}. For another page, leave out `entity`
+# and {key}.
+# views:
+#   open_orders:
+#     path: "/views/open-orders?product={key}"
+#     entity: products.product_name
+#     permission: see_orders
+
 # What else the app may ask for. Take the # away and name what your project has.
 # attributes: [markets]            # row values the server gets about the person
 # records: [product_note]          # record types the page may read

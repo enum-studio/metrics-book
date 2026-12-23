@@ -93,6 +93,7 @@ export function openBridge({
   origin,
   hello,
   calls,
+  unlisted,
   onOpen,
   onClose,
 }: {
@@ -102,6 +103,8 @@ export function openBridge({
   origin: string;
   hello: () => Hello;
   calls: Readonly<Record<string, Call>>;
+  /** The refusal of a call outside `calls`, where "no such call" would mislead. */
+  unlisted?: (call: string) => CallRefused;
   /** The app's page has its port. */
   onOpen: () => void;
   /** The port closed while the frame stands. */
@@ -167,7 +170,10 @@ export function openBridge({
     waiting += 1;
     try {
       if (run === undefined)
-        throw new CallRefused("unknown_call", "There is no such call.");
+        throw (
+          unlisted?.(call) ??
+          new CallRefused("unknown_call", "There is no such call.")
+        );
       const value = await run(args, signal);
       post({ id, ok: true, value: value ?? null });
     } catch (error) {

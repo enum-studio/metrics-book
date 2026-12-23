@@ -169,8 +169,30 @@ async function load() {
   }
 }
 
+/** On a page of the project this is a view (`views` in the app's file). */
+const inView = location.pathname.startsWith("/views/");
+
+/** What is still on its way, for the page's product where it names one. */
+async function loadView() {
+  again.hidden = true;
+  try {
+    const { orders } = await ask<{ orders: Order[] }>(
+      `/view-data/open_orders${location.search}`,
+    );
+    list.replaceChildren(...orders.map((order) => drawn(order, false)));
+    list.hidden = false;
+    status.textContent = orders.length === 0 ? "Nothing is on its way." : "";
+  } catch (error) {
+    again.hidden = false;
+    status.textContent = words(error);
+  }
+  // The block as high as what is drawn, within what a view may ask.
+  const drawnHeight = Math.ceil(document.body.getBoundingClientRect().height);
+  await mb.height(Math.min(800, Math.max(60, drawnHeight)));
+}
+
 /** Each half reads and fails on its own, so one never holds the other back. */
-const show = () => Promise.all([load(), loadNumbers()]);
+const show = () => (inView ? loadView() : Promise.all([load(), loadNumbers()]));
 
 mb.ready.then(
   (opened) => {
