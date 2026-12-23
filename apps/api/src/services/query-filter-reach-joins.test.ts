@@ -208,6 +208,12 @@ const undecided: Case[] = [
     true,
   ],
   [
+    "a switch after conditions in brackets",
+    `case(when: (${N_ORDERS} > 1) and (${N_RETURNS} > 1) | ${DAY_OFF}, then: 1, else: 0)`,
+    DAY,
+    true,
+  ],
+  [
     "a switch after a comparison",
     `case(when: ${N_ORDERS} > ${N_RETURNS} | ${DAY_OFF}, then: 1, else: 0)`,
     DAY,
