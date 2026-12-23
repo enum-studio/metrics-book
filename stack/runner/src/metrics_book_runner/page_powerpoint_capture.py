@@ -50,7 +50,8 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
         .filter((cell, index) => index !== action).map((cell, index) =>
           // A part stands under its row, set in as the page sets it in.
           (index === 0 && row.classList.contains('data-part') ? '    ' : '')
-            + text(cell)));
+            // A table with cards for a narrow place holds its headings twice.
+            + text(cell.querySelector(':scope > .data-heading') ?? cell)));
   };
   // The Total and the line on parts left out stand last, whatever is cut above.
   const closing = block => {
