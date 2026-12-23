@@ -503,6 +503,7 @@ def test_a_definition_file_the_sample_lacks_is_refused(sample_project: Path) -> 
         "access/apps.yml",
         "apps/purchasing.yml",
         "handlers/publish_product.py",
+        "shell/tabs.js",
     }
     for relative in relatives:
         (sample_project / relative).parent.mkdir(exist_ok=True)

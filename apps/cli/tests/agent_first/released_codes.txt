@@ -778,6 +778,13 @@ shell.screen_audience
 shell.section_unknown
 shell.sections_without_ui
 shell.setting_unknown
+shell.template_behind
+shell.template_class
+shell.template_exists
+shell.template_literal
+shell.template_missing
+shell.template_name
+shell.template_unsafe
 shell.unknown_default
 sign_in_line_control_character
 sign_in_line_length

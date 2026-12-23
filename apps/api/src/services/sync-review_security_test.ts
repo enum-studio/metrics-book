@@ -359,7 +359,7 @@ it("allows a symlink outside covered paths", async () => {
 const PATHS_WITHOUT_APPS = [
   ...definitionPaths.files,
   ...definitionPaths.directories
-    .filter((path) => !["apps", "handlers"].includes(path))
+    .filter((path) => !["apps", "handlers", "shell"].includes(path))
     .map((path) => `${path}/`),
   ".github/CODEOWNERS",
   "CODEOWNERS",
@@ -396,15 +396,19 @@ function inspectFolder(
   });
 }
 
-it("asks no owner for apps and handlers that no reviewed commit holds", async () => {
-  expect(definitionPaths.owners_when_present).toEqual(["apps", "handlers"]);
+it("asks no owner for apps, handlers and shell that no reviewed commit holds", async () => {
+  expect(definitionPaths.owners_when_present).toEqual([
+    "apps",
+    "handlers",
+    "shell",
+  ]);
   expect(
     (await inspectFolder(PATHS_WITHOUT_APPS, [], blob("unused"))).verified,
   ).toBe(true);
 });
 
 it.each(
-  ["apps", "handlers"].flatMap((folder) => [
+  ["apps", "handlers", "shell"].flatMap((folder) => [
     { folder, side: "merged", held: [TIP_TREE] },
     { folder, side: "parent", held: [PARENT_TREE] },
     { folder, side: "both", held: [TIP_TREE, PARENT_TREE] },
@@ -423,7 +427,7 @@ it.each(
   },
 );
 
-it.each(["apps", "handlers"])(
+it.each(["apps", "handlers", "shell"])(
   "refuses a link or a submodule in the parent tree at %s",
   async (path) => {
     for (const [mode, type] of [

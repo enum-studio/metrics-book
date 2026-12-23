@@ -125,6 +125,7 @@ exports[`walks every registered route and refuses every non-allowlisted route be
   "GET /health",
   "GET /inbox",
   "GET /kit-preview",
+  "GET /nav-frame",
   "GET /page-preview",
   "GET /page-preview/assets/*",
   "GET /pages/*",

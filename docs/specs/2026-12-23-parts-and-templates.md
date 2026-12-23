@@ -16,7 +16,9 @@ because an app in the navigation makes the navigation matter more. Both land on
 this is built.
 
 Status: written for the maintainer's review, and changed after a general and a security
-review. P1, P2 and P3 are built on `feature/apps`. P4 is not.
+review. P1, P2 and P3 are built on `feature/apps`. Of P4 a project's own drawing, its
+frame, its checks and `mb shell template` are built. `mb shell preview`, the tests of
+D8 and the browser measurements of D4 are not.
 
 ## The design on one page
 
@@ -58,11 +60,11 @@ kept by tests that run on a project's template as they run on ours.
 | Where a page's parts stand | | a page's `layout:` | `standard`, `fill` | project layouts and `styles.css` are [designed](2026-12-18-page-layouts.md), not built |
 | A section, such as Goals | yes, `ui.sections.off` | | | no |
 | The front screen of a section, such as Home | with its section | Home's metrics | | no |
-| **Side navigation** | no | groups, order, icons, badges | no | **no** |
-| **Top bar on a phone** | no | no | no | **no** |
+| **Side navigation** | no | groups, order, icons, badges, `hide`, `place` | `top`, `none` | yes, `shell/<name>.js`, in a sandboxed frame |
+| **Top bar on a phone** | no | no | no | only its menu, by the same drawing |
 | The whole frontend | yes, `ui.enabled` | | | yes, but it can only read |
 
-The bold rows are the gap this spec closes first. The rest gets the same words, so a
+The bold rows are the gap this spec closed first. The rest gets the same words, so a
 project learns the choice once.
 
 ## Decisions
@@ -86,6 +88,12 @@ parts:
 |---|---|---|
 | `nav` | the navigation beside or above the screen, and in the phone's menu | settings, template, own drawing |
 | `home`, `catalog`, `goals`, `questions`, `reports` | the front screen of the section | `screen` |
+
+- **A drawing of the project's own takes two more settings.** `template:` names
+  `shell/<name>.js` (lower case letters, digits and underscores, a letter first).
+  `place` is `side`, the default, or `top`. `size` is in px: the width of a side
+  drawing, 56 to 480 and 256 when left out, or the height of a top one, 40 to 120 and
+  56 when left out. With `side`, `top` or `none` both are refused.
 
 - **`hide` takes a button or list out of the navigation.** Its screen still opens by
   address and from links. `ui.sections.off` keeps its meaning: a section that is off is
@@ -184,17 +192,24 @@ one. The apps spec does not wait for it.
 ### D4. A project's own drawing runs in a frame
 
 `shell/<name>.js` runs in a sandboxed frame with `allow-scripts` alone, as a drawn block
-does, with its runtime: kit, theme tokens, fonts, hover box, and light and dark. A script
-in our own page would run with the person's session, and that rule does not change.
+does, with the kit, theme tokens, fonts, and light and dark. A script in our own page
+would run with the person's session, and that rule does not change.
+
+The script is UTF-8, a regular file and at most 262144 bytes, the block script limit.
+It travels in the page catalog and in `GET /api/v1/shell`:
+`parts.nav = {template, place, size, hide, order, code: {text, sha256}}`, with `place`
+and `size` always filled in. A project without a script gets the answer it got before.
 
 | The script gets | The script may ask |
 |---|---|
-| `Anfra.nav`: the object of D2, which says `place` (`side`, `top` or `menu`) and `compact`, and the part's `settings` | `mb.go(id)`: open an entry |
-| `mb.onNav(draw)`: called again when any of it changes | `mb.tool("search")`: open search, alerts or help |
-| `width` and `height` | `mb.fold(id, open)`, `mb.compact(true)`, `mb.team(id)`: remembered for the person |
+| `Anfra.nav`: the object of D2, which says `place` (`side`, `top` or `menu`) and `compact`, and `settings` (`place`, `size`, `hide`, `order`) | `mb.go(id)`: open an entry |
+| `mb.onNav(draw)`: called now and again when any of it changes | `mb.tool(name)`: open search, alerts or help, or make a new section |
+| `mb.width` and `mb.height` | `mb.fold(id, open)`, `mb.compact(bool)`, `mb.team(id)`: remembered for the person |
+| `mb.icon(name)`: an SVG element for an icon the object names | |
 
-- **It asks by `id`.** The host opens an entry only if it is in the object it sent, and
-  only after a fresh press inside that frame.
+- **It asks by `id`.** The five calls on the right act only after a fresh press inside
+  that frame, one act for one press, and only on an id, tool or team in the object last
+  sent.
 - **The runtime makes the links.** The script marks an element with
   `data-mb-entry="<id>"`, and the runtime gives it the address, its place in the Tab
   order, Enter, `aria-current`, and a new tab on a middle or a modified click, which the
@@ -208,13 +223,22 @@ in our own page would run with the person's session, and that rule does not chan
   the help says what it found.
 - **Its place is the layout's.** `side` is 56 to 480 px wide, `top` 40 to 120 px high.
   Below 1024 the host's bar has the menu button, and the same script draws `menu`.
-- **It cannot take the app down.** When a script throws, or has drawn nothing after 2
-  seconds, the host puts our `side` in its place and the person goes on working. Whether
-  an endless loop in the frame can freeze our page depends on the browser. P4 tests it.
+- **It cannot take the app down.** When a script throws (any uncaught error or
+  rejection, at any time), or has drawn nothing 2 seconds after it was started, the host
+  puts ours of the same place, `side` or `top`, in its place and the person goes on
+  working, until the script, person, access or view changes. The timer does not run
+  while the page or the frame is hidden. Drawn means the body holds something with a
+  size. Whether an endless loop in the frame can freeze our page depends on the browser.
+  That is not measured yet.
 - **It is made again** when the person, their access, viewing as someone or the
-  declaration changes, so nothing of one person's navigation is left for the next.
-- **Its own document, with a tighter policy than a report's:** no script from a CDN, no
-  `unsafe-eval`, no data call and no record call. A browser has one way out of such a
+  script's hash changes, so nothing of one person's navigation is left for the next.
+- **Its own document, `GET /nav-frame`, with a tighter policy than a report's:** no
+  script from a CDN, no `unsafe-eval`, no data call and no record call. It takes the
+  credentials `/report-frame` takes, and its whole policy is `default-src 'none';
+  script-src 'unsafe-inline'; style-src https://cdn.jsdelivr.net 'unsafe-inline';
+  font-src <origin>/brand/fonts/ https://cdn.jsdelivr.net data:; img-src data:;
+  connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none';
+  base-uri 'none'; frame-ancestors 'self'`. A browser has one way out of such a
   frame that no policy closes, a WebRTC lookup, which [the reports
   decision](../decisions/reports.md) measured. The frame knows the
   names and counts of private apps, so they could leave that way too. The file is reviewed
@@ -268,7 +292,7 @@ writes their own under names without `mb-`.
 
   | Where | A colour or size typed by hand | A class starting with `mb-` that we lack |
   |---|---|---|
-  | A block, a navigation or a report in the project | refused, with the token | refused, with the nearest |
+  | A block, a navigation or a report in the project | refused, with the token | refused, with the nearest. Built for a navigation |
   | An app of its own | reported by `mb apps preview`, never refused | reported, with the nearest |
 
   An app's look is its maker's. We say what will not follow the project's colours, and
@@ -320,7 +344,7 @@ So the answer to "where does a best practice go" is always one of three, in this
 
 ### D8. A template passes the tests ours pass
 
-`mb shell preview` draws the project's navigation with the project's own entries at 1920,
+Not built yet. `mb shell preview` draws the project's navigation with the project's own entries at 1920,
 1280, 768 and 375, in light and dark, and runs the part's rules in a real browser:
 
 - every entry and tool is reached with Tab and opened with Enter, in reading order;
@@ -340,11 +364,13 @@ network calls.
 |---|---|
 | `mb shell parts` | each part, what the project chose, and what else it could choose |
 | `mb shell template new tabs` | writes `shell/tabs.js`: a working navigation of about 40 lines on the contract |
-| `mb shell template copy side` | a copy of ours to change, which records its source; `mb check` says when ours has changed since |
-| `mb shell preview` | the pictures and the tests of D8 |
+| `mb shell template copy side` | writes `shell/side.js`, a copy of ours to change, whose first line records its source; `mb check` says when ours has changed since |
+| `mb shell preview` | the pictures and the tests of D8. Not built yet |
 | `mb help parts nav` | the contract, settings and rules |
 
-Settings come before a copy: a copy stops getting our fixes, and the help says so.
+Neither `template` command overwrites a file or edits `shell.yml`: both print the line
+to add, and both take `--dry-run` and `--json`. Settings come before a copy: a copy
+stops getting our fixes, and the help says so.
 
 ## Checks
 
@@ -352,9 +378,14 @@ Settings come before a copy: a copy stops getting our fixes, and the help says s
 |---|---|---|
 | `shell.part_unknown`, `shell.setting_unknown` | a name we lack | refused, with the nearest |
 | `shell.part_choice` | a choice the part does not have, such as `nav: {off: true}` | refused, with the choices |
-| `shell.template_missing`, `shell.template_unsafe` | no such file; a network call, storage or an import in it | refused |
+| `shell.template_missing` | no such file, a link, over 262144 bytes, or not UTF-8 | refused |
+| `shell.template_unsafe` | `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `RTCPeerConnection`, `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie` or `import` in it, comments that start a line apart | refused |
 | `shell.template_literal`, `shell.template_class` | a typed colour or size; an `mb-` class we lack | refused, with the token or class |
-| `shell.template_behind` | ours changed since the copy | noted, with the difference |
+| `shell.template_behind` | the first line of a copy names another hash than our shipped drawing has | noted |
+| `codeowners.coverage` | `shell/` has a script and no owner | warned |
+
+These read `shell/*.js` alone, never `blocks/`, so no existing project starts failing.
+They help the maker. The frame and its policy are the boundary.
 | `shell.screen_audience` | fewer people may open the replacement than see the section | warned |
 
 ## Security

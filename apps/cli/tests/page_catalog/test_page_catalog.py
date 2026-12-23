@@ -377,6 +377,7 @@ def test_unresolved_or_ambiguous_metric_refuses(
     [
         "pages",
         "blocks",
+        "shell",
         "actions",
         "records",
         "connections",

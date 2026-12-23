@@ -49,6 +49,7 @@ def semantic_root_of(path: Path) -> Path | None:
             TERMS_FOLDER,
             "pages",
             "blocks",
+            "shell",
             "goals",
             *WRITE_FOLDERS,
         ) and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS):

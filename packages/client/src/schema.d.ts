@@ -30203,10 +30203,16 @@ export interface operations {
             }[];
             parts?: {
               nav?: {
+                code?: {
+                  sha256: string;
+                  text: string;
+                };
                 hide: string[];
                 order: string[];
                 /** @enum {string} */
-                template: "side" | "top" | "none";
+                place?: "side" | "top";
+                size?: number;
+                template: ("side" | "top" | "none") | string;
               };
               screens?: {
                 catalog?:

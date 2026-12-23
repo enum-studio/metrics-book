@@ -426,6 +426,7 @@ def test_jobs_image_copies_every_reviewed_definition(
         "shell.yml",
         "pages",
         "blocks",
+        "shell",
         "actions",
         "records",
         "connections",
@@ -748,6 +749,7 @@ def test_jobs_context_admits_only_page_and_write_definitions(
         "pages/overview.yml",
         "pages/partners/[partner].yml",
         "blocks/chart.js",
+        "shell/tabs.js",
         *(
             f"{root}/contact.yml"
             for root in ("actions", "records", "connections", "apps", "alerts")
@@ -780,6 +782,10 @@ def test_jobs_context_admits_only_page_and_write_definitions(
         "apps/nested/contact.yml",
         "handlers/nested/contact.py",
         "handlers/contact.sh",
+        "shell/tabs.js/note.txt",
+        "shell/nested/tabs.js",
+        "shell/tabs.ts",
+        "shell/note.md",
         "alerts/nested/contact.yml",
     }
     for relative in admitted | refused:
@@ -870,6 +876,8 @@ def test_the_jobs_context_admits_every_reviewed_definition(
         if path == "semantic"
         else "blocks/chart.js"
         if path == "blocks"
+        else "shell/tabs.js"
+        if path == "shell"
         else "handlers/definition.py"
         if path == "handlers"
         else f"{path}/definition.yml"

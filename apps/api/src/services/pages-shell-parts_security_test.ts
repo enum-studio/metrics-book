@@ -140,6 +140,43 @@ it("carries the navigation and the screens the person may open", async () => {
   });
 });
 
+it("carries an own navigation script as the catalog holds it", async () => {
+  const nav = {
+    template: "shell/tabs.js",
+    place: "top",
+    size: 64,
+    hide: [],
+    order: [],
+    code: { text: "mb.onNav(() => {});", sha256: "a".repeat(64) },
+  };
+
+  const answer = await read({ parts: { nav } });
+
+  expect(answer.parts).toEqual({ nav });
+});
+
+it.each([
+  ["a path outside shell/", { template: "shell/../stack.js" }],
+  ["a script with no code", { code: undefined }],
+  [
+    "text over the limit",
+    { code: { text: "é".repeat(131_073), sha256: "a".repeat(64) } },
+  ],
+  ["a size nothing draws", { size: 4000 }],
+])("refuses a catalog with %s", (_what, changed) => {
+  const nav = {
+    template: "shell/tabs.js",
+    place: "side",
+    size: 256,
+    hide: [],
+    order: [],
+    code: { text: "", sha256: "a".repeat(64) },
+    ...changed,
+  };
+
+  expect(shellParts.safeParse({ nav }).success).toBe(false);
+});
+
 it("decides a front screen's page with the others, in no group too", async () => {
   const { pageService, asked } = service({ parts: { screens } });
   const without = service();
