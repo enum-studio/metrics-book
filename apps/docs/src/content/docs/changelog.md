@@ -32,6 +32,8 @@ There is a database migration, which the api applies when it starts.
 - When two readers ask at the same moment for a query result that was never finished, both are now told to run the query again (`result_publication_failed`). One of them used to be told to try again shortly
 - A tile whose metric has no date stays on a partner's, store's or client's page and says "No value". It used to be listed under "Doesn't apply here"
 - Ending all sessions of a person with more than a hundred old ones now ends every live one. It used to look at a hundred only
+- Reports, page pictures and exports are drawn by Chromium 161, up from 156. The api, the runner, the web app and `mb` move to the newest minor versions of the libraries they use.
+- `mb` refuses an empty label file or shell file with a message that names the file. It used to stop with a Python error.
 
 - Data sources says where each source stands:
   - A source marked `frozen:` reads "One-time copy, 30 Jun 2024". The day comes from the new `copied_on: 2024-06-30` in its `pipeline.yml`.

@@ -493,7 +493,7 @@ export function LineView({
             // would clip: this one is a page-level element that ignores the
             // pointer, so a click still reaches what is under it.
             renderMode: "html",
-            appendToBody: true,
+            appendTo: "body",
             confine: false,
             enterable: false,
             // ECharts glides it after the pointer otherwise, also for a
@@ -562,6 +562,7 @@ export function LineView({
             right: gridRight(),
             top,
             bottom: 8,
+            // eslint-disable-next-line @typescript-eslint/no-deprecated -- its successor measures the labels another way and moves the plot
             containLabel: true,
           },
           tooltip: {

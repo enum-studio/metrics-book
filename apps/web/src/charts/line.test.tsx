@@ -636,7 +636,7 @@ it("draws the sparkline's tooltip outside the chart, ignoring the pointer, with 
   expect(tooltip).toMatchObject({
     trigger: "axis",
     renderMode: "html",
-    appendToBody: true,
+    appendTo: "body",
     enterable: false,
     axisPointer: { type: "none" },
   });

@@ -114,7 +114,7 @@ Newest set that works together on 25 October 2026:
 | Policies | `ghcr.io/cerbos/cerbos:0.58.0`, `@cerbos/http@0.30.1` | |
 | UI | `react@19.3.1`, `vite@8.3.7`, `@tanstack/react-router@1.170.46`, `@tanstack/react-query@5.104.5`, `tailwindcss@4.3.3`, `@xyflow/react@12.12.0`, Radix primitives | |
 | Docs | Astro 7, `@astrojs/starlight@0.42.7` | Starlight's peer range is `astro ^7.2.10`. |
-| CLI | `typer==0.27.3`, `httpx==0.28.1` | |
+| CLI | `typer==0.27.3`, `httpx==0.29.0` | |
 | Brand rasteriser | `resvg-py==0.5.0` | A wheel with the renderer inside for macOS arm64 and Linux x86_64 and arm64: no system library. Draws the brand icons and the preview. |
 | Brand locales | `babel==2.18.0` | The CLDR locales a brand's `locale` is checked against (`localedata.locale_identifiers`, CLDR data bundled in that release). Already in the lock through dbt-core; pinned for the CLI because `mb` imports it. Currencies are checked against the active ISO 4217 codes in `brand/check.py`. |
 | Report font: Inter | `@fontsource-variable/inter@5.2.5` | `index.css` from `cdn.jsdelivr.net/npm/`, `sha384-ZTIcl2CmY0wyM9ANOhomBco7rEUIlWztf6lGcLKCocKUrIgGCsfisuZyE+hadW8K`. `mb fmt` writes it into each report. |
