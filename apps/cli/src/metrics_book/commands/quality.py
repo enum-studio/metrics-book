@@ -13,6 +13,7 @@ from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import ProjectError, find_root
 from metrics_book.quality import score
 from metrics_book.quality.build import manifest_for, quality_document
+from metrics_book.quality.questions import ask_questions, questions_text
 from metrics_book.remote.client import execute_read
 from metrics_book.remote.options import UrlOption
 
@@ -256,6 +257,15 @@ def command(
             "dbt parse.",
         ),
     ] = None,
+    questions: Annotated[
+        bool,
+        typer.Option(
+            "--questions",
+            help="Ask each block's own questions of the search over the API, and "
+            "list those that do not bring their block to the top 5. No score is "
+            "read.",
+        ),
+    ] = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
@@ -284,6 +294,15 @@ def command(
     A project sets its documentation templates under documentation: in
     conventions.yml.
 
+    With --questions it shows whether search can tell the project's blocks
+    apart. It reads each page of the working tree that asks something from the
+    api, asks every question the api serves there with kinds=block, and lists
+    the ones whose own block is not among the first 5, with what came instead.
+    It shows the questions you have deployed, as you see the pages; run it
+    against mb dev with --url to try an edit first. It makes one search per
+    question, which counts against your query limit of 60 a minute, so it
+    waits where the api says to. A pass does not show that people ask that way.
+
     Example: mb quality --fixable --type metric --json
     """
     if kind is not None and kind not in TYPES:
@@ -297,6 +316,21 @@ def command(
         raise _usage(
             "manifest", str(manifest), "--manifest belongs to --local.", "Add --local."
         )
+    if questions:
+        if local or fixable or kind is not None or area is not None:
+            raise _usage(
+                "questions",
+                "true",
+                "--questions asks the api's search and reads no score, so it "
+                "takes only --url and --json.",
+                "Use mb quality --questions alone.",
+            )
+        try:
+            root = find_root()
+        except ProjectError as error:
+            raise project_unusable(error) from error
+        asked = ask_questions(root, url)
+        emit("quality", asked, json_output=json_output, text=questions_text(asked))
     result = (
         _local(manifest, kind, area, fixable)
         if local

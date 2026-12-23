@@ -287,3 +287,7 @@ documentation:
   have every section asked for. It weighs as much as one of the page's own
   sections. The score the app shows counts no blocks, so that it tells nobody of
   a block they may not see.
+- `mb quality --questions` shows whether search can tell your blocks apart. It
+  asks every block's own questions of your deployed search and lists those that
+  do not bring their block to the top 5. It asks once per question, against your
+  limit of 60 queries a minute, so a large project takes a few minutes.

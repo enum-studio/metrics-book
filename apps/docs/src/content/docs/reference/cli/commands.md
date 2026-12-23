@@ -4089,6 +4089,7 @@ mb quality [OPTIONS]
 - `--type VALUE`: Only metric, model, dataset, source or page resources.
 - `--area VALUE`: Only metrics in this area.
 - `--manifest VALUE`: With --local, read this dbt manifest.json instead of running dbt parse.
+- `--questions`: Ask each block's own questions of the search over the API, and list those that do not bring their block to the top 5. No score is read. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 

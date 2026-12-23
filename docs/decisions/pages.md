@@ -1083,6 +1083,12 @@ differ from the change base. What it shows is what a saved block's key is made
 of, with a table's rows and a map's points, computed from the page file. It is a
 warning: a question can still be true after the change.
 
+`mb quality --questions` asks each question of the project's own search (T7).
+The questions and places come from each page as the api serves it to the
+reader, so they are the ones search holds. It is a flag, not part of every `mb
+quality`, since it makes one search per question against the reader's query
+limit.
+
 ## A reader chooses a chart's step
 
 A trend opens on the step its author set, and a menu beside Chart and Table
