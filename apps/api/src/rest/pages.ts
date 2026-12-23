@@ -137,9 +137,9 @@ const frontScreen = z.union([
 const shellPartsAnswer = z.object({
   nav: z
     .object({
-      /** side, top or none, or the project's own script, shell/<name>.js. */
+      /** side or none, or the project's own script, shell/<name>.js. */
       template: z.union([
-        z.enum(["side", "top", "none"]),
+        z.enum(["side", "none"]),
         z.string().regex(/^shell\/[a-z][a-z0-9_]*\.js$/u),
       ]),
       /** Where the host stands an own script. Only with one, as are size and code. */

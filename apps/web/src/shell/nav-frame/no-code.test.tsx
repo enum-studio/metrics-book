@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 it.each(["side", "top"] as const)(
-  "draws ours at the %s and says so to an administrator",
+  "draws ours at the side for a drawing at the %s, and says so",
   async (place) => {
     await openAt("/", (client) => {
       client.setQueryData(shellQuery.queryKey, {
@@ -41,9 +41,10 @@ it.each(["side", "top"] as const)(
         me === undefined ? me : { ...me, may_admin: true },
       );
     });
-    const ours =
-      place === "top" ? "header.top-nav" : "aside[aria-label=Navigation]";
-    await expect.poll(() => document.querySelector(ours)).not.toBeNull();
+    await expect
+      .poll(() => document.querySelector("aside[aria-label=Navigation]"))
+      .not.toBeNull();
+    expect(document.querySelector("header.top-nav")).toBeNull();
     await expect
       .poll(() => document.querySelector("[role=status]")?.textContent)
       .toContain("did not start");

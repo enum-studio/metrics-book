@@ -105,7 +105,7 @@ describe("a project's own drawing", () => {
   const choice = (more: Parameters<typeof ownParts>[0] = {}) =>
     navChoice({ ...SHELL, parts: ownParts(more) });
 
-  it("carries the script, its place and its size, and ours of the same place", () => {
+  it("carries the script, its place and its size", () => {
     expect(choice().own).toMatchObject({
       template: "shell/tabs.js",
       place: "side",

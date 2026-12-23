@@ -30742,7 +30742,7 @@ export interface operations {
                 /** @enum {string} */
                 place?: "side" | "top";
                 size?: number;
-                template: ("side" | "top" | "none") | string;
+                template: ("side" | "none") | string;
               };
               screens?: {
                 catalog?:

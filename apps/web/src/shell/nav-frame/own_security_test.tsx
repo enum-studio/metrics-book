@@ -143,7 +143,7 @@ it("makes the frame again for another person, access, view or script, and for no
 });
 
 it.each(["side", "top"] as const)(
-  "puts ours at the same place when a drawing at the %s fails, until its script changes",
+  "puts ours at the side when a drawing at the %s fails, until its script changes",
   async (place) => {
     const { client } = await chosen(ownParts({ place }));
     await expect.poll(drawing).toBeDefined();
@@ -151,11 +151,27 @@ it.each(["side", "top"] as const)(
       document.querySelector<HTMLElement>("[data-drawing]")?.click();
     });
     expect(drawing()).toBeUndefined();
-    const ours =
-      place === "top" ? "header.top-nav" : "aside[aria-label=Navigation]";
     await expect
-      .poll(() => document.querySelector(`${ours} [data-settings-link]`))
+      .poll(() =>
+        document.querySelector(
+          "aside[aria-label=Navigation] [data-settings-link]",
+        ),
+      )
       .not.toBeNull();
+    expect(document.querySelector("header.top-nav")).toBeNull();
+    // The column is there, so its shortcut is too, whatever the project chose.
+    const collapsed = () =>
+      document.querySelector("aside[aria-label=Navigation][data-compact]");
+    const press = () =>
+      change(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "[", bubbles: true }),
+        );
+      });
+    await press();
+    await expect.poll(collapsed).not.toBeNull();
+    await press();
+    await expect.poll(collapsed).toBeNull();
     await change(() =>
       client.setQueryData(
         shellQuery.queryKey,
@@ -389,21 +405,27 @@ it("folds a section of Guides, as every group the drawing is told is open", asyn
   await expect.poll(() => section()?.open).toBe(false);
 });
 
-it("draws ours, and keeps it, when the shell cannot be read for a remembered drawing", async () => {
-  localStorage.setItem("mb-nav-template", "own:side:256");
-  vi.spyOn(api, "GET").mockRejectedValue(new Error("The shell is down."));
-  await openAt("/", (client) => {
-    client.removeQueries({ queryKey: shellQuery.queryKey });
-    // Read for real: each new reader of a failed query asks for it again.
-    client.setQueryDefaults(shellQuery.queryKey, {
-      enabled: true,
-      retry: false,
+it.each(["own:side:256", "own:top:56"])(
+  "draws ours at the side, and keeps it, when the shell cannot be read for a remembered %s",
+  async (remembered) => {
+    localStorage.setItem("mb-nav-template", remembered);
+    vi.spyOn(api, "GET").mockRejectedValue(new Error("The shell is down."));
+    await openAt("/", (client) => {
+      client.removeQueries({ queryKey: shellQuery.queryKey });
+      // Read for real: each new reader of a failed query asks for it again.
+      client.setQueryDefaults(shellQuery.queryKey, {
+        enabled: true,
+        retry: false,
+      });
     });
-  });
-  const ours = () =>
-    document.querySelector("aside[aria-label=Navigation] [data-settings-link]");
-  await expect.poll(ours).not.toBeNull();
-  const drawn = ours();
-  await act(() => new Promise((done) => setTimeout(done, 200)));
-  expect(drawn?.isConnected).toBe(true);
-});
+    const ours = () =>
+      document.querySelector(
+        "aside[aria-label=Navigation] [data-settings-link]",
+      );
+    await expect.poll(ours).not.toBeNull();
+    const drawn = ours();
+    await act(() => new Promise((done) => setTimeout(done, 200)));
+    expect(drawn?.isConnected).toBe(true);
+    expect(document.querySelector("header.top-nav")).toBeNull();
+  },
+);

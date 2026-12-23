@@ -203,10 +203,11 @@ it("draws ours before the shell answers, unless this front was replaced", async 
   expect(title()).not.toBe("Home");
 });
 
-it("draws the navigation over the screen when the project chose top", async () => {
-  await chosen({ nav: { template: "top", hide: [], order: [] } });
+it("draws a bar with no list and no column when the project chose none", async () => {
+  await chosen({ nav: { template: "none", hide: [], order: [] } });
   await expect
-    .poll(() => document.querySelector("header.top-nav"))
+    .poll(() => document.querySelector("header.top-nav a[href='/']"))
     .not.toBeNull();
+  expect(document.querySelector("header.top-nav nav")).toBeNull();
   expect(document.querySelector("aside[aria-label=Navigation]")).toBeNull();
 });

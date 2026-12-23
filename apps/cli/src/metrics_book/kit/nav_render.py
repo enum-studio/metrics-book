@@ -273,7 +273,7 @@ def never_returned(shot: Shot, seconds: int) -> list[Measurement]:
             str(shot.template),
             NEVER_RETURNED.format(seconds),
             f"{shot.template} did not finish, so the preview ended its browser. "
-            "A person's page would freeze or show our navigation.",
+            "A person's page would freeze or show our navigation, at the side.",
             f"Give every loop in {shot.template} an end. Slow work that does "
             "end fits after mb dev up with a higher "
             "KIT_PREVIEW_SCRIPT_SECONDS (2 to 60).",
@@ -306,7 +306,7 @@ def nav_findings(
                 shot.template,
                 said or (STOPPED if stopped else DREW_NOTHING),
                 f"{shot.template} did not start or stopped, so our navigation is "
-                "shown in its place.",
+                "shown in its place, at the side.",
                 _fallback_fix(shot, said=bool(said), stopped=stopped),
                 PROJECT,
             ),

@@ -66,13 +66,10 @@ function ownNav(chosen: object): OwnNav | undefined {
 export function navChoice(shell: Shell | undefined) {
   const chosen = shell?.parts?.nav;
   const own = chosen === undefined ? undefined : ownNav(chosen);
-  const ours =
-    chosen?.template === "top" || chosen?.template === "none"
-      ? chosen.template
-      : "side";
+  const ours = chosen?.template === "none" ? "none" : "side";
   const hidden: readonly string[] = chosen?.hide ?? [];
   return {
-    /** Ours, by name; for a project's own drawing, ours of the same place. */
+    /** Ours, by name; for a project's own drawing, the place it takes. */
     template: own?.place ?? ours,
     own,
     /** `none` is the logo and the account button: no list and no button. */

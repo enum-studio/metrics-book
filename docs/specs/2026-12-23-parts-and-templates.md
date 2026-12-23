@@ -29,7 +29,7 @@ touching the others:
 | **Use ours** | nothing | everything |
 | **Turn it off** | `off: true` | the rest of the screen closes up around it |
 | **Tune it** | `settings:` | the part, and every later fix |
-| **Pick another of ours** | `template: top` | the same |
+| **Pick another of ours** | `template: none` | the same |
 | **Draw it** | `template: <its own script>` | the data, access, behaviour, words and tests |
 | **Put a screen of its own there** | `screen: {page: ...}`, an HTML app or an app | the navigation, access and address around it |
 
@@ -59,7 +59,7 @@ kept by tests that run on a project's template as they run on ours.
 | Where a page's parts stand | | a page's `layout:` | `standard`, `fill` | project layouts and `styles.css` are [designed](2026-12-18-page-layouts.md), not built |
 | A section, such as Goals | yes, `ui.sections.off` | | | no |
 | The front screen of a section, such as Home | with its section | Home's metrics | | no |
-| **Side navigation** | no | groups, order, icons, badges, `hide`, `place` | `top`, `none` | yes, `shell/<name>.js`, in a sandboxed frame |
+| **Side navigation** | no | groups, order, icons, badges, `hide` | `none` | yes, also over the screen (`place: top`), `shell/<name>.js`, in a sandboxed frame |
 | **Top bar on a phone** | no | no | no | only its menu, by the same drawing |
 | The whole frontend | yes, `ui.enabled` | | | yes, but it can only read |
 
@@ -75,7 +75,7 @@ project learns the choice once.
 ```yaml
 parts:
   nav:
-    template: side            # ours: side, top, none. Or the project's own shell/<name>.js
+    template: side            # ours: side, none. Or the project's own shell/<name>.js
     settings:
       hide: [resources, help] # also: search, alerts, teams, space
       order: [search, home, teams]
@@ -92,7 +92,12 @@ parts:
   `shell/<name>.js` (lower case letters, digits and underscores, a letter first).
   `place` is `side`, the default, or `top`. `size` is in px: the width of a side
   drawing, 56 to 480 and 256 when left out, or the height of a top one, 40 to 120 and
-  56 when left out. With `side`, `top` or `none` both are refused.
+  56 when left out. With `side` or `none` both are refused.
+
+- **A bar over the screen is a drawing of the project's own.** We ship one navigation,
+  at the side, so there is no `template: top`: `mb check` refuses it and says to draw
+  it, with `template: shell/<name>.js` and `place: top`. `mb help parts nav` has a short
+  drawing that passes the preview.
 
 - **`hide` takes a button or list out of the navigation.** Its screen still opens by
   address and from links. `ui.sections.off` keeps its meaning: a section that is off is
@@ -175,7 +180,7 @@ one, since a name and a number already tell that a private app exists.
 
 ### D3. Our own navigation is a template on that contract
 
-`side` and `top` read the contract, their settings and what the host hands them, and
+`side` reads the contract, its settings and what the host hands it, and
 nothing else. The host hands a link by entry, folding, the team switch and the icons
 by name, which the frame's runtime of D4 gives a project's drawing too. It also hands
 two things a frame cannot get, as components: the kit's select and the New section
@@ -228,7 +233,7 @@ and `size` always filled in. A project without a script gets the answer it got b
   Below 1024 the host's bar has the menu button, and the same script draws `menu`.
 - **A script that fails gives ours.** When a script throws (any uncaught error or
   rejection, at any time), or has drawn nothing 2 seconds after it was started, the host
-  puts ours of the same place, `side` or `top`, in its place and the person goes on
+  puts ours in its place, at the side whatever `place` says, and the person goes on
   working, until the script, person, access or view changes. The timer does not run
   while the page or the frame is hidden. Drawn means the body holds something with a
   size. Ours also stands when the frame, the fonts or the brand's pictures have not
@@ -363,7 +368,7 @@ part: nav
 contract: trial-1
 gives: nav.schema.json
 settings: {hide: {type: list, says: Buttons and lists to leave out}}
-templates: [side, top, none]
+templates: [side, none]
 outside: [viewing_bar, account, sample_notice, host_panels]
 rules:
   - id: nav.every_entry_reachable
@@ -485,7 +490,7 @@ On `feature/apps`, beside the steps of the apps spec.
 |---|---|---|---|
 | **P1** | | The navigation object, app entries in `/shell`, `packages/parts/nav.yml` | an entry a person may not open is absent; a frontend's token, a demo visitor and viewing as someone get no app entry |
 | **P2** | P1 | Our navigation as the template `side` | pictures before and after are the same; the lint refuses another import |
-| **P3** | P2; the apps spec's B2 for an app's screen | `parts:` with settings, `top` and `none`, `screen:` for front screens; `mb shell parts` | one case per refusal; four sizes, light and dark; a team's home |
+| **P3** | P2; the apps spec's B2 for an app's screen | `parts:` with settings and `none`, `screen:` for front screens; `mb shell parts` | one case per refusal; four sizes, light and dark; a team's home |
 | **P4** | P2, and the drawn blocks' `mb.tip` | A project's own drawing in its frame; `new`, `copy`, `preview` and the tests of D8 | a drawing with each fault is caught; a crash gives ours; no opening without a press; a change of person; an endless loop, find and link menus in Chrome, Firefox and Safari |
 
 The apps spec's B2 needs P1 alone, and adds its entries there. `/brand/app.css` is built
@@ -493,8 +498,9 @@ in B2, in the layers of D6.
 
 ## Acceptance
 
-1. A project moves its navigation to the top with one line, and turns off the list of
-   metrics and terms with another. Everything else stays.
+1. A project draws its navigation across the top with a script of its own and
+   `place: top`, and turns off the list of metrics and terms with one line. Everything
+   else stays.
 2. An agent that reads only `mb help parts nav` draws a navigation of its own that
    passes `mb shell preview`, with an app and its count in it.
 3. A new kind of entry added to the core later appears in that drawing without a change

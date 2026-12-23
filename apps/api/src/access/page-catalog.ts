@@ -186,7 +186,7 @@ export const shellParts = z.strictObject({
   nav: z
     .union([
       z.strictObject({
-        template: z.enum(["side", "top", "none"]),
+        template: z.enum(["side", "none"]),
         ...navLists,
       }),
       z.strictObject({

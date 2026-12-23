@@ -91,10 +91,18 @@ def found(root: Path) -> dict[str, Problem]:
             "Remove settings",
         ),
         (
-            {"nav": {"template": "tpo"}},
+            {"nav": {"template": "sdie"}},
             "parts.nav.template",
             "shell.part_choice",
-            "top",
+            "side",
+        ),
+        (
+            {"nav": {"template": "top"}},
+            "parts.nav.template",
+            "shell.part_choice",
+            "A bar over the screen is a drawing of your own: template: "
+            "shell/<name>.js with settings: {place: top}, started with mb shell "
+            "template new <name>",
         ),
         (
             {"nav": {"template": "shell/tabs.js"}},
@@ -116,7 +124,7 @@ def found(root: Path) -> dict[str, Problem]:
             "Remove place",
         ),
         (
-            {"nav": {"template": "top", "settings": {"size": 64}}},
+            {"nav": {"template": "none", "settings": {"size": 64}}},
             "parts.nav.settings.size",
             "shell.part_choice",
             "Remove size",
@@ -289,7 +297,7 @@ def test_shell_parts_lists_each_part_its_choice_and_the_others(
 ) -> None:
     (page_project / "apps").mkdir()
     (page_project / "apps/planning.yml").write_text(PLANNING)
-    choose(page_project, {"nav": {"template": "top"}})
+    choose(page_project, {"nav": {"template": "none"}})
 
     code, out = run("shell", "parts", "--json")
     answer = json.loads(out)
@@ -304,8 +312,8 @@ def test_shell_parts_lists_each_part_its_choice_and_the_others(
         "questions",
         "reports",
     ]
-    assert parts["nav"]["chosen"] == {"template": "top"}
-    assert parts["nav"]["choices"]["template"] == ["side", "top", "none"]
+    assert parts["nav"]["chosen"] == {"template": "none"}
+    assert parts["nav"]["choices"]["template"] == ["side", "none"]
     assert parts["home"]["chosen"] is None
     assert "partners/overview" in answer["pages"]
     assert {"app": "planning", "screen": "targets"} in answer["app_screens"]

@@ -157,15 +157,19 @@ the team switch and the icons cross a frame as they are, and a link becomes an i
 the host looks up in the object it sent. The select and the section button are
 components, which a drawing in a frame does not get.
 
-A project chooses its navigation in `parts.nav` (`side`, `top`, `none` or its own
+A project chooses its navigation in `parts.nav` (`side`, `none` or its own
 `shell/<name>.js`, what to hide and which lists come first). Its own script is drawn
 in a sandboxed frame (`GET /nav-frame`). `mb check` reads it for calls, storage and
 typed colours to help its maker; the frame and its policy are the boundary. Hiding and `none` happen while the object is
 made (`nav-contract/choice.ts`), so no template can show what was hidden. With the
 team switcher hidden no team counts as chosen, since nobody could leave one.
-`top` and its host (`nav-top.tsx`) load only for a project that chose them, so
-the others download nothing more. `top` scrolls away with the page: the screens'
-own sticky headers are placed against the top of the window.
+We ship one navigation, at the side. A bar over the screen is a project's own
+drawing with `place: top`, since a second one of ours would be a second thing to
+keep good at every width; where such a drawing fails, ours stands at the side.
+The bar of `none` and its host (`nav-none.tsx`) load only for a project that chose
+it. A bar over the screen scrolls away with the page: the screens' own sticky
+headers are placed against the top of the window. Stop: when projects that draw
+their own bar mostly draw the same one.
 
 A front screen a project replaced is a redirect to the page's or the app
 screen's own address (`front-screen.tsx`). The screens write filters, tabs and
