@@ -162,6 +162,9 @@ resourcePolicy:
 
 ### R3. An agent can write and prove a rule
 
+How tests are written and what is tested without being written is in [proving what was
+built](2026-12-23-proving-what-was-built.md).
+
 - `mb access policies new refund` writes the policy and its test, with one case allowed and
   one refused.
 - `mb check` refuses a `policy:` without a test for both answers, a field or column a policy

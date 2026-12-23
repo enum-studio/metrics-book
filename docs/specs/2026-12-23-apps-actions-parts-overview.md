@@ -1,6 +1,6 @@
 # Apps, actions and parts: what must stay true, 23 December 2026
 
-Four specs belong together and land on one branch:
+Five specs belong together and land on one branch:
 
 - [Apps and their contracts](2026-12-23-apps-and-their-contracts.md): tools with their own
   backend in the navigation, and pages that combine both.
@@ -10,6 +10,8 @@ Four specs belong together and land on one branch:
   part of the frontend.
 - [What an assistant may do](2026-12-23-what-an-assistant-may-do.md): the apps and actions as
   tools of the MCP connector, with rights of their own.
+- [Proving what was built](2026-12-23-proving-what-was-built.md): how an agent tests who may do
+  what, and hears what it has not proven.
 
 This page is the one to read first. It says what Metrics Book is for, what in these specs
 could hurt that in two years, the rules that prevent it, and the order to build in.
@@ -81,7 +83,7 @@ built at once.
 
 | Round | Steps | It is done when |
 |---|---|---|
-| **1. One action and one app, for real** | A1, A2, A3, A5; P1, B1, B2, B3, 8 | somebody creates a product in a real shop from here, under a Cerbos rule of its own; and one real app runs in the navigation with our numbers in it |
+| **1. One action and one app, for real** | A1, A2, A3, A5; P1, B1, B2, B3, 8; T1, T2, T3 | somebody creates a product in a real shop from here, under a Cerbos rule of its own; and one real app runs in the navigation with our numbers in it |
 | **2. They work together** | A4; 7, 8b, 9, 10; P2, P3, P4; 11 (assistants, M1 to M3); then 12 | the three flows of the back office test, a page with both sides, and a project with a navigation of its own. **The branch lands on `main`** |
 | **3. When somebody needs it** | A6; certificates; several rows at once; an assistant that changes something without a press (M4) | each is an ordinary pull request, started by a real use |
 
@@ -97,7 +99,7 @@ project files and policies, and P1 in the web app and the `/shell` answer.
 
 ## Decisions for the maintainer
 
-The recommendations of the four specs, in one place. Work starts as if they were taken, and
+The recommendations of the five specs, in one place. Work starts as if they were taken, and
 none of the first steps rests on them.
 
 | | Decision | Recommended | Needed by |
