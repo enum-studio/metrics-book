@@ -57,6 +57,31 @@ def test_the_catalog_carries_policy_and_decide_on_as_written(refund: Path) -> No
     assert not {"policy", "decide_on"} & actions["create_task"].keys()
 
 
+@pytest.mark.parametrize(
+    ("condition", "warned"),
+    [
+        ('P.attr.asked_via != "assistant"', True),
+        ("P.attr.via == 'assistant'", True),
+        ('P.attr.principal_kind == "assistant"', True),
+        ('P.attr.asked_via in ["assistant", "api"]', True),
+        ('P.attr.asked_via == "browser"', False),
+        ('R.attr.does != "assistant"', False),
+    ],
+)
+def test_a_rule_that_tells_an_assistant_apart_is_warned_about(
+    refund: Path, condition: str, warned: bool
+) -> None:
+    path = refund / "access/policies/actions/refund.yaml"
+    document = yaml.safe_load(path.read_text())
+    rule = document["resourcePolicy"]["rules"][0]
+    rule["condition"] = {"match": {"expr": condition}}
+    path.write_text(yaml.safe_dump(document))
+
+    said = [each for each in found(refund) if each.code == "actions.assistant_door"]
+
+    assert [each.severity for each in said] == (["warning"] if warned else [])
+
+
 def test_a_policy_that_is_named_exists(refund: Path) -> None:
     (refund / POLICY).unlink()
     assert codes(refund) == [("actions.policy_missing", "refund")]

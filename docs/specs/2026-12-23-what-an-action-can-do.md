@@ -225,7 +225,7 @@ tests. A person merges it.
 | Only my own | a policy: `R.attr.row.owner_email == P.attr.email` |
 | Only in this state, or up to this amount | a policy, as in R2 |
 | Only so much in a day | `totals:` and a policy, as in R6 |
-| Only people, or never from an assistant | a policy on `principal_kind` or `asked_via`, which stays `assistant` when the person presses for one. `cli` may be a person or their agent, so it proves neither |
+| Only people, or never from an assistant | a policy on `principal_kind` or `asked_via`, which stays `assistant` when the person presses for one. `cli` may be a person or their agent, so it proves neither. Not yet for assistants: no action comes through their door, and `mb check` warns (`actions.assistant_door`) |
 | Somebody else must approve | an app; or a record that says "asked", and an action on it whose policy refuses the one who asked |
 | Most people should not see that it exists | `roles:`; an app's permission with `sensitive: true` |
 
@@ -247,7 +247,7 @@ wrong?
 | on what | orders in Denmark that are open | the row rules of the `entity`, and the policy |
 | how much at once | up to 1,000 | the policy |
 | how much in all | up to 5,000 a day | `totals:` and the policy, below |
-| through which door | an assistant only up to 200 | the policy, on `asked_via` |
+| through which door | an assistant only up to 200 (not yet: no action comes through the assistant's door) | the policy, on `asked_via` |
 | and beyond it | a sentence that says why, or a colleague who may | the rule's `output`, and "pass it on" below |
 
 **One source for seeing and doing.** A person's markets are assigned once. The same value
