@@ -375,7 +375,8 @@ export function PersonPanel({
               <h3 className="section-title">What this person can do</h3>
               <Hint about="what this person can do">
                 The answer the access policies give now, and beside each line
-                the role or rule that gives it.
+                the role or rule that gives it. A limit nobody gave them is not
+                listed, and an action that needs one refuses them.
                 {find("viewer") !== undefined &&
                   " For a viewer, what every viewer can open, run or write is left out."}
               </Hint>

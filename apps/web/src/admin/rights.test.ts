@@ -368,6 +368,48 @@ it("says a row limit only where the api names one, and when no value means no ro
   ]);
 });
 
+it("names the assignment that gives the number that holds, and says when none does", () => {
+  const limits = (over: Partial<PersonAccess>) =>
+    lines(over).filter(([label]) => label === "At most");
+  const own = rule({ roles: ["viewer"], attributes: { refund_limit: 1000 } });
+  const leads = rule({
+    email: null,
+    idp_group: "leads",
+    roles: ["viewer"],
+    attributes: { refund_limit: 5000, markets: ["DK"] },
+  });
+  expect(
+    limits({
+      attributes: { refund_limit: 5000, markets: ["DK"] },
+      assignments: [own, leads],
+    }),
+  ).toEqual([["At most", "Refund limit: 5000", "Group leads"]]);
+  // The larger one is taken away.
+  expect(
+    limits({ attributes: { refund_limit: 1000 }, assignments: [own] }),
+  ).toEqual([["At most", "Refund limit: 1000", "Given to this person"]]);
+  expect(
+    limits({
+      attributes: { refund_limit: 0 },
+      assignments: [{ ...own, attributes: { refund_limit: 0 } }],
+    }),
+  ).toEqual([["At most", "Refund limit: 0", "Given to this person"]]);
+  // A number in one and a list in the other give no value, which is not no limit.
+  expect(
+    limits({
+      attributes: {},
+      assignments: [own, { ...leads, attributes: { refund_limit: ["DK"] } }],
+    }),
+  ).toEqual([
+    [
+      "At most",
+      "Refund limit: no value, so refused where one is needed",
+      "Given to this person and Group leads",
+    ],
+  ]);
+  expect(limits({ attributes: {}, assignments: [] })).toEqual([]);
+});
+
 it("keeps a folder role's targets when another role reads the data, and says when none does", () => {
   const partners = role("partners_budget_owner", {
     source: "target_folder",

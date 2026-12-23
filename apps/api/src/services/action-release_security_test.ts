@@ -239,6 +239,31 @@ const holding = async (attributes: unknown) => {
   expect(rowCount).toBe(1);
   return cookie;
 };
+/**
+ * A second assignment that fits the same person, through a group of theirs.
+ * Returns what takes it away again.
+ */
+const alsoHolding = async (cookie: string, attributes: unknown) => {
+  const { id } = await body(
+    await from(built.rest, "/api/v1/whoami", { headers: { cookie } }),
+  );
+  const group = `leads-${randomUUID()}`;
+  await migrator.query(
+    `insert into access_assignment(idp_group,provider,roles,attributes,created_by)
+      values($1,'dev',array['viewer'],$2,'operator')`,
+    [group, JSON.stringify(attributes)],
+  );
+  const { rowCount } = await migrator.query(
+    'update "user" set groups=$2::text[] where id=$1',
+    [id, [group]],
+  );
+  expect(rowCount).toBe(1);
+  return () =>
+    migrator.query(
+      "update access_assignment set state='revoked',revoked_at=now() where idp_group=$1",
+      [group],
+    );
+};
 const run = (
   cookie: string,
   name: string,
@@ -1034,8 +1059,29 @@ describe("a limit that belongs to the person", () => {
       { refund_limit: ["1000"] },
       { other_limit: 1000 },
     ])
-      expect((await credit(await holding(attributes), 1)).status).toBe(403);
+      // Not even nothing, which a limit of 0 would let through.
+      for (const amount of [1, 0]) {
+        const refused = await credit(await holding(attributes), amount);
+        expect(refused.status).toBe(403);
+        expect(await body(refused)).toMatchObject({ error: "actions.refused" });
+      }
     expect(await count()).toBe(0);
+  });
+
+  it("is the larger of two assignments, and the smaller at once when that one is taken away", async () => {
+    const cookie = await holding({ refund_limit: 1000 });
+    const takeAway = await alsoHolding(cookie, { refund_limit: 5000 });
+    const waits = await queued(await credit(cookie, 5000));
+    expect((await credit(cookie, 5001)).status).toBe(403);
+    expect(await next()).toBeUndefined();
+    await takeAway();
+    expect((await credit(cookie, 1001)).status).toBe(403);
+    expect(await serve().releases.drain()).toEqual(["refused"]);
+    expect(await state(waits)).toEqual({
+      status: "failed",
+      reason: "access_changed",
+    });
+    await queued(await credit(cookie, 1000));
   });
 
   it("is asked again before the send, with the limit of today", async () => {

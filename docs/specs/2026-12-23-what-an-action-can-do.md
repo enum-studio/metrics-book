@@ -248,8 +248,11 @@ connector cannot have rules that differ by mistake, only where the policy says s
 
 **A limit may belong to the person.** An assigned value can be a number, so one rule serves
 everyone: `R.attr.fields.amount <= P.attr.refund_limit`, with 1,000 for support and 5,000 for a
-lead. Somebody without the value is refused. An assigned value is a list of text or one number;
-of several numbers a person has, the largest counts
+lead. An assigned value is a list of text or one number. An assigned number is always a ceiling,
+the most a person may: of several the largest counts, and a minimum belongs in the policy.
+`mb check` warns where an action's policy asks for at least an assigned number. Somebody without
+the number is refused by the rule that needs it; it is never read as no limit or as 0. The access
+screen and `mb access` show the number that holds and which assignment gives it
 ([An assigned value may be a number](../decisions/access.md#an-assigned-value-may-be-a-number)).
 
 **How much in all.** Fifty refunds of 1,000 are 50,000, and an assistant that repeats itself
@@ -446,6 +449,7 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |
+| `actions.assigned_minimum` | an action's policy asks for at least an assigned number | warned |
 | `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |
 | `connections.auth_unknown` | a method we lack | refused, with the nearest and `script` |
 | `connections.auth_incomplete` | a method misses a setting | refused, with an example |

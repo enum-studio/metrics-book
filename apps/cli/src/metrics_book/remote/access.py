@@ -325,18 +325,55 @@ def person_text(data: JsonObject) -> str:
         for limit in limits
         if isinstance(limit, dict)
     ]
+    lines += _number_lines(data, [rule for rule in rules if isinstance(rule, dict)])
     return "\n".join(lines)
 
 
-def _rule_text(rule: JsonObject) -> str:
-    who = (
+def _number_lines(data: JsonObject, rules: list[JsonObject]) -> list[str]:
+    """Each number the person was given, the most they may, with the rules that give
+    the one that holds. A name that is a list in another rule holds none, which must
+    not read as no limit."""
+    held = data["attributes"]
+    assert isinstance(held, dict)
+    given: dict[str, list[tuple[object, str]]] = {}
+    for rule in rules:
+        attributes = rule.get("attributes")
+        for name, value in attributes.items() if isinstance(attributes, dict) else ():
+            given.setdefault(name, []).append(
+                (value, f"{_rule_for(rule)}, {rule['id']}")
+            )
+
+    def line(name: str, said: str, givers: list[str]) -> str:
+        return f"At most: {name} {said}{f' ({"; ".join(givers)})' if givers else ''}"
+
+    lines = []
+    for name in sorted({*held, *given}):
+        value, giving = held.get(name), given.get(name, [])
+        if isinstance(value, int | float):
+            givers = [who for each, who in giving if each == value]
+            lines.append(line(name, str(value), givers))
+        elif name not in held and any(isinstance(v, int | float) for v, _ in giving):
+            said = (
+                "has no value, a number in one rule and a list in another, so a "
+                "policy that needs it refuses"
+            )
+            lines.append(line(name, said, [who for _, who in giving]))
+    return lines
+
+
+def _rule_for(rule: JsonObject) -> str:
+    return (
         "this address"
         if rule["email"] is not None
         else f"everyone at {rule['domain']}"
         if rule["domain"] is not None
         else f"group {rule['idp_group']}"
     )
-    return f"Rule for {who}: {', '.join(_listed(rule, 'roles'))} ({rule['id']})"
+
+
+def _rule_text(rule: JsonObject) -> str:
+    roles = ", ".join(_listed(rule, "roles"))
+    return f"Rule for {_rule_for(rule)}: {roles} ({rule['id']})"
 
 
 def list_roles(*, url: str | None) -> Result:

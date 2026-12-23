@@ -200,10 +200,18 @@ An admin gives it with the person's other values, in the file of
 {"markets": ["DK"], "refund_limit": 1000}
 ```
 
-A test gives it to its principals: `attr: {principal_kind: person, refund_limit: 1000}`. Of
-several assignments the largest number counts. A name that is a number in one and a list in
-another has no value, so the rule refuses. A row rule and `within` read lists, and find
-nothing in a number.
+**An assigned number is always a ceiling: the most this person may.** Of several assignments
+the largest number counts. Write a minimum in the policy itself, such as
+`R.attr.fields.margin >= 10.0`: `R.attr.fields.margin >= P.attr.lowest_margin` would ask for
+more with each assignment, and `mb check` warns about it where a rule's condition compares the
+two plainly (`actions.assigned_minimum`).
+
+Somebody without the number is refused by the rule that needs it. A missing number is neither
+no limit nor 0. `mb access people explain ADDRESS` shows the number that holds and the rule that
+gives it. A test gives one to its principals:
+`attr: {principal_kind: person, refund_limit: 1000}`. A name that is a number in one assignment
+and a list in another has no value, so the rule refuses. A row rule and `within` read lists, and
+find nothing in a number.
 
 **A refusal can say why.** `output` is a fixed sentence, written as a CEL string: a quoted
 string inside quotes. The person gets it with `actions.refused` (403). A sentence built
@@ -230,6 +238,7 @@ policy is never asked about. Hide those one at a time first.
 | `actions.policy_untested` | no test expects `EFFECT_ALLOW`, or none expects `EFFECT_DENY`, of `submit` on a resource with that `policyVersion` |
 | `actions.decide_on_missing` | the policy reads a value that `decide_on` does not list |
 | `actions.decide_on_unused` | `decide_on` lists a value that the policy never reads |
+| `actions.assigned_minimum` | a warning: the policy asks for at least an assigned number, which is always the most |
 
 A policy changes in git with a reviewer. Propose the rule with its tests; a person merges it.
 

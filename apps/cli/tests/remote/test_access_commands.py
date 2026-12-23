@@ -256,6 +256,43 @@ def test_person_text_names_the_roles_that_give_each_right() -> None:
     )
 
 
+def test_person_text_names_the_assignment_that_gives_a_number() -> None:
+    def rule(identifier: str, attributes: JsonObject, **matcher: str) -> JsonObject:
+        who: JsonObject = {"email": None, "domain": None, "idp_group": None, **matcher}
+        return {"id": identifier, "roles": ["viewer"], "attributes": attributes, **who}
+
+    data: JsonObject = {
+        "email": "dina@example.com",
+        "suspended": False,
+        "datasets": 0,
+        "roles": [],
+        "together": RIGHTS,
+        "hidden_policy_tags": [],
+        "attributes": {"refund_limit": 5000, "none_at_all": 0, "markets": ["dk"]},
+        "row_limits": [],
+        "assignments": [
+            rule(
+                "own",
+                {"refund_limit": 1000, "markets": ["dk"], "both": 7},
+                email="dina@example.com",
+            ),
+            rule("leads", {"refund_limit": 5000, "both": ["dk"]}, idp_group="leads"),
+            rule("everyone", {"none_at_all": 0}, domain="example.com"),
+        ],
+        "truncated": False,
+    }
+    said = [line for line in person_text(data).splitlines() if "At most" in line]
+    assert said == [
+        "At most: both has no value, a number in one rule and a list in another, so a "
+        "policy that needs it refuses (this address, own; group leads, leads)",
+        "At most: none_at_all 0 (everyone at example.com, everyone)",
+        "At most: refund_limit 5000 (group leads, leads)",
+    ]
+    # A number nobody gave them is not made up.
+    bare = person_text({**data, "attributes": {}, "assignments": []})
+    assert "At most" not in bare
+
+
 def test_person_text_counts_a_restricted_domain_open_in_part() -> None:
     def opens(role: str, domain: str, count: int) -> JsonObject:
         return {

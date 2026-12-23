@@ -404,9 +404,18 @@ everyone: `R.attr.fields.amount <= P.attr.refund_limit`.
   is no list of numbers. `access_valid_attributes` holds people's values to this, and
   the schema of `access/service_accounts.yml` holds a service account's.
 - **Several assignments give the largest number**, as lists give their union: an
-  assignment adds to what somebody may do and never takes away. So a number is a
-  limit where more is more. A policy that reads a lower number as more would widen
-  with each assignment; write it the other way round.
+  assignment adds to what somebody may do and never takes away. So **an assigned
+  number is always a ceiling: the most a person may**. As a minimum it would ask for
+  more with each assignment, so a minimum is written in the policy. `mb check` warns
+  where the condition of a rule in an action's own policy compares a typed value or a
+  column with an assigned number that way round (`actions.assigned_minimum`). It reads
+  plain comparisons, alone or joined by `&&` and `||`, and says nothing of a form it
+  cannot read, such as a variable, a derived role or arithmetic.
+- **Nobody is without a limit by accident.** Somebody with no number is refused by the
+  rule that needs it, since Cerbos evaluates strictly. Access and
+  `mb access people explain` show the number that holds and the assignment that gives
+  it. They cannot know which numbers a policy needs, so one nobody gave is not listed,
+  and both say that it refuses.
 - **A name that is a number in one matching assignment and a list in another has no
   value.** Neither can be the meant one, and a rule about a missing value refuses.
 - **What reads texts finds none in a number**: row rules, a field's `within`, page

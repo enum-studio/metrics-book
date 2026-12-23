@@ -1476,8 +1476,13 @@ it("shows what a person can do as the api answers it, and what gives each right"
     id: ID(1),
     email: "ann@example.com",
     roles: ["ops_reader"],
+    attributes: { refund_limit: 1000 },
   });
-  const domain = rule({ id: ID(2), domain: "example.com" });
+  const domain = rule({
+    id: ID(2),
+    domain: "example.com",
+    attributes: { refund_limit: 5000 },
+  });
   const none = { ...ROLE, role: undefined };
   const answer = {
     id: "ann",
@@ -1485,7 +1490,7 @@ it("shows what a person can do as the api answers it, and what gives each right"
     title: null,
     suspended: false,
     assignments: [own, domain],
-    attributes: {},
+    attributes: { refund_limit: 5000 },
     roles: ROLES.roles.filter(({ role }) =>
       ["viewer", "ops_reader"].includes(role),
     ),
@@ -1518,6 +1523,7 @@ it("shows what a person can do as the api answers it, and what gives each right"
       /^OperationsSees runs and system health.*Ops reader$/u,
     ),
     expect.stringMatching(/^Only these rowsRegion: eu/u),
+    "At mostRefund limit: 5000Everyone at example.com",
   ]);
   // A long list of pages starts folded, with nothing left unsaid.
   const pages = Array.from({ length: 12 }, (_, n) => `Page ${String(n)}`);

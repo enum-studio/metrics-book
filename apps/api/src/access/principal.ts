@@ -14,7 +14,7 @@ export type Connection =
 
 /**
  * What a person or service account was given under a name: a list of text, or one
- * number that a policy compares with, such as a refund limit.
+ * number, always a ceiling: the most they may, such as a refund limit.
  */
 export type AssignedValue = string[] | number;
 
