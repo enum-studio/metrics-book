@@ -303,6 +303,14 @@ async function screen(
   return container.textContent;
 }
 
+/** A request that has not come back, so the screen stays as it is while it waits. */
+const loading = (client: QueryClient) => {
+  void client.query({
+    queryKey: aiSpendingQuery.queryKey,
+    queryFn: () => new Promise<never>(() => {}),
+  });
+};
+
 const failed = (status: number) => (client: QueryClient) => {
   client
     .getQueryCache()
@@ -319,7 +327,7 @@ it("says Ask AI is off instead of asking for limits", async () => {
 });
 
 it("has a loading, an error and a refusal state", async () => {
-  expect(await screen(true)).toContain("Loading AI spending");
+  expect(await screen(true, loading)).toContain("Loading AI spending");
   const broken = await screen(true, failed(503));
   expect(broken).toContain("Something went wrong");
   expect(broken).toContain("Ask your admin.");
