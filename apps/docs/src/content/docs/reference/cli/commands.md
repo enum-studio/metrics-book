@@ -1065,7 +1065,7 @@ mb alerts preview net_sales_down --json
 
 ### `mb alerts recipients`
 
-List active people for shared alerts. Example: mb alerts recipients --json
+List active people for shared alerts, by name.
 
 **Usage**
 
@@ -5576,7 +5576,8 @@ mb skills sync [OPTIONS] [SOURCE]
 
 - `--update`: Show what the newest commits change; install nothing. Default: `false`.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
-- `--yes`: With --update: write the newest commits to the lock. Default: `false`.
+- `--yes`: With --update and --expect: write the commits to the lock. Default: `false`.
+- `--expect VALUE`: With --yes: a commit whose diff was reviewed, in full; repeat for each source that moves.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**
@@ -5587,7 +5588,7 @@ mb skills sync --update --json
 
 **Refusal codes**
 
-`skills.refused`, `skills.unknown_source`, `skills.ambiguous_source`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+`skills.refused`, `skills.unknown_source`, `skills.ambiguous_source`, `skills.commit_not_reviewed`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
 
 ## source
 

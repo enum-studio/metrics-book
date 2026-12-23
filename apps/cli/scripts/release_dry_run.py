@@ -44,6 +44,8 @@ import release  # the sibling script, found because its folder leads sys.path
 
 ROOT = Path(__file__).resolve().parents[3]
 STATE = ROOT / ".metrics_book/state/release-dry-run"
+# The image scan refuses to keep its vulnerability list inside a checkout.
+SCANS = Path.home() / ".cache/mb"
 REPORT = STATE / "report.json"
 HOST = "127.0.0.1:5000"
 GHCR = "ghcr.io/enum-studio"
@@ -283,8 +285,43 @@ def start_builder(work: Path, owned: dict[str, bool]) -> None:
         ) from error
 
 
+def scan_image(tag: str, scans: Path) -> None:
+    """Scan with the list kept under `scans`, and name every finding that refuses."""
+    scan = [sys.executable, "-m", "metrics_book.checks.image_scan", "--require-images"]
+    done = subprocess.run(
+        [*scan, tag],
+        check=False,
+        cwd=ROOT,
+        # The scanner keeps its list under RUNNER_TEMP when that is set.
+        env={**os.environ, "RUNNER_TEMP": str(scans)},
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode:
+        found = []
+        for line in done.stdout.splitlines():
+            try:
+                finding = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(finding, dict) and finding.get("level") != "warning":
+                found.append(finding.get("what") or finding)
+        raise DryRunError(
+            CHECK_FAILED,
+            "image_scan",
+            found or dict(exit_code=done.returncode, stderr=done.stderr[-400:]),
+            "The release refuses an image with a fixable HIGH or CRITICAL finding.",
+            "Move the package to the fixed version and run the dry run again.",
+        )
+
+
 def build_image(
-    name: str, version: str, platforms: list[str], commit: str, work: Path
+    name: str,
+    version: str,
+    platforms: list[str],
+    commit: str,
+    work: Path,
+    scans: Path,
 ) -> dict[str, Any]:
     repository = f"{HOST}/metrics-book-{name}"
     labels = {
@@ -307,15 +344,7 @@ def build_image(
         )
         digest = json.loads(metadata.read_text())["containerimage.digest"]
         try:
-            run(
-                [
-                    sys.executable,
-                    "-m",
-                    "metrics_book.checks.image_scan",
-                    "--require-images",
-                    tag,
-                ]
-            )
+            scan_image(tag, scans)
             run(["docker", "push", tag])
             pushed_digest = docker_json([tag, "--format", "{{json .Manifest}}"])[
                 "digest"
@@ -342,6 +371,9 @@ def build_image(
         digest=manifest["digest"],
         platforms=platforms,
         bytes=registry_bytes(repository, manifest["digest"]),
+        vulnerability_list=json.loads(
+            (scans / "mb/trivy/db/metadata.json").read_text()
+        )["UpdatedAt"],
     )
 
 
@@ -734,6 +766,12 @@ def dry_run(
     commit = run(["git", "rev-parse", "HEAD"]).strip()
     STATE.mkdir(parents=True, exist_ok=True)
     keys, work = STATE / "keys", Path(tempfile.mkdtemp(dir=STATE, prefix="work_"))
+    # A folder of its own, so the scan fetches the newest vulnerability list as
+    # the release does. The shared copy beside it is reused for up to a day: on
+    # 23 December 2026 a dry run passed with one that lacked the advisory the
+    # release then stopped at.
+    SCANS.mkdir(parents=True, exist_ok=True)
+    scans = Path(tempfile.mkdtemp(dir=SCANS, prefix="dry_run_"))
     owned = {"registry": False, "builder": False}
     started = time.monotonic()
     try:
@@ -746,7 +784,7 @@ def dry_run(
         built = []
         for name in IMAGES:
             with step(steps, f"build_{name}") as values:
-                built.append(build_image(name, version, platforms, commit, work))
+                built.append(build_image(name, version, platforms, commit, work, scans))
                 values.update(built[-1])
         with step(steps, "api_start") as values:
             api = next(item for item in built if item["image"] == "api")
@@ -780,7 +818,7 @@ def dry_run(
                 cleanup(
                     owned["registry"],
                     owned["builder"],
-                    [keys] + ([] if keep else [work]),
+                    [keys, scans] + ([] if keep else [work]),
                 )
             )
         finally:

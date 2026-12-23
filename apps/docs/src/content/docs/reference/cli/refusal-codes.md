@@ -741,6 +741,7 @@ and add a line under Changes. Do not delete the row.
 | `sizing.stack_budget_exceeds_host` | current |
 | `sizing.value_invalid` | current |
 | `skills.ambiguous_source` | current |
+| `skills.commit_not_reviewed` | current |
 | `skills.refused` | current |
 | `skills.unknown_source` | current |
 | `social_size` | current |

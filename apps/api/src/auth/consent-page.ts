@@ -1,6 +1,7 @@
 import { html } from "hono/html";
 import { joinedMarks, type Branding } from "../brand/page.js";
 import { accessPage, CLIENT_ICON, willLists } from "./access-parts.js";
+import { APP_GRANTS, grantTexts } from "./grants.js";
 
 export type ConsentRequest = {
   person: { name: string; email: string };
@@ -86,7 +87,7 @@ export function consentPage(request: ConsentRequest, brand: Branding) {
         <p class="quiet">wants to use ${brand.name} as ${person.email}</p>
       </header>
       <section class="panel">
-        ${willLists(scopes)}
+        ${willLists(grantTexts(APP_GRANTS, scopes))}
         <hr />
         <ul class="meta">
           <li>

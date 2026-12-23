@@ -2,6 +2,7 @@ import { html } from "hono/html";
 import { joinedMarks, type Branding } from "../brand/page.js";
 import { accessPage, TERMINAL_ICON, willLists } from "./access-parts.js";
 import { displayName } from "./consent-page.js";
+import { CLI_GRANTS, grantTexts } from "./grants.js";
 
 export type DeviceRequest = {
   person: { name: string; email: string };
@@ -114,7 +115,7 @@ export function deviceReviewPage(request: DeviceRequest, brand: Branding) {
           : ""
       }
       <section class="panel">
-        ${willLists(scopes)}
+        ${willLists(grantTexts(CLI_GRANTS, scopes))}
         <hr />
         <ul class="meta">
           <li>
@@ -138,9 +139,16 @@ export function deviceReviewPage(request: DeviceRequest, brand: Branding) {
   );
 }
 
+/**
+ * After the answer. A sign-in that lasts an hour (`forAnHour`, a restricted
+ * scope) leaves nothing to list or disconnect under My connected apps: its
+ * token is signed and stored nowhere. It ends with the browser session that
+ * approved it, so signing out here is how a person ends it early.
+ */
 export function deviceAnsweredPage(
   decision: "approve" | "deny",
   brand: Branding,
+  { forAnHour = false }: { forAnHour?: boolean } = {},
 ) {
   const done = (title: string, sentence: string) =>
     accessPage(
@@ -155,7 +163,9 @@ export function deviceAnsweredPage(
   return decision === "approve"
     ? done(
         "The command line is signed in",
-        "Go back to your terminal: mb carries on there. The connection now shows under Settings, My connected apps. You can close this tab.",
+        forAnHour
+          ? "Go back to your terminal: mb carries on there. This access ends by itself within an hour and does not show under My connected apps. To end it sooner, sign out of this browser. You can close this tab."
+          : "Go back to your terminal: mb carries on there. The connection now shows under Settings, My connected apps. You can close this tab.",
       )
     : done(
         "You denied the sign-in",

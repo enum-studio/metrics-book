@@ -57,7 +57,7 @@ browser scopes cookies by host and not port, so two stacks on `localhost`
 would otherwise overwrite each other's cookie and sign each other out. Over
 https the name stays `__Secure-better-auth.session_token`.
 
-Better Auth 1.7.12 has no option to hash session tokens. Holds until it gets
+Better Auth 1.7.16 has no option to hash session tokens. Holds until it gets
 one, or until the bearer plugin or any other way to present a token is added:
 that change must take the signature too (`requireSignature: true` on the
 bearer plugin), or store digests.
@@ -172,7 +172,7 @@ says why. These bounds stand in for the guard:
   when NODE_ENV is development or test.
 - The authorization and token endpoints it checked are handed to Better Auth
   as given, so those are the ones used.
-- **Better Auth 1.7.12 verifies ID tokens only with the issuer and keys of
+- **Better Auth 1.7.16 verifies ID tokens only with the issuer and keys of
   its own discovery**, which it fetches with no deadline and follows
   redirects for. That copy cannot be replaced, so it is held to the checked
   one before the api serves anything: it must be built within 10 s, name the
@@ -215,7 +215,7 @@ one of them, and a client is linked only to `/api/mcp`.
   resource metadata lists `offline_access` (Claude and ChatGPT ask for it
   when it is listed), and the authorize hook adds it to any grant a person
   gives a client for `/api/mcp`. The hook reads and writes nothing: Better
-  Auth 1.7.12 stores every dynamic and metadata-document client with the
+  Auth 1.7.16 stores every dynamic and metadata-document client with the
   full registration scope set, and migration 0117 widened the rows stored
   before it once, so the provider's own scope check passes. Not the REST
   API's resource, the CLI or a service account. The consent screen lists it,
@@ -276,12 +276,27 @@ one of them, and a client is linked only to `/api/mcp`.
   An earlier version signed the query before any of that, so `/consent`
   trusted a request nobody had validated; there is no replicated signer now.
   `/consent` accepts only the provider's own signature.
-- **Registration rows with no credential are not cleaned up yet.** A client
-  row with no consent on it is never removed. The per-origin fetch policy is
+- **A registration nobody allows is removed after 30 days.** `db/migrate.ts`
+  does it when the api starts, as the tables' owner, so the api itself holds no
+  right to delete a client. A row stays while it has a consent, a token or a
+  revocation, or is disabled: a revocation still refuses the tokens issued
+  before it, and a client removed with its revocation could register the same
+  address again. An app that comes back after its row is gone registers anew.
+  At most 10,000 go at one start. A failure is logged and never keeps the api
+  from starting.
+  Nothing is removed between two starts. The per-origin fetch policy is
   lowered to what one real client needs (2 in flight and 6 a minute for an
   origin), and a signed-in person (one a rule names) or dynamic
   registration's rate limit (5 a minute for an address) bounds how many are
-  made. A cleanup job is owed before launch.
+  made. It stops being right when an api runs for months while many register;
+  then the same clean-up runs on a schedule.
+- **Every answer to a client is on record before it counts.** Allow and Deny on
+  the consent page and the device page each write one `approve_connection` row,
+  and an answer whose row cannot be written is refused. The row comes first
+  because a consent or an approved code cannot be taken back quietly once a
+  client may have used it. So a row can stand for an answer the provider then
+  refused. It stops being right when the provider can store its answer and the
+  row in one transaction.
 - **The consent page** shows a client's name capped at 64 characters, without
   control or bidi characters, inside `<bdi>`.
 
@@ -371,7 +386,7 @@ rules; these are the choices behind them.
   whose clocks may drift further apart, which one VM does not.
 - **The CLI has no consent, and needs none.** Its tokens are bound to the
   approving session (`sid`), and a device exchange takes its issue time in
-  the same step as it claims the code. In Better Auth 1.7.12 that is
+  the same step as it claims the code. In Better Auth 1.7.16 that is
   `redeemDeviceCode` (device-authorization `routes.mjs`) and the first line
   of `createUserTokens`. A held exchange therefore carries an issue time from
   before the revoke, and the revocation row refuses it. **On any Better Auth

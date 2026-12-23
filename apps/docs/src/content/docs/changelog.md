@@ -22,14 +22,28 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 2. Run `mb upgrade` and read its notices. On a Postgres project it sets `type: duckdb` and lists the marts and SQL to rewrite. On a cloud project it keeps the type and removes `reader_service_account`, `extra_outbound_hosts`, `reader_user` and `reader_role`. On every project it deletes `compose.warehouse_gateway.yml`.
 3. Take `compose.warehouse_gateway.yml` out of `COMPOSE_FILE` and any `-f` list.
 4. A deployment with `MB_DELIVERY_ROLES=sync_postgres` runs `mb secrets provision --enable-delivery` again.
+5. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
 
 [Upgrading to format 5](/docs/guides/upgrading/#upgrading-to-format-5) has each step, and what a person deletes afterwards.
+
+**Security**
+
+- The sign-in library `better-auth` moves from 1.7.12 to 1.7.16. It closes [GHSA-q747-mqgr-4gh7](https://github.com/advisories/GHSA-q747-mqgr-4gh7), a flaw in its phone number sign-in. Metrics Book does not use phone number sign-in, so no deployment was open to it.
 
 **Changed**
 
 - Syncs work on every project that runs.
 - The shop template builds in BigQuery as it does in DuckDB. Models that need the first day of a week use the new macro `monday_of_week`, because BigQuery starts a week on a Sunday.
 - These refusal codes are gone with what raised them: `build.target_requires_env`, `build.target_requires_postgres`, `dialect_golden_compile`, `image_build_holds_credential`, `warehouse_type_invalid`.
+- The page where you approve a command line sign-in now says more of what the sign-in may do. An ordinary one also runs actions, asks and answers questions, and changes your alerts and settings, within your roles. An admin's also reads who has access, with email addresses, and the audit log. One with `access:write` also makes password links and service account keys, and the page says that a key keeps working after the hour. What a sign-in may do has not changed
+- After you approve access for an hour, the page says that it ends by itself and how to end it sooner. It used to say that the access shows under My connected apps, which it does not
+- The audit log now has a row for each answer to an app or command line that asks to connect, Allow and Deny alike: who answered, for which app, with which scopes and from which session (`approve_connection`). If the row cannot be written, nothing is approved and the page asks the person to try again
+- The API contract names `access:write` on six operations that already asked for it: a person's title, a metric's owner (set and remove), who may edit a team's alerts, and the warehouse limits (set and reset)
+- In the rows behind a number, a part that keeps some rows of a metric has that metric's name, such as "Members who left". It used to be called after the first field of its condition, such as "Count of Is test". Where two parts would read the same, the narrower one says "(filtered)"
+- When the api starts, it removes apps that registered themselves more than 30 days ago and that nobody ever allowed. An app that is connected, was disconnected or is disabled stays
+- The list of people a shared alert can go to (`mb alerts recipients`, `GET /me/alert-recipients`) now gives names. Only admins get email addresses, as in the list of people. Until now every signed-in person's browser session and `mb` got the addresses
+- `mb skills sync --update` pins only the commits that were reviewed. `--yes` needs each one named with `--expect`, and a source that has moved since is refused with `skills.commit_not_reviewed`; no pin changes. With `--json` the command is `pin_command`. The diff starts from the pinned commit, not from the folders installed now, and names empty files and files that become executable. In a terminal it shows control and invisible characters as escapes. A source with two file names that differ only in case is refused.
+- The text output of `mb questions`, `mb saved` and `mb usage` is laid out differently, so a script that reads it needs a look; `--json` is unchanged. In `mb questions` the status or the verified mark comes first on its line, what people typed stands behind `> `, and names are in quotes. In all three a list keeps one row per item, and on a terminal a line that is too wide is folded under itself.
 
 ## 0.5.35 (2026-12-23)
 

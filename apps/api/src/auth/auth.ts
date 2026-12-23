@@ -51,6 +51,7 @@ import {
   oauthResources,
 } from "./oauth.js";
 import { appRevocation } from "./app-revocation.js";
+import { approvalAudit } from "./approval-audit.js";
 import { AUTH_BASE_PATH } from "./routes.js";
 
 export type AuthDeps = {
@@ -375,6 +376,10 @@ export function createAuth(deps: AuthDeps) {
         deadlinePool: deps.deadlinePool,
         access: deps.access,
         devicePollInterval: deps.devicePollInterval,
+        approvalAudit: approvalAudit({
+          pool: deps.deadlinePool,
+          audit: deps.audit,
+        }),
       }),
       // A declared app ends its own grant (RFC 7009); no other client does here.
       appRevocation({

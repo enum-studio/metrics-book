@@ -5,6 +5,7 @@ import {
   DATA_SCOPE,
   OPS_WRITE_SCOPE,
 } from "../auth/oauth.js";
+import { CLI_GRANTS, grantTexts } from "../auth/grants.js";
 import { AUTH_BASE_PATH } from "../auth/routes.js";
 import { readsOnlyRequest } from "../auth/authenticate.js";
 import {
@@ -164,6 +165,10 @@ export function tagFor(path: string): string | undefined {
   return best?.name;
 }
 
+/** What a scope opens for the command line, in the words of its approval page. */
+const opened = (scope: string) =>
+  `${grantTexts(CLI_GRANTS, [scope]).join(". ")}.`;
+
 /**
  * What each scope lets a client do. A declared app holds only the first
  * three (APP_SCOPE_CEILING), from the authorization code flow; the restricted
@@ -176,10 +181,8 @@ export const SCOPE_DESCRIPTIONS: Record<string, string> = {
     "Receive a refresh token, so the grant lasts up to 30 days without asking the person again.",
   [DATA_SCOPE]:
     "Read the metrics, dimensions and data the person's roles let them read.",
-  [OPS_WRITE_SCOPE]:
-    "Queue operational jobs, including rolling back what the stack serves. Never granted to a declared app or a service account.",
-  [ACCESS_WRITE_SCOPE]:
-    "Invite people, change their roles and change team curation. At most one hour, no refresh token. Never granted to a declared app.",
+  [OPS_WRITE_SCOPE]: `${opened(OPS_WRITE_SCOPE)} At most one hour, no refresh token. Never granted to a declared app or a service account.`,
+  [ACCESS_WRITE_SCOPE]: `${opened(ACCESS_WRITE_SCOPE)} At most one hour, no refresh token. Never granted to a declared app.`,
   [SECRETS_READ_SCOPE]:
     "Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.",
 };
@@ -209,7 +212,7 @@ export function oauth2Scheme() {
 export const SECURITY_SCHEMES_DESCRIPTIONS = {
   bearerAuth:
     "A service account's credential: its API key (mb_ prefix) or an access token made from its signing key. Send it as Authorization: Bearer <token>. It acts as the account, with the roles its declaration names, never as a person.",
-  cliToken: `The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds ${DATA_SCOPE}, and for at most one hour ${ACCESS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[ACCESS_WRITE_SCOPE] ?? ""}), ${OPS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[OPS_WRITE_SCOPE] ?? ""}) or ${SECRETS_READ_SCOPE} (${SCOPE_DESCRIPTIONS[SECRETS_READ_SCOPE] ?? ""}), with no refresh token. An operation lists the scope it needs.`,
+  cliToken: `The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds ${DATA_SCOPE} (${opened(DATA_SCOPE)}), and for at most one hour ${ACCESS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[ACCESS_WRITE_SCOPE] ?? ""}), ${OPS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[OPS_WRITE_SCOPE] ?? ""}) or ${SECRETS_READ_SCOPE} (${SCOPE_DESCRIPTIONS[SECRETS_READ_SCOPE] ?? ""}), with no refresh token. An operation lists the scope it needs.`,
   sessionCookie:
     "The browser session of a signed-in person. Only the web app calls with it; its writes also pass the same-origin check.",
   renderTicket:

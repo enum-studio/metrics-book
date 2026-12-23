@@ -201,7 +201,9 @@ it. Tell a maintainer, who decides whether the history must be rewritten.
    on a commit where `release.py verify <version>`, the release dry run
    (with its start of the api image, `dry_run.api_image_start`),
    `release.py check-tag v<version>` and `release.py checks-run <version>`
-   (the `release-checks` workflow, run by hand on that commit) pass, and where
+   (the `release-checks` workflow, run by hand on that commit) pass, where a
+   run of `release.yml` by hand on that commit, started last, built and scanned
+   both images (it publishes nothing), and where
    the targeted VM runs passed: the security tests of the areas the release changed, plus
    `incremental_chain_security_test.py`, and the web's browser tests
    (`pnpm --dir apps/web test:browser`). No full suite runs at a release;
