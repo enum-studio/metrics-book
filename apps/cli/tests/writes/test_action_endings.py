@@ -22,8 +22,8 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "refused inside a 200": {"json": {"errors": ["closed"], "tasks": []}},
     "nonsense inside a 200": {"text": "<p>no</p>"},
     "another shape": {"json": {"tasks": "none"}},
-    "too many rows": {"json": {"tasks": [{"id": "a"}] * 1001}},
-    "too many bytes": {"json": {"tasks": [{"id": "a" * 70}] * 900}},
+    "too many rows": {"json": {"tasks": [{"id": "a"} for _ in range(1001)]}},
+    "too many bytes": {"json": {"tasks": [{"id": "a" * 70} for _ in range(900)]}},
     # JSON may end in spaces, so these say their size to the byte.
     "64 KiB": {"text": json.dumps(TAKEN["json"]).ljust(65536)},
     "a byte over 64 KiB": {"text": json.dumps(TAKEN["json"]).ljust(65537)},

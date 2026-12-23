@@ -511,6 +511,12 @@ def test_a_read_gives_its_table_without_the_secret_the_service_echoes(
     assert "Content-Length" not in headers and "Content-Type" not in headers
 
 
+def kept_beside(reason: str) -> list[None]:
+    """An answer that was too large is kept as the call that was made, so the person
+    sees it, and nothing of a result."""
+    return [None] if reason == "response_too_large" else []
+
+
 @pytest.mark.parametrize(
     "document,reason",
     [
@@ -530,7 +536,7 @@ def test_a_refused_result_is_not_kept(
     allow(root, {"operation": "create_task", "method": "GET", "path": "/items"})
     declare_action(root, does="read", result=[TABLE])
     answer_with(monkeypatch, "GET", document)
-    assert result_of(database, root) == (("failed", reason), [])
+    assert result_of(database, root) == (("failed", reason), kept_beside(reason))
 
 
 @pytest.mark.parametrize("does", ["update", "read"])
@@ -566,7 +572,7 @@ def test_no_failure_after_a_2xx_reads_as_one_from_before_the_call(
     if does == "read":
         large = isinstance(error, ResultTooLargeError)
         reason = "response_too_large" if large else "answer_refused"
-    assert result_of(database, root) == (("failed", reason), [])
+    assert result_of(database, root) == (("failed", reason), kept_beside(reason))
     assert len(transport.requests) == 1
 
 
