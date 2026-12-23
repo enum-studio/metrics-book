@@ -18,7 +18,7 @@ page leaves one out. A guide (`--kind guide`) needs none, and a sub page without
 When you add a data block (`kpi_tiles`, `trend`, `table`, `pivot`, `map`,
 `waterfall`, `bridge`, `drivers`, `statement`, `profit_and_loss`, `metric_card`
 or `custom`), write its `about:`, and a `title:` of at most 32 characters where
-its section holds several blocks:
+its section holds several blocks (`kpi_tiles` that share a row take none):
 
 ```yaml
 - table:
@@ -31,7 +31,8 @@ its section holds several blocks:
 
 At most 5 questions, each at most 200 characters ending with `?`. Write what a
 colleague would type, not the metric's name, which search already knows; only
-what the block answers as it opens or after one of its own buttons; no other
+what a reader can see answered in the block, as it opens or after one of its
+own buttons (a share per country answers no "who buys most"); no other
 word for a metric or a value (that belongs in the definition); no figure. You may
 draft a block's questions from its metrics and fields, and a person reviews them
 in the pull request. Where a table with a list of `rows` answers a question only
