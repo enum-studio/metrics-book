@@ -28,6 +28,7 @@ import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
 import { createLogger } from "../log.js";
 import { createAuth } from "./auth.js";
 import { DIFFERENT_NETWORK } from "./device-page.js";
+import { CLI_GRANTS, grantTexts } from "./grants.js";
 import { CLI_CLIENT_ID, DEVICE_CODE_SECONDS } from "./oauth.js";
 import { authorizeReturn } from "./sign-in-page.js";
 
@@ -845,6 +846,35 @@ it.each(["access:write", "secrets:read"])(
     ];
     for (const fields of invalidScopes)
       expect((await start(fields)).status).toBe(400);
+  },
+);
+
+it.each([
+  ["metrics:read offline_access", "The connection now shows under Settings"],
+  ["access:write", "To end it sooner, sign out of this browser."],
+  ["metrics:read ops:write", "To end it sooner, sign out of this browser."],
+  ["secrets:read", "To end it sooner, sign out of this browser."],
+])(
+  "shows all that %s opens before the answer, and after it where that ends",
+  async (scope, ending) => {
+    const { cookie } = await signIn(["admin"]);
+    const grant = await start({ scope });
+    const asked = await page(cookie, { user_code: grant.userCode });
+    expect(asked.status).toBe(200);
+    const unescaped = async (response: Response) =>
+      (await response.text()).replaceAll("&#39;", "'").replaceAll(/\s+/g, " ");
+    const text = await unescaped(asked);
+    // Every token of the command line reads and acts too, whatever else it holds.
+    for (const line of grantTexts(CLI_GRANTS, [
+      ...new Set(["metrics:read", ...scope.split(" ")]),
+    ]))
+      expect(text).toContain(line);
+    const answered = await page(cookie, {
+      user_code: grant.userCode,
+      decision: "approve",
+    });
+    expect(answered.status).toBe(200);
+    expect(await unescaped(answered)).toContain(ending);
   },
 );
 

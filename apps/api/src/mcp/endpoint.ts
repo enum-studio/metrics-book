@@ -78,6 +78,28 @@ function queryErrorFields(error: unknown) {
   );
 }
 
+/** Every tool the endpoint serves; one whose service a deployment lacks registers nothing. */
+export const TOOL_REGISTRARS = [
+  search,
+  getMetric,
+  draftAlert,
+  personalAlertTools,
+  askQuestion,
+  getPage,
+  getDataset,
+  getTerm,
+  labelTools,
+  policyTagTools,
+  traceLineage,
+  query,
+  getQueryPage,
+  getMetricRows,
+  listReports,
+  getReport,
+  myMetrics,
+  getGoals,
+];
+
 /**
  * The transport spec: a present Origin that is not ours is a 403. Registered
  * ahead of the gate, so it holds for a request with no credential too, before
@@ -188,27 +210,7 @@ export function mcpEndpoint(
         requestId: c.get("requestId"),
         responseSignal,
       };
-      for (const register of [
-        search,
-        getMetric,
-        draftAlert,
-        personalAlertTools,
-        askQuestion,
-        getPage,
-        getDataset,
-        getTerm,
-        labelTools,
-        policyTagTools,
-        traceLineage,
-        query,
-        getQueryPage,
-        getMetricRows,
-        listReports,
-        getReport,
-        myMetrics,
-        getGoals,
-      ])
-        register(server, context);
+      for (const register of TOOL_REGISTRARS) register(server, context);
       // The SDK's default handler discards structured validation refusals.
       server.server.setRequestHandler(
         CallToolRequestSchema,

@@ -45,20 +45,18 @@ import { connectionEnded } from "./revocation.js";
 import { AUTHORIZE_RETURN } from "./sign-in-page.js";
 import type { guardedFetch } from "../http/guarded-fetch.js";
 import { MCP_WRITE_SCOPES, requestedScope } from "./requested-scope.js";
+import { ACCESS_WRITE_SCOPE, DATA_SCOPE, OPS_WRITE_SCOPE } from "./scopes.js";
 
 // RFC 8628's device grant, written out: outbound-calls_security_test.ts lets a
 // package value appear only where it is called or compared, not as a key.
 export const DEVICE_CODE_GRANT_TYPE =
   "urn:ietf:params:oauth:grant-type:device_code";
 
-/** The scope that reaches data: a resource refuses a token without it. */
-export const DATA_SCOPE = "metrics:read";
+export { ACCESS_WRITE_SCOPE, DATA_SCOPE, OPS_WRITE_SCOPE };
 
 /** What a client may ask for. */
 // No openid: MCP needs no ID token, and with it Better Auth would add the
 // userinfo audience and advertise OIDC features this server does not run.
-export const OPS_WRITE_SCOPE = "ops:write";
-export const ACCESS_WRITE_SCOPE = "access:write";
 /**
  * The scopes a person grants the CLI alone, through the device flow, for an
  * hour and with no refresh: never a connector, a declared app or a service

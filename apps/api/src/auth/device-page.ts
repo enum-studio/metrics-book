@@ -2,6 +2,7 @@ import { html } from "hono/html";
 import { joinedMarks, type Branding } from "../brand/page.js";
 import { accessPage, TERMINAL_ICON, willLists } from "./access-parts.js";
 import { displayName } from "./consent-page.js";
+import { CLI_GRANTS, grantTexts } from "./grants.js";
 
 export type DeviceRequest = {
   person: { name: string; email: string };
@@ -114,7 +115,7 @@ export function deviceReviewPage(request: DeviceRequest, brand: Branding) {
           : ""
       }
       <section class="panel">
-        ${willLists(scopes)}
+        ${willLists(grantTexts(CLI_GRANTS, scopes))}
         <hr />
         <ul class="meta">
           <li>
