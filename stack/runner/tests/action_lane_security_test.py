@@ -7,6 +7,7 @@ import hmac
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -26,7 +27,7 @@ from sync_sender_security_test import (
 from metrics_book.project import load_project
 from metrics_book.project.connection_operations import load_connection_operation
 from metrics_book.project.notification_operations import NOTIFICATION_OPERATIONS
-from metrics_book_runner import sync_sender
+from metrics_book_runner import action_lane, sync_sender
 from metrics_book_runner.action_lane import deliver_pending, next_pending
 from metrics_book_runner.context import action_environment, notification_environment
 from metrics_book_runner.identity import sync_credentials
@@ -301,6 +302,111 @@ def test_consumed_grant_cannot_send_again(
         assert connection.execute(
             "select status,reason from action_send where id=%s", (send_id,)
         ).fetchone() == ("done", None)
+
+
+def test_a_send_that_was_not_released_never_leaves_and_holds_up_no_other(
+    tmp_path: Path, database, transport: Receiver
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    credentials = {descriptor.secret_name: TOKEN}
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        held = enqueue(connection, descriptor.digest)
+        connection.execute(
+            "update action_send set needs_release=true where id=%s", (held,)
+        )
+        asked: list[str] = []
+        connection.add_notify_handler(lambda heard: asked.append(heard.payload))
+        connection.execute("listen action_release")
+        assert next_pending(connection) is None
+        # The sender told the api which send it waits for.
+        connection.execute("select 1")
+        assert asked == [held]
+        # Handed the send all the same, it takes and sends nothing.
+        assert not deliver_pending(connection, root, held, credentials)
+        assert transport.requests == []
+        free = enqueue(connection, descriptor.digest)
+        assert next_pending(connection) == (free, "crm")
+        assert deliver_pending(connection, root, free, credentials)
+        assert connection.execute(
+            "select status,reason from action_send where id=%s", (held,)
+        ).fetchone() == ("pending", None)
+        connection.execute(
+            "select public.action_send_release(id,release_wanted_at) "
+            "from action_send where id=%s",
+            (held,),
+        )
+        assert next_pending(connection) == (held, "crm")
+        assert deliver_pending(connection, root, held, credentials)
+        assert len(transport.requests) == 2
+        # An api that never answers does not keep one waiting for good.
+        late = enqueue(connection, descriptor.digest)
+        connection.execute(
+            "update action_send set needs_release=true where id=%s", (late,)
+        )
+        connection.execute(
+            "update action_send_grant set issued_at=now()-interval '11 minutes',"
+            "expires_at=now()-interval '1 minute' where send_id=%s",
+            (late,),
+        )
+        assert next_pending(connection) is None
+        assert connection.execute(
+            "select status,reason from action_send where id=%s", (late,)
+        ).fetchone() == ("failed", "grant_expired")
+        assert len(transport.requests) == 2
+
+
+def test_a_younger_send_waits_a_moment_for_an_older_ones_release(
+    tmp_path: Path, database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with (
+        psycopg.connect(database.url("migrator"), autocommit=True) as connection,
+        psycopg.connect(database.url("migrator"), autocommit=True) as api,
+    ):
+        held = enqueue(connection, descriptor.digest)
+        connection.execute(
+            "update action_send set needs_release=true where id=%s", (held,)
+        )
+        free = enqueue(connection, descriptor.digest)
+        clock = SimpleNamespace(now=0.0, slept=0)
+
+        def sleep(seconds: float) -> None:
+            clock.now += seconds
+            clock.slept += 1
+
+        def answering(seconds: float) -> None:
+            sleep(seconds)
+            api.execute(
+                "select public.action_send_release(id,release_wanted_at) "
+                "from action_send where id=%s",
+                (held,),
+            )
+
+        # The module's own clock, so psycopg keeps the real one.
+        timer = SimpleNamespace(monotonic=lambda: clock.now, sleep=answering)
+        monkeypatch.setattr(action_lane, "time", timer)
+        # The api answers within the turn, so the older one keeps its place.
+        assert next_pending(connection) == (held, "crm")
+        assert clock.slept == 1
+        # It answers nothing: the younger one leaves after a few seconds at most.
+        connection.execute(
+            "update action_send set released_until=null where id=%s", (held,)
+        )
+        timer.sleep = sleep
+        clock.now, clock.slept = 0.0, 0
+        assert next_pending(connection) == (free, "crm")
+        assert 0 < clock.now <= 3.2
+        # And a turn that finds the same question unanswered waits for it no more.
+        connection.execute(
+            "update action_send set release_wanted_at=now()-interval '4 seconds' "
+            "where id=%s",
+            (held,),
+        )
+        clock.now, clock.slept = 0.0, 0
+        assert next_pending(connection) == (free, "crm")
+        assert clock.slept == 0
 
 
 def test_a_send_of_a_suspended_person_ends_and_the_next_one_leaves(

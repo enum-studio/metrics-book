@@ -34,7 +34,10 @@ def is_semantic_input(path: Path) -> bool:
     root = semantic_root_of(path)
     if root is not None and path.is_relative_to(root.parent / "goals"):
         return path.suffix == ".yml"
-    if root is not None and path.is_relative_to(root.parent / "access/policies"):
+    if root is not None and any(
+        path.is_relative_to(root.parent / folder)
+        for folder in ("access/policies", "access/tests")
+    ):
         return path.suffix in (".yaml", ".yml", ".json")
     if root is not None and path == root.parent / POLICY_TAGS_FILE:
         # An action's result names the tags its columns carry.

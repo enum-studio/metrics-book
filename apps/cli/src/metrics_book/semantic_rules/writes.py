@@ -26,6 +26,16 @@ from metrics_book.project.action_kinds import (
     action_uses,
     starts_from_nothing,
 )
+from metrics_book.project.action_policies import (
+    ALLOW,
+    DENY,
+    FOLDER,
+    TESTS,
+    action_policy_files,
+    other_answers,
+    read_action_policy,
+    tested_answers,
+)
 from metrics_book.project.connection_operations import (
     connection_problems,
     operation_reads,
@@ -43,7 +53,10 @@ from metrics_book.project.owner_policies import (
     owner_policy_gaps,
     owner_roles,
 )
-from metrics_book.project.policy_reads import policy_attributes
+from metrics_book.project.policy_reads import (
+    CORE_ATTRIBUTES,
+    policy_attributes,
+)
 from metrics_book.project.policy_tags import load_policy_tags
 from metrics_book.project.slack_channels import channel_targets, slack_channels
 from metrics_book.project.syncs import origin_problem
@@ -1085,6 +1098,141 @@ def check_writes(
                 ),
             )
 
+    def check_decide_on(d: WriteDefinition) -> None:
+        """What the action tells its policy is its own, and exactly what it reads."""
+        doc = d.document
+        asked = doc.get("decide_on", {})
+        typed = asked.get("fields", [])
+        columns = asked.get("row", [])
+        declared = [field["name"] for field in doc["fields"]]
+        for name in typed:
+            if name not in declared:
+                refuse(
+                    d,
+                    "field_unknown",
+                    "decide_on.fields",
+                    name,
+                    "decide_on.fields names fields of this action",
+                    nearest(name, declared, "Declare the field, or remove the name."),
+                )
+        if columns and starts_from_nothing(doc):
+            refuse(
+                d,
+                "invalid",
+                "decide_on.row",
+                columns,
+                "An action that starts from no row has none to read",
+                "Remove decide_on.row and decide on decide_on.fields.",
+            )
+            return
+        written = records.get(doc["target"].get("records", ""))
+        if columns and written is not None and "attach" in written.document:
+            refuse(
+                d,
+                "invalid",
+                "decide_on.row",
+                columns,
+                f"A {written.name} is on a metric and a date, and has no row",
+                "Remove decide_on.row and decide on decide_on.fields.",
+            )
+            return
+        entity = dimensions.get(doc.get("entity"))
+        model = (entity.model or entity.owner) if entity else None
+        named: set[str] = set()
+        for name in columns:
+            if unknown(d, "decide_on.row", name, dimensions, "dimension"):
+                continue
+            field = dimensions[name]
+            column = name.rsplit(".", 1)[1]
+            if model and (field.model or field.owner) != model:
+                refuse(
+                    d,
+                    "entity_mismatch",
+                    "decide_on.row",
+                    name,
+                    "decide_on.row reads columns of the row the action starts from",
+                    f"Name a dimension of {model}, the model of {doc['entity']}.",
+                )
+            elif column in named:
+                refuse(
+                    d,
+                    "field_duplicate",
+                    "decide_on.row",
+                    name,
+                    f"The policy reads a column by its name, R.attr.row.{column}",
+                    f"Keep one column named {column}.",
+                )
+            named.add(column)
+        if columns and model and len(primary_keys(doc["entity"])) != 1:
+            # The api finds the row by this key, and answers not found without one.
+            refuse(
+                d,
+                "invalid",
+                "decide_on.row",
+                columns,
+                "decide_on.row finds the row by its model's primary key",
+                f"Declare one primary_key: true dimension in {model}, or remove "
+                "decide_on.row.",
+            )
+        if "policy" not in doc:
+            return
+        name = doc["policy"]
+        file = f"{FOLDER}/{name}.yaml"
+        read = own_policies.get(root.parent / file)
+        if read is None:
+            refuse(
+                d,
+                "policy_missing",
+                "policy",
+                name,
+                f"policy: names {FOLDER}/<policy>.yaml",
+                f"Write {file} with resource: action, version: {name} and a rule "
+                "on submit; mb help actions has an example.",
+            )
+            return
+        if read.faults:
+            return  # Each is named on the policy's own file.
+        listed = {("fields", each) for each in typed}
+        listed |= {("row", each.rsplit(".", 1)[1]) for each in columns}
+        for kind, value in sorted(read.reads - listed):
+            if kind == "row":
+                add = f"Add {model or '<model>'}.{value} under decide_on.row"
+            elif value in declared:
+                add = f"Add {value} under decide_on.fields"
+            else:
+                add = f"Declare a field {value} and list it under decide_on.fields"
+            refuse(
+                d,
+                "decide_on_missing",
+                f"decide_on.{kind}",
+                value,
+                f"{file} reads R.attr.{kind}.{value}, which Cerbos is not told",
+                f"{add}, or stop reading it in {file}.",
+            )
+        for kind, value in sorted(listed - read.reads):
+            refuse(
+                d,
+                "decide_on_unused",
+                f"decide_on.{kind}",
+                value,
+                f"decide_on lists {value}, which {file} never reads",
+                f"Remove {value} from decide_on.{kind}, or read "
+                f"R.attr.{kind}.{value} in {file}.",
+            )
+        answers = tested_answers(root.parent, name)
+        for answer, word in ((ALLOW, "allowed"), (DENY, "refused")):
+            if answer not in answers:
+                refuse(
+                    d,
+                    "policy_untested",
+                    "policy",
+                    name,
+                    f"A policy has a test for both answers, and none is {word}",
+                    f"In {TESTS}/{name}_test.yaml, expect submit: {answer} of a "
+                    f"resource with kind: action and policyVersion: {name}; "
+                    "mb help actions has an example.",
+                )
+
     def check_result(d: WriteDefinition) -> None:
         given = [result["name"] for result in d.document.get("result", [])]
         for name in sorted({n for n in given if given.count(n) > 1}):
@@ -1113,9 +1261,32 @@ def check_writes(
                     if tags is not None:
                         unknown(d, "result", tag, tags, "policy_tag")
 
-    assigned = {
-        attribute for b in datasets.values() for _, attribute in b.row_rules
-    } | policy_attributes(root.parent)
+    assigned = (
+        {attribute for b in datasets.values() for _, attribute in b.row_rules}
+        | policy_attributes(root.parent)
+    ) - CORE_ATTRIBUTES
+    own_policies = {
+        file: read_action_policy(root.parent, file)
+        for file in action_policy_files(root.parent)
+    }
+    faults = [
+        (file, fault) for file, read in own_policies.items() for fault in read.faults
+    ]
+    if own_policies:  # Without one, nothing is ever asked submit.
+        faults += other_answers(root.parent)
+    found += [
+        Problem(
+            file,
+            1,
+            fault.rule,
+            "actions.policy_invalid",
+            fault.field,
+            fault.value,
+            fault.rule,
+            fault.suggestion,
+        )
+        for file, fault in faults
+    ]
     tags: set[str] | None
     try:
         tags = set(load_policy_tags(root.parent))
@@ -1139,6 +1310,7 @@ def check_writes(
                 "owners: true names the owners of an edit: owner record type",
                 f"Remove owners from actions/{d.name}.yml and list its roles.",
             )
+        check_decide_on(d)
         if "records" in target:
             if unknown(d, "target.records", target["records"], records, "record_type"):
                 continue

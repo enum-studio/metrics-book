@@ -35,6 +35,7 @@ export type PolicyCerbos = {
 // per-run secret is a random username, which Cerbos must also match.
 const ADMIN_PASSWORD = "cerbosAdmin";
 const ADMIN_API_OFF = "  adminAPI:\n    enabled: false\n";
+const DECISIONS_OFF = "  decisionLogsEnabled: false\n";
 
 // One check Cerbos must answer, run by a child Node: it exits 0 once Cerbos
 // returned a decision for it.
@@ -78,13 +79,21 @@ function image(): string {
  * makes it reread a policy file the test rewrites. A file watch would not do:
  * inotify events from the host do not cross Docker Desktop's bind mounts.
  * `cpus` defaults to 0.25. Returns once Cerbos has decided a first check.
+ * `decisionLog` turns on Cerbos's decision log, which the stack leaves off, for
+ * a test that reads what Cerbos was asked.
  */
 export function startPolicyCerbos(options: {
   policies: string;
   adminReload?: boolean;
   cpus?: number;
+  decisionLog?: boolean;
 }): PolicyCerbos {
-  const shipped = readFileSync(CONFIG, "utf8");
+  let shipped = readFileSync(CONFIG, "utf8");
+  if (options.decisionLog === true) {
+    if (!shipped.includes(DECISIONS_OFF))
+      throw new Error("stack/cerbos/config.yaml no longer turns decisions off");
+    shipped = shipped.replace(DECISIONS_OFF, "  decisionLogsEnabled: true\n");
+  }
   if (options.adminReload === true && !shipped.includes(ADMIN_API_OFF))
     throw new Error("stack/cerbos/config.yaml no longer turns adminAPI off");
   const adminUser = `reload${randomBytes(16).toString("hex")}`;

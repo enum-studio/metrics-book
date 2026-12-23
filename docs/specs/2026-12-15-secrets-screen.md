@@ -318,10 +318,10 @@ is allowed and `hint` only for the names `list` allowed. A policy that grants
 `hint` alone shows nothing.
 
 The api sends `area`, `origin` and `containers` for each secret, so a project can
-grant part of the list. It does not send the name. Cerbos writes every decision
-it makes to its container's log (`stack/cerbos/config.yaml`), with the
-resource's id and attributes, so the id is the secret's position in the
-catalog, such as `secret-17`. A grant for one pipeline's secrets alone is
+grant part of the list. It does not send the name. Cerbos can be set to log each
+question whole, with the resource's id and attributes (the stack leaves that
+decision log off, `stack/cerbos/config.yaml`), so the id is the secret's position
+in the catalog, such as `secret-17`. A grant for one pipeline's secrets alone is
 therefore not possible in the first version. `secret.yaml` holds the rules and
 `secret_readers.yaml` the three derived roles. **The shipped ones name `admin`
 alone, for a person:**
@@ -461,7 +461,7 @@ and the backups need no special rule.
 **Names and hints never reach:**
 
 - **Logs and traces.** Both routes log the route, status and request id. A
-  failure logs its class. Cerbos logs positions, not names (S6).
+  failure logs its class. Cerbos is told positions, not names (S6).
 - **Errors.** A refusal says the permission that is missing and never a name.
 - **Caches.** `Cache-Control: no-store`, no kept answer, no prefetch on hover.
   The decision cache in the api's memory holds positions and areas.
@@ -588,7 +588,7 @@ names and hints, and its renders at 1280 and 375.
 | A compromised api | its own secrets | also the names, states and four-character hints of jobs' tokens. Not their values, lengths or change marks. |
 | Someone with a copy of the database | no secret values | hints and marks, without the key to the marks. Backups hold neither. |
 | Anything that holds jobs' database login: the build, sync worker and observer lanes, a project's `jobs/*.py` in the build worker, and the restore container | `jobs_rw` | can write a false report for jobs: hide a missing secret, change dates, or plant four characters on a name that may show a hint. It cannot touch api's report. |
-| Someone who can read the containers' logs | Cerbos's decisions | which positions and areas a person asked about, no names |
+| Someone who can read the containers' logs | Cerbos's decisions, where a decision log was turned on | which positions and areas a person asked about, no names |
 | A person with Open, or anyone who may read Ops | nothing, or the stack's health | counts |
 | A person with Names | nothing | which vendors and databases the project uses, which helps phishing. That is why it is a level of its own. |
 | A person with Hints | nothing | four characters of a value a reviewer marked as generated. At least 20 stay hidden, and they are hard to guess only if it really was generated. |

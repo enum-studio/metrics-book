@@ -240,6 +240,7 @@ export const SERVICE_CODES = [
   "actions.press_id_required",
   "actions.press_reused",
   "actions.outside_within",
+  "actions.refused",
   "actions.unconfirmed",
   "sync.unavailable",
   "sync.review_unverified",

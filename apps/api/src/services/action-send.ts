@@ -134,7 +134,7 @@ type Reason = (typeof REASONS)[number];
 const ADVICE: Record<Reason, string> = {
   grant_expired: "Nothing was sent: it waited too long for the sender.",
   access_changed:
-    "Nothing was sent: the access of whoever asked changed first.",
+    "Nothing was sent: it was no longer allowed when it was about to be sent.",
   connection_changed: "Nothing was sent: the connection changed first.",
   destination_refused: "The service refused it.",
   destination_unavailable: "The service could not be reached.",

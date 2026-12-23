@@ -1,0 +1,397 @@
+"""An action's own policy narrows who may run it, and `mb check` holds the policy,
+its `decide_on` and its tests to each other."""
+
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+from action_policy_support import ACTION, POLICY, SUITE, write_refund
+from writes_support import write
+
+from metrics_book.assets import ASSETS
+from metrics_book.checks.semantic import is_semantic_input
+from metrics_book.page_catalog import page_catalog_json
+from metrics_book.project.action_policies import tested_answers
+from metrics_book.semantic_rules.aml import read_repo
+from metrics_book.semantic_rules.rules import Problem
+from metrics_book.semantic_rules.writes import check_writes
+
+
+@pytest.fixture
+def refund(declared: Path) -> Path:
+    write_refund(declared)
+    return declared
+
+
+def found(root: Path) -> list[Problem]:
+    return check_writes(root / "semantic", read_repo(root / "semantic"))
+
+
+def codes(root: Path) -> list[tuple[str, object]]:
+    return [(problem.code, problem.value) for problem in found(root)]
+
+
+def edit(root: Path, path: str, old: str, new: str) -> None:
+    text = (root / path).read_text()
+    assert old in text
+    (root / path).write_text(text.replace(old, new))
+
+
+def test_the_example_of_the_help_topic_passes(refund: Path) -> None:
+    assert found(refund) == []
+
+
+def test_the_catalog_carries_policy_and_decide_on_as_written(refund: Path) -> None:
+    catalog = json.loads(page_catalog_json(refund))["actions"]
+    actions = {each["name"]: each for each in catalog}
+    assert actions["refund"]["policy"] == "refund"
+    assert actions["refund"]["decide_on"] == {
+        "fields": ["amount"],
+        "row": ["orders.status", "orders.country"],
+    }
+    assert not {"policy", "decide_on"} & actions["create_task"].keys()
+
+
+def test_a_policy_that_is_named_exists(refund: Path) -> None:
+    (refund / POLICY).unlink()
+    assert codes(refund) == [("actions.policy_missing", "refund")]
+
+
+@pytest.mark.parametrize(
+    "old,new,value",
+    [
+        ("actions: [submit]", "actions: [run]", "['run']"),
+        ("actions: [submit]", 'actions: [submit, "*"]', "['submit', '*']"),
+        ("resource: action", "resource: dataset", "dataset"),
+        ("version: refund", "version: default", "default"),
+        (
+            """'"Support refunds open orders in their own markets, up to 1,000."'""",
+            """'"Not in " + R.attr.row.country'""",
+            '"Not in " + R.attr.row.country',
+        ),
+        ('R.attr.row.status == "open"', "size(R.attr.row) > 0", "R.attr.row"),
+        ('R.attr.row.status == "open"', 'R.attr.row["status"] == "open"', "R.attr.row"),
+        ('R.attr.row.status == "open"', 'R.attr["row"].status == "open"', "R.attr"),
+        # The same read, in a form the reader would otherwise pass over.
+        ('R.attr.row.status == "open"', "P.id == .R.attr.row.owner", ".R"),
+        ('R.attr.row.status == "open"', "P.id in .R.attr.row.owners", "in .R"),
+        (
+            'R.attr.row.status == "open"',
+            ".request.resource.attr.row.owner == P.id",
+            ".request",
+        ),
+        (
+            'R.attr.row.status == "open"',
+            "size([request]) == 1",
+            "request",
+        ),
+        (
+            'R.attr.row.status == "open"',
+            """'r"\\" != "" || R.attr.row.owner == "x"'""",
+            'r"',
+        ),
+        (
+            'R.attr.row.status == "open"',
+            """'""\"a" + R.attr.row.owner == ""\"b""\"'""",
+            '"""',
+        ),
+        ("  version: refund\n", "  version: refund\n  scope: shop\n", "shop"),
+        ("resourcePolicy:\n", "disabled: true\nresourcePolicy:\n", "True"),
+    ],
+)
+def test_a_policy_of_another_shape_is_refused(
+    refund: Path, old: str, new: str, value: str
+) -> None:
+    edit(refund, POLICY, old, new)
+    assert ("actions.policy_invalid", value) in codes(refund)
+
+
+@pytest.mark.parametrize("name", ["refund.yml", "more/refund.yaml", "default.yaml"])
+def test_a_file_among_the_action_policies_is_named_for_one(
+    refund: Path, name: str
+) -> None:
+    write(refund, f"access/policies/actions/{name}", {})
+    assert "actions.policy_invalid" in [code for code, _ in codes(refund)]
+
+
+ALLOW_ALL = {"actions": ["*"], "effect": "EFFECT_ALLOW", "roles": ["*"]}
+
+
+def principal(resource: str, action: str) -> dict[str, object]:
+    asked = {"action": action, "effect": "EFFECT_ALLOW"}
+    rules = [{"resource": resource, "actions": [asked]}]
+    policy = {"principal": "u1", "version": "default", "rules": rules}
+    return {"principalPolicy": policy}
+
+
+def role(resource: str, action: str) -> dict[str, object]:
+    rules = [{"resource": resource, "allowActions": [action]}]
+    return {"rolePolicy": {"role": "support", "rules": rules}}
+
+
+def shared(version: str, action: str, resource: str = "action") -> dict[str, object]:
+    rules = [{**ALLOW_ALL, "actions": [action]}]
+    policy = {"resource": resource, "version": version, "rules": rules}
+    return {"resourcePolicy": policy}
+
+
+@pytest.mark.parametrize("name", ["other.yaml", "more/other.yml", "other.JSON"])
+@pytest.mark.parametrize(
+    "document",
+    [
+        principal("action", "submit"),
+        principal("*", "*"),
+        principal("act{ion,or}", "sub*"),
+        role("a*", "submit"),
+        shared("default", "*"),
+        shared("default", "submit"),
+        shared("refund", "run"),
+        {"resource_policy": shared("default", "submit")["resourcePolicy"]},
+    ],
+)
+def test_no_other_policy_answers_submit(
+    refund: Path, name: str, document: dict[str, object]
+) -> None:
+    write(refund, f"access/policies/{name}", document)
+    problems = found(refund)
+    assert {problem.code for problem in problems} == {"actions.policy_invalid"}
+    assert {problem.path for problem in problems} == {refund / "access/policies" / name}
+
+
+def test_a_policy_that_cannot_be_read_answers_nothing_unseen(refund: Path) -> None:
+    path = refund / "access/policies/other.json"
+    path.write_text('{\n\t"principalPolicy": {}\n}')
+    assert codes(refund) == [("actions.policy_invalid", "unreadable")]
+
+
+def test_policies_about_something_else_stay_as_they_are(refund: Path) -> None:
+    for at, document in enumerate(
+        [
+            principal("dataset", "*"),
+            principal("action", "run"),
+            role("page", "submit"),
+            shared("default", "run"),
+            shared("strict", "*", "dataset"),
+        ]
+    ):
+        write(refund, f"access/policies/other_{at}.yaml", document)
+    shipped = ASSETS / "project/access/policies/actions.yaml"
+    (refund / "access/policies/actions.yaml").write_text(shipped.read_text())
+    assert found(refund) == []
+
+
+def test_a_project_without_a_policy_of_an_action_keeps_its_own(declared: Path) -> None:
+    write(declared, "access/policies/other.yaml", principal("*", "*"))
+    assert "actions.policy_invalid" not in [code for code, _ in codes(declared)]
+
+
+def test_what_the_policy_reads_is_listed(refund: Path) -> None:
+    edit(
+        refund,
+        POLICY,
+        'R.attr.row.status == "open"',
+        'R.attr.row.status == "open" && request.resource.attr.row . owner != ""',
+    )
+    [problem] = found(refund)
+    assert (problem.code, problem.value) == ("actions.decide_on_missing", "owner")
+    assert "orders.owner" in problem.suggestion
+
+
+def test_what_is_listed_is_read(refund: Path) -> None:
+    # A comment and a string that names a value read nothing.
+    edit(
+        refund,
+        POLICY,
+        "- expr: R.attr.fields.amount <= 1000.0",
+        """- expr: '"R.attr.fields.amount" != "" // R.attr.fields.amount'""",
+    )
+    assert codes(refund) == [("actions.decide_on_unused", "amount")]
+
+
+def test_a_derived_role_the_policy_imports_is_read(refund: Path) -> None:
+    write(
+        refund,
+        "access/policies/owners.yaml",
+        {
+            "apiVersion": "api.cerbos.dev/v1",
+            "derivedRoles": {
+                "name": "owners",
+                "definitions": [
+                    {
+                        "name": "owner",
+                        "parentRoles": ["support"],
+                        "condition": {
+                            "match": {"expr": "R.attr.row.owner == P.attr.email"}
+                        },
+                    },
+                    {
+                        "name": "unused",
+                        "parentRoles": ["support"],
+                        "condition": {"match": {"expr": "R.attr.row.other == 1"}},
+                    },
+                ],
+            },
+        },
+    )
+    edit(refund, POLICY, "  rules:\n", "  importDerivedRoles: [owners]\n  rules:\n")
+    edit(refund, POLICY, "roles: [support]", "derivedRoles: [owner]")
+    assert codes(refund) == [("actions.decide_on_missing", "owner")]
+
+
+@pytest.mark.parametrize(
+    "old,new,missing",
+    [
+        ("{submit: EFFECT_DENY}", "{submit: EFFECT_ALLOW}", "refused"),
+        ("{submit: EFFECT_ALLOW}", "{submit: EFFECT_DENY}", "allowed"),
+        ("actions: [submit]}", "actions: [run]}", "allowed"),
+        ("- name: Support", "- skip: true\n    name: Support", "allowed"),
+        ("policyVersion: refund", "policyVersion: other", "allowed"),
+    ],
+)
+def test_both_answers_are_tested(
+    refund: Path, old: str, new: str, missing: str
+) -> None:
+    edit(refund, SUITE, old, new)
+    problems = found(refund)
+    assert {problem.code for problem in problems} == {"actions.policy_untested"}
+    assert any(missing in problem.rule for problem in problems)
+
+
+def test_fixtures_and_groups_count_as_tests(refund: Path) -> None:
+    suite = yaml.safe_load((refund / SUITE).read_text())
+    write(
+        refund,
+        "access/tests/testdata/resources.yaml",
+        {
+            "resources": suite.pop("resources"),
+        },
+    )
+    asked = suite["tests"][0]["input"]
+    del asked["resources"]
+    asked["resourceGroups"] = ["both"]
+    # Cerbos reads groups from the suite as from its fixtures.
+    suite["resourceGroups"] = {"both": {"resources": ["small", "too_large"]}}
+    write(refund, SUITE, suite)
+    assert found(refund) == []
+
+
+def test_a_folder_above_the_project_hides_no_suite(tmp_path: Path) -> None:
+    root = tmp_path / "testdata" / "project"
+    suite = {
+        "resources": {"one": {"kind": "action", "policyVersion": "refund"}},
+        "tests": [
+            {
+                "input": {"resources": ["one"], "actions": ["submit"]},
+                "expected": [{"resource": "one", "actions": {"submit": "EFFECT_DENY"}}],
+            }
+        ],
+    }
+    write(root, SUITE, suite)
+    assert tested_answers(root, "refund") == {"EFFECT_DENY"}
+
+
+@pytest.mark.parametrize(
+    "old,new,code,value",
+    [
+        ("fields: [amount]", "fields: [amount, total]", "field_unknown", "total"),
+        ("orders.country]", "orders.countr]", "unknown_dimension", "orders.countr"),
+        (
+            "orders.country]",
+            "orders.country, dim_customers_base__customers.customer_id]",
+            "entity_mismatch",
+            "dim_customers_base__customers.customer_id",
+        ),
+    ],
+)
+def test_decide_on_names_the_actions_own_fields_and_row(
+    refund: Path, old: str, new: str, code: str, value: str
+) -> None:
+    edit(refund, ACTION, old, new)
+    assert (f"actions.{code}", value) in codes(refund)
+
+
+def test_an_action_without_a_row_reads_none(refund: Path) -> None:
+    edit(
+        refund,
+        ACTION,
+        "entity: orders.order_id",
+        "does: create\nunscoped: Every buyer may refund in one shop.",
+    )
+    assert ("actions.invalid", "decide_on.row") in [
+        (problem.code, problem.field) for problem in found(refund)
+    ]
+
+
+def test_an_action_on_a_metrics_record_has_no_row(refund: Path) -> None:
+    edit(
+        refund, ACTION, "{connection: crm, operation: refund}", "{records: annotation}"
+    )
+    assert ("actions.invalid", "decide_on.row") in [
+        (problem.code, problem.field) for problem in found(refund)
+    ]
+
+
+@pytest.mark.parametrize(
+    "name", ["orders.Status", "Orders.status", f"orders.{'a' * 64}"]
+)
+def test_the_schema_takes_the_columns_the_api_starts_with(
+    refund: Path, name: str
+) -> None:
+    edit(refund, ACTION, "orders.country]", f"{name}]")
+    assert "actions.invalid" in [code for code, _ in codes(refund)]
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("policy: refund\n", ""),
+        ("policy: refund", "policy: default"),
+        ("policy: refund", "policy: refund_test"),
+        ("policy: refund", "policy: ../refund"),
+    ],
+)
+def test_the_schema_holds_the_policy_name(refund: Path, old: str, new: str) -> None:
+    edit(refund, ACTION, old, new)
+    assert "actions.invalid" in [code for code, _ in codes(refund)]
+
+
+@pytest.mark.parametrize("name", ["email", "via", "asked_via"])
+def test_what_the_api_says_of_a_person_is_no_assigned_value(
+    refund: Path, name: str
+) -> None:
+    edit(refund, POLICY, "R.attr.row.country in P.attr.markets", f"P.attr.{name} != ''")
+    edit(refund, ACTION, ", orders.country]", "]")
+    edit(
+        refund,
+        ACTION,
+        "  - {name: amount",
+        "  - {name: to, type: text, max: 9, required: true, within: " + name + "}\n"
+        "  - {name: amount",
+    )
+    assert codes(refund) == [("actions.within_unknown", name)]
+
+
+@pytest.mark.parametrize("path", [POLICY, SUITE])
+def test_a_change_to_a_policy_or_its_test_runs_the_rules(
+    refund: Path, path: str
+) -> None:
+    assert is_semantic_input(refund / path)
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        ASSETS / "stack/cerbos/config.yaml",
+        Path(__file__).parents[4] / "stack/cerbos/config.yaml",
+    ],
+)
+def test_cerbos_keeps_no_decision_log(config: Path) -> None:
+    # A question holds what was typed, a row's columns and an email.
+    audit = yaml.safe_load(config.read_text())["audit"]
+    assert audit["decisionLogsEnabled"] is False
+
+
+def test_a_row_is_read_only_where_its_model_has_a_primary_key(refund: Path) -> None:
+    edit(refund, "semantic/models/orders.model.aml", "    primary_key: true\n", "")
+    assert ("actions.invalid", ["orders.status", "orders.country"]) in codes(refund)

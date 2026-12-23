@@ -1,17 +1,23 @@
 import { z } from "zod";
 import type { Pool } from "pg";
-import type { AccessResource, Authorizer } from "../access/authorize.js";
-import {
-  actionResource,
-  type CatalogAction,
-  type PageCatalog,
-  type CatalogRecordType,
+import type { Authorizer } from "../access/authorize.js";
+import type {
+  CatalogAction,
+  PageCatalog,
+  CatalogRecordType,
 } from "../access/page-catalog.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import { actionBinding, actionDeletes, confirmation } from "./action-send.js";
+import {
+  createActionDecision,
+  errorName,
+  needsRelease,
+  type Submitted,
+  Undecided,
+} from "./action-decision.js";
 import { checkLimits } from "./action-limits.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { createActionStatus } from "./actions-status.js";
@@ -23,10 +29,9 @@ import {
   ServiceError,
   unavailable,
 } from "./query.js";
-import { actionKeyDimension, actionRowVisible } from "./action-row-scope.js";
 import type { QueryService } from "./query.js";
 import { ACTION_RATE_LIMIT, type RateLimiter } from "./rate-limit.js";
-import { recordDatasets, refuseQualifiedMetric } from "./records.js";
+import { refuseQualifiedMetric } from "./records.js";
 import {
   createTargetAccess,
   holdsTargets,
@@ -182,8 +187,29 @@ const invalidBody = () =>
     },
   );
 
+/**
+ * `replace` hides budgets at another grain, which the items do not name, so the
+ * action's own policy would never be asked about them.
+ */
+const replaceUndecided = () =>
+  new ServiceError(
+    400,
+    "invalid_body",
+    "This action has a policy of its own, which is asked about each budget sent and not about the budgets replace would hide.",
+    undefined,
+    {
+      field: "replace",
+      rule: "no replace for an action with a policy",
+      suggestion:
+        "Leave replace out. Hide each budget at the other grain by its record_id first, then set these.",
+    },
+  );
+
 /** The declared fields the input breaks: an unknown name, or a required one missing. */
-function checkFields(action: CatalogAction, given: Record<string, unknown>) {
+export function checkFields(
+  action: CatalogAction,
+  given: Record<string, unknown>,
+) {
   const known = action.fields.map((field) => field.name);
   for (const name of Object.keys(given).sort()) {
     if (known.includes(name)) continue;
@@ -286,34 +312,6 @@ const pressReused = () =>
     },
   );
 
-/** Refuses a value the person was not given, as a row rule does for a read. */
-function checkWithin(
-  principal: Principal,
-  action: CatalogAction,
-  body: SendBody,
-) {
-  for (const field of action.fields) {
-    if (field.within === undefined) continue;
-    const held = principal.attributes[field.within] ?? [];
-    const value = body.fields[field.name];
-    if (typeof value === "string" && held.includes(value)) continue;
-    throw new ServiceError(
-      403,
-      "actions.outside_within",
-      `${field.name}: not one of your ${field.within}.`,
-      undefined,
-      {
-        field: field.name,
-        rule: `one of your ${field.within}: ${held.join(", ") || "you have none"}`,
-        suggestion:
-          held.length === 0
-            ? `Ask whoever manages access to give you ${field.within}.`
-            : "Send one of your own values.",
-      },
-    );
-  }
-}
-
 /** Refused until the request carries the confirmation of these exact values. */
 function confirmRequired(
   action: CatalogAction,
@@ -361,6 +359,12 @@ export function createActionService({
   maskingKey,
   limiter,
 }: ActionDeps) {
+  const decision = createActionDecision({
+    pool,
+    authorizer,
+    catalog,
+    queries,
+  });
   const byName = new Map(actions.map((action) => [action.name, action]));
 
   /**
@@ -476,6 +480,7 @@ export function createActionService({
       reason?: string;
       dataset?: string;
       masking?: MaskingAudit;
+      submitted?: Submitted;
     },
   ) {
     try {
@@ -570,62 +575,33 @@ export function createActionService({
       typeof raw.attach_metric === "string"
         ? raw.attach_metric
         : undefined;
-    // An action about something the warehouse does not hold reads no dataset.
-    const aboutNothing =
-      !("records" in action.target) && action.entity === undefined;
-    let datasets: string[];
-    const asked: AccessResource[] = [actionResource(action)];
+    let ran: Awaited<ReturnType<typeof decision.mayRun>>;
     try {
-      datasets = aboutNothing
-        ? []
-        : await recordDatasets(
-            pool,
-            declared ?? { name: action.name, entity: action.entity },
-            {
-              record_id: recordId,
-              metric: attachMetric,
-            },
-          );
-      for (const dataset of datasets) {
-        const attr = await catalog.attributes(dataset);
-        if (attr !== null) asked.push({ kind: "dataset", id: dataset, attr });
-      }
+      ran = await decision.mayRun(principal, action, declared, {
+        record_id: recordId,
+        metric: attachMetric,
+      });
     } catch (cause) {
-      logger.error("Action dataset lookup failed", {
-        request_id: requestId,
-        error: cause instanceof Error ? cause.name : typeof cause,
-      });
-      await record(principal, requestId, action.name, {
-        action: verb,
-        decision: "deny",
-        status: "action_not_found",
-        reason: "dataset_catalog_unavailable",
-      });
-      throw notFound("action_not_found");
-    }
-    let allowed: boolean[];
-    try {
-      allowed = await authorizer.authorize(
-        principal,
-        { action: ["run"], dataset: ["query"] },
-        asked,
+      if (!(cause instanceof Undecided)) throw cause;
+      const lookup = cause.stage === "datasets";
+      logger.error(
+        lookup ? "Action dataset lookup failed" : "Action authorization failed",
+        { request_id: requestId, error: errorName(cause) },
       );
-    } catch (cause) {
-      logger.error("Action authorization failed", {
-        request_id: requestId,
-        error: cause instanceof Error ? cause.name : typeof cause,
-      });
       await record(principal, requestId, action.name, {
         action: verb,
         decision: "deny",
         status: "action_not_found",
-        reason: "authorizer_unavailable",
+        reason: lookup
+          ? "dataset_catalog_unavailable"
+          : "authorizer_unavailable",
       });
       throw notFound("action_not_found");
     }
+    const { datasets } = ran;
     const [dataset] = datasets;
     // A caller allowed to run the action learns its metric is written wrongly.
-    if (allowed[0] && datasets.length === 0 && attachMetric?.includes(".")) {
+    if (ran.run && datasets.length === 0 && attachMetric?.includes(".")) {
       await record(principal, requestId, action.name, {
         action: verb,
         decision: "deny",
@@ -634,18 +610,12 @@ export function createActionService({
       });
       refuseQualifiedMetric(attachMetric, "attach_metric");
     }
-    if (
-      allowed.length !== asked.length ||
-      !allowed[0] ||
-      (datasets.length === 0 && !aboutNothing) ||
-      asked.length !== datasets.length + 1 ||
-      !allowed.slice(1).every(Boolean)
-    ) {
+    if (!ran.all) {
       await record(principal, requestId, action.name, {
         action: verb,
         decision: "deny",
         status: "action_not_found",
-        reason: allowed[0] ? "dataset_not_queryable" : "run_not_allowed",
+        reason: ran.run ? "dataset_not_queryable" : "run_not_allowed",
       });
       throw notFound("action_not_found");
     }
@@ -739,61 +709,48 @@ export function createActionService({
         return { repeated: earlier.send };
       }
     }
-    if (sends)
-      try {
-        checkWithin(principal, action, body as SendBody);
-      } catch (error) {
-        if (error instanceof ServiceError)
-          await record(principal, requestId, action.name, {
-            action: verb,
-            decision: "deny",
-            status: error.code,
-            reason: error.code,
-            ...(dataset && { dataset }),
-          });
-        throw error;
-      }
-    // A create has no row to check, and an action about nothing has no dataset.
-    const rowless = sends && (action.starts_from === "nothing" || aboutNothing);
-    let keyDimension: string | null = null;
-    let visible: boolean;
-    try {
-      keyDimension = rowless
-        ? null
-        : "records" in action.target
-          ? (declared?.key ?? null)
-          : await actionKeyDimension(pool, action.entity ?? "");
-      visible =
-        rowless ||
-        (await actionRowVisible(
-          pool,
-          catalog,
-          queries,
-          principal,
-          datasets,
-          keyDimension,
-          declared,
-          body,
-          "records" in action.target && action.target.explanation !== undefined,
-        ));
-    } catch (cause) {
-      logger.error("Action row visibility lookup failed", {
-        request_id: requestId,
-        error: cause instanceof Error ? cause.name : typeof cause,
-      });
-      visible = false;
-      keyDimension = null;
-    }
-    if (!visible) {
+    const refuse = async (
+      error: ServiceError,
+      reason: string,
+      submitted?: Submitted,
+    ) => {
       await record(principal, requestId, action.name, {
         action: verb,
         decision: "deny",
-        status: "action_not_found",
-        reason: "row_not_queryable",
-        dataset,
+        status: error.code,
+        reason,
+        ...(dataset && { dataset }),
+        ...(submitted && { submitted }),
       });
-      throw notFound("action_not_found");
+      return error;
+    };
+    let may: Awaited<ReturnType<typeof decision.maySubmit>>;
+    try {
+      may = await decision.maySubmit(
+        principal,
+        requestId,
+        action,
+        declared,
+        datasets,
+        body,
+      );
+    } catch (cause) {
+      if (!(cause instanceof Undecided)) throw cause;
+      const row = cause.stage === "row";
+      logger.error(
+        row
+          ? "Action row visibility lookup failed"
+          : "Action submit decision failed",
+        { request_id: requestId, error: errorName(cause) },
+      );
+      // Past the row the person knows the action is there, and nothing is queued.
+      throw await (row
+        ? refuse(notFound("action_not_found"), "row_not_queryable")
+        : refuse(unavailable(cause.cause), "submit_undecided"));
     }
+    if (may.refused !== undefined)
+      throw await refuse(may.refused, may.reason, may.submitted);
+    const { keyDimension, submitted } = may;
     const confirm =
       sends && actionDeletes(connections, action)
         ? confirmation(
@@ -827,6 +784,7 @@ export function createActionService({
         status: "accepted",
         ...(dataset && { dataset }),
         ...(masking && { masking }),
+        ...(submitted && { submitted }),
       });
     return {
       action,
@@ -837,10 +795,13 @@ export function createActionService({
       keyDimension,
       verb,
       confirm,
+      submitted,
     };
   }
 
   return {
+    /** The press's own questions, which a release asks again (action-release.ts). */
+    decision,
     status: createActionStatus({
       actions,
       connections,
@@ -900,6 +861,7 @@ export function createActionService({
           checkBudgetItems(items);
           const access = onceEach();
           for (const [index, item] of items.entries()) {
+            let policy: string | undefined;
             try {
               const prepared = await prepare(
                 principal,
@@ -913,6 +875,7 @@ export function createActionService({
               // A budget item is a record's body, never a send's.
               if ("repeated" in prepared) throw invalidBody();
               const { action, declared } = prepared;
+              policy = action.policy;
               if (
                 !("records" in action.target) ||
                 action.target.records !== "budget" ||
@@ -923,6 +886,9 @@ export function createActionService({
             } catch (error) {
               throw batchRefusal(error, index);
             }
+            // Not before the first item: only who may run it learns it has one.
+            if (policy !== undefined && parsed.data.replace === true)
+              throw replaceUndecided();
           }
           const { changes, replaced } = await records.setBudgetBatch(
             principal,
@@ -984,7 +950,7 @@ export function createActionService({
         try {
           if (dryRun) await client.query("begin");
           const result = await client.query<{ id: string }>(
-            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) as id",
+            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) as id",
             [
               action.name,
               binding.connection,
@@ -1007,6 +973,7 @@ export function createActionService({
               // A dry run is rolled back, so its press is never kept.
               sent.press_id ?? randomUUID(),
               action.limits?.timeout_seconds ?? null,
+              needsRelease(action),
             ],
           );
           const id = result.rows[0]?.id;
@@ -1103,6 +1070,7 @@ export function createActionService({
             decision: "allow",
             status: "accepted",
             dataset,
+            ...(prepared.submitted && { submitted: prepared.submitted }),
           });
         }
         if (action.target.explanation !== undefined) {
@@ -1178,4 +1146,8 @@ export function createActionService({
   };
 }
 
-export type ActionService = ReturnType<typeof createActionService>;
+/** What the routes call. The decision is for the release service alone. */
+export type ActionService = Omit<
+  ReturnType<typeof createActionService>,
+  "decision"
+>;

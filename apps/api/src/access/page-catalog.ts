@@ -1175,6 +1175,19 @@ const declaredAction = action.extend({
   starts_from: z.literal("nothing").optional(),
   /** Every operation it may call, as connection.operation. */
   uses: z.array(name).min(1).optional(),
+  /** Its own policy, `access/policies/actions/<name>.yaml`, asked `submit`. */
+  policy: snakeName.refine((value) => value !== "default").optional(),
+  /** What that policy decides on: typed fields, and columns of the row. */
+  decide_on: z
+    .strictObject({
+      fields: z.array(name).optional(),
+      row: z
+        .array(
+          z.string().regex(/^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$/u),
+        )
+        .optional(),
+    })
+    .optional(),
   /** Why no row rule and no `within` narrows it. */
   unscoped: name.optional(),
   /** One table, or the values and tables a handler gives back. */
@@ -1248,11 +1261,32 @@ const catalog = z
     figure_name_metrics: z.record(name, z.array(name)).optional(),
     actions: z.array(
       // Refused, so the api does not start: one left out would go unnoticed.
-      declaredAction.refine(
-        ({ entity, does }) =>
-          entity !== undefined || does === "create" || does === "read",
-        "An action names its entity, unless it creates or reads",
-      ),
+      declaredAction
+        .refine(
+          ({ entity, does }) =>
+            entity !== undefined || does === "create" || does === "read",
+          "An action names its entity, unless it creates or reads",
+        )
+        .refine(
+          ({ decide_on, policy }) =>
+            decide_on === undefined || policy !== undefined,
+          "An action has decide_on only for a policy of its own",
+        )
+        .refine(({ decide_on, fields }) => {
+          const declared = new Set(fields.map((each) => each.name));
+          return (decide_on?.fields ?? []).every((each) => declared.has(each));
+        }, "decide_on names the action's own fields")
+        .refine(({ decide_on, entity, starts_from }) => {
+          const row = decide_on?.row ?? [];
+          const model = entity?.split(".")[0];
+          return (
+            row.length === 0 ||
+            (starts_from !== "nothing" &&
+              row.every((each) => each.split(".")[0] === model) &&
+              new Set(row.map((each) => each.split(".")[1])).size ===
+                row.length)
+          );
+        }, "decide_on names columns of the row the action starts from, each once"),
     ),
     record_types: z.array(recordType),
     connections: z.array(connection),

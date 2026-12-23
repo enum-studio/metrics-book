@@ -49,17 +49,27 @@ _CHILD_SECONDS = 15
 # Kept back for what the clock below misses, starting Python and loading this
 # module, and for writing down the outcome.
 _MARGIN_SECONDS = 3
+# How long one turn gives the api to answer for an older send, before a younger one
+# leaves. A release lasts 30 seconds and a turn can take minutes, so without this the
+# older one would find each release run out.
+_ANSWER_SECONDS = 3.0
 
 
 def next_pending(connection: Connection) -> tuple[str, str] | None:
     # A killed container cannot run its child's finally block. Finalize old
     # consumed grants before polling; recovery never makes them sendable again.
     connection.execute("select public.action_send_recover()")
-    row = connection.execute(
-        "select id,connection from public.action_send_pending "
-        "order by requested_at,id limit 1"
-    ).fetchone()
-    return (str(row[0]), str(row[1])) if row is not None else None
+    # Not from action_send_pending: a send may first need the api to ask again, and
+    # this asks the api for that. action_send_take holds it to the answer.
+    until = time.monotonic() + _ANSWER_SECONDS
+    while True:
+        row = connection.execute(
+            "select id,connection,waits from public.action_send_next()"
+        ).fetchone()
+        if row is None or row[2] is not True or time.monotonic() >= until:
+            break
+        time.sleep(0.1)
+    return (str(row[0]), str(row[1])) if row and row[0] is not None else None
 
 
 def deliver_pending(

@@ -197,6 +197,62 @@ This stops being right when a press must hold longer than the row it is kept in:
 press is forgotten with its send, and a database put back from a backup does not
 know the presses made since.
 
+## Decided on the values, and asked again before it is sent
+
+An action may have a policy of its own (`policy: refund`), for rules such as "up to
+1,000" and "only open orders in my market". Two questions are asked, and both must say yes:
+`run` of the shared policy, and `submit` of the action's own, with the values.
+
+- **`decide_on` says what the policy hears:** typed fields, and columns of the row. The api
+  reads the columns through the person's own governed query. One that is empty, or that they
+  may not see, is left out, and Cerbos evaluates strictly, so a rule about it refuses. The
+  read must find exactly one row with that key. So the row's model needs a dimension with
+  `primary_key: true`.
+- **The row comes first.** One the person may not see answers as a missing action, before
+  any rule could tell something about it. A refusal by the policy is `actions.refused`, with
+  the fixed sentence its rule carries.
+- **One pure function builds the question** (`apps/api/src/access/action-question.ts`), and
+  every door calls the same service. Besides the assigned values it has the person's email,
+  `via` and `asked_via`, set last. The email is sent only where the sign-in verified it, or
+  a rule such as "only my own" could be met with an address that is somebody else's.
+- **It holds for a record's action too.** That one writes at once, so it is asked once. The
+  policy hears what the request does: `delete` for a hide, `create` where the write can only
+  add, else `update`, as for a budget, whose period may hold one. `replace` in a batch of
+  budgets is refused, since the policy is not asked about the ones it hides.
+
+A send may wait ten minutes, and in that time the order may close or the person may lose the
+market. So a send of an action with `policy`, or with a field that has `within`, needs a
+**release**: the sender asks for it, the api asks the same questions again with the person's
+roles and values of that moment, and releases the send for 30 seconds or ends it
+(`access_changed`).
+
+- **The database holds it back, not the api.** `action_send_take` gives no such send to the
+  sender without a live release, so an api that is down or slow sends nothing. The send ends
+  after its ten minutes (`grant_expired`).
+- **An outage is no refusal.** Only a known refusal ends a send: not found, a masked field or
+  a row rule. When Cerbos or Postgres does not answer, the warehouse cannot run the read, or
+  the api runs with row rules that are not published yet, the send stays and the sender asks
+  again after ten seconds.
+- **An answer counts for the request it was made for.** Once the sender has asked anew, an
+  older answer changes nothing. The audit row then has a second one, `unused`.
+- **A send that waits holds up no other for long.** The sender takes the oldest it may take,
+  and asks for at most five releases at a time, since one lane sends and a release is short.
+  A turn gives the api three seconds to answer for an older send before a younger one
+  leaves. Without that, an older send would lose each release to a long handler or sync.
+  Where the api takes longer than that, the younger send still leaves first, and under a
+  steady queue of slow handlers the older one can run out its grant unsent.
+- **Every other action** keeps the check in the database: not suspended, and still every role
+  and assigned value of the press.
+
+What remains: the thirty seconds between the release and the send, and the time a handler
+runs after it. A send queued before a deployment that gives its action a policy leaves
+without one. So does a send with a `within` field that was queued before migration 0157: it
+leaves under the check of suspension and roles alone, within its ten minutes. For an action
+without a release, the assigned values compared at the send are those read as it was queued,
+a moment after the api decided.
+
+This stops being right when several lanes send: five releases at a time is counted for one.
+
 ## What is kept
 
 Nothing from a destination is kept past 24 hours, with one way round that the
