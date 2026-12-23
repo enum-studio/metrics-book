@@ -11,6 +11,9 @@ import {
 /** Whether the page is drawn for a PDF or a PowerPoint, where nothing scrolls. */
 export const FileLayout = createContext(false);
 
+/** Up to this width, about a sheet of paper's, a file's columns stand closer. */
+const COMPACT = 832;
+
 /** Which columns one part of a wide table draws: from `from`, up to but not with `to`. */
 export type ColumnPart = { from: number; to: number; last: boolean };
 
@@ -69,9 +72,14 @@ export function ColumnParts({
   const [measured, setMeasured] = useState<{ key: string; ends: number[] }>();
   const ends = measured?.key === key ? measured.ends : undefined;
   useLayoutEffect(() => {
-    const table = frame.current?.querySelector("table");
+    const box = frame.current;
+    const table = box?.querySelector("table");
     const cells = table?.tHead?.rows[0]?.cells;
-    if (!file || ends !== undefined || !table || cells === undefined) return;
+    if (!file || ends !== undefined || !box || !table || cells === undefined)
+      return;
+    // Kept as it was measured: a print lays its page out wider and shrinks it
+    // when anything on it is too wide, and the parts have to fit then too.
+    box.toggleAttribute("data-compact", box.clientWidth <= COMPACT);
     const room = table.parentElement?.clientWidth ?? 0;
     // A narrow pivot lists its columns under each other, so none is out of sight.
     const listed = getComputedStyle(table).display !== "table";

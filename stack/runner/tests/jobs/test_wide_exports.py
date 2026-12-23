@@ -12,7 +12,6 @@ import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from io import BytesIO
-from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -71,20 +70,22 @@ def test_a_pdf_and_a_powerpoint_show_every_column_of_a_wide_block(
     for form, data in files.items():
         (tmp_path / f"wide.{form}").write_bytes(data)
 
-    # What lies off the paper is not in the text of a PDF.
+    # What lies off the paper is not in the text of a PDF. The names of the
+    # parts are painted before their tables, so they are read apart.
     text = squash("".join("".join(runs) for runs in pdf_text(files["pdf"])))
-    for title, after in pairwise(TITLES):
-        columns = [squash(column) for column in expected[title]]
-        block = text.split(squash(title), 1)[1].split(squash(after), 1)[0]
-        # Each part begins with its name and has its columns up to its Total.
-        parts = re.split(r"part\d+of\d+", block)[1:]
-        assert len(parts) > 1, block
-        shown = []
-        for part in parts:
-            heading, total, _ = part.partition("Total")
-            assert total, part
-            shown += re.findall("|".join(map(re.escape, columns)), heading)
-        assert shown == columns
+    for columns, row in ((months, "Gross profit"), (brands(), "Germany")):
+        one = "|".join(re.escape(squash(column)) for column in columns)
+        name = re.compile(rf"(?:{one})(?:to(?:{one}))?,part(\d+)of(\d+)")
+        parts = [(int(part), int(of)) for part, of in name.findall(text)]
+        assert len(parts) > 1, text
+        assert parts == [(at + 1, len(parts)) for at in range(len(parts))]
+        assert re.findall(one, name.sub("", text)) == list(map(squash, columns))
+        # Each part repeats the names of the rows; the table has the countries too.
+        tables = len(parts) + (row == "Germany")
+        assert text.count(squash(row)) == tables, text
+    # The columns after the Total stand on the statement's last part.
+    assert text.count(squash("% of net sales")) == 1, text
+    assert text.count(squash("vs last year")) == 1, text
 
     slides = [
         (slide.shapes[0].text, slide)

@@ -193,7 +193,9 @@ def test_each_part_of_a_wide_table_is_a_slide_that_names_its_columns() -> None:
         try:
             page = browser.new_context(device_scale_factor=2).new_page()
             page.set_content(f"""<html style="--mb-ink:#112233;
-                --mb-surface:#f1f2f3; --mb-accent:#cc4422"><body><main>
+                --mb-surface:#f1f2f3; --mb-accent:#cc4422">
+                <style>body,h1,h2 {{margin:0}} h1,h2 {{height:20px}}</style>
+                <body><main>
                 <header><h1>Profit</h1></header><div class="block-stack">
                 <section><h2>By month</h2><div>
                 <div data-block="trend" style="height:50px">Before</div>

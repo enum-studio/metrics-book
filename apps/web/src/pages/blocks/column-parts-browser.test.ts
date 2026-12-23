@@ -36,7 +36,12 @@ afterAll(async () => {
 });
 
 /** What each table of a block shows: its name, its columns in sight, and whether it needs scrolling. */
-async function tables(block: string, width: number, file: boolean) {
+async function tables(
+  block: string,
+  width: number,
+  file: boolean,
+  wider?: number,
+) {
   if (!browser || !vite) throw new Error("No browser");
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   try {
@@ -45,6 +50,9 @@ async function tables(block: string, width: number, file: boolean) {
     await page.goto(`${vite.origin}${path}${file ? "?file" : ""}`);
     await page.locator(`[data-block=${block}] table`).first().waitFor();
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    // A print lays the page out wider when another block is too wide for it.
+    if (wider !== undefined)
+      await page.setViewportSize({ width: wider, height: 900 });
     return await page
       .locator(`[data-block=${block}] table`)
       .evaluateAll((found) =>
@@ -82,15 +90,20 @@ const BRANDS = Array.from(
 );
 const CLOSING = ["% of net sales", "vs last year"];
 
-// A slide's window, an A4 sheet's, and half of a slide.
-it.each([1280, 794, 640])(
-  "draws every month and brand of a file %i px wide, each part with its names and Total",
-  async (width) => {
+// A slide's window, an A4 sheet's, the same laid out wider, and half a slide.
+it.each([
+  [1280, undefined],
+  [794, undefined],
+  [794, 1030],
+  [640, undefined],
+])(
+  "draws every month and brand of a file %i px wide (printed at %s), each part with its names and Total",
+  async (width, wider) => {
     for (const [block, all, closing] of [
       ["profit_and_loss", MONTHS, CLOSING],
       ["pivot", BRANDS, []],
     ] as const) {
-      const parts = await tables(block, width, true);
+      const parts = await tables(block, width, true, wider);
       expect(parts.length).toBeGreaterThan(1);
       const shown = parts.map(({ columns }) =>
         columns.filter((column) => all.includes(column)),
