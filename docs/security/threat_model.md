@@ -12686,8 +12686,8 @@ consumes authority and records failure without network access, so an obsolete
 queue entry cannot starve later actions. Peer text never enters result records.
 A failed or timed-out child is reaped before its consumed send is marked failed;
 no automatic resend occurs after an uncertain destination response. Once the child
-has begun to write the request, a timeout or a broken connection is recorded as
-`sender_failed`, which tells the person to check the destination first.
+has begun to write the request, a timeout, a broken connection or an answer it
+cannot read is recorded as `sender_failed`, which tells the person to check the destination first.
 `destination_unavailable` means that nothing was sent; a failed token request is one.
 
 A connection may hold up to eight secrets and say how each is sent (`auth`):
@@ -12715,8 +12715,11 @@ may be on another host than the origin.
 
 - `mb check` and the child refuse an address that is not https on a public host and
   port 443, one with a query or an ambiguous path (`%`, `//`, a `.` or `..` segment), and
-  one an allowed operation can reach. A field in a path counts as any text, since a
-  server may decode its `%2F`, so no person's field steers a call there.
+  one an allowed operation can reach. A field in a path counts as any text there, since
+  a server may decode its `%2F`. The child also refuses a field that has a `.` or `..`
+  part between slashes or backslashes, or gives the path one, before anything is sent.
+  So no person's field steers a call to the token address, on a server that decodes a
+  path once.
 - It is dialled by the same function as the send: every resolved address must be
   public, the checked address is the one dialled, TLS names the declared host, no
   redirect, no proxy, at most 64 KiB back. It has at most 7 seconds.

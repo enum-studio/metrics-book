@@ -2006,7 +2006,7 @@ mb connections test crm --json
 
 **Refusal codes**
 
-`connections.auth_incomplete`, `connections.auth_invalid`, `connections.auth_unknown`, `connections.header_invalid`, `connections.invalid`, `connections.origin_invalid`, `connections.path_invalid`, `connections.secrets_invalid`, `connections.secret_name_invalid`, `connections.test_failed`, `connections.test_invalid`, `connections.test_missing`, `connections.token_url_unsafe`, `connections.unknown`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+`connections.auth_incomplete`, `connections.auth_invalid`, `connections.auth_unknown`, `connections.header_invalid`, `connections.invalid`, `connections.kind_unsupported`, `connections.origin_invalid`, `connections.path_invalid`, `connections.secrets_invalid`, `connections.secret_name_invalid`, `connections.test_failed`, `connections.test_invalid`, `connections.test_missing`, `connections.token_url_unsafe`, `connections.unknown`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
 
 ## conventions
 

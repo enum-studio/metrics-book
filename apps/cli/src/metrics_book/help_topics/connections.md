@@ -47,7 +47,7 @@ a token also take:
 
 The token's address may be on another host. It is https on a public host, and no
 operation in `allow` may reach it: a `{field}` of a path counts as any text, slashes
-included. Neither path may have a `.` or `..` between slashes. It must answer within 7 seconds. A token is
+included. Neither path may have a `.` or `..` between slashes, and a field's value with one is not sent. It must answer within 7 seconds. A token is
 fetched for each send, kept in memory and never stored.
 
 `refresh_token` works where the refresh token stays the same. A service that gives a

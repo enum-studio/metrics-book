@@ -15,6 +15,7 @@ from writes_support import write
 
 from metrics_book import help_topics
 from metrics_book.cli import app
+from metrics_book.output.result import REFUSAL_CODES
 from metrics_book.project.connection_sign_in import EXAMPLES
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.writes import check_writes
@@ -255,6 +256,8 @@ def test_the_command_refuses_what_check_refuses_in_the_same_words(
         (p.code, f"connections/shop.yml:{p.field}", p.rule, p.suggestion)
         for p in checked
     ]
+    # mb connections test --help and the reference name every code it answers.
+    assert {p.code for p in checked} <= set(REFUSAL_CODES["connections test"])
 
 
 def test_the_help_topic_shows_every_way_to_sign_in_and_its_examples_pass(

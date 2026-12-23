@@ -507,6 +507,27 @@ def test_a_lost_answer_is_not_called_unreachable(
     assert hosts == ["login.test", "public.test"] * 2
 
 
+def test_an_answer_that_does_not_read_is_not_called_a_refused_request(
+    tmp_path: Path, database, service: Service
+) -> None:
+    service.answers["public.test"] = (200, {"Content-Encoding": "br"}, b"{}")
+    root = client_credentials(tmp_path)
+    result = send(root, CREDENTIALS)
+    assert (result.reason, result.began) == ("invalid", True)
+    assert delivered(database, root, CREDENTIALS) == ("failed", "sender_failed")
+
+
+def test_a_request_that_cannot_be_built_is_still_refused(
+    tmp_path: Path, database, service: Service
+) -> None:
+    root = client_credentials(tmp_path)
+    broken = {**CREDENTIALS, SECRET: "synthetic\nsecret"}
+    result = send(root, broken)
+    assert (result.reason, result.began) == ("invalid", False)
+    assert delivered(database, root, broken) == ("failed", "request_refused")
+    assert service.requests == []
+
+
 @pytest.mark.parametrize("lost", ["closes", "waits"])
 def test_a_lost_token_answer_means_nothing_was_sent(
     tmp_path: Path,

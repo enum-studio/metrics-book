@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from metrics_book.project import ProjectError, validate
 from metrics_book.project.connection_sign_in import (
@@ -346,6 +346,11 @@ def operation_digest(document: Mapping[str, Any], entry: Mapping[str, Any]) -> s
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _dot_segment(text: str) -> bool:
+    """Whether a server that decodes %2F or %5C could walk out of the path here."""
+    return any(part in (".", "..") for part in re.split(r"[/\\]", text))
+
+
 def _url_target(origin: str, value: str) -> str:
     """The path and query of a secret URL, if it is on the declared origin."""
     if " " in value:
@@ -387,11 +392,14 @@ class ConnectionOperation:
                 scalar = str(value)
             else:
                 raise ValueError("connection_path_field")
-            if not scalar or scalar in {".", ".."} or len(scalar.encode()) > 8192:
+            if not scalar or _dot_segment(scalar) or len(scalar.encode()) > 8192:
                 raise ValueError("connection_path_field")
             return quote(scalar, safe="")
 
         target = _FIELD.sub(substitute, self.path)
+        # A dot the path declares beside a field may only now stand alone.
+        if _dot_segment(unquote(target)):
+            raise ValueError("connection_path_field")
         if len(target.encode()) > 8192:
             raise ValueError("connection_path_bound")
         return target

@@ -148,7 +148,8 @@ and that send says to check the destination. The specs' 15 seconds
 for each need that limit raised first.
 
 **A lost answer is not "could not be reached".** Once the request is being written, a
-timeout or a broken connection says "check the destination before trying again".
+timeout, a broken connection or an answer that does not read says "check the
+destination before trying again".
 Before that, nothing was sent, and the person may simply try again. Syncs and
 notifications keep their own reasons and retries.
 

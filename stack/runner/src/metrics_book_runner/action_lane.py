@@ -115,8 +115,9 @@ def deliver_pending(
                 )
             )
             reason = _FAILURES[result.reason]
-            if result.began and result.reason in ("network", "timeout"):
-                # The answer is lost, not the request: a repeat could write twice.
+            if result.began and result.reason in ("network", "timeout", "invalid"):
+                # The answer is lost or does not read, not the request: a repeat
+                # could write twice.
                 reason = "sender_failed"
     except (ValueError, KeyError, ProjectError):
         reason = "connection_changed"

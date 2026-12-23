@@ -7,6 +7,7 @@ import hmac
 import json
 from dataclasses import replace
 from pathlib import Path
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import psycopg
@@ -143,6 +144,45 @@ def test_placeholder_cannot_be_missing_or_a_dot_segment(
     descriptor = load_connection_operation(root, "crm", "create_task")
     with pytest.raises(ValueError, match="connection_path_field"):
         descriptor.target({"note": value})
+
+
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        ("/tasks/{note}", "x/../../oauth/token"),
+        ("/tasks/{note}", "../oauth/token"),
+        ("/tasks/{note}", "x/.."),
+        ("/tasks/{note}", "x/./y"),
+        ("/tasks/{note}", "x\\..\\y"),
+        ("/tasks/{note}", "x/..\\y"),
+        # The declared dot stands alone once the field starts with a slash.
+        ("/oauth/.{note}", "/token"),
+        ("/oauth/{note}./token", "x/"),
+    ],
+)
+def test_a_field_cannot_walk_to_another_path(
+    tmp_path: Path, transport: Receiver, path: str, value: str
+) -> None:
+    root = operation_project(tmp_path / "project")
+    redeclare(
+        root, allow=[{"operation": "create_task", "method": "POST", "path": path}]
+    )
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with pytest.raises(ValueError, match="connection_path_field"):
+        descriptor.target({"note": value})
+    result = asyncio.run(
+        sync_sender.SyncSender(descriptor, descriptor.origin).send(
+            "k", b"{}", TOKEN, fields={"note": value}
+        )
+    )
+    assert (result.reason, transport.requests) == ("invalid", [])
+
+
+def test_a_field_with_a_slash_or_dots_in_a_name_still_sends(tmp_path: Path) -> None:
+    root = operation_project(tmp_path / "project")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    for value in ("a/b", "report.v1..2", ".hidden", "a\\b"):
+        assert descriptor.target({"note": value}).endswith(quote(value, safe=""))
 
 
 def test_connection_credential_only_reaches_its_action(tmp_path: Path) -> None:
