@@ -180,7 +180,10 @@ stack.
 
 ## Not in this design
 
-OAuth token exchange, client certificates, AWS signing, sending files.
+OAuth token exchange, client certificates, AWS signing, sending files. The
+[apps spec](../specs/2026-12-23-apps-and-their-contracts.md) (D6) proposes one of
+them, a token exchanged for each run, with named steps, continuing after a failure
+and the row's own columns.
 
 ## Built in steps
 
