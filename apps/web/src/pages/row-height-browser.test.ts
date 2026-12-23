@@ -615,7 +615,7 @@ const LOOK = (section: number) => {
   // The markup before the heading moved out: the heading is the row's first line.
   const old = document.createElement("div");
   old.className = "mb-kpi-row";
-  old.setAttribute("data-layout", frame.getAttribute("data-layout") ?? "");
+  old.setAttribute("data-layout", row.getAttribute("data-layout") ?? "");
   old.append(
     heading.cloneNode(true),
     ...[...row.children].map((child) => child.cloneNode(true)),

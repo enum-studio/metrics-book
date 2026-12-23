@@ -37,22 +37,35 @@
   margin-block-end: calc(var(--mb-density-pad) - var(--mb-space-1));
 }
 
+/* A row of tiles and its heading share a column, as far apart as the row's
+   own lines. The line about tiles left out stays as near the row as it is
+   under one without a heading. */
+.block-titled:has(> .mb-kpi-row) {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mb-density-pad) - var(--mb-space-1));
+}
+
+.block-titled:has(> .mb-kpi-row) > :is([data-block-title], .title-hinted) {
+  margin-block-end: 0;
+}
+
+.block-titled:has(> .mb-kpi-row):not(.dashboard-metrics .block-titled)
+  > .tiles-left-out {
+  margin-block-start: calc(
+    var(--space-2) + var(--mb-space-1) - var(--mb-density-pad)
+  );
+}
+
 /* The kit's joined look draws its frame round a row of tiles' own lines, so
    under a heading the frame is the two's and the row inside is bare. */
 :root[data-kpi-layout="joined"] .block-titled:has(> .mb-kpi-row) {
-  display: flex;
-  flex-direction: column;
+  gap: 0;
   overflow: hidden;
   border: 1px solid var(--mb-border);
   border-radius: var(--mb-radius-card);
   background: var(--mb-surface);
   box-shadow: var(--mb-shadow-card);
-}
-
-:root[data-kpi-layout="joined"]
-  .block-titled:has(> .mb-kpi-row)
-  > :is([data-block-title], .title-hinted) {
-  margin-block-end: 0;
 }
 
 /* Inside the joined frame the heading starts where the tiles' labels do,
