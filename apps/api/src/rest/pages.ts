@@ -106,6 +106,8 @@ const shellProjectApp = z.object({
   ),
   /** The permissions the person holds, by name. */
   permissions: z.array(z.string()),
+  /** The reads of the app's file whose permission the person holds, by name. */
+  reads: z.array(z.string()),
   /** Every permission of the app, by name, in words. */
   labels: z.record(z.string(), z.string()),
   /** The actions, record types and addresses the app's file lists, and those of its pages this person may open. */
@@ -121,6 +123,47 @@ const shellProjectApp = z.object({
       unmask: z.array(z.string()).optional(),
     }),
   ),
+});
+/** A front screen of the project's own: a page, or a screen of an app at /apps/<app><path>. */
+const frontScreen = z.union([
+  z.object({ page: z.string() }),
+  z.object({
+    app: z.string(),
+    screen: z.string(),
+    path: appPath,
+    label: z.string(),
+  }),
+]);
+const shellPartsAnswer = z.object({
+  nav: z
+    .object({
+      /** side, top or none, or the project's own script, shell/<name>.js. */
+      template: z.union([
+        z.enum(["side", "top", "none"]),
+        z.string().regex(/^shell\/[a-z][a-z0-9_]*\.js$/u),
+      ]),
+      /** Where the host stands an own script. Only with one, as are size and code. */
+      place: z.enum(["side", "top"]).optional(),
+      /** The width of a side script or the height of a top one, in px. */
+      size: z.number().int().optional(),
+      /** The script's text, to run in the frame GET /nav-frame answers, and its SHA-256. */
+      code: z.object({ text: z.string(), sha256: z.string() }).optional(),
+      /** Buttons and lists the navigation leaves out; mb help parts nav lists them. */
+      hide: z.array(z.string()),
+      /** The order of its lists. */
+      order: z.array(z.string()),
+    })
+    .optional(),
+  /** Only the screens this person may open: a section left out shows ours. */
+  screens: z
+    .object({
+      home: frontScreen.optional(),
+      catalog: frontScreen.optional(),
+      goals: frontScreen.optional(),
+      questions: frontScreen.optional(),
+      reports: frontScreen.optional(),
+    })
+    .optional(),
 });
 const shellAnswer = z.object({
   /** What a person reads for a stored value of a text dimension. Left out when nothing is named. */
@@ -235,6 +278,8 @@ const shellAnswer = z.object({
   ui: uiSchema,
   /** Left out when the person can open none, and for every caller but a person's own browser session. */
   apps: z.array(shellProjectApp).optional(),
+  /** shell.yml `parts`. Left out when the project chose nothing this person may have. */
+  parts: shellPartsAnswer.optional(),
 });
 /** How long a browser tab may show an answer again, and what ends it. */
 const cacheAnswer = z.object({

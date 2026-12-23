@@ -250,6 +250,29 @@
         }
       }
     },
+    "parts": {
+      "type": "object",
+      "description": "What the project chose for each part of the screen: nav, and the front screen of home, catalog, goals, questions and reports. A part left out is ours. mb check names a part, setting or choice the core lacks.",
+      "properties": {
+        "nav": {
+          "description": "{template: side|top|none|shell/<name>.js, settings: {hide: [...], order: [...], place: side|top, size: px}}; place and size are for a script of your own. mb help parts nav lists the values.",
+          "properties": {
+            "settings": {
+              "type": "object",
+              "properties": {
+                "place": { "type": "string" },
+                "size": { "type": "integer" }
+              },
+              "additionalProperties": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
     "exports": {
       "type": "array",
       "uniqueItems": true,

@@ -66,7 +66,7 @@ permission it needs:
 | `opens` | what a page or another app may open here: a `path` with `{key}`, and an `entity` that is a model's unique key |
 | `operations` | what the backend accepts from an action: `path`, `object`, and a permission with `writes: true` |
 | `actions`, `records`, `links` | the actions, record types and pages the app's page may ask for |
-| `reads` | governed numbers: `rows`, `metrics` and `filters` |
+| `reads` | governed numbers: `permission`, `rows`, `metrics`, `filters` and `unmask` |
 | `provides` | live columns for a page: `path`, `by` and typed `columns` |
 | `views` | a piece of the app as a block: `path`, `entity`, `takes` |
 | `feeds` | tables the app gives back: `path`, `key`, `full` and typed `columns`. It needs `SOURCES__<APP>__TOKEN` in `secrets.yml` |
@@ -83,11 +83,62 @@ the first screen the reader may open, and `{app: purchasing, screen: orders}` is
 The sidebar shows them to people who hold the permission, and to nobody else.
 `mb shell sections off apps` turns all apps off. `pages` off leaves them on.
 
+A screen can also be the front screen of a section, as
+`parts: {home: {screen: {app: purchasing, screen: orders}}}` (mb help parts).
+
 What works now: the screens; `mb.token()`, with the person's name, address,
-permissions and the listed `attributes`; `mb.records` for the listed `records`;
-`mb.open` for the listed `links` that the person may see; and `mb.can`, `mb.title`,
-`mb.path`, `mb.unsaved` and `mb.notice`. Not yet: `opens`, `operations`, `actions`,
-`reads`, `provides`, `views`, `feeds`, `work`, and pausing an app.
+permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records` for
+the listed `records`; `mb.open` for the listed `links` that the person may see; and
+`mb.can`, `mb.title`, `mb.path`, `mb.unsaved` and `mb.notice`. Not yet: `opens`,
+`operations`, `actions`, `provides`, `views`, `feeds`, `work`, and pausing an app.
+
+## Numbers in the app
+
+A read is a table written in the app's file. There is no query to send, and no way
+to ask for a metric the file does not name.
+
+```yaml
+reads:
+  stock:
+    permission: see_orders          # who may ask for it
+    rows: products.product_sku      # one row each; left out, one row of figures
+    metrics: [stock_on_hand, average_daily_units_sold]
+    filters: [products.category]    # what a call may filter by
+```
+
+```ts
+// The page: the person's own rows and masks.
+const stock = await mb.read("stock", { keys: ["A-1"], period: "last_30_days" });
+// The server, for a person: both the account's key and their token are needed.
+const figures = numbers({ stack, app: "purchasing", key: process.env.METRICS_BOOK_KEY! });
+await figures.for(who).read("stock", { keys: ["A-1"] });
+await figures.read("stock"); // the service account's own numbers, at night
+```
+
+The answer has `columns` (label, unit, direction), `rows` (each value as stored,
+`short` and `full`), `period`, `withheld`, `masked`, `complete`, `freshness` and
+`for`, which names whose numbers they are. A date stays `YYYY-MM-DD`. `period` is one of
+`today`, `yesterday`, `week_to_date`, `month_to_date`, `quarter_to_date`, `year_to_date`,
+`last_7_days`, `last_30_days`, `last_month`, `last_quarter` or `last_year`. Over HTTP it is
+`POST /api/v1/apps/<app>/reads/<read>` with `{}` or `keys`, `filters` and `period`, and
+for a person the header `metrics-book-person` with their token.
+
+- A policy tag is masked, also for a person who may see it, unless the read lists it
+  under `unmask`. Then the person's own right decides. A tagged `rows` or filter
+  dimension needs that listing, or `mb check` refuses it.
+- A read's metrics are each named once, and every metric's dataset holds its `rows`
+  and `filters`, as for a table on a page. `mb check` refuses otherwise.
+- A number your server acts on is one it read itself: a browser can change what a page
+  hands over.
+- Limits: 30 reads a person an app a minute, 200 keys and 1000 rows. The operator sets
+  `MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS` and `MB_APP_READ_ROWS`. Every query
+  of a read also counts against the person's query rate. A read of two datasets counts
+  twice. The server's API key takes 120 requests a minute, for all people together.
+  `complete: false` says the answer reached the row limit, so there may be more.
+- A read over two datasets whose rows do not fit is refused with `invalid_query`: send
+  `keys` or filters, or split it.
+- Over HTTP, `app_token_refused` means the token is old or of another app. Read with
+  the one that came with the page's call, within its minute.
 
 ## Build the app
 

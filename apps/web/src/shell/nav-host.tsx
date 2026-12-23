@@ -21,6 +21,7 @@ import {
 } from "react";
 import { isAppEntry } from "../apps/contract";
 import { metricQuery } from "../catalog/values/queries";
+import { guidesOf } from "../guides/types";
 import { inboxCountQuery } from "../inbox/data";
 import { badgeQuery, type Badge, type Shell } from "../pages/data";
 import {
@@ -36,6 +37,7 @@ import { savedQuery } from "../saved/queries";
 import { useOwnSpace } from "../space/rail";
 import type { Brand } from "./brand";
 import { navIcon } from "./nav-icons";
+import { navChoice } from "./nav-contract/choice";
 import { navObject, type NavInput } from "./nav-contract/nav-object";
 import {
   ARIA_CURRENT,
@@ -207,8 +209,10 @@ function useCounts(
         : [...named.values()].map((badge) => badgeQuery(badge, filters)),
   });
   const metrics = useQueries({ queries: names.map(metricQuery) });
+  // Only ever turned off here: whether a query runs at all is the client's say.
   const unread =
-    useQuery({ ...inboxCountQuery(), enabled: alerts }).data?.unread_count ?? 0;
+    useQuery({ ...inboxCountQuery(), ...(!alerts && { enabled: false }) }).data
+      ?.unread_count ?? 0;
 
   const counts: Record<string, NavCount> = {};
   for (const [id, badge] of badged) {
@@ -245,9 +249,15 @@ function useCounts(
 
 /**
  * The navigation as one object, and what a template asks of the host. `show`
- * goes in `ShowTabs`, so a press on a page shows its tabs.
+ * goes in `ShowTabs`, so a press on a page shows its tabs. `beside` says the
+ * host's panels have a column of their own.
  */
-export function useNavigation(brand: Brand, compact: boolean, place: NavPlace) {
+export function useNavigation(
+  brand: Brand,
+  compact: boolean,
+  place: NavPlace,
+  beside = false,
+) {
   const {
     shell: { data: shell },
     me,
@@ -269,14 +279,17 @@ export function useNavigation(brand: Brand, compact: boolean, place: NavPlace) {
   const page = useOpenPage();
   const folds = useSubPageFolds();
   const navigate = useNavigate();
+  const reads =
+    ownSpace &&
+    selected === "" &&
+    groupsOn(shell) &&
+    // Settings takes the whole column, so nothing behind it is read.
+    !(place === "side" && !beside && isSettingsPath(address));
+  // Only ever turned off, as the count above: `enabled: true` would override a
+  // client whose queries are off and ask again for one that had failed.
   const own = useQuery({
     ...savedQuery,
-    enabled:
-      ownSpace &&
-      selected === "" &&
-      groupsOn(shell) &&
-      // Settings takes the whole column, so nothing behind it is read.
-      !(place === "side" && isSettingsPath(address)),
+    ...(!reads && { enabled: false }),
   }).data;
 
   // Each fold the object asks about, with the name it is remembered under.
@@ -291,6 +304,10 @@ export function useNavigation(brand: Brand, compact: boolean, place: NavPlace) {
       `space:${viewer}:${id}`,
     ]),
     ["core:loose", `space:${viewer}:loose`],
+    ...guidesOf(shell).map(({ key }): [string, string] => [
+      `guides:${key}`,
+      `guides:${viewer}:${key}`,
+    ]),
   ];
   const stored = useRailPreferences(preferences.map(([, name]) => name));
   const open = Object.fromEntries([
@@ -312,14 +329,18 @@ export function useNavigation(brand: Brand, compact: boolean, place: NavPlace) {
     entity: page && { path: page.path, parameter: page.parameter },
     compact,
     place,
+    beside,
     space: own,
   };
   const counts = useCounts(
     navObject(input),
     shell,
     brand,
-    // Only the column draws a bell; on a phone the top bar has its own.
-    place === "side" && me?.kind === "person" && sectionOn(ui, "inbox"),
+    // The drawer draws no bell; on a phone the top bar has its own.
+    place !== "menu" &&
+      me?.kind === "person" &&
+      sectionOn(ui, "inbox") &&
+      navChoice(shell).shows("alerts"),
   );
   const dark = useShownTheme() === "dark";
   const darkRail = useDarkRail();

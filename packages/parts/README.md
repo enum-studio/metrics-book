@@ -9,6 +9,7 @@ The parts of the screen a project may choose, as data
   only a person can judge.
 - `<part>.schema.json`: the object every template of the part draws.
 
-`nav` is the first. Nothing reads these files at run time yet: the web app's
-`src/shell/nav-contract/` makes the object, and its `schema.test.ts` holds the
-types, the schema and the rules to each other.
+`nav` is the first. The web app's `src/shell/nav-contract/` makes the object, and
+its `schema.test.ts` holds the types, the schema and the rules to each other. `mb`
+ships copies of both files (`sync_assets.py`): `mb check` and `mb shell parts`
+read the settings and templates, and `mb help parts nav` is written from them.

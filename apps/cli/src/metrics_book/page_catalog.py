@@ -39,6 +39,7 @@ from metrics_book.project.pages import (
     load_shell,
     page_filters,
 )
+from metrics_book.project.parts import PART_ERROR_CODES, compiled_parts
 from metrics_book.project.row_columns import chosen_rows, metric_rows
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
@@ -155,6 +156,8 @@ def page_catalog_json(project_root: Path) -> str:
         for p in check_pages(semantic, blocks, conventions=conventions)
         if p.code.startswith("blocks.")
         or (p.code == codes.PAGES_UNKNOWN_METRIC and ".waterfall." in p.field)
+        # A front screen that names no page would be left out without a word.
+        or (p.code == codes.PAGES_UNKNOWN_PAGE and p.field.startswith("parts."))
         or p.code
         in (
             codes.PAGES_TABLE_BREAKDOWN_DATASET,
@@ -199,6 +202,7 @@ def page_catalog_json(project_root: Path) -> str:
             codes.SHELL_HOME_TEAM_UNKNOWN,
             codes.SHELL_HOME_TEAM_REPEATED,
             *UI_CODES,
+            *PART_ERROR_CODES,
         )
     ]
     if problems:
@@ -461,6 +465,7 @@ def page_catalog_json(project_root: Path) -> str:
     }
     # The ui block holds URL templates; resolve would read its keys as metrics.
     ui = default_ui(shell.pop("ui", None))
+    parts = compiled_parts(shell.pop("parts", {}), project_root)
     # The guides key is read here and the catalog carries the tree it makes:
     # the core's guides are listed from the wheel, never copied into a project.
     guide_pages = guide_tree.resolve(shell.pop("guides", None))
@@ -776,6 +781,7 @@ def page_catalog_json(project_root: Path) -> str:
         "shell": {
             **resolve(shell),
             "ui": ui,
+            **({"parts": parts} if parts else {}),
             "guides": guide_tree.tree(guide_pages),
         },
         "pages": pages,
@@ -901,9 +907,18 @@ def page_catalog_json(project_root: Path) -> str:
         )
     if goals:
         catalog["goals"] = goals
-    # Kept as written: a later step resolves what each contract reads.
+    # Kept as written, but for a read's metrics, which the api takes with
+    # their datasets, as a block's metrics are compiled.
     if apps:
-        catalog["apps"] = [compiled_app(app) for app in apps]
+        catalog["apps"] = []
+        for app in apps:
+            compiled = compiled_app(app)
+            if "reads" in compiled:
+                compiled["reads"] = {
+                    name: {**read, "metrics": [metric(e) for e in read["metrics"]]}
+                    for name, read in compiled["reads"].items()
+                }
+            catalog["apps"].append(compiled)
     return json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
 
 

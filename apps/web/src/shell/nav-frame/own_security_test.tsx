@@ -1,0 +1,310 @@
+import { act } from "react";
+import type { QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api } from "../../api/client";
+import { shellQuery, type Shell } from "../../pages/data";
+import { close, openAt, SHELL } from "../../pages/test-open";
+import { useDialogs } from "../dialog-test";
+import type { NavEntry, NavObject } from "../nav-contract/types";
+import type { NavHost } from "../nav-templates/host";
+import { meQuery } from "../theme";
+import { viewingQuery } from "../viewing";
+import { OWN, ownParts } from "./fixture";
+import { forgetJudgement, hungBefore, noteStart } from "./hang";
+
+/*
+ * The frame of a project's navigation is made for one person, one access, one
+ * view and one script, and ours stands in its place once it has failed
+ * (docs/specs/2026-12-23-parts-and-templates.md, D4).
+ */
+
+const frames = vi.hoisted(() => ({
+  made: 0,
+  loaded: 0,
+  given: undefined as undefined | { nav: NavObject; mb: NavHost },
+}));
+vi.mock("./frame", async () => {
+  const { useState } = await import("react");
+  frames.loaded += 1;
+  return {
+    NavFrame: ({
+      nav,
+      mb,
+      onFail,
+    }: {
+      nav: NavObject;
+      mb: NavHost;
+      onFail: () => void;
+    }) => {
+      const [number] = useState(() => (frames.made += 1));
+      frames.given = { nav, mb };
+      return (
+        <button type="button" data-drawing={number} onClick={onFail}>
+          Drawing
+        </button>
+      );
+    },
+  };
+});
+
+useDialogs();
+let wide = true;
+beforeEach(() => {
+  wide = true;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("1024") && wide,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+});
+afterEach(() => {
+  close();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  localStorage.removeItem("mb-nav-template");
+  localStorage.removeItem("mb-nav-starting");
+  sessionStorage.removeItem("mb-nav-starting");
+  forgetJudgement();
+});
+
+const drawing = () =>
+  document.querySelector<HTMLElement>("[data-drawing]")?.dataset["drawing"];
+const shellWith = (parts: Shell["parts"]): Shell => ({
+  ...structuredClone(SHELL),
+  parts,
+});
+const chosen = (parts: Shell["parts"], path = "/") =>
+  openAt(path, (client) => {
+    client.setQueryData(shellQuery.queryKey, shellWith(parts));
+  });
+const change = async (run: () => unknown) => {
+  await act(async () => {
+    run();
+    await Promise.resolve();
+  });
+};
+const person = (client: QueryClient, more: object) => {
+  client.setQueryData(meQuery.queryKey, (me) =>
+    me === undefined ? me : { ...me, ...more },
+  );
+};
+
+it("loads nothing of it for a project without a drawing of its own", async () => {
+  const before = frames.loaded;
+  await chosen({ nav: { template: "side", hide: [], order: [] } });
+  expect(drawing()).toBeUndefined();
+  expect(document.querySelector("[data-nav-frame]")).toBeNull();
+  expect(frames.loaded).toBe(before);
+  expect(localStorage.getItem("mb-nav-template")).toBeNull();
+});
+
+it("makes the frame again for another person, access, view or script, and for nothing else", async () => {
+  const { client } = await chosen(ownParts());
+  await expect.poll(drawing).toBeDefined();
+  let last = drawing();
+  const again = async (run: () => unknown) => {
+    await change(run);
+    await expect.poll(drawing).not.toBe(last);
+    expect(drawing()).toBeDefined();
+    last = drawing();
+  };
+  await change(() => {
+    person(client, { theme: "dark" });
+  });
+  expect(drawing()).toBe(last);
+  await again(() => {
+    person(client, { access_version: "v2" });
+  });
+  await again(() => {
+    person(client, { id: "another" });
+  });
+  await again(() =>
+    client.setQueryData(viewingQuery.queryKey, {
+      actor: { id: "a", name: "Admin", email: "admin@example.com" },
+      target: { id: "t", name: "Target", email: "target@example.com" },
+      remaining_seconds: 600,
+    } as unknown as null),
+  );
+  // The minutes left run down on every check: that is no other view.
+  await change(() =>
+    client.setQueryData(viewingQuery.queryKey, {
+      actor: { id: "a", name: "Admin", email: "admin@example.com" },
+      target: { id: "t", name: "Target", email: "target@example.com" },
+      remaining_seconds: 570,
+    } as unknown as null),
+  );
+  expect(drawing()).toBe(last);
+  await again(() =>
+    client.setQueryData(
+      shellQuery.queryKey,
+      shellWith(ownParts({ code: { text: "1", sha256: "b".repeat(64) } })),
+    ),
+  );
+});
+
+it.each(["side", "top"] as const)(
+  "puts ours at the same place when a drawing at the %s fails, until its script changes",
+  async (place) => {
+    const { client } = await chosen(ownParts({ place }));
+    await expect.poll(drawing).toBeDefined();
+    await change(() => {
+      document.querySelector<HTMLElement>("[data-drawing]")?.click();
+    });
+    expect(drawing()).toBeUndefined();
+    const ours =
+      place === "top" ? "header.top-nav" : "aside[aria-label=Navigation]";
+    await expect
+      .poll(() => document.querySelector(`${ours} [data-settings-link]`))
+      .not.toBeNull();
+    await change(() =>
+      client.setQueryData(
+        shellQuery.queryKey,
+        shellWith(
+          ownParts({ place, code: { text: "2", sha256: "c".repeat(64) } }),
+        ),
+      ),
+    );
+    await expect.poll(drawing).toBeDefined();
+  },
+);
+
+it("draws the account button itself, beside the frame and never in it", async () => {
+  await chosen(ownParts());
+  await expect.poll(drawing).toBeDefined();
+  const column = document.querySelector("aside[aria-label=Navigation]");
+  expect(column?.querySelector("[data-settings-link]")).not.toBeNull();
+  expect(column?.querySelector("[data-help-link]")).toBeNull();
+});
+
+it("makes no frame below 1024 px until the menu is opened", async () => {
+  wide = false;
+  await chosen(ownParts());
+  expect(drawing()).toBeUndefined();
+  const menu = document.querySelector<HTMLElement>(
+    '[aria-label="Open the navigation"]',
+  );
+  await change(() => menu?.click());
+  await expect.poll(drawing).toBeDefined();
+  expect(
+    document.querySelector("dialog [aria-label='Close the navigation']"),
+  ).not.toBeNull();
+});
+
+it("keeps the space it took for the next load", async () => {
+  await chosen(ownParts({ place: "top", size: 72 }));
+  await expect
+    .poll(() => localStorage.getItem("mb-nav-template"))
+    .toBe("own:top:72");
+});
+
+const said = () =>
+  [...document.querySelectorAll("[role=status]")].some((each) =>
+    each.textContent.includes("did not start"),
+  );
+
+it("draws ours after a start that never ended, and tells an administrator alone", async () => {
+  // What a frozen tab leaves behind when it is reloaded.
+  noteStart(OWN.code.sha256);
+  const before = frames.made;
+  const { client } = await chosen(ownParts());
+  await expect
+    .poll(() => document.querySelector("[data-settings-link]"))
+    .not.toBeNull();
+  expect(drawing()).toBeUndefined();
+  expect(frames.made).toBe(before);
+  expect(said()).toBe(false);
+  await change(() => {
+    person(client, { may_admin: true });
+  });
+  await expect.poll(said).toBe(true);
+  await change(() =>
+    client.setQueryData(
+      shellQuery.queryKey,
+      shellWith(ownParts({ code: { text: "2", sha256: "d".repeat(64) } })),
+    ),
+  );
+  await expect.poll(drawing).toBeDefined();
+  expect(said()).toBe(false);
+});
+
+it.each(["pagehide", "visibilitychange"])(
+  "counts no hang for a page left or put away before it had drawn (%s)",
+  (event) => {
+    noteStart("script");
+    (event === "pagehide" ? window : document).dispatchEvent(new Event(event));
+    forgetJudgement();
+
+    expect(hungBefore("script")).toBe(false);
+  },
+);
+
+it("reads another tab's start as a hang only once it is old", () => {
+  localStorage.setItem("mb-nav-starting", `script ${String(Date.now())}`);
+  expect(hungBefore("script")).toBe(false);
+  forgetJudgement();
+  localStorage.setItem(
+    "mb-nav-starting",
+    `script ${String(Date.now() - 60_000)}`,
+  );
+  expect(hungBefore("script")).toBe(true);
+  forgetJudgement();
+  expect(hungBefore("another")).toBe(false);
+});
+
+it("folds a section of Guides, as every group the drawing is told is open", async () => {
+  await openAt("/", (client) => {
+    client.setQueryData(shellQuery.queryKey, {
+      ...shellWith(ownParts()),
+      guides: [
+        {
+          key: "start",
+          title: "Get started",
+          pages: [
+            {
+              path: "help/find-your-way",
+              title: "Find your way",
+              subtitle: "Where things are.",
+              screens: [],
+              reading_minutes: 2,
+              core: true,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const section = () => {
+    const find = (entries: readonly NavEntry[]): NavEntry | undefined =>
+      entries.reduce<NavEntry | undefined>(
+        (found, entry) =>
+          found ??
+          (entry.id === "guides:start" ? entry : find(entry.entries ?? [])),
+        undefined,
+      );
+    return find(frames.given?.nav.entries ?? []);
+  };
+  await expect.poll(() => section()?.open).toBe(true);
+  await change(() => {
+    frames.given?.mb.fold("guides:start", false);
+  });
+  await expect.poll(() => section()?.open).toBe(false);
+});
+
+it("draws ours, and keeps it, when the shell cannot be read for a remembered drawing", async () => {
+  localStorage.setItem("mb-nav-template", "own:side:256");
+  vi.spyOn(api, "GET").mockRejectedValue(new Error("The shell is down."));
+  await openAt("/", (client) => {
+    client.removeQueries({ queryKey: shellQuery.queryKey });
+    // Read for real: each new reader of a failed query asks for it again.
+    client.setQueryDefaults(shellQuery.queryKey, {
+      enabled: true,
+      retry: false,
+    });
+  });
+  const ours = () =>
+    document.querySelector("aside[aria-label=Navigation] [data-settings-link]");
+  await expect.poll(ours).not.toBeNull();
+  const drawn = ours();
+  await act(() => new Promise((done) => setTimeout(done, 200)));
+  expect(drawn?.isConnected).toBe(true);
+});

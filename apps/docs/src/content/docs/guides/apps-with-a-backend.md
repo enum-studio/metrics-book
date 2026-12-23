@@ -12,10 +12,10 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Works now | Checked, but not run yet |
 |---|---|
 | The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
-| A token that says who the person is, what they may do and the `attributes` you list | Governed numbers for the app (`reads`) |
-| The record types under `records` | Live columns and views on a page (`provides`, `views`) |
-| Opening the pages under `links`, for a person who may see them | Tables the app gives back (`feeds`), and `work` |
-| | Opening the app from a page (`opens`), and pausing an app |
+| A token that says who the person is, what they may do and the `attributes` you list | Live columns and views on a page (`provides`, `views`) |
+| Governed numbers under `reads`, for the app's page and its server | Tables the app gives back (`feeds`), and `work` |
+| The record types under `records` | Opening the app from a page (`opens`), and pausing an app |
+| Opening the pages under `links`, for a person who may see them | |
 
 `mb apps show` marks the second column.
 
@@ -79,6 +79,8 @@ groups:
 
 `{app: purchasing}` without a screen opens the first screen the person may use. To turn every app off, run `mb shell sections off apps`. The two go apart: a project with the `pages` section off keeps its apps in the navigation.
 
+A screen of an app can also be the front screen of a section, such as Home: see [Choose each part of the screen](/docs/guides/pages/#choose-each-part-of-the-screen).
+
 ## Make the app's page ready
 
 Metrics Book opens the app's page in a frame. The page needs three things:
@@ -101,9 +103,54 @@ if (await mb.can("edit_orders")) drawButton();
 
 The server refuses a permission by its name, `edit_orders`. `labels` holds the words of your file for it, "Create and change purchase orders", so the page can say what to ask an administrator for.
 
-Planned, and not in the package yet: running an action, reading governed numbers and listing records from the app's page. The table at the top of this guide says what works.
+Planned, and not in the package yet: running an action and listing records from the app's page. The table at the top of this guide says what works.
 
 One person's apps may ask for 120 tokens a minute, and their browser may read records 600 times a minute. The operator can change both, with [`MB_APP_TOKENS_PER_MINUTE`](/docs/deploy/vm/#app-token-allowance) and [`MB_RECORD_READS_PER_MINUTE`](/docs/deploy/vm/#record-read-allowance).
+
+## Show governed numbers
+
+An app shows the same numbers as the rest of Metrics Book, without a query and without a copy of the data. Its file says which:
+
+```yaml
+# apps/purchasing.yml
+reads:
+  stock:
+    permission: see_orders
+    rows: products.product_sku
+    metrics: [stock_on_hand, average_daily_units_sold]
+    filters: [products.category]
+```
+
+The app's page asks for a read by name:
+
+```ts
+const stock = await mb.read("stock", { keys: ["A-1", "A-2"] });
+```
+
+The answer is what a table on a page would show this person: their rows and masks, each value as a short and a full text, the metric's name, unit and direction, what is left out and how fresh it is. `mb.read` takes `keys`, `filters` and a `period`. It takes no query, so the app can show only what its file names, and the file is reviewed in git. A metric's page lists the apps that read it.
+
+A tagged column is masked, even for a person who may see it, because the values leave for the app's origin. A read that lists the tag under `unmask` leaves it to the person's own right. A tagged `rows` or filter dimension needs that listing, or `mb check` refuses it.
+
+A date stays `YYYY-MM-DD`, and the app words it. A read over two datasets whose rows do not fit its limit is refused: send `keys` or filters, or split the read.
+
+### The app's server
+
+The server asks with the API key of the app's `service_account`, and the person's token beside it:
+
+```ts
+import { numbers } from "@metrics-book/app/server";
+
+const figures = numbers({
+  stack: "https://metrics.example.com",
+  app: "purchasing",
+  key: process.env.METRICS_BOOK_KEY!,
+});
+const stock = await figures.for(who).read("stock", { keys: ["A-1"] });
+```
+
+The answer is the person's. Both are needed: the key alone answers with the service account's own numbers, for work no person waits for, and the token alone is refused. Ask again on the server for any number it acts on, since a browser can change what a page sends.
+
+A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. A read of two datasets runs two queries and counts twice. Every query of a read also counts against the person's query rate. The server's API key takes 120 requests a minute, for all people together. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
 
 ## Check who is asking, on every request
 

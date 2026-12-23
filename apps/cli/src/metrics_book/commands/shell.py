@@ -1,5 +1,7 @@
 import difflib
 import json
+import os
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, NoReturn
@@ -8,13 +10,32 @@ import typer
 import yaml
 from yaml import MappingNode, Node, SequenceNode
 
+from metrics_book.assets import ASSETS
 from metrics_book.brand.assets import safe_write
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.output.result import EXIT_CODES, Result, emit, refusing
 from metrics_book.project import ProjectError, find_root, parse_yaml
+from metrics_book.project.app_files import load_app_files
+from metrics_book.project.inputs import definition_inputs
+from metrics_book.project.pages import load_shell, page_parameter
+from metrics_book.project.parts import (
+    FRONT_SCREENS,
+    NAV,
+    nav_definition,
+    nav_place_and_size,
+    own_template,
+    screen_choices,
+)
+from metrics_book.project.scripts import (
+    SCRIPT_NAME,
+    oversize,
+    script_text,
+    shell_scripts,
+)
 from metrics_book.project.ui import LINK_KINDS, SECTIONS, ui_problems
+from metrics_book.semantic_rules.shell_scripts import COPY_HEAD, shipped_side_sha256
 
 FILE = "shell.yml"
 CODES = (
@@ -40,7 +61,10 @@ app = typer.Typer(
     help=(
         "Say which sections of the web app this project serves, and where links "
         "go when our screen for a resource is off. The API, MCP and docs stay up "
-        "either way. Edits the ui block of shell.yml and keeps the rest of the "
+        "either way. mb shell parts lists the parts of the screen (parts in "
+        "shell.yml), and mb shell template starts a navigation of your own in "
+        "shell/. The other commands edit the ui block of shell.yml and keep "
+        "the rest of the "
         f"file as it is. Sections: {SECTION_LIST}. Link kinds: {KINDS}. "
         "Example: mb shell sections off catalog, then mb shell links set metric "
         "'https://bi.example.com/m/{dataset}/{name}'."
@@ -57,8 +81,17 @@ links_app = typer.Typer(
         f"absolute https template. Kinds: {KINDS}."
     ),
 )
+template_app = typer.Typer(
+    no_args_is_help=True,
+    help=(
+        "Start a navigation of your own in shell/<name>.js. new writes a small "
+        "working one, copy side writes ours to change. Neither overwrites a file or "
+        "edits shell.yml: both print the line to add. See mb help parts nav."
+    ),
+)
 app.add_typer(sections_app, name="sections")
 app.add_typer(links_app, name="links")
+app.add_typer(template_app, name="template")
 
 Change = Callable[[dict[str, Any]], None]
 
@@ -390,3 +423,224 @@ def links_unset(
         ui.get("links", {}).pop(kind, None)
 
     _apply("links unset", change, dry_run, json_output)
+
+
+@app.command("parts")
+@refusing(
+    "shell parts",
+    (
+        codes.REPOSITORY_NOT_FOUND,
+        codes.PROJECT_UNUSABLE,
+        codes.SYMLINK,
+        codes.OUTSIDE_PROJECT,
+    ),
+)
+def parts_command(json_output: JsonOption = False) -> None:
+    """List each part of the screen, what the project chose and what else it could.
+
+    Reads parts in shell.yml and changes nothing: edit the file to choose, then
+    run mb check. A part with chosen null is ours. pages and app_screens are what
+    a front screen may name. See mb help parts.
+
+    Example: mb shell parts --json
+    """
+    root = _root()
+    try:
+        chosen: dict[str, Any] = load_shell(root).get("parts", {})
+        apps = load_app_files(root)
+        names = sorted(
+            path.relative_to(root / "pages").with_suffix("").as_posix()
+            for path in definition_inputs(root, "pages")
+        )
+        # A page for one entity has none to open at a front screen.
+        pages = [name for name in names if not page_parameter(name, names)]
+        scripts = shell_scripts(root)
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    nav = nav_definition()
+    nav_choices = {
+        "template": nav["templates"],
+        "own_template": nav["own_template"],
+        "settings": {
+            name: each.get("of", each.get("bounds"))
+            for name, each in nav["settings"].items()
+        },
+    }
+    nav_chosen = chosen.get(NAV)
+    drawn: dict[str, Any] = {}
+    if isinstance(nav_chosen, dict) and own_template(nav_chosen.get("template")):
+        settings = nav_chosen.get("settings", {})
+        place = settings.get("place", nav["settings"]["place"]["default"])
+        # A place the core lacks has no size of its own: mb check says so.
+        if place in nav["settings"]["place"]["of"]:
+            place, size = nav_place_and_size(settings)
+            drawn = {"script": nav_chosen["template"], "place": place, "size": size}
+    parts = [
+        {"part": NAV, "chosen": nav_chosen, "choices": nav_choices, **drawn},
+        *(
+            {
+                "part": name,
+                "chosen": chosen.get(name),
+                "choices": {"screen": ["{page}", "{app, screen}"]},
+            }
+            for name in FRONT_SCREENS
+        ),
+    ]
+    app_screens = [
+        {"app": each.name, "screen": screen}
+        for each in apps
+        for screen in each.document["screens"]
+    ]
+    lines = [
+        f"{each['part']}: "
+        + ("ours" if each["chosen"] is None else json.dumps(each["chosen"]))
+        for each in parts
+    ]
+    if drawn:
+        lines[0] = (
+            f"nav: your own {drawn['script']}, place {drawn['place']}, "
+            f"size {drawn['size']} px"
+        )
+    lines += [
+        "",
+        f"nav takes template {', '.join(nav['templates'])} or "
+        f"{nav['own_template']}, and settings "
+        f"{', '.join(nav['settings'])} (mb help parts nav)",
+        *(screen_choices(name) for name in FRONT_SCREENS),
+        "scripts: " + (", ".join(scripts) or "none (mb shell template new <name>)"),
+        "pages: " + (", ".join(pages) or "none"),
+        "app screens: "
+        + (", ".join(f"{e['app']}/{e['screen']}" for e in app_screens) or "none"),
+    ]
+    emit(
+        "shell parts",
+        Result(
+            details={
+                "parts": parts,
+                "pages": pages,
+                "app_screens": app_screens,
+                "scripts": scripts,
+            }
+        ),
+        json_output=json_output,
+        text="\n".join(lines),
+    )
+
+
+TEMPLATE_CODES = (
+    codes.SHELL_TEMPLATE_NAME,
+    codes.SHELL_TEMPLATE_EXISTS,
+    codes.USAGE,
+    codes.REPOSITORY_NOT_FOUND,
+    codes.PROJECT_UNUSABLE,
+    codes.SYMLINK,
+    codes.OUTSIDE_PROJECT,
+)
+
+
+def _write_script(
+    command: str, name: str, content: bytes, dry_run: bool, json_output: bool
+) -> NoReturn:
+    """Write shell/<name>.js unless it is there, and print the line shell.yml takes."""
+    root = _root()
+    file = f"shell/{name}.js"
+    path = root / file
+    there = os.path.lexists(path)
+    # A dry run over a script of theirs shows what ours would change in it. A link
+    # is never followed, and what cannot be read is refused as below.
+    old: list[str] = []
+    if dry_run and file in shell_scripts(root) and oversize(path) is None:
+        old = (script_text(path) or "").splitlines(True)
+    if there and not old:
+        raise refuse(
+            codes.SHELL_TEMPLATE_EXISTS,
+            "A script of yours is never overwritten",
+            field="file",
+            value=file,
+            suggestion=f"Edit {file}, or delete it and run the command again",
+        )
+    if not dry_run:
+        safe_write(root, path, content)
+    diff = "".join(
+        difflib.unified_diff(
+            old,
+            content.decode().splitlines(True),
+            fromfile=file if old else "/dev/null",
+            tofile="ours" if old else file,
+        )
+    )
+    add = f"parts:\n  nav:\n    template: {file}\n"
+    emit(
+        f"shell template {command}",
+        Result(
+            changed=() if dry_run else (file,),
+            details={"file": file, "add": add, "dry_run": dry_run, "diff": diff},
+        ),
+        json_output=json_output,
+        text=(diff if dry_run else f"Wrote {file}\n")
+        + f"Add to {FILE}, then run mb check:\n{add}",
+    )
+
+
+def _starter(asset: str) -> bytes:
+    return (ASSETS / "shell" / asset).read_bytes()
+
+
+@template_app.command("new")
+@refusing("shell template new", TEMPLATE_CODES)
+def template_new(
+    name: Annotated[
+        str, typer.Argument(help="The file's name without .js, such as tabs.")
+    ],
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Write shell/<name>.js, a small working navigation to change.
+
+    Never overwrites a file and does not edit shell.yml: it prints the line to add.
+    See mb help parts nav for the runtime, the settings and the checks.
+
+    Example: mb shell template new tabs --dry-run --json
+    """
+    if not re.fullmatch(SCRIPT_NAME, f"{name}.js"):
+        near = re.sub(r"[^a-z0-9_]+", "_", name.lower().removesuffix(".js"))
+        raise refuse(
+            codes.SHELL_TEMPLATE_NAME,
+            "A name is lower case letters, digits and underscores, a letter first",
+            field="name",
+            value=name,
+            suggestion=near.lstrip("_0123456789") or "tabs",
+            exit_code=2,
+        )
+    _write_script("new", name, _starter("new.js"), dry_run, json_output)
+
+
+@template_app.command("copy")
+@refusing("shell template copy", TEMPLATE_CODES)
+def template_copy(
+    name: Annotated[str, typer.Argument(help="Ours to copy: side.")],
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Write shell/side.js, a copy of our side navigation to change.
+
+    A copy stops getting our fixes, so try settings first. Its first line records
+    what it was copied from, and mb check says when ours has changed since
+    (shell.template_behind). Never overwrites a file and does not edit shell.yml.
+    With --dry-run over your copy, it prints what ours would change in it.
+
+    Example: mb shell template copy side --dry-run --json
+    """
+    if name != "side":
+        raise refuse(
+            codes.SHELL_TEMPLATE_NAME,
+            "side is the one of ours that can be copied",
+            field="name",
+            value=name,
+            suggestion="side",
+            exit_code=2,
+        )
+    head = f"{COPY_HEAD}{shipped_side_sha256()}\n"
+    _write_script(
+        "copy", name, head.encode() + _starter("side.js"), dry_run, json_output
+    )

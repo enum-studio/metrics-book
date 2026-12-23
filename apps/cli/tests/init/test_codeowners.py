@@ -17,6 +17,7 @@ PATHS = (
     "alerts/",
     "apps/",
     "handlers/",
+    "shell/",
     "actions/",
     "connections/",
     "conventions.yml",

@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { BetterAuthPlugin } from "@better-auth/core";
 import { createAuthEndpoint } from "better-auth/api";
 import { signJWT } from "better-auth/plugins/jwt";
+import { decodeProtectedHeader, errors, jwtVerify } from "jose";
+import type { JWTVerifyGetKey } from "jose";
 import { z } from "zod";
+import { CLOCK_TOLERANCE_SECONDS } from "./revocation.js";
 
 /** How long an app may read one statement of a person (D3 of the apps spec). */
 export const APP_TOKEN_SECONDS = 60;
@@ -58,4 +61,52 @@ export function appToken(baseUrl: URL) {
       ),
     },
   } satisfies BetterAuthPlugin;
+}
+
+/**
+ * The person an app's token names, or null for anything that is not a live
+ * token of this very app: another app's, one of another contract, one past its
+ * minute, an access token, or a signature this issuer did not make. A key read
+ * that fails throws, so an outage is never taken for a bad token.
+ */
+export type AppTokenVerifier = (
+  token: string,
+  app: { origin: string; contract: string },
+) => Promise<string | null>;
+
+export function appTokenVerifier(
+  baseUrl: URL,
+  keys: (kid: string) => Promise<JWTVerifyGetKey>,
+): AppTokenVerifier {
+  return async (token, app) => {
+    let kid: unknown;
+    try {
+      kid = decodeProtectedHeader(token).kid;
+    } catch {
+      return null;
+    }
+    if (typeof kid !== "string") return null;
+    const published = await keys(kid);
+    try {
+      const { payload } = await jwtVerify(token, published, {
+        algorithms: ["EdDSA"],
+        issuer: baseUrl.origin,
+        audience: app.origin,
+        typ: APP_TOKEN_TYPE,
+        clockTolerance: CLOCK_TOLERANCE_SECONDS,
+        maxTokenAge: APP_TOKEN_SECONDS,
+        requiredClaims: ["exp", "iat", "sub", "jti"],
+      });
+      const { use, contract, aud, exp, iat, sub } = payload;
+      if (use !== "app" || contract !== app.contract) return null;
+      // One audience: a token that also names another app is not this app's.
+      if (typeof aud !== "string" || typeof sub !== "string" || sub === "")
+        return null;
+      if (exp === undefined || iat === undefined) return null;
+      return exp - iat <= APP_TOKEN_SECONDS ? sub : null;
+    } catch (error) {
+      if (error instanceof errors.JOSEError) return null;
+      throw error;
+    }
+  };
 }

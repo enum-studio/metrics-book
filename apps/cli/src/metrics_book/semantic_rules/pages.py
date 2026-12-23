@@ -32,7 +32,7 @@ from metrics_book.page_plan import (
 )
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.entity_keys import names_entity
-from metrics_book.project.inputs import definition_inputs, project_file_findings
+from metrics_book.project.inputs import definition_inputs
 from metrics_book.project.map_places import (
     MAX_TILES,
     Bounds,
@@ -60,6 +60,14 @@ from metrics_book.project.pages import (
     parent_page,
     reserved_path,
 )
+from metrics_book.project.parts import part_problems
+from metrics_book.project.scripts import (
+    SCRIPT_NAME,
+    folder_file_findings,
+    oversize,
+    script_text,
+    shell_scripts,
+)
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import ui_problems
@@ -77,6 +85,7 @@ from metrics_book.semantic_rules.rules import (
     page_link_spelling,
     page_links,
 )
+from metrics_book.semantic_rules.shell_scripts import shell_script_problems
 from metrics_book.semantic_rules.table_breakdowns import FAN_OUT, TableBreakdowns
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
 from metrics_book.templates.library import MANIFEST
@@ -417,7 +426,7 @@ def check_pages(
                         for child in edge.get("children", [])
                     ],
                 )
-    found: list[Problem] = list(script_problems)
+    found: list[Problem] = [*script_problems, *shell_script_problems(home)]
     where: tuple[str | int, ...]
     terms = {p.stem for p in (home / "terms").rglob("*.md")}
     project_places_seen: set[Bounds] = set()
@@ -2967,6 +2976,16 @@ def check_pages(
                         "The default must be supported by this filter kind",
                     )
 
+        for part in part_problems(
+            shell.value,
+            {name: page_documents.get(name) for name in pages},
+            shell_scripts(home),
+        ):
+            refuse_at(
+                shell, part.where, part.code, part.value, part.rule, part.suggestion
+            )
+            found[-1] = replace(found[-1], severity=part.severity)
+
         for problem in ui_problems(shell.value):
             refuse_at(
                 shell,
@@ -4142,14 +4161,13 @@ def block_scripts(root: Path) -> tuple[dict[str, Path], list[Problem]]:
             str(p["rule"]),
             str(p["suggestion"]),
         )
-        for p in project_file_findings(root)
-        if str(p["field"]).split("/")[0] == "blocks"
+        for p in folder_file_findings(root, "blocks")
     ]
     if found or not directory.exists():
         return {}, found
     scripts = {}
     for path in sorted(directory.iterdir()):
-        if not path.is_file() or not re.fullmatch(r"[a-z][a-z0-9_]*\.js", path.name):
+        if not path.is_file() or not re.fullmatch(SCRIPT_NAME, path.name):
             found.append(
                 Problem(
                     path,
@@ -4164,8 +4182,7 @@ def block_scripts(root: Path) -> tuple[dict[str, Path], list[Problem]]:
             )
             continue
         scripts[path.stem] = path
-        size = path.stat().st_size
-        if size > 256 * 1024:
+        if (size := oversize(path)) is not None:
             found.append(
                 Problem(
                     path,
@@ -4230,13 +4247,12 @@ def block_scripts(root: Path) -> tuple[dict[str, Path], list[Problem]]:
 
 
 def read_block_script(path: Path) -> str:
-    try:
-        return path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError as error:
+    if (text := script_text(path)) is None:
         raise refuse(
             codes.BLOCKS_INVALID_ENCODING,
             "Block scripts must be UTF-8",
             field="encoding",
             value="invalid UTF-8",
             suggestion="Save this script as UTF-8",
-        ) from error
+        )
+    return text

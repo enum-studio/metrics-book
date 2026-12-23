@@ -56,7 +56,7 @@ CONTRACTS = {
     "work": "Work it tells people about",
 }
 # The contracts this version runs. A step that serves another one adds it here.
-SERVED = ("screens", "records", "links")
+SERVED = ("screens", "records", "links", "reads")
 
 
 def _root() -> Path:

@@ -1,0 +1,231 @@
+# The navigation: its settings, its rules and what a drawing of the project's own
+# is given (docs/specs/2026-12-23-parts-and-templates.md, D4, D7 and D8). mb help
+# parts nav is written from this file. `planned: true` marks a check that is named
+# but not built.
+part: nav
+contract: trial-1
+gives: nav.schema.json
+settings:
+  hide:
+    type: list
+    of: [search, alerts, help, home, groups, resources, teams, space]
+    says: >-
+      Buttons and lists to leave out. groups are the project's pages and apps,
+      space is the person's own saved things, resources are the catalog and the
+      guides, help is the help for the open page
+  order:
+    type: list
+    of: [search, home, teams, space, groups, resources]
+    says: >-
+      The lists to put first, in this order. The others follow as usual, which is
+      search, teams, home, space, groups, resources
+  place:
+    type: choice
+    of: [side, top]
+    default: side
+    own_only: true
+    says: Where the host stands your drawing, beside the screen or above it
+  size:
+    type: px
+    own_only: true
+    bounds:
+      side: { min: 56, max: 480, default: 256 }
+      top: { min: 40, max: 120, default: 56 }
+    says: The width of a side drawing or the height of a top one, in px
+templates: [side, top, none]
+# Every name mb.tool takes. A tool only opens or shows something.
+tools: [search, alerts, help, new_section, settings, theme]
+own_template: shell/<name>.js
+outside: [viewing_bar, account, sample_notice, host_panels]
+rules:
+  - id: nav.absent_stays_absent
+    says: An entry the person may not open is not in the object.
+    why: A template cannot show what it was never told.
+    checked_by: contract
+    test: gives no app entry or count to a demo visitor or a view as someone
+  - id: nav.count_has_words
+    says: A count carries the contract's words for a screen reader.
+    why: A bare 3 says nothing.
+    checked_by: contract
+    test: shows no number a screen reader would hear bare
+  - id: nav.same_origin
+    says: Every address is relative and on this origin.
+    why: A navigation must not send a person to another site.
+    checked_by: contract
+    test: writes only same-origin addresses
+  - id: nav.every_entry_reachable
+    says: Every entry and tool is reached with Tab and opened with Enter, in reading order.
+    why: A person who cannot use a mouse has no other way out of a screen.
+    checked_by: preview
+    planned: true
+  - id: nav.current_marked
+    says: The current entry is marked, also for a screen reader.
+    why: A person has to know where they are.
+    checked_by: preview
+    planned: true
+  - id: nav.everything_fits
+    says: No entries, 40 entries with long names and a count of 12,000 all fit or scroll.
+    why: A project grows past the sample it was drawn with.
+    checked_by: preview
+    planned: true
+  - id: nav.readable
+    says: Text has a contrast of 4.5 to 1, and a target is at least 24 px, 44 on a touch screen.
+    why: Small or faint targets shut people out.
+    checked_by: preview
+    planned: true
+  - id: nav.falls_back
+    says: A script that throws, or draws nothing, gives our navigation.
+    why: A broken drawing must not take the app down.
+    checked_by: preview
+    planned: true
+  - id: nav.no_network
+    says: A template makes no network call, stores nothing and imports nothing.
+    why: It is given what it draws.
+    checked_by: check
+  - id: nav.tokens_only
+    says: Colours and sizes come from the kit's tokens, and mb- classes are the kit's.
+    why: A typed colour stops following the project's brand.
+    checked_by: check
+  - id: nav.words_from_contract
+    says: Labels and counts are drawn as given, never rewritten.
+    why: One page has one name everywhere.
+    checked_by: nobody
+script:
+  max_bytes: 262144
+  says: >-
+    One plain script, shell/<name>.js, that draws the navigation from the object
+    the host gives it. It runs in a sandboxed frame of its own with the kit's
+    classes (.mb-*), its tokens (--mb-*), the project's fonts, and light and dark,
+    as a drawn block does (mb help kit). It makes no call, stores nothing and
+    imports nothing.
+  copy: >-
+    Settings come first. A copy stops getting our fixes, and mb check says when
+    ours has changed since (shell.template_behind). Neither command overwrites a
+    file or edits shell.yml.
+  outside: >-
+    With a drawing of your own the account button, the sample data notice, the
+    viewing as bar and the host panels (settings and the catalog trees) stay the
+    host's. A host panel stands as a column beside the screen. Below 1024 px the
+    host's bar keeps its menu button and the same script draws place menu in the
+    drawer.
+  press: >-
+    mb.go, mb.tool, mb.fold, mb.compact and mb.team act only after a fresh press
+    inside the frame, one act for one press, and only on an id, tool or team that
+    is in the object last sent (settings and theme are tools every object has
+    without listing them). So call them from a click or key handler. Offer a
+    choice such as the teams as buttons: a <select> held open may outlast its
+    press.
+  fallback: >-
+    Ours comes back when the script throws (any uncaught error or rejected
+    promise, at any time) or has drawn nothing 2 seconds after it started: our
+    side or top, matching place, until the script, person, access or view changes.
+    Drawn means the body holds something with a size. The frame is made again when
+    the person, their access, viewing as someone or the script changes, so keep
+    nothing you cannot draw again. An administrator reads one line saying ours
+    is shown.
+  loop: >-
+    Never loop without an end. Chrome keeps the page alive; in Safari the whole
+    tab freezes. The next load then draws ours, until the script changes.
+  keys: >-
+    The keys /, [, Cmd or Ctrl+K and Escape pressed in the frame reach the host.
+    After mb.go the focus goes to the new screen. Give what you press a real
+    element, such as button, so the keyboard reaches it.
+runtime:
+  - call: Anfra.nav
+    says: >-
+      The navigation object below, plus settings {place, size, hide, order}.
+      nav.place is side, top or menu, and nav.compact is true or false. An entry
+      the person may not open is not in it. Draw label, title and count words as
+      given, and a group's or page's entries only while its open is true. Nothing
+      you draw reaches past the frame, so a top drawing has no room for a menu
+      below itself.
+  - call: mb.onNav(draw)
+    says: >-
+      Calls draw(Anfra.nav) now and again on every change, width and height
+      included. Draw the whole navigation each time.
+  - call: mb.width, mb.height
+    says: The size of the frame in px.
+  - call: mb.go(id)
+    says: Opens an entry.
+  - call: mb.tool(name)
+    says: >-
+      Opens search, alerts, help, settings or new_section, or switches light and
+      dark (theme). A tool only opens or shows something.
+  - call: mb.fold(id, open)
+    says: Folds or unfolds a group, remembered for the person.
+  - call: mb.compact(bool)
+    says: >-
+      Narrows the navigation to icons, or back, remembered for the person. Only
+      with nav.place side.
+  - call: mb.team(id)
+    says: Chooses a team by the id in nav.teams, or "" for none.
+  - call: mb.icon(name)
+    says: >-
+      An SVG element, hidden from screen readers, for an icon name the object
+      carries, or chevron-down, chevron-right, chevrons-left, chevrons-right,
+      minus or users-round. Another name gives an empty one.
+  - call: data-mb-entry="<id>"
+    says: >-
+      Set it on any element to make it a link to that entry: its address, its place
+      in the Tab order, Enter, aria-current, click, and a new tab on a middle or
+      modified click. In a compact column the host draws the name beside a hovered
+      or focused entry.
+checks:
+  - code: shell.template_missing
+    says: >-
+      The file parts.nav.template names is there, a regular file and not a link,
+      at most 262144 bytes and UTF-8.
+  - code: shell.template_unsafe
+    says: >-
+      No fetch, XMLHttpRequest, WebSocket, EventSource, sendBeacon,
+      RTCPeerConnection, localStorage, sessionStorage, indexedDB, document.cookie
+      or import, also not in a comment after code.
+  - code: shell.template_literal
+    says: >-
+      No colour typed by hand, and no font size, space, radius, shadow, font,
+      weight or motion in a style property or attribute: use var(--mb-...). The
+      check does not read every way of writing CSS, so use the tokens there
+      too.
+  - code: shell.template_class
+    says: An mb- class is one of the kit's. Your own class names have no mb- prefix.
+  - code: shell.template_behind
+    says: Noted, not refused, when ours has changed since mb shell template copy.
+example: |
+  const element = (tag, classes, text) => {
+    const made = document.createElement(tag);
+    made.className = classes;
+    made.textContent = text ?? "";
+    return made;
+  };
+  const counted = (count) =>
+    count ? (count.unavailable ? count.says : `${count.full} ${count.says}`) : "";
+
+  function row(nav, entry) {
+    if (entry.kind === "group") {
+      const head = element("button", "mb-button", entry.label);
+      head.setAttribute("aria-expanded", String(entry.open === true));
+      head.onclick = () => mb.fold(entry.id, !entry.open);
+      const inside = entry.open ? (entry.entries ?? []) : [];
+      return [head, ...inside.flatMap((each) => row(nav, each))];
+    }
+    const made = element("span", "mb-type-ui");
+    if (entry.href) made.setAttribute("data-mb-entry", entry.id);
+    if (entry.icon) made.append(mb.icon(entry.icon));
+    if (!nav.compact) made.append(` ${entry.label} ${counted(entry.count)}`);
+    else made.setAttribute("aria-label", entry.label);
+    return [made, ...(entry.entries ?? []).flatMap((each) => row(nav, each))];
+  }
+
+  mb.onNav((nav) => {
+    const list = element("nav", "mb-panel");
+    list.style.display = "flex";
+    list.style.flexDirection = nav.place === "top" ? "row" : "column";
+    list.style.gap = "var(--mb-space-2)";
+    list.append(...nav.entries.flatMap((entry) => row(nav, entry)));
+    for (const tool of nav.tools) {
+      const button = element("button", "mb-button", tool.label);
+      button.onclick = () => mb.tool(tool.id);
+      list.append(button);
+    }
+    document.body.replaceChildren(list);
+  });

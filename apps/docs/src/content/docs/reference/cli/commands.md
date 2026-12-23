@@ -2775,7 +2775,7 @@ Print a help topic, or list the topics.
 **Usage**
 
 ```text
-mb help [OPTIONS] [TOPIC]
+mb help [OPTIONS] [TOPIC] [PART]
 ```
 
 **Options**
@@ -2785,7 +2785,7 @@ mb help [OPTIONS] [TOPIC]
 **Example**
 
 ```bash
-mb help reports --json
+mb help parts nav
 ```
 
 **Refusal codes**
@@ -5584,6 +5584,30 @@ mb shell links unset metric
 
 `shell.section_unknown`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
 
+### `mb shell parts`
+
+List each part of the screen, what the project chose and what else it could.
+
+**Usage**
+
+```text
+mb shell parts [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb shell parts --json
+```
+
+**Refusal codes**
+
+`repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
 ### shell sections
 
 #### `mb shell sections off`
@@ -5635,6 +5659,58 @@ mb shell sections on catalog. Exit codes: 0 done, 1 refused or a check failed, 2
 **Refusal codes**
 
 `shell.section_unknown`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
+### shell template
+
+#### `mb shell template copy`
+
+Write shell/side.js, a copy of our side navigation to change.
+
+**Usage**
+
+```text
+mb shell template copy [OPTIONS] NAME
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb shell template copy side --dry-run --json
+```
+
+**Refusal codes**
+
+`shell.template_name`, `shell.template_exists`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
+#### `mb shell template new`
+
+Write shell/<name>.js, a small working navigation to change.
+
+**Usage**
+
+```text
+mb shell template new [OPTIONS] NAME
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb shell template new tabs --dry-run --json
+```
+
+**Refusal codes**
+
+`shell.template_name`, `shell.template_exists`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
 
 ### `mb shell ui`
 

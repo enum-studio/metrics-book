@@ -22,6 +22,7 @@ const app = (screens: string[]): ShellApp => ({
   permissions: [],
   labels: {},
   actions: [],
+  reads: [],
   records: [],
   pages: [],
   opens: {},

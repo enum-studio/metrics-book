@@ -63,6 +63,20 @@ export const ARIA_CURRENT = {
   parent: "true",
 } as const satisfies Record<NavCurrent, "page" | "true">;
 
+/**
+ * The lists a project may put in another order (`settings.order`), here in the
+ * order a navigation draws them when the project names none.
+ */
+export const NAV_LISTS = [
+  "search",
+  "teams",
+  "home",
+  "space",
+  "groups",
+  "resources",
+] as const;
+export type NavList = (typeof NAV_LISTS)[number];
+
 /** Where a navigation is drawn: beside the screen, over it, or opened on a phone. */
 export const PLACES = ["side", "top", "menu"] as const;
 export type NavPlace = (typeof PLACES)[number];
@@ -157,6 +171,11 @@ export type NavObject = {
   grouped?: true;
   /** The person's own space is shown, also while it holds nothing. */
   own_space?: true;
+  /**
+   * The lists the project puts first, in this order. The others follow as
+   * `NAV_LISTS` has them.
+   */
+  order?: NavList[];
 };
 
 /** Each field of a type and whether it may be left out, checked by the compiler. */
@@ -184,6 +203,7 @@ export const FIELDS = {
     panel: "optional",
     grouped: "optional",
     own_space: "optional",
+    order: "optional",
   } satisfies Fields<NavObject>,
   brand: {
     name: "required",

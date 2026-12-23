@@ -58,6 +58,7 @@ const SHELL: Shell = {
       permissions: ["see_orders"],
       labels: { see_orders: "See orders" },
       actions: [],
+      reads: [],
       records: [],
       pages: [],
       opens: {},

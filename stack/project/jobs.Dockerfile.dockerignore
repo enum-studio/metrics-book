@@ -54,6 +54,10 @@ pages/**/*.yml/*
 blocks/**
 !blocks/*.js
 blocks/*.js/*
+!shell
+shell/**
+!shell/*.js
+shell/*.js/*
 !actions
 actions/**
 !actions/*.yml

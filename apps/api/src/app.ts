@@ -210,6 +210,7 @@ import { actionRoutes } from "./rest/actions.js";
 import type { ActionService } from "./services/actions.js";
 import { recordRoutes } from "./rest/records.js";
 import { appRoutes } from "./rest/apps.js";
+import type { AppReads } from "./services/app-reads.js";
 import type { Apps } from "./services/apps.js";
 import { reportRoutes } from "./rest/reports.js";
 import { reportPreviewRoutes } from "./rest/report-previews.js";
@@ -230,6 +231,7 @@ import type { createReportService } from "./services/reports.js";
 import { VERSION } from "./version.js";
 import { signedInPage } from "./auth/signed-in-page.js";
 import { reportFrameRoutes, reportFramePolicy } from "./spa/report-frame.js";
+import { navFramePolicy, navFrameRoutes } from "./spa/nav-frame.js";
 import { reportPreviewHostRoutes } from "./spa/report-preview.js";
 import { metricsRoutes } from "./ops/metrics-routes.js";
 import type { OpsMetrics } from "./services/ops-metrics.js";
@@ -312,6 +314,8 @@ export type AppDeps = {
   actionService?: ActionService;
   /** The project's apps with a backend of their own; main.ts builds it when apps/ has one. */
   apps?: Apps;
+  /** The reads an app's file declares; served with `apps`. */
+  appReads?: AppReads;
   reportPreviews?: ReturnType<typeof createReportPreviews>;
   pagePreviews?: ReturnType<typeof createReportPreviews>;
   pagePreview?: Spa;
@@ -475,6 +479,7 @@ export function createApp(
       deps.docs?.contentSecurityPolicy,
       reportFramePolicy(deps.auth.baseUrl),
       deps.apps?.origins,
+      navFramePolicy(deps.auth.baseUrl, deps.brand ?? DEFAULT_BRAND),
     ),
   );
   if (deps.auth.baseUrl.protocol === "https:") app.use(clearOldCookies());
@@ -1112,7 +1117,13 @@ export function createApp(
   if (deps.apps !== undefined)
     app.route(
       "/api/v1",
-      appRoutes(authenticate, resources.api, deps.apps, crossSite),
+      appRoutes(
+        authenticate,
+        resources.api,
+        deps.apps,
+        deps.appReads,
+        crossSite,
+      ),
     );
   if (deps.goals !== undefined)
     app.route("/api/v1", goalsRoutes(authenticate, resources.api, deps.goals));
@@ -1325,6 +1336,7 @@ export function createApp(
     ),
   );
   app.route("/", reportFrameRoutes(deps.auth, ui));
+  app.route("/", navFrameRoutes(deps.auth, brand));
   app.route(
     "/",
     reportPreviewHostRoutes(

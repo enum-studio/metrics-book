@@ -16,7 +16,9 @@ because an app in the navigation makes the navigation matter more. Both land on
 this is built.
 
 Status: written for the maintainer's review, and changed after a general and a security
-review. P1 and P2 are built on `feature/apps`; the rest is not.
+review. P1, P2 and P3 are built on `feature/apps`. Of P4 a project's own drawing, its
+frame, its checks and `mb shell template` are built, and D4 holds its measurements.
+`mb shell preview` and the tests of D8 are not built.
 
 ## The design on one page
 
@@ -58,11 +60,11 @@ kept by tests that run on a project's template as they run on ours.
 | Where a page's parts stand | | a page's `layout:` | `standard`, `fill` | project layouts and `styles.css` are [designed](2026-12-18-page-layouts.md), not built |
 | A section, such as Goals | yes, `ui.sections.off` | | | no |
 | The front screen of a section, such as Home | with its section | Home's metrics | | no |
-| **Side navigation** | no | groups, order, icons, badges | no | **no** |
-| **Top bar on a phone** | no | no | no | **no** |
+| **Side navigation** | no | groups, order, icons, badges, `hide`, `place` | `top`, `none` | yes, `shell/<name>.js`, in a sandboxed frame |
+| **Top bar on a phone** | no | no | no | only its menu, by the same drawing |
 | The whole frontend | yes, `ui.enabled` | | | yes, but it can only read |
 
-The bold rows are the gap this spec closes first. The rest gets the same words, so a
+The bold rows are the gap this spec closed first. The rest gets the same words, so a
 project learns the choice once.
 
 ## Decisions
@@ -77,7 +79,7 @@ parts:
     template: side            # ours: side, top, none. Or the project's own shell/<name>.js
     settings:
       hide: [resources, help] # also: search, alerts, teams, space
-      order: [search, home, groups]
+      order: [search, home, teams]
   home: {screen: {page: sales/overview}}
   goals: {screen: {app: planning, screen: targets}}
 ```
@@ -87,9 +89,18 @@ parts:
 | `nav` | the navigation beside or above the screen, and in the phone's menu | settings, template, own drawing |
 | `home`, `catalog`, `goals`, `questions`, `reports` | the front screen of the section | `screen` |
 
+- **A drawing of the project's own takes two more settings.** `template:` names
+  `shell/<name>.js` (lower case letters, digits and underscores, a letter first).
+  `place` is `side`, the default, or `top`. `size` is in px: the width of a side
+  drawing, 56 to 480 and 256 when left out, or the height of a top one, 40 to 120 and
+  56 when left out. With `side`, `top` or `none` both are refused.
+
 - **`hide` takes a button or list out of the navigation.** Its screen still opens by
   address and from links. `ui.sections.off` keeps its meaning: a section that is off is
   not served at all, and is not in the navigation either.
+- **`order` puts lists first:** `search`, `teams`, `home`, `space`, `groups` and
+  `resources`, usually drawn in that order. The ones named come first, and the rest
+  follow as they usually stand.
 - **The navigation cannot be off.** Without it nobody can leave a screen. A project with
   one page uses `template: none`: the logo and the account button, no list.
 - **Blocks and page layouts keep their own keys,** `template:` and `layout:`, since a
@@ -181,17 +192,27 @@ one. The apps spec does not wait for it.
 ### D4. A project's own drawing runs in a frame
 
 `shell/<name>.js` runs in a sandboxed frame with `allow-scripts` alone, as a drawn block
-does, with its runtime: kit, theme tokens, fonts, hover box, and light and dark. A script
-in our own page would run with the person's session, and that rule does not change.
+does, with the kit, theme tokens, fonts, and light and dark. A script in our own page
+would run with the person's session, and that rule does not change.
+
+The script is UTF-8, a regular file and at most 262144 bytes, the block script limit.
+It travels in the page catalog and in `GET /api/v1/shell`:
+`parts.nav = {template, place, size, hide, order, code: {text, sha256}}`, with `place`
+and `size` always filled in. A project without a script gets the answer it got before.
 
 | The script gets | The script may ask |
 |---|---|
-| `Anfra.nav`: the object of D2, which says `place` (`side`, `top` or `menu`) and `compact`, and the part's `settings` | `mb.go(id)`: open an entry |
-| `mb.onNav(draw)`: called again when any of it changes | `mb.tool("search")`: open search, alerts or help |
-| `width` and `height` | `mb.fold(id, open)`, `mb.compact(true)`, `mb.team(id)`: remembered for the person |
+| `Anfra.nav`: the object of D2, which says `place` (`side`, `top` or `menu`) and `compact`, and `settings` (`place`, `size`, `hide`, `order`) | `mb.go(id)`: open an entry |
+| `mb.onNav(draw)`: called now and again when any of it changes | `mb.tool(name)`: open search, alerts, help, Settings or New section, or switch light and dark |
+| `mb.width` and `mb.height` | `mb.fold(id, open)`, `mb.compact(bool)`, `mb.team(id)`: remembered for the person |
+| `mb.icon(name)`: an SVG element for an icon the object names | |
 
-- **It asks by `id`.** The host opens an entry only if it is in the object it sent, and
-  only after a fresh press inside that frame.
+- **It asks by `id`.** The five calls on the right act only after a fresh press inside
+  that frame, one act for one press, and only on an id, tool or team in the object last
+  sent.
+- **A tool only opens or shows something.** After a real press the script chooses which
+  act follows, so nothing that writes, signs out or changes access is ever a tool.
+  The names are a closed list in `nav.yml`, and a test fails when one is added.
 - **The runtime makes the links.** The script marks an element with
   `data-mb-entry="<id>"`, and the runtime gives it the address, its place in the Tab
   order, Enter, `aria-current`, and a new tab on a middle or a modified click, which the
@@ -205,17 +226,54 @@ in our own page would run with the person's session, and that rule does not chan
   the help says what it found.
 - **Its place is the layout's.** `side` is 56 to 480 px wide, `top` 40 to 120 px high.
   Below 1024 the host's bar has the menu button, and the same script draws `menu`.
-- **It cannot take the app down.** When a script throws, or has drawn nothing after 2
-  seconds, the host puts our `side` in its place and the person goes on working. Whether
-  an endless loop in the frame can freeze our page depends on the browser. P4 tests it.
+- **It cannot take the app down.** When a script throws (any uncaught error or
+  rejection, at any time), or has drawn nothing 2 seconds after it was started, the host
+  puts ours of the same place, `side` or `top`, in its place and the person goes on
+  working, until the script, person, access or view changes. The timer does not run
+  while the page or the frame is hidden. Drawn means the body holds something with a
+  size. Ours also stands when the frame, the fonts or the brand's pictures have not
+  arrived in 20 seconds. An administrator then reads one line: the project's navigation did not start,
+  ours is shown, and `mb shell preview` says why. Everyone else just sees ours.
+- **An endless loop can freeze the tab.** In Chrome the frame runs apart and the page
+  goes on; in Safari's engine the whole page freezes, timers and all. So the host notes
+  in the browser that a script is starting, and clears the note when it has drawn or the
+  person leaves the page. A note still there on the next load means the last start hung:
+  ours is drawn until the script changes. A loop that starts later, in a handler, freezes
+  the tab each time.
 - **It is made again** when the person, their access, viewing as someone or the
-  declaration changes, so nothing of one person's navigation is left for the next.
-- **Its own document, with a tighter policy than a report's:** no script from a CDN, no
-  `unsafe-eval`, no data call and no record call. A browser has one way out of such a
-  frame that no policy closes, a WebRTC lookup, which [the reports
-  decision](../decisions/reports.md) measured. The frame knows the
-  names and counts of private apps, so they could leave that way too. The file is reviewed
-  with the project, and the threat model names it.
+  script's hash changes, so nothing of one person's navigation is left for the next.
+- **Its own document, `GET /nav-frame`, with a tighter policy than a report's:** no
+  script from a CDN, no `unsafe-eval`, no data call and no record call. It takes the
+  credentials `/report-frame` takes, and its whole policy is `default-src 'none';
+  script-src 'unsafe-inline'; style-src 'unsafe-inline' <pinned>; font-src
+  <origin>/brand/fonts/ data: <pinned>; img-src data:; connect-src 'none'; frame-src
+  'none'; object-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors
+  'self'`. `<pinned>` is nothing unless the brand pins a fontsource font, and then that
+  package's folder at its version, such as
+  `https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.1.0/`. The CDN publishes
+  what each package is asked for, so naming its host would let a script write to a
+  package of its author's. The document the script runs in names the same outside
+  folders in a policy of its own.
+- **What can still leave.** The frame knows the names and counts of private apps. The
+  file is reviewed with the project, and the threat model names what follows.
+  Measured on 23 December 2026 in Chrome 159 and in Safari's engine on macOS 27, each
+  way also without the policy to show that it was seen. Firefox is not measured.
+
+  A pinned font's folder is the one place a request with data in it can go: to the
+  CDN, whose logs the script's author does not read.
+
+  | What a script tries | Chrome | Safari's engine |
+  |---|---|---|
+  | A request with data in its path or query: fetch, XHR, beacon, socket, image, style, script, frame, `a ping`, `import()` | nothing arrives | nothing arrives |
+  | Sending its own frame elsewhere: `location`, meta refresh, a link | nothing arrives, but the host name is looked up and a connection opened | nothing arrives |
+  | A new window, `target`, a form, `top` or `parent` | refused by the sandbox | refused by the sandbox; a `_blank` link opens a connection |
+  | `preconnect` | a connection opened | a connection opened |
+  | `dns-prefetch` | the name is looked up, also with `X-DNS-Prefetch-Control: off` | not observed |
+  | A WebRTC lookup, as [measured for reports](../decisions/reports.md) | leaves | not measured |
+
+  So a script can send what it knows out in a host name it chooses, in small pieces.
+  No policy or sandbox flag closes that, as none closes WebRTC. A browser matches a
+  path with an encoded slash against a pinned folder; jsDelivr answers 403 to it.
 - **Speed.** The host keeps the space from the first paint, so nothing moves. A drawing
   has the drawn block's budgets, and the frame stays while the person moves around.
 
@@ -227,10 +285,20 @@ the project's own page, with the navigation, access and address as they were.
 
 - It replaces the front screen alone. `/catalog` can be a page of the project's and a
   metric still opens on our metric screen.
+- **The screen opens at its own address:** `/` leads to `/pages/sales/overview`. Filters,
+  tabs, links and an app's own paths are written for that address, so the screen works
+  as it does everywhere else, and Back does not stop at `/` on the way.
 - A team's home stays ours. Choosing a team opens its key numbers and curated list on our
   home screen, whatever `/` shows without one.
 - A person who may not open the replacement gets our screen, and `mb check` warns when
   its audience is smaller than everyone who sees the section.
+- As built, a screen is a page or a screen of an app. An HTML app as a front screen
+  waits. `GET /api/v1/shell` names a screen only to a caller who may open it, under
+  `parts.screens`, and none for a section that is off, a page while `pages` is off or
+  an app's screen while `apps` is off.
+- The warning covers what the files say: a page whose audience, or whose parent page's
+  audience, is not `everyone` and does not list `viewer`, and an app's screen whose
+  permission `viewer` does not hold. A rule of the project's own in Cerbos is not read.
 - Search, alerts, saved items and settings are not on the list. They show what is the
   person's own, and no page or app has a contract for that yet. They can be hidden or
   turned off.
@@ -255,7 +323,7 @@ writes their own under names without `mb-`.
 
   | Where | A colour or size typed by hand | A class starting with `mb-` that we lack |
   |---|---|---|
-  | A block, a navigation or a report in the project | refused, with the token | refused, with the nearest |
+  | A block, a navigation or a report in the project | refused, with the token | refused, with the nearest. Built for a navigation |
   | An app of its own | reported by `mb apps preview`, never refused | reported, with the nearest |
 
   An app's look is its maker's. We say what will not follow the project's colours, and
@@ -307,7 +375,7 @@ So the answer to "where does a best practice go" is always one of three, in this
 
 ### D8. A template passes the tests ours pass
 
-`mb shell preview` draws the project's navigation with the project's own entries at 1920,
+Not built yet. `mb shell preview` draws the project's navigation with the project's own entries at 1920,
 1280, 768 and 375, in light and dark, and runs the part's rules in a real browser:
 
 - every entry and tool is reached with Tab and opened with Enter, in reading order;
@@ -327,11 +395,14 @@ network calls.
 |---|---|
 | `mb shell parts` | each part, what the project chose, and what else it could choose |
 | `mb shell template new tabs` | writes `shell/tabs.js`: a working navigation of about 40 lines on the contract |
-| `mb shell template copy side` | a copy of ours to change, which records its source; `mb check` says when ours has changed since |
-| `mb shell preview` | the pictures and the tests of D8 |
+| `mb shell template copy side` | writes `shell/side.js`, a copy of ours to change, whose first line records its source; `mb check` says when ours has changed since |
+| `mb shell preview` | the pictures and the tests of D8. Not built yet |
 | `mb help parts nav` | the contract, settings and rules |
 
-Settings come before a copy: a copy stops getting our fixes, and the help says so.
+With `--dry-run` over a copy that is there, `copy side` prints what ours would change
+in it. Neither `template` command overwrites a file or edits `shell.yml`: both print the line
+to add, and both take `--dry-run` and `--json`. Settings come before a copy: a copy
+stops getting our fixes, and the help says so.
 
 ## Checks
 
@@ -339,10 +410,17 @@ Settings come before a copy: a copy stops getting our fixes, and the help says s
 |---|---|---|
 | `shell.part_unknown`, `shell.setting_unknown` | a name we lack | refused, with the nearest |
 | `shell.part_choice` | a choice the part does not have, such as `nav: {off: true}` | refused, with the choices |
-| `shell.template_missing`, `shell.template_unsafe` | no such file; a network call, storage or an import in it | refused |
-| `shell.template_literal`, `shell.template_class` | a typed colour or size; an `mb-` class we lack | refused, with the token or class |
-| `shell.template_behind` | ours changed since the copy | noted, with the difference |
+| `shell.template_missing` | no such file, a link, over 262144 bytes, or not UTF-8 | refused |
+| `shell.template_unsafe` | `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `RTCPeerConnection`, `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie` or `import` in it, comments that start a line apart | refused |
+| `shell.template_literal`, `shell.template_class` | a typed colour, or a typed size in a style property or attribute; an `mb-` class we lack | refused, with the token or class |
+| `shell.template_behind` | the first line of a copy names another hash than our shipped drawing has | noted |
+| `codeowners.coverage` | `shell/` has a script and no owner | warned |
+
 | `shell.screen_audience` | fewer people may open the replacement than see the section | warned |
+| `shell.screen_off` | the section, or the pages or apps the screen needs, is off | warned |
+
+The `shell.template_*` checks read `shell/*.js` alone, never `blocks/`. They help the
+maker. The frame and its policy are the boundary.
 
 ## Security
 

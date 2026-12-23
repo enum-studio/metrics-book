@@ -54,6 +54,63 @@ export type AppRecord = {
   updated_at: string;
 };
 
+/** A value as a read takes it: a key, or a value of a filter. */
+export type ReadValue = string | number | boolean;
+
+/** What to ask of a read the app's file declares. Without any of it, all its rows. */
+export type ReadAsk = {
+  /** Values of the read's `rows` dimension: answer these rows. */
+  keys?: readonly ReadValue[];
+  /** By a dimension the read lists under `filters`: rows holding one of the values. */
+  filters?: Readonly<Record<string, readonly ReadValue[]>>;
+  /** A period of the project's filter bar, such as `year_to_date`. */
+  period?: string;
+};
+
+export type ReadColumn = {
+  /** The key of its values in each row. */
+  name: string;
+  kind: "dimension" | "metric";
+  /** A metric's dataset. */
+  dataset?: string;
+  label: string;
+  short_name?: string;
+  description?: string;
+  format: string | null;
+  unit: string | null;
+  /** Which way is better: `up`, `down` or neither said. */
+  direction: string | null;
+};
+
+export type ReadCell = {
+  /** As stored, or as masked. A number is a decimal string; null where there is none. */
+  value: string | boolean | null;
+  /** As a table draws it, except that a date stays YYYY-MM-DD. */
+  short: string;
+  /** In full. */
+  full: string;
+};
+
+/** The answer of a read: governed numbers, as a table in Metrics Book has them. */
+export type ReadAnswer = {
+  read: string;
+  /** Whose numbers these are: their rows, their masks. */
+  for: { kind: "person" | "service_account"; id: string };
+  /** The days the numbers cover, or null where no metric of the read has a date. */
+  period: { name: string; from: string; to: string } | null;
+  columns: readonly ReadColumn[];
+  /** One object a row, by column name. A read without `rows` has one. */
+  rows: readonly Readonly<Record<string, ReadCell>>[];
+  /** Metrics left out for this person, and why. */
+  withheld: readonly { name: string; code: string; message: string }[];
+  /** Columns whose values arrive masked, and by which policy tag. */
+  masked: readonly { name: string; tag: string; mask: string }[];
+  /** False where the answer reached the row limit, so there may be more. */
+  complete: boolean;
+  /** How fresh the metrics are; null where nothing says. */
+  freshness: Readonly<Record<string, unknown>> | null;
+};
+
 /**
  * A call that was refused. `code` is stable, and `message` is a sentence.
  *
@@ -76,6 +133,9 @@ export type AppRecord = {
  *
  * `records` also: `unauthenticated` (signed out), `query_failed` (refused, or too
  * many reads this minute), `internal_server_error` and `connection_failed`.
+ *
+ * `read` also: the codes of the API's refusal, such as `forbidden`,
+ * `rate_limited`, `invalid_body` and `unavailable`, with its message.
  */
 export class CallRefused extends Error {
   readonly code: string;
@@ -112,6 +172,11 @@ export type MetricsBook = {
    * one key; `null` for a page without one. Only on the person's own press.
    */
   open(key: string | number | null, page: string): Promise<void>;
+  /**
+   * A read listed under `reads`: governed numbers with the person's own rows
+   * and masks. There is no query to send: the file names the metrics.
+   */
+  read(name: string, ask?: ReadAsk): Promise<ReadAnswer>;
   /** The records of a type listed under `records`, on 1 to 200 keys. */
   records(
     type: string,
@@ -289,6 +354,8 @@ export function connect({
     async open(key, page) {
       await call("open", { key, page });
     },
+    read: (name, ask) =>
+      call("read", { read: name, ...ask }) as Promise<ReadAnswer>,
     records: (type, keys) =>
       call("records", { type, keys }) as Promise<{
         records: readonly AppRecord[];

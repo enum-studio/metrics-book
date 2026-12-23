@@ -45,6 +45,7 @@ const rules = parse(read("packages/parts/nav.yml")) as {
 /** What checks a rule today, each with the file that does. */
 const CHECKS: Record<string, string> = {
   contract: "apps/web/src/shell/nav-contract/nav-object.test.ts",
+  check: "apps/cli/tests/pages/test_shell_script.py",
 };
 
 describe("the schema, the types and nav.yml", () => {

@@ -1,4 +1,6 @@
+import { api, ApiError, read as answered } from "../api/client";
 import { ANSWERED_FOR_HEADER } from "../api/reader";
+import type { operations } from "../api/schema";
 import { entityPagePath } from "../pages/filters";
 import { pageOpener, readRecords, record } from "../reports/calls";
 import { forbidden } from "../reports/host";
@@ -36,7 +38,6 @@ const LATER = [
   "action",
   "actions",
   "sent",
-  "read",
   "recordList",
   "format",
   "change",
@@ -58,6 +59,52 @@ export const answeredFor = (person: string) => (answer: Response) => {
       "Someone else is signed in now. The page is loaded again.",
     );
 };
+
+type ReadBody = NonNullable<
+  operations["read_app_data"]["requestBody"]
+>["content"]["application/json"];
+
+/**
+ * The app's `mb.read`: a read its file declares, asked with the person's own
+ * session, so their rows, masks and audit row are the page's (D7). It sends
+ * keys, filter values and a period, and there is no query to send. The api
+ * checks them.
+ */
+async function readData(
+  app: Pick<ShellApp, "name" | "reads">,
+  request: unknown,
+  signal: AbortSignal,
+  judge: (answer: Response) => void,
+) {
+  if (
+    !record(request) ||
+    typeof request.read !== "string" ||
+    !app.reads.includes(request.read)
+  )
+    throw forbidden("This read is not declared for this app");
+  const { read, keys, filters, period } = request;
+  try {
+    return await answered(
+      api
+        .POST("/api/v1/apps/{name}/reads/{read}", {
+          params: { path: { name: app.name, read } },
+          body: {
+            ...(keys !== undefined && { keys }),
+            ...(filters !== undefined && { filters }),
+            ...(period !== undefined && { period }),
+          } as ReadBody,
+          signal,
+        })
+        .then((answer) => {
+          judge(answer.response);
+          return answer;
+        }),
+    );
+  } catch (error) {
+    if (signal.aborted || !(error instanceof ApiError)) throw error;
+    throw new CallRefused(error.kind, error.message);
+  }
+}
 
 const notYet: Call = () => {
   throw new CallRefused(
@@ -83,7 +130,7 @@ export function appCalls({
   onNotice,
   token,
 }: {
-  app: Pick<ShellApp, "labels" | "pages" | "records">;
+  app: Pick<ShellApp, "name" | "labels" | "pages" | "reads" | "records">;
   /** The id of the person on the screen. */
   person: string;
   /** What the person holds now. */
@@ -115,6 +162,8 @@ export function appCalls({
   // all their apps (services/rate-limit.ts there).
   const maySign = bucket(5, 1);
   const mayRead = bucket(10, 2);
+  // The api counts an app's reads for a person, half a second apart in the long run.
+  const mayAsk = bucket(10, 0.5);
   const mine = answeredFor(person);
   return {
     can(name) {
@@ -176,6 +225,11 @@ export function appCalls({
           ),
         ),
       };
+    },
+    read(request, signal) {
+      if (!mayAsk())
+        throw tooMany("Too many reads at once. Ask for more keys in one call.");
+      return readData(app, request, signal, mine);
     },
     token(args, signal) {
       if (!maySign())

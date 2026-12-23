@@ -37,6 +37,28 @@ A refusal is JSON with one shape: `{"error", "message", "permission"}`, the last
 | `missing_permission` | 403 | The person does not hold `permission` |
 | `keys_unavailable` | 503 | The public keys of Metrics Book cannot be read. Nobody is let in, and the keys are asked for again after 5 seconds |
 
+### Numbers on the server
+
+The app's file declares what it may read, under `reads`. Its server asks with the API key of the app's service account, and gets the answer a table in Metrics Book would have.
+
+```ts
+import { metricsBook, numbers } from "@metrics-book/app/server";
+
+const figures = numbers({
+  stack: "https://metrics.example.com",
+  app: "purchasing",
+  key: process.env.METRICS_BOOK_KEY!,
+});
+
+const who = await person(request);
+// The person's rows and masks: use this for anything done for them.
+const stock = await figures.for(who).read("stock", { keys: ["A-1", "A-2"] });
+// The service account's own numbers: for work no person waits for.
+const all = await figures.read("stock");
+```
+
+`for` takes the `Person` that `person` returned, and reads with the token it came with. That token lives a minute, so read before the work that takes long. A refused read throws `ReadRefused` with `status`, a stable `code` and a `message`.
+
 ## On the page
 
 ```ts
@@ -60,6 +82,7 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.unsaved(true)` | Metrics Book asks before the person leaves |
 | `mb.notice(text)` | A short message under the app's name |
 | `mb.open(key, page)` | Opens a page listed under `links`, on the person's own press. `null` for a page without a key |
+| `mb.read(name, ask)` | A read listed under `reads`, with this person's rows and masks. `ask` takes `keys`, `filters` and `period` |
 | `mb.records(type, keys)` | Reads a record type listed under `records` |
 | `mb.token()` | The token itself, for a call `mb.fetch` cannot make |
 | `mb.on(name, listener)` | Later changes of `theme`, `path` and `permissions`. Returns the function that stops it |
@@ -77,6 +100,7 @@ A refused call throws `CallRefused` with a `message` and a stable `code`:
 | `app_changed` | Someone else signed in, or the app moved. Metrics Book loads the page again |
 | `app_not_found`, `unauthorized` | For a token: the person may no longer open the app, or is signed out |
 | `unauthenticated`, `query_failed` | For records: the person is signed out, or the read was refused |
+| `invalid_body`, `forbidden`, `rate_limited`, `unavailable` | For `read`: the API's own refusal, with its message |
 | `unknown_call`, `not_available` | This version of Metrics Book has no such call |
 | `failed`, `unavailable`, `unreachable`, `connection_failed`, `internal_server_error`, `unknown` | It went wrong. Try again |
 

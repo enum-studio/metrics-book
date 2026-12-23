@@ -167,7 +167,48 @@ export const isServed = (
   entry: ServedEntry | ProjectAppEntry,
 ): entry is ServedEntry =>
   typeof entry === "string" || !("app" in entry) || entry.app === "goals";
+/** The front screen of a section a project replaced: a page, or an app's screen. */
+const frontScreen = z.union([
+  z.strictObject({ page: name }),
+  z.strictObject({ app: appName, screen: appName }),
+]);
+/** A navigation script of the project's own, as mb build read it from shell/. */
+const navScript = z.strictObject({
+  text: z
+    .string()
+    .refine((text) => Buffer.byteLength(text) <= 262_144, "at most 256 KiB"),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+const navLists = { hide: z.array(name), order: z.array(name) };
+/** shell.yml `parts`, checked by mb build; left out when the project chose nothing. */
+export const shellParts = z.strictObject({
+  nav: z
+    .union([
+      z.strictObject({
+        template: z.enum(["side", "top", "none"]),
+        ...navLists,
+      }),
+      z.strictObject({
+        template: z.string().regex(/^shell\/[a-z][a-z0-9_]*\.js$/u),
+        place: z.enum(["side", "top"]),
+        size: z.number().int().min(40).max(480),
+        ...navLists,
+        code: navScript,
+      }),
+    ])
+    .optional(),
+  screens: z
+    .strictObject({
+      home: frontScreen.optional(),
+      catalog: frontScreen.optional(),
+      goals: frontScreen.optional(),
+      questions: frontScreen.optional(),
+      reports: frontScreen.optional(),
+    })
+    .optional(),
+});
 const shell = z.strictObject({
+  parts: shellParts.optional(),
   groups: z
     .array(
       z.strictObject({
@@ -1041,7 +1082,9 @@ export const projectApp = z
         z.strictObject({
           permission: appName,
           rows: name.optional(),
-          metrics: z.array(name).min(1),
+          metrics: z
+            .array(z.strictObject({ metric: name, dataset: name }))
+            .min(1),
           filters: z.array(name).optional(),
           unmask,
         }),

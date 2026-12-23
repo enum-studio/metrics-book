@@ -507,3 +507,33 @@
     inline-size: var(--tap);
   }
 }
+
+/* A navigation over the screen (`parts.nav.template: top` or `none`): the bar
+   across, then the open screen's own panel beside the screen. */
+.navigation-sidebar.top-nav {
+  border-inline-end: 0;
+  border-block-end: 1px solid var(--mb-border);
+}
+
+@media (min-width: 64rem) {
+  .shell-row:has(> .top-nav) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .shell-row > .top-nav {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .shell-row:has(> .top-nav) > .panel-column {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .shell-row:has(> .top-nav) > .shell-screen {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}

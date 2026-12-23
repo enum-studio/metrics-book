@@ -142,6 +142,7 @@ def root(tmp_path: Path) -> Path:
         "dimension product { type: 'text' } "
         "dimension category { type: 'text' } "
         "@tag('policy:pii') dimension supplier_email { type: 'text' } }\n"
+        "Model suppliers { dimension region { type: 'text' } }\n"
         "Dataset stock { models: [products] "
         "metric stock_on_hand { type: 'number' } }"
     )
@@ -256,7 +257,18 @@ def test_a_full_declaration_passes_the_check_the_loader_and_the_build(
     assert app_file_findings(root) == []
     load_project(root)
     [app] = json.loads(page_catalog_json(root))["apps"]
-    assert app == {"name": "purchasing", **APP}
+    # As written, but for a read's metrics, which carry their datasets.
+    stock = APP["reads"]["stock"]
+    assert app == {
+        "name": "purchasing",
+        **APP,
+        "reads": {
+            "stock": {
+                **stock,
+                "metrics": [{"metric": "stock_on_hand", "dataset": "stock"}],
+            }
+        },
+    }
 
 
 def test_a_project_without_apps_is_not_checked_and_compiles_as_before(
@@ -423,6 +435,32 @@ def set_at(*path: str, value: object) -> dict[str, Any]:
             "reads.stock.filters[0]",
             "products.categori",
             "products.category",
+        ),
+        (
+            set_at("reads", "stock", "rows", value="suppliers.region"),
+            codes.APPS_UNKNOWN_DIMENSION,
+            "reads.stock.rows",
+            "suppliers.region",
+            "a model in stock",
+        ),
+        (
+            set_at("reads", "stock", "filters", value=["suppliers.region"]),
+            codes.APPS_UNKNOWN_DIMENSION,
+            "reads.stock.filters[0]",
+            "suppliers.region",
+            "a model in stock",
+        ),
+        (
+            set_at(
+                "reads",
+                "stock",
+                "metrics",
+                value=["stock_on_hand", "stock.stock_on_hand"],
+            ),
+            codes.APPS_NAME_REPEATED,
+            "reads.stock.metrics[1]",
+            "stock.stock_on_hand",
+            "a read of its own",
         ),
         (
             set_at("provides", "on_order", "by", value="products.sku"),

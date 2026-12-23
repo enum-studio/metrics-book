@@ -1,5 +1,6 @@
 /**
- * For the app's server: who is asking, and may they do this.
+ * For the app's server: who is asking, may they do this, and what are their
+ * numbers.
  *
  *   const { person } = metricsBook({ stack, origin });
  *   const who = await person(request);   // throws Refused: 401 or 503
@@ -7,6 +8,9 @@
  *
  * Call both on every request that reads or changes something. A button the page
  * hides protects nothing.
+ *
+ *   const figures = numbers({ stack, app: "purchasing", key });
+ *   await figures.for(who).read("stock", { keys: ["A-1"] }); // the person's
  */
 import {
   createRemoteJWKSet,
@@ -15,6 +19,15 @@ import {
   jwtVerify,
   type JWTPayload,
 } from "jose";
+import type { ReadAnswer, ReadAsk } from "./browser.js";
+
+export type {
+  ReadAnswer,
+  ReadAsk,
+  ReadCell,
+  ReadColumn,
+  ReadValue,
+} from "./browser.js";
 
 /** The contract this package speaks, as `contract` in apps/<name>.yml names it. */
 const CONTRACT = "trial-1";
@@ -67,6 +80,8 @@ type WithHeaders = {
 };
 
 const TOKEN_TYPE = "mb-app+jwt";
+/** The token each person came with, to ask for their numbers with it. */
+const tokens = new WeakMap<Person, string>();
 /** The clocks of two servers differ. A token outlives itself by this and no more. */
 const LEEWAY_SECONDS = 30;
 
@@ -217,7 +232,9 @@ export function metricsBook({
       if (payload.use !== "app") throw invalid('its "use" is not app');
       if (payload.contract !== CONTRACT)
         throw invalid(`its contract is not ${CONTRACT}`);
-      return readPerson(payload);
+      const who = readPerson(payload);
+      tokens.set(who, token);
+      return who;
     },
   };
 }
@@ -230,4 +247,98 @@ export function need(person: Person, permission: string): void {
       message: `You can't do this. Ask an administrator for: ${permission}.`,
       permission,
     });
+}
+
+/** Thrown when Metrics Book refuses a read. `code` is stable, as its API names it. */
+export class ReadRefused extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "ReadRefused";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** How long one read may take. */
+const READ_MS = 30_000;
+
+export type Reader = {
+  read(name: string, ask?: ReadAsk): Promise<ReadAnswer>;
+};
+
+/**
+ * The reads apps/<app>.yml declares, asked by the app's server. `for(person)`
+ * answers with that person's rows and masks: use it for anything done for them.
+ * `read` alone answers as the app's service account, for work no person waits
+ * for. A person's numbers can be asked while their token lives, a minute.
+ */
+export function numbers({
+  stack,
+  app,
+  key,
+}: {
+  /** Your Metrics Book: `https://metrics.example.com`. */
+  stack: string;
+  /** The app's name, as apps/<name>.yml has it. */
+  app: string;
+  /** The API key of the app's service account, from the server's environment. */
+  key: string;
+}): Reader & { for(person: Person): Reader } {
+  const origin = exactOrigin("stack", stack);
+  const address = (name: string) =>
+    `${origin}/api/v1/apps/${encodeURIComponent(app)}/reads/${encodeURIComponent(name)}`;
+  const ask = async (
+    token: string | undefined,
+    name: string,
+    what: ReadAsk = {},
+  ): Promise<ReadAnswer> => {
+    const response = await fetch(address(name), {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${key}`,
+        "content-type": "application/json",
+        ...(token !== undefined && { "metrics-book-person": token }),
+      },
+      body: JSON.stringify(what),
+      // Neither the key nor the token follows anywhere else.
+      redirect: "error",
+      signal: AbortSignal.timeout(READ_MS),
+    });
+    const body = (await response.json().catch(() => null)) as
+      (ReadAnswer & { error?: unknown; message?: unknown }) | null;
+    if (!response.ok || body === null)
+      throw new ReadRefused(
+        response.status,
+        typeof body?.error === "string" ? body.error : "unknown",
+        typeof body?.message === "string"
+          ? body.message
+          : `Metrics Book answered ${String(response.status)}.`,
+      );
+    return body;
+  };
+  return {
+    read: (name, what) => ask(undefined, name, what),
+    for(person) {
+      const token = tokens.get(person);
+      if (token === undefined)
+        throw new Error(
+          "Pass the Person that person(request) gave you, not a copy of it",
+        );
+      return {
+        async read(name, what) {
+          const answer = await ask(token, name, what);
+          // Never another's numbers for this person.
+          if (answer.for.kind !== "person" || answer.for.id !== person.id)
+            throw new ReadRefused(
+              502,
+              "other_reader",
+              "Metrics Book answered for someone else.",
+            );
+          return answer;
+        },
+      };
+    },
+  };
 }

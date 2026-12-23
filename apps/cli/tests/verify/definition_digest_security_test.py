@@ -189,6 +189,7 @@ def test_semantic_directories_cannot_expand_the_allowlist(
         "shell.yml",
         "pages/overview.yml",
         "blocks/chart.js",
+        "shell/tabs.js",
         "pages/partners/[partner].yml",
         "actions/note.yml",
         "records/note.yml",
@@ -242,7 +243,17 @@ def test_only_current_top_level_javascript_blocks_change_digest(
 
 @pytest.mark.parametrize(
     "root",
-    ["pages", "blocks", "actions", "records", "connections", "apps", "alerts", "goals"],
+    [
+        "pages",
+        "blocks",
+        "shell",
+        "actions",
+        "records",
+        "connections",
+        "apps",
+        "alerts",
+        "goals",
+    ],
 )
 @pytest.mark.parametrize("name", [".gitkeep", "notes.md", "binary.bin", "script.py"])
 def test_non_definition_files_never_enter_the_jobs_digest(
@@ -264,6 +275,7 @@ def test_non_definition_files_never_enter_the_jobs_digest(
     [
         "pages/overview.yml/child.yml",
         "blocks/chart.js/child.tsx",
+        "shell/nested/tabs.js",
         "actions/nested/note.yml",
         "records/nested/note.yml",
         "connections/nested/crm.yml",

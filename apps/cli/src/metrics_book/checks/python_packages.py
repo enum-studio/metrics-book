@@ -226,6 +226,11 @@ register(
                 "packages/kit/components.yml",
                 "apps/cli/src/metrics_book/assets/kit/kit.css",
                 "apps/cli/src/metrics_book/assets/kit/components.yml",
+                # The navigation's settings and rules.
+                "packages/parts/nav.yml",
+                "apps/cli/src/metrics_book/assets/parts/nav.yml",
+                "packages/parts/nav.schema.json",
+                "apps/cli/src/metrics_book/assets/parts/nav.schema.json",
                 # The core's page layouts, which mb build resolves.
                 "packages/layouts/standard.yml",
                 "packages/layouts/fill.yml",

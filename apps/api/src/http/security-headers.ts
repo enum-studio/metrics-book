@@ -54,8 +54,8 @@ const KEPT_REFERRER_POLICIES: ReadonlySet<string> = new Set([
  *
  * Our policy is always sent first, and a route's own comes after it. A
  * browser enforces every policy it is sent. The authenticated constant
- * report-frame document, the loaded static docs and the page of a person who
- * may open an app of the project (shellPolicy) replace ours.
+ * report-frame and nav-frame documents, the loaded static docs and the page of a
+ * person who may open an app of the project (shellPolicy) replace ours.
  * A route's
  * Referrer-Policy stays only if it is one of KEPT_REFERRER_POLICIES.
  */
@@ -64,6 +64,7 @@ export function securityHeaders(
   framePolicy = REPORT_FRAME_POLICY,
   /** The origins of the project's apps, the only ones a page may ever frame. */
   appOrigins: readonly string[] = [],
+  navPolicy?: string,
 ): MiddlewareHandler {
   const declared = new Set(appOrigins);
   return async (c, next) => {
@@ -75,6 +76,12 @@ export function securityHeaders(
         c.req.path === "/report-preview-frame") &&
       c.res.status === 200 &&
       own === framePolicy;
+    const navFrame =
+      c.req.path === "/nav-frame" &&
+      c.res.status === 200 &&
+      own !== null &&
+      own === navPolicy;
+    const framed = reportFrame || navFrame;
     const docs =
       c.req.path.startsWith("/docs/") &&
       c.res.status === 200 &&
@@ -84,17 +91,11 @@ export function securityHeaders(
       c.res.status === 200 && own !== null && isShellPolicy(own, declared);
     c.header(
       "Content-Security-Policy",
-      reportFrame
-        ? framePolicy
-        : docs
-          ? docsPolicy
-          : shell
-            ? own
-            : CONTENT_SECURITY_POLICY,
+      framed ? own : docs ? docsPolicy : shell ? own : CONTENT_SECURITY_POLICY,
     );
-    if (!reportFrame && !docs && !shell && own !== null && own !== "")
+    if (!framed && !docs && !shell && own !== null && own !== "")
       c.header("Content-Security-Policy", own, { append: true });
-    c.header("X-Frame-Options", reportFrame ? "SAMEORIGIN" : "DENY");
+    c.header("X-Frame-Options", framed ? "SAMEORIGIN" : "DENY");
     c.header("X-Content-Type-Options", "nosniff");
     c.header(
       "Referrer-Policy",

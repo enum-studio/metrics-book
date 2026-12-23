@@ -97,6 +97,7 @@ def test_first_existing_and_future_coverage(tmp_path: Path, location: str) -> No
         "pipelines/",
         "pages/",
         "blocks/",
+        "shell/",
         "actions/",
         "records/",
         "connections/",
@@ -493,8 +494,8 @@ UNOWNED = "".join(
 )
 
 
-def test_only_apps_and_handlers_may_go_without_an_owner(tmp_path: Path) -> None:
-    assert WHEN_PRESENT == ("apps/", "handlers/")
+def test_only_apps_handlers_and_shell_may_go_without_an_owner(tmp_path: Path) -> None:
+    assert WHEN_PRESENT == ("apps/", "handlers/", "shell/")
     committed(tmp_path, UNOWNED).require_data_owners(OWNERS)
     for path in REVIEW_PATHS:
         if path in WHEN_PRESENT:

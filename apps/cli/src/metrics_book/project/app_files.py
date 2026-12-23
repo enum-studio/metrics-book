@@ -23,6 +23,7 @@ from metrics_book.project.apps import bare_origin
 from metrics_book.project.goals import _team_roles
 from metrics_book.project.inputs import definition_inputs
 from metrics_book.project.pages import load_shell
+from metrics_book.project.parts import EVERYONE_ROLE, FRONT_SCREENS, app_screen
 from metrics_book.project.policy_tags import (
     dbt_columns,
     load_policy_tags,
@@ -46,9 +47,6 @@ CORE_NAMES: Final = {
     GOALS: "the core's own screen",
     "records": "the core's published records",
 }
-# The role a project gives everyone: "what every viewer may see" is what the
-# channel and domain rules mean by open (checks/cerbos.py, dataset_catalog.py).
-EVERYONE_ROLE: Final = "viewer"
 # Words of a column's name that say it holds personal data.
 PERSONAL_WORDS: Final = frozenset({"email", "phone", "address", "name"})
 # The contracts whose entries each name a permission of the app.
@@ -142,7 +140,7 @@ def app_file_problems(
     root: Path, apps: Sequence[AppFile], blocks: Sequence[AmlBlock]
 ) -> list[AppFileProblem]:
     """Everything the declarations and shell.yml's app entries get wrong."""
-    found = [*_shell_problems(root, apps)]
+    found = [*_shell_problems(root, apps), *_part_problems(root, apps)]
     if not apps:
         return found
     taken = _taken_names(root)
@@ -158,6 +156,7 @@ def app_file_problems(
         found += _permission_problems(app, project.roles)
         found += _reference_problems(app, project)
         found += _field_problems(app, project)
+        found += _read_problems(app, project)
         found += _feed_problems(app, project)
     return found
 
@@ -226,6 +225,12 @@ class _Known:
             for each in block.fields:
                 if block.kind == "dataset" and each.kind == "metric":
                     self.metrics.setdefault(each.name, set()).add(block.name)
+        # The models each dataset holds, whose fields its metrics can be split by.
+        self.datasets = {
+            block.name: {*block.models, block.name}
+            for block in blocks
+            if block.kind == "dataset"
+        }
         self.tags = set(load_policy_tags(root))
         self.tagged = TaggedFields(
             self.tags,
@@ -625,6 +630,66 @@ def _field_problems(app: AppFile, project: _Known) -> Iterator[AppFileProblem]:
                     )
 
 
+def _read_problems(app: AppFile, project: _Known) -> Iterator[AppFileProblem]:
+    """A read answers as one table: each metric once by its name, and its rows
+    and filters held by every metric's dataset, as a page's table holds them."""
+    for name, read in app.document.get("reads", {}).items():
+        seen: set[str] = set()
+        datasets: list[str] = []
+        for index, written in enumerate(read.get("metrics", ())):
+            metric = written.rsplit(".", 1)[-1]
+            if metric in seen:
+                yield AppFileProblem(
+                    app.path,
+                    ("reads", name, "metrics", index),
+                    codes.APPS_NAME_REPEATED,
+                    written,
+                    "A read's answer names each column by its metric, so a "
+                    "name is listed once",
+                    f"Move one {metric} to a read of its own",
+                )
+            seen.add(metric)
+            holders = project.metrics.get(metric, set())
+            if "." in written:
+                holders = holders & {written.split(".", 1)[0]}
+            if len(holders) == 1:
+                datasets.append(min(holders))
+        dimensions: list[tuple[tuple[str | int, ...], str]] = [
+            (("reads", name, "filters", index), dimension)
+            for index, dimension in enumerate(read.get("filters", ()))
+        ]
+        if "rows" in read:
+            rows = project.dimensions.get(read["rows"])
+            if rows is not None and rows.hidden:
+                yield AppFileProblem(
+                    app.path,
+                    ("reads", name, "rows"),
+                    codes.APPS_UNKNOWN_DIMENSION,
+                    read["rows"],
+                    "A read's rows are a dimension a table can show, and this "
+                    "one is hidden: true",
+                    "Use a dimension that is not hidden",
+                )
+            dimensions.append((("reads", name, "rows"), read["rows"]))
+        for where, dimension in dimensions:
+            if dimension not in project.dimensions:
+                continue
+            model = dimension.split(".")[0]
+            for dataset in dict.fromkeys(datasets):
+                if model in project.datasets[dataset]:
+                    continue
+                yield AppFileProblem(
+                    app.path,
+                    where,
+                    codes.APPS_UNKNOWN_DIMENSION,
+                    dimension,
+                    f"Every dataset a read takes a metric from holds its rows "
+                    f"and filters; {dataset} does not hold {dimension}",
+                    f"Use a dimension of a model in {dataset}, or move its "
+                    "metrics to a read of their own",
+                )
+
+
 def _metric_problems(
     app: AppFile, where: tuple[str | int, ...], metric: str, project: _Known
 ) -> Iterator[AppFileProblem]:
@@ -748,6 +813,52 @@ def _feed_problems(app: AppFile, project: _Known) -> Iterator[AppFileProblem]:
                         project.tags,
                         "a tag in access/policy_tags.yml",
                     )
+
+
+def _part_problems(root: Path, apps: Sequence[AppFile]) -> Iterator[AppFileProblem]:
+    """Each front screen of shell.yml `parts` that names an app's screen."""
+    by_name = {app.name: app for app in apps}
+    path = root / "shell.yml"
+    for part, choice in load_shell(root).get("parts", {}).items():
+        named = app_screen(choice) if part in FRONT_SCREENS else None
+        if named is None:
+            continue
+        name, screen = named
+        where = ("parts", part, "screen")
+        app = by_name.get(name)
+        if app is None:
+            yield AppFileProblem(
+                path,
+                (*where, "app"),
+                codes.APPS_UNKNOWN_APP,
+                name,
+                "A front screen names an app in apps/",
+                _near(name, by_name) or "Add apps/<name>.yml, or remove screen",
+            )
+        elif screen not in app.document["screens"]:
+            yield AppFileProblem(
+                path,
+                (*where, "screen"),
+                codes.APPS_UNKNOWN_SCREEN,
+                screen,
+                f"The screen is one that apps/{app.name}.yml declares",
+                _near(screen, app.document["screens"]) or "",
+            )
+        else:
+            permission = app.document["screens"][screen]["permission"]
+            held = app.document["permissions"].get(permission, {}).get("roles", ())
+            if EVERYONE_ROLE not in held:
+                yield AppFileProblem(
+                    path,
+                    where,
+                    codes.SHELL_SCREEN_AUDIENCE,
+                    f"{name}/{screen}",
+                    f"Fewer people may open the screen than see {part}: "
+                    "everyone else gets our screen",
+                    f"Give {permission} to {EVERYONE_ROLE} in apps/{name}.yml, "
+                    "or keep it",
+                    "warning",
+                )
 
 
 def _shell_problems(root: Path, apps: Sequence[AppFile]) -> Iterator[AppFileProblem]:

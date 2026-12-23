@@ -578,6 +578,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/apps/{name}/reads/{read}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Get the answer of a read an app declares
+     * @description Only what the app's reviewed file names: its metrics, its rows dimension, its filters and a period. There is no query to send. The web app's shell asks with the person's session (mb.read in the app's page). The app's server asks with the app's service account key and the person's token in metrics-book-person, and gets that person's answer. With the key alone it gets the service account's own numbers. A policy tag is masked unless the read lists it under unmask. for names whose numbers these are.
+     */
+    post: operations["read_app_data"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/apps/{name}/token": {
     parameters: {
       query?: never;
@@ -4283,8 +4303,10 @@ export interface components {
         | "question_not_found"
         | "map_tile_not_found"
         | "app_not_found"
+        | "app_read_not_found"
         | "ambiguous_name"
         | "app_changed"
+        | "app_token_refused"
         | "answer_too_large"
         | "answer_budget_full"
         | "answer_over_share"
@@ -9183,6 +9205,206 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  read_app_data: {
+    parameters: {
+      query?: never;
+      header?: {
+        "metrics-book-person"?: string;
+      };
+      path: {
+        name: string;
+        read: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          filters?: {
+            [key: string]: (string | number | boolean)[];
+          };
+          keys?: (string | number | boolean)[];
+          period?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            columns: {
+              dataset?: string;
+              description?: string;
+              direction: string | null;
+              format: string | null;
+              /** @enum {string} */
+              kind: "dimension" | "metric";
+              label: string;
+              name: string;
+              short_name?: string;
+              unit: string | null;
+            }[];
+            complete: boolean;
+            for: {
+              id: string;
+              /** @enum {string} */
+              kind: "person" | "service_account";
+            };
+            freshness: {
+              complete: boolean;
+              inputs: {
+                behind: boolean;
+                /** @constant */
+                frozen?: true;
+                label: string;
+                loaded_at: string | null;
+                node_id: string;
+                source_updated_at: string | null;
+              }[];
+              /** @constant */
+              live_input_withheld?: true;
+              transformed_at: string | null;
+            } | null;
+            masked: {
+              mask: string;
+              name: string;
+              tag: string;
+            }[];
+            period: {
+              from: string;
+              name: string;
+              to: string;
+            } | null;
+            read: string;
+            rows: {
+              [key: string]: {
+                full: string;
+                short: string;
+                value: string | boolean | null;
+              };
+            }[];
+            withheld: {
+              code: string;
+              message: string;
+              name: string;
+            }[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -21768,6 +21990,10 @@ export interface operations {
               truncated: boolean;
             };
             used_on?: {
+              apps?: {
+                label: string;
+                name: string;
+              }[];
               pages: number;
               reports: number;
             };
@@ -30205,6 +30431,7 @@ export interface operations {
               origin: string;
               pages: string[];
               permissions: string[];
+              reads: string[];
               records: string[];
               screens: {
                 icon: string | null;
@@ -30297,6 +30524,72 @@ export interface operations {
               }[];
               team: string;
             }[];
+            parts?: {
+              nav?: {
+                code?: {
+                  sha256: string;
+                  text: string;
+                };
+                hide: string[];
+                order: string[];
+                /** @enum {string} */
+                place?: "side" | "top";
+                size?: number;
+                template: ("side" | "top" | "none") | string;
+              };
+              screens?: {
+                catalog?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                goals?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                home?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                questions?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                reports?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+              };
+            };
             team_names?: {
               [key: string]: string;
             };
