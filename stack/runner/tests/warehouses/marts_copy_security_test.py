@@ -80,6 +80,7 @@ DATED_PLAN: dict[str, Any] = {
         "nulls": False,
     },
     "filter_required": False,
+    "most_bytes": 10 * 1024**2,
 }
 
 
@@ -369,7 +370,9 @@ def test_a_name_that_is_not_plain_reaches_neither_warehouse(
         copier.copy(SourceTable("fct_orders", (column(name, "BIGINT"),), 1, 1))
     assert copier.reserved == [] and not copier.started
     # The child checks each name again as it writes it.
-    good = marts_copy_child.Mart("fct_orders", [["order_id", "BIGINT"]], 1, None, [])
+    good = marts_copy_child.Mart(
+        "fct_orders", [["order_id", "BIGINT"]], 1, None, [], 10 * 1024**2
+    )
     dated = marts_copy_child.Mart(**DATED_PLAN)
     named = replace(good, name=name)
     columned = replace(good, columns=[[name, "BIGINT"]])
@@ -479,6 +482,8 @@ def test_a_plan_for_part_of_a_mart_names_a_date_column_it_has() -> None:
     refused(changed={"ranges": [ONE_DAY]})
     refused(changed={"ranges": [ONE_DAY], "nulls": 1})
     refused(changed={"ranges": [ONE_DAY], "nulls": False, "where": "true"})
+    for most_bytes in (0, -1, None, True, "1"):
+        refused(most_bytes=most_bytes)
     # A whole read with a filter needs that column too.
     refused(changed=None, filter_required=True, partition=None)
     odd = marts_copy_child.Mart(

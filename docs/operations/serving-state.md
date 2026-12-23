@@ -371,7 +371,6 @@ sources no longer hold would be gone.
 | The same, later | The table or the dataset was deleted, or the server was restored to a run whose dataset is gone | Restore the table or the dataset in BigQuery, which keeps it for seven days by default |
 | `build.served_mart_missing` on `MARTS_URI` | Nothing is served though runs were published: a volume is new or not mounted | Mount or restore the marts volume and `anfra_config`. The datasets of the published runs stay until another run is published |
 | `publish_foreign_marts`, "must hold the configured owner alone" | Somebody was added to the dataset's access list, or the stack got another service account | Make the configured service account the only entry, as OWNER. That changes no row. If another entry could write, look at the rows first: a changed one goes into every later number |
-
 | `copy.rows_differ` | A mart on the server would not have had as many rows as in BigQuery, also after it was read whole | Look for what else writes to the run's dataset, then run the chain again. Nothing was published |
 | `copy.over_limit` | What changed, and the marts that are copied whole, are over `max_copy_bytes_per_run`. The message names the largest | Raise the setting, or make a large mart `incremental` with `partition_by` on its date |
 
@@ -387,7 +386,10 @@ its rows, so if its own table is missing, that setting has to go first.
 **When a volume is gone for good, or came back from an older backup, save the old rows
 before that run.** The dataset `marts__<run>` of the last published run may hold the only
 copy. It stays while the server serves another run than the one published last, and is
-dropped once another run is published. The refusal names the dataset and the marts. Copy those tables
+dropped once another run is published. The refusal names the dataset and the marts.
+**After a restore of the app database, look in BigQuery too:** a run published after the
+backup is not named, and its `marts__` dataset holds newer rows. The core never drops
+one it does not know, so delete it yourself when you are done. Copy the tables
 in BigQuery into a dataset of your own, with a name that does not start with `marts__`.
 The core never touches it. Then run with `{"full_refresh": true}`, and bring the rows
 back with a source that reads your copy.

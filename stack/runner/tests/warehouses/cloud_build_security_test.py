@@ -82,7 +82,7 @@ def test_only_the_steps_that_submit_jobs_are_monitored(shop: Shop) -> None:
     assert names == [
         "dbt select",
         BUILD_STEP,
-        "lake_prepare",
+        "lake_restore",
         "marts_copy",
         "lake_maintain",
     ]
@@ -265,7 +265,7 @@ def test_the_step_that_counts_the_lake_gets_no_credential_and_no_monitor(
     assert shop.warehouse.local.monitored == ["dbt_build", "dbt_build"]
     names = shop.step_names(context)
     # Before the credential is handed over, and in a lake nothing else can write.
-    order = ["lake_prepare", "lake_count", "marts_copy", "lake_maintain"]
+    order = ["lake_restore", "lake_count", "marts_copy", "lake_maintain"]
     assert [name for name in names if name in order] == order
     for path in (tmp_path / "build").rglob("*"):
         if path.is_file():

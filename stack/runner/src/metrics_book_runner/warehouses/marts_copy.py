@@ -56,6 +56,7 @@ LARGEST_NAMED = 5
 # A copy slower than this is stuck: D7 measured about four times as much.
 SLOWEST_BYTES_PER_SECOND = 10 * 1024**2
 LEAST_BILLED_BYTES = 10 * 1024**2
+BILLED_IN = 1024**2
 # A mart larger than this that is copied whole gives a warning.
 LARGE_WHOLE_MART_BYTES = 1024**3
 # A day's change then rewrites one month's file. DuckLake's month() is the month of
@@ -78,7 +79,7 @@ FAILURES: Mapping[str, tuple[str, str]] = {
         "Treat it as a fault of the core: the supervisor checks the same plan.",
     ),
     "lake_unopened": (
-        "The step opens the lake that lake_prepare restored",
+        "The step opens the lake that lake_restore made",
         f"{AGAIN} If it happens again, check the build volume.",
     ),
     "write_failed": (
@@ -97,8 +98,10 @@ FAILURES: Mapping[str, tuple[str, str]] = {
         "Look for what deleted it, then run the job again.",
     ),
     "query_over_cap": (
-        f"Reading one mart bills at most {CAP_SETTING}",
-        f"Raise {CAP_SETTING} in stack.yml, or make the mart smaller.",
+        f"Reading one mart bills at most {CAP_SETTING}, and no more than BigQuery's "
+        "own record of what is read",
+        f"Raise {CAP_SETTING} in stack.yml or make the mart smaller if it is larger "
+        "than that. If it is not, run the job again.",
     ),
     "query_timeout": (
         f"The query of one mart ends within {DEADLINE_SETTING}",
@@ -246,6 +249,11 @@ def layout(mart: Mapping[str, Any]) -> Layout:
     )
 
 
+def billed_bytes(logical_bytes: int) -> int:
+    """What BigQuery bills for a query that reads this much."""
+    return max(LEAST_BILLED_BYTES, -(-logical_bytes // BILLED_IN) * BILLED_IN)
+
+
 def read_plan(
     mart: Mapping[str, Any], read: Read, table: SourceTable
 ) -> dict[str, Any]:
@@ -256,7 +264,14 @@ def read_plan(
             "ranges": [[edge.isoformat() for edge in dates] for dates in read.ranges],
             "nulls": read.nulls,
         }
-    return {**mart, "changed": changed, "filter_required": table.filter_required}
+    return {
+        **mart,
+        "changed": changed,
+        "filter_required": table.filter_required,
+        # What was reserved. BigQuery refuses a query that would read more, such as
+        # one whose condition does not keep it to the partitions.
+        "most_bytes": billed_bytes(read.logical_bytes),
+    }
 
 
 def refuse_over_limit(reads: Mapping[str, Read], total: int, limit: int) -> None:
@@ -398,7 +413,7 @@ def copy_marts(
     memory_limit: str,
     threads: int,
 ) -> None:
-    """Copies what changed of the marts into the lake lake_prepare restored, in one
+    """Copies what changed of the marts into the lake lake_restore made, in one
     transaction. A mart of the lake that is not in tables is left alone.
 
     before and after are the warehouse's partitions of the marts this run started
@@ -445,10 +460,7 @@ def copy_marts(
         # The lake's compressed files are smaller than the warehouse's logical bytes.
         # What is over covers the sort's spill, and the floor watch covers the rest.
         refuse_if_below(disk, floor + total)
-        # BigQuery bills each query for at least this much.
-        reserve(
-            sum(max(reads[name].logical_bytes, LEAST_BILLED_BYTES) for name in plan)
-        )
+        reserve(sum(billed_bytes(reads[name].logical_bytes) for name in plan))
         refuse_live_steps()
         return run_copy_step(
             context,

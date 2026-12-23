@@ -2034,9 +2034,9 @@ class DuckdbWarehouse(PruningWarehouse):
         self._lake_step("prepare", context)
 
     def restore_lake(self, context: "JobContext", served_run: str | None) -> None:
-        """prepare_lake's own step alone, for marts built elsewhere on top of
-        served_run's. Refuses when another run is served by now: the lake would keep
-        that run's marts beside the ones copied into it."""
+        """The lake as served_run's generation holds it, for marts built elsewhere on
+        top of that run's. Refuses when another run is served by now: the lake would
+        keep that run's marts beside the ones copied into it."""
         current, kept = self.served_generations()
         if current != served_run:
             raise lake.lake_refused(
@@ -2046,7 +2046,7 @@ class DuckdbWarehouse(PruningWarehouse):
                 f"{served_run or 'none'}.",
                 "Run the chain again: it starts from what is served now.",
             )
-        self._lake_step("prepare", context, (current, kept))
+        self._lake_step("restore", context, (current, kept))
 
     def count_lake(
         self, context: "JobContext", wanted: Sequence[lake_steps.Wanted]

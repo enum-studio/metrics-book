@@ -113,7 +113,7 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   file written by dbt, and the build has no per-run marts folder or carry-over.
   `LAKE_URI`, `LAKE_CATALOG_MAX_BYTES`, `BUILD_DISK_FLOOR_BYTES` and
   `DUCKDB_HEADROOM_BYTES` are operator settings.
-- **On bigquery the lake is filled after dbt's tests**: `lake_prepare`,
+- **On bigquery the lake is filled after dbt's tests**: `lake_restore`,
   `lake_count`, `marts_copy`, `lake_maintain`. An `incremental` mart partitioned by
   a date is copied by its changed partitions, any other whole
   (`warehouses/changed_partitions.py`, D5 of

@@ -362,6 +362,17 @@ def test_a_foreign_run_dataset_is_never_dropped(warehouse: RecordedWarehouse) ->
     assert warehouse.cloud.writes() == []
 
 
+def test_the_dataset_of_a_run_the_app_database_forgot_is_never_dropped(
+    warehouse: RecordedWarehouse, caplog: pytest.LogCaptureFixture
+) -> None:
+    newest = str(uuid.uuid4())
+    add_run(warehouse, newest, "fct")
+    warehouse.app.forgotten = {newest}
+    assert warehouse.drop_run_datasets(()) == ()
+    assert run_schema(newest) in caplog.text
+    assert warehouse.cloud.writes() == []
+
+
 def test_a_lost_lock_stops_before_the_next_dataset(
     warehouse: RecordedWarehouse, monkeypatch: pytest.MonkeyPatch
 ) -> None:

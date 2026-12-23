@@ -10,6 +10,7 @@ import metrics_book.dlt_json  # noqa: F401
 
 # isort: split
 import json
+import logging
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -95,9 +96,8 @@ MAX_QUERY_BYTES = 2**63 - 1
 DEFAULT_JOB_TIMEOUT_SECONDS = 600
 DEFAULT_COPY_BYTES = 50 * 1024**3
 COPY_POLL_SECONDS = 1.0
-# What reading the partitions of one mart may bill, and reserves of the day's
-# allowance. BigQuery billed 10 MiB for 29 marts together, and lists at most 10,000
-# partitions of each.
+# What one reading of the marts' partitions may bill, and reserves of the day's
+# allowance. BigQuery billed 10 MiB for 29 marts together.
 PARTITION_READING_BYTES = 100 * 1024**2
 INSTALLATION_LABEL = "mb_installation"
 STAGING_LAYOUT = "%s_staging"
@@ -834,7 +834,7 @@ class BigQueryWarehouse(PruningWarehouse):
         rows = driver.query(
             cloud_sql.bigquery_partitions(self._refuse_foreign_run(driver)),
             [bigquery.ArrayQueryParameter("names", "STRING", sorted(names))],
-            most_bytes=PARTITION_READING_BYTES * len(names),
+            most_bytes=PARTITION_READING_BYTES,
         )
         readings: dict[str, dict[str, Partition]] = {name: {} for name in names}
         incomplete = set()
@@ -857,7 +857,10 @@ class BigQueryWarehouse(PruningWarehouse):
         self, kept: Collection[str], *, dry_run: bool = False
     ) -> tuple[str, ...]:
         """Deletes each run dataset this installation made whose run is neither in
-        kept nor this one. Returns those runs; a dry run only returns them."""
+        kept nor this one. Returns those runs; a dry run only returns them.
+
+        A run the app database does not know was made after the backup it was
+        restored from. It may be the newest published one, so its dataset stays."""
         connection = self.confirm_prune_locks()
         driver = self._driver()
         schemas = {run_schema(run_id) for run_id in (*kept, self._run_id)}
@@ -872,6 +875,16 @@ class BigQueryWarehouse(PruningWarehouse):
                 continue
             run_id = self._owned_run(driver, dataset, recorded.get(dataset))
             if run_id is None:
+                continue
+            if not connection.execute(
+                "select 1 from run where id = %s", (run_id,)
+            ).fetchone():
+                logging.getLogger(__name__).warning(
+                    "run_dataset_kept: the app database does not know the run of %s, "
+                    "which may hold rows that no other has. Delete it by hand when "
+                    "they are not needed",
+                    dataset,
+                )
                 continue
             if not dry_run:
                 self.confirm_prune_locks()

@@ -263,8 +263,8 @@ def test_the_partitions_of_several_marts_are_one_capped_query(
     values = names["parameterValue"]["arrayValues"]
     assert [each["value"] for each in values] == ["empty", "fct", "torn"]
     # Not the project's cap for a query, which would spend the day's allowance.
-    assert body["maximumBytesBilled"] == str(3 * PARTITION_READING_BYTES)
-    assert admitted == [3 * PARTITION_READING_BYTES]
+    assert body["maximumBytesBilled"] == str(PARTITION_READING_BYTES)
+    assert admitted == [PARTITION_READING_BYTES]
     # The project's own cap still holds where it is lower.
     warehouse.driver.maximum_bytes_billed = 7
     warehouse.cloud.rows = []

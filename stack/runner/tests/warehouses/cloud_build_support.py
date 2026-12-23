@@ -414,6 +414,8 @@ class Ledger:
                 sum(self.reserved) > self.daily_limit
             )
             return [(not spent,)]
+        if sql == "select 1 from run where id = %s":
+            return [(1,)] if parameters[0] in self.shas else []
         if "public.installation" in sql:
             return [(INSTALLATION,)]
         if "pg_locks" in sql:

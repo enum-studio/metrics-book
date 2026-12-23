@@ -260,7 +260,7 @@ def test_a_counted_mart_is_kept_as_data_of_known_kinds() -> None:
         {"rows": [[20260101, 5]]},
         {"rows": [["ann@example.com", 5]]},
         {"rows": [["20260101", 5], ["20260101", 5]]},
-        {"rows": [["20260101", 5]] * (MAX_PARTITIONS + 1)},
+        {"rows": [[str(10**9 + n), 5] for n in range(MAX_PARTITIONS + 1)]},
     ],
     ids=str,
 )

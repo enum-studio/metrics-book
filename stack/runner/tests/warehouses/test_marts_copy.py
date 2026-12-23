@@ -144,7 +144,8 @@ def test_each_mart_is_one_bounded_query_that_names_its_columns(copier: Copier) -
         {
             "mart": "fct_orders",
             "sql": "select `order_id`, `ordered_at` from `marts__run`.`fct_orders`",
-            "maximum_bytes_billed": 10**9,
+            # What was reserved for it, though a query of the project may bill 10**9.
+            "maximum_bytes_billed": 10 * 1024**2,
             "job_timeout_ms": "60000",
             "job_retry": None,
             "result": {"timeout": 60, "job_retry": None},
@@ -155,7 +156,11 @@ def test_each_mart_is_one_bounded_query_that_names_its_columns(copier: Copier) -
     assert copier.reserved == [10 * 1024**2]
     copier.reserved.clear()
     copier.copy(replace(orders(10), logical_bytes=10 * 1024**2 + 7))
-    assert copier.reserved == [10 * 1024**2 + 7]
+    # Billed by the whole MiB.
+    assert copier.reserved == [11 * 1024**2]
+    assert copier.saw["queries"][-1]["maximum_bytes_billed"] == 11 * 1024**2
+    copier.copy(replace(orders(10), logical_bytes=2 * 10**9), limit=10**10)
+    assert copier.saw["queries"][-1]["maximum_bytes_billed"] == 10**9
 
 
 def test_a_mart_is_never_held_whole(copier: Copier) -> None:
@@ -455,7 +460,7 @@ def test_the_query_and_the_delete_name_the_same_values(copier: Copier) -> None:
         ["edge_2", "DATE", "2026-01-06"],
         ["edge_3", "DATE", "2026-01-08"],
     ]
-    assert (query["maximum_bytes_billed"], query["job_retry"]) == (10**9, None)
+    assert (query["maximum_bytes_billed"], query["job_retry"]) == (LEAST, None)
 
 
 def test_a_mart_with_nothing_changed_is_not_queried(copier: Copier) -> None:

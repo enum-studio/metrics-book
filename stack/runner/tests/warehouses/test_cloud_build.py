@@ -92,7 +92,7 @@ def test_the_next_run_adds_to_the_marts_that_are_served(shop: Shop) -> None:
         "dbt select",
         PREPARE_STEP,
         BUILD_STEP,
-        "lake_prepare",
+        "lake_restore",
         "marts_copy",
         "lake_maintain",
     ]
@@ -379,6 +379,27 @@ def test_a_server_from_an_older_backup_drops_no_newer_run(
     shop.publish(shop.build(full_refresh=True))
     shop.context().warehouse.prune_published()
     assert run_schema(newest) not in shop.cloud.runs()
+
+
+def test_an_app_database_from_an_older_backup_drops_no_newer_run(
+    shop: Shop, tmp_path: Path
+) -> None:
+    shop.cloud.source([(1, "ann")])
+    shop.run()
+    steps, shas = len(shop.ledger.steps), dict(shop.ledger.shas)
+    shop.cloud.source([(2, "bo")])
+    newest = shop.run()
+    del shop.ledger.steps[steps:]
+    shop.ledger.shas = shas
+    lose_the_volumes(tmp_path)
+    kept = shop.cloud.runs()
+    shop.failed(WarehouseRefusal)
+    shop.context().warehouse.prune_published()
+    assert run_schema(newest) in kept <= shop.cloud.runs()
+    # Nor is it dropped later: only a person knows what is in it.
+    shop.publish(shop.build(full_refresh=True))
+    shop.context().warehouse.prune_published()
+    assert run_schema(newest) in shop.cloud.runs()
 
 
 def test_a_project_without_incremental_marts_starts_over_on_a_new_volume(

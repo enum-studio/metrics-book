@@ -186,7 +186,9 @@ cost more than its queries.
 
 After dbt's build and tests pass, and before `policy_tag_lineage` and publish:
 
-1. `lake_prepare`, today's step, restores the lake from the served generation.
+1. `lake_restore` is today's `lake_prepare`, and copies every file back from the served
+   generation, not only those that are missing. A project's code can write the build
+   volume, and a mart that is copied in part no longer overwrites what it changed there.
 2. `lake_count`, a new step, counts the restored lake's rows by partition, for the marts
    that may be copied in part (D5). It gets no credential, as the other `lake_` steps. A
    run without such a mart does not start it.
@@ -194,7 +196,7 @@ After dbt's build and tests pass, and before `policy_tag_lineage` and publish:
    mart changed does not start it.
 4. `lake_maintain`, today's step, compacts it.
 
-On `duckdb`, `lake_prepare` runs before dbt. Here it runs after, for two reasons: a
+On `duckdb`, `lake_prepare` runs before dbt. Here the restore runs after, for two reasons: a
 failed build costs the server nothing, and no project code runs between the restore
 and the seal.
 
@@ -275,7 +277,7 @@ partition, with BigQuery's modified time and logical bytes where it has them:
 3. the same table after dbt's tests.
 
 Readings 2 and 3 are one query each, over the run's dataset, for the marts that D3 copied.
-Each may bill 100 MiB for a mart and reserves that of the day's allowance, not the
+Each may bill 100 MiB and reserves that of the day's allowance, not the
 project's cap for a query. Reading 1 also says how the lake holds the mart: its columns,
 types, partitioning and sort keys. It is taken before the limits are checked, so it cannot
 come from the step that holds the credential.
@@ -452,6 +454,8 @@ starts that the lake's disk has room for the bytes it will write.
 - **When the server is behind.** After a restore from an older backup, or with a new
   volume, the server does not serve the run that was published last. Every published
   run's dataset then stays until the next publish: one may hold the only copy of rows.
+  The dataset of a run that the app database does not know stays until a person deletes
+  it: the database came from a backup, and the run may be the newest one published.
 - **Whose.** Today's labels and owner say "a Metrics Book run", not whose. Two stacks
   with one service account and project, such as a laptop beside production, would each
   see the other's datasets as leftovers and delete them. The labels gain an installation
@@ -701,7 +705,7 @@ Prices and quotas are from Google's pages, read the same day.
   proof, such as the table's own modified time.
 - That a query with D5's ranges as parameters is billed for the partitions they name alone,
   and that the condition of a full read satisfies `require_partition_filter`.
-- What reading the partitions of many marts bills, against its limit of 100 MiB for each.
+- What reading the partitions of many marts bills, against its limit of 100 MiB.
 
 The tests' emulator, `bigquery-emulator`, documents the Storage Read API for Python
 clients. Whether version 0.8.1 also has copy jobs and `INFORMATION_SCHEMA.PARTITIONS`

@@ -1,5 +1,5 @@
-"""The supervisor's side of `lake_prepare`, `lake_maintain` and `lake_count` (spec
-D3, D6, D15).
+"""The supervisor's side of `lake_prepare`, `lake_restore`, `lake_maintain` and
+`lake_count` (spec D3, D6, D15).
 
 Each step runs as the step identity (`lake_step.py`). The supervisor stays at the
 other end of one socket and answers its requests: the served generation's catalog,
@@ -498,7 +498,9 @@ def run_lake_step(
             server.watch()
             floor_watch()
 
-        argument = json.dumps(kept) if operation == "prepare" else str(floor)
+        argument = (
+            json.dumps(kept) if operation in ("prepare", "restore") else str(floor)
+        )
         try:
             server.start()
             run_step(

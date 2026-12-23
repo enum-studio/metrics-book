@@ -124,6 +124,27 @@ def test_a_run_copies_the_partitions_it_changed_and_no_other(
     )
 
 
+def test_a_lake_file_that_project_code_changed_is_never_served(
+    shop: Shop, tmp_path: Path
+) -> None:
+    shop.add_visits()
+    shop.cloud.visits(VISITS)
+    run(shop)
+    changed = 0
+    for file in (tmp_path / "build").rglob("*.parquet"):
+        held = file.read_bytes()
+        if b"south" in held:
+            # The same size, so nothing but its bytes tells.
+            file.chmod(0o640)
+            file.write_bytes(held.replace(b"south", b"zouth"))
+            changed += 1
+    assert changed
+    # Another day of the same months, whose files are then written again.
+    shop.cloud.visits([(3, "2026-01-06", "west"), (7, "2026-03-01", "west")])
+    context = run(shop)
+    assert shop.visits_read(context)["partitions"] == 2
+
+
 def test_after_a_failed_run_and_a_rollback_the_next_copy_is_right(shop: Shop) -> None:
     shop.add_visits()
     shop.cloud.visits(VISITS)
@@ -198,7 +219,9 @@ def test_partitions_that_expired_in_bigquery_leave_the_lake(shop: Shop) -> None:
     }
 
 
-def test_a_changed_column_or_partitioning_reads_the_mart_whole(shop: Shop) -> None:
+def test_a_changed_layout_reads_the_mart_whole_and_the_next_run_does_not(
+    shop: Shop,
+) -> None:
     shop.add_visits()
     shop.cloud.visits(VISITS)
     run(shop)

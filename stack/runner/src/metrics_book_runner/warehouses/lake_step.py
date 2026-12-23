@@ -13,7 +13,7 @@ what runs here. The step has the build volume and nothing else: every byte of
 the served generation reaches it over one socket the supervisor serves, and it
 names a file only by (mart, index), never by a path (D15).
 
-argv: `prepare <folder> <fd> <extension dir> <memory> <threads> <kept JSON>`
+argv: `prepare|restore <folder> <fd> <extension dir> <memory> <threads> <kept JSON>`
 or `maintain|count <folder> <fd> <extension dir> <memory> <threads> <floor>`.
 
 Channel, step to supervisor, one JSON line each (at most 1 MiB):
@@ -245,8 +245,10 @@ def remove_unserved(connection: Any, channel: Channel) -> None:
 
 
 def missing_files(
-    folder: Path, marts: dict[str, list[tuple[str, int]]]
+    folder: Path, marts: dict[str, list[tuple[str, int]]], *, anew: bool
 ) -> list[list[Any]]:
+    """The files to copy back: with anew all of them, else those that are not there
+    with the recorded size."""
     wanted: list[list[Any]] = []
     for name, files in marts.items():
         for index, (path, size) in enumerate(files):
@@ -257,7 +259,7 @@ def missing_files(
                 continue
             if not stat.S_ISREG(info.st_mode):
                 refuse("lake.prepare_refused", f"{path} is not a plain file")
-            if info.st_size != size:
+            if anew or info.st_size != size:
                 os.unlink(folder / DATA / path)
                 wanted.append([name, index])
     return wanted
@@ -297,7 +299,7 @@ def restore_file(
                 os.close(descriptor)
 
 
-def prepare(arguments: list[str]) -> None:
+def prepare(arguments: list[str], *, anew: bool = False) -> None:
     folder, descriptor, extension, memory, threads, kept_text = arguments
     folder_path = Path(folder)
     kept = {int(item) for item in json.loads(kept_text)}
@@ -345,7 +347,7 @@ def prepare(arguments: list[str]) -> None:
         if size != 0:
             remove_unserved(connection, channel)
         marts = live_files(connection)
-        if wanted := missing_files(folder_path, marts):
+        if wanted := missing_files(folder_path, marts, anew=anew):
             restore_file(folder_path, channel, marts, wanted)
         # Only the snapshots no kept generation serves go (D6); never `older_than`.
         snapshots = {
@@ -372,6 +374,13 @@ def prepare(arguments: list[str]) -> None:
         # connection checkpoints the catalog file.
     finally:
         connection.close()
+
+
+def restore(arguments: list[str]) -> None:
+    """prepare, with every file copied back from the served generation. dbt builds
+    nothing in this lake, so nothing would write again a file that a project's code
+    changed without changing its size."""
+    prepare(arguments, anew=True)
 
 
 def check_options(connection: Any) -> None:
@@ -525,12 +534,17 @@ def count(arguments: list[str]) -> None:
         connection.close()
 
 
-OPERATIONS = {"prepare": prepare, "maintain": maintain, "count": count}
+OPERATIONS = {
+    "prepare": prepare,
+    "restore": restore,
+    "maintain": maintain,
+    "count": count,
+}
 
 
 def main(arguments: list[str]) -> None:
     if len(arguments) != 7 or arguments[0] not in OPERATIONS:
-        refuse("lake.usage", "prepare, maintain or count, then six arguments")
+        refuse("lake.usage", "an operation, then six arguments")
     OPERATIONS[arguments[0]](arguments[1:])
 
 

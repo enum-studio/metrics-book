@@ -344,10 +344,11 @@ class CloudBuildWarehouse:
             store_failures=bool((settings.get("flags") or {}).get("store_failures")),
         )
         run_id = self.build._run_id
+        served = self.serve.current_run()
+        # It may refuse, and a run that does drops nothing.
+        models = self._to_copy(context, served, manifest)
         detail["dropped_runs"] = self.build.drop_run_datasets(self._kept_runs())
         self.build.prepare_datasets(run_id, datasets, ())
-        served = self.serve.current_run()
-        models = self._to_copy(context, served, manifest)
         detail.update(served_run=served, marts=models)
         if served is not None:
             self.build.copy_served_marts(served, models)

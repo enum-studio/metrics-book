@@ -96,6 +96,14 @@ def foreign_dataset(
     assert emulator.insert_rows_json(table, [{"value": 99}]) == []
 
 
+def record_run(context: JobContext, run_id: str) -> None:
+    context.connection.execute(
+        "insert into run(id, job, trigger, git_sha, status) "
+        "values (%s, 'transform', 'manual', %s, 'failed')",
+        (run_id, context.git_sha),
+    )
+
+
 def ledger(warehouse: EmulatedWarehouse, dataset: str) -> list[tuple[Any, ...]]:
     return warehouse._driver().query(cloud_sql.bigquery_read(dataset, "ledger"))
 
@@ -134,9 +142,15 @@ def test_a_build_refuses_the_dataset_of_a_run_with_the_same_short_name(
     ]
 
 
-def test_only_the_runs_the_caller_names_are_kept(warehouse: EmulatedWarehouse) -> None:
+def test_only_the_runs_the_caller_names_are_kept(
+    warehouse: EmulatedWarehouse, context: JobContext
+) -> None:
     abandoned, kept = str(uuid.uuid4()), str(uuid.uuid4())
     build(warehouse, abandoned, 1, "fct")
+    # A database from before the run says nothing of it: its rows may be the newest.
+    warehouse.drop_run_datasets({kept})
+    assert warehouse._driver().dataset_exists(run_schema(abandoned))
+    record_run(context, abandoned)
     build(warehouse, kept, 2, "fct")
     driver = warehouse._driver()
     driver.create_dataset("raw_orders", "EU", {})
@@ -168,6 +182,7 @@ def test_deletion_requires_every_label_the_recorded_run_and_the_owner_alone(
     ownership: str,
 ) -> None:
     run_id = str(uuid.uuid4())
+    record_run(context, run_id)
     dataset = run_schema(run_id)
     label_id = run_id
     if ownership == "wrong_prefix":
@@ -176,6 +191,7 @@ def test_deletion_requires_every_label_the_recorded_run_and_the_owner_alone(
     elif ownership == "same_prefix_other_uuid":
         label_id = str(uuid.UUID(int=uuid.UUID(run_id).int ^ 1))
         assert label_id != run_id and run_schema(label_id) == dataset
+        record_run(context, label_id)
         context.record_step(
             "publish",
             "publish",
@@ -216,6 +232,7 @@ def test_a_lost_lock_stops_before_the_next_deletion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     orphan = str(uuid.uuid4())
+    record_run(context, orphan)
     build(warehouse, orphan, 99, "fct")
     driver = warehouse._driver()
     effect = EffectDriver(
@@ -254,11 +271,13 @@ def test_a_warehouse_outside_a_run_deletes_nothing(
 )
 def test_a_failed_deletion_is_raised_and_the_next_one_finishes(
     warehouse: EmulatedWarehouse,
+    context: JobContext,
     monkeypatch: pytest.MonkeyPatch,
     method: str,
     failure: Exception,
 ) -> None:
     orphan = str(uuid.uuid4())
+    record_run(context, orphan)
     build(warehouse, orphan, 1, "fct")
     driver = warehouse._driver()
     failing = FailingDriver(driver, method, 1, failure=failure)

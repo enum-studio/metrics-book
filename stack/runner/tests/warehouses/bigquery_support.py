@@ -320,8 +320,9 @@ class AppDatabase:
         self.installation: str | None = INSTALLATION
         self.locked = True
         self.published: list[str] = []
+        self.forgotten: set[str] = set()
 
-    def execute(self, statement: str, parameters: object = None) -> "AppDatabase":
+    def execute(self, statement: str, parameters: Any = None) -> "AppDatabase":
         if "public.installation" in statement:
             self.rows = [(self.installation,)] if self.installation else []
         elif "from run_step" in statement:
@@ -331,6 +332,8 @@ class AppDatabase:
             ]
         elif "pg_locks" in statement:
             self.rows = [(self.locked,)]
+        elif statement == "select 1 from run where id = %s":
+            self.rows = [] if parameters[0] in self.forgotten else [(1,)]
         else:
             raise AssertionError(f"unexpected statement: {statement}")
         return self

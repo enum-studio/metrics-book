@@ -139,6 +139,8 @@ class Mart:
     # A column and the parts of it that split the files, or None.
     partition: list[Any] | None
     sort: list[str]
+    # What its query may bill.
+    most_bytes: int
     # The dates to read again, as {"ranges": [[start, end], ...], "nulls": bool} with
     # UTC edges, the end not included. None reads the mart whole.
     changed: dict[str, Any] | None = None
@@ -152,6 +154,8 @@ class Mart:
         named = {f"edge_{index}": edge for index, edge in enumerate(edges)}
         object.__setattr__(self, "edges", named)
         if self.filter_required and self.partition is None:
+            raise CopyError(PLAN_REFUSED)
+        if type(self.most_bytes) is not int or self.most_bytes <= 0:
             raise CopyError(PLAN_REFUSED)
 
     @property
@@ -274,7 +278,9 @@ class Source:
             return self.client.query(
                 source_query(self.dataset, mart),
                 job_config=bigquery.QueryJobConfig(
-                    maximum_bytes_billed=self.maximum_bytes_billed,
+                    maximum_bytes_billed=min(
+                        self.maximum_bytes_billed, mart.most_bytes
+                    ),
                     job_timeout_ms=self.deadline * 1000,
                     query_parameters=query_parameters(mart),
                 ),

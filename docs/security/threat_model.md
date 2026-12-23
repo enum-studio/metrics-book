@@ -8500,11 +8500,12 @@ reads anywhere.
   queries are not byte-capped. Explain uses dry runs and bench is refused.
   Emulator tests prove requests and metadata, not cloud login or IAM isolation.
   The core makes each raw, build and run dataset with an access list that holds
-  only the owner, and a label with this installation's id. Migration 0155 makes
+  only the owner, and a label with this installation's id. Migration 0156 makes
   the id once in the app database, and `jobs_rw` may only read it. A dataset is
   built into, copied from or dropped only when its name, its run labels, the id
   and the dataset's own access list are right, so a reader added there is refused
-  too. The core does not see a role on the Google Cloud project or on one table:
+  too. The dataset of a run that the app database does not know is never dropped: the
+  database came from a backup, and the dataset may hold the newest rows. The core does not see a role on the Google Cloud project or on one table:
   a person with BigQuery Data Viewer on the project reads every row, raw and
   masked columns too. IAM on the project must keep such roles away, and the docs
   say so. A
@@ -8528,8 +8529,10 @@ reads anywhere.
   the mart, never the provider's text. Its environment is a list of its own, so it
   gets none of the project's secrets. The runner ends every process of the step
   identity before it, and stops if one is left, because dbt and dlt ran the
-  project's code as that identity. The `lake_` steps get no credential. One of them,
-  `lake_count`, runs before the copy and says how the restored lake holds a mart and
+  project's code as that identity. The `lake_` steps get no credential. `lake_restore`
+  copies every file of the lake back from the served generation, whatever is on the
+  build volume, which project code can write: a mart copied in part keeps what the
+  lake held. `lake_count` runs before the copy and says how the restored lake holds a mart and
   how many rows each partition has. The supervisor checks the shape and size of that
   answer and only compares it: none of it reaches SQL.
   The copy connects to three fixed hosts: `oauth2.googleapis.com`,
@@ -8538,7 +8541,9 @@ reads anywhere.
   `max_copy_bytes_per_run`, counted from table and partition metadata: the changed
   partitions of a mart that is copied in part, and the whole of any other. Before a
   row is read they are reserved in the day's allowance, each mart that is read for at
-  least the 10 MiB that BigQuery bills a query for. When the rows of a mart copied in
+  least the 10 MiB that BigQuery bills a query for, and its query may bill no more
+  than that. The two readings of the partitions' metadata are outside this limit: each
+  may bill 100 MiB, and reserves it of the same allowance. When the rows of a mart copied in
   part differ, a second step reads it whole, once. Its plan is reserved first, and
   both plans fit the same limit. The manifest that names the marts is read only once
   no process that ran the project's code is left.
@@ -8558,9 +8563,9 @@ reads anywhere.
   served run's dataset, and the copy compares row counts, so a value changed
   between runs is not noticed until its partition is next read. Google does not say
   how soon its record of a partition shows a write: a late one that misses an update
-  with the same number of rows leaves the old value served. And a query's result stays about a day in a
-  temporary table that only the owner's account can read, with the values of
-  masked columns in it.
+  with the same number of rows leaves the old value served. And a query's result stays
+  about a day in a temporary table that only the owner's account can read, with the
+  values of masked columns in it.
 - `jobs` is on `egress`. Each source's credentials are in the jobs
   container's own secrets, which no other container can decrypt.
 - Raw columns tagged `meta: {pii: true}` stay out of marts unless their
