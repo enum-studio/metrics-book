@@ -12,6 +12,7 @@ import {
   readAppServerReadsPerMinute,
   readAppReadKeys,
   readAppReadRows,
+  readAppMessagesPerDay,
   readAppOpenWork,
   readAppReadsPerMinute,
   readAppTokensPerMinute,
@@ -177,6 +178,12 @@ describe("loadConfig", () => {
       expect(() => readAppOpenWork({ MB_APP_OPEN_WORK: value })).toThrow(
         "MB_APP_OPEN_WORK must be an integer from 1 to 100000",
       );
+    expect(readAppMessagesPerDay({})).toBe(20);
+    expect(readAppMessagesPerDay({ MB_APP_MESSAGES_PER_DAY: "200" })).toBe(200);
+    for (const value of ["", "0", "-1", "1.5", "201"])
+      expect(() =>
+        readAppMessagesPerDay({ MB_APP_MESSAGES_PER_DAY: value }),
+      ).toThrow("MB_APP_MESSAGES_PER_DAY must be an integer from 1 to 200");
   });
 
   it("defaults the anonymous disk to root and accepts another location", () => {

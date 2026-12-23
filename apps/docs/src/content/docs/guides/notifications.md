@@ -147,6 +147,8 @@ Without the digest, you get one message per alert and period on each channel. An
 
 If your newest email or Slack message about an alert could not be sent, the alert usually says so in your inbox and beside its numbers, such as "Slack: not delivered", with the reason. "Not confirmed" means that the service gave no clear answer. The message may have arrived, so it is not sent again. You do not see this if you left the inbox out of the alert's channels, or if the message stopped because you or the project turned the channel off.
 
+An app of your project can set work that waits for you, such as an order to approve. You get one message when it is new, on the email and Slack channels you have on, if you may still see it when the message is sent. Each kind of work is a rule named `work:<app>/<work>`, listed by `mb notifications settings`, so `--rule work:purchasing/order_to_approve=none` stops its messages. One app sends you at most 20 a day unless the operator sets another number.
+
 Use the following preview after deploying the ecommerce rule. It reads your settings and shows the proposed change before saving. Remove `--dry-run` to apply it.
 
 ```bash

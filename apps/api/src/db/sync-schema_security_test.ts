@@ -1202,9 +1202,15 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
             const { rows } = await upgrade.query(
               `select to_regclass('public.app_work') as relation,
                   (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
-                    and starts_with(proname,'app_work_')) as functions`,
+                    and (starts_with(proname,'app_work_') or prosrc like '%app_work%')) as functions,
+                  (select count(*)::int from information_schema.columns where table_schema='public'
+                    and table_name='notification' and starts_with(column_name,'work_')) as columns,
+                  (select count(*)::int from pg_constraint where pg_get_constraintdef(oid) like '%app_work%'
+                    or conname='notification_kind' and pg_get_constraintdef(oid) like '%work%') as checks`,
             );
-            expect(rows).toEqual([{ relation: null, functions: 0 }]);
+            expect(rows).toEqual([
+              { relation: null, functions: 0, columns: 0, checks: 0 },
+            ]);
           },
           "0160_action_units": async () => {
             const { rows } = await upgrade.query(

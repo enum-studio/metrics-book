@@ -11,11 +11,14 @@ import {
   alertCondition,
   alertMaxMessages,
   type CatalogAlertRule,
+  type ProjectApp,
 } from "../access/page-catalog.js";
 import { readAccessFile } from "../access/project-access.js";
 import { type Principal, viaMbCli } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { authorizedAlertSource } from "./alert-source.js";
+import { worksHeld, workRule } from "./app-work.js";
+import { decideApps } from "./apps.js";
 import { personalAlertRows } from "./personal-alert-rows.js";
 import { ServiceError, unavailable, type DatasetCatalog } from "./query.js";
 
@@ -66,6 +69,22 @@ export const notificationSettingsShape = storedSettings.extend({
       label: z.string(),
     }),
   ),
+  /**
+   * The kinds of work in the apps the person may open, each chosen like a rule
+   * under its own name. Only email and Slack are sent: the work itself is
+   * listed for them whatever they choose. Always answered; optional so that a
+   * client can read an answer of an older version.
+   */
+  work: z
+    .array(
+      z.object({
+        name: z.string(),
+        app: z.string(),
+        app_label: z.string(),
+        label: z.string(),
+      }),
+    )
+    .optional(),
 });
 /**
  * The question events a person can route (docs/decisions/saved_usage_questions.md).
@@ -80,6 +99,10 @@ export const QUESTION_EVENTS = [
   { name: "question:verified", label: "Your question or answer is verified" },
 ] as const;
 type SettingsRule = z.infer<typeof notificationSettingsShape>["rules"][number];
+type SettingsWork = NonNullable<
+  z.infer<typeof notificationSettingsShape>["work"]
+>[number];
+type Listed = { rules: SettingsRule[]; work: SettingsWork[] };
 type NotificationSettings = z.infer<typeof notificationSettingsInput>;
 type StoredSettings = z.infer<typeof storedSettings>;
 const DEFAULT: StoredSettings = {
@@ -126,6 +149,8 @@ export function createNotificationSettings(
     catalog: Pick<CatalogService, "getMetric">;
     datasets: DatasetCatalog;
     authorizer: Authorizer;
+    /** The project's apps, whose work a person routes too. */
+    apps?: readonly ProjectApp[];
   },
 ) {
   async function access(
@@ -267,11 +292,29 @@ export function createNotificationSettings(
     }
     return visible;
   }
-  function present(settings: StoredSettings, rules: SettingsRule[]) {
-    const names = new Set<string>([
-      ...rules.map(({ name }) => name),
-      ...QUESTION_EVENTS.map(({ name }) => name),
+  const listed = async (principal: Principal): Promise<Listed> => {
+    const [rules, opened] = await Promise.all([
+      visibleRules(principal),
+      decideApps(visibility.authorizer, principal, visibility.apps ?? []),
     ]);
+    return {
+      rules,
+      work: opened.flatMap((each) =>
+        worksHeld(each).map(([work, { label }]) => ({
+          name: workRule(each.app.name, work),
+          app: each.app.name,
+          app_label: each.app.label,
+          label,
+        })),
+      ),
+    };
+  };
+  const namesOf = ({ rules, work }: Listed) =>
+    new Set<string>(
+      [...rules, ...QUESTION_EVENTS, ...work].map(({ name }) => name),
+    );
+  function present(settings: StoredSettings, shown: Listed) {
+    const names = namesOf(shown);
     const enabled = (channels: string[]) =>
       channels.filter((channel) => available.includes(channel));
     return {
@@ -283,8 +326,9 @@ export function createNotificationSettings(
           .map(([name, channels]) => [name, enabled(channels)]),
       ),
       available_channels: [...available],
-      rules,
+      rules: shown.rules,
       questions: QUESTION_EVENTS.map((event) => ({ ...event })),
+      work: shown.work,
     };
   }
   // Omission preserves the saved choice. A deliberate empty list silences
@@ -372,12 +416,12 @@ export function createNotificationSettings(
   return {
     async get(principal: Principal, requestId: string) {
       await access(principal, requestId, false);
-      const rules = await visibleRules(principal);
+      const shown = await listed(principal);
       const { rows } = await pool.query<StoredSettings>(
         `select ${SETTING_COLUMNS} from notification_setting where user_id=$1`,
         [principal.id],
       );
-      return present(rows[0] ?? DEFAULT, rules);
+      return present(rows[0] ?? DEFAULT, shown);
     },
     async set(
       principal: Principal,
@@ -385,11 +429,8 @@ export function createNotificationSettings(
       input: NotificationSettings,
     ) {
       await access(principal, requestId, true);
-      const rules = await visibleRules(principal);
-      const names = new Set<string>([
-        ...rules.map(({ name }) => name),
-        ...QUESTION_EVENTS.map(({ name }) => name),
-      ]);
+      const shown = await listed(principal);
+      const names = namesOf(shown);
       if (input.channels !== undefined)
         validateChannels(input.channels, "channels");
       for (const [name, channels] of Object.entries(
@@ -412,7 +453,7 @@ export function createNotificationSettings(
         if (channels !== null) validateChannels(channels, "rule_channels");
       }
       try {
-        return present(await save(principal, input), rules);
+        return present(await save(principal, input), shown);
       } catch (cause) {
         if (
           typeof cause === "object" &&

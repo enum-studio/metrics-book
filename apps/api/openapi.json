@@ -34240,6 +34240,28 @@
                     },
                     "timezone": {
                       "type": "string"
+                    },
+                    "work": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "app": {
+                            "type": "string"
+                          },
+                          "app_label": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["name", "app", "app_label", "label"],
+                        "type": "object"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -34663,6 +34685,28 @@
                     },
                     "timezone": {
                       "type": "string"
+                    },
+                    "work": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "app": {
+                            "type": "string"
+                          },
+                          "app_label": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["name", "app", "app_label", "label"],
+                        "type": "object"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [

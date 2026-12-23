@@ -533,7 +533,7 @@ export const queryRate = pgTable(
     }),
     check(
       "query_rate_bucket_check",
-      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start','action')`,
+      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start','action','app_work_message')`,
     ),
     check("query_rate_count_check", sql`${table.count} >= 1`),
     // The sweep deletes windows a day old; without this it reads the whole table.
@@ -3312,7 +3312,9 @@ export const notification = pgTable(
      * `alert`, `question` for an event on a question
      * (docs/decisions/saved_usage_questions.md), or `delivery` for an admin:
      * an alert did not reach its Slack channel. Its group says which and why,
-     * never a value (docs/decisions/notification_delivery.md).
+     * never a value (docs/decisions/notification_delivery.md). `work` is one
+     * message about a piece of an app's work: it is never in the inbox, where
+     * the work itself is listed (services/app-work.ts).
      */
     kind: text("kind").notNull().default("alert"),
     rule: text("rule").notNull(),
@@ -3348,6 +3350,12 @@ export const notification = pgTable(
     questionLabel: text("question_label"),
     /** Who the question went to, as its page names them. */
     questionRoutedTo: text("question_routed_to"),
+    /** The piece a `work` message is about; its title is read when it is sent. */
+    workId: uuid("work_id").references(() => appWork.id, {
+      onDelete: "cascade",
+    }),
+    /** The app's label and its work's, as the app's file had them. */
+    workLabel: text("work_label"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -3370,9 +3378,21 @@ export const notification = pgTable(
       and ${table.value} is null and ${table.change} is null and not ${table.withheld} and ${table.followUp} is null
       and ${table.catalogSyncId} is null and ${table.semanticSourceDigest} is null and ${table.personalRuleId} is null and ${table.teamRuleId} is null
       and ${table.questionId} is null and ${table.questionEvent} is null and ${table.questionLabel} is null and ${table.questionRoutedTo} is null
+      and cardinality(${table.unmaskedTags})=0)
+      or (${table.kind}='work' and ${table.rule} ~ '^work:[a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}$' and not ${table.inboxVisible}
+      and ${table.severity} is null and ${table.metric} is null and ${table.period} is null
+      and ${table.value} is null and ${table.change} is null and ${table.group}='{}'::jsonb and not ${table.withheld} and ${table.followUp} is null
+      and ${table.catalogSyncId} is null and ${table.semanticSourceDigest} is null and ${table.personalRuleId} is null and ${table.teamRuleId} is null
+      and ${table.questionId} is null and ${table.questionEvent} is null and ${table.questionLabel} is null and ${table.questionRoutedTo} is null
       and cardinality(${table.unmaskedTags})=0)`,
     ),
+    check(
+      "notification_work",
+      sql`(${table.kind}='work')=(${table.workId} is not null) and (${table.kind}='work')=(${table.workLabel} is not null)
+      and (${table.workLabel} is null or (char_length(${table.workLabel}) >= 1 and char_length(${table.workLabel}) <= 200 and ${table.workLabel} !~ '[[:cntrl:]]'))`,
+    ),
     index("notification_question_idx").on(table.questionId),
+    index("notification_work_idx").on(table.workId),
     unique("notification_once").on(
       table.recipientUserId,
       table.rule,
@@ -3408,7 +3428,9 @@ export const notification = pgTable(
     ),
     check(
       "notification_link",
-      sql`(${table.kind} in ('alert','delivery') and ${table.link} ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (${table.kind}='question' and ${table.link}='/questions/'||${table.questionId}::text)`,
+      sql`(${table.kind} in ('alert','delivery') and ${table.link} ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (${table.kind}='question' and ${table.link}='/questions/'||${table.questionId}::text)
+      or (${table.kind}='work' and octet_length(${table.link}) <= 800 and ${table.link} ~ '^/apps/[a-z][a-z0-9_]{0,62}(/[A-Za-z0-9._~%-]+)*([?][A-Za-z0-9._~%=&-]*)?$'
+      and ${table.link} !~ '/[.][.]?([/?]|$)')`,
     ),
   ],
 );
@@ -3638,8 +3660,8 @@ export const actionTotal = pgTable(
  * (docs/specs/2026-12-23-apps-and-their-contracts.md, D9), set by the app's own
  * service account. It is for the people named, or for everyone who holds a
  * permission and whose assigned values match `where_values`; who that is, is
- * worked out when someone looks. An ended row stays for 30 days. Only the
- * functions of 0162 read or write it.
+ * worked out when someone looks. An ended row stays for 30 days, and the
+ * messages about it with it. Only the functions of 0162 read or write it.
  */
 export const appWork = pgTable(
   "app_work",

@@ -41,6 +41,13 @@ QUESTION_LINK = re.compile(r"/questions/(?P<id>" + KEYS["question"]["id"] + ")")
 METRIC_LINK = re.compile(
     r"/catalog/metrics/(?P<dataset>[A-Za-z0-9_]+)/(?P<name>[A-Za-z0-9_]+)"
 )
+# Work in an app of the project (notification.link's check): the app's name, then the
+# path the api built from the reviewed file, every character of a key percent-encoded.
+# No template stands in for it, since only our own shell opens an app.
+WORK_LINK = re.compile(
+    r"/apps/[a-z][a-z0-9_]{0,62}(?:/[A-Za-z0-9._~%-]+)*(?:\?[A-Za-z0-9._~%=&-]*)?"
+)
+MAX_WORK_LINK = 800
 QUESTION_HEADLINES = {
     "asked": "Asked about {resource}: {title}",
     "answered": "Answered: {title}",
@@ -198,6 +205,18 @@ def resolve_link(ui: Mapping[str, Any], target: Target, base_url: str) -> str | 
     )
 
 
+def _work_link(ui: Mapping[str, Any], link: str, base_url: str) -> str | None:
+    """Our address of the piece while the apps are served, and no link otherwise."""
+    path = unquote(link).split("?")[0]
+    if (
+        len(link) > MAX_WORK_LINK
+        or not WORK_LINK.fullmatch(link)
+        or any(part in {".", ".."} for part in path.split("/"))
+    ):
+        raise ValueError("notification_link")
+    return base_url.rstrip("/") + link if _served(ui, "apps") else None
+
+
 def _check_base_url(base_url: str) -> None:
     origin = urlsplit(base_url)
     if (
@@ -254,9 +273,13 @@ def message(
     parts: list[str] = []
     for item in items:
         question = item.get("kind") == "question"
-        # A withheld question event carries its link without its kind.
-        target = _target(served, str(item["link"]), question)
-        link = None if target is None else resolve_link(served, target, base_url)
+        work = item.get("kind") == "work"
+        if work:
+            link = _work_link(served, str(item["link"]), base_url)
+        else:
+            # A withheld question event carries its link without its kind.
+            target = _target(served, str(item["link"]), question)
+            link = None if target is None else resolve_link(served, target, base_url)
         if item["withheld"] is True:
             # Our own screen is named; a project's own frontend is not.
             ours = link is not None and link.startswith(base_url.rstrip("/") + "/")
@@ -277,6 +300,11 @@ def message(
                 ),
                 f"Sent to {cell(item['routed_to'])}",
             ]
+        elif work:
+            # The app's own text, under its label in the project's file.
+            lines = [cell(item["label"]), cell(item["title"])]
+            if item["due"] is not None:
+                lines.append(f"Due {cell(item['due'])}")
         else:
             lines = [
                 f"{cell(item['rule'])} ({cell(item['severity'])})",

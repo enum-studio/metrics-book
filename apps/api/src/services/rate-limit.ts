@@ -123,6 +123,13 @@ export const APP_OPEN_WORK_LIMIT = {
  * sets it with MB_APP_WORK_PER_MINUTE.
  */
 export const APP_WORK_LIMIT = { default: 600, min: 60, max: 6000 } as const;
+/**
+ * Messages by email and Slack one person may get from one app in a UTC day: one for each
+ * piece of work, whatever the channels. Counted by the database (app_work_tell), so ending
+ * a piece and setting it again starts no new count. The operator sets it with
+ * MB_APP_MESSAGES_PER_DAY.
+ */
+export const APP_MESSAGE_LIMIT = { default: 20, min: 1, max: 200 } as const;
 /** Reads of an app's people its server may make in a minute: an answer is kept for one. */
 export const APP_PEOPLE_RATE_LIMIT: RateLimit = {
   limit: 60,

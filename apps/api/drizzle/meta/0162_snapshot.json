@@ -5611,6 +5611,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "work_id": {
+          "name": "work_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "work_label": {
+          "name": "work_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5631,6 +5643,21 @@
           "columns": [
             {
               "expression": "question_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "notification_work_idx": {
+          "name": "notification_work_idx",
+          "columns": [
+            {
+              "expression": "work_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -5681,6 +5708,19 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "notification_work_id_app_work_id_fk": {
+          "name": "notification_work_id_app_work_id_fk",
+          "tableFrom": "notification",
+          "tableTo": "app_work",
+          "columnsFrom": [
+            "work_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -5700,7 +5740,11 @@
       "checkConstraints": {
         "notification_kind": {
           "name": "notification_kind",
-          "value": "(\"notification\".\"kind\"='alert' and \"notification\".\"severity\" is not null and \"notification\".\"metric\" is not null and \"notification\".\"period\" is not null\n      and \"notification\".\"question_id\" is null and \"notification\".\"question_event\" is null and \"notification\".\"question_label\" is null and \"notification\".\"question_routed_to\" is null)\n      or (\"notification\".\"kind\"='question' and \"notification\".\"question_id\" is not null and \"notification\".\"question_event\" in ('asked','answered','verified')\n      and \"notification\".\"rule\"='question:'||\"notification\".\"question_event\" and \"notification\".\"severity\" is null and \"notification\".\"metric\" is null and \"notification\".\"period\" is null\n      and \"notification\".\"value\" is null and \"notification\".\"change\" is null and \"notification\".\"group\"='{}'::jsonb and not \"notification\".\"withheld\" and \"notification\".\"follow_up\" is null\n      and \"notification\".\"catalog_sync_id\" is null and \"notification\".\"semantic_source_digest\" is null and \"notification\".\"personal_rule_id\" is null\n      and cardinality(\"notification\".\"unmasked_tags\")=0\n      and char_length(\"notification\".\"question_label\") >= 1 and char_length(\"notification\".\"question_label\") <= 200 and \"notification\".\"question_label\" !~ '[[:cntrl:]]'\n      and char_length(\"notification\".\"question_routed_to\") >= 1 and char_length(\"notification\".\"question_routed_to\") <= 200 and \"notification\".\"question_routed_to\" !~ '[[:cntrl:]]')\n      or (\"notification\".\"kind\"='delivery' and \"notification\".\"group\" ?& array['alert','channel','reason'] and \"notification\".\"group\" - array['alert','channel','reason']='{}'::jsonb\n      and \"notification\".\"rule\"='delivery:'||(\"notification\".\"group\"->>'alert') and \"notification\".\"metric\" is not null and \"notification\".\"period\" is not null and \"notification\".\"severity\" is null\n      and \"notification\".\"value\" is null and \"notification\".\"change\" is null and not \"notification\".\"withheld\" and \"notification\".\"follow_up\" is null\n      and \"notification\".\"catalog_sync_id\" is null and \"notification\".\"semantic_source_digest\" is null and \"notification\".\"personal_rule_id\" is null and \"notification\".\"team_rule_id\" is null\n      and \"notification\".\"question_id\" is null and \"notification\".\"question_event\" is null and \"notification\".\"question_label\" is null and \"notification\".\"question_routed_to\" is null\n      and cardinality(\"notification\".\"unmasked_tags\")=0)"
+          "value": "(\"notification\".\"kind\"='alert' and \"notification\".\"severity\" is not null and \"notification\".\"metric\" is not null and \"notification\".\"period\" is not null\n      and \"notification\".\"question_id\" is null and \"notification\".\"question_event\" is null and \"notification\".\"question_label\" is null and \"notification\".\"question_routed_to\" is null)\n      or (\"notification\".\"kind\"='question' and \"notification\".\"question_id\" is not null and \"notification\".\"question_event\" in ('asked','answered','verified')\n      and \"notification\".\"rule\"='question:'||\"notification\".\"question_event\" and \"notification\".\"severity\" is null and \"notification\".\"metric\" is null and \"notification\".\"period\" is null\n      and \"notification\".\"value\" is null and \"notification\".\"change\" is null and \"notification\".\"group\"='{}'::jsonb and not \"notification\".\"withheld\" and \"notification\".\"follow_up\" is null\n      and \"notification\".\"catalog_sync_id\" is null and \"notification\".\"semantic_source_digest\" is null and \"notification\".\"personal_rule_id\" is null\n      and cardinality(\"notification\".\"unmasked_tags\")=0\n      and char_length(\"notification\".\"question_label\") >= 1 and char_length(\"notification\".\"question_label\") <= 200 and \"notification\".\"question_label\" !~ '[[:cntrl:]]'\n      and char_length(\"notification\".\"question_routed_to\") >= 1 and char_length(\"notification\".\"question_routed_to\") <= 200 and \"notification\".\"question_routed_to\" !~ '[[:cntrl:]]')\n      or (\"notification\".\"kind\"='delivery' and \"notification\".\"group\" ?& array['alert','channel','reason'] and \"notification\".\"group\" - array['alert','channel','reason']='{}'::jsonb\n      and \"notification\".\"rule\"='delivery:'||(\"notification\".\"group\"->>'alert') and \"notification\".\"metric\" is not null and \"notification\".\"period\" is not null and \"notification\".\"severity\" is null\n      and \"notification\".\"value\" is null and \"notification\".\"change\" is null and not \"notification\".\"withheld\" and \"notification\".\"follow_up\" is null\n      and \"notification\".\"catalog_sync_id\" is null and \"notification\".\"semantic_source_digest\" is null and \"notification\".\"personal_rule_id\" is null and \"notification\".\"team_rule_id\" is null\n      and \"notification\".\"question_id\" is null and \"notification\".\"question_event\" is null and \"notification\".\"question_label\" is null and \"notification\".\"question_routed_to\" is null\n      and cardinality(\"notification\".\"unmasked_tags\")=0)\n      or (\"notification\".\"kind\"='work' and \"notification\".\"rule\" ~ '^work:[a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}$' and not \"notification\".\"inbox_visible\"\n      and \"notification\".\"severity\" is null and \"notification\".\"metric\" is null and \"notification\".\"period\" is null\n      and \"notification\".\"value\" is null and \"notification\".\"change\" is null and \"notification\".\"group\"='{}'::jsonb and not \"notification\".\"withheld\" and \"notification\".\"follow_up\" is null\n      and \"notification\".\"catalog_sync_id\" is null and \"notification\".\"semantic_source_digest\" is null and \"notification\".\"personal_rule_id\" is null and \"notification\".\"team_rule_id\" is null\n      and \"notification\".\"question_id\" is null and \"notification\".\"question_event\" is null and \"notification\".\"question_label\" is null and \"notification\".\"question_routed_to\" is null\n      and cardinality(\"notification\".\"unmasked_tags\")=0)"
+        },
+        "notification_work": {
+          "name": "notification_work",
+          "value": "(\"notification\".\"kind\"='work')=(\"notification\".\"work_id\" is not null) and (\"notification\".\"kind\"='work')=(\"notification\".\"work_label\" is not null)\n      and (\"notification\".\"work_label\" is null or (char_length(\"notification\".\"work_label\") >= 1 and char_length(\"notification\".\"work_label\") <= 200 and \"notification\".\"work_label\" !~ '[[:cntrl:]]'))"
         },
         "notification_team_scope": {
           "name": "notification_team_scope",
@@ -5728,7 +5772,7 @@
         },
         "notification_link": {
           "name": "notification_link",
-          "value": "(\"notification\".\"kind\" in ('alert','delivery') and \"notification\".\"link\" ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (\"notification\".\"kind\"='question' and \"notification\".\"link\"='/questions/'||\"notification\".\"question_id\"::text)"
+          "value": "(\"notification\".\"kind\" in ('alert','delivery') and \"notification\".\"link\" ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (\"notification\".\"kind\"='question' and \"notification\".\"link\"='/questions/'||\"notification\".\"question_id\"::text)\n      or (\"notification\".\"kind\"='work' and octet_length(\"notification\".\"link\") <= 800 and \"notification\".\"link\" ~ '^/apps/[a-z][a-z0-9_]{0,62}(/[A-Za-z0-9._~%-]+)*([?][A-Za-z0-9._~%=&-]*)?$'\n      and \"notification\".\"link\" !~ '/[.][.]?([/?]|$)')"
         }
       },
       "isRLSEnabled": false
@@ -7733,7 +7777,7 @@
       "checkConstraints": {
         "query_rate_bucket_check": {
           "name": "query_rate_bucket_check",
-          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start','action')"
+          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start','action','app_work_message')"
         },
         "query_rate_count_check": {
           "name": "query_rate_count_check",

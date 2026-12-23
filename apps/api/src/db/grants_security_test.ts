@@ -3558,6 +3558,13 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["api_rw"],
   ],
   [
+    "app_work_tell",
+    ["uuid", "text", "text", "text[]", "text[]", "integer", "uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
     "app_work_waiting",
     ["text", "jsonb"],
     true,

@@ -425,7 +425,9 @@ the person's own query rate.
 An app's server says what waits for its people. `MB_APP_WORK_PER_MINUTE` says how many pieces
 it may set or end in a minute: default 600, from 60 to 6000. `MB_APP_OPEN_WORK` says how many
 pieces one app may have open at once: default 10000, from 1 to 100000. Past it a new piece is
-refused with `app_work_limit` until one is ended. The operator owns them. Set them the same way.
+refused with `app_work_limit` until one is ended. `MB_APP_MESSAGES_PER_DAY` says how many messages
+one person gets from one app in a UTC day, by email and Slack together: default 20, from 1 to 200.
+Past it the work is still listed and no message is sent. The operator owns them. Set them the same way.
 
 ## Public sample demo
 

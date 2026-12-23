@@ -3,7 +3,7 @@ import type { Authorizer } from "../access/authorize.js";
 import type { ProjectApp } from "../access/page-catalog.js";
 import { nameFor, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
-import type { HoldersOf } from "./app-holders.js";
+import type { AppHolder, HoldersOf } from "./app-holders.js";
 import type {
   AppPeopleAnswer,
   AppWorkAnswer,
@@ -12,7 +12,9 @@ import type {
 } from "./app-work-shapes.js";
 import {
   attributesFor,
+  decideApps,
   holdsAccount,
+  type OpenedApp,
   openApps,
   ownBrowserSession,
   servesApp,
@@ -22,6 +24,7 @@ import { auditedRead } from "./audited-read.js";
 import { count, unrecorded } from "./counted.js";
 import { constraintOf } from "./pins.js";
 import {
+  APP_MESSAGE_LIMIT,
   APP_OPEN_WORK_LIMIT,
   APP_PEOPLE_RATE_LIMIT,
   APP_WORK_LIMIT,
@@ -35,7 +38,9 @@ import { notFound, ServiceError, unavailable } from "./service-error.js";
  * (docs/specs/2026-12-23-apps-and-their-contracts.md, D9 and D10). The app's
  * own service account sets and ends a piece and reads the people. Who a piece
  * waits for is worked out when a person looks, so one who joins sees what waits
- * and one who left does not.
+ * and one who left does not. A new piece is told by email and Slack to those it is
+ * for and who chose that, and whether they may see it is decided again when the
+ * message leaves (notification-delivery.ts).
  */
 
 /** What a person without a name of their own is called to an app. */
@@ -44,6 +49,8 @@ export const UNNAMED = "Unnamed person";
 export const MY_WORK_MAX = 200;
 /** Longer than any address an app needs (apps/web/src/apps/address.ts). */
 const MAX_ADDRESS = 2048;
+/** The longest link a message carries, as the notification_link check has it. */
+const MAX_MESSAGE_LINK = 800;
 
 /** The limiter of sets and ends; `perMinute` is MB_APP_WORK_PER_MINUTE. */
 export const appWorkLimiter = (
@@ -98,6 +105,16 @@ export function openAddress(
   if (path.split("?")[0]?.includes("{key}") && movesPath(key)) return null;
   const filled = path.split("{key}").join(encoded(key));
   return filled.length > MAX_ADDRESS ? null : shellAddress(app.name, filled);
+}
+
+/** Where a message about a piece leads: what it opens, or its screen for a long address. */
+function messageLink(app: ProjectApp, work: string, input: AppWorkInput) {
+  const link = openAddress(app, input.open.name, input.open.key);
+  if (link !== null && link.length <= MAX_MESSAGE_LINK) return link;
+  return shellAddress(
+    app.name,
+    app.screens[app.work?.[work]?.screen ?? ""]?.path ?? "/",
+  );
 }
 
 const invalid = (
@@ -204,6 +221,70 @@ const refusedBy = (constraint: string, most: number): ServiceError | null => {
   }
 };
 
+/** What a person may see of each app they may open, as app_work_waiting reads it. */
+const visibleIn = (principal: Principal, opened: readonly OpenedApp[]) =>
+  opened.map(({ app, held }) => ({
+    app: app.name,
+    permissions: held,
+    works: worksHeld({ app, held }).map(([work]) => work),
+    opens: Object.entries(app.opens ?? {}).flatMap(([name, entry]) =>
+      held.includes(entry.permission) ? [name] : [],
+    ),
+    attributes: attributesFor(app, principal),
+  }));
+
+/** The app's kinds of work on a screen the person holds the permission of. */
+export const worksHeld = ({ app, held }: OpenedApp) =>
+  Object.entries(app.work ?? {}).filter(([, { screen }]) => {
+    const permission = app.screens[screen]?.permission;
+    return permission !== undefined && held.includes(permission);
+  });
+
+/** The rule name a person chooses channels by for one kind of an app's work. */
+export const workRule = (app: string, work: string) => `work:${app}/${work}`;
+
+/**
+ * Of these pieces, the ones the person may see now, by the rule of their own list:
+ * the answer a message waits for before it leaves. Cerbos failing throws.
+ */
+export const workVisibleTo =
+  (deps: {
+    apps: readonly ProjectApp[];
+    authorizer: Authorizer;
+    pool: Pick<Pool, "query">;
+  }) =>
+  async (
+    principal: Principal,
+    ids: readonly string[],
+  ): Promise<ReadonlySet<string>> => {
+    const opened = await decideApps(deps.authorizer, principal, deps.apps);
+    const { rows } = await deps.pool.query<{ id: string }>(
+      "select id from app_work_waiting($1,$2) where id=any($3::uuid[])",
+      [principal.id, JSON.stringify(visibleIn(principal, opened)), ids],
+    );
+    return new Set(rows.map(({ id }) => id));
+  };
+
+/** Whether a new piece is for this person: whom to tell. The database decides what is shown. */
+function isFor(
+  app: ProjectApp,
+  work: string,
+  input: AppWorkInput,
+  { principal, held }: AppHolder,
+): boolean {
+  const [seen] = visibleIn(principal, [{ app, held: [...held] }]);
+  if (!seen?.works.includes(work) || !seen.opens.includes(input.open.name))
+    return false;
+  const { for: whom } = input;
+  if ("people" in whom) return whom.people.includes(principal.id);
+  return (
+    held.includes(whom.permission) &&
+    Object.entries(whom.where ?? {}).every(([name, values]) =>
+      seen.attributes[name]?.some((value) => values.includes(value)),
+    )
+  );
+}
+
 export type AppWorkDeps = {
   /** At this deployment's origins (access/app-origins.ts). */
   apps: readonly ProjectApp[];
@@ -219,6 +300,10 @@ export type AppWorkDeps = {
   peopleLimiter: Pick<RateLimiter, "take">;
   /** MB_APP_OPEN_WORK: the open pieces one app may have. */
   most?: number;
+  /** The project's channels (notificationChannels); without email and Slack nobody is told. */
+  channels?: readonly string[];
+  /** MB_APP_MESSAGES_PER_DAY: the messages one person may get from one app in a day. */
+  messages?: number;
 };
 
 type Call = {
@@ -238,7 +323,10 @@ export function createAppWork({
   limiter,
   peopleLimiter,
   most = APP_OPEN_WORK_LIMIT.default,
+  channels = [],
+  messages = APP_MESSAGE_LIMIT.default,
 }: AppWorkDeps) {
+  const sends = channels.some((channel) => channel !== "inbox");
   const byName = new Map(apps.map((app) => [app.name, app]));
   const workName = (app: string, work: string) =>
     Object.hasOwn(byName.get(app)?.work ?? {}, work) ? work : invalidName(work);
@@ -320,7 +408,10 @@ export function createAppWork({
   }
 
   return {
-    /** Sets a piece by the app's own key; an open one is updated. */
+    /**
+     * Sets a piece by the app's own key; an open one is updated. Those a new one is for
+     * are told in the same statement, so a set that failed can be sent again.
+     */
     set: (
       caller: Principal,
       requestId: string,
@@ -342,9 +433,15 @@ export function createAppWork({
           checkNames(app, work, input);
           await decided();
           const { for: whom } = input;
+          const told = sends
+            ? (await holders(app)).holders
+                .filter((holder) => isFor(app, work, input, holder))
+                .map(({ principal }) => principal.id)
+            : [];
           await pool
             .query(
-              "select id from app_work_set($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+              `select app_work_tell(piece.id,$12,$13,case when piece.created then $14::text[] else '{}' end,$15,$16,$17)
+                from app_work_set($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) piece`,
               [
                 app.name,
                 work,
@@ -357,6 +454,14 @@ export function createAppWork({
                 input.open.key ?? null,
                 input.due ?? null,
                 most,
+                `${app.label}: ${app.work?.[work]?.label ?? work}`
+                  .replace(/\p{Cc}+/gu, " ")
+                  .slice(0, 200),
+                messageLink(app, work, input),
+                told,
+                channels,
+                messages,
+                requestId,
               ],
             )
             .catch((cause: unknown) => {
@@ -472,20 +577,7 @@ export function createAppWork({
         principal.id,
         async () => {
           const opened = await openApps(authorizer, principal, apps);
-          const shown = opened.map(({ app, held }) => ({
-            app: app.name,
-            permissions: held,
-            works: Object.entries(app.work ?? {}).flatMap(([work, entry]) => {
-              const screen = app.screens[entry.screen];
-              return screen !== undefined && held.includes(screen.permission)
-                ? [work]
-                : [];
-            }),
-            opens: Object.entries(app.opens ?? {}).flatMap(([name, entry]) =>
-              held.includes(entry.permission) ? [name] : [],
-            ),
-            attributes: attributesFor(app, principal),
-          }));
+          const shown = visibleIn(principal, opened);
           const { rows } = await pool.query<{
             items: {
               app: string;

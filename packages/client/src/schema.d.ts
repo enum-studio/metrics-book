@@ -18088,6 +18088,12 @@ export interface operations {
               withheld?: boolean;
             }[];
             timezone: string;
+            work?: {
+              app: string;
+              app_label: string;
+              label: string;
+              name: string;
+            }[];
           };
         };
       };
@@ -18259,6 +18265,12 @@ export interface operations {
               withheld?: boolean;
             }[];
             timezone: string;
+            work?: {
+              app: string;
+              app_label: string;
+              label: string;
+              name: string;
+            }[];
           };
         };
       };
