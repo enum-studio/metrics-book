@@ -25,6 +25,7 @@ import { roleUrl } from "../../test/database.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { deadlinedPool } from "../services/deadlined-pool.js";
 import { createOpsAction } from "../services/ops-action.js";
+import { createApps } from "../services/apps.js";
 import { createGoalsService } from "../services/goals.js";
 import { createMyMetrics } from "../services/my-metrics.js";
 import { createNotifications } from "../services/alert-checks.js";
@@ -65,6 +66,13 @@ const act = createOpsAction({
 // check comes before any of their other dependencies, so these stand in for
 // the rest.
 const extra = {
+  apps: createApps({
+    apps: [],
+    authorizer,
+    audit,
+    pool,
+    sign: () => Promise.reject(new Error("No app is declared here")),
+  }),
   goals: createGoalsService({
     audit,
     authorizer,
@@ -119,6 +127,16 @@ const ROUTES: Route[] = [
     method: "PUT",
     path: "/me/preferences",
     body: { theme: "dark" },
+  },
+  {
+    id: "create_app_token",
+    method: "POST",
+    path: "/apps/purchasing/token",
+    body: {
+      person: "someone-else",
+      origin: "https://purchasing.example.com",
+      visit: randomUUID(),
+    },
   },
   { id: "list_connections", method: "GET", path: "/admin/connections" },
   { id: "read_audit", method: "GET", path: "/admin/audit" },

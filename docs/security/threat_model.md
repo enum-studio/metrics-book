@@ -1175,7 +1175,14 @@ file and grants no read or write operation.
 - On a plain-http base URL (development) the session cookie name carries the
   port, `better-auth-<port>.session_token`, because browsers scope cookies by
   host, not port, and two local stacks would sign each other out. Over https
-  it stays `__Secure-better-auth.session_token`.
+  it is `__Host-better-auth.session_token`: a browser takes a cookie of that
+  prefix only from this very host, Secure, with `Path=/` and no `Domain`. So a
+  sibling host, such as an app of the project at `purchasing.example.com`, can
+  plant no session here. Better Auth's other cookies carry the prefix too. The
+  known-device cookie keeps `__Secure-`, since it is for `/sign-in` alone. The
+  name from before, `__Secure-better-auth.session_token`, is read by nothing,
+  and is cleared from a browser that still sends it
+  (`apps/api/src/http/old-cookies.ts`).
 - The origin check (`apps/api/src/http/origin-check.ts`) runs on every
   method but GET, HEAD and OPTIONS, a method no route knows included, before
   the gate. A sent `Origin` must be `PUBLIC_BASE_URL`'s origin exactly,
@@ -1300,7 +1307,9 @@ file and grants no read or write operation.
   `/report-frame` path replaces this policy, with the policy recorded in
   `docs/decisions/reports.md` and `X-Frame-Options: SAMEORIGIN`. Its body is
   constant and `no-store`; its 401 and 403 keep the api's policy. The SPA's
-  policy stays strict. The host mounts anfra's opaque `srcdoc` frame in this
+  policy stays strict, with one addition: a signed-in person's own page adds
+  `frame-src 'self'` and the origins of the apps they may open ("Apps with
+  their own backend" below). The host mounts anfra's opaque `srcdoc` frame in this
   nested document, with exactly `sandbox="allow-scripts"`, no added origins
   and no copied credential. Provisioned datasets come from the viewer's
   authorized catalog. Queries and exports cross the bridge through the query
@@ -14202,3 +14211,65 @@ Tests: `map_tiles_security_test.py`, `map_tiles_fetch_security_test.py` and
 `access/map-tile-path.test.ts`, `http/anonymous-tiles_security_test.ts`,
 `http/anonymous-limits_security_test.ts`, `auth/impersonation_security_test.ts`
 and `db/grants_security_test.ts` (api).
+
+## Apps with their own backend, 23 December 2026
+
+An app of `apps/<name>.yml` runs at its own origin, in a frame of the web app, and
+its backend learns who the person is from a token this api signs. That moves B1 and
+adds a boundary between our page and the app's origin. The design is
+`docs/specs/2026-12-23-apps-and-their-contracts.md` (D2, D3, D11). This section
+covers the api's half: the token, the shell's answer, the page's policy and the
+origins.
+
+**The app is not trusted.** Its page may change any day without a review here. It gets
+no cookie of ours, no key, and one statement of one person that this api refuses.
+
+- **Who gets a token.** `POST /api/v1/apps/{name}/token` answers a person's own
+  browser session alone. A service account, an API key, `mb`, a declared frontend, an
+  assistant, an open demo's visitor and an admin viewing as someone are refused
+  (`ownBrowserSession` in `apps/api/src/services/apps.ts`). The global Origin guard and
+  the cross-site rule hold, so the app's own page cannot ask for one.
+- **Who decides.** Cerbos: `open` on the `app` and `hold` on each `app_permission`, on
+  each token. A person who holds no permission may not open the app. Cerbos or the audit
+  log failing gives 503 and no token.
+- **What a refusal says.** An app the person may not open answers with the bytes, the one
+  Cerbos question and the one audit row of a name that does not exist. A token asked for
+  another person's page is refused before the app is looked at, so it says nothing of
+  the app either.
+- **What it holds.** The person's id, address and name, the permissions they hold, and only
+  those assigned values the app's file asks for. It lives 60 seconds and names one origin.
+- **What it opens here.** Nothing. Its header type is `mb-app+jwt` and its issuer is the base
+  URL. `/api/v1` and `/api/mcp` take only `at+jwt` tokens of the issuer
+  `<base URL>/api/auth` that name them as the audience. An app that checks the type takes
+  no access token.
+- **The key** is the token issuer's own, encrypted under `AUTH_SECRET` as before. The
+  signing call has no path (`apps/api/src/auth/app-token.ts`). Whoever holds the key can
+  now also state any person to any app.
+- **Which page frames what.** Only a signed-in person's own page names app origins in
+  `frame-src`, only those they may open, and it is `no-store`. A visitor, a signed-out
+  answer, an ended or a borrowed view and every other route name none. The first
+  middleware lets a route add only origins the project declares, to exactly our own
+  policy (`shellPolicy` in `apps/api/src/http/security-headers.ts`). With Cerbos down, the
+  page opens and frames no app.
+- **Windows.** The web app's screens send `Cross-Origin-Opener-Policy: same-origin`, so a
+  window an app opens has no hold on ours. Sign-in, consent, the device page and
+  `/api/auth` do not send it: a client may open them in a window and wait for its answer
+  there, and the header would cut that window off for good.
+- **Which origins.** The api refuses to start on an app at its own host on any port, since a
+  browser sends a host's cookies to every port. It refuses two apps on one origin and an
+  app on a declared frontend's origin. `APP_ORIGINS`, which the operator sets, passes the
+  rules of the file. Plain http is for `<name>.localhost` beside a stack on loopback alone.
+
+Residual risks:
+
+- An app that is taken over can do in its own backend what the people who open it may do
+  there, and reads their name, address and asked-for values. Removing its file ends its
+  tokens at the next deploy. Pausing one at once is not built yet.
+- A person who may open an app reads in the shell's answer the names of the actions, record
+  types and pages its file lists, and the words of its permissions, also of those they do
+  not hold. It never says which roles hold them.
+- There is one audit row per token, not per visit, until the table of visits exists.
+
+Tests: `rest/apps_security_test.ts`, `access/app-origins_security_test.ts`,
+`auth/auth_security_test.ts`, `auth/impersonation_security_test.ts`,
+`http/public-paths_security_test.ts` and `spa/spa_security_test.ts` (api).

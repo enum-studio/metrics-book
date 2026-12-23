@@ -135,6 +135,8 @@ const SCREENS = [
   "/reports/executive/flash",
   // A link with filters, as one reader shares it with another.
   "/pages/sales/overview?country=%5B%22DK%22%5D&period=last_month",
+  "/apps/purchasing",
+  "/apps/purchasing/orders/PO-1?tab=lines",
   "/book",
   "/book/areas/sales",
   "/guides",

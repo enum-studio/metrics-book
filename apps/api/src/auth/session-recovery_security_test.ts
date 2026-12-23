@@ -110,7 +110,7 @@ it.each(["http://localhost:3000", "https://localhost:3000"])(
       expect(expired).toContain("HttpOnly");
       expect(expired).toContain("SameSite=Lax");
       if (baseUrl.startsWith("https:")) {
-        expect(expired).toContain("__Secure-better-auth.session_token=");
+        expect(expired).toContain("__Host-better-auth.session_token=");
         expect(expired).toContain("Secure");
       }
     }

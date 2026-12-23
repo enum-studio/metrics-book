@@ -20,7 +20,8 @@ this is built.
 Status: written for the maintainer's review, and changed after a general and a
 security review of the design. Built so far: the project side of step B1 without pausing,
 which is the file, its checks, policies and catalog, and `mb apps list` and `show`
-([decisions](../decisions/apps.md)). Nothing serves an app yet.
+([decisions](../decisions/apps.md)), and the api's half of B2: the token, the apps in
+`/shell`, the page's policy, `APP_ORIGINS` and the cookie's name.
 
 ## The design on one page
 

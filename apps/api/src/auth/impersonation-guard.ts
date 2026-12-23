@@ -113,6 +113,7 @@ function operationName(method: string, path: string) {
     "query",
     "query-results",
     "pages",
+    "apps",
     "goals",
     "catalog",
     "metrics",

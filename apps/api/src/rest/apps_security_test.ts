@@ -1,0 +1,835 @@
+import { randomUUID } from "node:crypto";
+import type { GenericEndpointContext } from "@better-auth/core";
+import { signJWT } from "better-auth/plugins/jwt";
+import { Hono } from "hono";
+import {
+  createLocalJWKSet,
+  decodeJwt,
+  decodeProtectedHeader,
+  type JSONWebKeySet,
+  jwtVerify,
+} from "jose";
+import { beforeAll, describe, expect, it } from "vitest";
+import { cerbosUrl } from "../../test/database.js";
+import { logger } from "../../test/log-sink.js";
+import {
+  API,
+  authorizer,
+  BASE,
+  body,
+  build,
+  type Built,
+  from,
+  MCP,
+  pool,
+  signIn,
+  withApiKeys,
+} from "../../test/service-account.js";
+import { anonymousPrincipal } from "../access/anonymous.js";
+import {
+  type Authorizer,
+  AuthorizerUnavailable,
+  createAuthorizer,
+} from "../access/authorize.js";
+import type { PageCatalog, ProjectApp } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { AuditEvent } from "../audit/audit-log.js";
+import {
+  CONTENT_SECURITY_POLICY,
+  securityHeaders,
+  shellPolicy,
+} from "../http/security-headers.js";
+import { createApps } from "../services/apps.js";
+import { createPageService } from "../services/pages.js";
+
+/** Two apps: one a buyer opens, one only payroll does. */
+const purchasing: ProjectApp = {
+  name: "purchasing",
+  label: "Purchasing",
+  owner: "supply@example.com",
+  contract: "trial-1",
+  origin: "https://purchasing.example.com",
+  permissions: {
+    see_orders: { label: "See purchase orders", roles: ["viewer", "buyer"] },
+    edit_orders: {
+      label: "Create and change purchase orders",
+      roles: ["buyer"],
+      writes: true,
+    },
+    see_cost: {
+      label: "See what suppliers charge",
+      roles: ["finance_lead"],
+      sensitive: true,
+    },
+    nobody: { label: "Held by nobody", roles: [] },
+  },
+  attributes: ["markets", "regions"],
+  screens: {
+    costs: { label: "Costs", path: "/costs", permission: "see_cost" },
+    orders: {
+      label: "Purchase orders",
+      path: "/orders",
+      icon: "shopping-cart",
+      permission: "see_orders",
+    },
+  },
+  opens: { order: { path: "/orders/{key}", permission: "see_orders" } },
+  actions: ["approve_order"],
+  records: ["product_note"],
+  links: ["products/[product]"],
+};
+const payroll: ProjectApp = {
+  name: "payroll",
+  label: "Payroll",
+  owner: "people@example.com",
+  contract: "trial-1",
+  origin: "https://payroll.example.com",
+  permissions: { see_pay: { label: "See pay", roles: ["payroll"] } },
+  screens: { pay: { label: "Pay", path: "/pay", permission: "see_pay" } },
+};
+const apps = [purchasing, payroll];
+const catalog = {
+  shell: {
+    groups: [{ name: "Supply", pages: [] }],
+    filters: [],
+    exports: [],
+    csv: true,
+  },
+  placed_apps: [
+    [
+      { app: "payroll" },
+      { app: "purchasing" },
+      { app: "purchasing", screen: "costs" },
+      { app: "purchasing", screen: "orders" },
+    ],
+  ],
+  pages: [],
+  actions: [],
+  record_types: [],
+  connections: [],
+  alert_rules: [],
+  apps,
+} satisfies PageCatalog;
+
+const events: AuditEvent[] = [];
+const audit = {
+  record: (event: AuditEvent) => {
+    events.push(event);
+    return Promise.resolve();
+  },
+};
+/** Every question put to Cerbos, by the resources it named. */
+const asked: string[][] = [];
+let down = false;
+const counting: Authorizer = {
+  hasAdminPermission: (...input) => authorizer.hasAdminPermission(...input),
+  authorize: (principal, action, resources, options) => {
+    asked.push(resources.map(({ kind }) => kind));
+    return down
+      ? Promise.reject(new AuthorizerUnavailable())
+      : authorizer.authorize(principal, action, resources, options);
+  },
+};
+
+function withApps(
+  declared: readonly ProjectApp[] = apps,
+  over: Partial<Parameters<typeof createApps>[0]> = {},
+): Built {
+  // The app signs with its own auth, which build makes: read when first used.
+  const made: { built?: Built } = {};
+  const service = createApps({
+    apps: declared,
+    authorizer: counting,
+    audit,
+    pool,
+    sign: async (statement) => {
+      if (made.built === undefined) throw new Error("no auth yet");
+      return made.built.auth.api.signAppToken({ body: statement });
+    },
+    ...over,
+  });
+  const pages: PageCatalog = { ...catalog, apps: [...declared] };
+  made.built = build([], {}, logger, {
+    ...(declared.length > 0 && { apps: service }),
+    pages,
+    pageService: createPageService({
+      pages:
+        declared.length > 0
+          ? pages
+          : {
+              ...catalog,
+              placed_apps: undefined,
+              apps: undefined,
+            },
+      pool,
+      authorizer: counting,
+      catalog: { names: () => [], attributes: () => Promise.resolve(null) },
+      catalogService: {} as Parameters<
+        typeof createPageService
+      >[0]["catalogService"],
+      audit,
+    }),
+    spa: {
+      index: new TextEncoder().encode("<!doctype html><html></html>"),
+      assets: new Map(),
+    },
+  });
+  return made.built;
+}
+
+const built = withApps();
+let buyer: { cookie: string; id: string };
+let outsider: { cookie: string; id: string };
+const personOf = async (cookie: string) => ({
+  cookie,
+  id: String(
+    (await body(await from(built.app, "/api/v1/me", { headers: { cookie } })))
+      .id,
+  ),
+});
+beforeAll(async () => {
+  buyer = await personOf(
+    await signIn(built, ["buyer"], { markets: ["DK", "SE"], secret: ["x"] }),
+  );
+  outsider = await personOf(await signIn(built, ["sales_viewer"]));
+});
+
+const visit = randomUUID();
+const ask = (
+  person: { cookie?: string; id: string },
+  {
+    name = "purchasing",
+    headers = {},
+    ...over
+  }: {
+    name?: string;
+    headers?: Record<string, string>;
+    person?: string;
+    origin?: string;
+    visit?: string;
+  } = {},
+  target: Built["app"] = built.app,
+) =>
+  from(target, `/api/v1/apps/${name}/token`, {
+    method: "POST",
+    headers: {
+      ...(person.cookie !== undefined && { cookie: person.cookie }),
+      origin: BASE,
+      "content-type": "application/json",
+      ...headers,
+    },
+    body: JSON.stringify({
+      person: person.id,
+      origin: purchasing.origin,
+      visit,
+      ...over,
+    }),
+  });
+
+/** A token of the issuer with these claims and this header type. */
+const signedAs = async (typ: string, payload: Record<string, unknown>) =>
+  signJWT({ context: await built.auth.$context } as GenericEndpointContext, {
+    header: { typ },
+    payload,
+  });
+const publishedKeys = async () =>
+  createLocalJWKSet(
+    (await (await from(built.app, "/api/auth/jwks")).json()) as JSONWebKeySet,
+  );
+
+describe("the token an app gets", () => {
+  it("states the person, what they hold and the values the file asks for, for one minute and one origin", async () => {
+    events.length = 0;
+    const before = Math.floor(Date.now() / 1000);
+    const response = await ask(buyer);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const answer = (await response.json()) as {
+      token: string;
+      expires_at: number;
+      permissions: string[];
+    };
+    expect(Object.keys(answer).sort()).toEqual([
+      "expires_at",
+      "permissions",
+      "token",
+    ]);
+    expect(answer.permissions).toEqual(["edit_orders", "see_orders"]);
+    const { payload, protectedHeader } = await jwtVerify(
+      answer.token,
+      await publishedKeys(),
+      {
+        algorithms: ["EdDSA"],
+        typ: "mb-app+jwt",
+        issuer: BASE,
+        audience: purchasing.origin,
+      },
+    );
+    expect(protectedHeader.alg).toBe("EdDSA");
+    const { iat = 0, exp, jti, email, name, ...claims } = payload;
+    expect(claims).toEqual({
+      iss: BASE,
+      aud: purchasing.origin,
+      contract: "trial-1",
+      use: "app",
+      sub: buyer.id,
+      permissions: ["edit_orders", "see_orders"],
+      // Only the two the file asks for, and none is said for one unset.
+      attributes: { markets: ["DK", "SE"], regions: [] },
+      visit,
+    });
+    expect(iat).toBeGreaterThanOrEqual(before);
+    expect(exp).toBe(iat + 60);
+    expect(answer.expires_at).toBe(exp);
+    expect(jti).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(email).toContain("@");
+    expect(typeof name).toBe("string");
+    // One row for the token, and it says for which visit and what was held.
+    expect(events).toEqual([
+      expect.objectContaining({
+        action: "open_app",
+        resource: { kind: "app", id: "purchasing" },
+        decision: "allow",
+        status: "ok",
+        reason: JSON.stringify({
+          visit,
+          permissions: ["edit_orders", "see_orders"],
+        }),
+      }),
+    ]);
+    expect(events[0]?.principal.id).toBe(buyer.id);
+    const next = (await (await ask(buyer)).json()) as { token: string };
+    expect(decodeJwt(next.token).jti).not.toBe(jti);
+  });
+
+  it.each([
+    ["viewer", 200],
+    ["buyer", 200],
+    ["finance_lead", 200],
+    ["payroll", 404],
+    ["sales_viewer", 404],
+    ["admin", 404],
+    ["no_permissions", 404],
+  ] as const)("answers %s with %i", async (role, status) => {
+    const person = await personOf(await signIn(built, [role]));
+    expect((await ask(person)).status).toBe(status);
+  });
+
+  it("gives a role only its own permissions, and no admin any by being one", async () => {
+    const viewer = await personOf(await signIn(built, ["viewer"]));
+    expect(await body(await ask(viewer))).toMatchObject({
+      permissions: ["see_orders"],
+    });
+    const admin = await personOf(await signIn(built, ["admin"]));
+    expect((await ask(admin)).status).toBe(404);
+  });
+
+  it("is refused by our own API and connector, as every token that is not theirs", async () => {
+    const { token } = (await (await ask(buyer)).json()) as { token: string };
+    const bearer = { authorization: `Bearer ${token}` };
+    // Even one an app was given for our own addresses, with an access token's
+    // issuer and claims, is no access token: its header type says so.
+    const now = Math.floor(Date.now() / 1000);
+    const dressed = (aud: string) =>
+      signedAs("mb-app+jwt", {
+        ...decodeJwt(token),
+        iss: `${BASE}/api/auth`,
+        aud,
+        azp: "mb-cli",
+        scope: "metrics:read",
+        sid: randomUUID(),
+        iat: now,
+        exp: now + 60,
+      });
+    for (const authorization of [
+      bearer.authorization,
+      `Bearer ${await dressed(API)}`,
+    ]) {
+      for (const path of ["/api/v1/me", "/api/v1/shell"])
+        expect(
+          (await from(built.app, path, { headers: { authorization } })).status,
+        ).toBe(401);
+      // Not beside a good session either.
+      const again = await ask(buyer, { headers: { authorization } });
+      expect(again.status).toBe(401);
+    }
+    for (const authorization of [
+      bearer.authorization,
+      `Bearer ${await dressed(MCP)}`,
+    ]) {
+      const response = await from(built.app, "/api/mcp", {
+        method: "POST",
+        headers: {
+          authorization,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(response.status).toBe(401);
+    }
+  });
+
+  it("cannot be stood in for by an access token, or by another app's", async () => {
+    const keys = await publishedKeys();
+    const now = Math.floor(Date.now() / 1000);
+    const access = await signedAs("at+jwt", {
+      iss: BASE,
+      aud: purchasing.origin,
+      sub: buyer.id,
+      iat: now,
+      exp: now + 60,
+    });
+    expect(decodeProtectedHeader(access).typ).toBe("at+jwt");
+    const asApp = { typ: "mb-app+jwt", audience: purchasing.origin };
+    await expect(jwtVerify(access, keys, asApp)).rejects.toThrow('"typ"');
+    const { token } = (await (await ask(buyer)).json()) as { token: string };
+    await expect(jwtVerify(token, keys, asApp)).resolves.toBeDefined();
+    await expect(
+      jwtVerify(token, keys, { ...asApp, audience: payroll.origin }),
+    ).rejects.toThrow('"aud"');
+  });
+});
+
+describe("who gets none", () => {
+  const session: Principal = {
+    kind: "person",
+    id: "someone",
+    roles: ["buyer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+
+  it("answers 401 without a session, and with one that is not real", async () => {
+    events.length = 0;
+    for (const cookie of [undefined, "better-auth-3000.session_token=junk"])
+      expect(
+        (await ask({ id: buyer.id, ...(cookie && { cookie }) })).status,
+      ).toBe(401);
+    expect(events).toEqual([]);
+  });
+
+  it("refuses a service account that holds the very role", async () => {
+    const account = await withApiKeys({ roles: ["buyer"] });
+    const { key } = await account.make();
+    const response = await from(
+      build([account.declared], {}, logger, {
+        apps: createApps({
+          apps,
+          authorizer: counting,
+          audit,
+          pool,
+          sign: () => Promise.reject(new Error("signed for an account")),
+        }),
+      }).app,
+      "/api/v1/apps/purchasing/token",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          person: account.declared.name,
+          origin: purchasing.origin,
+          visit,
+        }),
+      },
+    );
+    expect(response.status).toBe(403);
+  });
+
+  const others: [string, Principal][] = [
+    [
+      "an assistant",
+      {
+        ...session,
+        via: "mcp",
+        connection: {
+          kind: "oauth",
+          id: "assistant",
+          sessionId: "s1",
+          issuedAt: 0,
+          expiresAt: 1,
+        },
+      },
+    ],
+    [
+      "the command line",
+      {
+        ...session,
+        via: "api",
+        client_id: "mb-cli",
+        connection: {
+          kind: "oauth",
+          id: "mb-cli",
+          sessionId: "s1",
+          issuedAt: 0,
+          expiresAt: 1,
+        },
+      },
+    ],
+    [
+      "an admin viewing as someone",
+      {
+        ...session,
+        impersonation: {
+          id: "i1",
+          actor_person_id: "admin",
+          actor_session_id: "s2",
+          expires_at: "2026-12-23T12:00:00Z",
+        },
+      },
+    ],
+    [
+      "a visitor of an open demo",
+      anonymousPrincipal({ version: 1, roles: ["viewer"] }, "browser"),
+    ],
+  ];
+  it.each(others)(
+    "refuses %s, frames nothing for them and shows them no app",
+    async (_, principal) => {
+      events.length = 0;
+      asked.length = 0;
+      const service = createApps({
+        apps,
+        authorizer: counting,
+        audit,
+        pool,
+        sign: () => Promise.reject(new Error("signed for them")),
+      });
+      await expect(
+        service.token(principal, randomUUID(), "purchasing", {
+          person: principal.id,
+          origin: purchasing.origin,
+          visit,
+        }),
+      ).rejects.toMatchObject({ status: 403, code: "forbidden" });
+      expect(events).toEqual([
+        expect.objectContaining({ decision: "deny", status: "forbidden" }),
+      ]);
+      expect(await service.frameOrigins(principal)).toEqual([]);
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it("refuses a page of another origin, the app's own included, and a request that names none", async () => {
+    events.length = 0;
+    for (const origin of [
+      purchasing.origin,
+      "https://evil.example.com",
+      "null",
+    ])
+      expect((await ask(buyer, { headers: { origin } })).status).toBe(403);
+    expect(
+      (await ask(buyer, { headers: { "sec-fetch-site": "same-site" } })).status,
+    ).toBe(403);
+    const unnamed = await from(built.app, "/api/v1/apps/purchasing/token", {
+      method: "POST",
+      headers: { cookie: buyer.cookie, "content-type": "application/json" },
+      body: JSON.stringify({
+        person: buyer.id,
+        origin: purchasing.origin,
+        visit,
+      }),
+    });
+    expect(unnamed.status).toBe(403);
+    expect(events).toEqual([]);
+  });
+
+  it("answers an app the person may not open exactly as one that does not exist", async () => {
+    const answers = [];
+    for (const name of ["payroll", "receiving", "constructor"]) {
+      events.length = 0;
+      asked.length = 0;
+      const response = await ask(buyer, { name, origin: payroll.origin });
+      expect(response.status).toBe(404);
+      answers.push({
+        text: await response.text(),
+        cookies: response.headers.getSetCookie(),
+        // The same work: one question to Cerbos of one shape, and one row.
+        asked: asked.map((kinds) => kinds),
+        rows: events.map(({ decision, status, reason }) => ({
+          decision,
+          status,
+          reason,
+        })),
+      });
+    }
+    expect(answers[0]?.text).toContain("app_not_found");
+    expect(answers[0]?.asked).toEqual([["app", "app_permission"]]);
+    expect(answers[0]?.rows).toEqual([
+      { decision: "deny", status: "app_not_found", reason: "app_not_found" },
+    ]);
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[2]).toEqual(answers[0]);
+    // The name in the log is the project's own, or a digest of what was sent.
+    expect(events[0]?.resource.id).toMatch(/^\(invalid name\) [0-9a-f]{64}$/u);
+  });
+
+  it("says that the page is old when the person or the origin has changed, and signs nothing", async () => {
+    for (const [person, over, field] of [
+      [buyer, { person: outsider.id }, "person"],
+      // The last person's tab, for someone who may not open the app.
+      [outsider, { person: buyer.id }, "person"],
+      [buyer, { origin: payroll.origin }, "origin"],
+      [buyer, { origin: `${purchasing.origin}/` }, "origin"],
+      // Whose tab it was is refused the same for a name that is none.
+      [buyer, { person: outsider.id, name: "receiving" }, "person"],
+    ] as const) {
+      const response = await ask(person, over);
+      expect(response.status).toBe(409);
+      const text = await response.text();
+      expect(JSON.parse(text)).toMatchObject({ error: "app_changed", field });
+      expect(text).not.toContain("token");
+    }
+  });
+
+  it("refuses a body that is not the three fields", async () => {
+    for (const over of [
+      { visit: "one" },
+      { person: "" },
+      { origin: "" },
+      { extra: "x" } as object,
+    ])
+      expect((await ask(buyer, over)).status).toBe(400);
+  });
+
+  it("answers 503 and no token while Cerbos or the audit log is down", async () => {
+    down = true;
+    try {
+      const response = await ask(buyer);
+      expect(response.status).toBe(503);
+      expect(await response.text()).not.toContain("eyJ");
+    } finally {
+      down = false;
+    }
+    const unrecorded = withApps(apps, {
+      audit: { record: () => Promise.reject(new Error("no audit")) },
+    });
+    const response = await ask(buyer, {}, unrecorded.app);
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain("eyJ");
+  });
+
+  it("asks Cerbos, whose policy a project narrows, and not the file's roles alone", async () => {
+    const denied: Authorizer = {
+      ...createAuthorizer(cerbosUrl()),
+      authorize: (_principal, _action, resources) =>
+        Promise.resolve(resources.map(({ kind }) => kind === "app")),
+    };
+    // `open` allowed and no permission held is still no app.
+    const target = withApps(apps, { authorizer: denied });
+    expect((await ask(buyer, {}, target.app)).status).toBe(404);
+  });
+});
+
+type ShellAnswer = {
+  groups: { name: string; pages: Record<string, unknown>[] }[];
+  apps?: Record<string, unknown>[];
+};
+const shell = async (cookie: string, target: Built["app"] = built.app) => {
+  const response = await from(target, "/api/v1/shell", { headers: { cookie } });
+  expect(response.status).toBe(200);
+  const text = await response.text();
+  return { text, answer: JSON.parse(text) as ShellAnswer };
+};
+
+describe("the shell", () => {
+  it("shows a person the apps and screens they hold, and what the file declares", async () => {
+    const { text, answer } = await shell(buyer.cookie);
+    expect(answer.groups).toEqual([
+      {
+        name: "Supply",
+        pages: [
+          {
+            app: "purchasing",
+            screen: null,
+            label: "Purchasing",
+            icon: "shopping-cart",
+            path: "/orders",
+          },
+          {
+            app: "purchasing",
+            screen: "orders",
+            label: "Purchase orders",
+            icon: "shopping-cart",
+            path: "/orders",
+          },
+        ],
+      },
+    ]);
+    expect(answer.apps).toEqual([
+      {
+        name: "purchasing",
+        label: "Purchasing",
+        origin: purchasing.origin,
+        version: expect.stringMatching(/^[0-9a-f]{16}$/u) as string,
+        screens: [
+          {
+            name: "orders",
+            label: "Purchase orders",
+            icon: "shopping-cart",
+            path: "/orders",
+          },
+        ],
+        permissions: ["edit_orders", "see_orders"],
+        labels: {
+          see_orders: "See purchase orders",
+          edit_orders: "Create and change purchase orders",
+          see_cost: "See what suppliers charge",
+          nobody: "Held by nobody",
+        },
+        actions: ["approve_order"],
+        records: ["product_note"],
+        pages: ["products/[product]"],
+        opens: { order: { path: "/orders/{key}", permission: "see_orders" } },
+      },
+    ]);
+    expect(text).not.toContain("payroll");
+    // Who else holds what stays here.
+    expect(text).not.toContain("finance_lead");
+  });
+
+  it("answers someone who may open none as a project without apps", async () => {
+    const none = withApps([]);
+    const { text } = await shell(outsider.cookie);
+    expect(text).toBe((await shell(outsider.cookie, none.app)).text);
+    expect(text).not.toMatch(/apps|purchasing|payroll/u);
+  });
+
+  it("changes the version with the file, the origin, the person and what they hold", async () => {
+    const versionOf = async (
+      person: { cookie: string },
+      declared = purchasing,
+    ) =>
+      (await shell(person.cookie, withApps([declared]).app)).answer.apps?.[0]
+        ?.version;
+    const now = await versionOf(buyer);
+    expect(await versionOf(buyer)).toBe(now);
+    const others = [
+      await versionOf(buyer, { ...purchasing, label: "Buying" }),
+      await versionOf(buyer, {
+        ...purchasing,
+        origin: "https://purchasing.staging.example.com",
+      }),
+      await versionOf(await personOf(await signIn(built, ["viewer"]))),
+      await versionOf(
+        await personOf(await signIn(built, ["buyer"], { markets: ["DK"] })),
+      ),
+    ];
+    expect(new Set([now, ...others]).size).toBe(5);
+  });
+
+  it("asks Cerbos nothing of apps in a project without any", async () => {
+    const none = withApps([]);
+    asked.length = 0;
+    await shell(buyer.cookie, none.app);
+    expect(asked.flat()).not.toContain("app");
+  });
+});
+
+describe("the browser policy of a page", () => {
+  const page = (cookie?: string, path = "/", target = built.app) =>
+    from(target, path, {
+      headers: { accept: "text/html", ...(cookie && { cookie }) },
+    });
+
+  it("frames the apps the person may open, on every screen, and keeps the rest of the policy", async () => {
+    for (const path of [
+      "/",
+      "/pages/sales/overview",
+      "/apps/purchasing/orders",
+    ]) {
+      const response = await page(buyer.cookie, path);
+      expect(response.status, path).toBe(200);
+      expect(response.headers.get("content-security-policy"), path).toBe(
+        `${CONTENT_SECURITY_POLICY}; frame-src 'self' ${purchasing.origin}`,
+      );
+      // One person's list, so no cache keeps it.
+      expect(response.headers.get("cache-control"), path).toBe("no-store");
+      expect(response.headers.get("cross-origin-opener-policy"), path).toBe(
+        "same-origin",
+      );
+      expect(response.headers.get("x-frame-options"), path).toBe("DENY");
+    }
+  });
+
+  it("names no app to someone who may open none, to a visitor or on any other answer", async () => {
+    const own = await page(outsider.cookie, "/apps/purchasing/orders");
+    expect(own.status).toBe(200);
+    expect(own.headers.get("content-security-policy")).toBe(
+      CONTENT_SECURITY_POLICY,
+    );
+    for (const [cookie, path] of [
+      [undefined, "/"],
+      [undefined, "/apps/purchasing/orders"],
+      [undefined, "/apps/receiving"],
+      [undefined, "/sign-in"],
+      [buyer.cookie, "/no-such-screen"],
+      [buyer.cookie, "/api/v1/me"],
+      [buyer.cookie, "/device"],
+    ] as const)
+      expect(
+        (await page(cookie, path)).headers.get("content-security-policy"),
+        path,
+      ).not.toContain("purchasing.example.com");
+    // A signed-out browser is sent to sign in from a real app and from none alike.
+    const [real, none] = await Promise.all([
+      page(undefined, "/apps/purchasing"),
+      page(undefined, "/apps/receiving"),
+    ]);
+    expect(real.status).toBe(none.status);
+  });
+
+  it("opens the page without its apps while Cerbos is down", async () => {
+    down = true;
+    try {
+      const response = await page(buyer.cookie);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-security-policy")).toBe(
+        CONTENT_SECURITY_POLICY,
+      );
+    } finally {
+      down = false;
+    }
+  });
+
+  it("leaves sign-in and consent to a client that opens them in a window of its own", async () => {
+    for (const path of ["/sign-in", "/consent", "/device"])
+      expect(
+        (await page(buyer.cookie, path)).headers.get(
+          "cross-origin-opener-policy",
+        ),
+        path,
+      ).toBeNull();
+  });
+
+  it("lets no route frame an origin the project does not declare, or loosen anything beside", async () => {
+    const app = new Hono();
+    app.use(securityHeaders(undefined, undefined, [purchasing.origin]));
+    const policies: Record<string, string> = {
+      "/declared": shellPolicy([purchasing.origin]),
+      "/undeclared": shellPolicy([
+        purchasing.origin,
+        "https://evil.example.com",
+      ]),
+      "/more": `${shellPolicy([purchasing.origin])}; script-src *`,
+      "/other": `frame-src ${purchasing.origin}`,
+    };
+    for (const [path, policy] of Object.entries(policies))
+      app.get(path, (c) =>
+        c.text("x", 200, { "content-security-policy": policy }),
+      );
+    for (const [path, policy] of Object.entries(policies)) {
+      const sent = (await app.request(path)).headers.get(
+        "content-security-policy",
+      );
+      expect(sent, path).toBe(
+        path === "/declared" ? policy : `${CONTENT_SECURITY_POLICY}, ${policy}`,
+      );
+    }
+  });
+});

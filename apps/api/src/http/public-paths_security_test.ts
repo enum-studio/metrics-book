@@ -125,6 +125,7 @@ const deps = {
     history: unreachable,
   },
   actionService: { run: unreachable, status: unreachable },
+  apps: { token: unreachable, frameOrigins: unreachable, origins: [] },
   pagePreviews: {
     get: unreachable,
     recordRefusal: () => Promise.resolve(false),
@@ -829,6 +830,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/alerts/preview",
   "/api/v1/answers/:id",
   "/api/v1/answers/:id/verify",
+  "/api/v1/apps/:name/token",
   "/api/v1/book",
   "/api/v1/book/areas/:area",
   "/api/v1/brand.schema.json",
@@ -1182,6 +1184,7 @@ it("walks every route group mounted by app.ts", () => {
     pageRoutes: "/api/v1/shell",
     recordRoutes: "/api/v1/records/:type",
     actionRoutes: "/api/v1/actions/:name",
+    appRoutes: "/api/v1/apps/:name/token",
     reportPreviewRoutes: [
       "/api/v1/reports/:path{.+\\.html}/preview",
       "/api/v1/pages/:path{.+}/preview",

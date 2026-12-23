@@ -55,7 +55,17 @@ On a plain-http base URL the session cookie is named `better-auth-<port>.session
 (`cookiePrefixFor` in `src/auth/auth.ts`), not `better-auth.session_token`: a
 browser scopes cookies by host and not port, so two stacks on `localhost`
 would otherwise overwrite each other's cookie and sign each other out. Over
-https the name stays `__Secure-better-auth.session_token`.
+https the name is `__Host-better-auth.session_token`.
+
+**Why `__Host-`, since 23 December 2026.** An app of the project may run at
+`purchasing.example.com` beside `metrics.example.com`. Browsers treat the two as one
+site, so `SameSite` does not keep them apart, and a sibling host can set a
+`__Secure-` cookie for the whole domain. A `__Host-` cookie only this host can
+set. Better Auth writes one prefix by itself, `__Secure-`, so `createAuth` turns
+that off, puts `__Host-` in `cookiePrefix` and sets Secure itself. The
+known-device cookie keeps its name, because `__Host-` demands `Path=/`. The old
+session cookie is not accepted for a while beside the new one: a sibling could
+plant it. It is cleared, and everyone signs in once more.
 
 Better Auth 1.7.16 has no option to hash session tokens. Holds until it gets
 one, or until the bearer plugin or any other way to present a token is added:
@@ -599,6 +609,24 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
 Stops being right: when Better Auth or MCP's authorization profile gives
 registered clients a resource-scoped grant we can rely on, or when an app
 needs to write as the person; either is a new decision, with its own review.
+
+## An app with its own backend gets a statement, not an access token
+
+An app of `apps/<name>.yml` needs to know who sits in front of it. It gets a token of
+its own kind from `POST /api/v1/apps/{name}/token`, signed with the token issuer's
+EdDSA key (`src/auth/app-token.ts`). An access token was rejected: it would let the app
+read `/api/v1` as the person, and a second key would need a second published set and a
+second rotation.
+
+The two kinds cannot be exchanged. The header type is `mb-app+jwt` and not `at+jwt`, the
+issuer is the base URL and not `<base URL>/api/auth`, the audience is the app's origin,
+and `use` is `app`. It lives 60 seconds and has no refresh: the shell asks again, and
+Cerbos decides again.
+
+Only a person's own browser session gets one. The signing call has no path, so nothing
+but the service that decides can reach it.
+
+Holds until the issuer has a second key. Then both must be published while either signs.
 
 ## Open the sample demo without signing in
 

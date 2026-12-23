@@ -61,6 +61,57 @@ const metric = z.object({ metric: z.string(), dataset: z.string() });
 const exportsAnswer = z.array(
   z.enum(["present", "markdown", "pdf", "pptx", "png"]),
 );
+/** A page of the project, or the core's own Goals screen. */
+const shellPage = z.object({
+  app: z.literal("goals").optional(),
+  path: z.string(),
+  title: z.string(),
+  kind: z.enum(["dashboard", "guide"]),
+  /** The sub pages the person may view, in tab order. */
+  subpages: z.array(
+    z.object({ path: z.string(), title: z.string(), tab: z.string() }),
+  ),
+  /** Computed by mb build for a guide; left out when the catalog has none. */
+  reading_minutes: z.number().optional(),
+  badge: metric.nullable(),
+  icon: z.string().nullable(),
+});
+const appPath = z.string();
+/** An app with its own backend that this person may open, and what the shell lets it ask for. */
+const shellProjectApp = z.object({
+  name: z.string(),
+  label: z.string(),
+  /** Where the app runs in this deployment, the one origin its frame may have. */
+  origin: z.string(),
+  /** Changes with the app's file and with what this person holds in it: the frame is then loaded again. */
+  version: z.string(),
+  /** The screens whose permission the person holds. */
+  screens: z.array(
+    z.object({
+      name: z.string(),
+      label: z.string(),
+      icon: z.string().nullable(),
+      path: appPath,
+    }),
+  ),
+  /** The permissions the person holds, by name. */
+  permissions: z.array(z.string()),
+  /** Every permission of the app, by name, in words. */
+  labels: z.record(z.string(), z.string()),
+  /** The actions, record types, pages and addresses the app's file lists. */
+  actions: z.array(z.string()),
+  records: z.array(z.string()),
+  pages: z.array(z.string()),
+  opens: z.record(
+    z.string(),
+    z.object({
+      path: appPath,
+      permission: z.string(),
+      entity: z.string().optional(),
+      unmask: z.array(z.string()).optional(),
+    }),
+  ),
+});
 const shellAnswer = z.object({
   /** What a person reads for a stored value of a text dimension. Left out when nothing is named. */
   value_names: valueNamesAnswer.optional(),
@@ -70,22 +121,13 @@ const shellAnswer = z.object({
       teams: navigationTeams.optional(),
       /** True on the one group that is the Metrics Book; its pages are the guides, the first the start guide. */
       book: z.literal(true).optional(),
-      pages: z.array(
-        z.object({
-          app: z.literal("goals").optional(),
-          path: z.string(),
-          title: z.string(),
-          kind: z.enum(["dashboard", "guide"]),
-          /** The sub pages the person may view, in tab order. */
-          subpages: z.array(
-            z.object({ path: z.string(), title: z.string(), tab: z.string() }),
-          ),
-          /** Computed by mb build for a guide; left out when the catalog has none. */
-          reading_minutes: z.number().optional(),
-          badge: metric.nullable(),
-          icon: z.string().nullable(),
-        }),
-      ),
+      // An app's entry has no type here yet: the web app reads each entry as
+      // a page, and its half of the apps narrows them.
+      pages: z
+        .array(shellPage)
+        .describe(
+          "For a person's own browser session, also {app, screen, label, icon, path} where shell.yml places an app of the project they may open: app is a name in `apps`, screen is null for the first of its screens, and the screen is at /apps/<app><path>.",
+        ),
     }),
   ),
   filters: z.array(
@@ -183,6 +225,8 @@ const shellAnswer = z.object({
    * template a link points to when our screen is off, or null for no link.
    */
   ui: uiSchema,
+  /** Left out when the person can open none, and for every caller but a person's own browser session. */
+  apps: z.array(shellProjectApp).optional(),
 });
 /** How long a browser tab may show an answer again, and what ends it. */
 const cacheAnswer = z.object({
@@ -387,11 +431,7 @@ export function pageRoutes(
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
-        c.json(
-          await pages.getShell(c.get("principal"), c.get("requestId"), {
-            home: true,
-          }),
-        ),
+        c.json(await pages.getWebShell(c.get("principal"), c.get("requestId"))),
       ),
   );
   routes.get(

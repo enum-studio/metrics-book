@@ -158,6 +158,7 @@ import { bodyLimit } from "./http/body-limit.js";
 import { MAX_URL_LENGTH } from "./http/url-limit.js";
 import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
+import { clearOldCookies } from "./http/old-cookies.js";
 import { compression } from "./http/compression.js";
 import { declaredAppCors } from "./http/cors.js";
 import { GENERATION_HEADER, generationOf } from "./services/answer-version.js";
@@ -208,6 +209,8 @@ import { pageRoutes } from "./rest/pages.js";
 import { actionRoutes } from "./rest/actions.js";
 import type { ActionService } from "./services/actions.js";
 import { recordRoutes } from "./rest/records.js";
+import { appRoutes } from "./rest/apps.js";
+import type { Apps } from "./services/apps.js";
 import { reportRoutes } from "./rest/reports.js";
 import { reportPreviewRoutes } from "./rest/report-previews.js";
 import type { createReportPreviews } from "./services/report-previews.js";
@@ -305,6 +308,8 @@ export type AppDeps = {
   openedPages?: OpenedPages;
   recordService?: RecordService;
   actionService?: ActionService;
+  /** The project's apps with a backend of their own; main.ts builds it when apps/ has one. */
+  apps?: Apps;
   reportPreviews?: ReturnType<typeof createReportPreviews>;
   pagePreviews?: ReturnType<typeof createReportPreviews>;
   pagePreview?: Spa;
@@ -464,8 +469,10 @@ export function createApp(
     securityHeaders(
       deps.docs?.contentSecurityPolicy,
       reportFramePolicy(deps.auth.baseUrl),
+      deps.apps?.origins,
     ),
   );
+  if (deps.auth.baseUrl.protocol === "https:") app.use(clearOldCookies());
   app.use(async (c, next) => {
     if (
       c.req.path.startsWith("/api/v1/") ||
@@ -1097,6 +1104,11 @@ export function createApp(
       "/api/v1",
       myMetricsRoutes(authenticate, resources.api, deps.myMetrics),
     );
+  if (deps.apps !== undefined)
+    app.route(
+      "/api/v1",
+      appRoutes(authenticate, resources.api, deps.apps, crossSite),
+    );
   if (deps.goals !== undefined)
     app.route("/api/v1", goalsRoutes(authenticate, resources.api, deps.goals));
   if (deps.mapTiles !== undefined)
@@ -1293,6 +1305,13 @@ export function createApp(
           c.env,
         );
       },
+      // Decided for the same principal the API resolves, so a page seen as
+      // someone else frames no app.
+      deps.apps &&
+        (async (c) =>
+          (await deps.apps?.frameOrigins(
+            await authenticate(c, resources.api),
+          )) ?? []),
     ),
   );
   app.route("/", reportFrameRoutes(deps.auth, ui));

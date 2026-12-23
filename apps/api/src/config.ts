@@ -311,6 +311,15 @@ export function readCerbosUrl(environment: Environment): URL {
   return readUrl(environment, "CERBOS_URL", ["http:", "https:"]);
 }
 
+/**
+ * APP_ORIGINS: this deployment's origin for an app of apps/, as
+ * name=https://host, comma separated. access/app-origins.ts checks it against
+ * the apps the catalog holds, and refuses the start on a bad one.
+ */
+export function readAppOrigins(environment: Environment): string {
+  return environment.APP_ORIGINS ?? "";
+}
+
 /** anfra's address on the internal query network. */
 export function readAnfraUrl(environment: Environment): URL {
   return readUrl(environment, "ANFRA_URL", ["http:", "https:"]);

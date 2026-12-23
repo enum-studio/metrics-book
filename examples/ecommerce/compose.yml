@@ -49,6 +49,9 @@ services:
       # The reverse proxy's addresses, comma-separated, whose X-Forwarded-For
       # the api believes. Unset, the api refuses to start in production.
       TRUSTED_PROXIES:
+      # This deployment's origin for an app in apps/, as name=https://host with
+      # a comma between two. Unset, each app is at the origin its file names.
+      APP_ORIGINS:
       GITHUB_REVIEW_TOKEN:
       # Operator history anchor, never supplied by the reviewed project tree.
       SYNC_ACTIVATION_SHA:

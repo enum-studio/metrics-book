@@ -42,6 +42,16 @@ A permission is something a person can do, in words a manager would use.
 
 A person who holds none of an app's permissions cannot open it. [Access policies](/docs/guides/access-policies/) decide this in Cerbos, with the policies `app.yaml`, `app_permission.yaml` and `app_service.yaml`.
 
+## Give a staging stack its own app
+
+The file names the production origin. Another deployment, such as staging, names its own in `APP_ORIGINS`, beside `PUBLIC_BASE_URL`:
+
+```bash
+APP_ORIGINS=purchasing=https://purchasing.staging.example.com
+```
+
+Put a comma between two apps. The api refuses to start on an app the project does not declare, on two apps with one origin, and on an app at the host of `PUBLIC_BASE_URL`, whatever the port: a browser would send it the sign-in cookie. An origin is `https` and a public host name. Only a stack at `localhost` also takes `http://purchasing.localhost:5174`.
+
 ## See what you declared
 
 ```bash

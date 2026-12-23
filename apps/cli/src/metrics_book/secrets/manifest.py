@@ -151,6 +151,7 @@ PROJECT_RESERVED_NAMES = (
     "SPA_DIR",
     "TRAEFIK_METRICS_URL",
     "TRUSTED_PROXIES",
+    "APP_ORIGINS",
     "configAuthKey",
     "datasource_basicAuth_password",
     "deleteAuthKey",

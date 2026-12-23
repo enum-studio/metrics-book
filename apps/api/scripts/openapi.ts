@@ -219,9 +219,15 @@ export const openApiApp = createApp({
     linkPages: notCalled,
     getCache: notCalled,
     getShell: notCalled,
+    getWebShell: notCalled,
     getPage: notCalled,
   },
   actionService: { run: notCalled, status: notCalled },
+  apps: {
+    token: notCalled,
+    frameOrigins: notCalled,
+    origins: [],
+  },
 
   recordService: {
     listByKeys: notCalled,
@@ -438,9 +444,15 @@ export const contractDependencies = {
     linkPages: invalidInput,
     getCache: invalidInput,
     getShell: invalidInput,
+    getWebShell: invalidInput,
     getPage: invalidInput,
   },
   actionService: { run: invalidInput, status: invalidInput },
+  apps: {
+    token: invalidInput,
+    frameOrigins: invalidInput,
+    origins: [],
+  },
 
   recordService: {
     listByKeys: invalidInput,
