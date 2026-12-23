@@ -565,8 +565,22 @@ def test_a_result_nothing_can_keep_fails_and_is_not_lost_in_silence(
     allow(root, {"operation": "create_task", "method": "GET", "path": "/items"})
     declare_action(root, does="read", result=[TABLE])
     answer_with(monkeypatch, "GET", [])
-    with pytest.raises(psycopg.errors.UndefinedFunction):
-        delivered(database, root, CREDENTIALS)
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, descriptor.digest)
+        # A database that has no way to keep a result, undone when the send raises.
+        with (
+            pytest.raises(psycopg.errors.UndefinedFunction),
+            connection.transaction(),
+        ):
+            connection.execute(
+                "drop function public.action_send_finish(uuid,text,text,jsonb)"
+            )
+            deliver_pending(connection, root, send_id, CREDENTIALS)
+        row = connection.execute(
+            "select status from action_send where id=%s", (send_id,)
+        ).fetchone()
+    assert row is not None and row[0] != "done"
 
 
 def read(rows: object, secrets: tuple[str, ...] = ()) -> list[dict[str, Any]]:
