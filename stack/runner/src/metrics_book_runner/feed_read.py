@@ -64,6 +64,7 @@ class FeedError(Exception):
     def __init__(self, code: str, message: str, **detail: str | int | None) -> None:
         super().__init__(f"{code}: {message}")
         self.code = code
+        self.message = message
         self.detail = {k: v for k, v in detail.items() if v is not None}
 
 
@@ -354,8 +355,21 @@ def fetch(
                 raise FeedError(
                     "feeds.row_limit", f"an app sends at most {MAX_ROWS} rows a run"
                 )
-            for row in rows:
-                key, values = checked_row(feed, row, extra)
+            for position, row in enumerate(rows, start=1):
+                refused: FeedError | None = None
+                try:
+                    key, values = checked_row(feed, row, extra)
+                except FeedError as error:
+                    refused = error
+                # Raised out here, so nothing that quotes the row hangs behind it.
+                if refused is not None:
+                    raise FeedError(
+                        refused.code,
+                        f"{refused.message} (page {pages}, row {position})",
+                        **refused.detail,
+                        page=pages,
+                        row=position,
+                    )
                 kept.execute(
                     "insert or replace into rows values (?, ?)",
                     (key, None if values is None else json.dumps(values)),
