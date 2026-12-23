@@ -91,9 +91,9 @@ permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records`
 the listed `records`; `mb.open` for the listed `links` that the person may see;
 live columns in a page's table and live figures in its tiles for `provides`, and
 views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
-`mb.unsaved` and `mb.notice`. The app's server can set `work` and read its people. Not
-yet: showing that work in the web app, `opens`, `operations`, `actions`, `feeds`, and
-pausing an app.
+`mb.unsaved` and `mb.notice`. The app's server can set `work`, which
+the web app lists and counts, and read its people. Not yet: `opens`, `operations`,
+`actions`, `feeds`, and pausing an app.
 
 ## Numbers in the app
 
