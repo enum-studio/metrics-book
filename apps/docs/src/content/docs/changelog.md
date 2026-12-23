@@ -13,7 +13,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
-- A query that the data source stops for lack of memory is run once more, in another anfra process where there is one. If that fails too, the reader and the API get 503 `engine_out_of_memory`, "The query engine is too busy right now. Try again in a moment.", with the cause in `detail`. It was 400 `engine_query_failed`, "The data source failed to run the query", which reads like a missing table. The metric `metrics_book_anfra_out_of_memory_total` counts both.
+- A query that the data source stops for lack of memory is run once more, in another anfra process. If there is none, or it fails too, the reader and the API get 503 `engine_out_of_memory`, "The query engine is too busy right now. Try again in a moment.", with the cause in `detail`. It was 400 `engine_query_failed`, "The data source failed to run the query", which reads like a missing table. The metric `metrics_book_anfra_out_of_memory_total` counts the second tries and the refusals.
 
 **Security**
 

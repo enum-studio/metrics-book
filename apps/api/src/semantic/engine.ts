@@ -396,7 +396,7 @@ function takeRetry(shape: string): boolean {
   return true;
 }
 
-/** Since the api started: queries sent to a second process, and refused, for lack of memory. */
+/** Since the api started: queries given a second process, and queries refused, for lack of memory. */
 const outOfMemoryTotals = { retried: 0, refused: 0 };
 export const anfraOutOfMemory = (): Readonly<typeof outOfMemoryTotals> => ({
   ...outOfMemoryTotals,
@@ -908,10 +908,7 @@ async function withAnfraResponse<T>(
       )
         throw error;
       const logger = options.logger ?? createLogger("warn");
-      if (error.reason === "out_of_memory") {
-        outOfMemory = error;
-        outOfMemoryTotals.retried += 1;
-      }
+      if (error.reason === "out_of_memory") outOfMemory = error;
       logger.warn(
         outOfMemory === undefined
           ? "retrying anfra sidecar blip"
@@ -935,6 +932,11 @@ async function withAnfraResponse<T>(
         const before = lease.address;
         lease.release();
         lease = processes.take(undefined, before);
+        // The others left meanwhile, or the first call went to the host's own
+        // name, before the addresses were known: this may be the full one.
+        if (lease.address === before || before === options.anfraUrl.hostname)
+          throw outOfMemory;
+        outOfMemoryTotals.retried += 1;
       }
       attempt = new AbortController();
       request = anfraRequest(
@@ -947,7 +949,11 @@ async function withAnfraResponse<T>(
       retried = true;
     }
   } catch (cause) {
-    if (cause instanceof AnfraError && cause.reason === "out_of_memory")
+    if (
+      cause instanceof AnfraError &&
+      cause.reason === "out_of_memory" &&
+      !signal.aborted
+    )
       outOfMemoryTotals.refused += 1;
     if (retried && cause instanceof AnfraError && retriable(cause)) {
       refusedRetryShapes.delete(shape);
