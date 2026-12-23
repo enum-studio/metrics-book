@@ -99,6 +99,7 @@ def test_brand_json_holds_the_settings_and_a_path_for_each_file(acme: Path) -> N
         "locale": "da-DK",
         "currency": "DKK",
         "week_starts": "monday",
+        "time_zone": "UTC",
         "sign_in_line": "Sign in with your Acme account.",
         "support": "mailto:data-help@acme.example",
         "paths": None,
