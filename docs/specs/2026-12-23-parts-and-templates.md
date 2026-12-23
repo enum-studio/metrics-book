@@ -208,7 +208,8 @@ and `size` always filled in. A project without a script gets the answer it got b
 
 - **It asks by `id`.** The five calls on the right act only after a fresh press inside
   that frame, one act for one press, and only on an id, tool or team in the object last
-  sent.
+  sent. Settings and the light and dark switch are tools every object has without
+  listing them.
 - **A tool only opens or shows something.** After a real press the script chooses which
   act follows, so nothing that writes, signs out or changes access is ever a tool.
   The names are a closed list in `nav.yml`, and a test fails when one is added.
