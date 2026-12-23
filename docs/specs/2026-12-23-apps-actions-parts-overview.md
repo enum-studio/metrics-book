@@ -1,6 +1,6 @@
 # Apps, actions and parts: what must stay true, 23 December 2026
 
-Three specs belong together and land on one branch:
+Five specs belong together and land on one branch:
 
 - [Apps and their contracts](2026-12-23-apps-and-their-contracts.md): tools with their own
   backend in the navigation, and pages that combine both.
@@ -8,6 +8,10 @@ Three specs belong together and land on one branch:
   delete at any service, with fine rights.
 - [Parts and templates](2026-12-23-parts-and-templates.md): change, turn off or redraw one
   part of the frontend.
+- [What an assistant may do](2026-12-23-what-an-assistant-may-do.md): the apps and actions as
+  tools of the MCP connector, with rights of their own.
+- [Proving what was built](2026-12-23-proving-what-was-built.md): how an agent tests who may do
+  what, and hears what it has not proven.
 
 This page is the one to read first. It says what Metrics Book is for, what in these specs
 could hurt that in two years, the rules that prevent it, and the order to build in.
@@ -67,7 +71,7 @@ When these land, the following are the only ways, and the text that teaches anot
 | change something elsewhere | an action |
 | bring outside data in for good | a pipeline; a feed where the source is an app declared here |
 | show an outside fact now | a live column, figure or view |
-| decide who may | roles, and a Cerbos policy where roles are not enough |
+| decide who may | roles, and a Cerbos policy for the filter and the size of the right |
 | sign in to a service | a connection |
 
 A proposal for another way must say which of these it replaces.
@@ -79,9 +83,9 @@ built at once.
 
 | Round | Steps | It is done when |
 |---|---|---|
-| **1. One action and one app, for real** | A1, A2, A3, A5; P1, B1, B2, B3, 8 | somebody creates a product in a real shop from here, under a Cerbos rule of its own; and one real app runs in the navigation with our numbers in it |
-| **2. They work together** | A4; 7, 8b, 9, 10; P2, P3, P4; then 12 | the three flows of the back office test, a page with both sides, and a project with a navigation of its own. **The branch lands on `main`** |
-| **3. When somebody needs it** | A6; certificates; several rows at once; 11 (assistants) | each is an ordinary pull request, started by a real use |
+| **1. One action and one app, for real** | A1, A2, A3, A5; P1, B1, B2, B3, 8; T1, T2, T3 | somebody creates a product in a real shop from here, under a Cerbos rule of its own; and one real app runs in the navigation with our numbers in it |
+| **2. They work together** | A4; 7, 8b, 9, 10; P2, P3, P4; 11 (assistants, M1 to M3); then 12 | the three flows of the back office test, a page with both sides, and a project with a navigation of its own. **The branch lands on `main`** |
+| **3. When somebody needs it** | A6; certificates; several rows at once; an assistant that changes something without a press (M4) | each is an ordinary pull request, started by a real use |
 
 Between rounds the maintainer sees it running, and what the first use taught changes the
 contracts while they are still trials.
@@ -95,7 +99,7 @@ project files and policies, and P1 in the web app and the `/shell` answer.
 
 ## Decisions for the maintainer
 
-The recommendations of the three specs, in one place. Work starts as if they were taken, and
+The recommendations of the five specs, in one place. Work starts as if they were taken, and
 none of the first steps rests on them.
 
 | | Decision | Recommended | Needed by |
@@ -106,3 +110,6 @@ none of the first steps rests on them.
 | 4 | An own frontend that can also write gets its own spec later | yes | after round 2 |
 | 5 | The stack may store a refresh token that changes, encrypted: a third exception to rule 7 | yes, when a service needs it | A6 |
 | 6 | An assistant may ask for an action that allows it, and the person presses | yes | 11 |
+| 7 | An assistant may change something small without a press, within a limit: an exception to rule 14 | not yet, decide after real use | M4 |
+| 8 | A writing action run from `mb` waits for a press in the browser | yes | M3 |
+| 9 | A prepared action can be passed to a colleague who may do it: one step, one press | yes | with M2 |
