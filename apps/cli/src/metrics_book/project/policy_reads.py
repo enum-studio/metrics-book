@@ -65,7 +65,9 @@ HOLDERS = frozenset(
 )
 _ROOT = re.compile(r"(?<![\w.])(P|R|request|runtime|globals|G|auxData|aux_data)\.(\w+)")
 _CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
-_ASSIGNED = re.compile(r"(?<![\w.])P\.attr\.([a-z][a-z0-9_]*)")
+_ASSIGNED = re.compile(
+    r"(?<![\w.])(?:P|request\s*\.\s*principal)\s*\.\s*attr\s*\.\s*([A-Za-z_]\w*)"
+)
 # What the api itself says of every person, so nobody is assigned one.
 CORE_ATTRIBUTES = frozenset({"principal_kind", "email", "via", "asked_via"})
 _OUTSIDE = re.compile(r"\b(request|runtime|auxData|aux_data|globals)\b")

@@ -48,6 +48,7 @@ const READ_PATHS = [
   /^\/goals$/u,
   /^\/assets\/[^/]+$/u,
   /^\/report-frame$/u,
+  /^\/nav-frame$/u,
 ];
 export function isPageExportRequest(method: string, path: string): boolean {
   return method === "POST" && /^\/api\/v1\/pages\/.+\/export$/u.test(path);

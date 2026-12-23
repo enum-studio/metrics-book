@@ -62,7 +62,7 @@ permission it needs:
 | Key | What it declares |
 |---|---|
 | `service_account` | the account in `access/service_accounts.yml` the backend signs in as, for this app alone |
-| `attributes` | the assigned row values the app receives about the person, like `[markets]` |
+| `attributes` | the assigned row values the app receives about the person, like `[markets]`. Lists of text alone: a value that is a number arrives as an empty list |
 | `opens` | what a page or another app may open here: a `path` with `{key}`, and an `entity` that is a model's unique key |
 | `operations` | what the backend accepts from an action: `path`, `object`, and a permission with `writes: true` |
 | `actions`, `records`, `links` | the actions, record types and pages the app's page may ask for |

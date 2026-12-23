@@ -101,6 +101,17 @@ def _uses(text: str, *, report: bool) -> list[tuple[int, set[str]]]:
     return list(_classes(text) if report else _literals(text, 1))
 
 
+def class_tokens(script: str) -> list[tuple[int, str]]:
+    """Each word a script puts on an element as a class, with its line: the words
+    of its string literals and of the class attributes in its markup."""
+    found = [(line, token) for line, tokens in _literals(script, 1) for token in tokens]
+    for attribute in MARKUP_CLASS.finditer(script):
+        line = script.count("\n", 0, attribute.start()) + 1
+        value = next((part for part in attribute.groups() if part is not None), "")
+        found += [(line, token) for token in value.split()]
+    return found
+
+
 def check_script(text: str, name: str, *, report: bool) -> list[Finding]:
     """kit.compose.glow and kit.compose.primary in one report or custom block."""
     uses = _uses(text, report=report)

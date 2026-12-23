@@ -1723,8 +1723,10 @@ declare item jsonb;
 begin
   if jsonb_typeof(value) <> 'object' then return false; end if;
   for item in select v from jsonb_each(value) entry(k,v) loop
-    if jsonb_typeof(item) <> 'array' then return false; end if;
-    if exists(select from jsonb_array_elements(item) element
+    if jsonb_typeof(item) = 'number' then
+      if abs(item::numeric) > 9007199254740991 then return false; end if;
+    elsif jsonb_typeof(item) <> 'array' then return false;
+    elsif exists(select from jsonb_array_elements(item) element
       where jsonb_typeof(element) <> 'string') then return false; end if;
   end loop;
   return true;

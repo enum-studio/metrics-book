@@ -1,0 +1,591 @@
+"""Whether a person may run an action, answered by the pinned Cerbos with no stack.
+
+It asks what the api asks (project/action_questions.py): `run` of the policy all
+actions share, whether each `within` value is the person's own, then `submit` of the
+action's own policy. Cerbos answers through `cerbos compile`, as in `mb check`: each
+question is a test that expects yes and one that expects no, and the one that passes
+is the answer, with the outputs of the rules.
+"""
+
+import json
+import tempfile
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from shutil import copytree
+from typing import Any
+
+from metrics_book.checks.cerbos import (
+    ACCESS_FOLDER,
+    COMPILE_FAILED,
+    DOCKER_FAILED,
+    MOUNTED,
+    PASSED,
+    TESTS_FAILED,
+    UnreadableError,
+    cerbos_image,
+    compile_folder,
+    docker_refusal,
+    policy_layout_refusal,
+    report_actions,
+    shipped_image_refusal,
+)
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal, RefusalError, refuse
+from metrics_book.project import ProjectError, as_refusal, validate
+from metrics_book.project.action_kinds import (
+    Does,
+    action_facts,
+)
+from metrics_book.project.action_policies import (
+    ALLOW,
+    DENY,
+    FOLDER,
+    named_rules,
+    read_action_policy,
+    values_read,
+)
+from metrics_book.project.action_questions import (
+    Asker,
+    Value,
+    decimal,
+    run_question,
+    safe_number,
+    submit_question,
+)
+from metrics_book.project.policy_reads import CORE_ATTRIBUTES, policy_attributes
+from metrics_book.project.writes import SCHEMAS, read_writes
+from metrics_book.semantic_rules.aml import AmlReadError, read_repo
+from metrics_book.semantic_rules.writes import nearest
+
+SUITE = "question_test.json"
+SHARED_POLICY = "access/policies/actions.yaml"
+# Who asks where nobody said: Cerbos takes no question without an id.
+UNNAMED = "someone"
+# What the api checks besides, which no file here can answer.
+NOT_ASKED = (
+    "whether the person may query the action's dataset",
+    "whether their row rules show them the row, and which columns are masked",
+    "the type and limits of each field, beyond its number or bool",
+)
+
+
+@dataclass(frozen=True)
+class Rule:
+    name: str
+    says: object
+
+
+@dataclass(frozen=True)
+class Answer:
+    # None where a value the answer rests on was not given.
+    allowed: bool | None
+    # "roles", "within" or "policy": what said no, or said yes last. "fields" where
+    # only a required field was left out.
+    decided_by: str
+    policy: str | None = None
+    rules: tuple[Rule, ...] = ()
+    says: str | None = None
+    # Each option that would give a missing value.
+    missing: tuple[str, ...] = ()
+    refusals: tuple[Refusal, ...] = ()
+    questions: tuple[dict[str, Any], ...] = field(default=())
+
+
+def _used_wrongly(option: str, value: str, rule: str, suggestion: str) -> RefusalError:
+    return refuse(
+        codes.USAGE,
+        rule,
+        field=option,
+        value=value,
+        suggestion=suggestion,
+        exit_code=2,
+    )
+
+
+def load_action(root: Path, name: str) -> tuple[dict[str, Any], Does | None]:
+    """The action as the api has it, and what it does; None for a record's."""
+    declared = {each.name: each for each in read_writes(root, "actions")}
+    if name not in declared:
+        raise refuse(
+            codes.ACTIONS_UNKNOWN,
+            f"No action is named {name}",
+            field="name",
+            value=name,
+            suggestion=nearest(name, declared, "Add actions/<name>.yml."),
+        )
+    definition = declared[name]
+    validate(str(definition.path), definition.document, SCHEMAS["actions"])
+    action = {"name": name, **definition.document}
+    if action.get("owners"):
+        from metrics_book.page_catalog import page_catalog_json
+
+        # Whoever owns a record of the type may run it too, and mb build says who.
+        built = json.loads(page_catalog_json(root))["actions"]
+        action["roles"] = next(e["roles"] for e in built if e["name"] == name)
+    connections = {e.name: e.document for e in read_writes(root, "connections")}
+    return action, action_facts(action, connections).get("does")
+
+
+def record_does(root: Path, action: Mapping[str, Any]) -> Does:
+    """What a new record does. A budget's period may hold one, which it replaces."""
+    records = {each.name: each.document for each in read_writes(root, "records")}
+    record = records.get(action["target"]["records"], {})
+    return "update" if record.get("attach", {}).get("date") == "period" else "create"
+
+
+def typed_fields(
+    action: Mapping[str, Any], given: Mapping[str, str]
+) -> dict[str, Value | None]:
+    """Each --field in the type the action declares for it. None where nothing
+    follows the =, which says that there is none."""
+    declared = {each["name"]: each["type"] for each in action["fields"]}
+    found: dict[str, Value | None] = {}
+    for name, text in given.items():
+        if name not in declared:
+            raise _used_wrongly(
+                "--field",
+                name,
+                f"{action['name']} has no field {name}",
+                nearest(name, declared, "Leave it out: the action has no fields."),
+            )
+        found[name] = _value("--field", name, declared[name], text)
+    return found
+
+
+def _value(option: str, name: str, kind: str, text: str) -> Value | None:
+    if text == "":
+        return None
+    if kind == "number":
+        number = (safe_number if option == "--row" else decimal)(text)
+        if number is not None:
+            return number
+        rule, example = "a number, written in full", "1000.50"
+    elif kind == "bool":
+        if text in ("true", "false"):
+            return text == "true"
+        rule, example = "true or false", "true"
+    else:
+        return text
+    raise _used_wrongly(option, text, f"{name} is {rule}", f"{option} {name}={example}")
+
+
+def row_values(
+    root: Path, action: Mapping[str, Any], given: Mapping[str, str]
+) -> dict[str, Value | None]:
+    """Each --row in the type its dimension has, under its name without the model."""
+    if not given:
+        return {}
+    listed = {
+        name.partition(".")[2]: name
+        for name in action.get("decide_on", {}).get("row", [])
+    }
+    try:
+        types = {
+            f"{block.name}.{each.name}": each.type
+            for block in read_repo(root / "semantic")
+            for each in block.fields
+            if each.kind == "dimension"
+        }
+    except AmlReadError as error:
+        raise as_refusal(ProjectError(str(error)), "semantic") from error
+    kinds = {"number": "number", "truefalse": "bool"}
+    found: dict[str, Value | None] = {}
+    for name, text in given.items():
+        column = name.rpartition(".")[2]
+        if column not in listed or name not in (column, listed[column]):
+            raise _used_wrongly(
+                "--row",
+                name,
+                f"The policy of {action['name']} hears only the columns under "
+                "decide_on.row",
+                nearest(name, listed, "Leave it out: decide_on lists no column."),
+            )
+        if column in found:
+            raise _used_wrongly(
+                "--row", name, f"{column} is given twice", "Give it once."
+            )
+        kind = types.get(listed[column]) or "text"
+        value = _value("--row", column, kinds.get(kind, "text"), text)
+        # A date is its day, as the api reads one.
+        found[column] = str(value)[:10] if kind == "date" and value else value
+    return found
+
+
+def assigned_values(
+    root: Path,
+    action: Mapping[str, Any],
+    lists: Mapping[str, str],
+    numbers: Mapping[str, str],
+) -> dict[str, list[str] | float | None]:
+    """The person's assigned values: --attr as lists of text, --number as numbers.
+    None where nothing follows the =: they were given none. --attr name=[] is a list
+    with nothing in it, which somebody may hold and a policy can tell apart."""
+    known = policy_attributes(root) | {
+        each["within"] for each in action["fields"] if "within" in each
+    }
+    found: dict[str, list[str] | float | None] = {}
+    for option, given in (("--attr", lists), ("--number", numbers)):
+        for name, text in given.items():
+            if name in CORE_ATTRIBUTES:
+                raise _used_wrongly(
+                    option,
+                    name,
+                    f"The api says {name} of everyone, so nobody is assigned one",
+                    "Use --email, --via or --service-account.",
+                )
+            if name not in known:
+                raise _used_wrongly(
+                    option,
+                    name,
+                    f"No policy and no field of {action['name']} reads {name}",
+                    nearest(name, known, "Leave it out."),
+                )
+            if name in found:
+                raise _used_wrongly(
+                    option, name, f"{name} is a list or a number", "Give it once."
+                )
+            if option == "--attr":
+                listed = [e.strip() for e in text.split(",") if e.strip()]
+                found[name] = [] if text.strip() == "[]" else listed or None
+                continue
+            if text == "":
+                found[name] = None
+                continue
+            number = safe_number(text)
+            if number is None:
+                raise _used_wrongly(
+                    option,
+                    text,
+                    f"{name} is a number, written in full and at most 9007199254740991 "
+                    "either way",
+                    f"--number {name}=1000, or --attr {name}={text} for text.",
+                )
+            found[name] = number
+    return found
+
+
+def answer(
+    root: Path,
+    action: Mapping[str, Any],
+    does: Does,
+    asker: Asker,
+    typed: Mapping[str, Value | None],
+    row: Mapping[str, Value | None],
+) -> Answer:
+    """What the api would answer this press, as far as the project's files decide."""
+    policy = action.get("policy")
+    path = root / FOLDER / f"{policy}.yaml"
+    if policy is not None:
+        _check_policy(root, action, path)
+    questions = [run_question(action, asker)]
+    if policy is not None:
+        questions.append(submit_question(action, does, asker, typed, row))
+    asked = tuple(questions)
+    answers = ask(root, asked)
+    allowed, _ = answers[0]
+    if not allowed:
+        return Answer(
+            False,
+            "roles",
+            refusals=(
+                Refusal(
+                    codes.ACTIONS_REFUSED,
+                    "--role",
+                    ", ".join(asker.roles),
+                    f"{SHARED_POLICY} gives run to the roles of the action: "
+                    + ", ".join(action["roles"]),
+                    "Ask with one of those roles, or add the role under roles: in "
+                    f"actions/{action['name']}.yml.",
+                ),
+            ),
+            questions=asked,
+        )
+    unheld, outside = _within(action, asker, typed)
+    if outside is not None:
+        return Answer(False, "within", refusals=(outside,), questions=asked)
+    required = _required(action, does, typed)
+    missing = [*unheld, *required]
+    if policy is None:
+        if missing:
+            by = "within" if unheld else "fields"
+            return _missing(missing, required, by, None, asked)
+        return Answer(True, "roles", questions=asked)
+    # On a yes too: a rule may guard a value with has(), and the api would send it.
+    named = {each.partition("=")[0] for each in missing}
+    missing += [
+        each
+        for each in _unheard(root, path, asker, typed, row)
+        if each.partition("=")[0] not in named
+    ]
+    if missing:
+        return _missing(missing, required, "policy", policy, asked)
+    allowed, outputs = answers[1]
+    rules = _rules(path, outputs, allowed=allowed)
+    if allowed:
+        return Answer(True, "policy", policy, rules, questions=asked)
+    says = " ".join(dict.fromkeys(_sentences(outputs))) or None
+    refusal = Refusal(
+        codes.ACTIONS_REFUSED,
+        "policy",
+        policy,
+        says or f"No rule of {FOLDER}/{policy}.yaml allows these values",
+        f"Ask with other values, or change the rule in {FOLDER}/{policy}.yaml "
+        "with its tests.",
+    )
+    return Answer(False, "policy", policy, rules, says, (), (refusal,), asked)
+
+
+def _check_policy(root: Path, action: Mapping[str, Any], path: Path) -> None:
+    file = path.relative_to(root).as_posix()
+    if not path.is_file():
+        raise refuse(
+            codes.ACTIONS_POLICY_MISSING,
+            f"policy: names {FOLDER}/<policy>.yaml",
+            field="policy",
+            value=action["policy"],
+            suggestion=f"Write {file} with mb access policies new {action['policy']}.",
+        )
+    if faults := read_action_policy(root, path).faults:
+        raise RefusalError(
+            [
+                Refusal(
+                    codes.ACTIONS_POLICY_INVALID,
+                    f"{file}:{each.field}",
+                    each.value,
+                    each.rule,
+                    each.suggestion,
+                )
+                for each in faults
+            ]
+        )
+
+
+def _how_to_give(name: str, required: Sequence[str]) -> str:
+    """What to add for a missing value, and how to say that there is none."""
+    if name in required:
+        return f"Add {name}. The api refuses a press without it."
+    if name.startswith("--id"):
+        return f"Add {name}."
+    if name.startswith("--email"):
+        return f"Add {name}, or --email '' where their sign-in verified none."
+    return f"Add {name}, or {name.partition('=')[0]}= where there is none."
+
+
+def _missing(
+    names: Sequence[str],
+    required: Sequence[str],
+    decided_by: str,
+    policy: str | None,
+    asked: tuple[dict[str, Any], ...],
+) -> Answer:
+    return Answer(
+        None,
+        decided_by,
+        policy,
+        missing=tuple(names),
+        refusals=tuple(
+            Refusal(
+                codes.ACTIONS_VALUE_MISSING,
+                name.partition(" ")[0],
+                name.partition(" ")[2].partition("=")[0] or None,
+                "The answer rests on this value, and nothing was said of it",
+                _how_to_give(name, required),
+            )
+            for name in names
+        ),
+        questions=asked,
+    )
+
+
+def _required(
+    action: Mapping[str, Any], does: Does, typed: Mapping[str, Value | None]
+) -> list[str]:
+    """Each field a press must have and this one has not. Hiding a record types none."""
+    if "records" in action["target"] and does == "delete":
+        return []
+    return [
+        f"--field {each['name']}=<value>"
+        for each in action["fields"]
+        if each.get("required") and typed.get(each["name"]) is None
+    ]
+
+
+def _within(
+    action: Mapping[str, Any], asker: Asker, typed: Mapping[str, Value | None]
+) -> tuple[list[str], Refusal | None]:
+    """The values a `within` needs that nothing was said of, or the typed value that
+    is not theirs. The field itself is always a required one."""
+    if "records" in action["target"]:
+        return [], None
+    missing: list[str] = []
+    for each in action["fields"]:
+        if (within := each.get("within")) is None:
+            continue
+        name = each["name"]
+        if within not in asker.assigned:
+            missing.append(f"--attr {within}=<values>")
+            continue
+        held = asker.assigned[within]
+        # The api finds no text in a number.
+        values = [] if held is None or isinstance(held, int | float) else held
+        if typed.get(name) is not None and typed[name] not in values:
+            return [], Refusal(
+                codes.ACTIONS_OUTSIDE_WITHIN,
+                name,
+                str(typed[name]),
+                f"one of their {within}: {', '.join(values) or 'they have none'}",
+                "Ask with one of their own values.",
+            )
+    return list(dict.fromkeys(missing)), None
+
+
+def _unheard(
+    root: Path,
+    path: Path,
+    asker: Asker,
+    typed: Mapping[str, Value | None],
+    row: Mapping[str, Value | None],
+) -> list[str]:
+    """Each value the rules for these roles read that nothing was said of, as an
+    option."""
+    found = []
+    for kind, name in sorted(values_read(root, path, asker.roles)):
+        if kind == "fields" and name not in typed:
+            found.append(f"--field {name}=<value>")
+        elif kind == "row" and name not in row:
+            found.append(f"--row {name}=<value>")
+        elif kind == "assigned" and name == "email":
+            # A service account never has one, so the policy's word is the answer.
+            if asker.kind == "person" and asker.email is None:
+                found.append("--email <address>")
+        elif kind == "assigned" and name not in {*asker.assigned, *CORE_ATTRIBUTES}:
+            found.append(f"--attr {name}=<values> or --number {name}=<number>")
+        elif kind == "person" and asker.id == UNNAMED:
+            found.append("--id <person id>")
+    return found
+
+
+def _sentences(outputs: Sequence[Mapping[str, Any]]) -> list[str]:
+    return [
+        said.strip()
+        for each in outputs
+        if isinstance(said := each.get("val"), str) and said.strip()
+    ]
+
+
+def _rules(
+    path: Path, outputs: Sequence[Mapping[str, Any]], *, allowed: bool
+) -> tuple[Rule, ...]:
+    """The rules that gave an output and have a name. On a yes, one that only said
+    its condition was not met allowed nothing, so it is left out."""
+    named = {each.name: each.unmet for each in named_rules(path)}
+    found = []
+    for each in outputs:
+        name = str(each.get("src", "")).rpartition("#")[2]
+        said = each.get("val")
+        if name not in named or (allowed and said == named[name]):
+            continue
+        found.append(Rule(name, said))
+    return tuple(found)
+
+
+def _suite(questions: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    named = {each["action"]: each for each in questions}
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {
+        "name": "Question",
+        # A rule may read the clock, and a test without this has none.
+        "options": {"now": now},
+        "principals": {name: each["principal"] for name, each in named.items()},
+        "resources": {name: each["resource"] for name, each in named.items()},
+        "tests": [
+            {
+                "name": f"{name} {effect}",
+                "input": {
+                    "principals": [name],
+                    "resources": [name],
+                    "actions": [name],
+                },
+                "expected": [
+                    {"principal": name, "resource": name, "actions": {name: effect}}
+                ],
+            }
+            for name in named
+            for effect in (ALLOW, DENY)
+        ],
+    }
+
+
+def ask(
+    root: Path, questions: Sequence[Mapping[str, Any]]
+) -> list[tuple[bool, list[dict[str, Any]]]]:
+    """Cerbos's answer to each question, with the outputs of its rules, in one run."""
+    access = root / ACCESS_FOLDER
+    folders = [access / name for name in MOUNTED]
+    if refused := policy_layout_refusal(access, folders):
+        raise refuse(
+            codes.ACTIONS_POLICY_INVALID,
+            refused,
+            field=ACCESS_FOLDER,
+            suggestion="Run mb check, and correct what it names.",
+        )
+    # Only the Cerbos mb pins is run, so no project names another image to start.
+    if refused := shipped_image_refusal(root):
+        raise _unavailable(refused)
+    try:
+        image = cerbos_image(root)
+    except UnreadableError as error:
+        raise _unavailable(str(error)) from error
+    with tempfile.TemporaryDirectory(prefix="mb-cerbos-") as made:
+        work = Path(made)
+        copytree(access / "policies", work / "policies")
+        # The project's own tests stay out: only the question is asked.
+        (work / "tests").mkdir()
+        (work / "tests" / SUITE).write_text(json.dumps(_suite(questions)))
+        completed = compile_folder(image, work)
+    code = completed.returncode
+    said = (completed.stdout + completed.stderr).strip()
+    if code == DOCKER_FAILED:
+        raise _unavailable(docker_refusal(image, said))
+    if code == COMPILE_FAILED:
+        raise refuse(
+            codes.ACTIONS_POLICY_INVALID,
+            f"The policies in {ACCESS_FOLDER}/policies do not compile:\n{said}",
+            field=f"{ACCESS_FOLDER}/policies",
+            suggestion="Correct what Cerbos names.",
+        )
+    # One of the two tests of each question fails, whatever the answer is.
+    if code != TESTS_FAILED:
+        raise _unavailable(f"cerbos failed (cerbos exit {code}): {said}")
+    return _read_answers(json.loads(completed.stdout), questions)
+
+
+def _read_answers(
+    report: Mapping[str, Any], questions: Sequence[Mapping[str, Any]]
+) -> list[tuple[bool, list[dict[str, Any]]]]:
+    found: dict[str, tuple[bool, list[dict[str, Any]]]] = {}
+    errors = [str(s["error"]) for s in report.get("suites", []) if s.get("error")]
+    for _, _, _, _, action in report_actions({"suites": [], **report}):
+        details = action["details"]
+        if "error" in details:
+            errors.append(str(details["error"]))
+        if details["result"] == PASSED:
+            success = details["success"]
+            found[action["name"]] = (
+                success["effect"] == ALLOW,
+                success.get("outputs", []),
+            )
+    if errors or len(found) != len(questions):
+        raise _unavailable("cerbos gave no answer: " + ("; ".join(errors) or "none"))
+    return [found[each["action"]] for each in questions]
+
+
+def _unavailable(said: str) -> RefusalError:
+    return refuse(
+        codes.ACTIONS_CERBOS_UNAVAILABLE,
+        said,
+        field="cerbos",
+        suggestion="Start Docker and pull the image compose.yml pins, then ask again.",
+    )

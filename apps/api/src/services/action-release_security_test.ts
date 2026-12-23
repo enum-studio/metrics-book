@@ -8,6 +8,7 @@ import pg from "pg";
 import { randomUUID } from "node:crypto";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -88,6 +89,14 @@ const actions: CatalogAction[] = [
     policy: "refund",
     decide_on: { fields: ["amount"], row: ["deals.status", "deals.country"] },
     fields: [{ name: "amount", type: "number", required: true }, note],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
+    name: "credit_deal",
+    policy: "credit",
+    decide_on: { fields: ["amount"] },
+    fields: [{ name: "amount", type: "number", required: true }],
     target: { connection: "crm", operation: "refund" },
   },
   {
@@ -218,6 +227,44 @@ const serve = (
 
 const person = (markets = ["DK"], roles = ["account_manager", "viewer"]) =>
   signIn(built, roles, { markets });
+/** A signed-in person who was given exactly these values, until the next one signs in. */
+const holding = async (attributes: unknown) => {
+  const cookie = await person();
+  const { id } = await body(
+    await from(built.rest, "/api/v1/whoami", { headers: { cookie } }),
+  );
+  const { rowCount } = await migrator.query(
+    `update access_assignment a set attributes=$2,revision=revision+1 from "user" u where u.id=$1 and a.email=u.email`,
+    [id, JSON.stringify(attributes)],
+  );
+  expect(rowCount).toBe(1);
+  return cookie;
+};
+/**
+ * A second assignment that fits the same person, through a group of theirs.
+ * Returns what takes it away again.
+ */
+const alsoHolding = async (cookie: string, attributes: unknown) => {
+  const { id } = await body(
+    await from(built.rest, "/api/v1/whoami", { headers: { cookie } }),
+  );
+  const group = `leads-${randomUUID()}`;
+  await migrator.query(
+    `insert into access_assignment(idp_group,provider,roles,attributes,created_by)
+      values($1,'dev',array['viewer'],$2,'operator')`,
+    [group, JSON.stringify(attributes)],
+  );
+  const { rowCount } = await migrator.query(
+    'update "user" set groups=$2::text[] where id=$1',
+    [id, [group]],
+  );
+  expect(rowCount).toBe(1);
+  return () =>
+    migrator.query(
+      "update access_assignment set state='revoked',revoked_at=now() where idp_group=$1",
+      [group],
+    );
+};
 const run = (
   cookie: string,
   name: string,
@@ -317,6 +364,9 @@ beforeAll(async () => {
         "R.attr.fields.amount <= 1000.0",
         'R.attr.row.status == "open"',
         "R.attr.row.country in P.attr.markets",
+      ]),
+      "actions/credit.yaml": policy("credit", [
+        "R.attr.fields.amount <= P.attr.refund_limit",
       ]),
       "actions/own.yaml": policy("own", [
         "R.attr.row.owner == P.attr.email",
@@ -526,6 +576,126 @@ describe("a press", () => {
     } finally {
       logged.mockRestore();
     }
+  });
+
+  it("answers a word for a numbered row as a missing action, never as try again", async () => {
+    const cookie = await person();
+    const typed = async (type: string) =>
+      migrator.query(
+        "update catalog_node set attrs=$1 where id='dimension:deals.deal'",
+        [JSON.stringify({ primary_key: true, type })],
+      );
+    const unreadable = () =>
+      read.mockImplementationOnce(() =>
+        Promise.reject(
+          new ServiceError(400, "engine_query_failed", "It failed."),
+        ),
+      );
+    try {
+      await typed("number");
+      unreadable();
+      expect((await run(cookie, "refund_deal", refund())).status).toBe(404);
+      unreadable();
+      const numbered = { ...refund(), entity_key: "17" };
+      expect((await run(cookie, "refund_deal", numbered)).status).toBe(503);
+      // A whole column of numbers holds 19 digits, and a decimal one 38.
+      unreadable();
+      const long = { ...refund(), entity_key: "9".repeat(19) };
+      expect((await run(cookie, "refund_deal", long)).status).toBe(503);
+      unreadable();
+      const longer = { ...refund(), entity_key: "1".repeat(39) };
+      expect((await run(cookie, "refund_deal", longer)).status).toBe(404);
+      expect(await count()).toBe(0);
+    } finally {
+      await migrator.query(
+        `update catalog_node set attrs='{"primary_key":true}' where id='dimension:deals.deal'`,
+      );
+    }
+  });
+
+  describe("on a row whose key is a number", () => {
+    const digest = "f".repeat(64);
+    const ruled = {
+      catalog: {
+        rowRules: () => [{ field: "deals.country", attribute: "markets" }],
+        semanticSourceDigest: digest,
+      },
+    };
+    const press = (
+      name: string,
+      entity_key: string,
+      by = authorizer,
+      over = {},
+    ) =>
+      serve(by, actions, connections, over).service.run(
+        {
+          kind: "person",
+          id: "somebody",
+          roles: ["account_manager", "viewer"],
+          attributes: { markets: ["DK"] },
+          via: "browser",
+          client_id: null,
+        },
+        randomUUID(),
+        name,
+        {
+          entity_key,
+          fields: name === "plain_deal" ? {} : { amount: 800 },
+          press_id: randomUUID(),
+        },
+        false,
+      );
+    beforeEach(async () => {
+      await migrator.query(
+        `update catalog_node set attrs='{"primary_key":true,"type":"number"}' where id='dimension:deals.deal'`,
+      );
+    });
+    afterEach(async () => {
+      await migrator.query(
+        `update catalog_node set attrs='{"primary_key":true}' where id='dimension:deals.deal'`,
+      );
+      await migrator.query("delete from catalog_node where id='dataset:sales'");
+    });
+    const published = () =>
+      migrator.query(
+        `insert into catalog_node(id,kind,layer,name,datasets,attrs) values('dataset:sales','dataset','semantic','sales',array['sales'],$1)
+           on conflict(id) do update set attrs=excluded.attrs`,
+        [JSON.stringify({ row_scoped: true, semantic_source_digest: digest })],
+      );
+
+    it("a word is missing and a number is asked again when the row rules cannot be read", async () => {
+      await published();
+      for (const [key, status] of [
+        ["d1", 404],
+        ["17", 503],
+      ] as const) {
+        read.mockClear();
+        read.mockImplementationOnce(() =>
+          Promise.reject(
+            new ServiceError(400, "engine_query_failed", "It failed."),
+          ),
+        );
+        await expect(
+          press("plain_deal", key, authorizer, ruled),
+        ).rejects.toMatchObject({ status });
+        // It was the row rules' read that failed.
+        expect(read).toHaveBeenCalledTimes(1);
+      }
+      expect(await count()).toBe(0);
+    });
+
+    it("a word ends nothing while Cerbos is down or the row rules are unpublished", async () => {
+      const down = {
+        ...authorizer,
+        ask: () => Promise.reject(new Error("Cerbos is down")),
+      };
+      await expect(press("refund_deal", "d1", down)).rejects.toMatchObject({
+        status: 503,
+      });
+      await expect(
+        press("plain_deal", "d1", authorizer, ruled),
+      ).rejects.toMatchObject({ status: 503 });
+    });
   });
 
   it("is not answered while Cerbos is down, and queues nothing", async () => {
@@ -959,6 +1129,123 @@ it("an action without a policy leaves unasked, while the person keeps what they 
   expect(await state(lost)).toEqual({
     status: "failed",
     reason: "access_changed",
+  });
+});
+
+describe("a limit that belongs to the person", () => {
+  const credit = async (cookie: string, amount: number) =>
+    run(cookie, "credit_deal", refund(amount));
+
+  it("is what each may do, under one rule for everyone", async () => {
+    for (const limit of [1000, 5000]) {
+      const cookie = await holding({ refund_limit: limit });
+      await queued(await credit(cookie, limit));
+      expect((await credit(cookie, limit + 1)).status).toBe(403);
+    }
+    expect(await count()).toBe(2);
+  });
+
+  it("refuses everyone who was given none, or a text", async () => {
+    for (const attributes of [
+      {},
+      { refund_limit: [] },
+      { refund_limit: ["1000"] },
+      { other_limit: 1000 },
+    ])
+      // Not even nothing, which a limit of 0 would let through.
+      for (const amount of [1, 0]) {
+        const refused = await credit(await holding(attributes), amount);
+        expect(refused.status).toBe(403);
+        expect(await body(refused)).toMatchObject({ error: "actions.refused" });
+      }
+    expect(await count()).toBe(0);
+  });
+
+  it("is the larger of two assignments, and the smaller at once when that one is taken away", async () => {
+    const cookie = await holding({ refund_limit: 1000 });
+    const takeAway = await alsoHolding(cookie, { refund_limit: 5000 });
+    const waits = await queued(await credit(cookie, 5000));
+    expect((await credit(cookie, 5001)).status).toBe(403);
+    expect(await next()).toBeUndefined();
+    await takeAway();
+    expect((await credit(cookie, 1001)).status).toBe(403);
+    expect(await serve().releases.drain()).toEqual(["refused"]);
+    expect(await state(waits)).toEqual({
+      status: "failed",
+      reason: "access_changed",
+    });
+    await queued(await credit(cookie, 1000));
+  });
+
+  it("is asked again before the send, with the limit of today", async () => {
+    const queue = async () => {
+      const id = await queued(
+        await credit(await holding({ refund_limit: 1000 }), 800),
+      );
+      expect(await next()).toBeUndefined();
+      return id;
+    };
+    const lowered = await queue();
+    await requester(`attributes='{"refund_limit":500}'`, lowered);
+    expect(await serve().releases.drain()).toEqual(["refused"]);
+    expect(await state(lowered)).toEqual({
+      status: "failed",
+      reason: "access_changed",
+    });
+    const raised = await queue();
+    await requester(`attributes='{"refund_limit":2000}'`, raised);
+    expect(await serve().releases.drain()).toEqual(["released"]);
+    expect(await take(raised)).toBe(raised);
+  });
+
+  // No policy and no release here, so the database alone ends the send.
+  it.each([
+    ["lowered", { refund_limit: 999.5 }, false],
+    ["taken away", {}, false],
+    ["made a list", { refund_limit: ["1000"] }, false],
+    ["kept", { refund_limit: 1000 }, true],
+    ["raised", { refund_limit: 5000 }, true],
+    ["raised beside a new value", { refund_limit: 5000, extra: ["x"] }, true],
+  ])("lets a waiting send go or not when it was %s", async (_, now, goes) => {
+    const id = await queued(
+      await run(await holding({ refund_limit: 1000 }), "plain_deal", {
+        entity_key: "d1",
+        fields: {},
+        press_id: randomUUID(),
+      }),
+    );
+    await requester(`attributes='${JSON.stringify(now)}'`, id);
+    expect(await take(id)).toBe(goes ? id : null);
+    expect(await state(id)).toEqual(
+      goes
+        ? { status: "sending", reason: null }
+        : { status: "failed", reason: "access_changed" },
+    );
+  });
+
+  it("ends a send when a list became a number", async () => {
+    const id = await queued(
+      await run(await holding({ markets: [] }), "plain_deal", {
+        entity_key: "d1",
+        fields: {},
+        press_id: randomUUID(),
+      }),
+    );
+    await requester(`attributes='{"markets":1000}'`, id);
+    expect(await take(id)).toBeNull();
+  });
+
+  it("stands for no market where `within` names it", async () => {
+    const refused = await run(await holding({ markets: 1000 }), "make_deal", {
+      fields: { market: "DK" },
+      press_id: randomUUID(),
+    });
+    expect(refused.status).toBe(403);
+    expect(await body(refused)).toMatchObject({
+      error: "actions.outside_within",
+      rule: "one of your markets: you have none",
+    });
+    expect(await count()).toBe(0);
   });
 });
 

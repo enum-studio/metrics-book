@@ -85,6 +85,10 @@ refused (`actions.outside_within`), through every door.
 
 `roles:` says who sees the button. A rule such as "open orders, in your own market, up to
 1,000" is a Cerbos policy of the action's own. Three files make one.
+`mb access policies new refund` writes the last two, to change into your rule. Run it
+after the action says `policy` and `decide_on`, and the rule has a condition for each
+value listed there. Without them it lets in every person with the role, so it narrows
+nothing yet. `mb check` warns until you write the rule's sentence.
 
 ```yaml
 # actions/refund.yml
@@ -174,7 +178,7 @@ triple-quoted string.
 | `R.attr.row.<dimension>` | the row's column, read as the person |
 | `R.attr.does` | `create`, `read`, `update` or `delete`. For a record, what this request does: hiding is `delete`, and setting a budget is `update`, since its period may hold one already |
 | `R.attr.name`, `roles`, `target_kind`, `entity`, `connection` | the action itself |
-| `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values |
+| `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values: a list of text, or one number |
 | `P.attr.principal_kind` | `person` or `service_account` |
 | `P.attr.email` | a person's address, only where their sign-in verified it |
 | `P.attr.via`, `P.attr.asked_via` | the door: `browser`, `cli`, `assistant` or `api`. `cli` may be a person or their agent |
@@ -185,13 +189,48 @@ with `!has(...)`: a masked column and an untyped field look the same to a policy
 `!has(R.attr.row.status) || R.attr.row.status == "open"` says yes to everyone who may not see
 the status.
 
+**A limit may belong to the person.** An assigned value may be one number, so one rule
+serves everyone, with 1,000 for support and 5,000 for a lead:
+
+```yaml
+              - expr: R.attr.fields.amount <= P.attr.refund_limit
+```
+
+Give the field `min: 0`, as `amount` has above. Without it any negative amount passes.
+
+An admin gives it with the person's other values, in the file of
+`mb access assignments create --attributes limits.json`, and a service account has it under
+`attributes` in `access/service_accounts.yml`:
+
+```json
+{"markets": ["DK"], "refund_limit": 1000}
+```
+
+**An assigned number is always a ceiling: the most this person may.** Of several assignments
+the largest number counts. Write a minimum in the policy itself, such as
+`R.attr.fields.margin >= 10.0`: `R.attr.fields.margin >= P.attr.lowest_margin` would ask for
+more with each assignment, and `mb check` warns about it where a rule's condition compares the
+two plainly (`actions.assigned_minimum`).
+
+Somebody without the number is refused by the rule that needs it. A missing number is neither
+no limit nor 0. `mb access people explain ADDRESS` shows the number that holds and the rule that
+gives it. A test gives one to its principals:
+`attr: {principal_kind: person, refund_limit: 1000}`. A row rule and `within` read lists, and
+find nothing in a number.
+
+**A name that is a number in one assignment and a list in another has no value**, so one more
+assignment can take a value away. A plain rule then refuses. A guard would lift the limit
+instead: `!has(P.attr.refund_limit) || R.attr.fields.amount <= P.attr.refund_limit` holds such a
+person to nothing, and so does one on `type(P.attr.refund_limit)`. Never guard an assigned value.
+
 **A refusal can say why.** `output` is a fixed sentence, written as a CEL string: a quoted
 string inside quotes. The person gets it with `actions.refused` (403). A sentence built
 from values is refused by `mb check`, since it could tell what the person may not see.
 
 **Asked again before it is sent.** A send with `policy`, or with a field with `within`,
 waits until the api has asked again with the person's roles, their assigned values and the
-row as they are by then. If it is no longer allowed, the send fails as `access_changed`.
+row as they are by then. A limit that was lowered since the press ends it too, and a raised
+one does not. If it is no longer allowed, the send fails as `access_changed`.
 When nobody can say, because the warehouse or Cerbos does not answer, it is asked again
 until the send is ten minutes old (`grant_expired`).
 An action without `policy` is decided as before.
@@ -209,8 +248,52 @@ policy is never asked about. Hide those one at a time first.
 | `actions.policy_untested` | no test expects `EFFECT_ALLOW`, or none expects `EFFECT_DENY`, of `submit` on a resource with that `policyVersion` |
 | `actions.decide_on_missing` | the policy reads a value that `decide_on` does not list |
 | `actions.decide_on_unused` | `decide_on` lists a value that the policy never reads |
+| `actions.assigned_minimum` | a warning: the policy asks for at least an assigned number, which is always the most |
+| `actions.policy_placeholder` | a warning: a rule still has the sentence `mb access policies new` wrote |
 
 A policy changes in git with a reviewer. Propose the rule with its tests; a person merges it.
+
+### Ask whether someone may
+
+```bash
+mb actions can refund --role support --attr markets=DK \
+  --field amount=800 --row status=open --row country=DK --json
+```
+
+It asks the pinned Cerbos the two questions the api asks, `run` and then `submit`, from the
+project's files. It needs Docker and no stack, and sends nothing. It exits 0 for yes and 1
+for no.
+
+| Option | What it gives |
+|---|---|
+| `--role support` | a role they hold; repeat for each |
+| `--attr markets=DK,SE` | an assigned value, as a list of text |
+| `--number refund_limit=1000` | an assigned value that is a number, at most 9007199254740991 |
+| `--field amount=800` | what they type, read in the field's own type |
+| `--row status=open` | a column under `decide_on.row`, as the person sees it |
+| `--email`, `--id`, `--via`, `--service-account` | who asks and through which door: `browser` when left out, `api` for a service account, which never comes through a browser |
+| `--does update` | what the request does, for an action on a record |
+
+| In the answer | What it says |
+|---|---|
+| `allowed` | `true`, `false`, or `null` where a value is missing |
+| `decided_by` | `roles`, `within` or `policy`, or `fields` where only a required field was left out |
+| `policy`, `rules`, `says` | the policy, each rule that spoke, and the sentence the person gets. A rule is named when it has a `name` and an `output` |
+| `missing` | the options that would give what the policy reads and you left out, and each required field (`actions.value_missing`) |
+| `questions` | what Cerbos was asked, word for word |
+| `not_asked` | what the api checks besides: whether they may query the dataset and see the row, and the limits of each field |
+
+A value the policy reads and you left out gives no answer, even where Cerbos said yes without
+it: a rule with a `has()` guard says yes only because it did not hear the value. Say that there
+is none with nothing after the `=`, as in `--field note=`, `--row country=`, `--attr markets=`
+or `--number refund_limit=`. Cerbos is then asked without it, as the api asks where there is
+none. A required field must have a value. `--attr markets=[]` is different: the person holds
+the list, and it is empty.
+
+A name that no file has is refused with the nearest one, and is never a no.
+
+A whole example, a refund with a limit, is in `examples/ecommerce/demo/refund_order` of the
+Metrics Book repository.
 
 ## Running it
 

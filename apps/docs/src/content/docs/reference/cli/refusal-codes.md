@@ -244,6 +244,8 @@ and add a line under Changes. Do not delete the row.
 | `semantic.tag_count` | current |
 | `semantic.tag_value` | current |
 | `semantic.unique_source_other_fact` | current |
+| `actions.assigned_minimum` | current |
+| `actions.cerbos_unavailable` | current |
 | `actions.decide_on_missing` | current |
 | `actions.decide_on_unused` | current |
 | `actions.delete_unconfirmed` | current |
@@ -261,6 +263,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.owners_not_owned` | current |
 | `actions.policy_invalid` | current |
 | `actions.policy_missing` | current |
+| `actions.policy_placeholder` | current |
 | `actions.policy_untested` | current |
 | `actions.read_writes` | current |
 | `actions.test_failed` | current |
@@ -274,6 +277,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.unknown_policy_tag` | current |
 | `actions.unknown_record_type` | current |
 | `actions.unscoped` | current |
+| `actions.value_missing` | current |
 | `actions.within_unknown` | current |
 | `alerts.channel_closed` | current |
 | `alerts.channel_policy_tag` | current |
@@ -399,6 +403,8 @@ and add a line under Changes. Do not delete the row.
 | `access.password_other_provider` | current |
 | `access.password_sign_in_off` | current |
 | `access.policies_overwrite` | current |
+| `access.policy_exists` | current |
+| `access.policy_name` | current |
 | `access.recovery_local_only` | current |
 | `access.scope_required` | current |
 | `access.self_suspend` | current |
@@ -802,9 +808,17 @@ and add a line under Changes. Do not delete the row.
 | `shell.part_choice` | current |
 | `shell.part_unknown` | current |
 | `shell.screen_audience` | current |
+| `shell.screen_off` | current |
 | `shell.section_unknown` | current |
 | `shell.sections_without_ui` | current |
 | `shell.setting_unknown` | current |
+| `shell.template_behind` | current |
+| `shell.template_class` | current |
+| `shell.template_exists` | current |
+| `shell.template_literal` | current |
+| `shell.template_missing` | current |
+| `shell.template_name` | current |
+| `shell.template_unsafe` | current |
 | `shell.unknown_default` | current |
 | `sign_in_line_control_character` | current |
 | `sign_in_line_length` | current |
@@ -1337,6 +1351,15 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `actions.value_missing` and `actions.cerbos_unavailable` added for
+  `mb actions can`: a value the answer rests on was not given, and the pinned Cerbos
+  could not be asked. `access.policy_exists` and `access.policy_name` added for
+  `mb access policies new`. `actions.refused` and `actions.outside_within` are also a no
+  of `mb actions can`.
+- 2026-12-23: `actions.policy_placeholder` added, a warning: a rule still has the sentence
+  `mb access policies new` wrote, so nobody finished it.
+- 2026-12-23: `actions.assigned_minimum` added, a warning: the policy of an action takes an
+  assigned number as a minimum, and it is the most a person may.
 - 2026-12-23: `actions.policy_missing`, `actions.policy_invalid`,
   `actions.policy_untested`, `actions.decide_on_missing` and
   `actions.decide_on_unused` added for an action with a policy of its own.

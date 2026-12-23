@@ -23,6 +23,14 @@ export default defineConfig([
     languageOptions: { globals: globals.node },
   },
   {
+    // The navigation scripts mb copies into a project run in the browser, in
+    // the frame of apps/web/src/shell/nav-frame.
+    files: ["apps/cli/src/metrics_book/assets/shell/*.js"],
+    languageOptions: {
+      globals: { document: "readonly", mb: "readonly", Anfra: "readonly" },
+    },
+  },
+  {
     files: ["apps/**/*.ts", "apps/**/*.tsx"],
     extends: [tseslint.configs.strictTypeChecked],
     languageOptions: {

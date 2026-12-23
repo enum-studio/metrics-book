@@ -3,10 +3,12 @@ core reads, checked against its JSON Schema in metrics_book/schemas."""
 
 import ipaddress
 import json
+import math
 import os
 import re
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from functools import cache
 from importlib import resources
 from pathlib import Path
@@ -123,14 +125,24 @@ def _pattern(
         yield ValidationError(f"does not match {pattern}")
 
 
+def _number(_checker: object, instance: object) -> bool:
+    if not isinstance(instance, int | float | Decimal) or isinstance(instance, bool):
+        return False
+    try:
+        return math.isfinite(instance)
+    except OverflowError:  # A whole number no double can hold.
+        return False
+
+
 # JSON Schema counts 1.0 as an integer, but a YAML 1.0 loads as a float, and
-# every integer here is typed int, so the file has to write it as one.
+# every integer here is typed int, so the file has to write it as one. A YAML .nan
+# passes any minimum and maximum, and the api takes neither it nor .inf as a number.
 _Validator = validators.extend(
     Draft202012Validator,
     validators={"pattern": _pattern},
     type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
         "integer", lambda _checker, instance: type(instance) is int
-    ),
+    ).redefine("number", _number),
 )
 
 

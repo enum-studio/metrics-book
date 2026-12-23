@@ -82,12 +82,64 @@ export function fieldOf(form: FormData, name: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** Attributes as lines of "name: value, value"; the database refuses a bad shape. */
-export function attributesOf(typed: string): Record<string, string[]> {
-  const attributes: Record<string, string[]> = {};
+export type Attributes = Assignment["attributes"];
+
+/** A number as JavaScript writes one, so what the form shows can be read back. */
+const NUMBER = /^-?\d+(\.\d+)?(e[+-]?\d+)?$/iu;
+
+/** A text as a person reads it: in quotes where it would pass for a number. */
+export const shownText = (text: string) =>
+  NUMBER.test(text) ? `"${text}"` : text;
+
+/** One attribute as the form's line, on one line whatever its text holds. */
+const lineOf = ([name, value]: [string, Attributes[string]]) =>
+  (typeof value === "number"
+    ? `${name} = ${String(value)}`
+    : `${name}: ${value.join(", ")}`
+  ).replace(/\s*\n\s*/gu, " ");
+
+/**
+ * Attributes as lines of "name: value, value" for a list and "name = 1000" for a
+ * number, by whichever sign comes first. The database refuses a bad shape.
+ *
+ * A line that still reads as one of `stored` keeps its name and value as they
+ * are, since a name may hold a sign and a text a comma. A changed line keeps the
+ * stored name it begins with.
+ */
+export function attributesOf(
+  typed: string,
+  stored: Attributes = {},
+): Attributes {
+  const attributes: Attributes = {};
+  const unchanged = Object.entries(stored);
+  const names = Object.keys(stored).sort((a, b) => b.length - a.length);
   for (const line of typed.split("\n")) {
-    const at = line.indexOf(":");
-    const name = (at < 0 ? line : line.slice(0, at)).trim();
+    const same = unchanged.findIndex(
+      (each) => lineOf(each).trim() === line.trim(),
+    );
+    if (same >= 0) {
+      for (const [name, value] of unchanged.splice(same, 1))
+        attributes[name] = value;
+      continue;
+    }
+    const known = names.find(
+      (name) =>
+        line.startsWith(name) && /^\s*[:=]/u.test(line.slice(name.length)),
+    );
+    const from = known?.length ?? 0;
+    const at = line.indexOf(":", from);
+    const equals = line.indexOf("=", from);
+    if (equals >= 0 && (at < 0 || equals < at)) {
+      const name = known ?? line.slice(0, equals).trim();
+      const value = line.slice(equals + 1).trim();
+      if (name === "" || !NUMBER.test(value))
+        throw new Error(
+          `"${line.trim()}" is not a name and a number. Write a number as refund_limit = 1000 and a list as markets: DK, SE.`,
+        );
+      attributes[name] = Number(value);
+      continue;
+    }
+    const name = known ?? (at < 0 ? line : line.slice(0, at)).trim();
     if (name === "") continue;
     attributes[name] =
       at < 0
@@ -101,7 +153,5 @@ export function attributesOf(typed: string): Record<string, string[]> {
   return attributes;
 }
 
-export const attributesText = (attributes: Record<string, string[]>) =>
-  Object.entries(attributes)
-    .map(([name, values]) => `${name}: ${values.join(", ")}`)
-    .join("\n");
+export const attributesText = (attributes: Attributes) =>
+  Object.entries(attributes).map(lineOf).join("\n");

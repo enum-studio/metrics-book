@@ -9,10 +9,18 @@
           },
           "attributes": {
             "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "A list of text, or one number, always a ceiling: the most this person or account may. At most 9007199254740991 either way."
             },
             "propertyNames": {
               "type": "string"
@@ -103,10 +111,18 @@
             "properties": {
               "attributes": {
                 "additionalProperties": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "description": "A list of text, or one number, always a ceiling: the most this person or account may. At most 9007199254740991 either way."
                 },
                 "propertyNames": {
                   "type": "string"
@@ -144,10 +160,18 @@
             "properties": {
               "attributes": {
                 "additionalProperties": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "description": "A list of text, or one number, always a ceiling: the most this person or account may. At most 9007199254740991 either way."
                 },
                 "propertyNames": {
                   "type": "string"
@@ -2945,10 +2969,18 @@
                 "properties": {
                   "attributes": {
                     "additionalProperties": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "description": "A list of text, or one number, always a ceiling: the most this person or account may. At most 9007199254740991 either way."
                     },
                     "propertyNames": {
                       "type": "string"
@@ -8443,10 +8475,18 @@
                           },
                           "attributes": {
                             "additionalProperties": {
-                              "items": {
-                                "type": "string"
-                              },
-                              "type": "array"
+                              "anyOf": [
+                                {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ],
+                              "description": "A list of text, or one number, always a ceiling: the most this person or account may. At most 9007199254740991 either way."
                             },
                             "propertyNames": {
                               "type": "string"
@@ -10033,10 +10073,18 @@
                               "properties": {
                                 "attributes": {
                                   "additionalProperties": {
-                                    "items": {
-                                      "type": "string"
-                                    },
-                                    "type": "array"
+                                    "anyOf": [
+                                      {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      {
+                                        "type": "number"
+                                      }
+                                    ],
+                                    "description": "A list of text, or one number, always a ceiling: the most this person or account may. At most 9007199254740991 either way."
                                   },
                                   "propertyNames": {
                                     "type": "string"
@@ -10587,10 +10635,18 @@
                         "properties": {
                           "attributes": {
                             "additionalProperties": {
-                              "items": {
-                                "type": "string"
-                              },
-                              "type": "array"
+                              "anyOf": [
+                                {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ],
+                              "description": "A list of text, or one number, always a ceiling: the most this person or account may. At most 9007199254740991 either way."
                             },
                             "propertyNames": {
                               "type": "string"
@@ -10640,12 +10696,20 @@
                     },
                     "attributes": {
                       "additionalProperties": {
-                        "items": {
-                          "type": "string"
-                        },
-                        "type": "array"
+                        "anyOf": [
+                          {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "description": "A list of text, or one number, always a ceiling: the most this person or account may. At most 9007199254740991 either way."
                       },
-                      "description": "The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does.",
+                      "description": "The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does. Of several rules the largest number holds. A name that is not here has no value, neither no limit nor 0: a policy that needs it refuses.",
                       "propertyNames": {
                         "type": "string"
                       },
@@ -58316,6 +58380,19 @@
                         "nav": {
                           "additionalProperties": false,
                           "properties": {
+                            "code": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "sha256": {
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["text", "sha256"],
+                              "type": "object"
+                            },
                             "hide": {
                               "items": {
                                 "type": "string"
@@ -58328,9 +58405,26 @@
                               },
                               "type": "array"
                             },
-                            "template": {
-                              "enum": ["side", "top", "none"],
+                            "place": {
+                              "enum": ["side", "top"],
                               "type": "string"
+                            },
+                            "size": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "template": {
+                              "anyOf": [
+                                {
+                                  "enum": ["side", "top", "none"],
+                                  "type": "string"
+                                },
+                                {
+                                  "pattern": "^shell\\/[a-z][a-z0-9_]*\\.js$",
+                                  "type": "string"
+                                }
+                              ]
                             }
                           },
                           "required": ["template", "hide", "order"],

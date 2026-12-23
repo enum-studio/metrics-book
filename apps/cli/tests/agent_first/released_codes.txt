@@ -10,6 +10,8 @@ access.password_other_provider
 access.password_sign_in_off
 access.person_required
 access.policies_overwrite
+access.policy_exists
+access.policy_name
 access.recovery_local_only
 access.scope_required
 access.self_suspend
@@ -17,8 +19,10 @@ access.sensitivity_tag_retired
 access.stale_revision
 access.target_unavailable
 action_not_found
+actions.assigned_minimum
 actions.batch_duplicate
 actions.batch_size
+actions.cerbos_unavailable
 actions.confirm_required
 actions.connection_not_yet
 actions.decide_on_missing
@@ -41,6 +45,7 @@ actions.outside_within
 actions.owners_not_owned
 actions.policy_invalid
 actions.policy_missing
+actions.policy_placeholder
 actions.policy_untested
 actions.press_id_required
 actions.press_reused
@@ -58,6 +63,7 @@ actions.unknown_operation
 actions.unknown_policy_tag
 actions.unknown_record_type
 actions.unscoped
+actions.value_missing
 actions.within_unknown
 alert_editors.not_member
 alert_editors.unknown_team
@@ -800,9 +806,17 @@ shell.link_placeholder
 shell.part_choice
 shell.part_unknown
 shell.screen_audience
+shell.screen_off
 shell.section_unknown
 shell.sections_without_ui
 shell.setting_unknown
+shell.template_behind
+shell.template_class
+shell.template_exists
+shell.template_literal
+shell.template_missing
+shell.template_name
+shell.template_unsafe
 shell.unknown_default
 sign_in_line_control_character
 sign_in_line_length

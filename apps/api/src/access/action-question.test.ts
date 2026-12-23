@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import {
   type Asker,
@@ -5,7 +6,8 @@ import {
   refusalSentence,
   submitQuestion,
 } from "./action-question.js";
-import type { CatalogAction } from "./page-catalog.js";
+import { cerbosPrincipal } from "./authorize.js";
+import { actionResource, type CatalogAction } from "./page-catalog.js";
 import type { Principal } from "./principal.js";
 
 const action: CatalogAction = {
@@ -182,4 +184,41 @@ it("passes on the rules' sentences and nothing else", () => {
   expect(said("Only open orders.", "Only open orders.", "Up to 1,000.")).toBe(
     "Only open orders. Up to 1,000.",
   );
+});
+
+// `mb actions can` puts the same questions together in Python and is held to the
+// same cases (apps/cli/tests/writes/test_actions_can.py).
+const shared = JSON.parse(
+  readFileSync(
+    new URL("../../test/action-questions.json", import.meta.url),
+    "utf8",
+  ),
+) as {
+  name: string;
+  action: CatalogAction & { policy: string };
+  does: "create" | "read" | "update" | "delete";
+  principal: Principal;
+  asker: Asker;
+  typed: Record<string, unknown>;
+  row: Record<string, string>;
+  run: unknown;
+  submit: unknown;
+}[];
+it.each(shared)("asks what mb actions can asks: $name", (each) => {
+  expect({
+    principal: cerbosPrincipal(each.principal),
+    resource: actionResource(each.action),
+    action: "run",
+  }).toEqual(each.run);
+  expect(
+    submitQuestion(
+      each.action,
+      each.action.policy,
+      each.does,
+      each.principal,
+      each.asker,
+      each.typed,
+      each.row,
+    ),
+  ).toEqual(each.submit);
 });

@@ -157,8 +157,10 @@ the team switch and the icons cross a frame as they are, and a link becomes an i
 the host looks up in the object it sent. The select and the section button are
 components, which a drawing in a frame does not get.
 
-A project chooses its navigation in `parts.nav` (`side`, `top`, `none`, what to
-hide and which lists come first). Hiding and `none` happen while the object is
+A project chooses its navigation in `parts.nav` (`side`, `top`, `none` or its own
+`shell/<name>.js`, what to hide and which lists come first). Its own script is drawn
+in a sandboxed frame (`GET /nav-frame`). `mb check` reads it for calls, storage and
+typed colours to help its maker; the frame and its policy are the boundary. Hiding and `none` happen while the object is
 made (`nav-contract/choice.ts`), so no template can show what was hidden. With the
 team switcher hidden no team counts as chosen, since nobody could leave one.
 `top` and its host (`nav-top.tsx`) load only for a project that chose them, so

@@ -7,7 +7,7 @@ import {
   type PageCatalog,
 } from "../access/page-catalog.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
-import type { Principal } from "../access/principal.js";
+import { assignedTexts, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import { actionKeyDimension, actionRowVisible } from "./action-row-scope.js";
@@ -137,7 +137,7 @@ export function createActionStatus({
       const value = scope.fields?.[field.name];
       return (
         typeof value === "string" &&
-        (principal.attributes[field.within] ?? []).includes(value)
+        assignedTexts(principal.attributes, field.within).includes(value)
       );
     });
     if (!narrowed) return {};

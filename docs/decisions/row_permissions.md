@@ -10,7 +10,7 @@ permission partner_units {
 }
 ```
 
-An administrator sets the principal's `business_units` attribute in Access or through the existing access commands. One value must match per rule. All declared rules must hold, including for an admin. A missing or empty assignment refuses the query. A country code is an ordinary business field. No location is inferred. The metric's audience description lists its field and attribute without publishing anyone's assigned values.
+An administrator sets the principal's `business_units` attribute in Access or through the existing access commands. One value must match per rule. All declared rules must hold, including for an admin. A missing or empty assignment refuses the query, and so does a number under that name. A country code is an ordinary business field. No location is inferred. The metric's audience description lists its field and attribute without publishing anyone's assigned values.
 
 ## Query evaluation
 

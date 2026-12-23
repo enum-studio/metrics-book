@@ -215,6 +215,10 @@ An action may have a policy of its own (`policy: refund`), for rules such as "up
   every door calls the same service. Besides the assigned values it has the person's email,
   `via` and `asked_via`, set last. The email is sent only where the sign-in verified it, or
   a rule such as "only my own" could be met with an address that is somebody else's.
+  `mb actions can` builds the same question in Python
+  (`apps/cli/src/metrics_book/project/action_questions.py`), so that it needs no api.
+  `apps/api/test/action-questions.json` holds both to the same cases. This stops being right
+  when the api's image has a command that asks, as the tests of an action are to use.
 - **It holds for a record's action too.** That one writes at once, so it is asked once. The
   policy hears what the request does: `delete` for a hide, `create` where the write can only
   add, else `update`, as for a budget, whose period may hold one. `replace` in a batch of
@@ -242,7 +246,7 @@ roles and values of that moment, and releases the send for 30 seconds or ends it
   Where the api takes longer than that, the younger send still leaves first, and under a
   steady queue of slow handlers the older one can run out its grant unsent.
 - **Every other action** keeps the check in the database: not suspended, and still every role
-  and assigned value of the press.
+  and assigned value of the press. A number that is lower now is lost; a higher one is not.
 
 What remains: the thirty seconds between the release and the send, and the time a handler
 runs after it. A send queued before a deployment that gives its action a policy leaves

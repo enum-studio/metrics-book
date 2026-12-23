@@ -18,11 +18,9 @@ import { Labelled, Modal } from "./modal";
 import { RolePicker, useRoles } from "./roles";
 import { BUTTON, INPUT, Refused, stamp } from "./ui";
 
-/** A rule's attributes as they are stored, unless their text was changed. */
+/** A rule's attributes, each as it is stored unless its line was changed. */
 const edited = (rule: Assignment | undefined, text: string) =>
-  rule !== undefined && text === attributesText(rule.attributes)
-    ? rule.attributes
-    : attributesOf(text);
+  attributesOf(text, rule?.attributes);
 
 const BEFORE_REMOVAL = "test-before-removal";
 
@@ -34,6 +32,7 @@ const BEFORE_REMOVAL = "test-before-removal";
  */
 function useChange(onDone: (result: AccessResult) => void) {
   const queryClient = useQueryClient();
+  const [unread, setUnread] = useState<Error | null>(null);
   const { mutate, ...change } = useMutation({
     mutationFn: (change: AccessChange) => changeAccess(change),
     onSettled: () => {
@@ -47,6 +46,19 @@ function useChange(onDone: (result: AccessResult) => void) {
   });
   return {
     ...change,
+    error: unread ?? change.error,
+    /** `read` makes the change of what was typed, or throws the sentence that refuses it. */
+    mutateTyped: (read: () => AccessChange) => {
+      let asked;
+      try {
+        asked = read();
+      } catch (error) {
+        setUnread(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
+      setUnread(null);
+      mutate(asked, { onSuccess: onDone });
+    },
     mutate: (asked: AccessChange) => {
       mutate(asked, { onSuccess: onDone });
     },
@@ -145,7 +157,7 @@ export function GiveAccess({
       error={change.error}
       onClose={onClose}
       onSubmit={() => {
-        change.mutate({
+        change.mutateTyped(() => ({
           kind: "create",
           ...(matcher === "email"
             ? { email: value.trim() }
@@ -155,7 +167,7 @@ export function GiveAccess({
           provider: provider.trim(),
           roles,
           attributes: edited(from, attributes),
-        });
+        }));
       }}
     >
       {kind === "rule" && (
@@ -230,7 +242,7 @@ function Attributes({
         Attributes
       </summary>
       <div className="mt-2">
-        <Labelled label="One per line, as name: value, value">
+        <Labelled label="One per line, as name: value, value or name = number">
           <textarea
             rows={3}
             className={`${INPUT} py-1.5`}
@@ -286,13 +298,13 @@ export function ChangeRoles({
       error={change.error}
       onClose={onClose}
       onSubmit={() => {
-        change.mutate({
+        change.mutateTyped(() => ({
           kind: "update",
           id: rule.id,
           revision: rule.revision,
           roles,
           attributes: edited(rule, attributes),
-        });
+        }));
       }}
       {...(onRemove !== undefined && {
         aside: (

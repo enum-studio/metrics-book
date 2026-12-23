@@ -1601,6 +1601,56 @@ file and grants no read or write operation.
   the api or the runner, takes a setting called `dataset` or `metric` for one:
   a setting hides no block and widens no export
   (`services/settings_security_test.ts`).
+- A project's own drawing of the navigation (`parts.nav.template: shell/<name>.js`,
+  `docs/specs/2026-12-23-parts-and-templates.md`, D4) runs in the same opaque
+  `srcdoc` frame, `sandbox="allow-scripts"`, inside a page of its own,
+  `GET /nav-frame`. Its host is `apps/web/src/shell/nav-frame/`.
+  **What it knows:** the navigation object of this person: the names and addresses
+  of the entries they may open, private apps, teams and their own saved things
+  among them, the counts with their words, and the brand. It gets no session, no
+  row, no metric's definition and nothing of the person but what those names say.
+  An app entry is in it only in the person's own browser session (D2).
+  **Its policy is tighter than a report's:** no script from a CDN, no
+  `unsafe-eval`, `connect-src 'none'`, images as `data:` alone. The nested frame
+  inherits it, and the document carries it too, since the SDK's own policy there is
+  wider. The brand's logo and the project's fonts are read by the page and written
+  in as `data:`. The host has one plugin of its own and answers two calls,
+  `nav.act` and `nav.key`: no query, export, record or action call exists, and
+  asking for one is refused by name.
+  **The press rule:** the script asks by the id of an entry, a tool or a team, or
+  to fold a group or the column. The host looks the id up in the object it last
+  sent and acts only on the reader's latest press inside that frame, one act for
+  one press, heard as for a block's `choose` above (`hearPresses`). An address, or
+  an id it was not given, is refused before the press is spent. A press on another
+  part of the page never counts, so the click that opened the menu or the page
+  gives it nothing. A new tab is the host's `window.open` on a path of this origin,
+  with `noopener`. The known limit of two Tabs above holds here too, and gives the
+  script the opening of one entry the person may open.
+  **Keys:** the runtime hands `/`, `[` and Cmd or Ctrl+K to the page under the
+  same press rule, and Escape while the page's focus is in the frame, which a
+  script cannot bring about behind an open dialog.
+  **What it cannot hide or hold:** the bar that says an administrator views as
+  someone, the account button, the sample data notice, the settings menu and the
+  catalog's lists are drawn by the host outside the frame. The name beside an entry
+  of a narrow column is the object's word, never the script's, and its place is held
+  to the frame. A script that throws, or draws nothing in 2 seconds that it could
+  be seen, is replaced by our own navigation. The frame is made again when the
+  person, their access, whom they view as or the script changes.
+  **What remains:** the script can draw anything in its own area, a false entry
+  with a field too. It can also send what it knows out in host names it chooses, a
+  little at a time: by a WebRTC lookup, which `docs/decisions/reports.md` measured,
+  by `preconnect`, and, measured in Chrome, by `dns-prefetch` or by sending its own
+  frame elsewhere, which looks the name up although the request is refused. Safari's
+  engine opens a connection for a `_blank` link. No policy or sandbox flag closes
+  these; D4 of the spec has the table. So the names, the counts and whatever a person
+  types there could leave that way. The script is reviewed with the project and
+  `shell/` has an owner; `mb check` refuses `RTCPeerConnection` in it and none of the
+  others. A script that never returns is not stopped: Chrome goes on and draws ours,
+  while Safari's engine freezes the tab, and a note in the browser draws ours on the
+  next load. A loop that starts later, in a handler, freezes that tab each time.
+  Where the brand pins a font, a request inside its package folder may also carry any
+  path or query to the CDN, whose logs the script's author does not read. Tests: `shell/nav-frame/mount_security_test.ts`,
+  `shell/nav-frame/frame_security_test.ts`, `shell/nav-frame/own_security_test.tsx`.
   The frame never gets a
   credential or an open connect-src. Page previews admit only the existing
   constant bearer-authenticated preview frame, and no action POST.
@@ -10993,6 +11043,7 @@ every way of naming a hidden object.
 | A person can learn whether someone else searched the same text in the last 5 minutes                                    | the query cache is shared by all callers, so a hit is faster than a miss, and `cached` would say so                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `cached` is never returned by a route; the timing signal is accepted: the vector is not secret and the question is not shown                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | A report audience is absent or changed in the api image                                                                 | the report catalog is generated from project metadata and carries each audience as an access input                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | the image carries the root-owned catalog snapshot; a security test checks that all example report audiences survive serialization                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B1: a report in a reader's browser can still send the rows it holds out                                                 | its frame runs the report's code beside the reader's results. Measured 2026-11-01 in Chromium 156 under the policy `docs/decisions/reports.md` gives `GET /report-frame`, against a local listener: images, the frame navigating itself and `fetch` are blocked, but a WebRTC STUN packet reaches any address the script names (Chromium does not recognize `webrtc 'block'`) and a `<script src>` reaches the CDNs. Inferred, not measured: rows can ride a STUN host name or a CDN URL, style and font requests reach their CDNs alike, and `dns-prefetch` leaks a name.                                                                                                                     | a report reaches `main` only through a reviewed pull request, so review reads it as code; `integrity` on its external scripts, which `mb check` is to require (issue 16), keeps a compromised CDN from changing a pinned library; an attacker on a CDN sees only what reaches that CDN; this acceptance covers a reader's browser, while the unattended jobs renderer is covered below. The records a script reads with `mb.records`, with their writers' names, leave the same way, up to what its reader may read of the declared types, and a script that draws a record field as markup gives that reach to whoever wrote the record. |
+| B1: a project's navigation script can send out the names and counts it draws | it runs in the reader's browser with the names of the entries they may open, private apps and teams among them, and their counts. Its policy refuses every request that carries data in a path or query, a pinned font's package folder apart, but the script can still put what it knows in host names it has looked up: by WebRTC, `preconnect`, `dns-prefetch` or sending its own frame elsewhere (P4's frame, above) | the script reaches `main` only through a reviewed pull request; it holds no rows, no session and no key; an entry the person may not open is never in the object, and an app only in their own session |
 | B3: anfra's log holds what failed queries quote, outside `audit_event`                                                  | `ANFRA_HIDE_ERROR_CAUSES` changes answers, not logs. Measured 2026-11-01 on 0.14.2 with it set: each failed request's `docker logs` line carries its whole error chain, including a data file's full path, the line of SQL at the error, and, on a syntax error, the AQL with its filter value. A value in a `WHERE` that was run did not appear, whether the query failed or not. Inferred, not reproduced: a database error that quotes a stored value lands there too. Inferred from upstream's docs and compose, the file not opened: `anfra.log` holds the same in `ANFRA_HOME`, a tmpfs, so in memory, gone at restart, with no rotation short of that 512 MiB mount.                    | compose rotates the docker log at 5 files of 10 MB (`compose_security_test.py`); reading it takes Docker on the VM, or `mb dev logs anfra` on a person's own machine, where an agent sees it too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | B2/B3: stored answers expose warehouse rows through the app database and backups                                        | pages and streamed CSV reuse a stored run; backup retention, WAL and temporary writes outlive or exceed the live-result limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 256 MiB per result and principal, 2 GiB per deployment, 24-hour read expiry and hourly deletion; an oversized arriving result aborts and is deleted as `answer_too_large`; each read checks access and is audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B2: a compromised api can read the names and states of every container's secrets and the four-character hints of jobs' tokens | the api is to show them, and can send what it reads to any internet host | at most four characters of a value a reviewer marked as a vendor's token, with at least 20 hidden; never the value, its length or its change mark |
@@ -12556,7 +12607,8 @@ all bindings and consumes the grant once before returning the sending row.
 An expired take marks the send failed with `grant_expired`. Taking a person's
 send also reads their access as it is then: when they are suspended, gone, or no
 longer hold a role or an assigned value they queued it with, it ends as
-`access_changed` and nothing is sent. The database reads those values itself as it
+`access_changed` and nothing is sent. A value that is a number, such as a limit, is held
+while it is no lower. The database reads those values itself as it
 queues the send (`requested_attributes`), and gaining one ends nothing. That is a moment
 after the api read what it decided with. A value taken away in between is not in the list,
 so its loss does not end the send. One that needs a release is asked about again. A service
@@ -14594,7 +14646,7 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   another person's page is refused before the app is looked at, so it says nothing of
   the app either.
 - **What it holds.** The person's id, address and name, the permissions they hold, and only
-  those assigned values the app's file asks for. It lives 60 seconds and names one origin.
+  those assigned values the app's file asks for, a number as an empty list. It lives 60 seconds and names one origin.
 - **What it opens here.** Alone, nothing. Beside the app's service account key it opens that
   app's declared reads for the person (below). Its header type is `mb-app+jwt` and its issuer is the base
   URL. `/api/v1` and `/api/mcp` take only `at+jwt` tokens of the issuer

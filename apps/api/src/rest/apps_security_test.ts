@@ -21,6 +21,7 @@ import {
   type Built,
   from,
   MCP,
+  migrator,
   pool,
   signIn,
   withApiKeys,
@@ -848,6 +849,21 @@ describe("the shell", () => {
     asked.length = 0;
     await shell(buyer.cookie, none.app);
     expect(asked.flat()).not.toContain("app");
+  });
+});
+
+it("tells an app of no number a person was given", async () => {
+  const person = await personOf(
+    await signIn(built, ["buyer"], { regions: ["north"] }),
+  );
+  await migrator.query(
+    `update access_assignment a set attributes='{"markets":1000,"regions":["north"]}' from "user" u where u.id=$1 and a.email=u.email`,
+    [person.id],
+  );
+  const { token } = (await (await ask(person)).json()) as { token: string };
+  expect(decodeJwt(token).attributes).toEqual({
+    markets: [],
+    regions: ["north"],
   });
 });
 

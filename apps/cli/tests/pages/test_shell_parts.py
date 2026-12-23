@@ -100,8 +100,27 @@ def found(root: Path) -> dict[str, Problem]:
         (
             {"nav": {"template": "shell/tabs.js"}},
             "parts.nav.template",
+            "shell.template_missing",
+            "Run mb shell template new tabs",
+        ),
+        (
+            {"nav": {"template": "shell/Tabs.js"}},
+            "parts.nav.template",
             "shell.part_choice",
-            "Use side, top or none",
+            "Name the file shell/<name>.js: lower case letters, digits and "
+            "underscores, a letter first",
+        ),
+        (
+            {"nav": {"settings": {"place": "top"}}},
+            "parts.nav.settings.place",
+            "shell.part_choice",
+            "Remove place",
+        ),
+        (
+            {"nav": {"template": "top", "settings": {"size": 64}}},
+            "parts.nav.settings.size",
+            "shell.part_choice",
+            "Remove size",
         ),
         (
             {"home": {"screen": {"url": "https://example.com"}}},
@@ -178,6 +197,35 @@ def test_a_replacement_fewer_people_may_open_is_warned_not_refused(
     assert json.loads(page_catalog_json(page_project))["shell"]["parts"] == {
         "screens": {"home": {"page": path}}
     }
+
+
+def test_a_front_page_that_is_not_there_stops_the_build(page_project: Path) -> None:
+    choose(page_project, {"goals": {"screen": {"page": "partners/overvew"}}})
+
+    with pytest.raises(RefusalError) as refused:
+        page_catalog_json(page_project)
+
+    assert [(r.code, r.field) for r in refused.value.refusals] == [
+        ("pages.unknown_page", "parts.goals.screen.page")
+    ]
+
+
+@pytest.mark.parametrize("off", ["goals", "pages"])
+def test_a_front_screen_that_nobody_gets_is_said(page_project: Path, off: str) -> None:
+    shell = page_project / "shell.yml"
+    choose(page_project, {"goals": {"screen": {"page": "partners/overview"}}})
+    document = yaml.safe_load(shell.read_text())
+    document["ui"] = {"sections": {"off": [off]}}
+    shell.write_text(yaml.safe_dump(document, sort_keys=False))
+
+    problem = found(page_project)["parts.goals.screen"]
+
+    assert (problem.code, problem.severity, problem.value) == (
+        "shell.screen_off",
+        "warning",
+        off,
+    )
+    page_catalog_json(page_project)
 
 
 def test_the_catalog_carries_the_parts_as_chosen(page_project: Path) -> None:
@@ -274,7 +322,13 @@ def test_help_parts_nav_says_every_setting_and_rule_with_its_check() -> None:
     assert code == 0
     for name, setting in definition["settings"].items():
         assert f"- {name} " in body
-        assert ", ".join(setting["of"]) in body
+        if "of" in setting:
+            assert ", ".join(setting["of"]) in body
+    assert "with place side 56 to 480, default 256" in body
+    for each in definition["runtime"]:
+        assert f"- {each['call']}: " in body
+    for each in definition["checks"]:
+        assert f"- {each['code']}: " in body
     for rule in definition["rules"]:
         line = next(
             each for each in body.splitlines() if each.startswith(f"- {rule['id']}:")

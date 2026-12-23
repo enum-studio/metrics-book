@@ -28,6 +28,14 @@ Spec: `docs/specs/2026-10-30-phase-8-screens.md`. Standards:
   row needs goes into the object first, never a query in a template. What a
   project hides or moves (`parts.nav`) is applied to the object, and a replaced
   front screen is `front-screen.tsx`.
+  A project's own drawing (`shell/<name>.js`) runs in a sandboxed frame,
+  `nav-frame/`: `mount.ts` is what the script gets and may ask, `frame.tsx` does
+  what a press asked for, and `own.tsx` stands it beside, over or in the phone's
+  menu, with ours when it fails. It loads only for such a project: nothing else
+  imports the folder but the two `lazy` lines in `nav.tsx`. A new thing the script
+  may ask for is a case in `actOf`, found in the object it was sent, with its
+  refusal in `mount_security_test.ts`. The scripts a project starts from are
+  `apps/cli/src/metrics_book/assets/shell/`; `shipped-browser.test.ts` draws them.
 - `src/charts/`: ECharts, with only the chart types and components screens
   use, and the chart theme read from the palette.
 - `src/api/`: the app's `api` instance of `@metrics-book/client`

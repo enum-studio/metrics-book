@@ -639,7 +639,7 @@ function drawingRect(
 }
 
 /** The brand, the kit's look and its fonts a frame draws with. */
-function useFrameLook() {
+export function useFrameLook() {
   const { data: brand, error: brandError } = useQuery(brandQuery);
   // A kit or a kit block that breaks the rule fails this block alone, not
   // the whole SPA: both are checked here, before the frame draws.

@@ -9,6 +9,7 @@ import {
   accessRolesQuery,
   expired,
   personAccessQuery,
+  shownText,
   type AccessRoles,
   type Assignment,
   type PersonAccess,
@@ -219,7 +220,7 @@ function Source({
 }: {
   title: string;
   roles: readonly string[];
-  attributes: Readonly<Record<string, readonly string[]>>;
+  attributes: Assignment["attributes"];
   action?: ReactNode;
   children?: ReactNode;
 }) {
@@ -250,9 +251,12 @@ function Source({
         </ul>
       )}
       {teams.length > 0 && <p>Team: {teams.map(nameOf).join(", ")}</p>}
-      {Object.entries(attributes).map(([name, values]) => (
+      {Object.entries(attributes).map(([name, value]) => (
         <p key={name} className="text-meta text-ink-secondary">
-          {sentence(name)}: {values.join(", ") || "none"}
+          {sentence(name)}:{" "}
+          {typeof value === "number"
+            ? value
+            : value.map(shownText).join(", ") || "none"}
         </p>
       ))}
       {children}
@@ -374,7 +378,8 @@ export function PersonPanel({
               <h3 className="section-title">What this person can do</h3>
               <Hint about="what this person can do">
                 The answer the access policies give now, and beside each line
-                the role or rule that gives it.
+                the role or rule that gives it. A limit nobody gave them is not
+                listed, and an action that needs one refuses them.
                 {find("viewer") !== undefined &&
                   " For a viewer, what every viewer can open, run or write is left out."}
               </Hint>

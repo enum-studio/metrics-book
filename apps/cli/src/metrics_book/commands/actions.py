@@ -1,6 +1,7 @@
 import json
 import sys
 from dataclasses import replace
+from enum import StrEnum
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Annotated, Any
@@ -15,6 +16,7 @@ from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import ProjectError, load_project, validate
 from metrics_book.project.action_kinds import action_facts
+from metrics_book.project.action_questions import Asker, Door
 from metrics_book.project.action_tests import run_action_tests
 from metrics_book.project.writes import SCHEMAS, read_writes
 from metrics_book.remote import JsonObject
@@ -23,7 +25,9 @@ from metrics_book.remote.contracts import json_value
 from metrics_book.remote.options import DryRunOption, JsonOption, UrlOption
 from metrics_book.remote.results import remote_result
 
-app = typer.Typer(help="List declared actions and run them as your signed-in identity.")
+app = typer.Typer(
+    help="List declared actions, ask who may run them, and run them as yourself."
+)
 
 
 @app.command("list")
@@ -131,6 +135,228 @@ def test_action(
             )
             for test in tests
         ),
+    )
+
+
+CAN_CODES = (
+    codes.ACTIONS_CERBOS_UNAVAILABLE,
+    codes.ACTIONS_OUTSIDE_WITHIN,
+    codes.ACTIONS_POLICY_INVALID,
+    codes.ACTIONS_POLICY_MISSING,
+    codes.ACTIONS_REFUSED,
+    codes.ACTIONS_UNKNOWN,
+    codes.ACTIONS_VALUE_MISSING,
+    codes.USAGE,
+    *codes.SHARED,
+)
+
+
+def _named_values(option: str, entries: list[str] | None) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for entry in entries or []:
+        name, separator, value = entry.partition("=")
+        if not separator or not name or name in found:
+            raise refuse(
+                codes.USAGE,
+                f"{option} takes name=value, each name once",
+                field=option,
+                value=entry,
+                suggestion=f"Write {option} {name or 'name'}=<value> once.",
+                exit_code=2,
+            )
+        found[name] = value
+    return found
+
+
+class Via(StrEnum):
+    browser = "browser"
+    cli = "cli"
+    assistant = "assistant"
+    api = "api"
+
+
+class RecordDoes(StrEnum):
+    create = "create"
+    update = "update"
+    delete = "delete"
+
+
+@app.command("can")
+@refusing("actions can", CAN_CODES)
+def can(
+    name: Annotated[str, typer.Argument(help="The action: the file stem in actions/.")],
+    role: Annotated[
+        list[str], typer.Option("--role", help="A role they hold; repeat for each.")
+    ],
+    attr: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--attr",
+            help="name=a,b: an assigned value, as a list of text; name= for none, "
+            "name=[] for an empty list; repeat.",
+        ),
+    ] = None,
+    number: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--number",
+            help="name=1000: an assigned value that is a number; name= for none; "
+            "repeat.",
+        ),
+    ] = None,
+    field: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--field", help="name=value: what they type; name= for none; repeat."
+        ),
+    ] = None,
+    row: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--row",
+            help="name=value: a column of the row under decide_on; name= for one that "
+            "is empty or masked; repeat.",
+        ),
+    ] = None,
+    email: Annotated[
+        str | None,
+        typer.Option(help="The address their sign-in verified; '' for none."),
+    ] = None,
+    person_id: Annotated[
+        str | None, typer.Option("--id", help="Their id, for a policy that reads it.")
+    ] = None,
+    via: Annotated[
+        Via | None,
+        typer.Option(
+            help="The door they come through. Default: browser, or api for a service "
+            "account."
+        ),
+    ] = None,
+    service_account: Annotated[
+        bool, typer.Option("--service-account", help="Ask for a service account.")
+    ] = False,
+    does: Annotated[
+        RecordDoes | None,
+        typer.Option(
+            help="What the request does, for an action on a record. Default: a new one."
+        ),
+    ] = None,
+    project: Annotated[
+        Path | None,
+        typer.Option(
+            "--project", help="A folder in the project. Default: the working directory."
+        ),
+    ] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Say whether someone may run an action with these values, and which rule says so.
+
+    Asks the pinned Cerbos what the api asks, from the project's files: `run` of
+    the policy all actions share, then `submit` of the action's own policy. No
+    stack runs, nothing is sent and nothing is written. Exits 0 for yes and 1 for no.
+
+    A value the policy reads and you left out is named (actions.value_missing), and
+    `allowed` is null, whatever Cerbos said without it. So is a required field. Say
+    that there is none with nothing after the =, as in --row country=: Cerbos is then
+    asked without it, as the api asks where there is none. The rule is named when
+    it has a `name` and an `output`. `questions` holds what Cerbos was asked, and
+    `not_asked` what the api checks besides, such as whether they may see the row.
+
+    Example: mb actions can refund --role support --attr markets=DK
+    --field amount=800 --row status=open --row country=DK --json
+
+    Refusal codes: actions.refused, actions.outside_within, actions.value_missing,
+    actions.cerbos_unavailable, actions.policy_missing, actions.policy_invalid,
+    actions.unknown.
+    """
+    from metrics_book import action_answers
+
+    if service_account and email is not None:
+        raise refuse(
+            codes.USAGE,
+            "A service account has no address",
+            field="--email",
+            value=email,
+            suggestion="Leave out --email, or --service-account.",
+            exit_code=2,
+        )
+    if service_account and via is Via.browser:
+        raise refuse(
+            codes.USAGE,
+            "A service account signs in to no browser",
+            field="--via",
+            value=via.value,
+            suggestion="Leave out --via: a service account comes through the api.",
+            exit_code=2,
+        )
+    door: Door = via.value if via else ("api" if service_account else "browser")
+    try:
+        root = load_project(project).root
+        action, kind = action_answers.load_action(root, name)
+        if kind is not None and does is not None:
+            raise refuse(
+                codes.USAGE,
+                f"{name} does {kind}, as its file says",
+                field="--does",
+                value=does,
+                suggestion="Leave out --does: it is for an action on a record.",
+                exit_code=2,
+            )
+        found = action_answers.answer(
+            root,
+            action,
+            kind or (does.value if does else action_answers.record_does(root, action)),
+            Asker(
+                person_id or action_answers.UNNAMED,
+                "service_account" if service_account else "person",
+                list(dict.fromkeys(role)),
+                action_answers.assigned_values(
+                    root,
+                    action,
+                    _named_values("--attr", attr),
+                    _named_values("--number", number),
+                ),
+                email,
+                door,
+                door,
+            ),
+            action_answers.typed_fields(action, _named_values("--field", field)),
+            action_answers.row_values(root, action, _named_values("--row", row)),
+        )
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    by = f"the policy {found.policy}" if found.policy else found.decided_by
+    named = ", ".join(rule.name for rule in found.rules)
+    by += f", rule {named}" if named else ""
+    if found.allowed is None:
+        text = "missing: " + ", ".join(found.missing)
+        text += ". The answer rests on it. Give each one. Nothing after the = says "
+        text += "that there is none, but a required field needs a value."
+    elif found.allowed:
+        text = f"yes: {by}"
+    else:
+        text = f"no: {by}. " + " ".join(each.rule for each in found.refusals)
+    emit(
+        "actions can",
+        Result(
+            refusals=found.refusals,
+            details={
+                "action": name,
+                "allowed": found.allowed,
+                "decided_by": found.decided_by,
+                "policy": found.policy,
+                "rules": [
+                    {"name": rule.name, "says": rule.says} for rule in found.rules
+                ],
+                "says": found.says,
+                "missing": list(found.missing),
+                "not_asked": list(action_answers.NOT_ASKED),
+                "questions": list(found.questions),
+            },
+        ),
+        json_output=json_output,
+        text=text,
+        complaint=text,
     )
 
 

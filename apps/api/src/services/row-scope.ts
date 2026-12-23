@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Queryable } from "./freshness.js";
-import type { Principal } from "../access/principal.js";
+import { assignedTexts, type Principal } from "../access/principal.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { notFound, ServiceError } from "./service-error.js";
@@ -32,9 +32,9 @@ export function resolvedRowRules(
 ) {
   return (catalog.rowRules?.(dataset) ?? []).map((rule) => ({
     ...rule,
-    values: Object.hasOwn(principal.attributes, rule.attribute)
-      ? [...new Set(principal.attributes[rule.attribute])].sort()
-      : [],
+    values: [
+      ...new Set(assignedTexts(principal.attributes, rule.attribute)),
+    ].sort(),
   }));
 }
 export function rowScopeFingerprint(

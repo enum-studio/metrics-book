@@ -805,9 +805,9 @@ export async function credentialPrincipal(
       }
       principal.roles = [...declared.roles];
       principal.attributes = Object.fromEntries(
-        Object.entries(declared.attributes).map(([name, values]) => [
+        Object.entries(declared.attributes).map(([name, value]) => [
           name,
-          [...values],
+          Array.isArray(value) ? [...value] : value,
         ]),
       );
     }

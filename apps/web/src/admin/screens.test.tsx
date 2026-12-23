@@ -595,6 +595,46 @@ it("sends a rule's own attributes back with a change of its roles, and never a r
   ]);
 });
 
+it("shows a number, sends it back as one, and says when a typed one is none", async () => {
+  await openPeople(
+    [],
+    [
+      rule({
+        domain: "example.com",
+        attributes: { refund_limit: 1000, "team:north": ["Berg, Ida"] },
+      }),
+    ],
+    "/admin/access?tab=rules",
+  );
+  press("Everyone at example.com");
+  const text = front().querySelector("textarea");
+  if (text === null) throw new Error("The field is missing.");
+  const other = "team:north: Berg, Ida";
+  expect(text.value).toBe(`refund_limit = 1000\n${other}`);
+  const write = (value: string) => {
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set?.call(text, value);
+      text.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  write("refund_limit = a lot");
+  submit();
+  expect(sent()).toEqual([]);
+  expect(front().querySelector('[role="alert"]')?.textContent).toContain(
+    '"refund_limit = a lot" is not a name and a number.',
+  );
+  write(`refund_limit = 5000\n${other}`);
+  submit();
+  expect(sent()).toEqual([
+    expect.objectContaining({
+      attributes: { refund_limit: 5000, "team:north": ["Berg, Ida"] },
+    }),
+  ]);
+});
+
 it("keeps the revision that was on screen when the form opened", async () => {
   await openPeople(
     [],
@@ -1444,8 +1484,13 @@ it("shows what a person can do as the api answers it, and what gives each right"
     id: ID(1),
     email: "ann@example.com",
     roles: ["ops_reader"],
+    attributes: { refund_limit: 1000, store: ["1000"] },
   });
-  const domain = rule({ id: ID(2), domain: "example.com" });
+  const domain = rule({
+    id: ID(2),
+    domain: "example.com",
+    attributes: { refund_limit: 5000 },
+  });
   const none = { ...ROLE, role: undefined };
   const answer = {
     id: "ann",
@@ -1453,7 +1498,7 @@ it("shows what a person can do as the api answers it, and what gives each right"
     title: null,
     suspended: false,
     assignments: [own, domain],
-    attributes: {},
+    attributes: { refund_limit: 5000 },
     roles: ROLES.roles.filter(({ role }) =>
       ["viewer", "ops_reader"].includes(role),
     ),
@@ -1486,7 +1531,11 @@ it("shows what a person can do as the api answers it, and what gives each right"
       /^OperationsSees runs and system health.*Ops reader$/u,
     ),
     expect.stringMatching(/^Only these rowsRegion: eu/u),
+    "At mostRefund limit: 5000Everyone at example.com",
   ]);
+  // A text that reads as a number does not look like one.
+  expect(front().textContent).toContain('Store: "1000"');
+  expect(front().textContent).toContain("Refund limit: 1000");
   // A long list of pages starts folded, with nothing left unsaid.
   const pages = Array.from({ length: 12 }, (_, n) => `Page ${String(n)}`);
   act(() => {

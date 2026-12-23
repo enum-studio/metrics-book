@@ -557,7 +557,7 @@ export async function unmasks(
   grant: {
     kind?: "person" | "service_account";
     roles: string[];
-    attributes?: Record<string, string[]>;
+    attributes?: Principal["attributes"];
   },
 ): Promise<boolean> {
   if (grant.roles.length === 0) return false;

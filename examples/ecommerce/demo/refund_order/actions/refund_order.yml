@@ -1,0 +1,13 @@
+label: Refund order
+entity: fct_orders_base__orders.order
+fields:
+  - { name: amount, type: number, min: 1, required: true }
+target: { connection: shop, operation: refund_order }
+roles: [support, support_lead]
+confirm: true
+decide_on:
+  fields: [amount]
+  row:
+    - fct_orders_base__orders.financial_status
+    - fct_orders_base__orders.shipping_country_code
+policy: refund_order
