@@ -12,7 +12,7 @@ from typing import Any
 
 import psycopg
 
-from metrics_book.handlers.host import HandlerEnding
+from metrics_book.handlers.host import CallRecord, HandlerEnding
 from metrics_book.handlers.protocol import Channel
 from metrics_book.project import ProjectError
 from metrics_book.project.action_kinds import (
@@ -140,6 +140,7 @@ def deliver_pending(
     reason: str | None = "sender_failed"
     result: dict[str, list[dict[str, Any]]] | None = None
     ending: HandlerEnding | None = None
+    refusal: CallRecord | None = None
     try:
         raw = body.encode("utf-8")
         if not allowed:
@@ -193,6 +194,16 @@ def deliver_pending(
                 # whether it only reads. A GET does not: an update may call one.
                 refused = sent.status is not None and 400 <= sent.status < 500
                 reason = "destination_refused" if refused else "sender_failed"
+            if reason == "destination_refused":
+                # The reason alone does not tell a 422 from a 408, which may have been
+                # done, or from an address that was refused before anything was sent.
+                refusal = CallRecord(
+                    f"{name}.{operation}",
+                    sent.status,
+                    sent.elapsed_ms,
+                    not descriptor.reads,
+                    sent.began,
+                )
             if reason is None and declared.result:
                 # The service did what it was asked. Nothing below undoes that, so no
                 # failure here may read as one from before the call.
@@ -229,6 +240,12 @@ def deliver_pending(
                 else json.dumps(ending.result, ensure_ascii=False),
                 json.dumps(run_record(ending), ensure_ascii=False),
             ),
+        )
+    elif refusal is not None:
+        # Without a status of its own it is no handler's run, so nobody is shown one.
+        connection.execute(
+            "select public.action_send_finish(%s,'failed',%s,null::jsonb,%s::jsonb)",
+            (send_id, reason, json.dumps({"calls": [vars(refusal)]})),
         )
     elif result is None:
         connection.execute(

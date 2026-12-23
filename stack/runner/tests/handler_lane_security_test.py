@@ -44,6 +44,7 @@ from sync_sender_security_test import (
     transport,
 )
 
+from metrics_book.handlers import host
 from metrics_book.project import ProjectError, load_project
 from metrics_book.project.action_kinds import DeclaredAction, load_declared_action
 from metrics_book.project.action_tests import handler_process
@@ -55,6 +56,7 @@ from metrics_book_runner import (
     descendants,
     handler_lane,
     identity,
+    sync_sender,
     sync_worker,
 )
 from metrics_book_runner.action_lane import deliver_pending
@@ -189,7 +191,9 @@ def test_several_calls_make_one_action(
         ("crm.create", 201),
         ("crm.create", 204),
     ]
-    assert set(run["calls"][0]) == {"operation", "status", "ms"}
+    # Which of them write is the connection's word, never the handler's.
+    assert [each["write"] for each in run["calls"]] == [False, True, True]
+    assert set(run["calls"][0]) == {"operation", "status", "ms", "write", "started"}
 
 
 SPLIT = json.dumps("".join(f"\\u{ord(letter):04x}" for letter in TOKEN)).replace(
@@ -520,6 +524,103 @@ def test_only_a_run_that_wrote_is_unknown(
     assert run is not None and run["status"] == status
     # Never a second time.
     assert len(transport.requests) == sent
+
+
+@pytest.mark.parametrize("lost", ["answer", "sender"])
+def test_a_write_is_on_the_record_before_it_is_sent(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    lost: str,
+) -> None:
+    root = crm(
+        tmp_path,
+        "call('find')\ncall('create', path={'list': 1}, json={})\nreturn action.done()",
+    )
+    answers(monkeypatch, (200, b"[]"), None)
+    noted: list[tuple[str, int]] = []
+    record = host.CallRecord
+
+    def note(operation: str, status: int | None, ms: int, *flags: bool) -> object:
+        noted.append((operation, len(transport.requests)))
+        return record(operation, status, ms, *flags)
+
+    monkeypatch.setattr(host, "CallRecord", note)
+    if lost == "sender":
+        real = sync_sender.SyncSender.send
+
+        async def send(self: Any, *given: Any, **more: Any) -> Any:
+            sent = await real(self, *given, **more)
+            if len(transport.requests) == 2:
+                raise RuntimeError("synthetic")
+            return sent
+
+        monkeypatch.setattr(sync_sender.SyncSender, "send", send)
+    row, _, run = ran(database, root)
+    assert row == ("failed", "sender_failed")
+    # Written down while the service had only the read, and again when it was over.
+    assert noted == [
+        ("crm.find", 0),
+        ("crm.find", 1),
+        ("crm.create", 1),
+        ("crm.create", 2),
+    ]
+    assert run is not None
+    last = run["calls"][-1]
+    assert (last["operation"], last["status"]) == ("crm.create", None)
+    assert (last["write"], last["started"]) == (True, True)
+
+
+def test_a_sender_that_dies_with_a_write_out_leaves_no_record_that_lacks_it(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = crm(
+        tmp_path, "call('create', path={'list': 1}, json={})\nreturn action.done()"
+    )
+    answers(monkeypatch, (201, b""))
+    real = sync_sender.SyncSender.send
+
+    async def killed(self: Any, *given: Any, **more: Any) -> Any:
+        await real(self, *given, **more)
+        raise SystemExit(9)
+
+    monkeypatch.setattr(sync_sender.SyncSender, "send", killed)
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, load_declared_action(root, HANDLER).digest)
+        with handler_process() as channel, pytest.raises(SystemExit):
+            deliver_pending(connection, root, send_id, CREDENTIALS, channel=channel)
+        # As sync_worker.run_action ends the send of a child it lost.
+        connection.execute(
+            "select public.action_send_finish(%s,'failed','sender_failed')", (send_id,)
+        )
+        row = connection.execute(
+            "select s.status,s.reason,r.send_id from action_send s "
+            "left join action_send_result r on r.send_id=s.id where s.id=%s",
+            (send_id,),
+        ).fetchone()
+    assert len(transport.requests) == 1
+    # The api reads this as unknown. A record without the write would read as none.
+    assert row == ("failed", "sender_failed", None)
+
+
+def test_a_write_that_never_left_is_not_recorded_as_started(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = crm(
+        tmp_path, "call('create', path={'list': 1}, json={})\nreturn action.done()"
+    )
+
+    async def unreached(*_: Any, **__: Any) -> sync_sender.SendResult:
+        return sync_sender.SendResult("network", None, 0, 0, 0)
+
+    monkeypatch.setattr(sync_sender.SyncSender, "send", unreached)
+    row, _, run = ran(database, root)
+    assert row == ("failed", "destination_unavailable")
+    assert run is not None
+    assert [(each["write"], each["started"]) for each in run["calls"]] == [
+        (True, False)
+    ]
 
 
 def test_a_handler_may_end_well_after_a_5xx(

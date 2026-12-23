@@ -12804,8 +12804,10 @@ The sender child has a 15-second lifetime. Consuming a grant does not prove a
 destination accepted the write, and the API never resends it.
 
 `GET /api/v1/actions/sends/{id}` checks its own credential, audits the read,
-and returns status, closed reason and times to the requester (including
-principal kind) or an admin. Hidden, invalid and missing ids return the same
+and returns status, effect, closed reason and times to the requester (including
+principal kind) or an admin. The effect is one of four words. The api reads the run's
+record as the requester to decide it, so an admin is told the same word and never a
+call, a sentence or a result. Hidden, invalid and missing ids return the same
 not-found answer. It returns no connection declaration and no field value.
 The CLI and drawer poll this route; neither can create delivery authority.
 Proofs: `rest/actions-connection_security_test.ts`,
@@ -12814,7 +12816,8 @@ against real Postgres and Cerbos.
 
 **The boundary moved on 23 December 2026: a destination's answer is kept in the
 app database and read by a person.** `action_send_finish` stores a declared
-result and a handler's run record in `action_send_result`: at most 2 MiB and
+result, a handler's run record and the one refused call of an action without a
+handler (operation, HTTP status, time and two flags) in `action_send_result`: at most 2 MiB and
 512 KiB by constraint, deleted after 24 hours by the hourly recovery and the
 api's reconcile, left out of backups (`backup_reader` holds MAINTAIN, not
 SELECT) and readable by no role. `api_rw` reaches it through
@@ -13122,7 +13125,8 @@ no automatic resend occurs after an uncertain destination response. Once the chi
 has begun to write the request, a timeout, a broken connection, a 5xx, a redirect, an
 answer it cannot read or finds too large, or a failure while it reads the result of a 2xx is
 recorded as `sender_failed`, which tells the person to check the destination first. Only a
-4xx is `destination_refused`.
+4xx is `destination_refused`. A 408 is one too, but its `effect` is `unknown`, since the
+service may have done it.
 `destination_unavailable` means that nothing was sent; a failed token request is one. For
 an action with `does: read` it also covers a lost answer, since a repeat changes nothing.
 The action's file decides that, never the method: an update may call a GET.
@@ -13215,6 +13219,12 @@ What stands between the two, each on its own:
   call that writes was made and the handler's own code broke (`handler_failed`). In an
   action that does more than read, a `GET` counts as a write where its answer is neither
   a 2xx nor a 4xx. One that changes something and answers 2xx is not seen.
+- **What was done is never understated.** The trusted host notes each call before it
+  leaves, with whether the connection declares it a read; the handler has no say. A sender
+  that is killed stores no record, which reads as the effect `unknown`. `none` needs a
+  record in which no write started or each was refused with a 4xx other than 408, or a
+  reason that is only given where no write was made. This trusts the declaration: a `GET`
+  that changes something is no write here, so `none` can stand beside the status `unknown`.
 
 What it does not hold against:
 

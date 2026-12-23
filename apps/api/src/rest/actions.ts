@@ -212,7 +212,7 @@ export function actionRoutes(
           },
         ],
         description:
-          "Reads an action send's status, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, while they may still run the action on that row.",
+          "Reads an action send's status, effect, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. `effect` says what it did at the service: `none`, `part` (at least one write was done, and the run did not finish cleanly or another write was not done), `all`, or `unknown`, where nobody can tell. It is null before the send ended, and for a handler's done run once its record is gone, after 24 hours; a refusal then reads `unknown`. What counts as a write is what the connection does not declare as a read. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, each call with `write`, while they may still run the action on that row.",
       },
     ),
   );

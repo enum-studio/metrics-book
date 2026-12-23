@@ -635,7 +635,9 @@ def status(
     Wait polls pending or sending writes for up to 60 seconds. It never retries
     the write. A final pending answer means the write is still queued or sending.
     `unknown` means it may have gone through: check the service before doing it
-    again. Who sent it is also given the result, for 24 hours.
+    again. `effect` says what was done at the service: `none`, `part`, `all` or
+    `unknown`. After `part` a repeat does the done part twice. Who sent it is also
+    given the result, for 24 hours, and each call of a handler, with `write`.
 
     Example: mb actions status <send_id> --wait --json
     """

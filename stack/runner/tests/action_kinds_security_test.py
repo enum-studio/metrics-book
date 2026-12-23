@@ -250,6 +250,36 @@ def test_only_a_4xx_says_that_a_write_was_not_done(
     assert len(transport.requests) == 1
 
 
+@pytest.mark.parametrize("status", [408, 422])
+def test_a_refused_write_keeps_the_status_that_tells_a_408_from_a_refusal(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+) -> None:
+    answer_with(monkeypatch, "POST", "", status)
+    root = operation_project(tmp_path / "project")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, descriptor.digest)
+        assert deliver_pending(connection, root, send_id, CREDENTIALS)
+        row = connection.execute(
+            "select s.status,s.reason,r.result,r.run from action_send s "
+            "join action_send_result r on r.send_id=s.id where s.id=%s",
+            (send_id,),
+        ).fetchone()
+    assert row is not None and row[:3] == ("failed", "destination_refused", None)
+    [call] = row[3]["calls"]
+    assert row[3].keys() == {"calls"} and isinstance(call.pop("ms"), int)
+    assert call == {
+        "operation": "crm.create_task",
+        "status": status,
+        "write": True,
+        "started": True,
+    }
+
+
 def test_a_body_too_large_to_send_is_not_a_lost_answer(
     tmp_path: Path, transport: Receiver
 ) -> None:

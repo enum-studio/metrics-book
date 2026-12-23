@@ -131,14 +131,18 @@ const REASONS = [
 ] as const;
 type Reason = (typeof REASONS)[number];
 
-/** What to do about each way a send can end without being done. */
+/**
+ * What to do about each way a send can end without being done, where nothing the
+ * record says makes it untrue (`sendAdvice`).
+ */
 const ADVICE: Record<Reason, string> = {
   grant_expired: "Nothing was sent: it waited too long for the sender.",
   access_changed:
     "Nothing was sent: it was no longer allowed when it was about to be sent.",
   connection_changed: "Nothing was sent: the connection changed first.",
   destination_refused: "The service refused it.",
-  destination_unavailable: "The service could not be reached.",
+  destination_unavailable:
+    "The service was not reached, or its answer was lost. Nothing was changed.",
   request_refused: "The request did not pass the checks before sending.",
   response_too_large: "The service's answer was too large to read.",
   sender_failed:
@@ -162,14 +166,108 @@ export const sendRun = z.object({
       operation: z.string(),
       status: z.number().int().nullable(),
       ms: z.number().int(),
+      /** Not a read, by the connection's declaration. A run kept before this has none. */
+      write: z.boolean().optional(),
     }),
   ),
 });
+
+/** The calls as the sender wrote them down. One without its flags is not read. */
+const recordedCalls = z.object({
+  calls: z.array(
+    z.object({
+      status: z.number().int().nullable(),
+      write: z.boolean(),
+      /** False only where the sender knows that the call never left. */
+      started: z.boolean(),
+    }),
+  ),
+});
+
+const EFFECTS = ["none", "part", "all", "unknown"] as const;
+type Effect = (typeof EFFECTS)[number];
+/** What decides a send's effect, beside its status and reason. */
+type Did = {
+  /** One operation, where false is a handler. */
+  single: boolean;
+  /** The action only reads, and the sender lets it make no other call. */
+  reads: boolean;
+  /** The run's record as stored. Undefined where none is left. */
+  run: unknown;
+};
+
+const took = (status: number | null) =>
+  status !== null && status >= 200 && status < 300;
+/** A 408 is no refusal: the service may have done it and answered too late. */
+const refused = (status: number | null) =>
+  status !== null && status >= 400 && status < 500 && status !== 408;
+
+/**
+ * What a send did at the service. Where a write may have gone through it is never
+ * `none`: a wrong "nothing was done" makes a person do it a second time.
+ */
+export function sendEffect(
+  status: SendAnswer["status"],
+  reason: Reason | null,
+  { single, reads, run }: Did,
+): Effect | null {
+  if (status === "pending" || status === "sending") return null;
+  if (status === "done" && single) return "all";
+  const record = recordedCalls.safeParse(run);
+  if (!record.success) {
+    if (status === "done") return null;
+    // The sender gives this one reason to a 408 as well. Every other reason of a
+    // failed send says that no write was made.
+    return status === "failed" && (reads || reason !== "destination_refused")
+      ? "none"
+      : "unknown";
+  }
+  const writes = record.data.calls.filter((call) => call.write && call.started);
+  if (status === "done" && writes.every((call) => took(call.status)))
+    return "all";
+  if (writes.some((call) => took(call.status))) return "part";
+  return writes.every((call) => refused(call.status)) ? "none" : "unknown";
+}
+
+/** What to do about a send that was not done, in a sentence its effect bears out. */
+function sendAdvice(reason: Reason, effect: Effect | null, run: unknown) {
+  if (effect === "part")
+    return "Part of it was done. Check the service before doing the rest.";
+  if (effect === "unknown") return ADVICE.sender_failed;
+  const record = recordedCalls.safeParse(run);
+  const calls = record.success ? record.data.calls : undefined;
+  const stopped = "It stopped before anything was changed.";
+  switch (reason) {
+    case "sender_failed":
+      return calls?.some((call) => call.write && call.started)
+        ? "The service refused every change, and nothing was done."
+        : stopped;
+    case "destination_refused":
+      if (calls === undefined) return "It was refused. Nothing was changed.";
+      // An address the sender refused, or a handler that stopped by itself.
+      return calls.some((call) => call.started && !took(call.status))
+        ? ADVICE.destination_refused
+        : stopped;
+    case "destination_unavailable":
+      // The time ran out between two calls, or before the first.
+      return calls !== undefined && calls.at(-1)?.status !== null
+        ? stopped
+        : ADVICE.destination_unavailable;
+    default:
+      return ADVICE[reason];
+  }
+}
 
 export const sendAnswer = z.object({
   send_id: z.string(),
   /** `unknown`: it may have gone through, so it is not to be done again blindly. */
   status: z.enum(["pending", "sending", "done", "failed", "unknown"]),
+  /**
+   * What it did at the service: `none` nothing, `part` some of it, `all` all of it,
+   * `unknown` nobody can tell. Null before it ended, and for a handler's done run
+   * whose record is gone.
+   */
+  effect: z.enum(EFFECTS).nullable(),
   reason: z.enum(REASONS).nullable(),
   advice: z.string().nullable(),
   requested_at: z.string(),
@@ -193,23 +291,30 @@ export const sendAnswer = z.object({
 });
 export type SendAnswer = z.infer<typeof sendAnswer>;
 
-export function sendStatus(row: {
-  id: string;
-  status: string;
-  reason: string | null;
-  requested_at: Date;
-  started_at: Date | null;
-  finished_at: Date | null;
-}): SendAnswer {
+export function sendStatus(
+  row: {
+    id: string;
+    status: string;
+    reason: string | null;
+    requested_at: Date;
+    started_at: Date | null;
+    finished_at: Date | null;
+  },
+  did: Did,
+): SendAnswer {
   const reason = z.enum(REASONS).nullable().parse(row.reason);
+  const status = sendAnswer.shape.status.parse(
+    row.status === "failed" && reason === "sender_failed"
+      ? "unknown"
+      : row.status,
+  );
+  const effect = sendEffect(status, reason, did);
   return sendAnswer.parse({
     send_id: row.id,
-    status:
-      row.status === "failed" && reason === "sender_failed"
-        ? "unknown"
-        : row.status,
+    status,
+    effect,
     reason,
-    advice: reason === null ? null : ADVICE[reason],
+    advice: reason === null ? null : sendAdvice(reason, effect, did.run),
     requested_at: row.requested_at.toISOString(),
     started_at: row.started_at?.toISOString() ?? null,
     finished_at: row.finished_at?.toISOString() ?? null,

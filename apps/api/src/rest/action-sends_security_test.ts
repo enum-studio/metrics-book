@@ -491,6 +491,78 @@ it("gives the run of a handler to whoever asked", async () => {
   expect(await status(admin, id)).not.toHaveProperty("run");
 });
 
+const recorded = (status: number | null, write = true, started = true) => ({
+  operation: "crm.create_task",
+  status,
+  ms: 12,
+  write,
+  started,
+});
+const ended = async (cookie: string, reason: string, run: unknown) => {
+  const id = await sent(cookie, "send_task", task());
+  await take(id);
+  await consumer.query(
+    "select public.action_send_finish($1,'failed',$2,null::jsonb,$3::jsonb)",
+    [id, reason, JSON.stringify(run)],
+  );
+  return id;
+};
+
+it("tells whoever may see the status that a part was done, and only the requester the calls", async () => {
+  const cookie = await sender();
+  const id = await ended(cookie, "sender_failed", {
+    status: "unknown",
+    cause: "call_unanswered",
+    message: "A private sentence",
+    error: null,
+    calls: [recorded(201), recorded(null)],
+  });
+  const own = await status(cookie, id);
+  expect(own).toMatchObject({ status: "unknown", effect: "part" });
+  const shown = { operation: "crm.create_task", ms: 12, write: true };
+  expect(own.run).toMatchObject({
+    calls: [
+      { ...shown, status: 201 },
+      { ...shown, status: null },
+    ],
+  });
+  const seen = await status(
+    await signIn(built, ["admin", "account_manager"]),
+    id,
+  );
+  expect(seen).toMatchObject({ status: "unknown", effect: "part" });
+  expect(seen).not.toHaveProperty("run");
+  expect(JSON.stringify(seen)).not.toMatch(/create_task|private sentence/i);
+  const other = await status(await sender(), id);
+  expect(other).toMatchObject({ error: "action_not_found" });
+  expect(other).not.toHaveProperty("effect");
+  // Its record goes after a day, and then nobody can tell. Never that none was done.
+  await migrator.query(
+    "update action_send_result set kept_at=now()-interval '25 hours' where send_id=$1",
+    [id],
+  );
+  expect(await status(cookie, id)).toMatchObject({ effect: "unknown" });
+});
+
+it("never says that nothing was done where a write may have gone through", async () => {
+  const cookie = await sender();
+  const old = { operation: "crm.create_task", status: 404, ms: 12 };
+  for (const [reason, calls, effect] of [
+    ["sender_failed", [recorded(201), recorded(422)], "part"],
+    ["sender_failed", [recorded(422), recorded(null)], "unknown"],
+    ["sender_failed", [old], "unknown"],
+    ["destination_refused", [recorded(408)], "unknown"],
+    // These may say it.
+    ["destination_refused", [recorded(422)], "none"],
+    ["sender_failed", [recorded(null, false)], "none"],
+  ] as const) {
+    const answer = await status(cookie, await ended(cookie, reason, { calls }));
+    expect(answer).toMatchObject({ reason, effect });
+    // The sender's note on one operation is no handler's run.
+    expect(answer).not.toHaveProperty("run");
+  }
+});
+
 it("does not take a run for abandoned before the time its action may take", async () => {
   const cookie = await sender();
   const [short, long] = [

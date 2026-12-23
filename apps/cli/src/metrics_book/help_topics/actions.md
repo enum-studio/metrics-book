@@ -479,6 +479,21 @@ answers `actions.outcome_unknown`: look at the row before you send it again.
 with a `reason` and what to do (`advice`), or `unknown`. Unknown means it may have gone
 through: check the service before doing it again.
 
+`effect` says what the send did at the service, whatever its status:
+
+| `effect` | What it means |
+|---|---|
+| `none` | nothing was changed: no write was made, or the service refused every one |
+| `part` | at least one write was done, and another was not or the run broke off. Repeating it does that part twice |
+| `all` | everything it asked for was done |
+| `unknown` | nobody can tell. Check the service first |
+| `null` | it has not ended, or it is a handler's done run from more than 24 hours ago |
+
+A write is every call but a `GET` or an operation with `reads: true`. So say `reads: true`
+only of one that changes nothing: a `GET` that does is not counted. A refusal is a 4xx other
+than 408. After 24 hours the calls are forgotten, and a refused or partly done send reads
+`unknown`. The person who asked also sees each call of a handler in `run`, with `write`.
+
 **The result** is given with the status to the person who asked, for 24 hours, and to
 nobody else. It is not given to someone who no longer holds a value it was asked with. A
 column with a policy tag is masked or left out as it would be in a read.

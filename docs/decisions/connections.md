@@ -188,6 +188,11 @@ the caller, and the database holds one send per requester and press:
   it is refused. A send without a press is refused, so no caller can leave it out.
 - A send that may have gone through reads as `unknown`, with "check the service
   first", never as a plain failure to try again.
+- `effect` says what it did there. The sender writes down each call before it leaves,
+  with whether the connection declares it a read, and the api decides `none`, `part`,
+  `all` or `unknown` from that. The record is stored when the run ends, so a sender that
+  is killed leaves none, and that reads `unknown`. Where a write may have gone through,
+  it is never `none`.
 - The api holds `within` and a delete's confirmation, so no door can skip them. A
   delete is refused with the text of what goes and a value that stands for exactly
   those values; a screen or an agent shows the text and sends the value back.

@@ -103,6 +103,11 @@ class CallRecord:
     operation: str
     status: int | None
     ms: int
+    # Not a read, by the connection's own word. The handler has no say in it.
+    write: bool
+    # It may have reached the service. False only where the sender knows that it
+    # never left.
+    started: bool = True
 
 
 @dataclass(frozen=True)
@@ -290,6 +295,11 @@ def run_handler(
                     return ended("handler_timeout", "destination_unavailable")
                 started = time.monotonic()
                 status: int | None = None
+                left = True
+                write = not call.operation.reads
+                # Before it leaves, so nothing that goes wrong from here on can
+                # keep a call that was made off the record.
+                calls.append(CallRecord(call.name, None, 0, write))
                 unanswered: Reason = "sender_failed"
                 try:
                     reply = send(call, deadline)
@@ -310,18 +320,19 @@ def run_handler(
                     wrote = wrote or (error.began and not declared.reads_only)
                     took = took or (error.began and not declared.reads_only)
                     unanswered = error.reason
+                    left = error.began
                 except Exception:
                     # Nobody can say how far it came.
                     wrote = wrote or not declared.reads_only
                     took = took or not declared.reads_only
                 finally:
                     spent += 1
-                    calls.append(
-                        CallRecord(
-                            call.name,
-                            status,
-                            round((time.monotonic() - started) * 1000),
-                        )
+                    calls[-1] = CallRecord(
+                        call.name,
+                        status,
+                        round((time.monotonic() - started) * 1000),
+                        write,
+                        left,
                     )
                 if status is None:
                     return ended("call_unanswered", unanswered)

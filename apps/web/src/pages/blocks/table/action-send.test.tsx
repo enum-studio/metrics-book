@@ -39,6 +39,7 @@ it.each([
     reason,
     requested_at: "2026-11-25T00:00:00Z",
     advice: null,
+    effect: null,
     started_at: null,
     finished_at: null,
   });
@@ -62,6 +63,7 @@ it("polls only while pending or sending", () => {
       reason: null,
       requested_at: "2026-11-25T00:00:00Z",
       advice: null,
+      effect: null,
       started_at: null,
       finished_at: null,
     });
@@ -88,6 +90,7 @@ it.each([false, true])(
         reason: null,
         requested_at: "2026-11-25T00:00:00Z",
         advice: null,
+        effect: null,
         started_at: null,
         finished_at: null,
       });
