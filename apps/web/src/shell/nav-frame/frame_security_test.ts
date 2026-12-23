@@ -231,13 +231,17 @@ it("says when it has drawn, and not before", async () => {
 
 it("gives the script the object, and tells it of a change", async () => {
   await withNavFrame(
-    `mb.onNav((nav) => {
-      document.title = [nav === Anfra.nav, nav.place, nav.panel?.id, nav.settings.size, mb.width, mb.height].join(" ");
+    // A title loses double spaces, so what the script reads goes through JSON.
+    `const kept = Anfra.nav;
+    mb.onNav((nav) => {
+      document.title = JSON.stringify([nav === Anfra.nav, nav === kept, kept.place, nav.panel?.id, nav.settings.size, mb.width, mb.height]);
       document.body.textContent = nav.no_team;
     });`,
     CONTENT,
     async ({ page, drawing }) => {
-      await expect.poll(() => drawing.title()).toBe("true side  256 300 600");
+      const titled = (place: string, width: number) =>
+        JSON.stringify([true, true, place, null, 256, width, 600]);
+      await expect.poll(() => drawing.title()).toBe(titled("side", 300));
       await page.evaluate(
         (next) => {
           (
@@ -251,12 +255,12 @@ it("gives the script the object, and tells it of a change", async () => {
           icons: {},
         },
       );
-      await expect.poll(() => drawing.title()).toBe("true top  256 300 600");
+      await expect.poll(() => drawing.title()).toBe(titled("top", 300));
       expect(await drawing.locator("body").textContent()).toBe("All teams");
       await page.locator("#outer").evaluate((frame) => {
         frame.style.width = "400px";
       });
-      await expect.poll(() => drawing.title()).toBe("true top  256 400 600");
+      await expect.poll(() => drawing.title()).toBe(titled("top", 400));
     },
   );
 }, 60_000);
