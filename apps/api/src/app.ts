@@ -159,6 +159,7 @@ import { MAX_URL_LENGTH } from "./http/url-limit.js";
 import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
 import { clearOldCookies } from "./http/old-cookies.js";
+import { plainCookieHeader } from "./http/cookie-header.js";
 import { compression } from "./http/compression.js";
 import { declaredAppCors } from "./http/cors.js";
 import { GENERATION_HEADER, generationOf } from "./services/answer-version.js";
@@ -452,6 +453,9 @@ export function createApp(
   // at the first middleware, and each middleware added after it is timed.
   app.use(requestTiming((c) => routePath(c, -1)));
   timeEveryMiddleware(app);
+  // Before anything reads a cookie: the checks here and Better Auth read the
+  // header with two parsers, which must find the same cookies in it.
+  app.use(plainCookieHeader(deps.auth.baseUrl));
   // Every text answer is compressed for a client that accepts it, around
   // every other middleware so each reads and writes the plain body
   // (http/compression.ts).

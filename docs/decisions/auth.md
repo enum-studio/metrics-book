@@ -61,7 +61,13 @@ https the name is `__Host-better-auth.session_token`.
 `purchasing.example.com` beside `metrics.example.com`. Browsers treat the two as one
 site, so `SameSite` does not keep them apart, and a sibling host can set a
 `__Secure-` cookie for the whole domain. A `__Host-` cookie only this host can
-set. Better Auth writes one prefix by itself, `__Secure-`, so `createAuth` turns
+set, as long as every parser agrees on what a name is. Hono trims space and tab
+from it, Better Auth everything JavaScript calls space, so a sibling's cookie
+named U+00A0 and then `__Host-better-auth.session_token` was a session to Better
+Auth. `src/http/cookie-header.ts` therefore rewrites the header before anything
+reads it, and keeps only names that are plain ASCII tokens. It goes when Better
+Auth trims as RFC 6265 says and something else refuses one of our names sent
+twice. Better Auth writes one prefix by itself, `__Secure-`, so `createAuth` turns
 that off, puts `__Host-` in `cookiePrefix` and sets Secure itself. The
 known-device cookie keeps its name, because `__Host-` demands `Path=/`. The old
 session cookie is not accepted for a while beside the new one: a sibling could

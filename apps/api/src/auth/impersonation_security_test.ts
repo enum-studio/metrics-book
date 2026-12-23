@@ -1794,6 +1794,34 @@ it("audits unexpected policy loading failures with both identities", async () =>
     },
   ]);
 });
+it("takes no view from cookies a sibling host planted ahead of the admin's own", async () => {
+  const seenAs = async (cookie: string) => {
+    const [me, context] = [
+      await request("/api/v1/me", cookie),
+      await request("/api/auth/impersonation/context", cookie),
+    ];
+    return {
+      id: ((await me.json()) as { id?: string }).id,
+      viewing: await context.json(),
+    };
+  };
+  const viewing = await enter();
+  expect((await seenAs(viewing)).id).toBe(target);
+  // The view's cookies are real and signed; only their names are not ours.
+  const planted = viewing
+    .split("; ")
+    .map((pair) => `\u00a0${pair}`)
+    .join("; ");
+  expect(planted).toContain("admin_session=");
+  const own = await request("/api/auth/dev/sign-in", "", "POST", {
+    email: `${actor}@example.com`,
+  });
+  expect(await seenAs(`${planted}; ${cookies(own)}`)).toEqual({
+    id: actor,
+    viewing: null,
+  });
+  expect((await request("/api/v1/me", planted)).status).toBe(401);
+});
 it("opens no app while viewing as someone: no token, no app in the shell and none in the page's policy", async () => {
   const purchasing = {
     name: "purchasing",

@@ -731,6 +731,64 @@ describe("the shell", () => {
   });
 });
 
+describe("a session somebody else planted in the browser", () => {
+  // Both sessions are real and signed: a sibling host sets its own person's
+  // cookie, under a name the browser does not take for ours.
+  const answersTo = async (cookie: string) => {
+    const get = (path: string, accept = "application/json") =>
+      from(built.app, path, { headers: { cookie, accept } });
+    const [me, session, screen] = [
+      await get("/api/v1/me"),
+      await get("/api/auth/get-session"),
+      await get("/apps/purchasing/orders", "text/html"),
+    ];
+    const { id } = (await me.json()) as { id?: string };
+    const read = (await session.json()) as { user: { id: string } } | null;
+    return {
+      me: id,
+      session: read?.user.id,
+      screen: screen.status,
+      frames: screen.headers
+        .get("content-security-policy")
+        ?.includes(purchasing.origin),
+    };
+  };
+
+  it("changes nothing ahead of the person's own", async () => {
+    const own = {
+      me: outsider.id,
+      session: outsider.id,
+      screen: 200,
+      frames: false,
+    };
+    expect(await answersTo(outsider.cookie)).toEqual(own);
+    const [name = "", value = ""] = buyer.cookie.split(/=(.*)/su);
+    for (const planted of [
+      `\u00a0${buyer.cookie}`,
+      `\t\u00a0 ${buyer.cookie}`,
+      `${name}\u00a0=${value}`,
+      `\u00a0${name}\u00a0=${value}`,
+    ])
+      expect(
+        await answersTo(`${planted}; ${outsider.cookie}`),
+        JSON.stringify(planted.slice(0, 4)),
+      ).toEqual(own);
+  });
+
+  it("signs nobody in alone, or as a second cookie of the very name", async () => {
+    for (const cookie of [
+      `\u00a0${buyer.cookie}`,
+      `${buyer.cookie}; ${outsider.cookie}`,
+      `${outsider.cookie}; ${buyer.cookie}`,
+    ])
+      expect(await answersTo(cookie)).toMatchObject({
+        me: undefined,
+        session: undefined,
+        screen: 302,
+      });
+  });
+});
+
 describe("the browser policy of a page", () => {
   const page = (cookie?: string, path = "/", target = built.app) =>
     from(target, path, {

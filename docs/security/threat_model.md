@@ -1176,10 +1176,18 @@ file and grants no read or write operation.
   port, `better-auth-<port>.session_token`, because browsers scope cookies by
   host, not port, and two local stacks would sign each other out. Over https
   it is `__Host-better-auth.session_token`: a browser takes a cookie of that
-  prefix only from this very host, Secure, with `Path=/` and no `Domain`. So a
-  sibling host, such as an app of the project at `purchasing.example.com`, can
-  plant no session here. Better Auth's other cookies carry the prefix too. The
-  known-device cookie keeps `__Secure-`, since it is for `/sign-in` alone. The
+  prefix only from this very host, Secure, with `Path=/` and no `Domain`.
+  Better Auth's other cookies carry the prefix too. The prefix alone does not
+  keep a sibling host out, such as an app of the project at
+  `purchasing.example.com`. A browser takes a cookie from it whose name has
+  U+00A0 before `__Host-`, and Better Auth's parser trims that away where
+  Hono's does not. So the first thing that reads a cookie
+  (`apps/api/src/http/cookie-header.ts`) rewrites the request's header: a pair
+  stays only when its name, with space and tab trimmed, is a plain ASCII token.
+  With one of our names twice, or holding what the api never writes, all our
+  cookies go and the request is signed out. The
+  known-device cookie keeps `__Secure-`, since it is for `/sign-in` alone, and
+  may be there more than once: only a value the api signed counts. The
   name from before, `__Secure-better-auth.session_token`, is read by nothing,
   and is cleared from a browser that still sends it
   (`apps/api/src/http/old-cookies.ts`).
@@ -14271,5 +14279,6 @@ Residual risks:
 - There is one audit row per token, not per visit, until the table of visits exists.
 
 Tests: `rest/apps_security_test.ts`, `access/app-origins_security_test.ts`,
+`http/cookie-header_security_test.ts`, `auth/sign-in_security_test.ts`,
 `auth/auth_security_test.ts`, `auth/impersonation_security_test.ts`,
 `http/public-paths_security_test.ts` and `spa/spa_security_test.ts` (api).
