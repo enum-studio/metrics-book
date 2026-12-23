@@ -297,6 +297,10 @@ one of them, and a client is linked only to `/api/mcp`.
   client may have used it. So a row can stand for an answer the provider then
   refused. It stops being right when the provider can store its answer and the
   row in one transaction.
+- **A session ends before its row is written.** Signing out and ending a session
+  each write a row, but a log that fails never keeps a person signed in: the
+  failure goes to the api's own log. It stops being right when an organisation
+  must prove every sign-out; then the delete and the row need one transaction.
 - **The consent page** shows a client's name capped at 64 characters, without
   control or bidi characters, inside `<bdi>`.
 
