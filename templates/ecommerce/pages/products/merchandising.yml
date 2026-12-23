@@ -25,7 +25,7 @@ sections:
       - kpi_tiles:
           title: Returns by country
           about:
-            - question: Which country sends the most items back?
+            - question: Which country sends back the largest share of its items?
           breakdown: country
           metrics:
             - return_rate_items
@@ -33,7 +33,7 @@ sections:
           title: Pricing over time
           about:
             - question: Are we leaning on sales and discount codes more than before?
-            - question: How many orders use a discount code?
+            - question: What share of orders use a discount code?
             - question: Is the share sold at full price slipping?
           metrics:
             - total_net_sales_excl_vat

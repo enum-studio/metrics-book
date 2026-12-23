@@ -17,7 +17,7 @@ sections:
             - question: Which orders have not been shipped yet?
             - question: Which orders were only partly sent?
             - question: Where do I look up an order by its number?
-            - question: Which orders have a note on them?
+            - question: What is the latest note on an order?
           rows: fct_orders_base__orders.order
           columns:
             - dimension: order_number

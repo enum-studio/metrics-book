@@ -28,7 +28,7 @@ sections:
           about:
             - question: Is the website converting better or worse than before?
             - question: Are fewer visitors adding things to their cart lately?
-            - question: Is checkout losing more people than it used to?
+            - question: Is checkout losing a bigger share of people than it used to?
           grain: month
           metrics:
             - conversion_rate
@@ -41,10 +41,10 @@ sections:
       - table:
           about:
             - question: Do people on phones buy less often than people on computers?
-            - question: Which device loses the most people at checkout?
+            - question: Which device loses the biggest share of people at checkout?
             - question: Which traffic source brings visitors who actually buy?
               opens: { split: fct_web_analytics_base__daily_sessions.channel }
-            - question: Which traffic source leaves the most carts behind?
+            - question: Which traffic source leaves the biggest share of carts behind?
               opens: { split: fct_web_analytics_base__daily_sessions.channel }
           rows:
             - dimension: fct_web_analytics_base__daily_sessions.device

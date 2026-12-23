@@ -16,7 +16,7 @@ sections:
           title: City delivery figures
           about:
             - question: How good are deliveries to this city?
-            - question: How many deliveries to this city fail?
+            - question: What share of deliveries to this city fail?
             - question: How long does an order take to reach this city?
           metrics:
             - on_time_delivery_rate

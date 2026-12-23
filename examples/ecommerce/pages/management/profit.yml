@@ -91,7 +91,7 @@ sections:
       - kpi_tiles:
           about:
             - question: How much do discounts and sale prices take off our sales?
-            - question: What would we have sold at full list price?
+            - question: What was the list price value of what we sold?
             - question: How much did we pay back in refunds?
           query_together: true
           sparkline: false
@@ -108,7 +108,7 @@ sections:
     blocks:
       - trend:
           about:
-            - question: Are we discounting more than we used to?
+            - question: Are discounts taking more money than they used to?
             - question: Is marketing spend creeping up?
             - question: Do first orders make money after the cost of winning the customer?
             - question: How much of our sales has a product cost recorded?

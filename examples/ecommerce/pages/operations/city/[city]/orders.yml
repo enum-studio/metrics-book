@@ -11,7 +11,7 @@ sections:
           title: Late and failed city orders
           about:
             - question: Which orders to this city went wrong?
-            - question: Who in this city has not had their parcel?
+            - question: How long did the late orders to this city take to arrive?
             - question: What has been done about the late orders to this city?
           rows: fct_orders_base__orders.order
           label: fct_orders_base__orders.order_number

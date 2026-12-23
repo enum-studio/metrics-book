@@ -44,7 +44,7 @@ sections:
             - question: Which ad platform brings the most sales for the money?
             - question: Do the ad platforms claim more sales than the shop can see?
             - question: Which ad platform has the most expensive clicks?
-            - question: Which marketing channel gives the most sales back per euro?
+            - question: Which paid channel gives the most sales back per euro?
               opens: { split: fct_marketing_base__ad_spend.channel }
           rows:
             - dimension: fct_marketing_base__ad_spend.platform

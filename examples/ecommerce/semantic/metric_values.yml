@@ -57,7 +57,7 @@ value_names:
     NL: { name: Netherlands, also_called: [Holland] }
   fct_marketing_base__ad_spend.platform:
     google_ads: { name: Google Ads, also_called: [AdWords] }
-    meta_ads: { name: Meta Ads, also_called: [Facebook, Instagram] }
+    meta_ads: { name: Meta Ads, also_called: [Facebook] }
     tiktok_ads: TikTok Ads
   fct_orders_base__orders.channel:
     paid_search: { name: Paid Search, also_called: [Search ads] }
@@ -80,13 +80,13 @@ value_names:
     email: { name: Email, also_called: [Newsletter] }
     organic_search: { name: Organic Search, also_called: [SEO] }
   fct_orders_base__orders.sales_channel:
-    web: { name: Web, also_called: [Webshop, Online shop] }
+    web: { name: Web, also_called: [Webshop] }
     store: { name: Store, also_called: [In-store, Physical store] }
   fct_orders_base__orders.customer_type:
     new: { name: New, also_called: [First-time] }
     returning: { name: Returning, also_called: [Existing] }
   fct_orders_base__order_lines.sales_channel:
-    web: { name: Web, also_called: [Webshop, Online shop] }
+    web: { name: Web, also_called: [Webshop] }
     store: { name: Store, also_called: [In-store, Physical store] }
   fct_orders_base__order_lines.customer_type:
     new: { name: New, also_called: [First-time] }

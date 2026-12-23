@@ -27,8 +27,8 @@ sections:
           about:
             - question: Are more customers coming back over time?
             - question: Is the number of new customers growing or shrinking?
-            - question: How often does a customer order from us?
-            - question: How many orders can't be tied to a known customer?
+            - question: How often does a customer order in a month?
+            - question: What share of orders is tied to a known customer?
           grain: month
           metrics:
             - number_of_returning_customers
@@ -41,7 +41,7 @@ sections:
     blocks:
       - pivot:
           about:
-            - question: Of those who first bought in a given month, how many came back?
+            - question: What share of each month's new customers order again later?
             - question: How soon after the first order do customers drop off?
             - question: Do newer customers stick around better than older ones did?
             - question: Do customers keep spending after their first month?

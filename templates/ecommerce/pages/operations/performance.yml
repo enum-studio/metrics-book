@@ -14,7 +14,7 @@ sections:
           title: Shipping and delivery
           about:
             - question: Do orders arrive by the promised day?
-            - question: Are more deliveries failing than last year?
+            - question: Is a bigger share of deliveries failing than last year?
             - question: How many hours until an order leaves the warehouse?
           query_together: true
           metrics:

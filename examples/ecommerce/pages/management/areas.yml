@@ -23,7 +23,7 @@ sections:
             - question: Which cities do we sell the most in?
             - question: Where are orders the biggest?
             - question: What do people in each city buy more of?
-            - question: Which cities are growing compared with last year?
+            - question: How do each city's sales compare with last year's?
           points: dim_orders_base__shipping_cities.city
           latitude: dim_orders_base__shipping_cities.latitude
           longitude: dim_orders_base__shipping_cities.longitude

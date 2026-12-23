@@ -17,7 +17,7 @@ sections:
     blocks:
       - statement:
           about:
-            - question: Can I print this order or save it as a PDF?
+            - question: Which order is this document for?
           label: fct_orders_base__orders.order_number
           dataset: ecommerce_sales
           size: a4

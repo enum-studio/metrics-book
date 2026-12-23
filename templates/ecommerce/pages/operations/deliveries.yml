@@ -27,7 +27,7 @@ sections:
     blocks:
       - table:
           about:
-            - question: Which city gets the most late deliveries?
+            - question: Which city has the highest share of late deliveries?
             - question: Where do deliveries fail most often?
             - question: Which cities wait longest for their orders?
           rows: dim_orders_base__shipping_cities.city
