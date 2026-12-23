@@ -27,6 +27,9 @@ import {
 import { connect, forge } from "../../test/mcp-harness.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
+import { DEFAULT_BRAND } from "../brand/load.js";
+import { navFramePolicy } from "./nav-frame.js";
+import { SVG_POLICY } from "./spa.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import { isPublic } from "../http/public-paths.js";
 import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
@@ -48,6 +51,9 @@ const paths = [
   "/page-preview?path=overview&theme=light",
   "/kit-preview?theme=light",
   "/page-preview/assets/page-12345678.js",
+  "/app-preview",
+  "/app-preview/assets/index-12345678.js",
+  "/app-preview/nav-frame",
   "/report-preview",
   "/report-preview-frame",
   "/report-preview/assets/preview-12345678.js",
@@ -73,6 +79,25 @@ beforeAll(async () => {
     logger,
     gitSha: "preview-test",
     apiKeys: apiKeyRuntime(pool),
+    spa: {
+      index: new TextEncoder().encode(entry),
+      assets: new Map([
+        [
+          "index-12345678.js",
+          {
+            body: new TextEncoder().encode("export {};"),
+            type: "text/javascript",
+          },
+        ],
+        [
+          "mark-12345678.svg",
+          {
+            body: new TextEncoder().encode("<svg/>"),
+            type: "image/svg+xml",
+          },
+        ],
+      ]),
+    },
     pagePreview: {
       index: new TextEncoder().encode(entry),
       assets: new Map([
@@ -169,6 +194,31 @@ it.each(paths)("keeps %s private on an open instance", async (path) => {
   ).toBe(200);
 });
 
+it("never opens a person's screens, assets or frame with the preview token", async () => {
+  // mb shell preview reads the same static files at /app-preview instead.
+  for (const path of ["/", "/assets/index-12345678.js", "/nav-frame"])
+    expect(
+      (await from(app, path, { headers: { authorization: `Bearer ${token}` } }))
+        .status,
+      path,
+    ).toBe(401);
+});
+
+it("sends an SVG of the app's build sandboxed, as the app's own route does", async () => {
+  const response = await from(app, "/app-preview/assets/mark-12345678.svg", {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("image/svg+xml");
+  expect(response.headers.get("content-security-policy")).toContain(SVG_POLICY);
+  const script = await from(app, "/app-preview/assets/index-12345678.js", {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(script.headers.get("content-security-policy")).not.toContain(
+    SVG_POLICY,
+  );
+});
+
 it("never uses the preview token as an anonymous screen credential", async () => {
   expect(
     (
@@ -195,6 +245,15 @@ it.each(paths)(
       expect(await response.text()).toBe(
         "<!doctype html><title>Report</title>",
       );
+    } else if (path === "/app-preview/nav-frame") {
+      // The document and policy a person's own navigation frame gets.
+      expect(response.headers.get("content-security-policy")).toBe(
+        navFramePolicy(new URL("http://localhost:3000"), DEFAULT_BRAND),
+      );
+      expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+      expect(await response.text()).toBe(
+        "<!doctype html><title>Navigation</title>",
+      );
     } else {
       expect(response.headers.get("content-security-policy")).toBe(
         CONTENT_SECURITY_POLICY,
@@ -203,6 +262,7 @@ it.each(paths)(
       expect(await response.text()).toBe(
         path.startsWith("/page-preview?") ||
           path.startsWith("/kit-preview?") ||
+          path === "/app-preview" ||
           path === "/report-preview"
           ? entry
           : "export {};",
@@ -263,7 +323,7 @@ it.each(paths)(
   },
 );
 
-it("refuses a live page export token on /kit-preview", async () => {
+it("refuses a live page export token on /kit-preview and /app-preview", async () => {
   // The kit sheet is the preview account's alone: an export's bearer reaches
   // only its page preview and the report frame (threat model, design kit).
   const writer = await addRecordWriter(migrator);
@@ -301,15 +361,23 @@ it("refuses a live page export token on /kit-preview", async () => {
       world.built.auth,
     ).exchange(grant);
     expect(access_token).toMatch(/^mb_pr_[a-f0-9]{64}$/u);
-    for (const target of [app, openApp]) {
-      const response = await from(target, "/kit-preview?theme=light", {
-        headers: { authorization: `Bearer ${access_token}` },
-      });
-      expect(response.status).toBe(401);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(response.headers.get("location")).toBeNull();
-      expect(await response.text()).not.toContain("<!doctype");
-    }
+    for (const target of [app, openApp])
+      for (const path of [
+        "/kit-preview?theme=light",
+        "/app-preview",
+        "/app-preview/assets/index-12345678.js",
+        "/app-preview/nav-frame",
+      ]) {
+        const response = await from(target, path, {
+          headers: { authorization: `Bearer ${access_token}` },
+        });
+        expect(response.status, path).toBe(401);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(response.headers.get("location")).toBeNull();
+        const text = await response.text();
+        expect(text).not.toContain("<!doctype");
+        expect(text).not.toContain("export {};");
+      }
   } finally {
     await migrator.query("delete from page_export where id=$1", [id]);
   }

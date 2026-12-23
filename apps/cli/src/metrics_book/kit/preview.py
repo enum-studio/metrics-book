@@ -1,4 +1,5 @@
 """mb kit preview: the kit render (design kit, K6 layer 2) on the local dev stack.
+mb shell preview shoots the navigation through it, with NAVIGATION as the target.
 
 It starts nothing. It runs the dev stack's build chain the way
 `mb dev run chain --wait` does, then requests the kit_preview job through the
@@ -21,6 +22,7 @@ from metrics_book.dev import DevError, stack
 from metrics_book.dev.process import Executor
 from metrics_book.dev.workspace import Workspace
 from metrics_book.kit.render import (
+    NAVIGATION,
     PROJECT,
     SIZE_NAMES,
     SPECIMEN,
@@ -36,14 +38,26 @@ STATE = Path(".metrics_book/state/kit-preview")
 MEASUREMENTS = "measurements.json"
 MEASUREMENTS_MAX_BYTES = 16 * 1024 * 1024
 STEP_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
-PNG_FILE = re.compile(r"(?:kit-|sign-in-)?\d{3,4}x\d{3,4}-(light|dark)\.png")
-NO_STACK = refuse(
-    codes.KIT_PREVIEW_NO_STACK,
-    "mb kit preview starts nothing; the local dev stack must be running.",
-    field="stack",
-    value="stopped",
-    suggestion="mb dev up --json",
+PNG_FILE = re.compile(
+    r"(?:kit-|sign-in-|many-|none-)?\d{3,4}x\d{3,4}-(light|dark)\.png"
 )
+
+
+def no_stack(command: str) -> RefusalError:
+    return refuse(
+        codes.KIT_PREVIEW_NO_STACK,
+        f"{command} starts nothing; the local dev stack must be running.",
+        field="stack",
+        value="stopped",
+        suggestion="mb dev up --json",
+    )
+
+
+def asked_as(kind: str, target: str) -> str:
+    """The command that asks for this target."""
+    if kind == "nav":
+        return "mb shell preview"
+    return "mb kit preview " + ("--specimen" if kind == "specimen" else target)
 
 
 def target_kind(root: Path, target: str) -> str:
@@ -85,7 +99,10 @@ def preview(
     running the chain and asking again.
     """
     root = workspace.project.root
-    kind = "specimen" if target == SPECIMEN else target_kind(root, target)
+    kind = {SPECIMEN: "specimen", NAVIGATION: "nav"}.get(target) or target_kind(
+        root, target
+    )
+    command = "mb shell preview" if kind == "nav" else "mb kit preview"
     asked = list(dict.fromkeys(sizes)) or list(SIZE_NAMES)
     folder = STATE / folder_name(kind, target)
     unlinked(root, folder / MEASUREMENTS)
@@ -97,10 +114,10 @@ def preview(
             )
         except RefusalError as error:
             if _stopped(error):
-                raise NO_STACK from None
+                raise no_stack(command) from None
             raise
         except DevError as error:
-            raise NO_STACK from error
+            raise no_stack(command) from error
         (root / STATE).mkdir(parents=True, exist_ok=True)
     try:
         job = stack.run_job(
@@ -115,7 +132,7 @@ def preview(
         )
     except RefusalError as error:
         if _stopped(error):
-            raise NO_STACK from None
+            raise no_stack(command) from None
         first = error.refusals[0].code if error.refusals else None
         if first == codes.DEV_RUN_FAILED:
             code = error.details.get("failed_code")
@@ -144,9 +161,7 @@ def preview(
                         waiting,
                         f"The kit_preview run was still going after {timeout} s; "
                         "it continues.",
-                        "mb kit preview "
-                        + ("--specimen" if kind == "specimen" else target)
-                        + f" --request {waiting} --json",
+                        f"{asked_as(kind, target)} --request {waiting} --json",
                     )
                 ],
                 details={"chain": chain, "job": error.details},
@@ -240,7 +255,7 @@ def unlinked(root: Path, path: Path) -> None:
             raise refuse(
                 codes.KIT_PREVIEW_SYMLINK,
                 "Nothing under .metrics_book/state/kit-preview may be a link; "
-                "mb kit preview reads only what the job wrote there.",
+                "a preview reads only what the job wrote there.",
                 field=shown,
                 value="symlink",
                 suggestion=f"rm {shown}",

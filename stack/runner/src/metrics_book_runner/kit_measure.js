@@ -238,12 +238,14 @@
     return { x: Math.round(x), y: Math.round(y), ellipsis, blocker };
   };
 
+  // One part of the page alone, such as its navigation (jobs/nav_preview).
+  const scope =
+    (options && options.within && document.querySelector(options.within)) ||
+    document.body ||
+    document.documentElement;
   const texts = [];
   const byElement = new Map();
-  const walker = document.createTreeWalker(
-    document.body || document.documentElement,
-    NodeFilter.SHOW_TEXT,
-  );
+  const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
   const SKIP = new Set([
     "script",
     "style",
@@ -399,7 +401,7 @@
   const HOLDER = "[data-mb-chart], [role='img']";
   const charts = [];
   const counted = new Set();
-  const candidates = document.querySelectorAll("[data-mb-chart], svg, canvas");
+  const candidates = scope.querySelectorAll("[data-mb-chart], svg, canvas");
   for (const element of candidates) {
     if (charts.length >= 200) break;
     let chart = element;
@@ -497,7 +499,7 @@
     "a[href], button, input:not([type='hidden']), select, textarea, summary, " +
     "[role='button'], [role='link'], [role='tab'], [role='checkbox'], " +
     "[role='switch'], [role='menuitem']";
-  for (const element of document.querySelectorAll(CONTROL)) {
+  for (const element of scope.querySelectorAll(CONTROL)) {
     if (controls.length >= LIMIT) break;
     if (!visible(element)) continue;
     if (

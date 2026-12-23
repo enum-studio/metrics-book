@@ -1647,7 +1647,8 @@ file and grants no read or write operation.
   `shell/` has an owner; `mb check` refuses `RTCPeerConnection` in it and none of the
   others. A script that never returns is not stopped: Chrome goes on and draws ours,
   while Safari's engine freezes the tab, and a note in the browser draws ours on the
-  next load. A loop that starts later, in a handler, freezes that tab each time.
+  next load and tries the script again on the one after; after two such starts in a
+  row ours stands for a day. A loop that starts later, in a handler, freezes that tab each time.
   Where the brand pins a font, a request inside its package folder may also carry any
   path or query to the CDN, whose logs the script's author does not read. Tests: `shell/nav-frame/mount_security_test.ts`,
   `shell/nav-frame/frame_security_test.ts`, `shell/nav-frame/own_security_test.tsx`.
@@ -7929,6 +7930,38 @@ guard in Phase 7.
   script can rename with `//# sourceURL`. `mbr request --args` is accepted
   for `kit_preview` alone. Tests:
   `kit_preview_security_test.py` and `ops-evidence_security_test.ts`.
+- The navigation's preview (`mb shell preview`, `jobs/nav_preview.py`) is that same job
+  with the reserved target `_nav`, in the same child, with the same refusals outside the
+  dev stack, sizes, output folder and redaction. A page named `_nav` or `_specimen` does
+  not load. It opens the app's own front page, which a service account cannot: the
+  screens, their assets and `GET /nav-frame` take a person's session. So the api answers
+  the same static files at `/app-preview`, `/app-preview/assets/*` and
+  `/app-preview/nav-frame`, to the `report_preview` account's narrowed token alone, with
+  the check `/page-preview` has. They are the build and a constant document: nothing in
+  them is a project's or a person's. A page export token is refused.
+  **What the page may ask** is a list of its own (`AppRequests`), on plain paths without
+  a query and only at `PUBLIC_BASE_URL`'s bare origin: those files, the public brand
+  files, `GET /api/v1/shell`, and for the counts that answer names, the metric and a
+  `POST /api/v1/query` of its dataset. The child itself answers who is signed in, as a
+  service account with no rights, and that it views as nobody. Any other request to this
+  origin, every write among them, gets no answer and never reaches the api. One to
+  another origin fails the shot.
+  **The project's script** runs in the sandboxed frame and under the policy a person's
+  browser gives it, and it is never given the token. Its frame is asked in an isolated
+  world, as the measuring script is, apart from the navigation object, which is read in
+  the script's own: a script that changes the object changes only what its own project is
+  told. The keys pressed are the browser's own, and what one opens is an address of the
+  app, whose reads then go unanswered. The probe (`nav_measure.js`, from the image)
+  returns names and addresses of entries, which are the project's and stay in its folder.
+  What a script threw and what it logged are redacted as every console line is. The names,
+  addresses and marks read from the page lose the job's secrets and any token of ours
+  before a finding quotes one; an address is a name there, so its path is kept.
+  **Whose line it is.** The browser's own "Failed to load resource" has no argument, which
+  a call to the console always has, so no script can log it. In this run it counts as the
+  core's. A drawing's frame may load only `data:` images and fonts, the brand's fonts and
+  a pinned font's folder; a failure of one of those is listed as the core's too, so it
+  informs and does not refuse.
+  Tests: `nav_preview_security_test.py`, `report-preview_security_test.ts`.
 
 - Model row previews are collected in the build lane, bound to both the
   serving run and catalog generation, and replaced with the catalog graph in

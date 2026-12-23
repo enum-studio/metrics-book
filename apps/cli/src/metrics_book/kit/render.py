@@ -36,6 +36,9 @@ SIZE_NAMES = tuple(f"{width}x{height}" for width, height in SIZES)
 # The specimen's target (K7): the kit sheet, /kit-preview, and the sign-in
 # page. A page or report path never starts with "_", so it names neither.
 SPECIMEN = "_specimen"
+# The navigation's target (mb shell preview, kit/nav_render.py). No page may take
+# either name (metrics_book.project.pages, RESERVED_PAGES).
+NAVIGATION = "_nav"
 ZOOM_WIDTH = 1280
 TAP_WIDTH = 375
 # The kit_preview job's budget for its shots, and how long it waits for the api
@@ -588,7 +591,7 @@ def _strings(value: object) -> list[str]:
 def folder_name(kind: str, target: str) -> str:
     """A target as one folder name under .metrics_book/state/kit-preview: no
     separator and no dot segment, so a page or report name cannot climb out."""
-    if kind == "specimen":
-        return "specimen"
+    if kind in {"specimen", "nav"}:
+        return kind
     name = re.sub(r"[^A-Za-z0-9_-]+", "-", target).strip("-")
     return f"{kind}-{name}"[:120]

@@ -20,12 +20,12 @@ import { DemoNotice } from "../demo-notice";
 import {
   Account,
   AccountFoot,
-  NavContent,
+  OursInDrawer,
+  OursInstead,
   OwnSpace,
   ownWidth,
   SectionNav,
   SIDE_COLUMN,
-  SideNav,
   useSideCollapsed,
 } from "../nav";
 import type { OwnNav } from "../nav-contract/choice";
@@ -33,7 +33,7 @@ import { brandOf } from "../nav-contract/nav-object";
 import { WORDS } from "../nav-contract/words";
 import { useDarkRail, useNavigation } from "../nav-host";
 import { BrandLink } from "../nav-templates/brand";
-import TopNav, { PanelColumn } from "../nav-top";
+import { PanelColumn } from "../nav-top";
 import { meQuery } from "../theme";
 import { useSectionOn } from "../ui";
 import { useViewing } from "../viewing";
@@ -107,21 +107,6 @@ function useDrawing(own: OwnNav, place: Place) {
   };
 }
 
-/** Said to an administrator alone: everyone else just sees ours. */
-function DidNotStart({ className }: { className: string }) {
-  const { data: me } = useQuery(meQuery);
-  if (me?.kind !== "person" || !me.may_admin) return null;
-  return (
-    <p
-      role="status"
-      className={`rounded-md border border-border bg-surface px-3 py-2 text-xs ${className}`}
-    >
-      The project&apos;s navigation did not start, so ours is shown. Run{" "}
-      <code>mb shell preview</code> to see why.
-    </p>
-  );
-}
-
 const WIDE = "(min-width: 1024px)";
 const subscribeWide = (listener: () => void) => {
   const query = matchMedia(WIDE);
@@ -142,13 +127,7 @@ export default function OwnNavigation({ brand, own }: Props) {
   );
   const { ours, madeFor, onFail } = useDrawing(own, place);
   if (!wide) return null;
-  if (ours)
-    return (
-      <>
-        {place === "top" ? <TopNav brand={brand} /> : <SideNav brand={brand} />}
-        <DidNotStart className="fixed right-3 bottom-3 z-40 max-w-sm shadow-md" />
-      </>
-    );
+  if (ours) return <OursInstead brand={brand} place={place} />;
   if (madeFor === undefined) return <OwnSpace place={place} size={size} />;
   const Own = place === "top" ? OwnTop : OwnSide;
   return <Own key={madeFor} brand={brand} own={own} onFail={onFail} />;
@@ -243,15 +222,7 @@ type MenuProps = Props & {
 /** The phone's drawer: the brand and the closing button are the host's. */
 export function OwnMenu({ brand, own, edge, onClose }: MenuProps) {
   const { ours, madeFor, onFail } = useDrawing(own, "menu");
-  if (ours)
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        <DidNotStart className="m-2 shrink-0" />
-        <div className="min-h-0 flex-1">
-          <NavContent brand={brand} compact={false} edge={edge} />
-        </div>
-      </div>
-    );
+  if (ours) return <OursInDrawer brand={brand} edge={edge} />;
   return (
     <Menu
       key={madeFor}

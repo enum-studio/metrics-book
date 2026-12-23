@@ -104,6 +104,7 @@ REFUSALS = [
     ("shell links set metric --none", 2, NOT_A_PROJECT),
     ("shell links unset metric", 2, NOT_A_PROJECT),
     ("shell parts", 2, NOT_A_PROJECT),
+    ("shell preview", 2, NOT_A_PROJECT),
     ("shell template new tabs", 2, NOT_A_PROJECT),
     ("shell template copy side", 2, NOT_A_PROJECT),
     ("labels show shopify", 2, NOT_A_PROJECT),
