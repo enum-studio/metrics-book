@@ -11,6 +11,7 @@ const SCOPE_LABELS: Readonly<Record<string, string>> = {
   "questions:write": "Ask questions",
   "access:write": "Manage access",
   "secrets:read": "Read secret names",
+  "limits:write": "Change AI spending limits",
   "ops:write": "Run operational jobs",
   profile: "See your name",
   offline_access: "Stay connected",

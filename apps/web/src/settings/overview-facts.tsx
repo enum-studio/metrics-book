@@ -95,7 +95,7 @@ function useOwnConnections(): Fact {
   const grant = data.connections
     .filter(
       ({ scopes, expires_at }) =>
-        scopes.includes("access:write") &&
+        (scopes.includes("access:write") || scopes.includes("limits:write")) &&
         expires_at !== null &&
         Date.parse(expires_at) > Date.now(),
     )
