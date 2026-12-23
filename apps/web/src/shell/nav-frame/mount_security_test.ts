@@ -4,7 +4,7 @@ import { NO_LOOK } from "../../pages/blocks/custom/look";
 import { flat, input } from "../nav-contract/fixture";
 import { navObject } from "../nav-contract/nav-object";
 import { framed } from "./fixture";
-import { actOf, mountNav, navDocument, navPlugin } from "./mount";
+import { actOf, FRAME_TOOLS, mountNav, navDocument, navPlugin } from "./mount";
 
 /*
  * What a project's navigation may ask of the page
@@ -187,4 +187,20 @@ describe("an ask", () => {
       ),
     ).toBeUndefined();
   });
+});
+
+it("gives a drawing no tool that writes, signs out or changes access", () => {
+  // After a press the script chooses which of these happens. Add a name here
+  // only for something that does no more than open or show.
+  expect(FRAME_TOOLS).toEqual([
+    "search",
+    "alerts",
+    "help",
+    "new_section",
+    "settings",
+    "theme",
+  ]);
+  const nav = framed(navObject(input()));
+  expect(actOf(nav, { do: "tool", id: "sign_out" })).toBeUndefined();
+  expect(actOf(nav, { do: "settings" })).toBeUndefined();
 });

@@ -38,6 +38,7 @@ import { meQuery } from "../theme";
 import { useSectionOn } from "../ui";
 import { useViewing } from "../viewing";
 import { NavFrame } from "./frame";
+import { hungBefore } from "./hang";
 
 type Place = OwnNav["place"] | "menu";
 
@@ -97,8 +98,25 @@ function useDrawing(own: OwnNav, place: Place) {
   return {
     madeFor,
     onFail,
-    ours: madeFor !== undefined && (madeFor === "" || failed === madeFor),
+    ours:
+      madeFor !== undefined &&
+      (madeFor === "" || failed === madeFor || hungBefore(own.code.sha256)),
   };
+}
+
+/** Said to an administrator alone: everyone else just sees ours. */
+function DidNotStart({ className }: { className: string }) {
+  const { data: me } = useQuery(meQuery);
+  if (me?.kind !== "person" || !me.may_admin) return null;
+  return (
+    <p
+      role="status"
+      className={`rounded-md border border-border bg-surface px-3 py-2 text-xs ${className}`}
+    >
+      The project&apos;s navigation did not start, so ours is shown. Run{" "}
+      <code>mb shell preview</code> to see why.
+    </p>
+  );
 }
 
 const WIDE = "(min-width: 1024px)";
@@ -122,10 +140,11 @@ export default function OwnNavigation({ brand, own }: Props) {
   const { ours, madeFor, onFail } = useDrawing(own, place);
   if (!wide) return null;
   if (ours)
-    return place === "top" ? (
-      <TopNav brand={brand} />
-    ) : (
-      <SideNav brand={brand} />
+    return (
+      <>
+        {place === "top" ? <TopNav brand={brand} /> : <SideNav brand={brand} />}
+        <DidNotStart className="fixed right-3 bottom-3 z-40 max-w-sm shadow-md" />
+      </>
     );
   if (madeFor === undefined) return <OwnSpace place={place} size={size} />;
   const Own = place === "top" ? OwnTop : OwnSide;
@@ -221,7 +240,15 @@ type MenuProps = Props & {
 /** The phone's drawer: the brand and the closing button are the host's. */
 export function OwnMenu({ brand, own, edge, onClose }: MenuProps) {
   const { ours, madeFor, onFail } = useDrawing(own, "menu");
-  if (ours) return <NavContent brand={brand} compact={false} edge={edge} />;
+  if (ours)
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <DidNotStart className="m-2 shrink-0" />
+        <div className="min-h-0 flex-1">
+          <NavContent brand={brand} compact={false} edge={edge} />
+        </div>
+      </div>
+    );
   return (
     <Menu
       key={madeFor}

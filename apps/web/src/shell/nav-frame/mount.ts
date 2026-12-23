@@ -19,6 +19,7 @@ import {
   type NavEntry,
   type NavObject,
   type NavTool,
+  TOOL_IDS,
 } from "../nav-contract/types";
 import type { Theme } from "../theme";
 
@@ -45,6 +46,8 @@ export type FrameContent = {
 export type NavAct =
   | { do: "go"; entry: NavEntry; tab: boolean }
   | { do: "tool"; tool: NavTool; at: number }
+  | { do: "settings" }
+  | { do: "theme" }
   | { do: "fold"; id: string; open: boolean }
   | { do: "compact"; compact: boolean }
   | { do: "team"; id: string };
@@ -90,6 +93,13 @@ export function entryOf(nav: NavObject, id: unknown): NavEntry | undefined {
   return { id, kind: "home", label: nav.brand.name, href: nav.brand.href };
 }
 
+/**
+ * Every name `mb.tool` takes. A tool only opens or shows something: after a
+ * press the script chooses which one happens, so nothing that writes what others
+ * see, signs out or changes access may join.
+ */
+export const FRAME_TOOLS = [...TOOL_IDS, "settings", "theme"] as const;
+
 /** What a script asked for, or nothing when the object it was given lacks it. */
 export function actOf(nav: NavObject, request: unknown): NavAct | undefined {
   if (!record(request)) return undefined;
@@ -101,6 +111,9 @@ export function actOf(nav: NavObject, request: unknown): NavAct | undefined {
         : { do: "go", entry, tab: request.tab === true };
     }
     case "tool": {
+      // Ours to open in any navigation, so the object does not list them.
+      if (request.id === "settings") return { do: "settings" };
+      if (request.id === "theme") return { do: "theme" };
       const tool = nav.tools.find(({ id }) => id === request.id);
       return tool === undefined
         ? undefined
@@ -466,8 +479,10 @@ const POLICY = [
 /** The frame's document: the project's look, the kit and the script. */
 export function navDocument(script: string, look: FrameLook): string {
   // The ground is the column's or the bar's own, seen through the frame. The
-  // script runs in the frame's global scope, as a block's does.
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>html,body{margin:0;height:100%;background:transparent;color:var(--mb-ink-secondary);font:400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text,system-ui,sans-serif)}</style>${frameHead(look)}</head><body><script>(() => {document.dispatchEvent(new Event("mb:start")); const drawing = document.createElement('script'); drawing.textContent = ${json(script)}; document.body.append(drawing);})()</script></body></html>`;
+  // script runs in the frame's global scope, as a block's does. It runs a turn
+  // after the frame has said it starts, so that word is out before a script
+  // that never returns.
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>html,body{margin:0;height:100%;background:transparent;color:var(--mb-ink-secondary);font:400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text,system-ui,sans-serif)}</style>${frameHead(look)}</head><body><script>(() => {document.dispatchEvent(new Event("mb:start")); setTimeout(() => {const drawing = document.createElement('script'); drawing.textContent = ${json(script)}; document.body.append(drawing);});})()</script></body></html>`;
 }
 
 /** The SDK takes no host without a plugin of this name. This one answers nothing. */

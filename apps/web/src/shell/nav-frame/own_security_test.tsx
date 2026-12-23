@@ -6,7 +6,8 @@ import { close, openAt, SHELL } from "../../pages/test-open";
 import { useDialogs } from "../dialog-test";
 import { meQuery } from "../theme";
 import { viewingQuery } from "../viewing";
-import { ownParts } from "./fixture";
+import { OWN, ownParts } from "./fixture";
+import { forgetJudgement, hungBefore, noteStart } from "./hang";
 
 /*
  * The frame of a project's navigation is made for one person, one access, one
@@ -44,6 +45,9 @@ afterEach(() => {
   close();
   vi.unstubAllGlobals();
   localStorage.removeItem("mb-nav-template");
+  localStorage.removeItem("mb-nav-starting");
+  sessionStorage.removeItem("mb-nav-starting");
+  forgetJudgement();
 });
 
 const drawing = () =>
@@ -174,4 +178,58 @@ it("keeps the space it took for the next load", async () => {
   await expect
     .poll(() => localStorage.getItem("mb-nav-template"))
     .toBe("own:top:72");
+});
+
+const said = () =>
+  [...document.querySelectorAll("[role=status]")].some((each) =>
+    each.textContent.includes("did not start"),
+  );
+
+it("draws ours after a start that never ended, and tells an administrator alone", async () => {
+  // What a frozen tab leaves behind when it is reloaded.
+  noteStart(OWN.code.sha256);
+  const before = frames.made;
+  const { client } = await chosen(ownParts());
+  await expect
+    .poll(() => document.querySelector("[data-settings-link]"))
+    .not.toBeNull();
+  expect(drawing()).toBeUndefined();
+  expect(frames.made).toBe(before);
+  expect(said()).toBe(false);
+  await change(() => {
+    person(client, { may_admin: true });
+  });
+  await expect.poll(said).toBe(true);
+  await change(() =>
+    client.setQueryData(
+      shellQuery.queryKey,
+      shellWith(ownParts({ code: { text: "2", sha256: "d".repeat(64) } })),
+    ),
+  );
+  await expect.poll(drawing).toBeDefined();
+  expect(said()).toBe(false);
+});
+
+it.each(["pagehide", "visibilitychange"])(
+  "counts no hang for a page left or put away before it had drawn (%s)",
+  (event) => {
+    noteStart("script");
+    (event === "pagehide" ? window : document).dispatchEvent(new Event(event));
+    forgetJudgement();
+
+    expect(hungBefore("script")).toBe(false);
+  },
+);
+
+it("reads another tab's start as a hang only once it is old", () => {
+  localStorage.setItem("mb-nav-starting", `script ${String(Date.now())}`);
+  expect(hungBefore("script")).toBe(false);
+  forgetJudgement();
+  localStorage.setItem(
+    "mb-nav-starting",
+    `script ${String(Date.now() - 60_000)}`,
+  );
+  expect(hungBefore("script")).toBe(true);
+  forgetJudgement();
+  expect(hungBefore("another")).toBe(false);
 });

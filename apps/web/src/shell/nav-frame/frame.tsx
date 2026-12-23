@@ -21,6 +21,7 @@ import { useFrameLook } from "../../pages/blocks/custom/index";
 import { withOwnFonts } from "../../reports/fonts";
 import { NewFolderPanel } from "../../saved/new-folder";
 import { brandImage } from "../brand";
+import { useThemeChoice } from "../nav";
 import type { OwnNav } from "../nav-contract/choice";
 import type { NavBrand, NavEntry, NavObject } from "../nav-contract/types";
 import { routeOf } from "../nav-host";
@@ -34,6 +35,7 @@ import {
   navDocument,
   type Pointed,
 } from "./mount";
+import { noteStart } from "./hang";
 
 /** How long a script may take to draw something, counted while it can be seen. */
 const DRAWS_WITHIN_MS = 2000;
@@ -176,6 +178,7 @@ export function NavFrame({
   height?: number;
 }) {
   const navigate = useNavigate();
+  const theme = useThemeChoice();
   const { brandError, look, fonts } = useFrameLook();
   const images = useQuery(imagesQuery(nav.brand)).data;
   const outer = useRef<HTMLIFrameElement>(null);
@@ -231,6 +234,12 @@ export function NavFrame({
               }
             : asked.tool,
         );
+        return;
+      case "settings":
+        void navigate({ to: "/settings" });
+        return;
+      case "theme":
+        theme.choose(mb.dark ? "light" : "dark");
         return;
       case "fold":
         mb.fold(asked.id, asked.open);
@@ -292,6 +301,12 @@ export function NavFrame({
       now.current.onFail();
       return;
     }
+    // A start that hangs leaves its note behind (hang.ts).
+    const ended = noteStart(own.code.sha256);
+    const fail = () => {
+      ended();
+      now.current.onFail();
+    };
     let started = false;
     let seen = 0;
     let last = performance.now();
@@ -305,7 +320,7 @@ export function NavFrame({
       seen += passed;
       if (seen < (started ? DRAWS_WITHIN_MS : STARTS_WITHIN_MS)) return;
       window.clearInterval(clock);
-      now.current.onFail();
+      fail();
     }, TICK_MS);
     told.current = JSON.stringify(first);
     mounted.current = mountNav(
@@ -318,15 +333,14 @@ export function NavFrame({
         act: (asked) => {
           now.current.act(asked);
         },
-        failed: () => {
-          now.current.onFail();
-        },
+        failed: fail,
         started: () => {
           if (started) return;
           started = true;
           seen = 0;
         },
         drawn: () => {
+          ended();
           window.clearInterval(clock);
         },
         point: setPointed,
@@ -339,11 +353,12 @@ export function NavFrame({
     );
     return () => {
       window.clearInterval(clock);
+      ended();
       setPointed(null);
       mounted.current?.unmount();
       mounted.current = undefined;
     };
-  }, [loads, ready, script, look, fonts]);
+  }, [loads, ready, script, own.code.sha256, look, fonts]);
 
   useEffect(() => {
     mounted.current?.setTheme(scheme);
