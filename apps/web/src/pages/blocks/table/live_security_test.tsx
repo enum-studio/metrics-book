@@ -1,0 +1,255 @@
+/**
+ * A table with columns an app answers (D17): the page's own numbers never wait
+ * for the app, a key that is masked or missing never leaves, and what the app
+ * sends is drawn as text in its own column or not at all.
+ */
+import { notifyManager, type QueryClient } from "@tanstack/react-query";
+import { act } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { api } from "../../../api/client";
+import { pageQuery } from "../../data";
+import { pageFilters } from "../../filters";
+import { close, csvWritten, openAt, PAGE, SHELL, TODAY } from "../../test-open";
+import { tableQuery } from "./data";
+
+const FILTERS = pageFilters(
+  SHELL.filters,
+  {},
+  { today: TODAY, weekStarts: "monday" },
+);
+const INPUTS = {
+  rows: "shop.name",
+  columns: [{ metric: "sales", dataset: "shop" }],
+  live: [
+    { from: "purchasing.on_order", column: "units" },
+    { from: "purchasing.on_order", column: "note" },
+  ],
+};
+const PART = {
+  app: "purchasing",
+  part: "on_order",
+  label: "Purchasing",
+  origin: "https://purchasing.example.com",
+  url: "https://purchasing.example.com/metrics-book/provides/on_order",
+  contract: "trial-1",
+  by: "shop.name",
+  columns: {
+    units: { type: "integer" as const, label: "On order" },
+    note: { type: "text" as const, label: "Note" },
+  },
+};
+const HELD = { live_parts: { "purchasing.on_order": PART } };
+
+afterEach(() => {
+  close();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const answered = (body: unknown, status = 200) =>
+  vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body, { status })));
+
+async function show({
+  app,
+  live = HELD,
+  masked,
+  rows = [
+    { "shop.name": "A-1", sales: 20 },
+    { "shop.name": null, sales: 10 },
+  ],
+}: {
+  app: typeof fetch;
+  live?: object;
+  masked?: string[];
+  rows?: Record<string, string | number | null>[];
+}) {
+  vi.stubGlobal("fetch", app);
+  const token = vi.spyOn(api, "POST").mockImplementation((() =>
+    Promise.resolve({
+      data: { token: "part-token", expires_at: 0, permissions: [] },
+      response: new Response(),
+    })) as never);
+  const page = {
+    ...PAGE,
+    ...live,
+    sections: [{ blocks: [{ table: INPUTS }] }],
+  };
+  const { client } = await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, page);
+    client.setQueryData(
+      tableQuery(INPUTS, FILTERS, null, undefined, "person:viewer").queryKey,
+      {
+        rows,
+        key: "shop.name",
+        types: {},
+        data: { columns: [], rows: [] },
+        formats: {},
+        csv: null,
+        capped: false,
+        ...(masked && { masked }),
+      },
+    );
+  });
+  await settle();
+  return { client, token };
+}
+const settle = () =>
+  act(async () => {
+    for (let turn = 0; turn < 5; turn++)
+      await new Promise<void>((resolve) => {
+        notifyManager.schedule(resolve);
+      });
+  });
+/** The calls that left for an app, apart from the page's own. */
+const sentToApps = (app: ReturnType<typeof answered>) =>
+  app.mock.calls.filter(
+    ([url]) => typeof url === "string" && url.includes("example.com"),
+  );
+const TOKEN = "/api/v1/apps/{name}/token";
+const table = () => document.querySelector("[data-block=table]");
+const said = () => table()?.textContent ?? "";
+const cells = () =>
+  [...(table()?.querySelectorAll("[data-live-cell]") ?? [])].map(
+    (cell) => cell.textContent,
+  );
+const liveQueries = (client: QueryClient) =>
+  client.getQueryCache().findAll({ queryKey: ["live"] });
+
+it("draws the page's numbers while the app hangs", async () => {
+  await show({ app: () => new Promise<Response>(() => undefined) });
+  expect(said()).toContain("A-1");
+  expect(said()).toContain("20");
+  expect(said()).toContain("On order");
+  expect(said()).toContain("Purchasing · live");
+  expect(table()?.querySelector("[data-live-loading]")).not.toBeNull();
+});
+
+it("asks with a token for that part alone, and never about a missing key", async () => {
+  const app = answered({
+    rows: { "A-1": { units: 3, note: "<img src=x onerror=alert(1)>" } },
+  });
+  const { client, token } = await show({ app });
+  await vi.waitFor(() => {
+    expect(cells()).toContain("3");
+  });
+  expect(token).toHaveBeenCalledWith(
+    TOKEN,
+    expect.objectContaining({
+      params: { path: { name: "purchasing" } },
+      body: expect.objectContaining({
+        person: "viewer",
+        origin: "https://purchasing.example.com",
+        part: "on_order",
+      }) as unknown,
+    }),
+  );
+  expect(sentToApps(app)[0]?.[1]?.body).toBe(
+    JSON.stringify({ contract: "trial-1", keys: ["A-1"] }),
+  );
+  // Text stays text.
+  expect(cells()).toContain("<img src=x onerror=alert(1)>");
+  expect(table()?.querySelector("img")).toBeNull();
+  expect(said()).toMatch(/Live \d{2}:\d{2}/u);
+  // Neither the answer nor the token is kept past this tab's memory.
+  const [query] = liveQueries(client);
+  const keep = query?.meta?.["keep"] as () => boolean;
+  expect(keep()).toBe(false);
+  expect(JSON.stringify([...(query?.queryKey ?? [])])).not.toContain(
+    "part-token",
+  );
+});
+
+it.each([
+  ["a wrong type", answered({ rows: { "A-1": { units: "three" } } })],
+  ["another shape", answered([])],
+  ["a refusal", answered({ error: "invalid_token" }, 401)],
+  ["too much", answered({ rows: {}, padding: "x".repeat(512 * 1024) })],
+])("says the app isn't answering after %s", async (_name, app) => {
+  await show({ app });
+  await vi.waitFor(() => {
+    expect(said()).toContain("Purchasing isn't answering");
+  });
+  expect(said()).toContain("Try again");
+  expect(said()).toContain("20");
+  expect(said()).not.toContain("three");
+});
+
+it("says so in the first row it asked about, whatever stands first", async () => {
+  await show({
+    app: answered([]),
+    rows: [
+      { "shop.name": null, sales: 30 },
+      { "shop.name": "A-1", sales: 20 },
+    ],
+  });
+  await vi.waitFor(() => {
+    expect(said()).toContain("Purchasing isn't answering");
+  });
+});
+
+it("sends no key of rows that came masked, and says so", async () => {
+  const app = answered({ rows: {} });
+  const { token } = await show({ app, masked: ["shop.name"] });
+  expect(sentToApps(app)).toEqual([]);
+  expect(token).not.toHaveBeenCalledWith(TOKEN, expect.anything());
+  expect(said()).toContain(
+    "Columns from Purchasing are left out: this table's rows are masked.",
+  );
+  expect(said()).not.toContain("On order");
+});
+
+it("says in one line what a missing permission leaves out", async () => {
+  const app = answered({ rows: {} });
+  const { token } = await show({
+    app,
+    live: { live_left_out: [{ app: "purchasing", label: "Purchasing" }] },
+  });
+  expect(sentToApps(app)).toEqual([]);
+  expect(token).not.toHaveBeenCalledWith(TOKEN, expect.anything());
+  expect(table()?.querySelectorAll("[data-live-note]")).toHaveLength(1);
+  expect(said()).toContain(
+    "Columns from Purchasing are left out: you lack its permission.",
+  );
+  expect(cells()).toEqual([]);
+});
+
+it("draws nothing and says nothing where the page names no app", async () => {
+  const app = answered({ rows: {} });
+  await show({ app, live: {} });
+  expect(sentToApps(app)).toEqual([]);
+  expect(said()).not.toContain("Purchasing");
+});
+
+it("sends no token to an address off the app's origin", async () => {
+  const app = answered({ rows: {} });
+  const { token } = await show({
+    app,
+    live: {
+      live_parts: {
+        "purchasing.on_order": { ...PART, url: "https://other.example.com/x" },
+      },
+    },
+  });
+  await vi.waitFor(() => {
+    expect(said()).toContain("Purchasing isn't answering");
+  });
+  expect(token).not.toHaveBeenCalledWith(TOKEN, expect.anything());
+  expect(sentToApps(app)).toEqual([]);
+});
+
+it("offers no sort by a live column and leaves it out of the CSV", async () => {
+  await show({ app: answered({ rows: { "A-1": { units: 3 } } }) });
+  const options = [
+    ...document.querySelectorAll('select[aria-label="Sort rows"] option'),
+  ].map((option) => option.textContent);
+  expect(options.join()).not.toContain("On order");
+  const live = [...(table()?.querySelectorAll("th") ?? [])].filter((head) =>
+    head.textContent.includes("Purchasing"),
+  );
+  expect(live).toHaveLength(2);
+  for (const head of live) {
+    expect(head.querySelector("button")).toBeNull();
+    expect(head.getAttribute("aria-sort")).toBeNull();
+  }
+  expect(await csvWritten()).not.toContain("On order");
+});

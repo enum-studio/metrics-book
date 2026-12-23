@@ -61,6 +61,7 @@ import {
 } from "@metrics-book/charts/table-breakdown";
 import { brandQuery } from "../../../shell/brand";
 import { MASKED_VALUE, maskedValueTitle } from "../../../shell/policy-tags";
+import { useLiveColumns } from "./live-columns";
 import {
   DataNote,
   DataParts,
@@ -779,6 +780,17 @@ function SplitTable({
       : sort.startsWith("record:")
         ? byRecord.slice(offset, offset + size)
         : pageRows;
+  const liveColumns = useLiveColumns({
+    live: inputs["live"],
+    rows: shown,
+    keyName: key,
+    masked:
+      [key, text(inputs.rows)].some((name) =>
+        answer.data?.masked?.includes(name),
+      ) || withheld(declared[0]) !== undefined,
+    file: print !== null || pdf || preview !== undefined,
+    unseen: inputs.screen === "collapsed" && !viewing,
+  });
   const actions =
     privateViewer === null || pictured !== undefined
       ? []
@@ -866,7 +878,8 @@ function SplitTable({
   const sortedAt = declared.findIndex(
     (column, index) => sortName(column, index) === sort,
   );
-  const give = declared
+  const columnCount = declared.length + liveColumns.head.length;
+  const give = [...declared, ...liveColumns.head]
     .flatMap((_, index) => (index === 0 || index === sortedAt ? [] : [index]))
     .reverse()
     .concat(sortedAt > 0 ? [sortedAt] : []);
@@ -1439,9 +1452,12 @@ function SplitTable({
         <DataRow
           key={line.id}
           className="data-part"
-          cells={declared.map((column, index) =>
-            partCell(row, line, column, index),
-          )}
+          cells={[
+            ...declared.map((column, index) =>
+              partCell(row, line, column, index),
+            ),
+            ...liveColumns.blank,
+          ]}
         />
       ) : (
         <DataNote key={line.note}>
@@ -2085,6 +2101,7 @@ function SplitTable({
         {print === null && cappedNote}
         {dates}
         {table}
+        {liveColumns.under}
         {print !== null && missingTotalNote}
         {print === null && loadingRecords && <Loading what="row records" />}
         {print === null && (
@@ -2100,11 +2117,11 @@ function SplitTable({
   const columns =
     away === 0
       ? ""
-      : ` · ${String(declared.length - away)} of ${String(declared.length)} columns`;
+      : ` · ${String(columnCount - away)} of ${String(columnCount)} columns`;
   const totalRow = (
     <DataRow
       className="table-total"
-      cells={declared.map(total)}
+      cells={[...declared.map(total), ...liveColumns.blank]}
       actions={actions.length ? "" : undefined}
     />
   );
@@ -2217,6 +2234,7 @@ function SplitTable({
         ),
       };
     }),
+    ...liveColumns.head,
     ...(actions.length ? ["Actions"] : []),
   ];
   // A drawing's Total row names its columns and sorts nothing: the table
@@ -2491,17 +2509,20 @@ function SplitTable({
                     },
                   }
                 }
-                cells={declared.map((column, index) =>
-                  index === 0 && page !== null ? (
-                    rowLink(page, cell(row, column, index), true)
-                  ) : page === null ? (
-                    rowCell(row, column, index)
-                  ) : (
-                    <RowPage key={column.name} value={page}>
-                      {linkedCell(row, column, index)}
-                    </RowPage>
+                cells={[
+                  ...declared.map((column, index) =>
+                    index === 0 && page !== null ? (
+                      rowLink(page, cell(row, column, index), true)
+                    ) : page === null ? (
+                      rowCell(row, column, index)
+                    ) : (
+                      <RowPage key={column.name} value={page}>
+                        {linkedCell(row, column, index)}
+                      </RowPage>
+                    ),
                   ),
-                )}
+                  ...liveColumns.cells(row, at),
+                ]}
                 actions={
                   actions.length ? (
                     <div className="flex flex-wrap gap-2">
@@ -2551,6 +2572,7 @@ function SplitTable({
           )}
         </DataTable>
       )}
+      {drawing === null && liveColumns.under}
       {drawing === null && loadingRecords && <Loading what="row records" />}
       {/* One page needs no pager, only its count. */}
       {drawing !== null ? null : last === 0 ? (
