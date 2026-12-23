@@ -1054,11 +1054,14 @@ describe("every REST endpoint", () => {
     // 156: /api/v1/apps/:name/reads/:read, the answer of a read an app declares.
     // The walk above proves it refuses without a credential, and
     // rest/app-reads_security_test.ts who is answered, with whose numbers.
-    // 158: /api/v1/admin/access/actions and /api/v1/admin/people/:id/actions, what
+    // 157: /api/v1/action-sends, the sends of actions: your own, and everyone's
+    // for an administrator. The walk above proves it refuses without a
+    // credential, and services/action-sent_security_test.ts who may read whose.
+    // 159: /api/v1/admin/access/actions and /api/v1/admin/people/:id/actions, what
     // each role and one person may do with the project's actions. The walk above
     // proves they refuse without a credential, and
     // services/action-rights_security_test.ts that only an admin reads them.
-    expect(paths.size).toBe(158);
+    expect(paths.size).toBe(159);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
