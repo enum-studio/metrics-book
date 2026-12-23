@@ -129,11 +129,13 @@ COPY examples/app-starter/.gitignore examples/app-starter/README.md \
   examples/app-starter/package.json examples/app-starter/tsconfig.json \
   examples/app-starter/
 COPY examples/app-starter/project/CODEOWNERS examples/app-starter/project/
+COPY examples/app-starter/project/actions/app_starter_receive_order.yml examples/app-starter/project/actions/
 COPY examples/app-starter/project/apps/app_starter.yml examples/app-starter/project/apps/
 COPY examples/app-starter/src/app.test.ts examples/app-starter/src/app.ts \
   examples/app-starter/src/config.ts examples/app-starter/src/index.html \
   examples/app-starter/src/node.ts examples/app-starter/src/page.ts \
-  examples/app-starter/src/server.ts examples/app-starter/src/style.css \
+  examples/app-starter/src/server.ts examples/app-starter/src/store.ts \
+  examples/app-starter/src/style.css \
   examples/app-starter/src/
 COPY templates templates
 COPY stack/runner/src stack/runner/src
