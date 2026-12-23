@@ -257,6 +257,39 @@ a moment after the api decided.
 
 This stops being right when several lanes send: five releases at a time is counted for one.
 
+## Running totals
+
+An action may count what was done with it (`totals`), so that its policy can say "5,000 a day".
+Postgres holds the count (`action_total`), for every door together. The api reserves first and
+asks after:
+
+1. `action_total_reserve` takes one advisory lock for the total, or for the total and the person,
+   adds what this press would, and returns the total with it. That is a transaction of its own.
+2. Cerbos is asked `submit` with those totals.
+3. A yes is settled in the transaction that queues the send or writes the record. A no, a delete
+   without its confirmation and any failure take the reservation back.
+
+- **No transaction is held open over the call to Cerbos.** A lock from the question to the send
+  would do the same, and one slow answer would then hold a connection and everyone behind it.
+- **A reservation counts from the start,** so of two presses at once the second sees the first.
+  The price: a press may be refused because of one beside it that is refused a moment later.
+- **One that is never settled stops counting after five minutes,** and cannot be settled then: the
+  send or the write fails and nothing happens. Settling takes the lock of the total too, so none
+  is kept just after another press counted it out.
+- **Only what surely did nothing is left out:** a send that failed for a reason other than
+  `sender_failed`, the line its status draws between `failed` and `unknown`.
+- **Before the send leaves** the total is read as it stands for that send: what counted when it
+  was pressed, itself included. Sends that wait together would otherwise refuse each other.
+- **A press counts once.** Its id finds its reservation again, for the same amount only. A record
+  has no such id, so each write counts.
+- **A total that cannot be read is an error, never 0,** and a send without a part in one is refused.
+
+`action_total` is in the backup with its rows. After a restore a total lacks what was pressed
+since that backup ([restore](../operations/backup-restore.md)).
+
+This stops being right when a total must reach further back than 31 days, since older rows are
+deleted, or when so many press at once on one total that they wait for its lock.
+
 ## What is kept
 
 Nothing from a destination is kept past 24 hours, with one way round that the

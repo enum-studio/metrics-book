@@ -28,6 +28,7 @@ import {
   type QueryService,
   ServiceError,
 } from "./query.js";
+import type { CountedTotals } from "./action-totals.js";
 import { recordDatasets } from "./records.js";
 
 /** What of a request the decision reads: the row it names, and what was typed. */
@@ -45,6 +46,7 @@ export type Submitted = {
   policy: string;
   fields: readonly string[];
   row: readonly string[];
+  totals?: readonly string[];
 };
 
 /**
@@ -253,6 +255,8 @@ export function createActionDecision({
       type: CatalogRecordType | undefined,
       datasets: readonly string[],
       body: Asked,
+      /** Reads the action's totals with this press in them, once its row is found. */
+      countTotals?: () => Promise<CountedTotals>,
     ): Promise<
       | {
           refused: ServiceError;
@@ -315,6 +319,20 @@ export function createActionDecision({
           body,
         );
         if (row === null) return hidden;
+        const submitted: Submitted = {
+          policy,
+          fields: action.decide_on?.fields ?? [],
+          row: action.decide_on?.row ?? [],
+          ...(action.totals && { totals: action.decide_on?.totals ?? [] }),
+        };
+        let totals: Record<string, number> = {};
+        if (action.totals !== undefined) {
+          // Never asked as if it were 0: a caller that reads none decides nothing.
+          if (countTotals === undefined) throw new Error("no totals were read");
+          const counted = await countTotals();
+          if (counted.refused !== undefined) return { ...counted, submitted };
+          ({ totals } = counted);
+        }
         // An authorizer that cannot be asked gives no basis to go on.
         if (authorizer.ask === undefined)
           throw new Error("the authorizer takes no whole question");
@@ -329,13 +347,9 @@ export function createActionDecision({
             { email: await emailOf(principal), via, asked_via: via },
             body.fields ?? {},
             row,
+            totals,
           ),
         );
-        const submitted = {
-          policy,
-          fields: action.decide_on?.fields ?? [],
-          row: action.decide_on?.row ?? [],
-        };
         if (decision.allowed) return { keyDimension, submitted };
         const sentence = refusalSentence(decision);
         return {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { Authorizer } from "../access/authorize.js";
 import type {
   CatalogAction,
@@ -10,7 +10,13 @@ import type { MaskingAudit } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
-import { actionBinding, actionDeletes, confirmation } from "./action-send.js";
+import {
+  actionBinding,
+  actionDeletes,
+  confirmation,
+  pressReused,
+} from "./action-send.js";
+import { holdTotals, type TotalHold } from "./action-totals.js";
 import {
   createActionDecision,
   errorName,
@@ -298,20 +304,6 @@ function checkPress(
     );
 }
 
-const pressReused = () =>
-  new ServiceError(
-    409,
-    "actions.press_reused",
-    "This press already sent other values.",
-    undefined,
-    {
-      field: "press_id",
-      rule: "a press_id names one send",
-      suggestion:
-        "Read what the first press did before sending again, then use a new press_id.",
-    },
-  );
-
 /** Refused until the request carries the confirmation of these exact values. */
 function confirmRequired(
   action: CatalogAction,
@@ -541,6 +533,9 @@ export function createActionService({
     dryRun: boolean,
     deferBudgetAcceptance = false,
     access: TargetAccess = targetAccess,
+    hold?: TotalHold,
+    /** What every item of a batch types: a total counts them together. */
+    batch?: readonly Record<string, unknown>[],
   ) {
     const action = byName.get(name);
     const verb = dryRun ? "dry_run" : "run";
@@ -695,20 +690,22 @@ export function createActionService({
     }
     // A repeat answers with the first send, whatever has become of the row
     // since. Nothing is queued, so nothing more has to hold.
-    if (sends && !dryRun) {
+    const repeats = async () => {
+      if (!sends || dryRun) return null;
       const earlier = await pressed(principal, action, body as SendBody);
-      if (earlier !== null) {
-        await record(principal, requestId, action.name, {
-          action: verb,
-          decision: earlier.same ? "allow" : "deny",
-          status: earlier.same ? "repeated" : "actions.press_reused",
-          ...(dataset && { dataset }),
-          ...(!earlier.same && { reason: "actions.press_reused" }),
-        });
-        if (!earlier.same) throw pressReused();
-        return { repeated: earlier.send };
-      }
-    }
+      if (earlier === null) return null;
+      await record(principal, requestId, action.name, {
+        action: verb,
+        decision: earlier.same ? "allow" : "deny",
+        status: earlier.same ? "repeated" : "actions.press_reused",
+        ...(dataset && { dataset }),
+        ...(!earlier.same && { reason: "actions.press_reused" }),
+      });
+      if (!earlier.same) throw pressReused();
+      return { repeated: earlier.send };
+    };
+    const repeated = await repeats();
+    if (repeated !== null) return repeated;
     const refuse = async (
       error: ServiceError,
       reason: string,
@@ -733,6 +730,13 @@ export function createActionService({
         declared,
         datasets,
         body,
+        hold &&
+          (() =>
+            hold.count(
+              // Only a send is held to one per press; a record is written each time.
+              (sends ? (body as SendBody).press_id : undefined) ?? randomUUID(),
+              batch ?? ["fields" in body ? body.fields : undefined],
+            )),
       );
     } catch (cause) {
       if (!(cause instanceof Undecided)) throw cause;
@@ -748,8 +752,18 @@ export function createActionService({
         ? refuse(notFound("action_not_found"), "row_not_queryable")
         : refuse(unavailable(cause.cause), "submit_undecided"));
     }
-    if (may.refused !== undefined)
+    if (may.refused !== undefined) {
+      if (hold !== undefined) {
+        // The same press may have been accepted beside this one. Once its share of
+        // the totals is given back it cannot be any more, so this finds it or not.
+        await hold.drop().catch((cause: unknown) => {
+          throw unavailable(cause);
+        });
+        const accepted = await repeats();
+        if (accepted !== null) return accepted;
+      }
       throw await refuse(may.refused, may.reason, may.submitted);
+    }
     const { keyDimension, submitted } = may;
     const confirm =
       sends && actionDeletes(connections, action)
@@ -799,29 +813,17 @@ export function createActionService({
     };
   }
 
-  return {
-    /** The press's own questions, which a release asks again (action-release.ts). */
-    decision,
-    status: createActionStatus({
-      actions,
-      connections,
-      pool,
-      logger,
-      authorizer,
-      catalog,
-      audit,
-      queries,
-      tagPolicies,
-      maskingKey,
-    }),
+  /** One press, with what it holds of its action's totals where it has any. */
+  const press = {
     async run(
       principal: Principal,
       requestId: string,
       name: string,
       raw: unknown,
       dryRun: boolean,
+      hold: TotalHold | undefined,
     ): Promise<ActionAnswer> {
-      await counted(principal, requestId, name, dryRun);
+      const settle = hold && ((client: PoolClient) => hold.settle(client));
       if (typeof raw === "object" && raw !== null && "items" in raw) {
         try {
           const parsed = z
@@ -871,6 +873,8 @@ export function createActionService({
                 dryRun,
                 false,
                 access,
+                hold,
+                items.map((each) => each.fields),
               );
               // A budget item is a record's body, never a send's.
               if ("repeated" in prepared) throw invalidBody();
@@ -897,6 +901,7 @@ export function createActionService({
             dryRun,
             parsed.data.replace ?? false,
             parsed.data.backfill ?? false,
+            settle,
           );
           return {
             status: dryRun ? "dry_run" : "done",
@@ -930,6 +935,8 @@ export function createActionService({
         raw,
         dryRun,
         true,
+        targetAccess,
+        hold,
       );
       if ("repeated" in prepared)
         return {
@@ -947,8 +954,10 @@ export function createActionService({
         const client = await pool.connect().catch((cause: unknown) => {
           throw unavailable(cause);
         });
+        // What is counted is kept in the transaction that queues the send.
+        let open = dryRun || hold !== undefined;
         try {
-          if (dryRun) await client.query("begin");
+          if (open) await client.query("begin isolation level read committed");
           const result = await client.query<{ id: string }>(
             "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) as id",
             [
@@ -979,6 +988,11 @@ export function createActionService({
           const id = result.rows[0]?.id;
           if (id === undefined)
             throw new Error("Action enqueue returned no id");
+          if (!dryRun && hold !== undefined) {
+            await hold.settle(client, id);
+            await client.query("commit");
+            open = false;
+          }
           return dryRun
             ? {
                 status: "dry_run",
@@ -987,6 +1001,7 @@ export function createActionService({
               }
             : { status: "pending", send_id: id, record: null };
         } catch (cause) {
+          if (cause instanceof ServiceError) throw cause;
           const problem = recordProblem(cause);
           if (problem !== null) {
             const refusedValue = problem.value;
@@ -1044,7 +1059,7 @@ export function createActionService({
             );
           throw unavailable(cause);
         } finally {
-          if (dryRun) {
+          if (open) {
             await client.query("rollback").then(
               () => {
                 client.release();
@@ -1084,6 +1099,7 @@ export function createActionService({
             action.target.explanation,
             body.fields,
             dryRun,
+            settle,
           );
         } else if ("attach_metric" in body) {
           const { fields, ...target } = body;
@@ -1096,6 +1112,7 @@ export function createActionService({
             target,
             fields,
             dryRun,
+            settle,
           );
         } else {
           written =
@@ -1107,6 +1124,7 @@ export function createActionService({
                   { entity_key: body.entity_key },
                   body.fields,
                   dryRun,
+                  settle,
                 )
               : "hide" in body
                 ? await records.hideRecord(
@@ -1115,6 +1133,7 @@ export function createActionService({
                     type,
                     body.record_id,
                     dryRun,
+                    settle,
                   )
                 : await records.addVersion(
                     principal,
@@ -1123,6 +1142,7 @@ export function createActionService({
                     body.record_id,
                     body.fields,
                     dryRun,
+                    settle,
                   );
         }
       } catch (error) {
@@ -1142,6 +1162,46 @@ export function createActionService({
             status: "done",
             record: { id: written.id, version: written.version },
           };
+    },
+  };
+
+  return {
+    /** The press's own questions, which a release asks again (action-release.ts). */
+    decision,
+    status: createActionStatus({
+      actions,
+      connections,
+      pool,
+      logger,
+      authorizer,
+      catalog,
+      audit,
+      queries,
+      tagPolicies,
+      maskingKey,
+    }),
+    async run(
+      principal: Principal,
+      requestId: string,
+      name: string,
+      raw: unknown,
+      dryRun: boolean,
+    ): Promise<ActionAnswer> {
+      await counted(principal, requestId, name, dryRun);
+      const action = byName.get(name);
+      const hold =
+        action?.totals && holdTotals(pool, principal, action, dryRun);
+      try {
+        return await press.run(principal, requestId, name, raw, dryRun, hold);
+      } finally {
+        // What was done stays counted. Left behind, the rest stops by itself.
+        await hold?.drop().catch((cause: unknown) => {
+          logger.warn("An action's reservation was left to run out", {
+            request_id: requestId,
+            error: errorName(cause),
+          });
+        });
+      }
     },
   };
 }

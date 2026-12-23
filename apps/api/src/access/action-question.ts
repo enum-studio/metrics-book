@@ -35,7 +35,7 @@ export type Asker = {
 const DECIMAL = /^-?[0-9]+(\.[0-9]+)?$/u;
 
 /** A typed value as a policy meets it. Undefined where the type is another. */
-function typedValue(
+export function typedValue(
   type: CatalogAction["fields"][number]["type"],
   value: unknown,
 ): AttributeValue | undefined {
@@ -67,6 +67,8 @@ export function submitQuestion(
   asker: Asker,
   typed: Readonly<Record<string, unknown>>,
   row: Readonly<Record<string, AttributeValue>>,
+  /** Each running total with this press in it. One that is left out refuses. */
+  counted: Readonly<Record<string, number>> = {},
 ): Question {
   // A caller without an address has none, whatever they were assigned.
   const assigned: Record<string, AttributeValue> = { ...principal.attributes };
@@ -79,6 +81,11 @@ export function submitQuestion(
         ? typedValue(declared.type, typed[name])
         : undefined;
     if (value !== undefined) fields[name] = value;
+  }
+  const totals: Record<string, AttributeValue> = {};
+  for (const name of action.decide_on?.totals ?? []) {
+    const total = Object.hasOwn(counted, name) ? counted[name] : undefined;
+    if (total !== undefined) totals[name] = total;
   }
   const { target } = action;
   const connection =
@@ -112,6 +119,8 @@ export function submitQuestion(
         ...(connection !== undefined && { connection }),
         fields,
         row: { ...row },
+        // An action without a total is asked about as before.
+        ...(action.totals !== undefined && { totals }),
       },
     },
     action: "submit",

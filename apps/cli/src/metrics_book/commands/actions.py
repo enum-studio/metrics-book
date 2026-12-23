@@ -218,6 +218,14 @@ def can(
             "is empty or masked; repeat.",
         ),
     ] = None,
+    total: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--total",
+            help="name=4200: what counts in a total before this press, whose own "
+            "amount is added; repeat.",
+        ),
+    ] = None,
     email: Annotated[
         str | None,
         typer.Option(help="The address their sign-in verified; '' for none."),
@@ -322,6 +330,7 @@ def can(
             ),
             action_answers.typed_fields(action, _named_values("--field", field)),
             action_answers.row_values(root, action, _named_values("--row", row)),
+            action_answers.totals_before(action, _named_values("--total", total)),
         )
     except ProjectError as error:
         raise project_unusable(error) from error

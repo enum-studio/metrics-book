@@ -1099,6 +1099,54 @@ def check_writes(
                 ),
             )
 
+    def check_totals(
+        d: WriteDefinition, totals: dict[str, dict[str, Any]], asked: list[str]
+    ) -> set[str]:
+        """Each total is asked about, and nothing typed can lower it or count as
+        nothing. Gives the fields that are summed."""
+        for name in sorted(set(totals) - set(asked)):
+            refuse(
+                d,
+                "decide_on_missing",
+                "decide_on.totals",
+                name,
+                f"totals declares {name}, and decide_on.totals does not list it, so "
+                "it limits nothing",
+                f"Add {name} under decide_on.totals, and compare "
+                f"R.attr.totals.{name} in the policy.",
+            )
+        for name in sorted(set(asked) - set(totals)):
+            refuse(
+                d,
+                "total_invalid",
+                "decide_on.totals",
+                name,
+                "decide_on.totals names totals of this action",
+                nearest(name, totals, "Declare it under totals, or remove the name."),
+            )
+        fields = {field["name"]: field for field in d.document["fields"]}
+        summed = {each["sum"]: name for name, each in totals.items() if "sum" in each}
+        for field, name in summed.items():
+            given = fields.get(field, {})
+            if (
+                given.get("type") != "number"
+                or not given.get("required", False)
+                or given.get("min", -1) < 0
+            ):
+                refuse(
+                    d,
+                    "total_invalid",
+                    f"totals.{name}.sum",
+                    field,
+                    "A total sums a number field with required: true and min: 0 or "
+                    "more, or a press could take from it or count as nothing",
+                    f"Declare {{name: {field}, type: number, min: 0, required: true}} "
+                    "under fields."
+                    if field in fields
+                    else nearest(field, fields, f"Declare {field} under fields."),
+                )
+        return set(summed)
+
     def check_decide_on(d: WriteDefinition) -> None:
         """What the action tells its policy is its own, and exactly what it reads."""
         doc = d.document
@@ -1116,6 +1164,8 @@ def check_writes(
                     "decide_on.fields names fields of this action",
                     nearest(name, declared, "Declare the field, or remove the name."),
                 )
+        totals = doc.get("totals", {})
+        summed = check_totals(d, totals, asked.get("totals", []))
         if columns and starts_from_nothing(doc):
             refuse(
                 d,
@@ -1195,9 +1245,14 @@ def check_writes(
             return  # Each is named on the policy's own file.
         listed = {("fields", each) for each in typed}
         listed |= {("row", each.rsplit(".", 1)[1]) for each in columns}
-        for kind, value in sorted(read.reads - listed):
+        listed |= {("totals", each) for each in asked.get("totals", [])}
+        # A total that is declared and not listed is named by check_totals.
+        named_already = {("totals", each) for each in totals}
+        for kind, value in sorted(read.reads - listed - named_already):
             if kind == "row":
                 add = f"Add {model or '<model>'}.{value} under decide_on.row"
+            elif kind == "totals":
+                add = f"Declare {value} under totals and list it in decide_on.totals"
             elif value in declared:
                 add = f"Add {value} under decide_on.fields"
             else:
@@ -1217,9 +1272,35 @@ def check_writes(
                 f"decide_on.{kind}",
                 value,
                 f"decide_on lists {value}, which {file} never reads",
-                f"Remove {value} from decide_on.{kind}, or read "
+                f"Remove {value} from decide_on.{kind}"
+                f"{' and from totals' if kind == 'totals' else ''}, or read "
                 f"R.attr.{kind}.{value} in {file}.",
             )
+        if (
+            written is not None
+            and written.name == "budget"
+            and "explanation" not in doc["target"]
+        ):
+            # Up to 400 budgets are sent together, and each is asked about.
+            for field in doc["fields"]:
+                amount = field["name"]
+                if (
+                    field["type"] == "number"
+                    and ("fields", amount) in read.reads
+                    and amount not in summed
+                ):
+                    refuse(
+                        d,
+                        "batch_unlimited",
+                        "totals",
+                        amount,
+                        f"{file} limits {amount} of each budget, and one request may "
+                        "send 400 of them",
+                        f"Add totals: {{planned: {{sum: {amount}, per: person, "
+                        "within: 1d}}, list planned in decide_on.totals and compare "
+                        f"R.attr.totals.planned in {file}.",
+                        severity="warning",
+                    )
         answers = tested_answers(root.parent, name)
         for answer, word in ((ALLOW, "allowed"), (DENY, "refused")):
             if answer not in answers:

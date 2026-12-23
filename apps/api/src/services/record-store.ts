@@ -412,6 +412,9 @@ export function recordRefusal(
   );
 }
 
+/** What a write keeps of its action's totals, last in the write's transaction. */
+type Settle = (client: PoolClient) => Promise<void>;
+
 /** The lock Postgres takes to order writers of one metric's period records. */
 async function lockMetric(client: PoolClient, type: string, metric: string) {
   await client.query(
@@ -566,8 +569,10 @@ export function createRecordStore(
     text: string,
     values: unknown[],
     period?: { type: string; metric: string },
+    settle?: Settle,
   ): Promise<QueryResult<Row>> {
-    if (!dryRun && period === undefined) return pool.query<Row>(text, values);
+    if (!dryRun && period === undefined && settle === undefined)
+      return pool.query<Row>(text, values);
     const client = await pool.connect();
     try {
       await client.query("begin isolation level read committed");
@@ -575,7 +580,10 @@ export function createRecordStore(
         await lockMetric(client, period.type, period.metric);
       const result = await client.query<Row>(text, values);
       await client.query("set constraints all immediate");
-      if (!dryRun) await client.query("commit");
+      if (!dryRun) {
+        await settle?.(client);
+        await client.query("commit");
+      }
       return result;
     } finally {
       await client.query("rollback").then(
@@ -657,6 +665,7 @@ export function createRecordStore(
     dryRun: boolean,
     transaction?: { client: PoolClient; denied: (values: unknown[]) => void },
     backfill = false,
+    settle?: Settle,
   ): Promise<Written> {
     if (principal.kind === "anonymous")
       throw new ServiceError(403, "forbidden", "Sign in to write records.");
@@ -730,6 +739,8 @@ export function createRecordStore(
               text,
               values,
               owner !== undefined && id !== null ? { type, metric } : undefined,
+              // A refused write commits its audit row alone.
+              allowed ? settle : undefined,
             )
           : await transaction.client.query<{ result: Written | null }>(
               text,
@@ -780,6 +791,7 @@ export function createRecordStore(
       dryRun = false,
       replace = false,
       backfill = false,
+      settle?: Settle,
     ): Promise<BudgetBatch> {
       if (principal.impersonation)
         throw new ServiceError(
@@ -892,6 +904,7 @@ export function createRecordStore(
           }
         }
         await completeDays(client, "budget");
+        if (!dryRun) await settle?.(client);
         await client.query(dryRun ? "rollback" : "commit");
         completed = true;
         return { changes, replaced };
@@ -918,6 +931,7 @@ export function createRecordStore(
       annotationType: string,
       fields: RecordFields,
       dryRun = false,
+      settle?: Settle,
     ): Promise<RecordWrite> {
       if (principal.kind !== "person")
         throw new ServiceError(
@@ -964,6 +978,8 @@ export function createRecordStore(
             annotationType,
             JSON.stringify(fields),
           ],
+          undefined,
+          settle,
         );
         const [row] = rows;
         if (!row) throw new Error("Missing follow-up result");
@@ -1028,6 +1044,7 @@ export function createRecordStore(
       target: RecordTarget,
       fields: RecordFields,
       dryRun = false,
+      settle?: Settle,
     ) =>
       apply(
         principal,
@@ -1038,6 +1055,9 @@ export function createRecordStore(
         target,
         fields,
         dryRun,
+        undefined,
+        false,
+        settle,
       ).then(({ id, version }) => ({ id, version })),
 
     /** Writes the audit row and a new version with these fields. */
@@ -1048,10 +1068,21 @@ export function createRecordStore(
       id: string,
       fields: RecordFields,
       dryRun = false,
+      settle?: Settle,
     ) =>
-      apply(principal, requestId, "edit", type, id, null, fields, dryRun).then(
-        ({ id, version }) => ({ id, version }),
-      ),
+      apply(
+        principal,
+        requestId,
+        "edit",
+        type,
+        id,
+        null,
+        fields,
+        dryRun,
+        undefined,
+        false,
+        settle,
+      ).then(({ id, version }) => ({ id, version })),
 
     /** Writes the audit row and a hidden copy of the current version. */
     hideRecord: (
@@ -1060,7 +1091,21 @@ export function createRecordStore(
       type: string,
       id: string,
       dryRun = false,
-    ) => apply(principal, requestId, "hide", type, id, null, null, dryRun),
+      settle?: Settle,
+    ) =>
+      apply(
+        principal,
+        requestId,
+        "hide",
+        type,
+        id,
+        null,
+        null,
+        dryRun,
+        undefined,
+        false,
+        settle,
+      ),
 
     /** The current, shown version of each record of the type on these keys. */
     async currentByKeys(
