@@ -85,6 +85,9 @@ refused (`actions.outside_within`), through every door.
 
 `roles:` says who sees the button. A rule such as "open orders, in your own market, up to
 1,000" is a Cerbos policy of the action's own. Three files make one.
+`mb access policies new refund` writes the last two, to change into your rule. Run it
+after the action says `policy` and `decide_on`, and the rule has a condition for each
+value listed there.
 
 ```yaml
 # actions/refund.yml
@@ -211,6 +214,41 @@ policy is never asked about. Hide those one at a time first.
 | `actions.decide_on_unused` | `decide_on` lists a value that the policy never reads |
 
 A policy changes in git with a reviewer. Propose the rule with its tests; a person merges it.
+
+### Ask whether someone may
+
+```bash
+mb actions can refund --role support --attr markets=DK \
+  --field amount=800 --row status=open --row country=DK --json
+```
+
+It asks the pinned Cerbos the two questions the api asks, `run` and then `submit`, from the
+project's files. It needs Docker and no stack, and sends nothing. It exits 0 for yes and 1
+for no.
+
+| Option | What it gives |
+|---|---|
+| `--role support` | a role they hold; repeat for each |
+| `--attr markets=DK,SE` | an assigned value, as a list of text. `--attr markets=` says they have none |
+| `--number refund_limit=1000` | an assigned value that is a number |
+| `--field amount=800` | what they type, read in the field's own type |
+| `--row status=open` | a column under `decide_on.row`, as the person sees it |
+| `--email`, `--id`, `--via`, `--service-account` | who asks and through which door: `browser` when left out, `api` for a service account |
+| `--does update` | what the request does, for an action on a record |
+
+| In the answer | What it says |
+|---|---|
+| `allowed` | `true`, `false`, or `null` where a value is missing |
+| `decided_by` | `roles`, `within` or `policy` |
+| `policy`, `rules`, `says` | the policy, each rule that spoke, and the sentence the person gets. A rule is named when it has a `name` and an `output` |
+| `missing` | the options that would give what the policy reads and you left out (`actions.value_missing`). The api refuses while such a value is missing |
+| `questions` | what Cerbos was asked, word for word |
+| `not_asked` | what the api checks besides: whether they may query the dataset and see the row, and the limits of each field |
+
+A name that no file has is refused with the nearest one, and is never a no.
+
+A whole example, a refund with a limit, is in `examples/ecommerce/demo/refund_order` of the
+Metrics Book repository.
 
 ## Running it
 

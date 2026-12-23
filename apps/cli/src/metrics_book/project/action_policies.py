@@ -7,6 +7,7 @@ are proven. Cerbos itself compiles the policy and runs those tests
 (checks/cerbos.py).
 """
 
+import ast
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -41,6 +42,10 @@ _LEADING_DOT = re.compile(
 )
 _WHOLE_REQUEST = re.compile(
     r"(?<![\w.])request(?!\w)(?!\.(?:resource|principal)(?!\w))"
+)
+
+_PRINCIPAL = re.compile(
+    r"(?<![\w.])(?:P|request\.principal)\.(?:attr\.([A-Za-z_]\w*)|id(?!\w))"
 )
 
 
@@ -259,6 +264,59 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
             "plain quotes, not as a raw or triple-quoted string.",
         )
     return ActionPolicy(frozenset(reads), tuple(faults))
+
+
+@dataclass(frozen=True)
+class NamedRule:
+    """A rule Cerbos can name in its answer: one with a `name` and an `output`."""
+
+    name: str
+    # The sentence it gives where its condition is not met, None without one.
+    unmet: str | None
+
+
+def named_rules(path: Path) -> list[NamedRule]:
+    policy = _mapping((_policy(path) or {}).get("resourcePolicy"))
+    found = []
+    for rule in map(_mapping, _items(policy.get("rules"))):
+        if not isinstance(rule.get("name"), str) or "output" not in rule:
+            continue
+        when = _mapping(_mapping(rule["output"]).get("when"))
+        unmet = when.get("conditionNotMet")
+        if isinstance(unmet, str) and _LITERAL.fullmatch(unmet):
+            # A quoted CEL sentence is a quoted Python one.
+            unmet = str(ast.literal_eval(unmet.strip()))
+        found.append(NamedRule(rule["name"], unmet))
+    return found
+
+
+def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, str]]:
+    """What the rules for these roles read: ("fields", "row" or "assigned", name),
+    and ("person", "id"). A rule for other roles alone is never evaluated, so a
+    value only it reads is not one the answer waits for."""
+    held = set(roles)
+    policy = _mapping((_policy(path) or {}).get("resourcePolicy"))
+    rules = [
+        rule
+        for rule in map(_mapping, _items(policy.get("rules")))
+        if _items(rule.get("derivedRoles"))
+        or any(
+            str(each) in held or "*" in str(each) for each in _items(rule.get("roles"))
+        )
+    ]
+    policy = {**policy, "rules": rules}
+    expressions = [
+        *cel_expressions({"resourcePolicy": policy}),
+        *cel_expressions(_imported(root, policy), True),
+    ]
+    found, _ = _reads(expressions)
+    for expression in expressions:
+        code = _TEXT.sub(
+            lambda each: " " if each[0].startswith("//") else '""', expression
+        )
+        for each in _PRINCIPAL.finditer(re.sub(r"\s*\.\s*", ".", code)):
+            found.add(("person", "id") if each[1] is None else ("assigned", each[1]))
+    return found
 
 
 def other_answers(root: Path) -> list[tuple[Path, PolicyFault]]:

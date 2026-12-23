@@ -1,0 +1,14 @@
+kind: http
+origin: https://shop.example.com
+secret_names: [CONNECTION__SHOP__TOKEN]
+auth:
+  headers:
+    - {
+        name: Authorization,
+        secret: CONNECTION__SHOP__TOKEN,
+        prefix: "Bearer ",
+      }
+allow:
+  - operation: refund_order
+    method: POST
+    path: /orders/{entity_key}/refunds

@@ -58,6 +58,10 @@ without a handler. An action that takes several calls names a handler,
 modules that compute. Write `tests/actions/<name>.yml` with made-up answers and run
 `mb actions test <name>`, which sends nothing. `mb check` runs both kinds of test for what
 a change touches. `mb help actions` has each with an example.
+A rule on what is typed or on the row, such as a limit, is a Cerbos policy of the action's
+own: `policy: <name>` and `decide_on` in the action. `mb access policies new <name>` writes
+the policy and its test, and `mb actions can <action> --role <role> --field amount=800
+--row status=open` answers yes or no from the files, with no stack running.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.
