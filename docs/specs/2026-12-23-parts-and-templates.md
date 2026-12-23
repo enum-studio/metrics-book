@@ -29,7 +29,6 @@ touching the others:
 | **Use ours** | nothing | everything |
 | **Turn it off** | `off: true` | the rest of the screen closes up around it |
 | **Tune it** | `settings:` | the part, and every later fix |
-| **Pick another of ours** | `template: none` | the same |
 | **Draw it** | `template: <its own script>` | the data, access, behaviour, words and tests |
 | **Put a screen of its own there** | `screen: {page: ...}`, an HTML app or an app | the navigation, access and address around it |
 
