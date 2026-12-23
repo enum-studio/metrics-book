@@ -235,9 +235,11 @@ not know exists.
   in the trial the right block often shared one word with the question.
 - **Blocks do not crowd out the rest.** At most 5 come back when the caller names
   no kinds, and at most 2 from one page. With `kinds=block` only `limit` applies.
-- **Limits:** the same 64-word cap as pages, and one statement for all blocks. The
-  words of each page's blocks are built once per build of the catalog, never per
-  request.
+- **Limits:** the same 64-word cap as pages, and one statement ranks all blocks.
+  Postgres stems their words; the api keeps each text's stems between searches, by
+  the exact text, up to 16 MiB, the least recently used first out
+  (`services/search-words.ts`). Only texts not held are sent, in one statement.
+  The texts themselves are put together on every search, from the reader's view.
 
 ### D6. In the app
 
