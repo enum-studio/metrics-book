@@ -31,7 +31,7 @@ one-hour `access:write` grant; a renewable read login never changes access.
   provider's verified sign-in, expire after seven days and allow revocation.
   Send no email in Phase 8 because there is no sender. Return the normal
   sign-in URL with explicit manual-delivery status.
-- Reuse Better Auth 1.7.12's internal session adapter and cookie helpers for
+- Reuse Better Auth 1.7.16's internal session adapter and cookie helpers for
   impersonation, and its suspension field meanings. Check suspension in the
   existing admission step. Cerbos is the authorization authority. Keep all raw
   admin plugin routes closed. No role projection or timed automatic unban.
