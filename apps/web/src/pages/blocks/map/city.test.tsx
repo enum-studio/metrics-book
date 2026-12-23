@@ -178,6 +178,7 @@ type Setting = {
   address?: string;
   version?: string | null;
   opens?: string;
+  linked?: boolean;
   mix?: MixAnswer;
   count?: object;
   seed?: (client: QueryClient) => void;
@@ -190,6 +191,7 @@ const show = async (
     address = "",
     version = STREETS.version,
     opens,
+    linked = true,
     mix,
     count,
     seed,
@@ -202,6 +204,7 @@ const show = async (
     ...(opens === undefined ? {} : { opens }),
     ...(mix === undefined ? {} : { mix: MIX, category: undefined }),
     ...(count === undefined ? {} : { count }),
+    ...(linked ? {} : { link: undefined }),
   };
   const opened = await openAt(`/pages/sales/overview${address}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
@@ -368,9 +371,35 @@ it("opens on the place the address names", async () => {
 it("opens on every point where the page says so, until the reader picks a place", async () => {
   await show(VISITED, { opens: "everywhere" });
   expect((named("City") as HTMLSelectElement).value).toBe("everywhere");
-  expect(map.last?.start).toEqual(fitBounds(VISITED));
+  expect(map.last?.start).toEqual(fitBounds(VISITED, 0.03));
   await set("City", "Porto");
   expect(map.shown).toEqual([PORTO]);
+});
+
+it("fills the map with one city's points when they all lie in a listed place", async () => {
+  const lisbon = VISITED.slice(0, 3);
+  await show(lisbon, { opens: "everywhere" });
+  expect(map.last?.start).toEqual(fitBounds(lisbon, 0.03));
+});
+
+it("opens a small card for a point with no page and no parts", async () => {
+  wide();
+  await show(VISITED, { linked: false });
+  expect(document.querySelector("[data-brief]")).toBeNull();
+  await act(async () => {
+    document
+      .querySelector<HTMLButtonElement>("[data-map-list] button")
+      ?.click();
+    await Promise.resolve();
+  });
+  await settle();
+  expect(document.querySelector(".city[data-brief] h3")?.textContent).toBe(
+    "Amber Gym",
+  );
+  // It says the type, which the list said too.
+  expect(document.querySelector(".city-open-kind")?.textContent).toBe("Gym");
+  await press("Back to the list");
+  expect(document.querySelector("[data-brief]")).toBeNull();
 });
 
 it("opens on every point when the address names another map's place", async () => {
