@@ -192,6 +192,48 @@ def test_actions_run_prints_pending_and_send_id(
     assert requests == ["/api/v1/actions/send_task?dry_run=false"]
 
 
+@pytest.mark.parametrize(
+    "options, asked",
+    [
+        ([], "/api/v1/action-sends?limit=25"),
+        (
+            ["--everyone", "--limit", "2", "--cursor", "bmV4dA"],
+            "/api/v1/action-sends?limit=2&everyone=true&cursor=bmV4dA",
+        ),
+    ],
+)
+def test_actions_sent_asks_for_ones_own_unless_told(
+    options: list[str], asked: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import secrets
+
+    from test_remote_authentication import listener
+
+    line = {
+        "send_id": "00000000-0000-4000-8000-000000000001",
+        "action": "send_task",
+        "label": "Send a task",
+        "on": {"label": "A row you can no longer see", "visible": False},
+        "status": "failed",
+        "effect": "unknown",
+        "reason": "sender_failed",
+        "advice": "Check the service.",
+        "requested_at": "2026-11-25T00:00:00Z",
+        "started_at": None,
+        "finished_at": None,
+        "opens": False,
+    }
+    monkeypatch.setenv("MB_API_KEY", "mb_sk_" + secrets.token_urlsafe(32))
+    with listener(200, {"sends": [line], "next_cursor": None}) as (origin, requests):
+        monkeypatch.setenv("MB_URL", origin)
+        result = CliRunner().invoke(
+            app, ["actions", "sent", *options, "--url", origin, "--json"]
+        )
+    assert result.exit_code == 0, result.stdout
+    assert json.loads(result.stdout)["data"] == {"sends": [line], "next_cursor": None}
+    assert requests == [asked]
+
+
 @pytest.mark.parametrize("terminal", ["done", "failed", None])
 def test_actions_wait_backs_off_and_stops(
     terminal: str | None, monkeypatch: pytest.MonkeyPatch

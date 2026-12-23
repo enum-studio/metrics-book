@@ -182,6 +182,8 @@ they say yes. `mb actions status SEND_ID --wait` says how it ended; `unknown`
 means look at the service before doing it again. `effect` says what was done there:
 `none`, `part`, `all` or `unknown`. Only `none` is safe to do again as it was.
 `run.result` is what a handler said, which its calls do not bear out: never report it as done.
+`mb actions sent --json` lists what you sent, newest first; an administrator adds
+`--everyone`. A row the person may no longer see is not named there.
 For an annotation action, supply
 `--metric METRIC --from YYYY-MM-DD --field text=NOTE`, where METRIC is the bare
 metric name without its dataset (`dataset.metric` is refused as

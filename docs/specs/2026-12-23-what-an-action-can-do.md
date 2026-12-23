@@ -27,7 +27,9 @@ calls built. Of A1 and A2 the action file, handlers with several connections, th
 the catalog, the sender and the api's half are built, so every kind of action and every
 handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
-that start an action from nothing or show what came back (A3). Of A5, `decide_on`, `policy`,
+that start an action from nothing or show what came back (A3). What was sent has a list, each
+person's own and everyone's for an administrator, on the page Sent, over the API and in
+`mb actions sent`. Of A5, `decide_on`, `policy`,
 `submit`, the release before sending, the decision log turned off, numbers as assigned
 values, `totals` for each unit, `roles: everyone`, `mb access policies new`, `mb actions can`, units and the filter
 shown (R6), with what is left of a total, over the API and `mb actions show` are built; the filter on the screens and in an assistant's

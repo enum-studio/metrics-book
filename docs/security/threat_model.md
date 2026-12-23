@@ -12813,13 +12813,31 @@ destination accepted the write, and the API never resends it.
 `GET /api/v1/actions/sends/{id}` checks its own credential, audits the read,
 and returns status, effect, closed reason and times to the requester (including
 principal kind) or an admin. The effect is one of four words. The api reads the run's
-record as the requester to decide it, so an admin is told the same word and never a
+record as the requester to decide it, until it is kept with the send, so an admin is told the same word and never a
 call, a sentence or a result. Hidden, invalid and missing ids return the same
 not-found answer. It returns no connection declaration and no field value.
 The CLI and drawer poll this route; neither can create delivery authority.
 Proofs: `rest/actions-connection_security_test.ts`,
 `rest/action-sends_security_test.ts` and `rest/actions_security_test.ts`,
 against real Postgres and Cerbos.
+
+`GET /api/v1/action-sends` lists sends. Without `everyone` the database gives only the
+caller's own, by id and principal kind. `everyone=true` takes a person who holds the admin
+role, their own browser session or `mb`'s short-lived token, and Cerbos' yes to
+`admin/read_audit`; a service account and any other client get 403. Each page is one audit
+row (`sent:mine` or `sent:everyone`, with how many sends), written before the answer, and so
+is a refusal. The key of a row is in the answer only where the caller may run the action now,
+query its datasets, see that row by their row rules, and see the key and entity columns
+unmasked. Otherwise the line says that they can no longer see it, and the key is in no field
+or log. A row that could not be checked is not named either. The typed values are in no
+answer. `action_send_list` gives the api another person's run only as its calls, so a
+handler's sentence reaches whoever asked and nobody else, for 24 hours. A line does say that
+an action was run, when and how it ended, also to a requester who may no longer run it.
+The api keeps the effect with the send through `action_send_keep_effect`, which changes only
+a send that ended and has none. A constraint refuses `none` for one that is done or may have
+gone through, so a wrong caller cannot invite a second payment that way; one that holds
+`api_rw` could still keep a wrong word among the rest.
+Proof: `services/action-sent_security_test.ts`.
 
 **The boundary moved on 23 December 2026: a destination's answer is kept in the
 app database and read by a person.** `action_send_finish` stores a declared
@@ -12828,7 +12846,8 @@ or did not reach the service, its one call (operation, HTTP status, time and fla
 512 KiB by constraint, deleted after 24 hours by the hourly recovery and the
 api's reconcile, left out of backups (`backup_reader` holds MAINTAIN, not
 SELECT) and readable by no role. `api_rw` reaches it through
-`action_send_result_read`, which answers only the requester. The api gives it
+`action_send_result_read` and `action_send_list`, which answer only the requester; for other
+sends the list and `action_send_ended` give the calls alone. The api gives a result
 with the status only while that person may still run the action on the row and
 holds every `within` value they typed, keeps only the columns the action
 declares today, and masks or empties a column by its policy tags as a query
