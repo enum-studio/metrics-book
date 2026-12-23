@@ -109,7 +109,11 @@ describe("a table over a dataset its reader may not read", () => {
     ]);
     const visible = page?.[0]?.blocks[0]?.table;
     expect(visible).not.toHaveProperty("dates");
-    expect(visible?.splits).toEqual([country, supplier]);
+    // This answer is for when nobody can say what the reader may open, so it
+    // names no other page.
+    const { link, ...unlinked } = supplier;
+    expect(visible?.splits).toEqual([country, unlinked]);
+    expect(JSON.stringify(visible)).not.toContain(link);
   });
 
   it("tells a drawing the metrics it lists only where the reader may open their dataset", () => {
