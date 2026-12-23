@@ -3,8 +3,8 @@
 It changes nothing and reads: the app's manifest, the headers of its first
 screen and of each view, what one of its protected addresses says to a request
 without a token and to tokens it must refuse, and of each part under `provides`
-what it says to a browser's preflight and to a POST without a token. It holds no
-secret. The tokens
+what it says to a browser's preflight and to a POST without a token, and of each
+feed what it says to a GET without its credential. It holds no secret. The tokens
 are signed with a key made here and thrown away, so no app can take one by right.
 
 This is the CLI's one client for an address a project's file names. It sends GET,
@@ -18,6 +18,7 @@ import asyncio
 import base64
 import json
 import re
+import secrets
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from time import monotonic, time
@@ -409,6 +410,30 @@ def _part_checks(client: AppClient, app: AppFile, stack: str | None) -> Iterator
             )
 
 
+def _feed_checks(client: AppClient, app: AppFile) -> Iterator[Check]:
+    """Each feed holds a whole table, which only the project's own secret opens. A
+    person's token is none, and neither is one made up here."""
+    for feed in app.document.get("feeds", {}).values():
+        path = str(feed["path"])
+        for what, token in {
+            "no credential": None,
+            "a wrong credential": secrets.token_urlsafe(32),
+        }.items():
+            status = client.get(path, token).status
+            failed = status >= 500
+            yield Check(
+                codes.APPS_NOT_ANSWERING if failed else codes.APPS_TOKEN_ACCEPTED,
+                path,
+                f"GET with {what}: {status}",
+                "the feed answers 401 to a GET without its credential",
+                status == 401,
+                "See the app's log."
+                if failed
+                else "Check the credential before anything else: feed() of "
+                "@metrics-book/app does.",
+            )
+
+
 def _view_checks(client: AppClient, app: AppFile, stack: str | None) -> Iterator[Check]:
     """Each view a page frames (views), held to what a screen is."""
     for view in app.document.get("views", {}).values():
@@ -428,6 +453,7 @@ def verify_app(app: AppFile, origin: str, stack: str | None) -> list[Check]:
     checks.append(_frame_check(client.get(screen), screen, stack))
     checks.extend(_view_checks(client, app, stack))
     checks.extend(_part_checks(client, app, stack))
+    checks.extend(_feed_checks(client, app))
     protected = manifest.get("protected")
     if (
         not isinstance(protected, str)

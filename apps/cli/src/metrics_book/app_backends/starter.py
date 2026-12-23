@@ -1,6 +1,7 @@
 """`mb apps new`: the file that declares an app, and the starter it can begin as
 (examples/app-starter), with the app's own name in place of the example's."""
 
+import json
 import os
 import secrets
 import shutil
@@ -16,7 +17,7 @@ from metrics_book.assets.public_documents import (
 from metrics_book.brand.assets import safe_write
 from metrics_book.definition_digest import DIRECTORIES
 from metrics_book.output import codes
-from metrics_book.output.dry_run import compare
+from metrics_book.output.dry_run import atomic_applied, compare
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.project import ProjectError, parse_yaml, validate
 from metrics_book.project.app_files import (
@@ -41,6 +42,7 @@ WORKSPACE_PACKAGE = '"@metrics-book/app": "workspace:*"'
 # npm does not have the package yet (docs/decisions/release.md), so a copy takes it
 # from a file beside its package.json and never asks npm for a name nobody published.
 PACKAGE_FILE = f"metrics-book-app-{__version__}.tgz"
+SECRETS = "secrets.yml"
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,7 @@ def new_app(name: str, *, origin: str | None, owner: str | None) -> NewApp:
     def named(text: str) -> str:
         return (
             text.replace("app_starter", name)
+            .replace("APP_STARTER", name.upper())
             .replace("app-starter", host_label(name))
             .replace("App starter", name.replace("_", " ").capitalize())
         )
@@ -114,6 +117,52 @@ def new_app(name: str, *, origin: str | None, owner: str | None) -> NewApp:
     }
     lines = tuple(line for line in _source(CODEOWNERS).splitlines() if line)
     return NewApp(name, declaration, lines, starter, origin, owner)
+
+
+def feed_secret(name: str) -> str:
+    """The secret an app's feeds are read with, as the feeds job looks it up."""
+    return f"SOURCES__{name.upper()}__TOKEN"
+
+
+def _secrets_with(root: Path, app: str) -> str | None:
+    """secrets.yml with the name the app's feed is read with; None when it has it.
+    The value is a person's to set, here and in the app."""
+    path, name = root / SECRETS, feed_secret(app)
+    before = path.read_text(encoding="utf-8") if path.exists() else ""
+    listed = parse_yaml(SECRETS, before) or []
+    if any(isinstance(each, dict) and each.get("name") == name for each in listed):
+        return None
+    entry = {
+        "name": name,
+        "used_by": ["jobs"],
+        "description": f"What the feeds of the app {app} are read with",
+        # An app is declared before it runs: the feeds job says when it is missing.
+        "required": False,
+        "rotate_days": 180,
+        "how_to_get": "Make one with openssl rand -hex 32, and give the app the same "
+        "one as METRICS_BOOK_FEED_TOKEN",
+    }
+    lines = [f"{key}: {json.dumps(value)}" for key, value in entry.items()]
+    head = before.rstrip()
+    if not listed:
+        head = head.removesuffix("[]")
+    if head and not head.endswith("\n"):
+        head += "\n"
+    after = head + "- " + "\n  ".join(lines) + "\n"
+    try:
+        kept = parse_yaml(SECRETS, after) == [*listed, entry]
+    except ProjectError:
+        kept = False
+    if not kept:
+        raise refuse(
+            codes.APPS_SECRET_MISSING,
+            f"{SECRETS} lists its names in a way a new one cannot be added to",
+            field=SECRETS,
+            value=name,
+            suggestion=f"Add {name} with used_by: [jobs] to {SECRETS} yourself, then "
+            "run it again.",
+        )
+    return after
 
 
 def _check(root: Path, app: NewApp) -> None:
@@ -161,7 +210,10 @@ def _check(root: Path, app: NewApp) -> None:
             each.suggestion,
         )
         for each in app_file_problems(root, (*existing, made), ())
-        if each.path == path and each.severity == "error"
+        # The name it asks for is written with the file.
+        if each.path == path
+        and each.severity == "error"
+        and each.code != codes.APPS_SECRET_MISSING
     ]
     if refusals:
         raise RefusalError(refusals)
@@ -194,6 +246,10 @@ def _check_folder(root: Path, folder: Path, name: str) -> None:
         )
 
 
+def _move(staged: Path, folder: Path) -> None:
+    staged.rename(folder)
+
+
 def write_app(
     root: Path, app: NewApp, starter: Path | None, *, dry_run: bool
 ) -> tuple[tuple[str, ...], str]:
@@ -203,17 +259,27 @@ def write_app(
     folder = None if starter is None else Path(os.path.abspath(starter))
     if folder is not None:
         _check_folder(root, folder, app.name)
-    declaration = root / FOLDER / f"{app.name}.yml"
-    files = {f"{FOLDER}/{app.name}.yml": app.declaration.encode()}
+    project = {f"{FOLDER}/{app.name}.yml": app.declaration.encode()}
+    before = {}
+    if (secret := _secrets_with(root, app.name)) is not None:
+        project[SECRETS] = secret.encode()
+        if (root / SECRETS).exists():
+            before[SECRETS] = (root / SECRETS).read_bytes()
+    files = dict(project)
     if starter is not None:
         files |= {
             (starter / each).as_posix(): app.starter[each] for each in app.starter
         }
-    changed, diff = compare({}, files)
+    changed, diff = compare(before, files)
     if dry_run:
         return changed, diff
+
+    def write(base: Path) -> None:
+        for name, data in project.items():
+            safe_write(base, base / name, data)
+
     if folder is None:
-        safe_write(root, declaration, app.declaration.encode())
+        atomic_applied(root, write)
         return changed, diff
     folder.parent.mkdir(parents=True, exist_ok=True)
     # Whole beside its place first, so the folder is there with all of it or not.
@@ -224,12 +290,8 @@ def write_app(
             target = staged / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-        safe_write(root, declaration, app.declaration.encode())
-        try:
-            staged.rename(folder)
-        except OSError:
-            declaration.unlink()
-            raise
+        # A folder that cannot take its place puts the project's files back too.
+        atomic_applied(root, write, check=lambda: _move(staged, folder))
     finally:
         shutil.rmtree(staged, ignore_errors=True)
     return changed, diff

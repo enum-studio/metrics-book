@@ -251,7 +251,8 @@ agent. It answers these, in writing, in the pull request:
   - `mb apps verify` calls an app from the machine that runs the command, never from
     the stack. Its client (`apps/cli/src/metrics_book/app_backends/verify.py`) is for
     that alone: GET, and for each part under `provides` one OPTIONS preflight and
-    POSTs with no keys, one with no token and one with each wrong token, to the
+    POSTs with no keys, one with no token and one with each wrong token, and for each
+    feed one GET with no credential and one with a value made up for the call, to the
     origin in `apps/<name>.yml` or `--url`,
     over https or to this machine, no redirect, no proxy or credential of the environment, a bounded
     answer that is never unpacked, and one deadline for all of them. The tokens it

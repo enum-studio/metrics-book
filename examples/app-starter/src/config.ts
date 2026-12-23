@@ -1,9 +1,14 @@
-/** Where this app and its Metrics Book are. Both come from the environment. */
+/** Where this app and its Metrics Book are, and what they share. All of it comes from the environment. */
 export type Config = {
   /** Your Metrics Book, such as https://metrics.example.com. */
   stack: string;
   /** This app, as `origin` in its apps/<name>.yml has it. */
   origin: string;
+  /**
+   * What Metrics Book reads the feed with: the value of SOURCES__APP_STARTER__TOKEN
+   * in your project. Without it the feed refuses every call.
+   */
+  feedToken?: string;
   /** Where the public keys are, when a test serves its own. */
   keys?: string;
 };
@@ -18,5 +23,6 @@ export function readConfig(environment: NodeJS.ProcessEnv): Config {
   return {
     stack: read("METRICS_BOOK_URL", "https://metrics.example.com"),
     origin: read("APP_ORIGIN", "https://app-starter.example.com"),
+    feedToken: environment.METRICS_BOOK_FEED_TOKEN,
   };
 }

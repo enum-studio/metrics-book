@@ -7,8 +7,8 @@ places. Choose before you write anything.
 ## Ask these, in this order
 
 1. Will anybody sort, filter, total, compare, alert on or export it? Load it into the
-   warehouse, so it becomes a dataset with metrics. An app's feed will do this; it is
-   not served yet, so use a pipeline (`mb init` writes `pipelines/`).
+   warehouse, so it becomes a dataset with metrics: with a feed of the app
+   (`mb help apps`), or with a pipeline for a service that is no app.
 2. Does something that is saved or sent rest on both? The app's server asks for the
    numbers itself, with a declared read (`mb help apps`).
 3. Is it only to look at beside a number? A live column in a page's table, or a live

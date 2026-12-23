@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import dlt
+import duckdb
 import psycopg
 import pytest
 import yaml
@@ -30,16 +31,21 @@ from feed_support import (
 from jobs_support import Runs, steps
 from runner_support import wait_until
 
+from metrics_book.app_backends.feed_models import feed_files, write_feed
 from metrics_book.project import Project
+from metrics_book.project.domains import groups_text, load_domains
 from metrics_book_runner import records
 from metrics_book_runner.catalog.freshness import _ingestions
 from metrics_book_runner.catalog.graph import Graph, Node
 from metrics_book_runner.catalog.sources import read_sources
 from metrics_book_runner.cli import execute
+from metrics_book_runner.feed_read import apps_with_feeds
 from metrics_book_runner.jobs import feeds, load
 from metrics_book_runner.lock import take_build_lock, take_feeds_lock
 from metrics_book_runner.report import Outcome
 from metrics_book_runner.warehouses import Warehouse
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 
 class Orders:
@@ -380,6 +386,59 @@ def test_the_chain_publishes_while_every_feed_hangs(
         app.released.set()
         waiting.join(60)
     assert [outcome.status for outcome in ended] == ["passed"]
+
+
+def marts_orders(warehouse: Warehouse, columns: str) -> list[tuple[Any, ...]]:
+    mart = "fct_purchasing_base__orders"
+    if isinstance(warehouse, DuckdbWarehouse):
+        run_id = warehouse.current_run()
+        assert run_id is not None
+        with duckdb.connect() as connection:
+            files = str(warehouse.marts / run_id / mart / "*.parquet")
+            served = connection.read_parquet(files).order("id")
+            return served.select(columns).fetchall()
+    assert isinstance(warehouse, PostgresWarehouse) and warehouse.url is not None
+    with psycopg.connect(warehouse.url) as postgres:
+        return postgres.execute(
+            f"select {columns} from marts.{mart} order by id"
+        ).fetchall()
+
+
+def test_the_models_mb_apps_feed_writes_build_before_and_after_the_first_load(
+    fed: Project, app: FeedApp, warehouse: Warehouse
+) -> None:
+    (fed.root / "access").mkdir(exist_ok=True)
+    (fed.root / "access/domains.yml").write_text(
+        "domains:\n  supply:\n    owner: supply@example.com\n"
+    )
+    (fed.root / "transform/models/_groups.yml").write_text(
+        groups_text(load_domains(fed.root))
+    )
+    [declared] = apps_with_feeds(fed.root)
+    files = feed_files(fed.root, declared, names=[], domain="supply")
+    write_feed(fed.root, files, dry_run=False)
+
+    # An empty table has its columns, and a contract that holds.
+    before = execute(fed, "chain", trigger="manual", arguments={})
+    assert before.status == "passed", before.error
+
+    orders = Orders()
+    app.answer = orders
+    orders.save(order("1"), order("2", paid=True, total=None))
+    loaded = run(fed)
+    assert loaded.status == "passed", loaded.error
+    after = execute(fed, "chain", trigger="manual", arguments={})
+    assert after.status == "passed", after.error
+
+    due = datetime(2026, 12, 31, tzinfo=UTC).date()
+    # The app said half past nine, an hour east of UTC; a mart holds UTC bare.
+    changed = datetime(2026, 12, 23, 8, 30)
+    assert marts_orders(
+        warehouse, "id, units, total, is_paid, due_date, changed_timestamp"
+    ) == [
+        ("1", 3, Decimal("12.50"), False, due, changed),
+        ("2", 3, None, True, due, changed),
+    ]
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)

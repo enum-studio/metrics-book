@@ -8,7 +8,7 @@ served yet".
 
 `mb apps new purchasing --starter ../purchasing` writes the file below and a
 working app beside the project: a server that checks the person, a page with one
-screen, and tests. Change that into the app you need. Its README says how to run it
+screen and a feed, and tests. Change that into the app you need. Its README says how to run it
 and where each new route, permission and screen goes. The folder is outside the
 project's own ones, such as `apps/`.
 
@@ -91,9 +91,9 @@ permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records`
 the listed `records`; `mb.open` for the listed `links` that the person may see;
 live columns in a page's table and live figures in its tiles for `provides`, and
 views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
-`mb.unsaved` and `mb.notice`. The app's server can set `work`, which
-the web app lists and counts, and read its people. Not yet: `opens`, `operations`,
-`actions`, `feeds`, and pausing an app.
+`mb.unsaved` and `mb.notice`; and `feeds`, from the app to a dataset. The app's server can
+set `work`, which the web app lists and counts, and read its people. Not yet: `opens`,
+`operations`, `actions`, and pausing an app.
 
 ## Numbers in the app
 
@@ -172,6 +172,78 @@ updates it. The path holds a name under `work` and the app's own key.
   messages a day to one person from one app, also when a piece is ended and set again.
   The operator sets `MB_APP_OPEN_WORK`, `MB_APP_WORK_PER_MINUTE` and `MB_APP_MESSAGES_PER_DAY`.
 
+`work()` of `@metrics-book/app/server` makes the calls. A refused one throws `WorkRefused`:
+
+```ts
+const waiting = work({ stack, app: "purchasing", key: process.env.METRICS_BOOK_KEY! });
+await waiting.set("order_to_approve", "PO-1042", {
+  for: { permission: "edit_orders" },
+  title: "PO-1042 to Example Supplier",
+  open: { name: "order", key: "PO-1042" },
+});
+await waiting.done("order_to_approve", "PO-1042");
+const { people, complete } = await waiting.people("edit_orders");
+```
+
+`complete` is false when more people have access to Metrics Book than were looked at.
+
+## From nothing to a metric: feeds
+
+A feed is a table the app gives to the warehouse, so that what happens in the app can be
+sorted, added up and compared as every other number is.
+
+1. Declare it:
+
+   ```yaml
+   feeds:
+     purchase_orders:
+       path: /metrics-book/feeds/purchase_orders
+       key: order_id
+       full: weekly                  # how often the whole table is read again
+       columns:
+         order_id: {type: text, description: The order's number.}
+         order_total_excl_vat_eur: {type: decimal, description: What we pay., unit: EUR}
+         buyer_email: {type: text, description: Who placed it., policy_tags: [pii]}
+         received: {type: bool, description: Whether it has arrived.}
+         expected: {type: date, description: The day it should arrive.}
+   ```
+
+2. Name its secret, `SOURCES__PURCHASING__TOKEN`, in `secrets.yml` with
+   `used_by: [jobs]`. `mb apps new` does. A person sets the value with `mb secrets set`
+   and gives the app the same one.
+3. Answer it in the app's server. `feed()` does the token, the pages and the envelope:
+
+   ```ts
+   const orders = feed({ token: process.env.METRICS_BOOK_FEED_TOKEN });
+   return orders(request, async ({ after, limit }) =>
+     (await changedAfter(after, limit)).map((order) => ({
+       change: order.change, // a number that grows with every change of any order
+       row: { order_id: order.id, order_total_excl_vat_eur: order.total,
+         buyer_email: order.email, received: order.received, expected: order.expected },
+       deleted: order.deleted,
+     })),
+   );
+   ```
+
+   Every declared column is in every row, `null` where it is empty, or the feed fails. A
+   decimal is text, `"12.50"`. Take the change number from one counter row in the
+   transaction that changes the order: a sequence or a time can lose a row.
+4. `mb apps feed purchasing --domain supply` writes the dbt source, the staging model,
+   the mart, the semantic model and a dataset, with the descriptions and policy tags. The
+   domain is one of `access/domains.yml` and decides who reads the numbers: ask a person.
+   `received` becomes `is_received`, `expected` becomes `expected_date`, and a timestamp
+   ends in `_timestamp`, in UTC. `--dry-run` shows it. It never changes a file that is
+   there; for a feed declared later add `--feed <name>`.
+5. The dataset has one metric, the number of rows. Add what else the business asks for in
+   the dataset, as for any other mart, then run `mb check`.
+
+Each hour the `feeds` job asks the app over https at a public address for what changed, so
+it skips an app on this machine. Until the first load the tables are there and empty. An
+app that does not answer, or answers wrongly, keeps its last good table and holds up no
+build. Without the package, the answer to `GET <path>?after=<your own text>` is
+`{"contract": "trial-1", "rows": [...], "after": "42", "more": false}`, a deleted row is
+its key and `"_deleted": true`, and no `after` asks for the whole table.
+
 ## Live columns on a page
 
 A part under `provides` gives a table of a page columns the app answers live:
@@ -203,9 +275,8 @@ const { provides } = metricsBook({ stack, origin });
 return provides(request, "on_order", async ({ person, keys }) => ({ "A-1": { units: 3 } }));
 ```
 
-A live column or figure has no sort, filter or total, and no file holds it: load the data
-with a pipeline, until feeds are served, for
-those. See mb help mixing for when to use which.
+A live column or figure has no sort, filter or total, and no file holds it: give the data
+to the warehouse with a feed for those. See mb help mixing for when to use which.
 
 ## Views on a page
 
@@ -310,7 +381,8 @@ has the check in Python.
   for its manifest, its `frame-ancestors` and a 401 to no token and to four wrong ones.
   Each view's path, with `{key}` as `verify`, is held to the same `frame-ancestors`.
   Each part under `provides` gets a browser's preflight and the same: a 401 to no
-  token and to four wrong ones.
+  token and to four wrong ones. Each feed must answer 401 to no credential and to a
+  wrong one.
   With `--stack`, `frame-ancestors` names that address and no other site.
   Add `--url http://purchasing.localhost:5174` for the one on this machine. A pass
   shows that the app checks the signature. The audience and the time of a well signed

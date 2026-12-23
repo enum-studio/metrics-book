@@ -57,6 +57,37 @@ screens:
 #     entity: products.product_name
 #     permission: see_orders
 
+# The orders for the warehouse, read each hour where the app runs on its https
+# address. It needs the secret SOURCES__APP_STARTER__TOKEN: mb apps new writes its
+# name in secrets.yml, and a person sets the value there and in the app. Then
+# mb apps feed app_starter writes the models and the dataset that make metrics of
+# it. Without a feed, take this away, and the name in the app's manifest.
+feeds:
+  orders:
+    path: /metrics-book/feeds/orders
+    key: order_id
+    columns:
+      order_id: { type: text, description: The order's number. }
+      supplier: { type: text, description: Who the order is placed with. }
+      product: { type: text, description: What was ordered. }
+      ordered_units: { type: integer, description: Units in the order. }
+      order_cost_excl_vat_eur:
+        type: decimal
+        description: What the whole order costs, excl VAT, in EUR.
+        unit: EUR
+      expected_date: { type: date, description: The day it should arrive. }
+      is_received: { type: bool, description: Whether it has arrived. }
+
+# What waits for a person in the app, which the app's server says. Take the #
+# away, and name an account of access/service_accounts.yml that is this app's
+# alone. A person sees a piece only with the permissions of what it opens and of
+# its screen.
+# service_account: app_starter
+# opens:
+#   order: { path: "/orders/{key}", permission: see_orders }
+# work:
+#   order_to_receive: { label: Orders to receive, screen: orders }
+
 # What else the app may ask for. Take the # away and name what your project has.
 # attributes: [markets]            # row values the server gets about the person
 # records: [product_note]          # record types the page may read

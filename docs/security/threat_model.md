@@ -14794,10 +14794,21 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **`mb apps verify`** calls an app from the machine of who runs it, with nothing secret
   (`docs/security/agents.md`, rule 4). What the app answers chooses no address: `protected`
   is a plain path on the same origin. All its answers together have one minute, none is
-  unpacked, and its words are printed short and in plain ASCII.
+  unpacked, and its words are printed short and in plain ASCII. It asks each feed with no
+  credential and with one made up for the call, never with the project's own.
 - **`mb apps new`** writes a name, an origin and an owner into a file that gives rights. A
   value with a line break or a control sign, or one YAML reads as something else, is
-  refused, so no value adds a key.
+  refused, so no value adds a key. It adds the name of the feed's secret, and no value.
+- **The app's feed.** `feed` of `@metrics-book/app` answers 401 to every call while the app
+  has no token set, and compares digests in the same time wherever they differ. A person's
+  token opens no feed.
+- **The app's work.** `work` of `@metrics-book/app` sends the account's key to the one origin
+  it was made with, over https or to this machine, and follows no redirect. A name or key of `.` or `..` is
+  refused before the call, since an address drops them.
+- **`mb apps feed`** writes dbt and semantic files from the app's file. dbt renders a
+  description, so one with a template sign, three quotes or a control sign is refused. The
+  columns' policy tags go on the source and on both models. Who reads the dataset is the
+  domain a person names.
 - **`mb dev up --app`** gives the development stack an app at `http://<name>.localhost`. It
   refuses `localhost` itself, and the api checks again at start.
 - **What a refusal says.** An app the person may not open answers with the bytes, the one

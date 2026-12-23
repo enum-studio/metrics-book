@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { metricsBook, need, Refused } from "@metrics-book/app/server";
+import { feed, metricsBook, need, Refused } from "@metrics-book/app/server";
 import type { Config } from "./config.ts";
 
 export type Order = {
@@ -7,8 +7,12 @@ export type Order = {
   supplier: string;
   product: string;
   units: number;
+  /** Excl VAT, in EUR. Text, since a number would lose digits. */
+  cost: string;
   expected: string;
   received: boolean;
+  /** Grows with every change of any order: what the feed goes on from. */
+  change: number;
 };
 
 /** In memory, so the example needs no database: a restart brings them back. */
@@ -18,24 +22,30 @@ const firstOrders = (): Order[] => [
     supplier: "Example Mills",
     product: "Canvas tote",
     units: 240,
+    cost: "1200.00",
     expected: "2027-01-08",
     received: false,
+    change: 1,
   },
   {
     id: 2,
     supplier: "Sample Ceramics",
     product: "Stoneware mug",
     units: 96,
+    cost: "624.00",
     expected: "2027-01-12",
     received: false,
+    change: 2,
   },
   {
     id: 3,
     supplier: "Example Mills",
     product: "Linen apron",
     units: 60,
+    cost: "870.50",
     expected: "2026-12-18",
     received: true,
+    change: 3,
   },
 ];
 
@@ -47,7 +57,7 @@ const MANIFEST = {
   contract: "trial-1",
   permissions: ["see_orders", "edit_orders"],
   operations: [],
-  feeds: [],
+  feeds: ["orders"],
   // A GET that needs a token: mb apps verify proves that it refuses bad ones.
   protected: "/api/orders",
 };
@@ -75,6 +85,26 @@ function onOrder(orders: readonly Order[], products: readonly string[]) {
   );
 }
 
+/** The orders as `feeds.orders` declares them, each column in every row. */
+function ordersFeed(orders: readonly Order[], after: number, limit: number) {
+  return orders
+    .filter((order) => order.change > after)
+    .sort((one, other) => one.change - other.change)
+    .slice(0, limit)
+    .map((order) => ({
+      change: order.change,
+      row: {
+        order_id: String(order.id),
+        supplier: order.supplier,
+        product: order.product,
+        ordered_units: order.units,
+        order_cost_excl_vat_eur: order.cost,
+        expected_date: order.expected,
+        is_received: order.received,
+      },
+    }));
+}
+
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const asset = (name: string) => new URL(name, import.meta.url);
@@ -82,7 +112,23 @@ const asset = (name: string) => new URL(name, import.meta.url);
 /** The app as one function from a request to its answer. */
 export function createApp(config: Config) {
   const { person, part, provides } = metricsBook(config);
+  const feedOrders = feed({ token: config.feedToken });
   const orders = firstOrders();
+  // Tells people that an order waits, with the key of a service account. Take the
+  // // away here and at waiting.done below, import `work` above, and take the #
+  // away from `work`, `opens` and `service_account` in the project's file.
+  // const key = process.env.METRICS_BOOK_KEY!;
+  // const waiting = work({ stack: config.stack, app: "app_starter", key });
+  // for (const { id, product, expected, received } of orders)
+  //   if (!received)
+  //     waiting
+  //       .set("order_to_receive", String(id), {
+  //         for: { permission: "edit_orders" },
+  //         title: `${product}, order ${String(id)}`,
+  //         open: { name: "order", key: String(id) },
+  //         due: expected,
+  //       })
+  //       .catch(console.error);
   const { stack } = config;
   const pageHeaders = {
     // frame-ancestors lets your Metrics Book frame the page, and nobody else.
@@ -135,6 +181,13 @@ export function createApp(config: Config) {
     if (pathname === "/metrics-book/provides/on_order")
       return provides(request, "on_order", ({ keys }) => onOrder(orders, keys));
 
+    // The orders for the warehouse. Metrics Book asks each hour, with the token
+    // you set on both sides, which feedOrders checks.
+    if (pathname === "/metrics-book/feeds/orders")
+      return feedOrders(request, ({ after, limit }) =>
+        ordersFeed(orders, after, limit),
+      );
+
     // What that view shows. Its token is for the view alone, so `part` checks
     // it, and `person` below refuses it.
     if (asked === "GET /view-data/open_orders") {
@@ -163,6 +216,9 @@ export function createApp(config: Config) {
       const order = orders.find(({ id }) => id === Number(received[1]));
       if (order === undefined) return json({ error: "not_found" }, 404);
       order.received = true;
+      // One more than any order has, so the feed sends this one again.
+      order.change = Math.max(...orders.map(({ change }) => change)) + 1;
+      // await waiting.done("order_to_receive", String(order.id));
       // What a person does here is in this app's log, not in Metrics Book's.
       console.log(
         JSON.stringify({
