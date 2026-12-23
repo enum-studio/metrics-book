@@ -2150,7 +2150,8 @@ left out, because it would steer the agent wrong.
   every clone gets exactly the pinned version.
 - A skill is instructions the agent follows, so it is treated as code from
   outside: pinned by SHA, and `mb skills sync --update` shows the diff of
-  every skill before the new SHA is written.
+  every skill. The new SHA is written only when `--expect` names the commit
+  that was reviewed.
 - Root `AGENTS.md` says: where a third-party skill disagrees with this
   repository's standards, the standards win.
 

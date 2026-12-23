@@ -7,9 +7,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**To upgrade**
+
+1. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
+
 **Security**
 
 - The sign-in library `better-auth` moves from 1.7.12 to 1.7.16. It closes [GHSA-q747-mqgr-4gh7](https://github.com/advisories/GHSA-q747-mqgr-4gh7), a flaw in its phone number sign-in. Metrics Book does not use phone number sign-in, so no deployment was open to it.
+
+**Changed**
+
+- `mb skills sync --update` pins only the commits that were reviewed. `--yes` needs each one named with `--expect`, and a source that has moved since is refused with `skills.commit_not_reviewed`; no pin changes. With `--json` the command is `pin_command`. The diff starts from the pinned commit, not from the folders installed now, and names empty files and files that become executable. In a terminal it shows control and invisible characters as escapes. A source with two file names that differ only in case is refused.
 
 ## 0.5.35 (2026-12-23)
 

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,8 +10,11 @@ from typer.testing import CliRunner
 
 from metrics_book.cli import app
 from metrics_book.commands import skills as skills_command
+from metrics_book.output.refusal import RefusalError
 from metrics_book.skills import install as skills_install
 from metrics_book.skills.areas import AREAS
+from metrics_book.skills.lock import load_lock
+from metrics_book.skills.update import SourceUpdate
 
 DUCKDB = "duckdb/duckdb-skills"
 HONO = "honojs/skills"
@@ -170,7 +174,7 @@ def test_update_shows_the_diff_and_leaves_the_lock_without_yes(
     core: Repository, upstream: LocalUpstream
 ) -> None:
     run()
-    upstream.commit(DUCKDB, {"skills/query/SKILL.md": "query v2\n"})
+    new = upstream.commit(DUCKDB, {"skills/query/SKILL.md": "query v2\n"})
     before = (core.root / "skills.lock.yml").read_text()
 
     result = run("--update")
@@ -179,11 +183,11 @@ def test_update_shows_the_diff_and_leaves_the_lock_without_yes(
     assert "duckdb/duckdb-skills: " in result.stdout
     assert "-query v1\n+query v2\n" in result.stdout
     assert "honojs/skills is up to date at " in result.stdout
-    assert "Run again with --yes" in result.stdout
+    assert f"`mb skills sync --update --yes --expect {new}`" in result.stdout
     assert (core.root / "skills.lock.yml").read_text() == before
 
 
-def test_update_with_yes_pins_the_new_commit_and_keeps_the_rest_of_the_lock(
+def test_update_with_yes_pins_the_expected_commit_and_keeps_the_rest_of_the_lock(
     core: Repository, upstream: LocalUpstream
 ) -> None:
     before = (core.root / "skills.lock.yml").read_text()
@@ -191,11 +195,96 @@ def test_update_with_yes_pins_the_new_commit_and_keeps_the_rest_of_the_lock(
     run()
     new = upstream.commit(DUCKDB, {"skills/query/SKILL.md": "query v2\n"})
 
-    result = run("--update", "--yes", "--json")
+    result = run("--update", "--yes", "--expect", new, "--json")
 
     assert result.exit_code == 0
     assert json.loads(result.stdout)["written"] is True
     assert (core.root / "skills.lock.yml").read_text() == before.replace(old, new)
+
+
+def test_the_command_for_one_source_names_that_source(
+    core: Repository, upstream: LocalUpstream
+) -> None:
+    new = upstream.commit(DUCKDB, {"skills/query/SKILL.md": "query v2\n"})
+
+    result = run("--update", "duckdb-skills")
+
+    assert f"`mb skills sync {DUCKDB} --update --yes --expect {new}`" in result.stdout
+
+
+def test_a_source_that_moved_after_the_review_is_refused_and_no_pin_changes(
+    core: Repository, upstream: LocalUpstream
+) -> None:
+    before = (core.root / "skills.lock.yml").read_text()
+    hono = upstream.commit(HONO, {"skills/hono/SKILL.md": "hono v2\n"})
+    reviewed = upstream.commit(DUCKDB, {"skills/query/SKILL.md": "query v2\n"})
+    newest = upstream.commit(DUCKDB, {"skills/query/SKILL.md": "query v3\n"})
+
+    result = run("--update", "--yes", "--expect", reviewed, "--expect", hono, "--json")
+
+    document = json.loads(result.stdout)
+    refusal = document["refusals"][0]
+    assert (result.exit_code, refusal["code"], refusal["field"], refusal["value"]) == (
+        1,
+        "skills.commit_not_reviewed",
+        "source",
+        DUCKDB,
+    )
+    assert newest not in result.stdout
+    assert refusal["suggestion"] == f"review `mb skills sync {DUCKDB} --update` again"
+    assert len(document["refusals"]) == 1
+    assert document["changed"] == []
+    assert (core.root / "skills.lock.yml").read_text() == before
+
+
+def test_one_expected_commit_pins_one_source(core: Repository) -> None:
+    # A source and its fork can be at one commit. Only one was reviewed.
+    new = "c" * 40
+    updates = [SourceUpdate(source, new, "") for source in load_lock(core.root).sources]
+
+    with pytest.raises(RefusalError) as refused:
+        skills_command._refuse_unreviewed(updates, [new])
+
+    assert [each.value for each in refused.value.refusals] == [HONO]
+    skills_command._refuse_unreviewed(updates, [new, new])
+    pinned = replace(updates[0].source, sha=new)
+    updates[0] = SourceUpdate(pinned, new, "")
+    skills_command._refuse_unreviewed(updates, [new])
+
+
+def test_an_expected_commit_no_source_is_at_is_refused(
+    core: Repository, upstream: LocalUpstream
+) -> None:
+    before = (core.root / "skills.lock.yml").read_text()
+    new = upstream.commit(DUCKDB, {"skills/query/SKILL.md": "query v2\n"})
+
+    result = run("--update", "--yes", "--expect", new, "--expect", "b" * 40, "--json")
+
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert (result.exit_code, refusal["code"], refusal["value"]) == (
+        1,
+        "skills.commit_not_reviewed",
+        "b" * 40,
+    )
+    assert (core.root / "skills.lock.yml").read_text() == before
+
+
+def test_the_diff_in_a_terminal_shows_control_characters_as_escapes(
+    core: Repository, upstream: LocalUpstream
+) -> None:
+    run()
+    text = "\tone\rtwo\x1b[2K \u202ethree\u2028four \U000e0041\ufe0f \u00e6\n"
+    upstream.commit(DUCKDB, {"skills/query/SKILL.md": text})
+
+    shown = run("--update").stdout
+    details = json.loads(run("--update", "--json").stdout)
+    assert details["pin_command"] in shown
+
+    assert (
+        "+\tone\\rtwo\\u001b[2K \\u202ethree\\u2028four "
+        "\\udb40\\udc41\\ufe0f \u00e6\n" in shown
+    )
+    assert f"+{text}" in details["sources"][0]["diff"]
 
 
 def test_update_takes_one_source_by_full_or_short_name(
@@ -236,6 +325,9 @@ def test_a_short_name_shared_by_two_sources_is_refused_listing_both(
         ("--yes",),
         ("nobody/nothing",),
         ("--update", "--dry-run"),
+        ("--update", "--yes"),
+        ("--update", "--expect", "a" * 40),
+        ("--update", "--yes", "--expect", "a" * 7),
     ],
 )
 def test_a_wrong_command_line_exits_two_and_changes_nothing(
