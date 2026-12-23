@@ -89,7 +89,7 @@ assert set(reached["ids"]) == {HANDLER_UID} and reached["groups"] == [], reached
 # The kernel's filter, under that user, in this container.
 confined = as_handler(PROBE, str(os.getpid()))
 assert confined.returncode == 0, confined.stderr
-print("confined " + confined.stdout)
+print("confined " + confined.stdout, flush=True)
 
 # One that hangs is found, ended and leaves nothing.
 process, channel = start("    while True: pass\n")
@@ -109,7 +109,7 @@ while process_uid(process.pid) != HANDLER_UID:
     time.sleep(.01)
 stopped = stop_other_processes(lane="sync")
 assert not lane_processes("sync"), stopped
-print("every probe passed")
+print("every probe passed", flush=True)
 '''
 
 
@@ -136,7 +136,8 @@ def test_a_handler_in_the_jobs_image_reaches_nothing(
         uid_image,
         body="exec(compile(open('/project/handler_probe.py').read(), 'probe', 'exec'),"
         " {'__name__': 'probe'})",
-        scripts={"handler_probe.py": BODY},
+        # The script asks the kernel with the same probe the test above does.
+        scripts={"handler_probe.py": f"PROBE = {PROBE!r}\n" + BODY},
         pids_limit=512,
         use_init=True,
     ) as (name, connection):
@@ -147,7 +148,9 @@ def test_a_handler_in_the_jobs_image_reaches_nothing(
                     "and finished_at is not null"
                 ).fetchone()
                 is not None
-            )
+            ),
+            # Several interpreters in turn, and three seconds of waiting on one.
+            timeout_seconds=120,
         )
         logs = subprocess.run(
             ["docker", "logs", name],

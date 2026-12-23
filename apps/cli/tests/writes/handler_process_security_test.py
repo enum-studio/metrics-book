@@ -169,6 +169,22 @@ def test_every_allowed_module_works_without_a_file(declared: Path) -> None:
     assert ending(declared) == {"result": {}}
 
 
+def test_what_loads_at_first_use_is_loaded_before_the_wall(declared: Path) -> None:
+    handler_action(
+        declared,
+        """
+        import collections, random
+        random.seed("a name")
+        collections.Counter("aab").most_common(1)
+        for codec in ("cp1250", "iso8859-15", "shift-jis", "gb18030", "koi8-r"):
+            "a".encode(codec)
+        b"xn--bcher-kva.example".decode("idna"), "a".encode("punycode")
+        return action.done()
+        """,
+    )
+    assert ending(declared) == {"result": {}}
+
+
 @pytest.mark.parametrize(
     "body,cause",
     [

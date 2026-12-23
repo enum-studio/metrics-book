@@ -6,9 +6,12 @@ secret, and it never learns one: the other side makes the calls.
 """
 
 import builtins
+import contextlib
+import encodings
 import importlib
 import json
 import os
+import pkgutil
 import re
 import sys
 import types
@@ -158,11 +161,22 @@ def _import(
     return __import__(name, globals, locals, fromlist or (), level)
 
 
+# What an allowed module imports only when it is first used: `Counter.most_common`,
+# and hashing where OpenSSL has none, as `random.seed` does with a text.
+_LATE = ("html.entities", "heapq", "_md5", "_sha1", "_sha2", "_sha3")
+
+
 def _load_everything() -> None:
-    for name in (*ALLOWED, *INTERNAL, "html.entities", "encodings.idna"):
+    for name in (*ALLOWED, *INTERNAL):
         importlib.import_module(name)
-    for codec in ("ascii", "latin-1", "cp1252", "utf-16", "utf-8-sig"):
-        "a".encode(codec)
+    # A codec loads at first use, one may use another (idna uses punycode), and a
+    # service may answer in any of them. Two exist on Windows alone.
+    codecs = [
+        f"encodings.{each.name}" for each in pkgutil.iter_modules(encodings.__path__)
+    ]
+    for name in (*_LATE, *codecs):
+        with contextlib.suppress(ImportError):
+            importlib.import_module(name)
     # Each opens a file the first time: OpenSSL its settings, the clock its zone.
     import hashlib
     import hmac
