@@ -792,6 +792,28 @@ describe("a value filtered on a field declared text", () => {
     ).toBe("undated_only");
   });
 
+  it("judges one value sent as a condition as it judges the filter", () => {
+    const as = (expr: string) => ({
+      filters: [],
+      conditions: [{ expr }],
+      sorts: [],
+      dateDrills: [],
+    });
+    const partner = "dim_partners.partner";
+    for (const [expr, kept] of [
+      [`${partner} == '${uuid}'`, "every_day"],
+      [`${partner} == 'O\\'Brien'`, "every_day"],
+      [`${partner} == 'today'`, "undated_only"],
+      [`${partner} == '@(last 2 hours)'`, "undated_only"],
+      // A caller's own condition is not read, whatever it says.
+      [`${partner} != '${uuid}'`, "undated_only"],
+      [`${partner} == 'a' or dim_dates.day == 'today'`, "undated_only"],
+      ["dim_dates.day == 'today'", "undated_only"],
+      ["dim_partners.other == 'a'", "undated_only"],
+    ] as const)
+      expect(sqlKept(catalog(), aql, as(expr)), expr).toBe(kept);
+  });
+
   it("reads the list again when a publish changes it", () => {
     const first = catalog("b".repeat(64));
     const again = {

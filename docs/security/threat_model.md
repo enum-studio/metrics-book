@@ -4240,7 +4240,15 @@ string must close on its own line, and a `limit:` must be the only one and a
 plain number, so that the scan and anfra read the same text
 (`apps/api/src/semantic/aql-text.ts`). For every caller a filter's value holds
 no U+2028 or U+2029, and no `(`, quote or `//` after a `)` unless its field is
-declared as text, so that a value stays a value. `matches`, regular expressions,
+declared as text, so that a value stays a value. For a reader without a row rule
+the api itself writes one kind of filter value into AQL: `is` with one value on
+a field declared as text goes to anfra as the condition `field == 'value'`
+(`apps/api/src/semantic/one-value-filter.ts`). `aqlLiteral` escapes the quote,
+the backslash, `$` and line ends, and a value with any other control character
+stays a filter. The checks before anfra read the filter as it was asked, and the
+proofs on the compiled SQL read what anfra was sent
+(`one-value-filter_security_test.ts`, `query-one-value-filter_security_test.ts`).
+`matches`, regular expressions,
 arithmetic, casts, comments and every other function or operator word are
 refused with
 `403 row_scoped_expression` after Cerbos and before anfra, audited
@@ -5668,7 +5676,8 @@ the route in `apps/api/src/rest/pages.ts`.
   ignored; period and comparison come from fixed lists and become computed
   dates. Dimension filter values and the entity value reach the query only as
   structured `input` filters, never as AQL text, the same input a block's own
-  `POST /query` sends. The AQL is built by the builders the browser uses
+  `POST /query` sends. The query service alone turns one kind of them into an
+  escaped condition for anfra (B3, `one-value-filter.ts`). The AQL is built by the builders the browser uses
   (`packages/charts/src/page-queries.ts`) from the page's blocks and the
   catalog's dates. The planner may leave a table out using the reader's own
   `record_types` from `getPage`, and never adds an ask from them; the
