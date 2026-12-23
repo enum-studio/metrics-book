@@ -71,6 +71,16 @@ def edit(root: Path, path: str, old: str, new: str) -> None:
     (root / path).write_text(text.replace(old, new))
 
 
+def add_total(
+    root: Path, total: str = "{sum: amount, per: person, within: 1d}"
+) -> None:
+    edit(root, ACTION, "decide_on: {", f"totals: {{refunded: {total}}}\ndecide_on: {{")
+    edit(root, ACTION, "fields: [amount],", "fields: [amount], totals: [refunded],")
+    limit = "- expr: R.attr.fields.amount <= 1000.0"
+    total_limit = "- expr: R.attr.totals.refunded <= 5000.0"
+    edit(root, POLICY, limit, f"{limit}\n              {total_limit}")
+
+
 def problems(root: Path) -> list[Problem]:
     return check_writes(root / "semantic", read_repo(root / "semantic"))
 
@@ -92,7 +102,12 @@ def test_it_asks_the_questions_the_api_asks(case: dict[str, Any]) -> None:
     )
     assert run_question(case["action"], asker) == case["run"]
     asked = submit_question(
-        case["action"], case["does"], asker, case["typed"], case["row"]
+        case["action"],
+        case["does"],
+        asker,
+        case["typed"],
+        case["row"],
+        case.get("totals", {}),
     )
     assert asked == case["submit"]
 
@@ -118,6 +133,34 @@ def test_the_row_decides_too(refund: Path, can: Can, row: tuple[str, str]) -> No
     options = [each for value in row for each in ("--row", value)]
     _, no = can(*DK, *options, "--field", "amount=1")
     assert (no["allowed"], codes(no)) == (False, ["actions.refused"])
+
+
+def test_a_total_is_asked_with_this_press_in_it(refund: Path, can: Can) -> None:
+    add_total(refund)
+    press = (*DK, *OPEN, "--field", "amount=0.2")
+    code, yes = can(*press, "--total", "refunded=4999.8")
+    assert (code, yes["allowed"], yes["decided_by"]) == (0, True, "policy")
+    # Exactly the limit, where floats would add up to a little more or less.
+    assert yes["questions"][1]["resource"]["attr"]["totals"] == {"refunded": 5000.0}
+    assert "what counts in each total by now" in yes["not_asked"]
+    code, no = can(*press, "--total", "refunded=4999.81")
+    assert (code, no["allowed"], codes(no)) == (1, False, ["actions.refused"])
+
+
+def test_a_total_nobody_gave_is_missing(refund: Path, can: Can) -> None:
+    add_total(refund)
+    code, no = can(*DK, *OPEN, "--field", "amount=1")
+    assert (code, no["allowed"]) == (1, None)
+    assert no["missing"] == ["--total refunded=<sum before this press>"]
+
+
+def test_a_total_may_count(refund: Path, can: Can) -> None:
+    add_total(refund, "{count: true, per: everyone, within: 24h}")
+    press = (*DK, *OPEN, "--field", "amount=900")
+    _, yes = can(*press, "--total", "refunded=4999")
+    assert yes["allowed"] is True
+    _, no = can(*press, "--total", "refunded=5000")
+    assert no["allowed"] is False
 
 
 def test_a_role_the_action_does_not_list_is_refused_first(
@@ -492,3 +535,18 @@ def test_the_refund_example_answers_as_its_readme_says(example: Path, can: Can) 
         "paid_in_own_market_up_to_the_limit",
     )
     assert can("--role", "support_lead", *given, action="refund_order")[0] == 0
+
+
+def test_a_row_that_says_no_unit_is_refused_though_the_policy_allows_it(
+    refund: Path, can: Can
+) -> None:
+    edit(refund, ACTION, "unit: EUR", "unit: {column: country}")
+    guarded = 'P.id != "" || R.attr.row.country == ""'
+    edit(refund, POLICY, "R.attr.row.country in P.attr.markets", guarded)
+    given = ("--role", "support", "--row", "status=open", "--field", "amount=1")
+    _, no = can(*given, "--id", "u1", "--row", "country=")
+    assert (no["allowed"], codes(no)) == (False, ["actions.refused"])
+    assert "says nothing" in no["refusals"][0]["rule"]
+    _, yes = can(*given, "--id", "u1", "--row", "country= dk ")
+    assert yes["allowed"] is True
+    assert yes["questions"][1]["resource"]["attr"]["row"]["country"] == "DK"

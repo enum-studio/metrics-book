@@ -800,6 +800,33 @@ it("takes a number as an attribute, and leaves its bounds to the database", asyn
   });
 });
 
+it("says when a name is a list for some and a number for others", async () => {
+  // Everyone of a domain, and one person who may be of it.
+  const domain = `${randomUUID()}.example.com`;
+  const first = await apply({
+    kind: "create",
+    domain,
+    provider: "dev",
+    roles: ["viewer"],
+    attributes: { seats: ["DK"] },
+  });
+  expect(first.warnings).toBeUndefined();
+  const clash = await apply({
+    ...invite(`ida@${domain}`),
+    attributes: { seats: 3 },
+  });
+  expect(clash.warnings).toEqual([
+    expect.stringMatching(
+      `^seats is a list in one assignment and a number in another \\(.*${first.assignment?.id ?? "missing"}`,
+    ),
+  ]);
+  const alone = await apply({ ...invite(), attributes: { desks: 3 } });
+  expect(alone.warnings).toBeUndefined();
+  // Nobody has two addresses, so these two never meet in one person.
+  const apart = await apply({ ...invite(), attributes: { desks: ["DK"] } });
+  expect(apart.warnings).toBeUndefined();
+});
+
 it("records refused service accounts with their true kind and no person actor", async () => {
   const requestId = randomUUID();
   await expect(

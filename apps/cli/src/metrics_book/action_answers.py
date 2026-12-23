@@ -12,6 +12,7 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from shutil import copytree
 from typing import Any
@@ -53,6 +54,7 @@ from metrics_book.project.action_questions import (
     run_question,
     safe_number,
     submit_question,
+    unit_columns,
 )
 from metrics_book.project.policy_reads import CORE_ATTRIBUTES, policy_attributes
 from metrics_book.project.writes import SCHEMAS, read_writes
@@ -68,6 +70,7 @@ NOT_ASKED = (
     "whether the person may query the action's dataset",
     "whether their row rules show them the row, and which columns are masked",
     "the type and limits of each field, beyond its number or bool",
+    "what counts in each total by now",
 )
 
 
@@ -213,6 +216,54 @@ def row_values(
     return found
 
 
+def totals_before(
+    action: Mapping[str, Any], given: Mapping[str, str]
+) -> dict[str, Decimal]:
+    """Each --total: what counted before this press, as exact text."""
+    declared = action.get("totals", {})
+    found: dict[str, Decimal] = {}
+    for name, text in given.items():
+        if name not in declared:
+            raise _used_wrongly(
+                "--total",
+                name,
+                f"{action['name']} has no total {name}",
+                nearest(name, declared, "Leave it out: the action has no totals."),
+            )
+        number = decimal(text)
+        if number is None or number < 0:
+            raise _used_wrongly(
+                "--total",
+                text,
+                f"{name} is what counted before this press, a number of at least 0",
+                f"--total {name}=0 where nothing counts yet.",
+            )
+        found[name] = Decimal(text)
+    return found
+
+
+def _totals(
+    action: Mapping[str, Any],
+    does: Does,
+    typed: Mapping[str, Value | None],
+    before: Mapping[str, Decimal],
+) -> dict[str, float | None]:
+    """Each total with this press in it, as the api asks it (action-totals.ts)."""
+    hides = "records" in action["target"] and does == "delete"
+    found: dict[str, float | None] = {}
+    for name, held in before.items():
+        total = action["totals"][name]
+        if "sum" not in total:
+            adds: Decimal | None = Decimal(1)
+        elif hides:
+            adds = Decimal(0)
+        else:
+            amount = typed.get(total["sum"])
+            adds = None if amount is None else Decimal(str(amount))
+        found[name] = None if adds is None else float(held + adds)
+    return found
+
+
 def assigned_values(
     root: Path,
     action: Mapping[str, Any],
@@ -273,6 +324,7 @@ def answer(
     asker: Asker,
     typed: Mapping[str, Value | None],
     row: Mapping[str, Value | None],
+    before: Mapping[str, Decimal],
 ) -> Answer:
     """What the api would answer this press, as far as the project's files decide."""
     policy = action.get("policy")
@@ -281,7 +333,8 @@ def answer(
         _check_policy(root, action, path)
     questions = [run_question(action, asker)]
     if policy is not None:
-        questions.append(submit_question(action, does, asker, typed, row))
+        totals = _totals(action, does, typed, before)
+        questions.append(submit_question(action, does, asker, typed, row, totals))
     asked = tuple(questions)
     answers = ask(root, asked)
     allowed, _ = answers[0]
@@ -316,13 +369,24 @@ def answer(
     named = {each.partition("=")[0] for each in missing}
     missing += [
         each
-        for each in _unheard(root, path, asker, typed, row)
+        for each in _unheard(root, path, asker, typed, row, before)
         if each.partition("=")[0] not in named
     ]
     if missing:
         return _missing(missing, required, "policy", policy, asked)
     allowed, outputs = answers[1]
     rules = _rules(path, outputs, allowed=allowed)
+    heard = asked[1]["resource"]["attr"]["row"]
+    if allowed and (unsaid := sorted(unit_columns(action) - heard.keys())):
+        refusal = Refusal(
+            codes.ACTIONS_REFUSED,
+            "--row",
+            unsaid[0],
+            f"The row says in {unsaid[0]} what the number counts, and this one says "
+            "nothing",
+            f"--row {unsaid[0]}=EUR",
+        )
+        return Answer(False, "policy", policy, (), None, (), (refusal,), asked)
     if allowed:
         return Answer(True, "policy", policy, rules, questions=asked)
     says = " ".join(dict.fromkeys(_sentences(outputs))) or None
@@ -366,6 +430,8 @@ def _how_to_give(name: str, required: Sequence[str]) -> str:
     """What to add for a missing value, and how to say that there is none."""
     if name in required:
         return f"Add {name}. The api refuses a press without it."
+    if name.startswith("--total"):
+        return f"Add {name}: {name.partition('=')[0]}=0 where nothing counts yet."
     if name.startswith("--id"):
         return f"Add {name}."
     if name.startswith("--email"):
@@ -447,6 +513,7 @@ def _unheard(
     asker: Asker,
     typed: Mapping[str, Value | None],
     row: Mapping[str, Value | None],
+    before: Mapping[str, Decimal],
 ) -> list[str]:
     """Each value the rules for these roles read that nothing was said of, as an
     option."""
@@ -456,6 +523,8 @@ def _unheard(
             found.append(f"--field {name}=<value>")
         elif kind == "row" and name not in row:
             found.append(f"--row {name}=<value>")
+        elif kind == "totals" and name not in before:
+            found.append(f"--total {name}=<sum before this press>")
         elif kind == "assigned" and name == "email":
             # A service account never has one, so the policy's word is the answer.
             if asker.kind == "person" and asker.email is None:

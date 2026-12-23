@@ -635,6 +635,27 @@ it("shows a number, sends it back as one, and says when a typed one is none", as
   ]);
 });
 
+it("stays open with the warning of a change that was saved", async () => {
+  const said =
+    "seats is a list in one assignment and a number in another (a1).";
+  vi.mocked(changeAccess).mockResolvedValueOnce({
+    applied: true,
+    actor: "dev-person",
+    affected_count: 1,
+    changes: [],
+    diff: { before: null, after: {}, related: [] },
+    warnings: [said],
+  });
+  await openPeople(
+    [],
+    [rule({ domain: "example.com", attributes: { seats: 3 } })],
+    "/admin/access?tab=rules",
+  );
+  press("Everyone at example.com");
+  submit();
+  await until(() => front().textContent.includes(said));
+});
+
 it("keeps the revision that was on screen when the form opened", async () => {
   await openPeople(
     [],

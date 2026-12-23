@@ -346,6 +346,39 @@ describe("a write of a target", () => {
     },
   );
 
+  it("has no limits to show, and the refusal records the tag as a press does", async () => {
+    const { actions } = services();
+    const request = randomUUID();
+    const metric = fixture.sales;
+    const error = await budgetRefusal(
+      actions.limits(person(), request, "set_budget", { metric }),
+    );
+    expect(error).toMatchObject(WITHHELD);
+    expect((await fixture.audits(request)).at(-1)).toMatchObject({
+      decision: "deny",
+      status: "masked_field_use",
+      after: { masked: ["cost"] },
+    });
+  });
+
+  it("answers a metric that no lookup takes alike for a hidden and an absent action", async () => {
+    const { actions } = services();
+    const viewer = { ...person(), roles: ["viewer"] };
+    const [hidden, absent] = await Promise.all(
+      ["set_budget", "absent"].map((name) =>
+        budgetRefusal(
+          actions.limits(viewer, randomUUID(), name, { metric: "\0" }),
+        ),
+      ),
+    );
+    expect(hidden).toMatchObject({ status: 404 });
+    expect([hidden?.status, hidden?.code, hidden?.message]).toEqual([
+      absent?.status,
+      absent?.code,
+      absent?.message,
+    ]);
+  });
+
   it("in a batch is refused whole, and its answer names no stored value", async () => {
     const { actions } = services();
     const before = [await current(), await current(fixture.spend)];

@@ -223,7 +223,7 @@ export const openApiApp = createApp({
     getWebShell: notCalled,
     getPage: notCalled,
   },
-  actionService: { run: notCalled, status: notCalled },
+  actionService: { run: notCalled, limits: notCalled, status: notCalled },
   apps: {
     token: notCalled,
     frameOrigins: notCalled,
@@ -450,7 +450,11 @@ export const contractDependencies = {
     getWebShell: invalidInput,
     getPage: invalidInput,
   },
-  actionService: { run: invalidInput, status: invalidInput },
+  actionService: {
+    run: invalidInput,
+    limits: invalidInput,
+    status: invalidInput,
+  },
   apps: {
     token: invalidInput,
     frameOrigins: invalidInput,

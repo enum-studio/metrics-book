@@ -1,7 +1,7 @@
 label: Refund order
 entity: fct_orders_base__orders.order
 fields:
-  - { name: amount, type: number, min: 1, required: true }
+  - { name: amount, type: number, min: 1, required: true, unit: EUR }
 target: { connection: shop, operation: refund_order }
 roles: [support, support_lead]
 confirm: true

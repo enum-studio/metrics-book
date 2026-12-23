@@ -803,6 +803,14 @@ def page_catalog_json(project_root: Path) -> str:
         if definition.folder == "connections":
             # Kept as written: a header's name is not a page's `metric` key.
             compiled = {"name": definition.name, **bound_connection(document)}
+        elif definition.folder == "actions" and "totals" in document:
+            # A total has a name of the project's own, which may be a page's key.
+            rest = {key: item for key, item in document.items() if key != "totals"}
+            compiled = {
+                "name": definition.name,
+                **resolve(rest),
+                "totals": document["totals"],
+            }
         else:
             compiled = {"name": definition.name, **resolve(document)}
         if definition.folder == "actions":

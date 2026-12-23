@@ -250,6 +250,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.tag_value` | current |
 | `semantic.unique_source_other_fact` | current |
 | `actions.assigned_minimum` | current |
+| `actions.batch_unlimited` | current |
 | `actions.cerbos_unavailable` | current |
 | `actions.decide_on_missing` | current |
 | `actions.decide_on_unused` | current |
@@ -275,6 +276,10 @@ and add a line under Changes. Do not delete the row.
 | `actions.test_invalid` | current |
 | `actions.test_missing` | current |
 | `actions.test_not_run` | current |
+| `actions.total_invalid` | current |
+| `actions.unit_editable` | current |
+| `actions.unit_missing` | current |
+| `actions.unit_unknown` | current |
 | `actions.unknown` | current |
 | `actions.unknown_connection` | current |
 | `actions.unknown_dimension` | current |
@@ -1356,6 +1361,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `actions.total_invalid` added for an action with running totals, and
+  `actions.batch_unlimited`, a warning: a policy limits each budget, and no total limits
+  the 400 that one request may send.
+- 2026-12-23: `actions.unit_missing` and `actions.unit_unknown` added: a number the policy of
+  an action decides on, or a total sums, says what it counts, and its policy compares a unit
+  column with text in capitals. `actions.unit_editable` added, a warning: a role
+  of the action may also write the column that says it.
 - 2026-12-23: `nav.falls_back`, `nav.every_entry_reachable`, `nav.current_marked`,
   `nav.everything_fits` and `nav.readable` added, from `mb shell preview`. Each is the
   rule of that name in `mb help parts nav`. A page named `_nav` or `_specimen` is refused

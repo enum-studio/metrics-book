@@ -81,6 +81,8 @@ export const accessResult = z
     email_sent: z.literal(false).optional(),
     delivery: z.literal("manual").optional(),
     sign_in_url: z.string().optional(),
+    /** What was saved and will not do what it looks like it does. */
+    warnings: z.array(z.string()).optional(),
   })
   .meta({ id: "AccessResult" });
 export const assignmentsResult = z
@@ -583,6 +585,28 @@ export function createPersonAccess(deps: {
   return run;
 }
 
+/**
+ * An assigned value is a list or a number. Under one name as both, somebody who
+ * matches both assignments has no value, so the one who assigns it is told.
+ */
+async function kindClashes(client: PoolClient, assignment: string) {
+  const { rows } = await client.query<{ name: string; others: string }>(
+    `select mine.key as name,string_agg(other.id::text,', ' order by other.id::text) as others
+     from access_assignment a cross join lateral jsonb_each(a.attributes) mine
+     join access_assignment other on other.id<>a.id and other.state<>'revoked'
+       and other.attributes ? mine.key
+       and jsonb_typeof(other.attributes->mine.key)<>jsonb_typeof(mine.value)
+       -- Nobody matches two different addresses. Null where one is a domain or a group.
+       and (public.access_fold(other.email)<>public.access_fold(a.email)) is not true
+     where a.id=$1 and a.state<>'revoked' group by mine.key order by mine.key`,
+    [assignment],
+  );
+  return rows.map(
+    ({ name, others }) =>
+      `${name} is a list in one assignment and a number in another (${others}). Somebody both match has no value for it, and a rule that needs it refuses them.`,
+  );
+}
+
 export function createAccessManagement(
   deps: Parameters<typeof createPersonAccess>[0] & {
     /** Whether stack.yml declares password sign-in. */
@@ -694,15 +718,22 @@ export function createAccessManagement(
                 : []),
             ],
           };
+          const warnings = result.assignment
+            ? await kindClashes(client, result.assignment.id)
+            : [];
+          const told = {
+            ...metadata,
+            ...(warnings.length > 0 ? { warnings } : {}),
+          };
           return result.assignment?.state === "pending"
             ? {
                 ...result,
-                ...metadata,
+                ...told,
                 email_sent: false as const,
                 delivery: "manual" as const,
                 sign_in_url: `${deps.baseUrl.origin}/sign-in`,
               }
-            : { ...result, ...metadata };
+            : { ...result, ...told };
         },
       ),
     list: (

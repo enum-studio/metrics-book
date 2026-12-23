@@ -4,17 +4,20 @@ import {
   doorOf,
   refusalSentence,
   submitQuestion,
+  unitsOf,
 } from "../access/action-question.js";
 import type {
   AccessResource,
   AttributeValue,
   Authorizer,
+  Question,
 } from "../access/authorize.js";
 import {
   actionResource,
   type CatalogAction,
   type CatalogRecordType,
 } from "../access/page-catalog.js";
+import { DENIED, NO_LIMIT, type PlanReading } from "../access/plan-limits.js";
 import { assignedTexts, type Principal } from "../access/principal.js";
 import {
   actionKeyDimension,
@@ -23,11 +26,18 @@ import {
   readForKey,
 } from "./action-row-scope.js";
 import {
+  type ActionLimits,
+  capsOf,
+  limitsAnswer,
+  limitsOf,
+} from "./action-limits-shown.js";
+import {
   type DatasetCatalog,
   notFound,
   type QueryService,
   ServiceError,
 } from "./query.js";
+import { type CountedTotals, leftInTotals } from "./action-totals.js";
 import { recordDatasets } from "./records.js";
 
 /** What of a request the decision reads: the row it names, and what was typed. */
@@ -45,6 +55,22 @@ export type Submitted = {
   policy: string;
   fields: readonly string[];
   row: readonly string[];
+  totals?: readonly string[];
+};
+
+/** A no, and why. */
+type Refused = {
+  refused: ServiceError;
+  reason: string;
+  submitted?: Submitted;
+};
+/** The row a request is about, as its policy reads it. */
+type Found = {
+  refused?: undefined;
+  keyDimension: string | null;
+  row: Record<string, AttributeValue>;
+  /** What its numbers count, by field; null where the row does not say. */
+  units: Record<string, string> | null;
 };
 
 /**
@@ -126,6 +152,60 @@ function outsideWithin(
   return null;
 }
 
+/**
+ * The reading with what `within` adds. A press is refused to somebody who was
+ * given no such value, and to anyone who types another than their own.
+ */
+function heldWithin(
+  principal: Principal,
+  action: CatalogAction,
+  reading: PlanReading,
+): PlanReading {
+  if ("records" in action.target || !reading.allowed) return reading;
+  const names = action.fields.flatMap(({ within }) => within ?? []);
+  if (names.length === 0) return reading;
+  return names.every(
+    (name) => assignedTexts(principal.attributes, name).length > 0,
+  )
+    ? { ...reading, more: true }
+    : DENIED;
+}
+
+/** Whether a press names a row: one on a metric, or about nothing, has none. */
+export const startsFromRow = (
+  action: CatalogAction,
+  type: CatalogRecordType | undefined,
+): boolean =>
+  type?.attach === undefined &&
+  action.starts_from !== "nothing" &&
+  action.entity !== undefined;
+
+/** What the action's own policy decides on, by name. */
+const submittedOf = (action: CatalogAction, policy: string): Submitted => ({
+  policy,
+  fields: action.decide_on?.fields ?? [],
+  row: action.decide_on?.row ?? [],
+  ...(action.totals && { totals: action.decide_on?.totals ?? [] }),
+});
+
+/** The no of the action's own policy, in the words of its rule where it has any. */
+const policyRefusal = (
+  action: CatalogAction,
+  policy: string,
+  sentence: string | null,
+) =>
+  new ServiceError(
+    403,
+    "actions.refused",
+    sentence ?? `You may not run ${action.name} with these values.`,
+    undefined,
+    {
+      field: "body",
+      rule: `the policy ${policy} of ${action.name}`,
+      suggestion: "Send other values, or ask someone who may do it with these.",
+    },
+  );
+
 /** Whether a send of the action waits until the api asked again and released it. */
 export const needsRelease = (
   action: Pick<CatalogAction, "policy" | "fields">,
@@ -135,7 +215,7 @@ export const needsRelease = (
 
 /**
  * May this person do this, with these values, on this row? A press asks it, and
- * the release of a send that waited asks it again, through these two functions.
+ * the release of a send that waited asks it again, through these functions.
  * They write nothing: the caller records the decision.
  */
 export function createActionDecision({
@@ -200,7 +280,125 @@ export function createActionDecision({
     );
   }
 
+  /**
+   * The key's dimension, where this person may start the action from this row;
+   * `false` where the row is not theirs to see, or is not there.
+   */
+  async function rowSeen(
+    principal: Principal,
+    action: CatalogAction,
+    type: CatalogRecordType | undefined,
+    datasets: readonly string[],
+    body: Asked,
+  ): Promise<{ keyDimension: string | null } | false> {
+    const { target } = action;
+    const sends = !("records" in target);
+    // A create has no row to check, and an action about nothing has no dataset.
+    if (
+      sends &&
+      (action.starts_from === "nothing" || action.entity === undefined)
+    )
+      return { keyDimension: null };
+    try {
+      const keyDimension = sends
+        ? await actionKeyDimension(pool, action.entity ?? "")
+        : (type?.key ?? null);
+      const visible = await actionRowVisible(
+        pool,
+        catalog,
+        queries,
+        principal,
+        datasets,
+        keyDimension,
+        type,
+        body,
+        !sends && target.explanation !== undefined,
+      );
+      if (visible === null) throw new RowRulesUnpublished();
+      return visible && { keyDimension };
+    } catch (cause) {
+      if (!refuses(cause)) throw new Undecided("row", cause);
+      return false;
+    }
+  }
+
+  /** What the action's own policy is asked of this press. */
+  async function asks(
+    principal: Principal,
+    action: CatalogAction,
+    policy: string,
+    type: CatalogRecordType | undefined,
+    body: Asked,
+    row: Readonly<Record<string, AttributeValue>>,
+    totals: Readonly<Record<string, number>> = {},
+  ): Promise<Question> {
+    const via = doorOf(principal);
+    return submitQuestion(
+      action,
+      policy,
+      // An action without a kind updates the row it starts from.
+      "records" in action.target
+        ? doesToRecord(type, body)
+        : (action.does ?? "update"),
+      principal,
+      { email: await emailOf(principal), via, asked_via: via },
+      body.fields ?? {},
+      row,
+      totals,
+    );
+  }
+
+  /** Is what they typed theirs to type, and the row theirs to see? It counts nothing. */
+  async function findRow(
+    principal: Principal,
+    requestId: string,
+    action: CatalogAction,
+    type: CatalogRecordType | undefined,
+    datasets: readonly string[],
+    body: Asked,
+  ): Promise<Refused | Found> {
+    const outside = !("records" in action.target)
+      ? outsideWithin(principal, action, body.fields ?? {})
+      : null;
+    if (outside !== null) return { refused: outside, reason: outside.code };
+    const hidden = {
+      refused: notFound("action_not_found"),
+      reason: "row_not_queryable",
+    };
+    const seen = await rowSeen(principal, action, type, datasets, body);
+    if (seen === false) return hidden;
+    const { keyDimension } = seen;
+    if (action.policy === undefined)
+      return { keyDimension, row: {}, units: {} };
+    try {
+      const row = await columnsOf(
+        principal,
+        requestId,
+        action,
+        type,
+        datasets[0],
+        keyDimension,
+        body,
+      );
+      if (row === null) return hidden;
+      const units = unitsOf(action, row);
+      // Before anything counts: an amount of nothing could go on no total.
+      return units === null && action.totals !== undefined
+        ? {
+            refused: policyRefusal(action, action.policy, null),
+            reason: "unit_missing",
+            submitted: submittedOf(action, action.policy),
+          }
+        : { keyDimension, row, units };
+    } catch (cause) {
+      if (!refuses(cause)) throw new Undecided("submit", cause);
+      return hidden;
+    }
+  }
+
   return {
+    findRow,
+
     /** May this person use the action at all, and query what it is about? */
     async mayRun(
       principal: Principal,
@@ -253,110 +451,150 @@ export function createActionDecision({
       type: CatalogRecordType | undefined,
       datasets: readonly string[],
       body: Asked,
+      /** Reads the action's totals with this press in them, once its row is found. */
+      countTotals?: () => Promise<CountedTotals>,
+      /** What findRow gave for this very request, where it was asked before. */
+      before?: Found,
     ): Promise<
-      | {
-          refused: ServiceError;
-          reason: string;
-          submitted?: Submitted;
-        }
+      | Refused
       | {
           refused?: undefined;
           keyDimension: string | null;
           submitted?: Submitted;
+          /** What each number the policy decided on counts, by field. */
+          units?: Record<string, string>;
         }
     > {
-      const { target, policy } = action;
-      const sends = !("records" in target);
-      const outside = sends
-        ? outsideWithin(principal, action, body.fields ?? {})
-        : null;
-      if (outside !== null) return { refused: outside, reason: outside.code };
-      const hidden = {
-        refused: notFound("action_not_found"),
-        reason: "row_not_queryable",
-      };
-      // A create has no row to check, and an action about nothing has no dataset.
-      const rowless =
-        sends &&
-        (action.starts_from === "nothing" || action.entity === undefined);
-      let keyDimension: string | null = null;
-      try {
-        if (!rowless) {
-          keyDimension = sends
-            ? await actionKeyDimension(pool, action.entity ?? "")
-            : (type?.key ?? null);
-          const visible = await actionRowVisible(
-            pool,
-            catalog,
-            queries,
-            principal,
-            datasets,
-            keyDimension,
-            type,
-            body,
-            !sends && target.explanation !== undefined,
-          );
-          if (visible === null) throw new RowRulesUnpublished();
-          if (!visible) return hidden;
-        }
-      } catch (cause) {
-        if (!refuses(cause)) throw new Undecided("row", cause);
-        return hidden;
-      }
+      const found =
+        before ??
+        (await findRow(principal, requestId, action, type, datasets, body));
+      if (found.refused !== undefined) return found;
+      const { keyDimension, row, units } = found;
+      const { policy } = action;
       if (policy === undefined) return { keyDimension };
       try {
-        const row = await columnsOf(
-          principal,
-          requestId,
-          action,
-          type,
-          datasets[0],
-          keyDimension,
-          body,
-        );
-        if (row === null) return hidden;
+        const submitted = submittedOf(action, policy);
+        let totals: Record<string, number> = {};
+        if (action.totals !== undefined) {
+          // Never asked as if it were 0: a caller that reads none decides nothing.
+          if (countTotals === undefined) throw new Error("no totals were read");
+          const counted = await countTotals();
+          if (counted.refused !== undefined) return { ...counted, submitted };
+          ({ totals } = counted);
+        }
         // An authorizer that cannot be asked gives no basis to go on.
         if (authorizer.ask === undefined)
           throw new Error("the authorizer takes no whole question");
-        const via = doorOf(principal);
         const decision = await authorizer.ask(
-          submitQuestion(
-            action,
-            policy,
-            // An action without a kind updates the row it starts from.
-            sends ? (action.does ?? "update") : doesToRecord(type, body),
-            principal,
-            { email: await emailOf(principal), via, asked_via: via },
-            body.fields ?? {},
-            row,
-          ),
+          await asks(principal, action, policy, type, body, row, totals),
         );
-        const submitted = {
-          policy,
-          fields: action.decide_on?.fields ?? [],
-          row: action.decide_on?.row ?? [],
-        };
-        if (decision.allowed) return { keyDimension, submitted };
-        const sentence = refusalSentence(decision);
+        if (decision.allowed && units !== null)
+          return { keyDimension, submitted, units };
+        // A yes has no sentence for a row that says no unit.
+        const sentence = decision.allowed ? null : refusalSentence(decision);
         return {
-          refused: new ServiceError(
-            403,
-            "actions.refused",
-            sentence ?? `You may not run ${action.name} with these values.`,
-            undefined,
-            {
-              field: "body",
-              rule: `the policy ${policy} of ${action.name}`,
-              suggestion:
-                "Send other values, or ask someone who may do it with these.",
-            },
-          ),
-          reason: "submit_not_allowed",
+          refused: policyRefusal(action, policy, sentence),
+          reason: decision.allowed ? "unit_missing" : "submit_not_allowed",
           submitted,
         };
       } catch (cause) {
         if (!refuses(cause)) throw new Undecided("submit", cause);
-        return hidden;
+        return {
+          refused: notFound("action_not_found"),
+          reason: "row_not_queryable",
+        };
+      }
+    },
+
+    /**
+     * What they may do with it, before anything is typed: `submit` with the
+     * fields left open, and the row too until one is named. A help and never the
+     * decision. Null where the row answers as one that is not there.
+     */
+    async mayAtMost(
+      principal: Principal,
+      requestId: string,
+      action: CatalogAction,
+      type: CatalogRecordType | undefined,
+      datasets: readonly string[],
+      target: Pick<Asked, "entity_key">,
+    ): Promise<{ answer: ActionLimits; submitted?: Submitted } | null> {
+      const named = target.entity_key !== undefined;
+      const seen = named
+        ? await rowSeen(principal, action, type, datasets, target)
+        : { keyDimension: null };
+      if (seen === false) return null;
+      const { policy } = action;
+      if (policy === undefined)
+        return {
+          answer: limitsAnswer(
+            action,
+            heldWithin(principal, action, NO_LIMIT),
+            null,
+            named,
+          ),
+        };
+      try {
+        const columns = action.decide_on?.row ?? [];
+        const row = named
+          ? await columnsOf(
+              principal,
+              requestId,
+              action,
+              type,
+              datasets[0],
+              seen.keyDimension,
+              target,
+            )
+          : {};
+        if (row === null) return null;
+        const question = await asks(
+          principal,
+          action,
+          policy,
+          type,
+          target,
+          row,
+        );
+        // An empty column and a masked one look the same, and a rule about
+        // either says no. So nothing is said of a row that misses one, nor of
+        // one whose unit is no text: a press on it is refused.
+        const units = unitsOf(action, row);
+        const known = new Set(Object.keys(question.resource.attr.row ?? {}));
+        const whole =
+          named &&
+          units !== null &&
+          columns.every((each) => known.has(each.split(".")[1] ?? ""));
+        const reading = heldWithin(
+          principal,
+          action,
+          await limitsOf(authorizer, action, question, {
+            rowKnown: whole,
+            rowMissing: named && !whole,
+          }),
+        );
+        // Last, so nobody learns of a sum who may not learn of the action. Where
+        // no row is named, a fixed unit is known and one from the row is not.
+        const counted = whole ? units : null;
+        const left = await leftInTotals(
+          pool,
+          principal,
+          action,
+          // Without its row nobody knows yet whether they could press at all.
+          capsOf(
+            action,
+            reading,
+            counted,
+            named || !startsFromRow(action, type),
+          ),
+        );
+        return {
+          answer: limitsAnswer(action, reading, counted, named, left),
+          submitted: submittedOf(action, policy),
+        };
+      } catch (cause) {
+        if (!refuses(cause)) throw new Undecided("submit", cause);
+        return null;
       }
     },
   };
