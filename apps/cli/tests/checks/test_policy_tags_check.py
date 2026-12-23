@@ -2,6 +2,7 @@
 value, the rule and a suggestion, and declassifications are listed."""
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -383,6 +384,30 @@ def test_a_declassify_of_a_tag_nothing_upstream_carries_is_refused(
     assert codes.POLICY_TAGS_DECLASSIFIED not in found
 
 
+def test_a_source_column_no_yaml_declares_is_refused_where_a_column_is_tagged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = compiled(
+        "with source as (select * from {{ source('shop', 'customers') }}) "
+        "select lower(email) as email_domain, mobile as country from source"
+    )
+    monkeypatch.setattr(policy_tags._Compiled, "manifest", lambda self: manifest)
+    root = dbt_project(project(tmp_path))
+
+    (refused,) = by_code(root)[codes.POLICY_TAGS_SOURCE_COLUMN_UNDECLARED]
+
+    assert refused["field"] == "transform/models/shop.yml:shop.customers.mobile"
+    assert refused["value"] == "mobile"
+    assert "read by dim_customers" in str(refused["what"])
+    assert "shop.customers's columns" in str(refused["suggestion"])
+    assert refused.get("severity") is None
+
+    # Declared, with or without a tag, it is a decision a person made.
+    source = manifest["sources"]["source.test.shop.customers"]  # type: ignore[index]
+    source["columns"]["mobile"] = {"name": "mobile", "meta": {}}
+    assert codes.POLICY_TAGS_SOURCE_COLUMN_UNDECLARED not in by_code(root)
+
+
 def test_a_declassify_of_a_value_passed_through_unchanged_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -729,6 +754,11 @@ Model fct_notes {{
 }}
 """
 
+# The definition of customer_email: without it, it reads the column of its name.
+BOUND_EMAIL = re.compile(
+    r"^    definition: .*#SOURCE\.customer_email.*\n", re.MULTILINE
+)
+
 
 def notes_project(
     tmp_path: Path, meta: str = "{ policy_tags: [pii] }", own: str = ""
@@ -807,6 +837,27 @@ def test_a_dimensions_own_tag_that_sits_on_no_column_warns(
     assert warning["value"] == "fct_notes.channel_key"
     assert "pii" in str(warning["what"])
     assert "on fct_notes.channel." in str(warning["suggestion"])
+
+
+@pytest.mark.parametrize("bare", [False, True])
+def test_a_dimensions_own_tag_its_column_does_not_declare_warns(
+    tmp_path: Path, bare: bool
+) -> None:
+    # The own tag sits on customer_email, over a column that declares none.
+    root = notes_project(tmp_path, meta="{}", own="  @tag('policy:pii')")
+    if bare:
+        aml = root / "semantic/models/fct_notes.model.aml"
+        written = aml.read_text()
+        aml.write_text(BOUND_EMAIL.sub("", written))
+        assert aml.read_text() != written
+
+    (warning,) = by_code(root)[codes.POLICY_TAGS_UNPLACED_DIMENSION]
+
+    assert warning["severity"] == "warning"
+    assert warning["value"] == "fct_notes.customer_email"
+    assert "on fct_notes.customer_email." in str(warning["suggestion"])
+    # A query already follows the tag to that column, so it is not called open.
+    assert "can still read" not in str(warning["rule"])
 
 
 def test_a_dimensions_tag_on_its_column_does_not_warn(tmp_path: Path) -> None:

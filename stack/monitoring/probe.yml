@@ -1,7 +1,7 @@
 images:
   victoria_metrics: victoriametrics/victoria-metrics v1.159.0 VictoriaMetrics/VictoriaMetrics /victoria-metrics-prod 8428 /health
   vmalert: victoriametrics/vmalert v1.159.0 VictoriaMetrics/VictoriaMetrics /vmalert-prod 8880 /health
-  alertmanager: prom/alertmanager v0.34.1 prometheus/alertmanager /bin/alertmanager 9093 /-/healthy
+  alertmanager: prom/alertmanager v0.35.1 prometheus/alertmanager /bin/alertmanager 9093 /-/healthy
   node_exporter: prom/node-exporter v1.13.1 prometheus/node_exporter /bin/node_exporter 9100 /metrics
   cadvisor: ghcr.io/google/cadvisor v0.60.6 google/cadvisor /usr/bin/cadvisor 8080 /healthz
   postgres_exporter: quay.io/prometheuscommunity/postgres-exporter v0.18.0 prometheus-community/postgres_exporter /bin/postgres_exporter 9187 /metrics

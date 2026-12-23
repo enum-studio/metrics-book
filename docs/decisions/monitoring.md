@@ -31,6 +31,9 @@ receivers at debug level. Every run also checks rejected delivery and private
 secret files for email, Slack and webhook. URL failure redaction and the echo
 residual at default level, plus successful delivery, remain measurements at
 v0.34.1 rather than checks on every run.
+The pinned version is v0.35.1. A review of its source on 23 December 2026 found
+the same redaction and no new line that logs a private URL or a password. It has
+not been measured yet.
 
 Keeping Slack and webhook is acceptable while webhook endpoints are under
 operator control and do not echo paths in error responses. It stops being
@@ -318,7 +321,7 @@ the probe has run again.
 |---|---|---|
 | VictoriaMetrics | v1.159.0 | `8428/health` |
 | vmalert | v1.159.0 | `8880/health` |
-| Alertmanager | v0.34.1 | `9093/-/healthy` |
+| Alertmanager | v0.35.1 | `9093/-/healthy` |
 | node_exporter | v1.13.1 | `9100/metrics` |
 | postgres_exporter | v0.18.0 | `9187/metrics` |
 | Gatus | v5.37.0 | `8080/health` |
