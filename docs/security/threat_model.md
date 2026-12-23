@@ -8807,7 +8807,7 @@ quiet hours use the recipient's IANA zone and postpone delivery to their end.
 Alerts leave as one message per person, channel, rule and period, from a queue
 of their own (`alert_message`, `alert_message_event`,
 [notification delivery decision](../decisions/notification_delivery.md)).
-Daily digests and question events stay on the queue above.
+Daily digests, question events and the messages about an app's work stay on the queue above.
 
 - No role writes either table. `api_rw` queues and approves, and
   `sync_grant_consumer` takes, releases and finishes, each through a
@@ -15051,6 +15051,17 @@ reach an app's server (`apps/api/src/services/app-work.ts`, `app-holders.ts`).
 - **The table.** `app_work` is read and written through three functions alone; the api's role
   has no right on the table. It is in the backup. An ended piece is removed 30 days later, by
   a later set of any app.
+- **Who is sent a message.** A new piece is told by email or Slack to those it is for and who
+  chose that channel. Whether each may see it is decided again when the message leaves, by the
+  same function as their list, and audited. A piece that ended, a person who left or is
+  suspended, or an access change in between ends the message: nothing is sent, not even a line
+  without the title, and a digest does not count it. The message is never in the inbox.
+- **What a message holds.** The app's label and the work's from the reviewed file, the title, the
+  day it is due and our own link. The database refuses any link outside `/apps/<that app>`, the
+  lane checks its form again, and the title is escaped as every item field is.
+- **How many messages.** 20 a UTC day to one person from one app (`MB_APP_MESSAGES_PER_DAY`), counted
+  in `query_rate` apart from the pieces, so ending one and setting it again starts no new count.
+  An update sends none. A piece is counted on the day it is set, on however many channels it goes.
 - **The audit.** Every set, end and read of the people is recorded for the account, before
   it is done and with its outcome, with the app and the work. The key is the app's own text,
   so its digest is recorded.
@@ -15059,12 +15070,17 @@ Residual risks:
 
 - An app that is taken over can put up to 10,000 lines of its own text in the lists of people who
   may open it, under its own name, and learns the names of those people.
+- Such an app can also send each of those people 20 lines of its own text a day by email or Slack,
+  under its label. A mail client may turn an address in a title into a link. The messages share a
+  queue with digests and question events, which then wait behind them. A person can turn the
+  work's messages off, and removing the app's file ends them at the next deploy.
 - A person who lost a permission can be in an app's list of people for up to a minute. Their
   own list of work follows at once.
 - An app can guess at what a person's values are only from what its own people tell it: no
   answer says whom a piece reached.
 
-Tests: `rest/app-work_security_test.ts` for this part. For the whole section:
+Tests: `rest/app-work_security_test.ts`, `rest/app-work-messages_security_test.ts` and
+`test_notify_lane.py` (runner) for this part. For the whole section:
 `vectors_security_test.ts` and `browser_security_test.ts` (`packages/app`),
 `apps_verify_security_test.py`, `guide_python_security_test.py` and
 `app_origins_security_test.py` (CLI), `rest/records_security_test.ts`,

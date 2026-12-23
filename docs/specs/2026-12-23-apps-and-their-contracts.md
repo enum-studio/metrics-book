@@ -510,6 +510,11 @@ in each person's own settings, and its removal everywhere when it is done.
 - **Limits:** 10,000 open pieces of work for an app, and 20 messages a day to one
   person from one app, counted across pieces that were ended and set again. Past that
   the count still moves and no message goes out. Both are settings.
+- **A message** goes out once, when a piece is new, to the people it is for at that moment who
+  have email or Slack on for it, under the rule `work:<app>/<work>` in their settings. An update sends none.
+  It is decided again when it leaves: a piece that ended or is no longer theirs is not sent. It is
+  not an inbox entry of its own, since the list holds the work. One piece is one message of the
+  20, on the UTC day it was set, also when it goes by both email and Slack.
 - The answer does not say whether a named person exists.
 - A piece that ended is kept for 30 days, then removed.
 

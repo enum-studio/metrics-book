@@ -3557,7 +3557,7 @@ mb notifications set [OPTIONS]
 **Options**
 
 - `--channel VALUE`: Replace channels; repeat inbox, email or slack. Use none to clear.
-- `--rule VALUE`: Repeat RULE=inbox,email, RULE=none or RULE=default. RULE is an alert name or question:asked, question:answered or question:verified.
+- `--rule VALUE`: Repeat RULE=inbox,email, RULE=none or RULE=default. RULE is an alert name, question:asked, question:answered, question:verified, or work:APP/WORK for the work of an app.
 - `--quiet VALUE`: Quiet hours as 22:00-07:00, or off.
 - `--timezone VALUE`: IANA time zone, such as Europe/Copenhagen.
 - `--digest VALUE`: off or daily.

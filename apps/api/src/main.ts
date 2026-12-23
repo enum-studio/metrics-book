@@ -156,6 +156,7 @@ import {
   appPeopleLimiter,
   appWorkLimiter,
   createAppWork,
+  workVisibleTo,
 } from "./services/app-work.js";
 import {
   appReadCallLimiter,
@@ -651,6 +652,11 @@ const notificationDelivery = createNotificationDelivery({
   authorizer,
   audit,
   questionsVisibleTo: questions.visibleTo,
+  workVisibleTo: workVisibleTo({
+    apps: servedApps(pages),
+    authorizer,
+    pool: limiterPool,
+  }),
   pages,
   brand,
   onFailure: () => {
@@ -988,6 +994,8 @@ const app = createApp({
       limiter: appWorkLimiter(limiterPool, config.appWorkPerMinute),
       peopleLimiter: appPeopleLimiter(limiterPool),
       most: config.appOpenWork,
+      channels: enabledNotifications,
+      messages: config.appMessagesPerDay,
     }),
   }),
   syncReview: sync.review,
@@ -1084,6 +1092,7 @@ const app = createApp({
       datasets: catalog,
       catalog: catalogService,
       authorizer,
+      apps: servedApps(pages),
     },
   ),
   preferences: createPreferences({

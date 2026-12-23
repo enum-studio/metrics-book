@@ -3,6 +3,7 @@ import {
   ALERT_PREVIEW_MULTIPLE,
   APP_READ_KEY_LIMIT,
   APP_SERVER_READ_LIMIT,
+  APP_MESSAGE_LIMIT,
   APP_OPEN_WORK_LIMIT,
   APP_READ_LIMIT,
   APP_READ_ROW_LIMIT,
@@ -53,6 +54,8 @@ export type Config = {
   appWorkPerMinute: number;
   /** MB_APP_OPEN_WORK: the pieces of work one app may have open. */
   appOpenWork: number;
+  /** MB_APP_MESSAGES_PER_DAY: the messages one person may get from one app in a day. */
+  appMessagesPerDay: number;
   /** MB_APP_READ_KEYS: the keys one app read may name. */
   appReadKeys: number;
   /** MB_APP_READ_ROWS: the rows one app read answers. */
@@ -122,6 +125,7 @@ export function loadConfig(
     appServerReadsPerMinute: readAppServerReadsPerMinute(environment),
     appWorkPerMinute: readAppWorkPerMinute(environment),
     appOpenWork: readAppOpenWork(environment),
+    appMessagesPerDay: readAppMessagesPerDay(environment),
     appReadKeys: readAppReadKeys(environment),
     appReadRows: readAppReadRows(environment),
     anonymousDiskPath: readAnonymousDiskPath(environment, publicBaseUrl),
@@ -627,11 +631,13 @@ export function readAppServerReadsPerMinute(environment: Environment) {
     );
   return total;
 }
-/** What an app's work may take: the sets and ends in a minute, and the pieces open at once. */
+/** What an app's work may take: the sets and ends in a minute, the pieces open at once, and the messages to a person in a day. */
 export const readAppWorkPerMinute = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_WORK_PER_MINUTE", APP_WORK_LIMIT);
 export const readAppOpenWork = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_OPEN_WORK", APP_OPEN_WORK_LIMIT);
+export const readAppMessagesPerDay = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_MESSAGES_PER_DAY", APP_MESSAGE_LIMIT);
 export const readAppReadKeys = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_READ_KEYS", APP_READ_KEY_LIMIT);
 export const readAppReadRows = (environment: Environment) =>

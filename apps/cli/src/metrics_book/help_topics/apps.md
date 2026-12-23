@@ -165,8 +165,12 @@ updates it. The path holds a name under `work` and the app's own key.
 - `GET /api/v1/apps/purchasing/people?permission=edit_orders` answers the `id`, `name` and
   `permissions` of those who hold it, up to a minute old. It never holds an address; a
   person without a name of their own is `Unnamed person`.
-- Limits: 10,000 open pieces an app, or `app_work_limit`, and 600 sets and ends a minute.
-  The operator sets `MB_APP_OPEN_WORK` and `MB_APP_WORK_PER_MINUTE`.
+- A new piece is sent once, by email or Slack, to those it is for who have that channel on. An
+  update sends nothing, and neither does a piece that ended before its message left. A person
+  chooses for each kind: `mb notifications set --rule work:purchasing/order_to_approve=email`.
+- Limits: 10,000 open pieces an app, or `app_work_limit`, 600 sets and ends a minute, and 20
+  messages a day to one person from one app, also when a piece is ended and set again.
+  The operator sets `MB_APP_OPEN_WORK`, `MB_APP_WORK_PER_MINUTE` and `MB_APP_MESSAGES_PER_DAY`.
 
 ## Live columns on a page
 

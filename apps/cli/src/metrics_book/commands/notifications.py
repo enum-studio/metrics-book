@@ -50,7 +50,8 @@ def set_settings(
             "--rule",
             help=(
                 "Repeat RULE=inbox,email, RULE=none or RULE=default. RULE is an alert"
-                " name or question:asked, question:answered or question:verified."
+                " name, question:asked, question:answered, question:verified, or"
+                " work:APP/WORK for the work of an app."
             ),
         ),
     ] = None,
@@ -74,7 +75,9 @@ def set_settings(
     Question events are rules too: question:asked (a question is sent to you),
     question:answered (a question you asked or own is answered) and
     question:verified (your question or answer is verified). Without a choice
-    each follows your default channels.
+    each follows your default channels. So does work that waits for you in an
+    app, as work:purchasing/order_to_approve: `mb notifications settings` lists
+    the ones you have. The work itself stays listed whatever you choose.
     --dry-run reads current settings and shows before and after without saving.
 
     Example: mb notifications set --rule sales_drop=email,slack --quiet 22:00-07:00
@@ -111,8 +114,8 @@ def set_settings(
                 value=entry,
                 suggestion=(
                     "Use --rule RULE=email,slack, RULE=none or RULE=default. RULE is an"
-                    " alert name or question:asked, question:answered or"
-                    " question:verified."
+                    " alert name, question:asked, question:answered,"
+                    " question:verified or work:APP/WORK."
                 ),
                 exit_code=2,
             )
