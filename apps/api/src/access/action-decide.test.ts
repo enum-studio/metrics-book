@@ -11,6 +11,7 @@ import {
 } from "./action-decide.js";
 import type { AttributeValue, Authorizer, Decision } from "./authorize.js";
 import type { CatalogAction } from "./page-catalog.js";
+import { ServiceError } from "../services/service-error.js";
 
 // The answers themselves are held through the route, on Postgres and Cerbos
 // (services/action-answers_security_test.ts). Here is what no answer shows: which
@@ -133,6 +134,24 @@ it.each<[string, Case, string | null, string[]]>([
   const made = await decide(asked);
   expect(made.end).toMatchObject({ by, reason });
   expect(made.read).toEqual(read);
+});
+
+it("names what its policy was asked about only where it was asked", async () => {
+  const uncounted: CountedTotals = {
+    refused: new ServiceError(400, "records.field_out_of_range", "No amount."),
+    reason: "records.field_out_of_range",
+    by: "field",
+  };
+  for (const each of [{ counted: uncounted }, { row: { status: "open" } }]) {
+    const { end, read } = await decide(each);
+    expect(read).not.toContain("policy");
+    expect(end.refused).toBeDefined();
+    expect(end).not.toHaveProperty("submitted");
+  }
+  for (const decision of [yes, no])
+    expect((await decide({ decision })).end).toMatchObject({
+      submitted: { policy: "refund", totals: ["refunded"] },
+    });
 });
 
 it("is a yes once every question is asked, and a send that waits is not held to a text's length", async () => {

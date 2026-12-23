@@ -947,6 +947,39 @@ describe("a send that waits", () => {
     ]);
   });
 
+  it.each([
+    ["unavailable", Object.assign(new Error("down"), { severity: "ERROR" })],
+    ["outcome_unknown", new Error("connection lost")],
+  ])(
+    "puts on record that a release was not given: %s",
+    async (reason, failure) => {
+      const id = await waiting(await person());
+      const failing = new Proxy(pool, {
+        get(target, name) {
+          const value: unknown = Reflect.get(target, name, target);
+          if (typeof value !== "function") return value;
+          const bound = value.bind(target) as (...asked: unknown[]) => unknown;
+          return name !== "query"
+            ? bound
+            : (text: string, ...rest: unknown[]) =>
+                text.startsWith("select public.action_send_release(")
+                  ? Promise.reject(failure)
+                  : bound(text, ...rest);
+        },
+      });
+      const { releases } = serve(authorizer, actions, connections, {
+        releases: { pool: failing },
+      });
+      expect(await releases.drain()).toEqual(["undecided"]);
+      expect(await state(id)).toEqual({ status: "pending", reason: null });
+      expect(await take(id)).toBeNull();
+      expect(await decisions()).toMatchObject([
+        { status: "released", reason: null },
+        { status: "unavailable", reason, after: null },
+      ]);
+    },
+  );
+
   it("asks again when its release ran out before it was taken", async () => {
     const id = await waiting(await person());
     await serve().releases.drain();
@@ -1536,14 +1569,8 @@ describe("a total whose unit the row says", () => {
     expect(await spend(cookie, null, 1)).toBe(403);
     expect((await decisions("run"))[0]).toMatchObject({
       reason: "unit_missing",
-      after: {
-        submitted: {
-          policy: "spend",
-          fields: [],
-          row: ["deals.currency"],
-          totals: ["spent"],
-        },
-      },
+      // Its policy was never asked, so the row names none.
+      after: null,
     });
     expect((await migrator.query("select from action_total")).rowCount).toBe(0);
   });

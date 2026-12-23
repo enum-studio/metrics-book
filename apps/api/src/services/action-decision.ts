@@ -371,6 +371,16 @@ export function createActionDecision({
 }
 export type ActionDecision = ReturnType<typeof createActionDecision>;
 
+/**
+ * Why a write ended without an answer, for the audit. A failure Postgres itself
+ * reports was rolled back. Where the connection broke, the write may be there, and
+ * the row must not say that it is not.
+ */
+export const unfinished = (cause: unknown): string =>
+  z.object({ severity: z.literal("ERROR") }).safeParse(cause).success
+    ? "unavailable"
+    : "outcome_unknown";
+
 /** The name of an error, for a log line: its text could hold a value. */
 export const errorName = (error: unknown): string => {
   const cause = error instanceof Undecided ? error.cause : error;

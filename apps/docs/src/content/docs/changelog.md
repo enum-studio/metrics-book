@@ -48,6 +48,7 @@ There is a database migration, which the api applies when it starts.
 
 **Changed**
 
+- The last row of a press in `audit_event` now says how it ended. A press that Postgres refuses after its `accepted` row adds the refusal, each accepted item of a refused batch adds one with the reason `batch_refused`, and a write that was never answered says `outcome_unknown`. A delete that waits for its confirmation names the policy that allowed it, and a row names a policy only where the policy was asked
 - An action whose destination took the request and never answered now says to check the destination before trying again. It used to say that the destination could not be reached, which can lead to the same write twice
 - An action now says the same when the destination answered with a 5xx, a redirect or more than 64 KiB, since the write may have been done. It used to say that the destination refused it or that the reply was too large. Only a 4xx says that the destination refused
 - An action no longer sends a field in its path when the value has a `.` or `..` part between slashes, such as `a/../b`. A service could read it as another path. The person sees that the request did not pass the sending checks

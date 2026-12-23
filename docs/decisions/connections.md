@@ -266,6 +266,12 @@ roles and values of that moment, and releases the send for 30 seconds or ends it
   again after ten seconds.
 - **An answer counts for the request it was made for.** Once the sender has asked anew, an
   older answer changes nothing. The audit row then has a second one, `unused`.
+- **The last audit row says how it ended.** `audit_event` only takes rows, so a press that
+  Postgres refuses after its `accepted` row adds a refusal with the same code the caller gets.
+  When a batch is refused, every item that had `accepted` adds one with the reason
+  `batch_refused`. Where the connection broke during the write, the reason is
+  `outcome_unknown`, since the write may be there. A release that could not be given adds
+  `unavailable`. A row names the policy (`submitted`) only where the policy was asked.
 - **A send that waits holds up no other for long.** The sender takes the oldest it may take,
   and asks for at most five releases at a time, since one lane sends and a release is short.
   A turn gives the api three seconds to answer for an older send before a younger one

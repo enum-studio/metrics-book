@@ -12585,7 +12585,10 @@ it, unless the policy guards it with `!has(...)`, which `mb help actions` warns 
 Anything but exactly one row with that key answers like a missing action. The
 version is part of the question and of every kept answer's key, and `submit` itself is
 never answered from one. The audit row names the policy, the fields and the columns,
-never a value or an address. A policy can only narrow: `run` is asked first. No other
+never a value or an address, and only where the policy was asked. The log only takes rows,
+so a press that fails after its `accepted` row adds one that says how it ended: the refusal's
+code, `batch_refused` for each accepted item of a refused batch, or `outcome_unknown` where
+the write was never answered. A policy can only narrow: `run` is asked first. No other
 policy answers `submit`: `mb check` refuses a principal or role policy that can match it,
 a policy of `resource: action` elsewhere that has a rule on it or a version of its own, and
 a condition that hides which value it reads. A batch with `replace` is refused for such an
@@ -12616,7 +12619,7 @@ pending until `released_until` lies ahead. The sender, `sync_grant_consumer`, ca
 a release: `action_send_next` only asks for one (`release_wanted_at` and a notification)
 and `action_send_release`, `api_rw` alone, answers the request it names while that one is
 open, once, for 30 seconds. An answer to an older request changes nothing, and the audit
-says so (`unused`). The api rebuilds the requester with today's roles and assigned values, asks the
+says so (`unused`). A release that Postgres did not take has a further row too (`unavailable`). The api rebuilds the requester with today's roles and assigned values, asks the
 questions of the press through the same functions, writes the audit row, and releases or
 ends the send (`access_changed`). It ends one whose action is gone or bound to something
 else. A failure of Cerbos, anfra, the warehouse, Postgres or the audit releases nothing

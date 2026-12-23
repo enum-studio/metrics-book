@@ -35,7 +35,7 @@ import { createApp } from "../app.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import { actionBinding, confirmation } from "./action-send.js";
-import { createActionService } from "./actions.js";
+import { type ActionDeps, createActionService } from "./actions.js";
 import { invalidName } from "./audit-name.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
 import { createRecordStore } from "./record-store.js";
@@ -254,14 +254,17 @@ type Reads = {
   by?: Authorizer;
   attributes?: DatasetCatalog["attributes"];
   read?: typeof queryDataset;
+  /** The api's own connections to Postgres. */
+  db?: pg.Pool;
 };
 const deals = ({
   by = authorizer,
   attributes = () => Promise.resolve(datasetAttributes(["domain:sales"])),
   read = queryDataset,
+  db = pool,
 }: Reads = {}) =>
   createActionService({
-    pool,
+    pool: db,
     logger,
     authorizer: by,
     audit,
@@ -284,6 +287,7 @@ const deals = ({
 /** With `queries`, whether a metric's value is withheld is asked of them. */
 const budgetActions = (
   queries?: Pick<QueryService, "queryDataset" | "metricReading">,
+  store: ActionDeps["records"] = batches.store,
 ) =>
   createActionService({
     pool,
@@ -307,7 +311,7 @@ const budgetActions = (
       totals: { planned: { sum: "value", per: "person", within: "1d" } },
     })),
     recordTypes: batches.types,
-    records: batches.store,
+    records: store,
     ...(queries && { queries }),
     catalog: {
       names: () => ["orders"],
@@ -565,7 +569,8 @@ const SAID_NO = {
   reason: "submit_not_allowed",
   after: VOID,
 };
-const NO_UNIT = { ...SAID_NO, reason: "unit_missing" };
+/** Nothing could be counted, so its policy was never asked. */
+const NO_UNIT = { status: 403, answer: REFUSED, reason: "unit_missing" };
 
 /** In the order the api asks: the first one that is there answers. */
 const FAULTS: Fault[] = [
@@ -711,7 +716,6 @@ const FAULTS: Fault[] = [
     break: field("amount", -1),
     status: 400,
     answer: UNCOUNTED,
-    after: VOID,
   },
   {
     fault: "a no with a sentence",
@@ -766,6 +770,8 @@ const FAULTS: Fault[] = [
       made.confirmed = false;
     },
     status: 409,
+    // Its policy said yes, and no other row of the press says so.
+    after: VOID,
     // With the confirmation of its values, which only the last fault can show.
     answer: (() => {
       const confirm = confirmOf(press());
@@ -1044,9 +1050,8 @@ describe.each([
       status: 400,
       answer,
       audit: [
-        when === "asked"
-          ? accepted(verb, "void_deal", VOID)
-          : denied(verb, "void_deal", { status: 400, answer }),
+        ...(when === "asked" ? [accepted(verb, "void_deal", VOID)] : []),
+        denied(verb, "void_deal", { status: 400, answer }),
       ],
     });
   });
@@ -1057,13 +1062,7 @@ describe.each([
     expect(await send(sent, dry)).toEqual({
       status: 400,
       answer: UNCOUNTED,
-      audit: [
-        denied(verb, "void_deal", {
-          status: 400,
-          answer: UNCOUNTED,
-          after: VOID,
-        }),
-      ],
+      audit: [denied(verb, "void_deal", { status: 400, answer: UNCOUNTED })],
     });
   });
 
@@ -1225,6 +1224,64 @@ describe.each([
         audit: [denied(verb, "ask_desk", hidden)],
       });
     }
+  });
+});
+
+/** The api's pool, where this query of a transaction is answered by `instead`. */
+const poolWhere = (
+  query: string,
+  instead: (run: () => Promise<unknown>) => Promise<unknown>,
+) =>
+  new Proxy(pool, {
+    get(target, name) {
+      if (name !== "connect") {
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === "function"
+          ? (value.bind(target) as unknown)
+          : value;
+      }
+      return async () => {
+        const client = await target.connect();
+        return {
+          query: (text: string, values?: unknown[]) => {
+            const run = () => client.query(text, values);
+            return text.startsWith(query) ? instead(run) : run();
+          },
+          release: (broken?: boolean) => {
+            client.release(broken);
+          },
+        };
+      };
+    },
+  });
+
+describe("a press that was accepted, and that Postgres then did not take,", () => {
+  const ended = (reason: string) =>
+    denied("run", "void_deal", { status: 503, answer: UNAVAILABLE, reason });
+
+  it("ends as not sent where the queue failed", async () => {
+    const db = poolWhere("select public.action_send_enqueue", () =>
+      Promise.reject(new Error("down")),
+    );
+    expect(await send(press(), false, appOf(deals({ db })))).toEqual({
+      status: 503,
+      answer: UNAVAILABLE,
+      audit: [accepted("run", "void_deal", VOID), ended("unavailable")],
+    });
+    expect((await migrator.query("select from action_send")).rowCount).toBe(0);
+  });
+
+  it("ends as unknown, never as not sent, where the answer to its commit was lost", async () => {
+    const db = poolWhere("commit", async (run) => {
+      await run();
+      throw new Error("connection lost");
+    });
+    expect(await send(press(), false, appOf(deals({ db })))).toEqual({
+      status: 503,
+      answer: UNAVAILABLE,
+      audit: [...queued("void_deal", VOID), ended("outcome_unknown")],
+    });
+    expect((await migrator.query("select from action_send")).rowCount).toBe(1);
   });
 });
 
@@ -1500,6 +1557,56 @@ describe("a single budget", () => {
     expect(await batches.count()).toBe(0);
   });
 
+  it("names the policy that said yes where its digits are refused after it", async () => {
+    const value = `${"0".repeat(38)}300`;
+    for (const dry of [false, true]) {
+      const { status, answer, audit } = await set(
+        batches.item(value),
+        OWNER,
+        dry,
+      );
+      expect([status, answer.error]).toEqual([
+        400,
+        "records.field_out_of_range",
+      ]);
+      expect(audit).toEqual([
+        denied(
+          dry ? "dry_run" : "run",
+          "set_budget",
+          { status, answer, after: PLANNED },
+          "orders",
+        ),
+      ]);
+    }
+  });
+
+  it("ends as unknown where the write was never answered, but for a dry run", async () => {
+    const lost = appOf(
+      budgetActions(undefined, {
+        ...batches.store,
+        createRecord: () => Promise.reject(new Error("connection lost")),
+      }),
+    );
+    for (const dry of [false, true]) {
+      const verb = dry ? "dry_run" : "run";
+      const made = await set(batches.item("300"), OWNER, dry, lost);
+      expect(made.status).toBe(500);
+      expect(made.audit).toEqual([
+        accepted(verb, "set_budget", PLANNED, "orders"),
+        denied(
+          verb,
+          "set_budget",
+          {
+            status: 500,
+            answer: { error: "unavailable" },
+            reason: dry ? "unavailable" : "outcome_unknown",
+          },
+          "orders",
+        ),
+      ]);
+    }
+  });
+
   it("within both is accepted", async () => {
     expect(await set(batches.item("300"), OWNER, true)).toEqual({
       status: 200,
@@ -1533,7 +1640,7 @@ describe("a batch", () => {
     replace?: true;
     status: number;
     answer: Record<string, unknown>;
-    /** What each item left behind; "yes" where it was accepted. */
+    /** What each item left behind; "yes" where it was accepted, and then ended. */
     items: ("yes" | Expected)[];
   };
   const BATCHES: Batch[] = [
@@ -1603,6 +1710,17 @@ describe("a batch", () => {
         budgets,
       ),
     );
+  /** The last row of an item that had a yes, in a batch that was refused. */
+  const withTheBatch = (
+    verb: string,
+    { status, answer }: Pick<Expected, "status" | "answer">,
+  ) =>
+    denied(
+      verb,
+      "set_budget",
+      { status, answer, reason: "batch_refused" },
+      "orders",
+    );
   it.each(BATCHES)("$batch", async (each) => {
     for (const dry of [false, true]) {
       const verb = dry ? "dry_run" : "run";
@@ -1615,6 +1733,9 @@ describe("a batch", () => {
               ? accepted(verb, "set_budget", PLANNED, "orders")
               : denied(verb, "set_budget", item, "orders"),
           ),
+          ...each.items
+            .filter((item) => item === "yes")
+            .map(() => withTheBatch(verb, each)),
           // The batch as a whole, under the digest of its name.
           denied(verb, "set_budget", {
             status: each.status,
@@ -1624,6 +1745,32 @@ describe("a batch", () => {
           }),
         ],
       });
+    }
+    expect(await batches.count()).toBe(0);
+  });
+
+  it("that the record store refuses ends each of its items, all of them accepted", async () => {
+    const { cookie } = await person(OWNER);
+    for (const dry of [false, true]) {
+      const verb = dry ? "dry_run" : "run";
+      const items = [
+        batches.item("300"),
+        // Another team sets the targets of this metric.
+        batches.item("400", "02", batches.spend),
+      ];
+      const made = await whole(
+        post("set_budget", { items }, { cookie }, dry, budgets),
+      );
+      expect([made.status, made.answer.error]).toEqual([403, "forbidden"]);
+      expect(made.audit).toEqual([
+        ...items.map(() => accepted(verb, "set_budget", PLANNED, "orders")),
+        ...items.map(() => withTheBatch(verb, made)),
+        denied(verb, "set_budget", {
+          ...made,
+          dataset: null,
+          resource: invalidName("set_budget"),
+        }),
+      ]);
     }
     expect(await batches.count()).toBe(0);
   });

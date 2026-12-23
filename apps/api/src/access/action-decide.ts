@@ -64,6 +64,7 @@ export type Refused = {
   by: RefusedBy | null;
   /** The rule of the policy, where Cerbos named one. */
   rule?: string;
+  /** Only where the policy was asked. */
   submitted?: Submitted;
 };
 
@@ -314,7 +315,6 @@ export async function admit<Typed extends Asked, Stop = never>(
       refused: policyRefusal(action, policy, null),
       reason: "unit_missing",
       by: "missing_value",
-      submitted: submittedOf(action, policy),
       datasets,
     };
   return { datasets, typed, units, press, row, email: sources.email };
@@ -396,13 +396,12 @@ export async function submit(
   const { policy } = action;
   if (policy === undefined) return {};
   return decided("submit", async () => {
-    const submitted = submittedOf(action, policy);
     let totals: Record<string, number> = {};
     if (action.totals !== undefined) {
       // Never asked as if it were 0: a caller that reads none decides nothing.
       if (countTotals === undefined) throw new Error("no totals were read");
       const counted = await countTotals();
-      if (counted.refused !== undefined) return { ...counted, submitted };
+      if (counted.refused !== undefined) return counted;
       ({ totals } = counted);
     }
     // An authorizer that cannot be asked gives no basis to go on.
@@ -410,6 +409,7 @@ export async function submit(
       throw new Error("the authorizer takes no whole question");
     const question = await questionOf(press, policy, typed, row, email, totals);
     const decision = await authorizer.ask(question);
+    const submitted = submittedOf(action, policy);
     if (decision.allowed && units !== null) return { submitted, units };
     // A yes has no sentence for a row that says no unit.
     if (decision.allowed)

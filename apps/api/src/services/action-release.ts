@@ -7,7 +7,11 @@ import type { Principal } from "../access/principal.js";
 import type { ProjectAccess } from "../access/project-access.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
-import { type ActionDecision, errorName } from "./action-decision.js";
+import {
+  type ActionDecision,
+  errorName,
+  unfinished,
+} from "./action-decision.js";
 import { actionBinding } from "./action-send.js";
 import { totalsOfSend } from "./action-totals.js";
 
@@ -126,7 +130,6 @@ export function createActionReleases(deps: ActionReleaseDeps) {
         // Its fields passed when it was pressed, so it is the action that changed.
         reason: made.by === "field" ? "action_changed" : made.reason,
         ...about,
-        ...(made.submitted && { submitted: made.submitted }),
       };
     const may = await decision.submit(made, () =>
       totalsOfSend(pool, action, send),
@@ -165,12 +168,22 @@ export function createActionReleases(deps: ActionReleaseDeps) {
         ...about,
       });
       // With the request it answers: the sender may have asked anew since.
-      const { rows } = await pool.query<{ held: boolean }>(
-        reason === undefined
-          ? "select public.action_send_release($1,$2) as held"
-          : "select public.action_send_release_refuse($1,$2) as held",
-        [send.id, send.wanted],
-      );
+      const { rows } = await pool
+        .query<{ held: boolean }>(
+          reason === undefined
+            ? "select public.action_send_release($1,$2) as held"
+            : "select public.action_send_release_refuse($1,$2) as held",
+          [send.id, send.wanted],
+        )
+        .catch(async (cause: unknown) => {
+          // The row above says more than happened, so another says how it ended.
+          await deps.audit.record({
+            ...event,
+            status: "unavailable",
+            reason: unfinished(cause),
+          });
+          throw cause;
+        });
       if (rows[0]?.held !== true) {
         // The grant ran out, or another answer or a newer request came first.
         await deps.audit.record({
