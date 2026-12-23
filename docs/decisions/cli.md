@@ -78,8 +78,8 @@ the real run writes, because the same code wrote it, and the project is not
 touched (`metrics_book/output/dry_run.py`). The copy leaves out `.git`,
 `node_modules`, `.venv`, caches and `.metrics_book/state`, which holds the dev
 passwords. `mb brand` builds its change in memory and writes nothing under
-`--dry-run`; `mb skills sync --update` writes nothing without `--yes`, so
-`--dry-run` with it is refused.
+`--dry-run`; `mb skills sync --update` writes nothing without `--yes` and
+`--expect`, so `--dry-run` with it is refused.
 
 **Prettier is the exception.** It runs through pnpm, which may reinstall
 `node_modules` in a copy. So under `mb fmt --dry-run` prettier runs with

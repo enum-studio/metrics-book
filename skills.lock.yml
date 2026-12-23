@@ -1,7 +1,7 @@
 # The third-party agent skills this repository installs, and where each goes.
 # `mb skills sync` installs them into <area>/.claude/skills/ and
 # <area>/.agents/skills/, which Git ignores. `mb skills sync --update` shows
-# what a newer commit changes before this file is touched.
+# what a newer commit changes and ends with the command that pins it.
 #
 # sha:     the commit of the source's default branch the skills were read at
 # licence: as the source publishes it. A source with no open licence is synced
