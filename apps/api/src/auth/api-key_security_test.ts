@@ -312,14 +312,25 @@ describe("failed API key attempts from one address", () => {
     const { key } = await w.make();
     const busy = freshAddress();
     await seed(busy, limit);
-    const refused = await w.whoami(key, busy);
-    expect(refused.status).toBe(429);
-    const refusedBody = await body(refused);
-    expect(refusedBody).toMatchObject({ error: "rate_limited" });
+    // The message names the seconds left, which may change between two requests.
+    // Each answer has to name its own wait; the rest is compared whole.
+    const refusal = async (response: Response) => {
+      expect(response.status).toBe(429);
+      const wait = response.headers.get("retry-after") ?? "";
+      expect(wait).toMatch(/^\d+$/);
+      expect(Number(wait)).toBeGreaterThanOrEqual(1);
+      expect(Number(wait)).toBeLessThanOrEqual(
+        API_KEY_FAILURE_LIMIT.windowSeconds,
+      );
+      const text = await response.text();
+      const named = `Retry in ${wait} seconds`;
+      expect(text).toContain(named);
+      return text.replace(named, "Retry in N seconds");
+    };
+    const refusedBody = await refusal(await w.whoami(key, busy));
+    expect(JSON.parse(refusedBody)).toMatchObject({ error: "rate_limited" });
     // It names the address, not the key: the same answer for a key that never existed.
-    const unknown = await w.whoami(junk(), busy);
-    expect(unknown.status).toBe(429);
-    expect(await body(unknown)).toEqual(refusedBody);
+    expect(await refusal(await w.whoami(junk(), busy))).toBe(refusedBody);
     expect((await w.whoami(key, freshAddress())).status).toBe(200);
     await migrator.query("delete from query_rate where principal_id = $1", [
       bucketOf(busy),

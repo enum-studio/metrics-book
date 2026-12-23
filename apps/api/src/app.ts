@@ -115,7 +115,6 @@ import {
   peerHopHeaders,
 } from "./auth/client-address.js";
 import { answerFailedPage } from "./auth/access-parts.js";
-import { REQUEST_ID_HEADER } from "./auth/approval-audit.js";
 import { readConsentRequest } from "./auth/consent.js";
 import { CONSENT_PAGE_HEADERS, consentPage } from "./auth/consent-page.js";
 import { describeError } from "./auth/database-errors.js";
@@ -1936,10 +1935,6 @@ function jsonRequest(
   const headers = peerHopHeaders(c);
   headers.delete("content-length");
   headers.set("content-type", "application/json");
-  // This request's own id, whatever the browser sent, for the rows it leads to.
-  const requestId: unknown = c.get("requestId");
-  headers.delete(REQUEST_ID_HEADER);
-  if (typeof requestId === "string") headers.set(REQUEST_ID_HEADER, requestId);
   if (answerAsJson) {
     headers.delete("sec-fetch-mode");
     headers.set("accept", "application/json");

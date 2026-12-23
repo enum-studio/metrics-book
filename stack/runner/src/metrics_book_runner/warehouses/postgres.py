@@ -873,6 +873,7 @@ class PostgresWarehouse(PruningWarehouse):
         manifest: Mapping[str, object] | None = None,
         export_models: Collection[str],
         tables_later: bool = False,  # Only duckdb serves tables.
+        replace_served: bool = False,  # And only duckdb builds part of a project.
     ) -> None:
         require_export_models(export_models)
         schema = run_schema(run_id)

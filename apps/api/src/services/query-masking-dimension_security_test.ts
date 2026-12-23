@@ -15,7 +15,7 @@ import {
 import type { Principal } from "../access/principal.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
-import { maskingKey, tagPolicy } from "./masking.js";
+import { maskingKey, type TagPolicy, tagPolicy } from "./masking.js";
 import { namesDimension } from "./query-masking.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { createQueryService } from "./query.js";
@@ -29,6 +29,7 @@ import { DEFAULT_UI } from "./ui.js";
 // its mask shows it, and may not use it to test which values exist.
 const dataset = "ecommerce_sales";
 const orders = "fct_orders_base__orders";
+const lines = "fct_orders_base__order_lines";
 const FIELD = `${orders}.zz_channel_key`;
 // The same, with no expression around the column, so its mask can be applied.
 const PLAIN = `${orders}.zz_channel_plain`;
@@ -76,6 +77,26 @@ const DEFINITIONS = `
     label: 'ZZ channel unfit'
     type: 'text'
     definition: @aql ${orders}.channel ;;
+  }
+  metric zz_channel_first {
+    label: 'ZZ channel first'
+    type: 'text'
+    definition: @aql min(${orders}.zz_channel_plain) ;;
+  }
+  metric zz_channel_last {
+    label: 'ZZ channel last'
+    type: 'text'
+    definition: @aql max(${orders}.zz_channel_plain) ;;
+  }
+  metric zz_sales_of_enough_customers {
+    label: 'ZZ sales of enough customers'
+    type: 'number'
+    definition: @aql case(when: count_distinct(${orders}.customer_id) < 2, then: null, else: sum(${orders}.order_total_incl_vat_eur)) ;;
+  }
+  metric zz_items_of_enough_customers {
+    label: 'ZZ items of enough customers'
+    type: 'number'
+    definition: @aql case(when: count_distinct(${orders}.customer_id) < 2, then: null, else: sum(${lines}.net_sales_excl_vat_eur)) ;;
   }
 `;
 const policy = tagPolicy("pii", "Identifies a single person.", {
@@ -150,7 +171,7 @@ const viewer = () => caller(["viewer"]);
 const reader = () => caller(["viewer", "pii_reader"]);
 
 /** A query service over this test's anfra, counting what it compiles and runs. */
-function service() {
+function service(tag: TagPolicy = policy) {
   const asked = { rows: 0, probes: 0 };
   const counted: SemanticEngine = {
     ...serving.engine,
@@ -183,7 +204,7 @@ function service() {
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     publicBaseUrl: new URL(BASE),
     maskingKey: maskingKey("0f".repeat(32)),
-    tagPolicies: () => Promise.resolve(new Map([[policy.tag, policy]])),
+    tagPolicies: () => Promise.resolve(new Map([[tag.tag, tag]])),
   });
   return { queries, asked };
 }
@@ -501,4 +522,318 @@ describe("whether a query's text names a dimension", () => {
   ])("leaves %s", (text) => {
     expect(said(text)).toBe(false);
   });
+});
+
+// Security review, 23 December 2026: its tag is on no column, so the plan
+// cannot tell it, and another statement's description must not stand for it.
+describe("such a dimension in a query of the caller's own", () => {
+  const channel = `${orders}.channel`;
+  const metrics = ["zz_channel_first", "zz_channel_last"];
+  const counted = [
+    "zz_sales_of_enough_customers",
+    "zz_items_of_enough_customers",
+  ];
+  // As the catalog sync writes them. The model is known, or each of its
+  // columns would take every tag and hide what is tested. A metric over such a
+  // dimension takes its tag as its own, since no column it reads carries it.
+  const added = [
+    ...metrics.map((name) => ({
+      id: `metric:${dataset}.${name}`,
+      kind: "metric",
+      name,
+      attrs: { policy_tags: ["pii"], policy_tags_own: ["pii"] },
+    })),
+    // These only count a tagged column, so the tag is not their own.
+    ...counted.map((name) => ({
+      id: `metric:${dataset}.${name}`,
+      kind: "metric",
+      name,
+      attrs: { policy_tags: ["pii"], policy_tags_own: [] },
+    })),
+    ...[orders, lines].flatMap((name) => [
+      {
+        id: `model:${name}`,
+        kind: "model",
+        name,
+        // Listed, or its description would be trusted for nothing.
+        attrs: {
+          measure_policy_tags: name === orders ? { number_of_orders: [] } : {},
+          measure_policy_tags_own: {},
+        },
+      },
+      { id: `dbt_model:${name}`, kind: "dbt_model", name, attrs: {} },
+    ]),
+  ];
+  const edges = [orders, lines];
+  /** Runs with the column that the `counted` metrics count tagged. */
+  async function withColumn(run: () => Promise<void>) {
+    const column = `dbt_column:${orders}.customer_id`;
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}', array[$2])`,
+      [column, dataset],
+    );
+    try {
+      await run();
+    } finally {
+      await migrator.query("delete from catalog_node where id = $1", [column]);
+    }
+  }
+  beforeAll(async () => {
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       select id, kind, 'semantic', name, attrs, array[$2]
+         from jsonb_to_recordset($1::jsonb) as t(id text, kind text, name text, attrs jsonb)`,
+      [JSON.stringify(added), dataset],
+    );
+    await migrator.query(
+      "insert into catalog_edge (child_id, parent_id, level, edge_type) select 'model:' || name, 'dbt_model:' || name, 'column', 'reads' from unnest($1::text[]) as name",
+      [edges],
+    );
+  });
+  afterAll(async () => {
+    await migrator.query(
+      "delete from catalog_edge where child_id = any(select 'model:' || name from unnest($1::text[]) as name)",
+      [edges],
+    );
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [added.map(({ id }) => id)],
+    );
+  });
+  const shapes = (field: string) => {
+    const open = `explore { dimensions { z: ${COUNTRY} } }`;
+    const measured = `explore { dimensions { p: ${COUNTRY} } measures { z: ${orders}.number_of_orders } }`;
+    const rows = `${orders} | select(z: ${field})`;
+    const groups = (z: string) =>
+      `${orders} | group(${COUNTRY}) | select(p: ${COUNTRY}, z: ${z})`;
+    return [
+      rows,
+      `${open}; ${rows}`,
+      `(${open}); ${rows}`,
+      `${open.slice(0, -2)} filters { ${COUNTRY} != 'x\\' } }; ${rows}\n// ' } }`,
+      `${open}; explore { dimensions { z: ${field} } }`,
+      `dimension ${orders}.h = ${field}; ${open}; ${orders} | select(z: ${orders}.h)`,
+      `dimension ${orders}.h = ${field}; ${open}; explore { dimensions { z: ${orders}.h } }`,
+      `dimension ${orders}.h = ${field}; explore { dimensions { z: ${orders}.h } }`,
+      `${open}; ${orders} | select(z: coalesce(${field}, 'x'))`,
+      ...["min", "max"].flatMap((pick) => [
+        groups(`${pick}(${field})`),
+        `${measured}; ${groups(`${pick}(${field})`)}`,
+        `metric h = ${pick}(${field}); ${measured}; ${groups("h")}`,
+        `${measured}; explore { dimensions { p: ${COUNTRY} } measures { z: ${pick}(${field}) } }`,
+      ]),
+    ];
+  };
+  it.each([
+    ["sha256", "count_only"],
+    ["null", "count_only"],
+    ["constant", "count_only"],
+    ["last4", "count_only"],
+    ["deny", "deny"],
+  ])(
+    "shows no real value under the mask %s",
+    async (mask, aggregates) => {
+      const values = new Set(
+        (
+          await ask(reader(), `explore { dimensions { c: ${channel} } }`)
+        ).answer.result.records.map(([value]) => JSON.stringify(value)),
+      );
+      expect(values.size).toBeGreaterThan(1);
+      const tag = tagPolicy("pii", "Identifies a single person.", {
+        mask,
+        aggregates,
+      });
+      const shown: string[] = [];
+      let answers = 0;
+      for (const person of [
+        viewer(),
+        { ...viewer(), kind: "anonymous" as const, id: "anonymous" },
+      ])
+        for (const field of [FIELD, PLAIN, THROUGH])
+          for (const aql of shapes(field)) {
+            const { queries } = service(tag);
+            const answer = await queries
+              .queryDataset(person, { dataset, aql, limit: 200 })
+              .catch((error: unknown) => {
+                if (error instanceof ServiceError) return undefined;
+                throw error;
+              });
+            if (answer) answers += 1;
+            const real = answer?.result.records
+              .map((row) => JSON.stringify(row.at(-1)))
+              .find((cell) => values.has(cell));
+            if (real !== undefined)
+              shown.push(`${person.kind}: ${aql} => ${real}`);
+            await expect(
+              queries.queryDataset(reader(), { dataset, aql, limit: 5 }),
+              aql,
+            ).resolves.toBeDefined();
+          }
+      expect(shown).toEqual([]);
+      if (mask !== "deny") expect(answers).toBeGreaterThan(0);
+    },
+    120_000,
+  );
+
+  // A metric over it takes its tag, which the query's text does not name.
+  it.each([
+    ["sha256", "count_only"],
+    ["null", "count_only"],
+    ["deny", "deny"],
+  ])(
+    "shows no value of it through a metric under the mask %s",
+    async (mask, aggregates) => {
+      const tag = tagPolicy("pii", "Identifies a single person.", {
+        mask,
+        aggregates,
+      });
+      const values = new Set(
+        (
+          await ask(reader(), `explore { dimensions { c: ${channel} } }`)
+        ).answer.result.records.map(([value]) => JSON.stringify(value)),
+      );
+      const open = `explore { dimensions { p: ${COUNTRY} } measures { z: ${orders}.number_of_orders } }`;
+      const shown: string[] = [];
+      for (const name of metrics) {
+        const steps = (z: string) =>
+          `${orders} | group(${COUNTRY}) | select(p: ${COUNTRY}, z: ${z})`;
+        const asked = `explore { dimensions { p: ${COUNTRY} } measures { z: ${name} } }`;
+        for (const aql of [
+          asked,
+          steps(name),
+          `${open}; ${steps(name)}`,
+          `${open}; ${asked}`,
+          `metric h = ${name}; ${open}; ${steps("h")}`,
+        ]) {
+          const { queries } = service(tag);
+          const answer = await queries
+            .queryDataset(viewer(), { dataset, aql, limit: 200 })
+            .catch((error: unknown) => {
+              if (error instanceof ServiceError) return undefined;
+              throw error;
+            });
+          const real = answer?.result.records
+            .map((row) => JSON.stringify(row.at(-1)))
+            .find((cell) => values.has(cell));
+          if (real !== undefined) shown.push(`metric: ${aql} => ${real}`);
+          const seen = await queries.queryDataset(reader(), {
+            dataset,
+            aql,
+            limit: 5,
+          });
+          expect(
+            values.has(JSON.stringify(seen.result.records[0]?.at(-1))),
+            aql,
+          ).toBe(true);
+        }
+      }
+      expect(shown).toEqual([]);
+    },
+    120_000,
+  );
+
+  // A failure that depends on the value would tell on which side of a number
+  // it is, so both queries are refused alike and neither reaches a row.
+  it.each(counted)(
+    "tells nothing of %s by a failure",
+    async (name) => {
+      const open = `explore { dimensions { p: ${COUNTRY} } measures { z: ${orders}.number_of_orders } }`;
+      const mask = name;
+      const shown: string[] = [];
+      await withColumn(async () => {
+        const roots = (from: string) => {
+          const root = `sqrt(${from} - ${name})`;
+          const steps = `${orders} | group(${COUNTRY}) | select(p: ${COUNTRY}, z: ${root})`;
+          const asked = `explore { dimensions { p: ${COUNTRY} } measures { z: ${root} } }`;
+          return [
+            asked,
+            `${asked} | select(p)`,
+            steps,
+            `${steps} | select(p)`,
+            `${open}; ${steps}`,
+            `${open}; ${steps} | select(p)`,
+            // The first statement describes no `w`, or none of the outputs.
+            `explore { dimensions { p: ${COUNTRY} } }; ${orders} | group(${COUNTRY}) | select(p: ${COUNTRY}, w: ${root})`,
+            `explore { dimensions { p: ${COUNTRY} } }; ${orders} | group(${COUNTRY}) | select(p: ${COUNTRY}, w: case(when: ${root} > 0, then: 1, else: 1))`,
+            `explore { dimensions { q: ${COUNTRY} } }; ${orders} | group(${COUNTRY}) | select(w: ${root})`,
+            `explore { dimensions { p: ${COUNTRY} } }; explore { dimensions { p: ${COUNTRY} } measures { w: ${root} } }`,
+            // The step after it adds an output the explore does not have.
+            `explore { dimensions { p: ${COUNTRY} } } | select(p, w: ${root})`,
+            `${open} | select(p, z, w: ${root})`,
+            `metric h = ${root}; ${orders} | group(${COUNTRY}) | select(p: ${COUNTRY}, z: h)`,
+            `metric h = ${root}; ${open}; ${orders} | group(${COUNTRY}) | select(p: ${COUNTRY}, z: h)`,
+            `${orders} | group(${COUNTRY}) | select(p: ${COUNTRY}, z: case(when: ${root} > 0, then: 1, else: 1))`,
+          ];
+        };
+        const low = roots("0");
+        const high = roots("1000000000000");
+        for (const [index, aql] of low.entries()) {
+          const outcomes: string[] = [];
+          for (const each of [aql, high[index] ?? ""]) {
+            const { queries, asked } = service();
+            const code = await queries
+              .queryDataset(viewer(), { dataset, aql: each, limit: 200 })
+              .then(
+                () => "answered",
+                (error: unknown) => {
+                  if (error instanceof ServiceError) return error.code;
+                  throw error;
+                },
+              );
+            outcomes.push(`${code}${asked.rows > 0 ? " after a run" : ""}`);
+          }
+          if (
+            outcomes[0] !== outcomes[1] ||
+            outcomes.some(
+              (each) => !/^masked_field_(?:use|filter)$/u.test(each),
+            )
+          )
+            shown.push(`${aql} => ${outcomes.join(" / ")}`);
+        }
+      });
+      expect(shown, mask).toEqual([]);
+    },
+    120_000,
+  );
+
+  it.each(counted)(
+    "shows no value of %s, refused when asked for plainly",
+    async (name) => {
+      const open = `explore { dimensions { p: ${COUNTRY} } measures { z: ${orders}.number_of_orders } }`;
+      const steps = (z: string) =>
+        `${orders} | group(${COUNTRY}) | select(p: ${COUNTRY}, z: ${z})`;
+      const asked = `explore { dimensions { p: ${COUNTRY} } measures { z: ${name} } }`;
+      const mask = name;
+      const shown: string[] = [];
+      await withColumn(async () => {
+        for (const aql of [
+          asked,
+          steps(name),
+          `${open}; ${steps(name)}`,
+          `${open}; ${asked}`,
+          `metric h = ${name}; ${open}; ${steps("h")}`,
+          `explore { dimensions { p: ${COUNTRY} } measures { z: ${name} * 1 } }`,
+        ]) {
+          const { queries } = service();
+          const answer = await queries
+            .queryDataset(viewer(), { dataset, aql, limit: 200 })
+            .catch((error: unknown) => {
+              if (error instanceof ServiceError) return undefined;
+              throw error;
+            });
+          if (answer)
+            shown.push(`${aql} => ${JSON.stringify(answer.result.records[0])}`);
+          const seen = await queries.queryDataset(reader(), {
+            dataset,
+            aql,
+            limit: 5,
+          });
+          expect(seen.result.records.length, aql).toBeGreaterThan(0);
+        }
+      });
+      expect(shown, mask).toEqual([]);
+    },
+    120_000,
+  );
 });

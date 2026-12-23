@@ -97,6 +97,9 @@ private detail in either.
   While a field is masked for you, AQL or query input that calls a SQL
   passthrough function (`sql_*`, `agg_*`, `ai_*`) is refused with
   `masked_field_passthrough`; use AQL functions instead.
+  A query that names a measure or metric hidden by its own tag may not hold
+  arithmetic, casts or functions that can fail on a stored value
+  (`masked_field_use`); put the computation in a definition.
 - For everyone, a passthrough may name only a native function that reads
   nothing but its arguments, as a plain quoted first argument
   (`sql_text('lower', field)`); `query_to_xml`, `read_csv`, `current_setting`
@@ -104,9 +107,10 @@ private detail in either.
   `passthrough_not_allowed`. Under row rules, AQL and query input may hold
   no passthrough (`row_scoped_passthrough`) and nothing else that can fail on
   a stored value: arithmetic, casts, comments, `matches`, `like` or `ilike`
-  without a plain quoted pattern free of backslashes, and functions other
-  than the aggregates, date grains, metric modifiers, `case` and `coalesce`
-  are refused with `row_scoped_expression`. A passthrough never takes a
+  without a plain quoted pattern free of backslashes, a number with more than
+  six decimal places or 19 digits, and functions other than the aggregates,
+  date grains, metric modifiers, `case` and `coalesce` are refused with
+  `row_scoped_expression`. A passthrough never takes a
   piped receiver. Under a row rule no AQL that computes runs, whether a
   person typed it or it came from a page or report in git: put the
   computation in a governed metric or a dbt model. A definition in git may

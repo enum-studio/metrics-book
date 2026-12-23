@@ -313,6 +313,10 @@ one of them, and a client is linked only to `/api/mcp`.
   client may have used it. So a row can stand for an answer the provider then
   refused. It stops being right when the provider can store its answer and the
   row in one transaction.
+- **A session ends before its row is written.** Signing out and ending a session
+  each write a row, but a log that fails never keeps a person signed in: the
+  failure goes to the api's own log. It stops being right when an organisation
+  must prove every sign-out; then the delete and the row need one transaction.
 - **The consent page** shows a client's name capped at 64 characters, without
   control or bidi characters, inside `<bdi>`.
 
@@ -960,6 +964,12 @@ does not bring `secrets:read`, nor the reverse. The device flow adds only
 each grant in a file of its own, `secrets-read.json` for this one, and asks for
 them one at a time. The service checks the hour again: `secretsRefusal` refuses
 an expired grant and one issued for longer.
+
+Each grant writes one row in `oauth_access_token`, in the transaction that
+issues it, so the connection lists can show it. The provider writes none for a
+signed token. That table was chosen over one of our own because a revoke, a
+suspension, a backup and a restore clear it already. Nothing looks the row up to
+let a request in.
 
 Stops being right when a connector needs a restricted scope. Then that scope
 gets rules of its own and leaves the list.

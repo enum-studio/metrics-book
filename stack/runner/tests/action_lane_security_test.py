@@ -241,6 +241,19 @@ def enqueue(
     entity_key: str | None = "entity",
 ) -> str:
     fields = fields or {"note": "hello"}
+    # A send leaves only for a person who still holds the roles it was queued with.
+    connection.execute(
+        'insert into "user"(id,name,email,provider,email_verified_at_sign_in) '
+        "values ('action_fixture','Fixture','action_fixture@example.com','oidc',true) "
+        "on conflict (id) do nothing"
+    )
+    connection.execute(
+        "insert into access_assignment"
+        "(email,provider,roles,created_by,accepted_user_id,accepted_at) "
+        "select u.email,u.provider,'{admin}','fixture',u.id,now() from \"user\" u "
+        "where u.id='action_fixture' and not exists("
+        "select from access_assignment a where a.accepted_user_id=u.id)"
+    )
     row = connection.execute(
         "select public.action_send_enqueue("
         "%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)",
@@ -288,6 +301,42 @@ def test_consumed_grant_cannot_send_again(
         assert connection.execute(
             "select status,reason from action_send where id=%s", (send_id,)
         ).fetchone() == ("done", None)
+
+
+def test_a_send_of_a_suspended_person_ends_and_the_next_one_leaves(
+    tmp_path: Path, database, transport: Receiver
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    credentials = {descriptor.secret_name: TOKEN}
+    # The database keeps an admin who can sign in, so another one stands by.
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        connection.execute(
+            'insert into "user"(id,name,email,provider,email_verified_at_sign_in) '
+            "values ('stands_by','By','stands_by@example.com','oidc',true)"
+        )
+        connection.execute(
+            "insert into access_assignment"
+            "(email,provider,roles,created_by,accepted_user_id,accepted_at) values "
+            "('stands_by@example.com','oidc','{admin}','fixture','stands_by',now())"
+        )
+        waiting = enqueue(connection, descriptor.digest)
+        connection.execute(
+            "update \"user\" set banned=true,ban_reason='Test suspension' "
+            "where id='action_fixture'"
+        )
+        deliver_pending(connection, root, waiting, credentials)
+        assert transport.requests == []
+        assert connection.execute(
+            "select status,reason from action_send where id=%s", (waiting,)
+        ).fetchone() == ("failed", "access_changed")
+        assert next_pending(connection) is None
+        connection.execute(
+            "update \"user\" set banned=false,ban_reason=null where id='action_fixture'"
+        )
+        following = enqueue(connection, descriptor.digest)
+        assert deliver_pending(connection, root, following, credentials)
+        assert len(transport.requests) == 1
 
 
 @pytest.mark.parametrize("change", ["origin", "removed"])

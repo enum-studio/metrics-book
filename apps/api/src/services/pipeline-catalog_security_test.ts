@@ -8,6 +8,7 @@ import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createCatalogService } from "./catalog.js";
 import { createOpsAction } from "./ops-action.js";
+import type { DatasetCatalog } from "./query.js";
 import { loadReverseEtlCatalog } from "./pipeline-catalog.js";
 import { createRateLimiter } from "./rate-limit.js";
 
@@ -408,3 +409,166 @@ it("shows pinned synthetic delivery history without a live sync or operations ac
     await fixture.remove();
   }
 });
+
+it("tells only a signed-in person who may read load history of a source that never loaded", async () => {
+  const fixture = await seedCatalog(migrator);
+  const never = `never_${fixture.prefix}`;
+  const unused = `unused_${fixture.prefix}`;
+  const hidden = `hidden_${fixture.prefix}`;
+  const viewer = person(["viewer"]);
+  const admin = person(["admin"]);
+  const operator = person(["ops_reader"]);
+  const none = person([]);
+  const impersonated = {
+    ...person(["admin"]),
+    impersonation: {
+      id: randomUUID(),
+      actor_person_id: randomUUID(),
+      actor_session_id: randomUUID(),
+      expires_at: new Date(Date.now() + 900_000).toISOString(),
+    },
+  };
+  const service = serviceOf(fixture);
+  // The access audit path of an impersonated read has its own tests.
+  const accepting = {
+    ...audit,
+    record: () => Promise.resolve(),
+    recordAll: () => Promise.resolve(),
+  } as typeof audit;
+  try {
+    await fixture.db.query(
+      `insert into catalog_node (id, kind, layer, name, description, datasets, attrs) values
+         ('source:'||$1,'source','source',$1,'Card payments.','{}','{"loaded":false,"owner":"@acme/data"}'),
+         ('source:'||$2,'source','source',$2,'Payroll.','{}','{"loaded":true}'),
+         ('source:'||$3,'source','source',$3,'Trial.','{}','{"loaded":false,"hidden":true}')`,
+      [never, unused, hidden],
+    );
+    for (const told of [admin, operator]) {
+      const answer = await service.catalogSources(told);
+      const names = answer.sources.map((entry) => entry.name);
+      expect(names).toContain(never);
+      const shown = answer.sources.map((entry) => entry.label ?? entry.name);
+      expect(shown).toEqual(
+        [...shown].sort((left, right) => left.localeCompare(right, "en")),
+      );
+      const entry = answer.sources.find(({ name }) => name === never);
+      expect(entry).toMatchObject({
+        description: "Card payments.",
+        owner: "@acme/data",
+        resources: [],
+        freshness: { state: "never", last_success_at: null },
+      });
+      // One that loaded and feeds nothing holds rows nobody was given.
+      expect(JSON.stringify(answer)).not.toContain(unused);
+      expect(JSON.stringify(answer)).not.toContain(hidden);
+    }
+    // A source beside it whose every dataset has a row rule keeps its loads.
+    const ruled = await serviceOf(fixture, {
+      rowRules: (() => [{}]) as unknown as DatasetCatalog["rowRules"],
+    }).catalogSources(admin);
+    const beside = ruled.sources.find(({ id }) => id === fixture.id.source);
+    expect(beside).toBeDefined();
+    expect(beside?.history_visible).toBeFalsy();
+    expect(beside).not.toHaveProperty("freshness");
+    expect(ruled.sources.some(({ name }) => name === never)).toBe(true);
+    const anonymous = anonymousPrincipal(
+      { version: 1, roles: ["viewer"] },
+      "browser",
+    );
+    const machine = { ...person(["admin"]), kind: "service_account" as const };
+    const refusing = {
+      ...authorizer,
+      authorize: ((caller, action, resources) =>
+        resources[0]?.id === "source_history"
+          ? Promise.resolve(resources.map(() => false))
+          : authorizer.authorize(
+              caller,
+              action,
+              resources,
+            )) as typeof authorizer.authorize,
+    };
+    const outside = [
+      ["a viewer", viewer, service],
+      ["no role", none, service],
+      ["a service account", machine, serviceOf(fixture, { audit: accepting })],
+      [
+        "an impersonated admin",
+        impersonated,
+        serviceOf(fixture, { audit: accepting }),
+      ],
+      ["a visitor", anonymous, service],
+      [
+        "a visitor of the open demo",
+        anonymous,
+        serviceOf(fixture, { allowAnonymousModelPaths: true }),
+      ],
+      [
+        "an admin refused load history",
+        admin,
+        serviceOf(fixture, { authorizer: refusing }),
+      ],
+    ] as const;
+    const read = async () => {
+      const answers = new Map<string, string>();
+      for (const [who, caller, from] of outside)
+        answers.set(
+          who,
+          JSON.stringify(
+            await from.catalogSources(caller, { day: "2026-12-18" }),
+            // The moment of the read is the one thing that differs by itself.
+            (key, value: unknown) =>
+              key === "generated_at" ? undefined : value,
+          ),
+        );
+      return answers;
+    };
+    const withThem = await read();
+    await fixture.db.query(
+      "delete from catalog_node where name = any($1::text[])",
+      [[never, unused, hidden]],
+    );
+    // Not a name, a count or a flag of any answer changes with them gone.
+    expect(withThem).toEqual(await read());
+    // A decision that cannot be made lists nothing in part.
+    const failing = {
+      ...authorizer,
+      authorize: ((caller, action, resources) =>
+        resources[0]?.id === "source_history"
+          ? Promise.reject(new Error("no decision"))
+          : authorizer.authorize(
+              caller,
+              action,
+              resources,
+            )) as typeof authorizer.authorize,
+    };
+    await expect(
+      serviceOf(fixture, { authorizer: failing }).catalogSources(admin),
+    ).rejects.toThrow();
+  } finally {
+    await fixture.remove();
+    await migrator.query(
+      "delete from audit_event where principal_id = any($1::text[])",
+      [[viewer.id, admin.id, operator.id, none.id]],
+    );
+  }
+});
+
+function serviceOf(
+  fixture: Awaited<ReturnType<typeof seedCatalog>>,
+  more: {
+    audit?: typeof audit;
+    authorizer?: typeof authorizer;
+    allowAnonymousModelPaths?: boolean;
+    rowRules?: DatasetCatalog["rowRules"];
+  } = {},
+) {
+  const { rowRules, ...rest } = more;
+  return createCatalogService({
+    commit: "0000000000000000000000000000000000000000",
+    pool: fixture.pool,
+    catalog: { ...fixture.datasetCatalog, rowRules: rowRules ?? (() => []) },
+    authorizer,
+    audit,
+    ...rest,
+  });
+}

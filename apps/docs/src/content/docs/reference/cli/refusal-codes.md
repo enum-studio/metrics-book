@@ -1449,6 +1449,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `pipelines/<name>/catalog.json` a run cannot use in full: a wrong type, more
   than 20 labels, an unknown key or a file that is not JSON. A text over its
   length is a warning: a run shows it shortened.
+- 2026-12-23: `pipelines.catalog_invalid` also refuses a `name` that is empty, over
+  60 characters or another source's. `pipelines.settings_invalid` refuses a
+  `copied_on` that is not a day, or that stands without `frozen`.
 - 2026-12-19: `policy_tags.unplaced_dimension` added, a warning. A dimension
   carries a `policy:` tag that sits on no column.
 - 2026-12-21: `lake.catalog_missing` added. A raw lake's data files are there and

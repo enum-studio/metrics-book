@@ -1062,18 +1062,24 @@ export function createPageMarkdown(deps: Deps) {
     async function value(
       ref: Omit<FigureRef, "label">,
       range: typeof applied.range,
-      /** Told when a policy tag masks the number, which then is no missing one. */
-      masked?: () => void,
+      /**
+       * Told when the number is no missing one: a policy tag masks it, or the
+       * metric has no date and was never read.
+       */
+      notMissing?: () => void,
     ) {
       const detail = await metric(ref);
       const date = detail.values?.date;
-      if (!date) return null;
+      if (!date) {
+        notMissing?.();
+        return null;
+      }
       const answer = await query({
         dataset: ref.dataset,
         aql: scalarAql(figureAql(ref), date, range),
         input,
       });
-      if (answer.masked_fields?.length) masked?.();
+      if (answer.masked_fields?.length) notMissing?.();
       return (
         answer.result.records[0]?.[answer.result.fields.indexOf("value")] ??
         null
@@ -2058,19 +2064,19 @@ export function createPageMarkdown(deps: Deps) {
         text = [text, ...parts].join("\n\n");
       } else if (kind === "kpi_tiles") {
         const tiles = await mapReads(named, async (ref): Promise<TileText> => {
-          const read = { masked: false };
+          const read = { notMissing: false };
           const [current, prior] = await mapReads(
             [applied.range, applied.comparison],
             (range) =>
               range
-                ? value(ref, range, () => (read.masked = true))
+                ? value(ref, range, () => (read.notMissing = true))
                 : Promise.resolve(null),
           );
           // Only a tile without a number is left out, so none can be hidden.
           if (
             current === null &&
             prior === null &&
-            !read.masked &&
+            !read.notMissing &&
             (await rulesOut(ref))
           )
             return { out: ref };

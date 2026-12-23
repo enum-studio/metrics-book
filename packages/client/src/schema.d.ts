@@ -1161,7 +1161,8 @@ export interface paths {
     /** List who personal alerts can be sent to */
     get: operations["list_alert_recipients"];
     put?: never;
-    post?: never;
+    /** Find who personal alerts can be sent to by their whole address */
+    post: operations["find_alert_recipient"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3771,6 +3772,7 @@ export interface components {
         record_type: string;
         scale: number;
         split_by: string[];
+        waits_for_run: boolean;
       } | null;
       can_assign: boolean;
       follower_count: number;
@@ -5065,6 +5067,7 @@ export interface operations {
             reason:
               | (
                   | "grant_expired"
+                  | "access_changed"
                   | "connection_changed"
                   | "destination_refused"
                   | "destination_unavailable"
@@ -12159,6 +12162,7 @@ export interface operations {
                 grace_seconds: number | null;
                 last_success_at: string | null;
                 loading_since: string | null;
+                no_new_rows_since?: string;
                 /** @enum {string} */
                 state:
                   | "fresh"
@@ -12166,7 +12170,9 @@ export interface operations {
                   | "loading"
                   | "never"
                   | "unscheduled"
-                  | "failed";
+                  | "failed"
+                  | "copy"
+                  | "quiet";
               };
               history?: {
                 resource: string;
@@ -12180,6 +12186,9 @@ export interface operations {
               id: string;
               label: string | null;
               name: string;
+              one_time_copy?: {
+                copied_on: string | null;
+              };
               owner?: string | null;
               recent_runs?: {
                 duration_ms: number | null;
@@ -15070,6 +15079,139 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  find_alert_recipient: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          email: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            next_cursor: string | null;
+            people: {
+              email?: string;
+              id: string;
+              name?: string | null;
+            }[];
+            roles: string[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request limit was reached. */

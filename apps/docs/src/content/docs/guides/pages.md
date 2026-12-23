@@ -827,6 +827,8 @@ An action with a `connection` target sends one `GET`, `POST`, `PUT`, `PATCH` or 
 
 An action that takes several calls has a handler: `target: {connection: shop, handler: add_product}` names `handlers/add_product.py`, a short Python file with `def run(action, call)`. It decides which of the operations under `uses` to call, in which order and with which body, and ends with `action.done(...)` or `action.fail("...")`. It may call up to four connections. The sender makes every call. The handler runs apart from it, without network, files or secrets, and secrets are taken out of the answers it reads. When a call that writes was made and the handler did not reach its end, the person is told to check the service, and nothing is sent again. `limits` sets how long and how much one run may take. Every handler has a test in `tests/actions/<name>.yml`, and `mb actions test <name>` runs it without sending anything. `mb check` runs it too when the action, its handler or a connection it calls changed. In a create or a read without `unscoped`, each call has to carry the values typed in the fields with `within`, or the row's key.
 
+A request leaves only while the person who asked for it is not suspended and still holds the roles they asked with. One person, or one service account, may have 20 requests waiting and run 120 actions a minute, dry runs included. Over a limit the answer is `rate_limited` and says when to try again.
+
 A connection with one secret needs nothing more: a name ending `__TOKEN` is sent as a Bearer token, `__API_KEY` as `X-API-Key`. Anything else is written under `auth`, with up to eight secrets named `CONNECTION__<NAME>__<SOMETHING>`:
 
 ```yaml

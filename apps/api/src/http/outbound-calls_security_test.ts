@@ -327,7 +327,7 @@ const FILE_IMPORTS = new Set(
     // A figure limited by where: each reads a page's own inputs or writes AQL
     // text, a quoted literal or a sentence. None awaits or fetches.
     ["@metrics-book/charts/page-queries", "access/page-catalog.ts", "aqlLiteral"],
-    ["@metrics-book/charts/page-queries", "semantic/engine-errors.ts", "aqlLiteral"],
+    ["@metrics-book/charts/page-queries", "semantic/engine-errors.ts", "aqlEscaped"],
     ["@metrics-book/charts/page-queries", "services/alert-fields.ts", "aqlLiteral"],
     ["@metrics-book/charts/page-queries", "services/metric-values-data.ts", "aqlLiteral"],
     ["@metrics-book/charts/page-queries", "services/filter-literal.ts", "aqlLiteral"],
