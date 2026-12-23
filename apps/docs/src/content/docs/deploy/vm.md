@@ -388,6 +388,14 @@ when anfra is busy with previews, raise it when a team watches many change
 alerts. A preview that does not fit is refused whole with `rate_limited`,
 before it reads anything.
 
+## App token allowance
+
+An app with its own backend asks for a token each time its page calls that backend.
+`MB_APP_TOKENS_PER_MINUTE` says how many one person may ask for in a minute, over all
+their apps: default 120, from 10 to 1200. The operator owns it. Set it on the api
+service in your Compose override and recreate the api; a value outside the bounds
+refuses startup. A request over it is refused with `rate_limited` and `Retry-After`.
+
 ## Public sample demo
 
 Follow the [public demo runbook](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/public-demo.md).

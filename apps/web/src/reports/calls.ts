@@ -148,6 +148,8 @@ export async function readRecords(
   request: unknown,
   signal: AbortSignal,
   undeclared: () => Error,
+  /** Judges the answer before anything of it is read, and throws to refuse it. */
+  judge: (answer: Response) => void = () => undefined,
 ) {
   if (
     !record(request) ||
@@ -166,13 +168,18 @@ export async function readRecords(
     throw forbidden(`Read records with 1 to ${String(MAX_KEYS)} entity keys`);
   return refusal(
     read(
-      api.GET("/api/v1/records/{type}", {
-        params: {
-          path: { type: request.type },
-          query: { keys_json: JSON.stringify(keys) },
-        },
-        signal,
-      }),
+      api
+        .GET("/api/v1/records/{type}", {
+          params: {
+            path: { type: request.type },
+            query: { keys_json: JSON.stringify(keys) },
+          },
+          signal,
+        })
+        .then((answer) => {
+          judge(answer.response);
+          return answer;
+        }),
     ).then(forScript),
   );
 }

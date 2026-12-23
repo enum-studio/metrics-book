@@ -25,7 +25,7 @@ import {
   readNarrowed,
   type Chosen,
 } from "./narrowing";
-import { pagesOf, type ShellApp, type ShellAppEntry } from "../apps/contract";
+import { pagesOf, type ShellAppEntry } from "../apps/contract";
 import type { QueryAnswer } from "./page-read";
 import type { TileLink } from "./blocks/tile-link";
 import type { PageViewer } from "./viewer";
@@ -34,24 +34,16 @@ import { preloadRenderers } from "./blocks/renderers";
 import { takeInlineDefinition } from "./page-inline";
 import { nameDefinition, prefetchHeaders } from "./prefetch";
 
-type ShellAnswer =
-  operations["get_shell"]["responses"][200]["content"]["application/json"];
-type ShellAnswerGroup = ShellAnswer["groups"][number];
-export type ShellPage = Exclude<
-  ShellAnswerGroup["pages"][number],
-  { screen: string | null }
->;
 /**
  * The shell's answer. A group lists pages, and the screens of apps the person
  * may open; an app's screen is no page (`isAppEntry`).
  */
-export type Shell = Omit<ShellAnswer, "groups" | "apps"> & {
-  groups: (Omit<ShellAnswerGroup, "pages"> & {
-    pages: (ShellPage | ShellAppEntry)[];
-  })[];
-  /** The apps the person may open; absent when there is none. */
-  apps?: ShellApp[];
-};
+export type Shell =
+  operations["get_shell"]["responses"][200]["content"]["application/json"];
+export type ShellPage = Exclude<
+  Shell["groups"][number]["pages"][number],
+  ShellAppEntry
+>;
 /** A page's sub page in the shell: its own address, title and tab label. */
 export type SubPage = ShellPage["subpages"][number];
 export type Page =
@@ -77,7 +69,7 @@ export function isGuidePage(shell: Shell | undefined, path: string) {
 
 export const shellQuery = queryOptions({
   queryKey: shellQueryKey,
-  queryFn: (): Promise<Shell> => read(api.GET("/api/v1/shell")),
+  queryFn: () => read(api.GET("/api/v1/shell")),
   staleTime: Infinity,
 });
 

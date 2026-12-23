@@ -1,7 +1,7 @@
 import { shellIcons } from "../../pages/shell-icons";
 import {
   appHref,
-  entryCurrent,
+  currentEntry,
   isAppEntry,
   pagesOf,
   type ShellAppEntry,
@@ -130,11 +130,13 @@ function counted(counts: NavInput["counts"], id: string) {
  * One app's screen as an entry. An app's name and count tell that it exists, so
  * only a person on their own account gets one; the api leaves them out too.
  */
-export function appEntry(app: ShellAppEntry, input: NavInput): NavEntry {
+export function appEntry(
+  app: ShellAppEntry,
+  input: NavInput,
+  open?: ReturnType<typeof currentEntry>,
+): NavEntry {
   // An entry with no screen opens the app's first; no screen's name is empty.
   const id = `app:${app.app}${app.screen === null ? "" : `/${app.screen}`}`;
-  const screens =
-    input.shell?.apps?.find(({ name }) => name === app.app)?.screens ?? [];
   return {
     id,
     kind: "app",
@@ -142,7 +144,7 @@ export function appEntry(app: ShellAppEntry, input: NavInput): NavEntry {
     icon:
       app.icon !== null && shellIcons.has(app.icon) ? app.icon : "layout-grid",
     href: appHref(app.app, app.path),
-    ...marked(entryCurrent(app, screens, input.path)),
+    ...marked(open?.entry === app ? open.as : undefined),
     ...counted(input.counts, id),
   };
 }
@@ -498,32 +500,37 @@ export function navObject(given: NavInput): NavObject {
   const sections = guidesOf(shell);
   const addresses = guideAddresses(sections, book);
 
-  const pageGroups = groups
-    .filter(
-      (group) =>
-        group.book !== true &&
-        ((selected === "" && !space) ||
-          group.teams === undefined ||
-          group.teams.includes(selected)),
-    )
-    .map((group): NavEntry => {
-      const id = `group:${group.name}`;
-      const entries = group.pages.map((page) =>
-        isAppEntry(page)
-          ? appEntry(page, input)
-          : page.app === "goals"
-            ? goalsEntry(input)
-            : pageEntry(page, input),
-      );
-      return {
-        id,
-        kind: "group",
-        label: group.name,
-        open: input.open[id] ?? true,
-        ...holding(entries),
-        entries,
-      };
-    });
+  const shownGroups = groups.filter(
+    (group) =>
+      group.book !== true &&
+      ((selected === "" && !space) ||
+        group.teams === undefined ||
+        group.teams.includes(selected)),
+  );
+  // Of all the groups, so one address marks one row.
+  const openApp = currentEntry(
+    shownGroups.flatMap(({ pages }) => pages.filter(isAppEntry)),
+    shell?.apps,
+    input.path,
+  );
+  const pageGroups = shownGroups.map((group): NavEntry => {
+    const id = `group:${group.name}`;
+    const entries = group.pages.map((page) =>
+      isAppEntry(page)
+        ? appEntry(page, input, openApp)
+        : page.app === "goals"
+          ? goalsEntry(input)
+          : pageEntry(page, input),
+    );
+    return {
+      id,
+      kind: "group",
+      label: group.name,
+      open: input.open[id] ?? true,
+      ...holding(entries),
+      entries,
+    };
+  });
 
   const home: NavEntry = {
     id: "home",

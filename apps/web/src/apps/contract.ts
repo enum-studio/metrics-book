@@ -4,41 +4,19 @@
  * screen, so it holds types and small pure functions only; the screen that
  * draws an app is loaded when one is opened (page.tsx).
  */
+import type { operations } from "../api/schema";
 
-/** An app's screen among a shell group's pages. `screen` null opens the first. */
-export type ShellAppEntry = {
-  app: string;
-  screen: string | null;
-  label: string;
-  icon: string | null;
-  /** The path inside the app, such as "/orders". */
-  path: string;
-};
-
-export type ShellAppScreen = {
-  name: string;
-  label: string;
-  icon: string | null;
-  path: string;
-};
+type ShellAnswer =
+  operations["get_shell"]["responses"][200]["content"]["application/json"];
 
 /** One app the person may open, with what they hold in it. */
-export type ShellApp = {
-  name: string;
-  label: string;
-  origin: string;
-  /** A digest over the app's declaration and what this person holds in it. */
-  version: string;
-  screens: ShellAppScreen[];
-  /** The permissions the person holds. */
-  permissions: string[];
-  /** Every permission of the app, in words. */
-  labels: Record<string, string>;
-  actions: string[];
-  records: string[];
-  pages: string[];
-  opens: Record<string, unknown>;
-};
+export type ShellApp = NonNullable<ShellAnswer["apps"]>[number];
+export type ShellAppScreen = ShellApp["screens"][number];
+/** An app's screen among a shell group's pages. `screen` null opens the first. */
+export type ShellAppEntry = Extract<
+  ShellAnswer["groups"][number]["pages"][number],
+  { screen: string | null }
+>;
 
 /** An app's screen, among entries that are pages or Goals. */
 export const isAppEntry = (entry: object): entry is ShellAppEntry =>
@@ -69,7 +47,7 @@ export const appAt = (
  * ("section"). An address below two screens belongs to the one whose path is
  * longest, so a screen at "/" does not light up beside the one that is open.
  */
-export function entryCurrent(
+function entryCurrent(
   entry: Pick<ShellAppEntry, "app" | "path">,
   screens: readonly Pick<ShellAppScreen, "path">[],
   address: string,
@@ -87,4 +65,22 @@ export function entryCurrent(
     ({ path }) => path.length > entry.path.length && at(path) !== undefined,
   );
   return nearer ? undefined : here;
+}
+
+/**
+ * The one entry the open address marks, of those the navigation shows, and how.
+ * Two entries can lead to one screen, such as an app and its first screen: the
+ * one that names the screen is marked, else the first.
+ */
+export function currentEntry(
+  entries: readonly ShellAppEntry[],
+  apps: readonly ShellApp[] | undefined,
+  address: string,
+): { entry: ShellAppEntry; as: "page" | "section" } | undefined {
+  const marked = entries.flatMap((entry) => {
+    const screens = apps?.find(({ name }) => name === entry.app)?.screens;
+    const as = entryCurrent(entry, screens ?? [], address);
+    return as === undefined ? [] : [{ entry, as }];
+  });
+  return marked.find(({ entry }) => entry.screen !== null) ?? marked[0];
 }

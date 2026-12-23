@@ -72,6 +72,25 @@ describe("navObject", () => {
       team: "supply",
     };
     expect(find("app:purchasing/orders", order)?.current).toBe("section");
+    // Two entries lead there: the one that names the screen is where they are.
+    const [supply, ...rest] = SHELL.groups;
+    if (supply === undefined) throw new Error("No group");
+    const whole = {
+      app: "purchasing",
+      screen: null,
+      label: "Purchasing",
+      icon: null,
+      path: "/orders",
+    };
+    const twice = {
+      ...order,
+      shell: {
+        ...SHELL,
+        groups: [{ ...supply, pages: [whole, ...supply.pages] }, ...rest],
+      },
+    };
+    expect(find("app:purchasing", twice)?.current).toBeUndefined();
+    expect(find("app:purchasing/orders", twice)?.current).toBe("section");
   });
 
   it("marks Guides as what holds a guide that has no row", () => {
@@ -349,6 +368,10 @@ describe("navObject", () => {
     expect(ids(off("catalog"))).toContain("resource:guides");
     expect(ids(off("goals"))).not.toContain("resource:goals");
     expect(ids(off("pages"))).not.toContain("page:products/stock");
+    expect(ids(off())).toContain("app:purchasing/orders");
+    expect(ids(off("apps"))).not.toContain("app:purchasing/orders");
+    expect(ids(off("apps"))).toContain("page:products/stock");
+    expect(ids(off("pages"))).not.toContain("app:purchasing/orders");
     expect(ids(off("pages"))).not.toContain("resource:guides");
     expect(ids(off("book"))).not.toContain("guide:book/start");
     expect(ids(off("saved"))).not.toContain("space:f1");

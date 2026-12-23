@@ -236,6 +236,8 @@ PROJECT_RESERVED_NAMES = (
     # How many query limits alert previews may read: the operator's, set on the
     # api in a Compose override.
     "MB_ALERT_PREVIEW_QUERY_MULTIPLE",
+    # How many tokens a person's apps may ask for in a minute, set the same way.
+    "MB_APP_TOKENS_PER_MINUTE",
     # The operator's caps on a public demo's reads, set the same way.
     *("MB_DEMO_PAGE_READS", "MB_DEMO_REQUESTS_PER_MINUTE"),
     "MB_DEMO_QUERIES_PER_MINUTE",

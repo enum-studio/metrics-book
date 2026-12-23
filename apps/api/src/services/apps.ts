@@ -1,12 +1,22 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
-import type { ProjectApp } from "../access/page-catalog.js";
+import {
+  catalogUi,
+  type PageCatalog,
+  type ProjectApp,
+} from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { AppStatement, AppToken } from "../auth/app-token.js";
 import { invalidName } from "./audit-name.js";
+import {
+  APP_TOKEN_LIMIT,
+  createRateLimiter,
+  type RateLimiter,
+} from "./rate-limit.js";
 import { notFound, ServiceError, unavailable } from "./service-error.js";
+import { served } from "./ui.js";
 import { CHUNK } from "./visibility.js";
 
 /**
@@ -25,6 +35,10 @@ export function ownBrowserSession(principal: Principal): boolean {
     principal.observePreviewCatalog === undefined
   );
 }
+
+/** The project's apps, or none while its `apps` section is off (shell.yml). */
+export const servedApps = (pages: PageCatalog): readonly ProjectApp[] =>
+  served(catalogUi(pages), "apps") ? (pages.apps ?? []) : [];
 
 /** An app a person may open, and the names of its permissions they hold. */
 export type OpenedApp = { app: ProjectApp; held: string[] };
@@ -131,15 +145,24 @@ const screensOf = ({ app, held }: OpenedApp): Screen[] =>
       : [],
   );
 
-/** One app as the shell shows it to a person who may open it. */
-export function shellApp(opened: OpenedApp, principal: Principal) {
+/**
+ * One app as the shell shows it to a person who may open it. `visible` holds
+ * the pages this person may open: the others the file lists are not named.
+ */
+export function shellApp(
+  opened: OpenedApp,
+  principal: Principal,
+  visible: ReadonlySet<string>,
+) {
   const { app, held } = opened;
+  const pages = (app.links ?? []).filter((path) => visible.has(path));
   return {
     name: app.name,
     label: app.label,
     origin: app.origin,
-    // The person, what they hold and the values the app is told of them are in
-    // it, so any change of the three ends the frame, as a changed file does.
+    // The person, what they hold, the values the app is told of them and the
+    // pages it may open for them are in it, so any change of these ends the
+    // frame, as a changed file does.
     version: createHash("sha256")
       .update(
         JSON.stringify([
@@ -147,6 +170,7 @@ export function shellApp(opened: OpenedApp, principal: Principal) {
           principal.id,
           held,
           attributesFor(app, principal),
+          pages,
         ]),
       )
       .digest("hex")
@@ -158,7 +182,7 @@ export function shellApp(opened: OpenedApp, principal: Principal) {
     ),
     actions: app.actions ?? [],
     records: app.records ?? [],
-    pages: app.links ?? [],
+    pages,
     opens: app.opens ?? {},
   };
 }
@@ -190,17 +214,6 @@ export function shellAppEntry(
   ];
 }
 
-/** Stands in for an unknown name, so it costs the same decision as a hidden one. */
-const UNKNOWN: ProjectApp = {
-  name: "unknown",
-  label: "unknown",
-  owner: "unknown",
-  contract: "trial-1",
-  origin: "https://unknown.invalid",
-  permissions: { none: { label: "none", roles: [] } },
-  screens: {},
-};
-
 export type AppsDeps = {
   /** At this deployment's origins (access/app-origins.ts). */
   apps: readonly ProjectApp[];
@@ -211,14 +224,29 @@ export type AppsDeps = {
   pool: Pick<Pool, "query">;
   /** Signs with the token issuer's key (auth/app-token.ts). */
   sign: (statement: AppStatement) => Promise<AppToken>;
+  /** Counts the tokens a person asks for (appTokenLimiter). */
+  limiter: Pick<RateLimiter, "take">;
 };
+
+/** The limiter of the token route; `perMinute` is MB_APP_TOKENS_PER_MINUTE. */
+export const appTokenLimiter = (
+  pool: Pool,
+  perMinute: number = APP_TOKEN_LIMIT.default,
+) => createRateLimiter(pool, { limit: perMinute, windowSeconds: 60 });
 
 /**
  * The apps with a backend of their own: the signed statement one gets of the
  * person in front of it (docs/specs/2026-12-23-apps-and-their-contracts.md,
  * D3), and the origins that person's page may frame (D11).
  */
-export function createApps({ apps, authorizer, audit, pool, sign }: AppsDeps) {
+export function createApps({
+  apps,
+  authorizer,
+  audit,
+  pool,
+  sign,
+  limiter,
+}: AppsDeps) {
   const byName = new Map(apps.map((app) => [app.name, app]));
 
   /**
@@ -242,6 +270,36 @@ export function createApps({ apps, authorizer, audit, pool, sign }: AppsDeps) {
       reason: JSON.stringify({ visit, permissions: held }),
     });
 
+  /**
+   * One token of the person's own allowance, whatever name they ask for. It is
+   * counted under a name of its own in the ordinary bucket, so it spends none
+   * of their queries. Only a window's first refusal is recorded: a page in a
+   * loop would fill the log.
+   */
+  async function admit(principal: Principal, requestId: string, name: string) {
+    const taken = await limiter.take(
+      { ...principal, id: `app_token:${principal.id}` },
+      true,
+    );
+    if (taken.allowed) return;
+    if (taken.first === true)
+      await audit.record({
+        principal,
+        requestId,
+        action: "open_app",
+        resource: { kind: "app", id: name },
+        decision: "deny",
+        status: "rate_limited",
+        reason: "rate_limited",
+      });
+    throw new ServiceError(
+      429,
+      "rate_limited",
+      `Too many tokens asked for this minute. Retry after ${String(taken.retryAfter)} s.`,
+      taken.retryAfter,
+    );
+  }
+
   async function issue(
     principal: Principal,
     name: string,
@@ -256,10 +314,13 @@ export function createApps({ apps, authorizer, audit, pool, sign }: AppsDeps) {
     // First, so it says nothing of the app: a tab left open by someone else is
     // refused the same for every name.
     if (shown.person !== principal.id) throw changed("person");
-    const app = byName.get(name);
-    const [opened] = await openApps(authorizer, principal, [app ?? UNKNOWN]);
-    if (app === undefined || opened === undefined)
-      throw notFound("app_not_found");
+    // Every app is decided whatever the name, so one that is hidden from the
+    // person costs what one that does not exist does.
+    const opened = (await openApps(authorizer, principal, apps)).find(
+      (each) => each.app.name === name,
+    );
+    if (opened === undefined) throw notFound("app_not_found");
+    const { app } = opened;
     if (shown.origin !== app.origin) throw changed("origin");
     const { rows } = await pool
       .query<{ email: string; name: string }>(
@@ -297,6 +358,8 @@ export function createApps({ apps, authorizer, audit, pool, sign }: AppsDeps) {
       // A name the project does not declare could be anything (audit-name.ts).
       const recorded = byName.has(name) ? name : invalidName(name);
       try {
+        if (ownBrowserSession(principal))
+          await admit(principal, requestId, recorded);
         const answer = await issue(principal, name, shown).catch(
           async (cause: unknown) => {
             const refused =

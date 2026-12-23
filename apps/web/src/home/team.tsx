@@ -248,7 +248,9 @@ export function TeamSection({
               {group.pages.map((page) => (
                 <li
                   key={
-                    isAppEntry(page) ? `${page.app}:${page.path}` : page.path
+                    isAppEntry(page)
+                      ? `app:${page.app}/${page.screen ?? ""}`
+                      : page.path
                   }
                   className="flex min-w-0"
                 >

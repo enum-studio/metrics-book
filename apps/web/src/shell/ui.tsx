@@ -46,8 +46,14 @@ export const useSectionOn = (section: Section) => sectionOn(useUi(), section);
  * section. Lists of shell entries keep only these, as the sidebar does.
  */
 export function entryOn(ui: Ui, entry: { app?: string }) {
-  if (entry.app === undefined) return sectionOn(ui, "pages");
-  return pathOn(ui, entry.app === "goals" ? "/goals" : "/apps");
+  return sectionOn(
+    ui,
+    entry.app === undefined
+      ? "pages"
+      : entry.app === "goals"
+        ? "goals"
+        : "apps",
+  );
 }
 
 /** The section a path belongs to: its first segment, and the home for "/". */

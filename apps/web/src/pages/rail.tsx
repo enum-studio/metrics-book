@@ -36,7 +36,7 @@ import {
 import { ownHomeQuery } from "../api/curation";
 import {
   appHref,
-  entryCurrent,
+  currentEntry,
   isAppEntry,
   type ShellAppEntry,
 } from "../apps/contract";
@@ -109,16 +109,14 @@ export const appIcon = ({ icon }: ShellAppEntry) =>
 /** One screen of an app: the app draws it, so it has no tabs and no badge. */
 function AppRow({
   entry,
+  current,
   compact,
 }: {
   entry: ShellAppEntry;
+  current: boolean;
   compact: boolean;
 }) {
   const Icon = appIcon(entry);
-  const address = useLocation({ select: (location) => location.pathname });
-  const apps = useQuery(shellQuery).data?.apps;
-  const screens = apps?.find(({ name }) => name === entry.app)?.screens ?? [];
-  const current = entryCurrent(entry, screens, address.replace(/\/$/u, ""));
   return (
     <li className="flex items-center">
       <Link
@@ -128,7 +126,7 @@ function AppRow({
         preload={false}
         title={compact ? entry.label : undefined}
         className={`${NAV_ROW} flex-1 ${compact ? "justify-center" : "nav-item"}`}
-        aria-current={current === undefined ? undefined : "page"}
+        aria-current={current ? "page" : undefined}
         activeOptions={{ exact: true }}
         activeProps={{}}
       >
@@ -242,12 +240,15 @@ function useOpenPage() {
 
 function PageGroup({
   group,
+  openApp,
   compact,
   filters,
   first,
   viewer,
 }: {
   group: ShellGroup;
+  /** The app's screen that is open, of all the groups. */
+  openApp: ShellAppEntry | undefined;
   compact: boolean;
   filters: PageFilters | undefined;
   first: boolean;
@@ -301,6 +302,7 @@ function PageGroup({
                 <AppRow
                   key={`app:${page.app}/${page.screen ?? ""}`}
                   entry={page}
+                  current={page === openApp}
                   compact={compact}
                 />
               );
@@ -619,6 +621,8 @@ export function ShellPages({ compact = false }: { compact?: boolean }) {
   const filters = usePageFilters();
   const { groups: all, selected, viewer } = useTeamChoice();
   const space = useOwnSpace();
+  const address = useLocation({ select: (location) => location.pathname });
+  const apps = useQuery(shellQuery).data?.apps;
   // The Metrics Book sits at the bottom of the sidebar, below Pages.
   const groups = all.filter((group) => group.book !== true);
   // A person's first choice is their own space: the groups for everyone
@@ -631,6 +635,11 @@ export function ShellPages({ compact = false }: { compact?: boolean }) {
       group.teams === undefined ||
       group.teams.includes(selected),
   );
+  const openApp = currentEntry(
+    shown.flatMap(({ pages }) => pages.filter(isAppEntry)),
+    apps,
+    address.replace(/\/$/u, ""),
+  )?.entry;
   return (
     <>
       {space && selected === "" && (
@@ -642,6 +651,7 @@ export function ShellPages({ compact = false }: { compact?: boolean }) {
             <PageGroup
               key={group.name}
               group={group}
+              openApp={openApp}
               compact={compact}
               filters={filters}
               first={index === 0}

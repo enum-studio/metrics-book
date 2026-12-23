@@ -77,6 +77,16 @@ const shellPage = z.object({
   icon: z.string().nullable(),
 });
 const appPath = z.string();
+/** Where shell.yml places a screen of an app this person may open, at /apps/<app><path>. */
+const shellAppScreen = z.object({
+  /** An app's name in `apps`. */
+  app: z.string(),
+  /** Null for the first of the app's screens the person holds. */
+  screen: z.string().nullable(),
+  label: z.string(),
+  icon: z.string().nullable(),
+  path: appPath,
+});
 /** An app with its own backend that this person may open, and what the shell lets it ask for. */
 const shellProjectApp = z.object({
   name: z.string(),
@@ -98,7 +108,7 @@ const shellProjectApp = z.object({
   permissions: z.array(z.string()),
   /** Every permission of the app, by name, in words. */
   labels: z.record(z.string(), z.string()),
-  /** The actions, record types, pages and addresses the app's file lists. */
+  /** The actions, record types and addresses the app's file lists, and those of its pages this person may open. */
   actions: z.array(z.string()),
   records: z.array(z.string()),
   pages: z.array(z.string()),
@@ -121,12 +131,10 @@ const shellAnswer = z.object({
       teams: navigationTeams.optional(),
       /** True on the one group that is the Metrics Book; its pages are the guides, the first the start guide. */
       book: z.literal(true).optional(),
-      // An app's entry has no type here yet: the web app reads each entry as
-      // a page, and its half of the apps narrows them.
       pages: z
-        .array(shellPage)
+        .array(z.union([shellPage, shellAppScreen]))
         .describe(
-          "For a person's own browser session, also {app, screen, label, icon, path} where shell.yml places an app of the project they may open: app is a name in `apps`, screen is null for the first of its screens, and the screen is at /apps/<app><path>.",
+          "The pages, and only for a person's own browser session the screens of the project's apps they may open, which alone have a `screen`: app is a name in `apps`, and the screen is at /apps/<app><path>.",
         ),
     }),
   ),

@@ -29991,26 +29991,35 @@ export interface operations {
               /** @constant */
               book?: true;
               name: string;
-              /** @description For a person's own browser session, also {app, screen, label, icon, path} where shell.yml places an app of the project they may open: app is a name in `apps`, screen is null for the first of its screens, and the screen is at /apps/<app><path>. */
-              pages: {
-                /** @constant */
-                app?: "goals";
-                badge: {
-                  dataset: string;
-                  metric: string;
-                } | null;
-                icon: string | null;
-                /** @enum {string} */
-                kind: "dashboard" | "guide";
-                path: string;
-                reading_minutes?: number;
-                subpages: {
-                  path: string;
-                  tab: string;
-                  title: string;
-                }[];
-                title: string;
-              }[];
+              /** @description The pages, and only for a person's own browser session the screens of the project's apps they may open, which alone have a `screen`: app is a name in `apps`, and the screen is at /apps/<app><path>. */
+              pages: (
+                | {
+                    /** @constant */
+                    app?: "goals";
+                    badge: {
+                      dataset: string;
+                      metric: string;
+                    } | null;
+                    icon: string | null;
+                    /** @enum {string} */
+                    kind: "dashboard" | "guide";
+                    path: string;
+                    reading_minutes?: number;
+                    subpages: {
+                      path: string;
+                      tab: string;
+                      title: string;
+                    }[];
+                    title: string;
+                  }
+                | {
+                    app: string;
+                    icon: string | null;
+                    label: string;
+                    path: string;
+                    screen: string | null;
+                  }
+              )[];
               teams?: string[];
             }[];
             guide_jobs: {
@@ -30069,6 +30078,7 @@ export interface operations {
                   | "questions"
                   | "reports"
                   | "pages"
+                  | "apps"
                   | "book"
                   | "settings"
                   | "admin"

@@ -154,6 +154,50 @@ it("lists the app's screens in the sidebar and marks the open one", async () => 
   ]);
 });
 
+it("marks one row where two lead to the open screen", async () => {
+  await openAt("/apps/purchasing/orders", (client) => {
+    const shell = shellWith();
+    client.setQueryData(shellQuery.queryKey, {
+      ...shell,
+      groups: [
+        {
+          name: "Favourites",
+          pages: [
+            {
+              app: "purchasing",
+              screen: null,
+              label: "Purchasing",
+              icon: null,
+              path: "/orders",
+            },
+          ],
+        },
+        ...shell.groups,
+      ],
+    });
+  });
+  expect(
+    [...document.querySelectorAll("aside a[href^='/apps/'][aria-current]")].map(
+      (link) => link.textContent,
+    ),
+  ).toEqual(["Purchase orders"]);
+});
+
+it("shows no app and no row for one while the section is off", async () => {
+  for (const off of ["apps", "pages"] as const) {
+    await openAt("/apps/purchasing/orders", (client) => {
+      client.setQueryData(shellQuery.queryKey, {
+        ...shellWith(),
+        ui: { enabled: true, sections: { off: [off] }, links: {} },
+      });
+    });
+    expect(frame(), off).toBeNull();
+    expect(main(), off).toContain("Page not found");
+    expect(document.querySelector("a[href^='/apps/']"), off).toBeNull();
+    close();
+  }
+});
+
 it("keeps the frame between the app's screens and tells it the path", async () => {
   const { router } = await openAt("/apps/purchasing/orders", withApp);
   const first = frame();
@@ -333,8 +377,10 @@ it("reloads the menu once when a token is refused, then says so", async () => {
     "/api/v1/apps/{name}/token",
   ]);
   expect(document.querySelector("#main [role=alert]")?.textContent).toContain(
-    "Purchasing isn't answering",
+    "Your access to Purchasing was not confirmed",
   );
+  // The app did answer, so nothing here says that it did not.
+  expect(main()).not.toContain("isn't answering");
   act(() => {
     document
       .querySelector<HTMLButtonElement>("#main [role=alert] button")
@@ -343,10 +389,51 @@ it("reloads the menu once when a token is refused, then says so", async () => {
   expect(frame()).not.toBeNull();
 });
 
-it("asks before leaving what the app has not saved", async () => {
+it("forgets a refusal once a token was given, so a later one reads the menu again", async () => {
+  await openAt("/apps/purchasing/orders", withApp);
+  vi.spyOn(api, "GET").mockResolvedValue({
+    data: null,
+    response: new Response(),
+  } as never);
+  const post = vi.spyOn(api, "POST");
+  const refuse = async () => {
+    post.mockRejectedValueOnce(
+      new ApiError(409, "app_changed", "The app changed."),
+    );
+    const before = frame();
+    void greet()
+      .ask("token")
+      .catch(() => undefined);
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(before?.isConnected).toBe(false);
+        expect(frame()).not.toBeNull();
+      });
+    });
+  };
+  await refuse();
+  post.mockResolvedValueOnce({
+    data: { token: "t", expires_at: 1, permissions: ["see_orders"] },
+    response: new Response(),
+  });
+  expect(await greet().ask("token")).toMatchObject({ ok: true });
+  await refuse();
+  expect(document.querySelector("#main [role=alert]")).toBeNull();
+});
+
+it("asks before leaving what the app has not saved, and not for another screen of the app", async () => {
   const { router } = await openAt("/apps/purchasing/orders", withApp);
   const app = greet();
   await app.ask("unsaved", true);
+  // One frame holds both screens, so the change is still there.
+  await act(async () => {
+    await router.navigate({
+      to: "/apps/$app/$",
+      params: { app: "purchasing", _splat: "suppliers" },
+    });
+  });
+  expect(router.history.location.pathname).toBe("/apps/purchasing/suppliers");
+  expect(document.querySelector("dialog[aria-label^=Leave]")).toBeNull();
   const leave = async () => {
     await act(async () => {
       void router.navigate({ to: "/settings" });
@@ -370,7 +457,7 @@ it("asks before leaving what the app has not saved", async () => {
     named(asked, "Stay")?.click();
     await Promise.resolve();
   });
-  expect(router.history.location.pathname).toBe("/apps/purchasing/orders");
+  expect(router.history.location.pathname).toBe("/apps/purchasing/suppliers");
   const again = await leave();
   await act(async () => {
     named(again, "Leave")?.click();
@@ -403,6 +490,7 @@ it("says it is loading after a moment and that the app is silent after ten secon
         onUnsaved={heard}
         onNotice={heard}
         onOpen={heard}
+        onToken={heard}
         onPermissions={heard}
         onFailure={heard}
       />,

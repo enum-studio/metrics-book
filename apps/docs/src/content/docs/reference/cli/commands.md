@@ -5445,7 +5445,7 @@ mb shell links unset metric
 
 #### `mb shell sections off`
 
-Stop serving sections of the web app. Sections: home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin. Groups and the home stay as written: the API still serves them to a custom frontend. A link into a section that is off goes to the kind's template (mb shell links set), or there is none. Example: mb shell sections off catalog reports --dry-run. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
+Stop serving sections of the web app. Sections: home, catalog, search, inbox, goals, saved, questions, reports, pages, apps, book, settings, admin. Groups and the home stay as written: the API still serves them to a custom frontend. A link into a section that is off goes to the kind's template (mb shell links set), or there is none. Example: mb shell sections off catalog reports --dry-run. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
 
 **Usage**
 
@@ -5470,7 +5470,7 @@ mb shell sections off catalog reports --dry-run. Exit codes: 0 done, 1 refused o
 
 #### `mb shell sections on`
 
-Serve sections again. Sections: home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin. Turning the last one on drops sections. Example: mb shell sections on catalog. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
+Serve sections again. Sections: home, catalog, search, inbox, goals, saved, questions, reports, pages, apps, book, settings, admin. Turning the last one on drops sections. Example: mb shell sections on catalog. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
 
 **Usage**
 

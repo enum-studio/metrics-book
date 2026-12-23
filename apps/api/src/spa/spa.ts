@@ -16,7 +16,7 @@ import {
   signInRedirect,
 } from "../http/gate.js";
 import { shellPolicy } from "../http/security-headers.js";
-import { SECTIONS, type Section, type Ui } from "../services/ui.js";
+import { SECTIONS, type Section, served, type Ui } from "../services/ui.js";
 import {
   inEndedStaticLookup,
   inStaticSessionLookup,
@@ -77,8 +77,7 @@ export const SPA_SECTION_OF: Readonly<Record<string, Section>> = {
   "/questions/*": "questions",
   "/reports/*": "reports",
   "/pages/*": "pages",
-  // An app of the project stands in the navigation beside its pages.
-  "/apps/*": "pages",
+  "/apps/*": "apps",
   "/book/*": "book",
   // The Guides overview lists the core guides, which are pages.
   "/guides": "pages",
@@ -88,13 +87,13 @@ export const SPA_SECTION_OF: Readonly<Record<string, Section>> = {
 
 /**
  * The SPA_PATHS a project's ui block serves: all of them, none when `enabled`
- * is false, and otherwise those whose section is not in `sections.off`.
+ * is false, and otherwise those whose section is served (ui-core.ts).
  */
 export function servedPaths(ui: Ui): readonly string[] {
   if (!ui.enabled) return [];
   return SPA_PATHS.filter((path) => {
     const section = SPA_SECTION_OF[path];
-    return section !== undefined && !ui.sections.off.includes(section);
+    return section !== undefined && served(ui, section);
   });
 }
 
@@ -104,8 +103,7 @@ export function servedPaths(ui: Ui): readonly string[] {
  * project serves no screens).
  */
 export function landingPath(ui: Ui): string | null {
-  const served = new Set(servedPaths(ui).map((path) => SPA_SECTION_OF[path]));
-  const first = SECTIONS.find((section) => served.has(section));
+  const first = SECTIONS.find((section) => served(ui, section));
   if (first === undefined) return null;
   const path = SPA_PATHS.find((route) => SPA_SECTION_OF[route] === first);
   return path?.endsWith("/*") ? path.slice(0, -2) : (path ?? "/");

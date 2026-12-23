@@ -46,7 +46,7 @@ const page = (origin: string) => `<!doctype html><title>Shell</title>
   const tell = (what) => (value) => console.log("shell " + what + ": " + String(value));
   createRoot(document.getElementById("root")).render(createElement(AppFrame, {
     app, person: "p-1", address: "/orders", onRetry: tell("retry"), onTitle: () => {}, onPath: tell("path"),
-    onUnsaved: () => {}, onNotice: tell("notice"), onOpen: tell("open"), onPermissions: tell("permissions"),
+    onUnsaved: () => {}, onNotice: tell("notice"), onOpen: tell("open"), onToken: () => {}, onPermissions: tell("permissions"),
     onFailure: tell("failure")}));
 </script></body>`;
 

@@ -35,6 +35,7 @@ function calls({ arrived = true } = {}) {
       pages: ["products/[product]", "products/stock"],
       records: ["product_note"],
     },
+    person: "p-1",
     permissions: () => ["see_orders"],
     arrived: () => arrived,
     token: () => "token",
@@ -165,7 +166,9 @@ it("reads a listed record type, without values of the warehouse or an email addr
         },
       ],
     },
-    response: new Response(),
+    response: new Response(null, {
+      headers: { "x-answered-for": "person:p-1:v1" },
+    }),
   } as never);
   const { run } = calls();
   await expect(
@@ -247,6 +250,72 @@ it("gives no token to a page that has gone since it asked", async () => {
   gone.abort();
   await expect(asked).rejects.toThrow();
   expect(onPermissions).not.toHaveBeenCalled();
+});
+
+it("takes a few tokens and record reads at once and then one at a time", async () => {
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.spyOn(api, "GET").mockImplementation(
+    () =>
+      Promise.resolve({
+        data: { records: [] },
+        response: new Response(null, {
+          headers: { "x-answered-for": "person:p-1:v1" },
+        }),
+      }) as never,
+  );
+  const { run } = calls();
+  for (const [name, args, burst, wait] of [
+    ["token", undefined, 5, 1_000],
+    ["records", { type: "product_note", keys: ["A-1"] }, 10, 500],
+  ] as const) {
+    for (let each = 0; each < burst; each += 1)
+      await expect(run(name, args), name).resolves.toBeDefined();
+    await expect(run(name, args), name).rejects.toEqual(
+      refused("too_many_calls"),
+    );
+    now += wait;
+    await expect(run(name, args), name).resolves.toBeDefined();
+    await expect(run(name, args), name).rejects.toEqual(
+      refused("too_many_calls"),
+    );
+  }
+});
+
+it("hands over no record the api read for someone else", async () => {
+  const get = vi.spyOn(api, "GET");
+  const asked = { type: "product_note", keys: ["A-1"] };
+  const answered = (reader: string | null, status = 200) => {
+    const response = new Response(null, {
+      status,
+      headers: reader === null ? {} : { "x-answered-for": reader },
+    });
+    get.mockResolvedValueOnce(
+      (status === 200
+        ? { data: { records: [] }, response }
+        : { error: { error: "forbidden", message: "No." }, response }) as never,
+    );
+  };
+  for (const [reader, status] of [
+    ["person:p-2:v1", 200],
+    // An id that begins as this one does, and a kind that is no person.
+    ["person:p-10:v1", 200],
+    ["anonymous:p-1:v1", 200],
+    [null, 200],
+    ["person:p-2:v1", 403],
+  ] as const) {
+    answered(reader, status);
+    await expect(calls().run("records", asked), String(reader)).rejects.toEqual(
+      refused("app_changed"),
+    );
+  }
+  answered("person:p-1:v2");
+  await expect(calls().run("records", asked)).resolves.toEqual({ records: [] });
+  // A refusal that names nobody is the api's own.
+  answered(null, 403);
+  await expect(calls().run("records", asked)).rejects.not.toEqual(
+    refused("app_changed"),
+  );
 });
 
 it.each([

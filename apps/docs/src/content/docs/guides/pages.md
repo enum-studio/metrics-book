@@ -509,13 +509,13 @@ An optional `ui` block in `shell.yml` says which screens the web app serves and 
 ui:
   enabled: true # false serves no screens; the API, MCP and docs stay
   sections:
-    off: [goals, admin] # home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin
+    off: [goals, admin] # home, catalog, search, inbox, goals, saved, questions, reports, pages, apps, book, settings, admin
   links:
     metric: https://portal.example.com/metrics/{dataset}/{name}
     question: null # no link at all
 ```
 
-Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({name}), `report` and `page` ({path}) and `question` ({id}). A template is an absolute `https` URL that uses exactly its kind's placeholders, or `null`. `mb check` refuses an unknown section or kind with the nearest name (`shell.section_unknown`, `shell.link_kind_unknown`), `sections` with `enabled: false` (`shell.sections_without_ui`), and a bad template (`shell.link_placeholder`, `shell.link_not_https`). Groups and home may name a section that is off: our web app hides those entries, and a custom frontend still reads them. A link whose section is off and has no template goes out with no link. `GET /api/v1/shell` returns the compiled block as `ui`. [Build your own frontend](/docs/guides/build-your-own-frontend/) covers `mb shell`, links and the contract.
+Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({name}), `report` and `page` ({path}) and `question` ({id}). A template is an absolute `https` URL that uses exactly its kind's placeholders, or `null`. `mb check` refuses an unknown section or kind with the nearest name (`shell.section_unknown`, `shell.link_kind_unknown`), `sections` with `enabled: false` (`shell.sections_without_ui`), and a bad template (`shell.link_placeholder`, `shell.link_not_https`). Groups and home may name a section that is off: our web app hides those entries, and a custom frontend still reads them. A link whose section is off and has no template goes out with no link. With `apps` off the project's [apps](/docs/guides/apps-with-a-backend/) are not opened, listed or given a token, and with `pages` off there are none either. `GET /api/v1/shell` returns the compiled block as `ui`. [Build your own frontend](/docs/guides/build-your-own-frontend/) covers `mb shell`, links and the contract.
 
 ## Curate a team's home
 

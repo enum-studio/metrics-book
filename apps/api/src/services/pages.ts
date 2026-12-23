@@ -68,7 +68,7 @@ import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
 import { readableValueNames } from "./value-names.js";
 import { ServiceError } from "./service-error.js";
-import { openApps, shellApp, shellAppEntry } from "./apps.js";
+import { openApps, servedApps, shellApp, shellAppEntry } from "./apps.js";
 import {
   authorizeEach,
   authorizeInChunks,
@@ -985,10 +985,14 @@ export function createPageService({
           openApps(
             authorizer,
             principal,
-            options.apps === true ? (pages.apps ?? []) : [],
+            options.apps === true ? servedApps(pages) : [],
           ),
         ]);
         const visible = new Set(listed.filter((_, index) => decisions[index]));
+        // The pages an app may open for this person, no other one named.
+        const linked = await mayOpen(principal)(
+          opened.flatMap(({ app }) => app.links ?? []),
+        );
         const datasets = new Set(
           await visibleDatasets(authorizer, catalog, principal),
         );
@@ -1174,7 +1178,7 @@ export function createPageService({
             csv,
             ui,
             ...(opened.length > 0 && {
-              apps: opened.map((each) => shellApp(each, principal)),
+              apps: opened.map((each) => shellApp(each, principal, linked)),
             }),
           },
           // The goals entry and an app's are navigation, not a page read:

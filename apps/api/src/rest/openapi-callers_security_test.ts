@@ -72,6 +72,7 @@ const extra = {
     audit,
     pool,
     sign: () => Promise.reject(new Error("No app is declared here")),
+    limiter: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
   }),
   goals: createGoalsService({
     audit,

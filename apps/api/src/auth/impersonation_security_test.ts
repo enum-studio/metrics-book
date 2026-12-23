@@ -1866,6 +1866,7 @@ it("opens no app while viewing as someone: no token, no app in the shell and non
       audit,
       pool,
       sign: (body) => auth.api.signAppToken({ body }),
+      limiter: { take: () => Promise.resolve({ allowed: true }) },
     }),
     pageService: createPageService({
       pages,

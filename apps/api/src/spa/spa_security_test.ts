@@ -652,6 +652,7 @@ const SECTION_SAMPLE: Record<Section, string> = {
   questions: "/questions",
   reports: "/reports/executive/flash",
   pages: "/pages/executive/flash",
+  apps: "/apps/purchasing/orders",
   book: "/book/areas/sales",
   settings: "/settings/connections",
   admin: "/admin/people",
@@ -693,6 +694,10 @@ describe("the section of each screen path", () => {
     expect(isScreenPath("/catalog", off("catalog"))).toBe(false);
     expect(isScreenPath("/catalog/terms", off("catalog"))).toBe(false);
     expect(isScreenPath("/search", off("catalog"))).toBe(true);
+    expect(isScreenPath("/apps/purchasing", off("apps"))).toBe(false);
+    expect(isScreenPath("/pages/sales", off("apps"))).toBe(true);
+    // A project that turned its pages off before there were apps gets none.
+    expect(isScreenPath("/apps/purchasing", off("pages"))).toBe(false);
   });
 });
 
@@ -708,7 +713,8 @@ describe("a section that is off", () => {
         const response = await gated.request(SECTION_SAMPLE[each], {
           headers: { cookie },
         });
-        if (each === section) {
+        // Apps stand in the groups of pages, so they go with them.
+        if (each === section || (each === "apps" && section === "pages")) {
           expect(response.status, each).toBe(unknown.status);
           expect(await response.text(), each).toBe(
             await unknown.clone().text(),

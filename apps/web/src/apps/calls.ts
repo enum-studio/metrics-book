@@ -1,3 +1,4 @@
+import { ANSWERED_FOR_HEADER } from "../api/reader";
 import { entityPagePath } from "../pages/filters";
 import { pageOpener, readRecords, record } from "../reports/calls";
 import { forbidden } from "../reports/host";
@@ -42,6 +43,22 @@ const LATER = [
   "metricName",
 ] as const;
 
+const tooMany = (message: string) => new CallRefused("too_many_calls", message);
+
+/**
+ * Refuses an answer the api read for someone else: another tab may have signed
+ * in as them, and the app was opened for the person on this screen. An answer
+ * that names nobody counts only as the refusal it is.
+ */
+export const answeredFor = (person: string) => (answer: Response) => {
+  const reader = answer.headers.get(ANSWERED_FOR_HEADER);
+  if (reader === null ? answer.ok : !reader.startsWith(`person:${person}:`))
+    throw new CallRefused(
+      "app_changed",
+      "Someone else is signed in now. The page is loaded again.",
+    );
+};
+
 const notYet: Call = () => {
   throw new CallRefused(
     "not_available",
@@ -56,6 +73,7 @@ const notYet: Call = () => {
  */
 export function appCalls({
   app,
+  person,
   permissions,
   arrived,
   onOpen,
@@ -66,6 +84,8 @@ export function appCalls({
   token,
 }: {
   app: Pick<ShellApp, "labels" | "pages" | "records">;
+  /** The id of the person on the screen. */
+  person: string;
   /** What the person holds now. */
   permissions: () => readonly string[];
   /** Whether the click that opened the app has lapsed (`pastArrival`). */
@@ -91,6 +111,11 @@ export function appCalls({
   // Safari throws after 100 changes of the address in 30 seconds.
   const mayMove = bucket(20, 2);
   const mayNotify = bucket(5, 0.5);
+  // Each of these is a request to the api, which counts tokens a person over
+  // all their apps (services/rate-limit.ts there).
+  const maySign = bucket(5, 1);
+  const mayRead = bucket(10, 2);
+  const mine = answeredFor(person);
   return {
     can(name) {
       if (typeof name !== "string" || !Object.hasOwn(app.labels, name))
@@ -105,8 +130,7 @@ export function appCalls({
       if (address === null)
         throw forbidden("Pass a path inside this app, such as /orders/17");
       if (!mayMove())
-        throw new CallRefused(
-          "too_many_calls",
+        throw tooMany(
           "The address changes too often. Send it when the person moves.",
         );
       onPath(address);
@@ -118,8 +142,7 @@ export function appCalls({
     notice(text) {
       const line = plainText(text, MAX_NOTICE);
       if (line === "") throw forbidden("Pass a text");
-      if (!mayNotify())
-        throw new CallRefused("too_many_calls", "Too many notices at once.");
+      if (!mayNotify()) throw tooMany("Too many notices at once.");
       onNotice(line);
     },
     open(request) {
@@ -131,8 +154,14 @@ export function appCalls({
       return openPage(plain ? { key: "-", page: request.page } : request);
     },
     async records(request, signal) {
-      const answer = await readRecords(app.records, request, signal, () =>
-        forbidden("This record type is not declared for this app"),
+      if (!mayRead())
+        throw tooMany("Too many reads at once. Ask for more keys in one call.");
+      const answer = await readRecords(
+        app.records,
+        request,
+        signal,
+        () => forbidden("This record type is not declared for this app"),
+        mine,
       );
       return {
         ...answer,
@@ -148,7 +177,11 @@ export function appCalls({
         ),
       };
     },
-    token,
+    token(args, signal) {
+      if (!maySign())
+        throw tooMany("Too many tokens at once. Ask when a call needs one.");
+      return token(args, signal);
+    },
     ...Object.fromEntries(LATER.map((name) => [name, notYet])),
   };
 }

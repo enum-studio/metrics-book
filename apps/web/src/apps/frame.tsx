@@ -51,7 +51,7 @@ function AppState({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function NotAnswering({
+function NotAnswering({
   label,
   onRetry,
 }: {
@@ -63,6 +63,29 @@ export function NotAnswering({
       <p className="page-note">
         The app runs on its own server, and no answer came from it. Everything
         else in here works as usual.
+      </p>
+      <button type="button" className="mb-button mt-4" onClick={onRetry}>
+        Try again
+      </button>
+    </AppState>
+  );
+}
+
+/** The api refused to say who the person is to the app, and again for a menu it had just answered. */
+export function Unconfirmed({
+  label,
+  onRetry,
+}: {
+  label: string;
+  onRetry: () => void;
+}) {
+  return (
+    <AppState title={`Your access to ${label} was not confirmed`}>
+      <p className="page-note">
+        Metrics Book lists the app for you, but twice did not confirm that you
+        may use it. The app itself is not at fault. Try again in a moment. If
+        that does not help, ask the people who run Metrics Book here about your
+        access to it.
       </p>
       <button type="button" className="mb-button mt-4" onClick={onRetry}>
         Try again
@@ -100,6 +123,8 @@ export type FrameEvents = {
   onUnsaved: (unsaved: boolean) => void;
   onNotice: (text: string) => void;
   onOpen: (page: string) => void;
+  /** The api gave the app a token. */
+  onToken: () => void;
   /** The api says the person holds something else than the screen was told. */
   onPermissions: () => void;
   onFailure: (failure: TokenFailure) => void;
@@ -161,6 +186,7 @@ export function AppFrame({
       },
       calls: appCalls({
         app,
+        person,
         permissions: () => held,
         arrived: pastArrival(),
         onOpen: (page) => {
@@ -185,6 +211,7 @@ export function AppFrame({
           origin: app.origin,
           visit: crypto.randomUUID(),
           onPermissions: (now) => {
+            tell().onToken();
             if (
               now.length === held.length &&
               now.every((name) => held.includes(name))

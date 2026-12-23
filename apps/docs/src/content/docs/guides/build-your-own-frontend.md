@@ -85,7 +85,7 @@ mb shell links set question --none   # no link at all
 mb shell links unset metric
 ```
 
-Every command takes `--dry-run`, which shows the change as a diff, and `--json`. The sections are `home`, `catalog`, `search`, `inbox`, `goals`, `saved`, `questions`, `reports`, `pages`, `book`, `settings` and `admin`. The [Pages guide](/docs/guides/pages/#choose-what-the-web-app-serves) shows the YAML and lists the link kinds and their placeholders.
+Every command takes `--dry-run`, which shows the change as a diff, and `--json`. The sections are `home`, `catalog`, `search`, `inbox`, `goals`, `saved`, `questions`, `reports`, `pages`, `apps`, `book`, `settings` and `admin`. `apps` holds the project's [apps with their own backend](/docs/guides/apps-with-a-backend/), which stand among the pages in the sidebar, so turning `pages` off turns them off too. The [Pages guide](/docs/guides/pages/#choose-what-the-web-app-serves) shows the YAML and lists the link kinds and their placeholders.
 
 A section that is off is not served: its screen paths answer as a path that does not exist: 404 when signed in, 401 when signed out. Sign-in, consent, device approval, `/brand`, `/docs` and every `/api` route are always served, so MCP and the CLI still sign in when no screen is served. Turning a section off changes no access. Who may call a route is still decided by `access/` and Cerbos.
 

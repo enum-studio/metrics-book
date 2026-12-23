@@ -9,6 +9,7 @@ import {
   loadConfig,
   readAnfraUrl,
   readAlertPreviewMultiple,
+  readAppTokensPerMinute,
   readAnonymousReadBudget,
   readCerbosUrl,
   readDatabaseUrl,
@@ -91,6 +92,15 @@ describe("loadConfig", () => {
       ).toThrow(
         "MB_ALERT_PREVIEW_QUERY_MULTIPLE must be an integer from 1 to 16",
       );
+  });
+
+  it("reads how many tokens a person's apps may ask for, within bounds", () => {
+    expect(readAppTokensPerMinute({})).toBe(120);
+    expect(readAppTokensPerMinute({ MB_APP_TOKENS_PER_MINUTE: "10" })).toBe(10);
+    for (const value of ["", "0", "9", "-10", "60.5", "1201"])
+      expect(() =>
+        readAppTokensPerMinute({ MB_APP_TOKENS_PER_MINUTE: value }),
+      ).toThrow("MB_APP_TOKENS_PER_MINUTE must be an integer from 10 to 1200");
   });
 
   it("defaults the anonymous disk to root and accepts another location", () => {
@@ -215,6 +225,7 @@ describe("loadConfig", () => {
         minimumFreeRatio: 0.15,
       },
       alertPreviewMultiple: 8,
+      appTokensPerMinute: 120,
       anonymousDiskPath: "/",
       docsDir: undefined,
       databaseUrl: VALID.DATABASE_URL,

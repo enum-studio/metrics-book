@@ -205,7 +205,7 @@
             "off": {
               "type": "array",
               "uniqueItems": true,
-              "description": "Sections that are not served; every other section is.",
+              "description": "Sections that are not served; every other section is. Without pages there are no apps either.",
               "items": {
                 "enum": [
                   "home",
@@ -217,12 +217,13 @@
                   "questions",
                   "reports",
                   "pages",
+                  "apps",
                   "book",
                   "settings",
                   "admin"
                 ],
                 "code": "shell.section_unknown",
-                "patternErrorMessage": "A section is one of: home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin"
+                "patternErrorMessage": "A section is one of: home, catalog, search, inbox, goals, saved, questions, reports, pages, apps, book, settings, admin"
               }
             }
           }

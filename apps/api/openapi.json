@@ -56951,79 +56951,111 @@
                             "type": "string"
                           },
                           "pages": {
-                            "description": "For a person's own browser session, also {app, screen, label, icon, path} where shell.yml places an app of the project they may open: app is a name in `apps`, screen is null for the first of its screens, and the screen is at /apps/<app><path>.",
+                            "description": "The pages, and only for a person's own browser session the screens of the project's apps they may open, which alone have a `screen`: app is a name in `apps`, and the screen is at /apps/<app><path>.",
                             "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "app": {
-                                  "const": "goals",
-                                  "type": "string"
-                                },
-                                "badge": {
-                                  "anyOf": [
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "dataset": {
-                                          "type": "string"
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "const": "goals",
+                                      "type": "string"
+                                    },
+                                    "badge": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "dataset": {
+                                              "type": "string"
+                                            },
+                                            "metric": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": ["metric", "dataset"],
+                                          "type": "object"
                                         },
-                                        "metric": {
-                                          "type": "string"
+                                        {
+                                          "type": "null"
                                         }
-                                      },
-                                      "required": ["metric", "dataset"],
-                                      "type": "object"
+                                      ]
                                     },
-                                    {
-                                      "type": "null"
+                                    "icon": {
+                                      "type": ["string", "null"]
+                                    },
+                                    "kind": {
+                                      "enum": ["dashboard", "guide"],
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "reading_minutes": {
+                                      "type": "number"
+                                    },
+                                    "subpages": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "path": {
+                                            "type": "string"
+                                          },
+                                          "tab": {
+                                            "type": "string"
+                                          },
+                                          "title": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["path", "title", "tab"],
+                                        "type": "object"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "title": {
+                                      "type": "string"
                                     }
-                                  ]
-                                },
-                                "icon": {
-                                  "type": ["string", "null"]
-                                },
-                                "kind": {
-                                  "enum": ["dashboard", "guide"],
-                                  "type": "string"
-                                },
-                                "path": {
-                                  "type": "string"
-                                },
-                                "reading_minutes": {
-                                  "type": "number"
-                                },
-                                "subpages": {
-                                  "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "path": {
-                                        "type": "string"
-                                      },
-                                      "tab": {
-                                        "type": "string"
-                                      },
-                                      "title": {
-                                        "type": "string"
-                                      }
-                                    },
-                                    "required": ["path", "title", "tab"],
-                                    "type": "object"
                                   },
-                                  "type": "array"
+                                  "required": [
+                                    "path",
+                                    "title",
+                                    "kind",
+                                    "subpages",
+                                    "badge",
+                                    "icon"
+                                  ],
+                                  "type": "object"
                                 },
-                                "title": {
-                                  "type": "string"
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "type": "string"
+                                    },
+                                    "icon": {
+                                      "type": ["string", "null"]
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "screen": {
+                                      "type": ["string", "null"]
+                                    }
+                                  },
+                                  "required": [
+                                    "app",
+                                    "screen",
+                                    "label",
+                                    "icon",
+                                    "path"
+                                  ],
+                                  "type": "object"
                                 }
-                              },
-                              "required": [
-                                "path",
-                                "title",
-                                "kind",
-                                "subpages",
-                                "badge",
-                                "icon"
-                              ],
-                              "type": "object"
+                              ]
                             },
                             "type": "array"
                           },
@@ -57238,6 +57270,7 @@
                                   "questions",
                                   "reports",
                                   "pages",
+                                  "apps",
                                   "book",
                                   "settings",
                                   "admin"

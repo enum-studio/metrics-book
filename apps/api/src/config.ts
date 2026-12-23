@@ -1,5 +1,8 @@
 import { ANONYMOUS_ANSWER_BYTES } from "./http/anonymous-refusals.js";
-import { ALERT_PREVIEW_MULTIPLE } from "./services/rate-limit.js";
+import {
+  ALERT_PREVIEW_MULTIPLE,
+  APP_TOKEN_LIMIT,
+} from "./services/rate-limit.js";
 import { readDatabaseUrl } from "./database-url.js";
 import { loadAnonymous, type AnonymousAccess } from "./access/anonymous.js";
 import { checkApps } from "./access/declared-apps.js";
@@ -31,6 +34,8 @@ export type Config = {
   anonymousReadBudget: ReturnType<typeof readAnonymousReadBudget>;
   /** MB_ALERT_PREVIEW_QUERY_MULTIPLE: a browser session's preview allowance in query limits. */
   alertPreviewMultiple: number;
+  /** MB_APP_TOKENS_PER_MINUTE: the tokens a person's apps may ask for in a minute. */
+  appTokensPerMinute: number;
   databaseUrl: string;
   victoriaMetricsUrl: URL | null;
   /** MB_EXTERNAL_CHECK_URL, baked from stack.yml: shown by the doctor, never fetched. */
@@ -90,6 +95,7 @@ export function loadConfig(
     anonymous,
     anonymousReadBudget: readAnonymousReadBudget(environment),
     alertPreviewMultiple: readAlertPreviewMultiple(environment),
+    appTokensPerMinute: readAppTokensPerMinute(environment),
     anonymousDiskPath: readAnonymousDiskPath(environment, publicBaseUrl),
     databaseUrl: readDatabaseUrl(environment, "DATABASE_URL"),
     victoriaMetricsUrl: readVictoriaMetricsUrl(environment),
@@ -547,6 +553,21 @@ export function readAlertPreviewMultiple(environment: Environment): number {
   if (!/^[1-9][0-9]*$/u.test(value) || Number(value) > max)
     throw new Error(
       `MB_ALERT_PREVIEW_QUERY_MULTIPLE must be an integer from ${String(min)} to ${String(max)}`,
+    );
+  return Number(value);
+}
+/** How many tokens a person's apps may ask for in a minute (services/rate-limit.ts, APP_TOKEN_LIMIT). */
+export function readAppTokensPerMinute(environment: Environment): number {
+  const value = environment.MB_APP_TOKENS_PER_MINUTE;
+  if (value === undefined) return APP_TOKEN_LIMIT.default;
+  const { min, max } = APP_TOKEN_LIMIT;
+  if (
+    !/^[1-9][0-9]*$/u.test(value) ||
+    Number(value) < min ||
+    Number(value) > max
+  )
+    throw new Error(
+      `MB_APP_TOKENS_PER_MINUTE must be an integer from ${String(min)} to ${String(max)}`,
     );
   return Number(value);
 }

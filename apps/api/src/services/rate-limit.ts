@@ -56,6 +56,13 @@ export const BROWSER_READ_RATE_LIMIT: RateLimit = {
  * the rest.
  */
 export const PREFETCH_BELOW = 120;
+/**
+ * Tokens a person's apps may ask for in a minute, all of them together
+ * (services/apps.ts). An app asks for one each time it calls its backend, so
+ * the default is two a second. The operator sets it with
+ * MB_APP_TOKENS_PER_MINUTE.
+ */
+export const APP_TOKEN_LIMIT = { default: 120, min: 10, max: 1200 } as const;
 /** Visits a person may record in a minute: every resource page they open. */
 export const RECENT_VISIT_RATE_LIMIT: RateLimit = {
   limit: 120,

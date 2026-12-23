@@ -150,7 +150,7 @@ import { createQuestions } from "./services/questions.js";
 import { createPageExports } from "./services/page-exports.js";
 import { createPageMarkdown } from "./services/page-markdown.js";
 import { deployedApps } from "./access/app-origins.js";
-import { createApps } from "./services/apps.js";
+import { appTokenLimiter, createApps, servedApps } from "./services/apps.js";
 import { createPageService } from "./services/pages.js";
 import { createRecordStore } from "./services/record-store.js";
 import { createActionService } from "./services/actions.js";
@@ -914,11 +914,12 @@ const app = createApp({
   pages,
   ...(pages.apps !== undefined && {
     apps: createApps({
-      apps: pages.apps,
+      apps: servedApps(pages),
       authorizer,
       audit,
       pool: limiterPool,
       sign: (body) => auth.api.signAppToken({ body }),
+      limiter: appTokenLimiter(limiterPool, config.appTokensPerMinute),
     }),
   }),
   syncReview: sync.review,

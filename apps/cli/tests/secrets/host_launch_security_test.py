@@ -737,6 +737,7 @@ PROJECT_PROBES = sorted(
             # and the operator the other in a Compose override.
             "DBT_ENGINE_WARN_ERROR",
             "MB_ALERT_PREVIEW_QUERY_MULTIPLE",
+            "MB_APP_TOKENS_PER_MINUTE",
             "MB_DEMO_PAGE_READS",
             "MB_WAREHOUSE_PIPELINE_ENGINE",
             "LOAD__DELETE_COMPLETED_JOBS",

@@ -1,30 +1,9 @@
-import type { Client } from "@metrics-book/client";
 import { api, ApiError, read } from "../api/client";
+import type { operations } from "../api/schema";
 import { CallRefused } from "./bridge";
 
-type TokenAnswer = {
-  token: string;
-  expires_at: number;
-  permissions: string[];
-};
-type TokenPaths = {
-  "/api/v1/apps/{name}/token": {
-    post: {
-      parameters: { path: { name: string } };
-      requestBody: {
-        content: {
-          "application/json": { person: string; origin: string; visit: string };
-        };
-      };
-      responses: {
-        200: { content: { "application/json": TokenAnswer } };
-      };
-    };
-  };
-};
-// The same client, so the same cookie, checks and middleware. The path is
-// typed here until the OpenAPI file has it; then this is `api` itself.
-const appsApi = api as unknown as Client<TokenPaths>;
+type TokenAnswer =
+  operations["create_app_token"]["responses"][200]["content"]["application/json"];
 
 export type TokenFailure = "changed" | "gone";
 
@@ -58,7 +37,7 @@ export function tokenCall({
   const ask = async (signal: AbortSignal) => {
     try {
       const { token, expires_at, permissions } = await read(
-        appsApi.POST("/api/v1/apps/{name}/token", {
+        api.POST("/api/v1/apps/{name}/token", {
           params: { path: { name } },
           body: { person, origin, visit },
           signal,

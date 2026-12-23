@@ -4,7 +4,8 @@ links go when our screen for a resource is off.
 A section that is off hides screens only. Shell groups, `{"app": ...}`,
 `book: true` and `home.metrics` stay navigation data a custom frontend reads
 from /api/v1/shell, and the resolver never links into an off section: it
-links to the kind's template, or not at all."""
+links to the kind's template, or not at all. The api serves no apps while
+`pages` is off, since they stand in the groups of pages."""
 
 import re
 from collections.abc import Mapping
@@ -25,6 +26,7 @@ SECTIONS: Final = (
     "questions",
     "reports",
     "pages",
+    "apps",
     "book",
     "settings",
     "admin",

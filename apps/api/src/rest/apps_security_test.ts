@@ -39,8 +39,10 @@ import {
   securityHeaders,
   shellPolicy,
 } from "../http/security-headers.js";
-import { createApps } from "../services/apps.js";
+import { appTokenLimiter, createApps, servedApps } from "../services/apps.js";
 import { createPageService } from "../services/pages.js";
+import { DEFAULT_UI, type Section } from "../services/ui.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 /** Two apps: one a buyer opens, one only payroll does. */
 const purchasing: ProjectApp = {
@@ -76,7 +78,7 @@ const purchasing: ProjectApp = {
   opens: { order: { path: "/orders/{key}", permission: "see_orders" } },
   actions: ["approve_order"],
   records: ["product_note"],
-  links: ["products/[product]"],
+  links: ["products/overview", "finance/margins", "products/gone"],
 };
 const payroll: ProjectApp = {
   name: "payroll",
@@ -88,6 +90,27 @@ const payroll: ProjectApp = {
   screens: { pay: { label: "Pay", path: "/pay", permission: "see_pay" } },
 };
 const apps = [purchasing, payroll];
+/** A page these people read or do not, by the roles its file names. */
+const page = (
+  path: string,
+  audience: "everyone" | string[],
+): PageCatalog["pages"][number] => ({
+  path,
+  title: path,
+  subtitle: "",
+  parent: null,
+  subpages: [],
+  tab: path,
+  kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
+  parameter: null,
+  dimension: null,
+  filters: [],
+  exports: [],
+  csv: true,
+  audience,
+  sections: [{ blocks: [{ prose: { text: "Words" } }] }],
+});
 const catalog = {
   shell: {
     groups: [{ name: "Supply", pages: [] }],
@@ -103,7 +126,10 @@ const catalog = {
       { app: "purchasing", screen: "orders" },
     ],
   ],
-  pages: [],
+  pages: [
+    page("products/overview", "everyone"),
+    page("finance/margins", ["finance_lead"]),
+  ],
   actions: [],
   record_types: [],
   connections: [],
@@ -111,6 +137,8 @@ const catalog = {
   apps,
 } satisfies PageCatalog;
 
+/** Lets every token through; its own test below counts them. */
+const unlimited = { take: () => Promise.resolve({ allowed: true as const }) };
 const events: AuditEvent[] = [];
 const audit = {
   record: (event: AuditEvent) => {
@@ -134,21 +162,27 @@ const counting: Authorizer = {
 function withApps(
   declared: readonly ProjectApp[] = apps,
   over: Partial<Parameters<typeof createApps>[0]> = {},
+  ui = DEFAULT_UI,
 ): Built {
   // The app signs with its own auth, which build makes: read when first used.
   const made: { built?: Built } = {};
+  const pages: PageCatalog = {
+    ...catalog,
+    shell: { ...catalog.shell, ui },
+    apps: [...declared],
+  };
   const service = createApps({
-    apps: declared,
+    apps: servedApps(pages),
     authorizer: counting,
     audit,
     pool,
+    limiter: unlimited,
     sign: async (statement) => {
       if (made.built === undefined) throw new Error("no auth yet");
       return made.built.auth.api.signAppToken({ body: statement });
     },
     ...over,
   });
-  const pages: PageCatalog = { ...catalog, apps: [...declared] };
   made.built = build([], {}, logger, {
     ...(declared.length > 0 && { apps: service }),
     pages,
@@ -157,7 +191,7 @@ function withApps(
         declared.length > 0
           ? pages
           : {
-              ...catalog,
+              ...pages,
               placed_apps: undefined,
               apps: undefined,
             },
@@ -421,6 +455,7 @@ describe("who gets none", () => {
           authorizer: counting,
           audit,
           pool,
+          limiter: unlimited,
           sign: () => Promise.reject(new Error("signed for an account")),
         }),
       }).app,
@@ -498,6 +533,7 @@ describe("who gets none", () => {
         authorizer: counting,
         audit,
         pool,
+        limiter: unlimited,
         sign: () => Promise.reject(new Error("signed for them")),
       });
       await expect(
@@ -549,7 +585,7 @@ describe("who gets none", () => {
       answers.push({
         text: await response.text(),
         cookies: response.headers.getSetCookie(),
-        // The same work: one question to Cerbos of one shape, and one row.
+        // The same work: one question to Cerbos, about every app, and one row.
         asked: asked.map((kinds) => kinds),
         rows: events.map(({ decision, status, reason }) => ({
           decision,
@@ -559,7 +595,11 @@ describe("who gets none", () => {
       });
     }
     expect(answers[0]?.text).toContain("app_not_found");
-    expect(answers[0]?.asked).toEqual([["app", "app_permission"]]);
+    expect(answers[0]?.asked).toEqual([
+      ["app", ...Array<string>(4).fill("app_permission"), "app"].concat(
+        "app_permission",
+      ),
+    ]);
     expect(answers[0]?.rows).toEqual([
       { decision: "deny", status: "app_not_found", reason: "app_not_found" },
     ]);
@@ -567,6 +607,51 @@ describe("who gets none", () => {
     expect(answers[2]).toEqual(answers[0]);
     // The name in the log is the project's own, or a digest of what was sent.
     expect(events[0]?.resource.id).toMatch(/^\(invalid name\) [0-9a-f]{64}$/u);
+  });
+
+  it("signs a person so many a minute, over all their apps and names, and nobody else's", async () => {
+    const limited = withApps(apps, { limiter: appTokenLimiter(pool, 3) });
+    const [person, other] = [
+      await personOf(await signIn(built, ["buyer"])),
+      await personOf(await signIn(built, ["buyer"])),
+    ];
+    // A window that turns in between starts the count again.
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 10_000)
+      await new Promise((resolve) => setTimeout(resolve, left + 100));
+    events.length = 0;
+    const statuses = [];
+    for (const name of ["purchasing", "receiving", "payroll", "purchasing"])
+      statuses.push((await ask(person, { name }, limited.app)).status);
+    expect(statuses).toEqual([200, 404, 404, 429]);
+    asked.length = 0;
+    const refused = await ask(person, {}, limited.app);
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    const text = await refused.text();
+    expect(JSON.parse(text)).toMatchObject({ error: "rate_limited" });
+    expect(text).not.toContain("eyJ");
+    // Nothing is decided or signed for it, and a loop leaves one row.
+    expect(asked).toEqual([]);
+    expect(
+      events.filter(({ status }) => status === "rate_limited"),
+    ).toHaveLength(1);
+    expect((await ask(other, {}, limited.app)).status).toBe(200);
+    // It is not taken from what the person may query.
+    const { rows } = await pool.query(
+      "select 1 from query_rate where principal_id = $1",
+      [person.id],
+    );
+    expect(rows).toEqual([]);
+  }, 90_000);
+
+  it("answers 503 and no token when the tokens cannot be counted", async () => {
+    const uncounted = withApps(apps, {
+      limiter: { take: () => Promise.reject(new Error("no count")) },
+    });
+    const response = await ask(buyer, {}, uncounted.app);
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain("eyJ");
   });
 
   it("says that the page is old when the person or the origin has changed, and signs nothing", async () => {
@@ -684,13 +769,42 @@ describe("the shell", () => {
         },
         actions: ["approve_order"],
         records: ["product_note"],
-        pages: ["products/[product]"],
+        // Not the one kept from them, nor one that is not there.
+        pages: ["products/overview"],
         opens: { order: { path: "/orders/{key}", permission: "see_orders" } },
       },
     ]);
     expect(text).not.toContain("payroll");
     // Who else holds what stays here.
     expect(text).not.toContain("finance_lead");
+    expect(text).not.toMatch(/margins|products\/gone/u);
+    const lead = await signIn(built, ["finance_lead"]);
+    expect((await shell(lead)).answer.apps?.[0]).toMatchObject({
+      pages: ["products/overview", "finance/margins"],
+    });
+  });
+
+  it("names no app, signs nothing and frames none while the section, or that of the pages, is off", async () => {
+    for (const off of ["apps", "pages"] satisfies Section[]) {
+      const ui = { ...DEFAULT_UI, sections: { off: [off] } };
+      const closed = withApps(apps, {}, ui);
+      const { answer, text } = await shell(buyer.cookie, closed.app);
+      expect(answer.apps, off).toBeUndefined();
+      expect(answer.groups, off).toEqual([]);
+      expect(text, off).not.toContain("purchasing");
+      expect((await ask(buyer, {}, closed.app)).status, off).toBe(404);
+      const screen = await from(closed.app, "/apps/purchasing/orders", {
+        headers: { cookie: buyer.cookie, accept: "text/html" },
+      });
+      expect(screen.status, off).toBe(404);
+      const home = await from(closed.app, "/", {
+        headers: { cookie: buyer.cookie, accept: "text/html" },
+      });
+      expect(home.status, off).toBe(200);
+      expect(home.headers.get("content-security-policy"), off).toBe(
+        CONTENT_SECURITY_POLICY,
+      );
+    }
   });
 
   it("answers someone who may open none as a project without apps", async () => {

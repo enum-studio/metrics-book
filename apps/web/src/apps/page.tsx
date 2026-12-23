@@ -28,7 +28,7 @@ import { ErrorState, Loading } from "../shell/states";
 import { viewingQuery } from "../shell/viewing";
 import { drawableOrigin, openedApp, shellAddress } from "./address";
 import type { ShellApp } from "./contract";
-import { AppFrame, Later, NotAnswering } from "./frame";
+import { AppFrame, Later, Unconfirmed } from "./frame";
 import { showAppTitle } from "./title";
 import "../pages/fill-page.css";
 import "./apps.css";
@@ -204,7 +204,7 @@ function OpenApp({
     };
   }, [title]);
 
-  // The declaration the api last refused a token for.
+  // The declaration the api last refused a token for, with none given since.
   const refusedFor = useRef<string>(undefined);
   const askedFor = useRef<string>(undefined);
   const retry = () => {
@@ -265,6 +265,9 @@ function OpenApp({
               onOpen={(page) => {
                 void navigate({ to: "/pages/$", params: { _splat: page } });
               }}
+              onToken={() => {
+                refusedFor.current = undefined;
+              }}
               onPermissions={() => {
                 if (askedFor.current === declared) return;
                 askedFor.current = declared;
@@ -292,14 +295,14 @@ function OpenApp({
                   <Loading what={app.label} />
                 </Later>
               ) : (
-                <NotAnswering label={app.label} onRetry={retry} />
+                <Unconfirmed label={app.label} onRetry={retry} />
               )}
             </div>
           )}
         </div>
       </div>
       <LeaveGuard
-        label={app.label}
+        app={app}
         unsaved={unsaved}
         onLeave={() => {
           setUnsaved(false);
@@ -309,20 +312,24 @@ function OpenApp({
   );
 }
 
-const always = () => true;
-
-/** Asks before the person leaves changes the app says are not saved. */
+/**
+ * Asks before the person leaves changes the app says are not saved. Its own
+ * screens share one frame, so a move between them loses nothing.
+ */
 function LeaveGuard({
-  label,
+  app: { name, label },
   unsaved,
   onLeave,
 }: {
-  label: string;
+  app: Pick<ShellApp, "name" | "label">;
   unsaved: boolean;
   onLeave: () => void;
 }) {
   const blocked = useBlocker({
-    shouldBlockFn: always,
+    shouldBlockFn: ({ next }) => {
+      const to = openedApp(next.pathname);
+      return to?.name !== name || to.address === null;
+    },
     enableBeforeUnload: true,
     disabled: !unsaved,
     withResolver: true,

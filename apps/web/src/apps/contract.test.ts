@@ -1,12 +1,41 @@
 import { expect, it } from "vitest";
-import { appAt, appHref, entryCurrent, pagesOf } from "./contract";
+import {
+  appAt,
+  appHref,
+  currentEntry,
+  pagesOf,
+  type ShellApp,
+} from "./contract";
 
 const ORDERS = { app: "purchasing", path: "/orders" };
-const SCREENS = [{ path: "/" }, { path: "/orders" }, { path: "/orders/late" }];
+const app = (screens: string[]): ShellApp => ({
+  name: "purchasing",
+  label: "Purchasing",
+  origin: "https://purchasing.example.com",
+  version: "v1",
+  screens: screens.map((path) => ({
+    name: path,
+    label: path,
+    icon: null,
+    path,
+  })),
+  permissions: [],
+  labels: {},
+  actions: [],
+  records: [],
+  pages: [],
+  opens: {},
+});
+const APPS = [app(["/", "/orders", "/orders/late"])];
+const entry = (
+  path: string,
+  screen: string | null = path,
+  of = "purchasing",
+) => ({ app: of, screen, label: path, icon: null, path });
 
 it("marks the screen that is open, and the nearest one above an address below it", () => {
   const at = (path: string, address: string) =>
-    entryCurrent({ app: "purchasing", path }, SCREENS, address);
+    currentEntry([entry(path)], APPS, address)?.as;
   expect(at("/orders", "/apps/purchasing/orders")).toBe("page");
   expect(at("/orders", "/apps/purchasing/orders/17")).toBe("section");
   expect(at("/orders", "/apps/purchasing/orders/late")).toBeUndefined();
@@ -19,7 +48,18 @@ it("marks the screen that is open, and the nearest one above an address below it
     "/apps/other/orders",
     "/",
   ])
-    expect(entryCurrent(ORDERS, SCREENS, other)).toBeUndefined();
+    expect(at("/orders", other)).toBeUndefined();
+});
+
+it("marks one entry of all that lead to the open screen, the one that names it", () => {
+  const whole = entry("/orders", null);
+  const named = entry("/orders", "orders");
+  const again = entry("/orders", "orders");
+  const open = (...entries: ReturnType<typeof entry>[]) =>
+    currentEntry(entries, APPS, "/apps/purchasing/orders/17")?.entry;
+  expect(open(whole, named, again)).toBe(named);
+  expect(open(entry("/", "all"), whole)).toBe(whole);
+  expect(open(entry("/orders", "orders", "other"))).toBeUndefined();
 });
 
 it("addresses an app's first path without a slash at the end", () => {
@@ -28,21 +68,7 @@ it("addresses an app's first path without a slash at the end", () => {
 });
 
 it("finds the app an address opens by its whole name", () => {
-  const apps = [
-    {
-      name: "purchasing",
-      label: "Purchasing",
-      origin: "https://purchasing.example.com",
-      version: "v1",
-      screens: [],
-      permissions: [],
-      labels: {},
-      actions: [],
-      records: [],
-      pages: [],
-      opens: {},
-    },
-  ];
+  const apps = [app([])];
   expect(appAt(apps, "/apps/purchasing/orders")?.name).toBe("purchasing");
   expect(appAt(apps, "/apps/purchasing")?.name).toBe("purchasing");
   expect(appAt(apps, "/apps/purchasing_old")).toBeUndefined();
