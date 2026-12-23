@@ -269,9 +269,30 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     assert saved_view_operations <= operations
     rows_operations = {"list_metric_rows"}
     assert rows_operations <= operations
+    # An app's own callers, never mb: a person's browser asks for the token that
+    # says who they are to the app, and the app's page or server asks a read its
+    # file declares, with the app's own account or the person's session. A login
+    # of the CLI is neither. Both answer one JSON shape the app relies on.
+    app_operations = {"create_app_token", "read_app_data"}
+    assert app_operations <= operations
+    assert not app_operations & wire._ALLOWED
+    answers = {
+        entry["operationId"]: [
+            reply["content"]["application/json"]["schema"]
+            for status, reply in entry["responses"].items()
+            if status.startswith("2")
+        ]
+        for methods in source["paths"].values()
+        for entry in methods.values()
+        if entry["operationId"] in app_operations
+    }
+    assert {name: len(found) for name, found in answers.items()} == dict.fromkeys(
+        app_operations, 1
+    )
     phase_6_operations = (
         operations
         - rows_operations
+        - app_operations
         - book_operations
         - quality_operations
         - map_operations
