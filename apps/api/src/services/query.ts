@@ -58,6 +58,7 @@ import {
   planFunctionOffList,
   readsBeyondArguments,
 } from "../semantic/masked-plan.js";
+import { codeInValue } from "../semantic/aql-text.js";
 import {
   rowScopedExpression,
   type RowScopedExpression,
@@ -514,6 +515,12 @@ export interface QueryService {
        * rows service only (metric-rows.ts).
        */
       rowsBehind?: NonNullable<AuditEvent["rowsBehind"]>;
+      /**
+       * The measures of the AQL, `<label>: <expression>`, copied from a
+       * metric's definition in git: they may compute where a caller's own text
+       * may not. From the rows service only (metric-rows.ts).
+       */
+      fromGit?: readonly string[];
       /**
        * What the stored rows come to, read once they are stored, for the
        * caller of this query alone. Not read where the value came masked: its
@@ -3336,6 +3343,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         sourceCheck,
         onMasking,
         rowsBehind,
+        fromGit,
         tally,
         keepRows,
         prepaid,
@@ -3700,6 +3708,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 ? rowScopedExpression(aql, callerInput)
                 : undefined;
               if (raising) throw rowScopedRaising(raising);
+              // For every caller: a filter's value stays a value. No check
+              // reads one, so one that anfra reads as code would pass them all.
+              const code = codeInValue(
+                callerInput,
+                (field) => catalog.textField?.(field) === true,
+              );
+              if (code) throw valueNotData(code);
               // For every caller: a passthrough only to a native function
               // that reads nothing but its arguments.
               // Against BOUND_PLAN_FUNCTIONS alone: the natives the dataset's
@@ -3954,6 +3969,24 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 };
                 // On a hit as on a fresh compile: this request's own proof.
                 await proveFirst(chosen.sql);
+                // What each output may show is decided before anfra runs it
+                // too, not only at the answer's header: a run that fails on a
+                // stored value would answer for a field refused there.
+                // A kept answer keeps what anfra said of its columns.
+                const described: readonly QueryColumn[] | undefined =
+                  keptAnswer?.queryColumns ??
+                  (chosen as Partial<KeptSql>).run?.columns;
+                if (described !== undefined)
+                  await masking?.header(
+                    described.map((column) => ({ ...column })),
+                    keptAnswer?.fields ?? described.map(({ name }) => name),
+                    { aql, input },
+                  );
+                // Then what no output shows: a step anfra computes and drops.
+                await masking?.raising(
+                  { aql, input: callerInput, fromGit },
+                  described !== undefined,
+                );
               }
               let sieve: ReturnType<typeof rowSieve> | undefined;
               let keeps: ReturnType<NonNullable<typeof keepRows>> | undefined;
@@ -4917,9 +4950,25 @@ const rowScopedRaising = (found: RowScopedExpression) =>
     {
       field: found.field,
       value: found.construct,
-      rule: "While a row rule applies to you on a dataset, caller AQL and the code of query input may hold only field and metric references, literals, comparisons, and, or, not, in, is, between, like and ilike with a string literal pattern holding no backslash, the pipe, and the functions count, count_distinct, sum, avg, min, max, the date grains, where, of_all, relative_period, interval (up to 1000 years in all), with_relationships, dimensionalize, exclude_grains, case and coalesce. A structured filter may use a comparison or a pattern operator whose values hold no backslash. Arithmetic, casts, comments, matches and regular expressions, other operator words and other functions are refused: the warehouse may evaluate them on rows outside your rules, and an error would answer for those rows.",
+      rule: "While a row rule applies to you on a dataset, caller AQL and the code of query input may hold only field and metric references, literals, comparisons, and, or, not, in, is, between, like and ilike with a string literal pattern holding no backslash, the pipe, and the functions count, count_distinct, sum, avg, min, max, the date grains, where, of_all, relative_period, interval (up to 1000 years in all), with_relationships, dimensionalize, exclude_grains, case and coalesce. A structured filter may use a comparison or a pattern operator whose values hold no backslash. A number has at most six decimal places and 19 digits, and a quoted text ends on its own line. Arithmetic, casts, comments, matches and regular expressions, other operator words and other functions are refused: the warehouse may evaluate them on rows outside your rules, and an error would answer for those rows.",
       suggestion:
         "Use a governed metric or dimension that computes the value, or filter with plain comparisons on fields; a computation belongs in a definition in git.",
+    },
+  );
+
+/** A filter's value that anfra would read as part of the query (codeInValue). */
+const valueNotData = ({ field, value }: { field: string; value: string }) =>
+  new ServiceError(
+    400,
+    "invalid_query",
+    `${field} holds text the query engine would read as part of the query.`,
+    undefined,
+    {
+      field,
+      value: value.replace(/[\u2028\u2029]/gu, " ").slice(0, 64),
+      rule: "A filter's value holds no `(`, quote or `//` after a `)` unless its field is declared as text, and no line or paragraph separator (U+2028, U+2029).",
+      suggestion:
+        "Give a plain date, period or number, such as 2026-08-01 or last 7 days, and put each further condition in a filter of its own.",
     },
   );
 

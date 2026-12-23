@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +10,7 @@ import { api } from "../../../api/client";
 import { brandQuery, parseBrand } from "../../../shell/brand";
 import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
 import { useDialogs } from "../../../shell/dialog-test";
+import { ownersQuery } from "../ownership";
 import type { Metric } from "../queries";
 import { BudgetView, type BudgetBlock } from "./page";
 import {
@@ -64,6 +69,7 @@ const BUDGET: BudgetBlock = {
   owners_from: ["budget"],
   can_set: true,
   owner_closed: false,
+  waits_for_run: false,
 };
 
 /** The last day of the period a record of a grain attaches to. */
@@ -1857,6 +1863,62 @@ it("sends one dry run, then one write holding every changed cell under the bare 
   expect(container.textContent).toContain("Saved.");
 });
 
+it("asks how the last run went before it says when a saved target is in the plan", async () => {
+  const answer = (waits_for_run: boolean) =>
+    ({ budget: { ...BUDGET, waits_for_run } }) as never;
+  const owners = ownersQuery("shop.net_sales");
+  client.setQueryData(owners.queryKey, answer(false));
+  const Tab = () => (
+    <BudgetView
+      dataset="shop"
+      metric={metric}
+      budget={useQuery(owners).data?.budget ?? BUDGET}
+      search={{ year: 2027 }}
+      onSearch={() => undefined}
+      hasPlan
+      planBreakdowns={[]}
+      now={NOW}
+    />
+  );
+  seed(2027, [record("2027-01-01", "100")]);
+  vi.spyOn(api, "POST").mockResolvedValue(
+    reply({
+      status: "ok",
+      record: null,
+      changes: [],
+      counts: { new: 0, changed: 1, unchanged: 0, total: 1 },
+    }),
+  );
+  // A run failed since the tab opened, which the api is slow to say.
+  const read = Promise.withResolvers<never>();
+  vi.spyOn(api, "GET").mockImplementation((path: string) =>
+    path === "/api/v1/metrics/{name}/owners"
+      ? read.promise
+      : Promise.resolve(reply({ records: [record("2027-01-01", "110.50")] })),
+  );
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <Tab />
+      </QueryClientProvider>,
+    );
+    await Promise.resolve();
+  });
+  await click("Expand all");
+  await type("Target Jan 2027", "110.50");
+  await click("Review changes");
+  await click("Save 1 target");
+  expect(container.textContent).not.toContain("Saved.");
+  await act(async () => {
+    read.resolve(reply(answer(true)));
+    await read.promise;
+  });
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Saved. A run since the last good");
+  });
+  expect(container.textContent).not.toContain("two minutes");
+});
+
 it("shows a refusal on its cell with the code, rule and suggestion", async () => {
   seed(2027, [], actuals([], [], { DK: [], SE: [] }), {
     member: "shop.country",
@@ -2900,6 +2962,17 @@ describe("a month's days", () => {
     });
     expect(container.textContent).toContain("are not saved.");
     expect(container.textContent).toContain("The server did not answer.");
+  });
+
+  it("says when a saved target waits for the next good run", async () => {
+    const waiting = { ...BUDGET, waits_for_run: true };
+    seed(2027, [record("2027-01-01", "120000.25")], actuals([]));
+    await show({ year: 2027 }, { budget: waiting, hasPlan: true });
+    expect(container.textContent).not.toContain("two minutes");
+    expect(container.textContent).toContain("after the next good run");
+    await show({ year: 2027 }, { hasPlan: true });
+    expect(container.textContent).toContain("two minutes");
+    expect(container.textContent).not.toContain("the next good run");
   });
 
   it("tells an owner the action is kept for others", async () => {

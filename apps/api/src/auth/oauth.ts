@@ -549,6 +549,38 @@ async function insertCliClient(pool: Pool, apiResource: string) {
 }
 
 /**
+ * Writes down a grant of a restricted scope, in the transaction that issues it:
+ * its token is signed and has no refresh token, so without this row nothing
+ * could list it. The row stands in the provider's own table of access tokens,
+ * which a revoke, a suspension, a backup and a restore already clear. It only
+ * lists the grant: what holds a request back is the session and the revocation
+ * (authenticate.ts). Its `token` is no digest of the real one and matches
+ * nothing. The person's rows that are past their end go with it.
+ */
+async function listHourGrant(grant: {
+  userId: string;
+  sessionId: string;
+  scopes: readonly string[];
+}): Promise<void> {
+  const transaction = currentAccessTransaction();
+  if (!transaction) throw new Error("Missing device issuance transaction");
+  await transaction.execute(
+    sql`delete from public.oauth_access_token
+        where user_id = ${grant.userId} and client_id = ${CLI_CLIENT_ID}
+          and expires_at <= now() at time zone 'utc'`,
+  );
+  await transaction.execute(
+    sql`insert into public.oauth_access_token
+          (id, token, client_id, session_id, user_id, scopes, created_at, expires_at)
+        values (${randomUUID()}, ${`listed:${randomUUID()}`}, ${CLI_CLIENT_ID},
+          ${grant.sessionId}, ${grant.userId},
+          string_to_array(${grant.scopes.join(" ")}, ' '),
+          clock_timestamp() at time zone 'utc',
+          clock_timestamp() at time zone 'utc' + make_interval(secs => ${ACCESS_TOKEN_SECONDS}))`,
+  );
+}
+
+/**
  * Better Auth's device exchange issues tokens with no session. This one reads
  * the approved row first and issues them for its approving session. A code
  * approved between that read and the exchange's own is refused, never issued
@@ -577,14 +609,24 @@ function withApprovingSession(
         ...input,
         provider: {
           ...input.provider,
-          issueTokens: (issue) => {
+          issueTokens: async (issue) => {
             issuing = true;
             if (sessionId === null)
               throw refusal(
                 "invalid_grant",
                 "Sign in again: the approval raced this poll.",
               );
-            return input.provider.issueTokens({ ...issue, sessionId });
+            const issued = await input.provider.issueTokens({
+              ...issue,
+              sessionId,
+            });
+            if (issue.scopes.some((scope) => RESTRICTED_SCOPES.includes(scope)))
+              await listHourGrant({
+                userId: row?.userId ?? "",
+                sessionId,
+                scopes: issue.scopes,
+              });
+            return issued;
           },
         },
       });
@@ -601,6 +643,17 @@ function withApprovingSession(
         await transaction.execute(
           sql`select id from public."user" where id=${row.userId} for update`,
         );
+        // Then the session, before the code and the tokens that hang on it. A
+        // sign-out locks in that order too: the other way round each would wait
+        // for the other, and Postgres would give up the sign-out.
+        const session = await transaction.execute(
+          sql`select id from public.session where id=${sessionId} for key share`,
+        );
+        if (session.rows.length === 0)
+          throw refusal(
+            "invalid_grant",
+            "Sign in again: the browser session that approved this has ended.",
+          );
         try {
           return { kind: "issued" as const, response: await redeem() };
         } catch (error) {
