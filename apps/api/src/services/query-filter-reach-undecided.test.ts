@@ -110,6 +110,22 @@ it("decides a plain measure, so each undecided case below is its guard's", () =>
   ).toBe(false);
 });
 
+it("carries a filter both ways across a one-to-one join, however written", () => {
+  for (const [cardinality, reaches] of [
+    ["one_to_one", true],
+    ["many_to_one", false],
+  ] as const)
+    expect(
+      filterReaches(
+        shown({ m: "count(dates.month)" }),
+        relationships.map((each) => ({ ...each, cardinality })),
+        dimensions,
+        "m",
+        "orders.channel",
+      ),
+    ).toBe(reaches);
+});
+
 describe("leaves undecided", () => {
   it.each([
     ["keep_grains in pipe form", "orders.amount | keep_grains(orders.channel)"],
@@ -414,7 +430,7 @@ describe("a metric that switches its joins", () => {
       "rates.rate",
     ],
     // One condition over two models: anfra lists the matching rows first, and
-    // a filter on either model changes that list.
+    // a filter on either, or on a model that connects them, changes that list.
     [
       "a condition over two models",
       "returns.cost | where(returns.reason == 'a' and orders.channel == 'b')",
@@ -423,6 +439,36 @@ describe("a metric that switches its joins", () => {
     [
       "a condition over two models in brackets",
       "returns.cost | where((returns.reason == 'a') or (orders.channel == 'b'))",
+      "orders.channel",
+    ],
+    [
+      "a filter between the two models of a condition",
+      "returns.cost | where(rates.rate > 1 and dates.month == 'a')",
+      "orders.channel",
+    ],
+    [
+      "a condition over two models after a list",
+      "returns.cost | where(returns.reason in ['a', 'b'] and orders.channel == 'c')",
+      "orders.channel",
+    ],
+    [
+      "a condition over two models around a switch",
+      "(returns.cost | with_relationships('order_day')) | where(rates.rate > 1 and dates.month == 'a')",
+      "orders.channel",
+    ],
+    [
+      "conditions on two models, one with an aggregate",
+      "returns.cost | where(rates.rate > min(rates.rate), dates.month == 'a')",
+      "orders.channel",
+    ],
+    [
+      "rows grouped by fields of two models",
+      "unique(rates.rate, dates.month) | select(a: returns.cost) | sum(a)",
+      "orders.channel",
+    ],
+    [
+      "a model grouped by fields of two models",
+      "returns | group(rates.rate, dates.month) | select(a: returns.cost) | sum(a)",
       "orders.channel",
     ],
     [
@@ -435,6 +481,28 @@ describe("a metric that switches its joins", () => {
       "count_if(orders.date_id == @(today // )) + returns.cost",
       "returns.reason",
     ],
+    [
+      "a date in brackets that opens a comment",
+      "count_if(orders.date_id == @(today /* )) + returns.cost",
+      "returns.reason",
+    ],
+    [
+      "a comment ended by a line separator",
+      "orders.amount // note\u2028 + returns.cost",
+      "returns.reason",
+    ],
+    [
+      "code in a text",
+      "count_if(orders.channel == '${returns.cost}')",
+      "returns.reason",
+    ],
+    ...["by", "exclude", "keep", "previous", "time_spine"].map(
+      (name): [string, string, string] => [
+        `the function ${name}`,
+        `orders.amount | ${name}(dates.month)`,
+        "returns.reason",
+      ],
+    ),
     [
       "a function written with an exclamation mark",
       "running_total!(orders.amount, dates.month)",

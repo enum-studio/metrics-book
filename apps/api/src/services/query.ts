@@ -1343,8 +1343,8 @@ export function fanOutOnPath(
 
 /**
  * The models a filter on `source` reaches through `relationships`: from the
- * one side to the many side always, and back only across a two-way
- * relationship. fanOutOnPath walks the same steps.
+ * one side to the many side always, and back across a two-way relationship and
+ * across any one-to-one, whose written direction anfra 0.28.0 does not heed.
  */
 export function reachableModels(
   relationships: RelationshipAnswer[],
@@ -1352,10 +1352,13 @@ export function reachableModels(
 ) {
   const reached = new Set([source]);
   for (const model of reached)
-    for (const { from, to, active, direction } of relationships) {
+    for (const { from, to, active, direction, cardinality } of relationships) {
       if (!active) continue;
       if (to.model === model) reached.add(from.model);
-      else if (from.model === model && direction === "two_way")
+      else if (
+        from.model === model &&
+        (direction === "two_way" || cardinality === "one_to_one")
+      )
         reached.add(to.model);
     }
   return reached;
@@ -1379,6 +1382,8 @@ const UNMODELLED_CONTEXT = new Set([
   "time_spine",
 ]);
 const EXCLUDES = new Set(["of_all", "exclude_grains"]);
+/** Functions that list one row for each combination of the fields they name. */
+const GROUPS = new Set(["group", "unique"]);
 /** Operators written as words, which a bracket may follow as it follows a call. */
 const INFIX_WORDS = new Set(
   "and or not in is like ilike match matches between".split(" "),
@@ -1427,16 +1432,22 @@ export type ReachLeaf = {
    * model, as in `orders | group(dates.day) | select(...)`.
    */
   condition: boolean;
+  /**
+   * No model of its own: the metric lists rows across several models, as one
+   * condition over fields of two does. anfra joins them through whatever model
+   * connects them, so a filter on that one counts too, and none is ruled out.
+   */
+  acrossModels?: true;
 };
-type ReachContext = Omit<ReachLeaf, "model">;
+type ReachContext = Omit<ReachLeaf, "model" | "acrossModels">;
 
 /**
  * The models `metric` aggregates, read from the definitions anfra showed, or
  * undefined when its definition uses something this reading does not model.
  * A pipe applies to all before it in its bracket or argument, and a function
  * form to its first argument. `where` conditions select a leaf's rows: a field
- * compared there adds no leaf, and what a call or a metric reads there adds one
- * marked `condition`. `of_all` excludes the fields it names unless it keeps filters,
+ * compared there adds no leaf, what a call or a metric reads there adds one
+ * marked `condition`, and fields of several models one marked `acrossModels`. `of_all` excludes the fields it names unless it keeps filters,
  * and a bare model name is not read; `with_relationships` switches the joins it
  * names, on or off, for what it wraps (`switched`).
  */
@@ -1497,15 +1508,16 @@ export function metricLeaves(
   const tokensOf = (text: string) => {
     const { source, literals } = scanWarningText(text);
     // anfra ends a text or a comment elsewhere than the scan where a backslash,
-    // a line break or a missing quote is in it, so what follows could be hidden.
+    // a line break or a missing quote is in it, so what follows could be hidden;
+    // a $ in a text starts code.
     // Statements, explore blocks, `::` and calls written with ! are not read.
     if (
       /[;{}]|::|\w!\s*\(|(?<![=!<>])=(?!=)/.test(source) ||
-      /@\([^)]*(?:['"]|\/\/)/.test(text) ||
-      /\r(?!\n)/.test(text) ||
+      /@\([^)]*(?:['"]|\/[/*])/.test(text) ||
+      /\r(?!\n)|[\u2028\u2029]/.test(text) ||
       literals.some(([start, end]) => {
         const literal = text.slice(start, end);
-        return !/^(?:'[^'\\\r\n]*'|"[^"\\\r\n]*")$/.test(literal);
+        return !/^(?:'[^'\\$\r\n]*'|"[^"\\$\r\n]*")$/.test(literal);
       })
     )
       unknown = true;
@@ -1522,7 +1534,7 @@ export function metricLeaves(
     }
     return (
       kept.match(
-        /'\w+'|[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?|[(),|:]|[^\s\w(),|:']+|\d\w*/g,
+        /'\w+'|[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?|[(),|:[\]]|[^\s\w(),|:'[\]]+|\d\w*/g,
       ) ?? []
     );
   };
@@ -1546,9 +1558,10 @@ export function metricLeaves(
     let depth = 0,
       from = start;
     for (let at = start; at < end; at++) {
-      if (tokens[at] === "(") depth++;
-      else if (tokens[at] === ")") depth--;
-      else if (depth === 0 && tokens[at] === separator) {
+      const token = tokens[at];
+      if (token === "(" || token === "[") depth++;
+      else if (token === ")" || token === "]") depth--;
+      else if (depth === 0 && token === separator) {
         parts.push([from, at]);
         from = at + 1;
       }
@@ -1752,6 +1765,7 @@ export function metricLeaves(
     const close = closing(tokens, at + 1);
     const argumentRanges = split(tokens, at + 2, close, ",");
     if (UNMODELLED_CONTEXT.has(name)) unknown = true;
+    if (GROUPS.has(name)) grouped(tokens, argumentRanges, context);
     const [first, ...rest] = argumentRanges;
     // The function form is read only around a metric. Without one the call is an
     // argument of a function that applies it, which this reading does not model.
@@ -1769,38 +1783,69 @@ export function metricLeaves(
     const inner = first && modified(name, tokens, rest, context);
     if (first && (inner || name === "where")) {
       segment(tokens, first[0], first[1], inner || context);
-      if (name === "where")
-        for (const range of rest) condition(tokens, range, context);
+      if (name === "where") conditions(tokens, rest, context);
     } else
       for (const [start, end] of argumentRanges)
         segment(tokens, start, end, context);
     return close + 1;
   };
-  /**
-   * A `where` condition. Fields of one model it compares only select rows. For
-   * fields of several, or beside a value read from rows, anfra first lists the
-   * rows that match, and a filter on any of those models changes that list.
-   */
-  const condition = (
-    tokens: string[],
-    range: [number, number],
-    context: ReachContext,
-  ) => {
+  /** The metric lists rows across several models under `context`. */
+  const acrossModels = (context: ReachContext) => {
+    const key = `\0${contextKey(context)}`;
+    const leaf = { model: "", ...context, acrossModels: true as const };
+    leaves.set(key, leaf);
+    recording?.set(key, leaf);
+  };
+  /** A field of each model a stretch names, outside what reads its own rows. */
+  const fieldsIn = (tokens: string[], ranges: [number, number][]) => {
     const fields = new Map<string, string>();
     let rows = false;
-    for (let at = range[0]; at < range[1]; at++) {
-      const token = tokens[at] ?? "";
-      const [model = "", column] = token.split(".");
-      if (definitions.get(token) !== undefined) rows = true;
-      else if (column !== undefined && models.has(model))
-        fields.set(model, token);
-      else if (isCall(tokens, at) && !ROW_FUNCTIONS.has(token))
-        rows ||= !INFIX_WORDS.has(token);
-    }
-    if (fields.size > 1 || (rows && fields.size > 0))
-      for (const field of fields.values())
+    for (const [start, end] of ranges)
+      for (let at = start; at < end; at++) {
+        const token = tokens[at] ?? "";
+        const [model = "", column] = token.split(".");
+        if (definitions.get(token) !== undefined) rows = true;
+        else if (column !== undefined && models.has(model))
+          fields.set(model, token);
+        else if (
+          isCall(tokens, at) &&
+          !ROW_FUNCTIONS.has(token) &&
+          !INFIX_WORDS.has(token)
+        ) {
+          rows = true;
+          at = closing(tokens, at + 1);
+        }
+      }
+    return { fields, rows };
+  };
+  /** Rows grouped by fields of several models are such a list as well. */
+  const grouped = (
+    tokens: string[],
+    ranges: [number, number][],
+    context: ReachContext,
+  ) => {
+    if (fieldsIn(tokens, ranges).fields.size > 1) acrossModels(context);
+  };
+  /**
+   * The conditions one stretch selects by. Fields of one model they compare
+   * only select rows. For one condition over fields of several, or with a value
+   * read from rows beside them, anfra lists the rows that match first.
+   */
+  const conditions = (
+    tokens: string[],
+    ranges: [number, number][],
+    context: ReachContext,
+  ) => {
+    const all = fieldsIn(tokens, ranges);
+    if (
+      (all.rows && all.fields.size > 1) ||
+      ranges.some((range) => fieldsIn(tokens, [range]).fields.size > 1)
+    )
+      acrossModels(context);
+    if (all.rows)
+      for (const field of all.fields.values())
         reference(field, { ...context, condition: true });
-    conditionValues(tokens, range, context);
+    for (const range of ranges) conditionValues(tokens, range, context);
   };
   /**
    * What a condition reads from rows of its own: a call that is no function of
@@ -1858,10 +1903,12 @@ export function metricLeaves(
       const argumentRanges = split(tokens, from + 2, close, ",");
       const next = modified(name, tokens, argumentRanges, inner);
       if (next) inner = next;
-      else
+      else if (name === "where") conditions(tokens, argumentRanges, inner);
+      else {
+        if (GROUPS.has(name)) grouped(tokens, argumentRanges, inner);
         for (const range of argumentRanges)
-          if (name === "where") condition(tokens, range, inner);
-          else segment(tokens, range[0], range[1], inner);
+          segment(tokens, range[0], range[1], inner);
+      }
     }
     if (!operand) return;
     for (let at = operand[0]; at < operand[1];) {
@@ -1940,6 +1987,7 @@ export function filterReaches(
   };
   const dataset = { excluded: new Set<string>(), relationships, uncatalogued };
   const decided = leaves.map((leaf) => {
+    if (leaf.acrossModels) return undefined;
     const reaches = under(leaf, leaf);
     // Which joins and exclusions anfra picks rows under is not modelled, nor
     // whether rows picked otherwise change the number.

@@ -721,16 +721,23 @@ field's model: a filter flows from the one side to the many side, and back only
 across a two-way relationship. The field reaches the metric when it reaches one
 of those models. `of_all` and `exclude_grains` remove the fields they name
 unless they keep filters; `with_relationships` switches the joins it names, on
-or off. A `where` condition on fields of one model adds no model. One condition
-over fields of several, as in `where(dates.month == 'a' and orders.channel ==
-'b')`, or over a field and an aggregate, does: anfra 0.28.0 lists the matching
-rows first, and a filter on either model changes that list. Two conditions side
-by side, `where(a, b)`, do not. A call or a metric in the condition, such as `max(dates.day)`, reads rows of its own, and so does a
-bare model, as in `orders | group(dates.day) | select(...)`. A filter that
+or off. A `where` condition on fields of one model adds no model. A call or a
+metric in a condition, such as `max(dates.day)`, reads rows of its own, and so
+does a bare model, as in `orders | group(dates.day) | select(...)`. A filter that
 reaches only such rows, on the metric's joins or on the dataset's, is left
-undecided. The rule never sees the query's
-literal, so it needs no special case for another value or an `or`. It executes
-no SQL, compares no numbers and reads no warehouse.
+undecided.
+
+A metric that lists rows across several models never says "no effect". anfra
+0.28.0 joins those models through whatever model connects them, so a filter on
+that one counts too. Such a list is one condition over fields of several, as in
+`where(dates.month == 'a' and orders.channel == 'b')`, conditions on several
+beside an aggregate, and a `group` or `unique` over several. Two plain conditions
+side by side, `where(a, b)`, are none. A one-to-one join carries a filter both
+ways, whatever direction is written.
+
+The rule never sees the query's literal, so it needs no special case for another
+value or an `or`. It executes no SQL, compares no numbers and reads no
+warehouse.
 
 The rule answers what anfra's compile answers: a filter reaches a metric when
 `field == null` and `field != null` compile to different SQL. All 11,255
@@ -739,15 +746,16 @@ compiles (`query-warning-decisions-{1,2}.test.ts`). `query-filter-reach.test.ts`
 compiles one case per construct on the pinned anfra, and the pinned halves fail
 with how to re-record when the pin in `stack/compose.yml` moves. A definition
 using something the rule does not model (`of_all_except`, `keep_grains`,
-`dimensionalize`, a period or running-total function, `of_all` or
-`exclude_grains` of a whole model, which on anfra 0.24.0 also drops filters on
-other models' fields, a pipe it cannot parse, a join switched in a form below
-that it does not know, a circular reference, statements or an `explore` block, a
-field written with `::`, a function written with `!`, `where` without a metric,
-or a text, date or comment that anfra may end elsewhere, as one with a
-backslash), a field that could reach the
-metric only through a join the catalog leaves out, and a field that is no dimension of the dataset settle as
-`warnings_not_checked`. No template metric does.
+`dimensionalize`, `by`, `exclude`, `keep`, `previous`, `time_spine`, a period or
+running-total function, `of_all` or `exclude_grains` of a whole model, which on
+anfra 0.24.0 also drops filters on other models' fields, a pipe it cannot parse,
+a join switched in a form below that it does not know, a circular reference,
+statements or an `explore` block, a field written with `::`, a function written
+with `!`, `where` without a metric, or a text, date or comment that anfra may
+end elsewhere, as one with a backslash or a `$`), a field that could reach the
+metric only through a join the catalog leaves out, and a field that is no
+dimension of the dataset settle as `warnings_not_checked`. No template metric
+does.
 
 How a metric switches its joins, each read as anfra 0.28.0 compiles it
 (`query-filter-reach-joins.test.ts`):

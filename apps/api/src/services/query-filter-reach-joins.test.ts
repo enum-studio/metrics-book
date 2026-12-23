@@ -193,7 +193,6 @@ it.each(decided)(
 );
 
 const undecided: Case[] = [
-  // The pipe applies to the returns alone, so the orders keep their day.
   // anfra lists the days with such an order first, so the filter counts.
   [
     "a condition over two models",
@@ -201,6 +200,7 @@ const undecided: Case[] = [
     CHANNEL,
     true,
   ],
+  // The pipe applies to the returns alone, so the orders keep their day.
   [
     "a switch after conditions in brackets",
     `case(when: (${N_ORDERS} > 1) and (${N_RETURNS} > 1) | ${DAY_OFF}, then: 1, else: 0)`,
