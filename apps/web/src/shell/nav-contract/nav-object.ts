@@ -474,8 +474,9 @@ export function navObject(given: NavInput): NavObject {
   const input: NavInput = given.compact
     ? { ...given, open: {}, counts: {} }
     : given;
-  // The api already leaves apps out of a view, so one not yet read hides none.
-  const own = input.person === "person" && input.viewing !== true;
+  // The api already leaves apps out for anyone but a person on their own
+  // account, so a person or a view not yet read hides none.
+  const own = (input.person ?? "person") === "person" && input.viewing !== true;
   // App entries leave before anything counts a group's pages or teams.
   const shell = input.shell && {
     ...input.shell,
@@ -495,7 +496,10 @@ export function navObject(given: NavInput): NavObject {
     section === "" ? input.askedTeam : undefined,
   );
   // Their own space waits until it is known that this is their own view.
-  const space = own && input.viewing === false && sectionOn(ui, "saved");
+  const space =
+    input.person === "person" &&
+    input.viewing === false &&
+    sectionOn(ui, "saved");
   const bookGroup = sectionOn(ui, "book")
     ? groups.find((group) => group.book === true)
     : undefined;

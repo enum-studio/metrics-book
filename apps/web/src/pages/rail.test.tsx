@@ -10,6 +10,7 @@ import { pageFilters } from "./filters";
 import { teamDestination } from "./rail";
 import { close, openAt, PAGE, SHELL, TODAY } from "./test-open";
 import { SAVED, seedSaved } from "../saved/test-saved";
+import { savedQuery } from "../saved/queries";
 
 afterEach(() => {
   close();
@@ -622,6 +623,7 @@ it("reads no badge behind the settings menu, which takes the column", async () =
   for (const queryKey of [
     badgeQuery(badge, filters).queryKey,
     metricQuery("shop.orders").queryKey,
+    savedQuery.queryKey,
   ])
     expect(queries.find({ queryKey })).toBeUndefined();
 });

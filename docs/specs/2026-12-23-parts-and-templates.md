@@ -166,9 +166,12 @@ one, since a name and a number already tell that a private app exists.
 ### D3. Our own navigation is a template on that contract
 
 `side` and `top` read the contract, their settings and what the host hands them, and
-nothing else. The host hands a link by entry id, folding, the team switch, the kit's
-select and the icons by name, which is what the frame's runtime of D4 gives a
-project's drawing. A lint and a test hold that border, as for a block's template.
+nothing else. The host hands a link by entry, folding, the team switch and the icons
+by name, which the frame's runtime of D4 gives a project's drawing too. It also hands
+two things a frame cannot get, as components: the kit's select and the New section
+button. A drawing in a frame has `mb.team(id)` for the first, and P4 names an
+`mb.tool` for the second. A lint and a test hold that border, as for a block's
+template.
 Our navigation then proves the contract every day: if it needs something the
 contract lacks, the contract gets it, and every project's drawing has it too.
 

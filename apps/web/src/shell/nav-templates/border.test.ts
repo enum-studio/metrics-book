@@ -39,6 +39,23 @@ describe("the border of a navigation template", () => {
     expect(await refusals(code)).toEqual(["no-restricted-syntax"]);
   });
 
+  it.each(["self.fetch('/x')", "new Image()", "open('/x')", "top?.focus()"])(
+    "refuses the other name %s",
+    async (code) => {
+      expect(await refusals(`export const run = () => ${code};`)).toEqual([
+        "no-restricted-globals",
+      ]);
+    },
+  );
+
+  it("refuses a link of its own", async () => {
+    expect(
+      await refusals(
+        'export const Out = () => <a href="https://example.com">x</a>;',
+      ),
+    ).toEqual(["no-restricted-syntax"]);
+  });
+
   it("refuses a call and a store", async () => {
     expect(
       await refusals(

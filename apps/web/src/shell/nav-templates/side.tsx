@@ -396,7 +396,7 @@ export function Side({
       ) : (
         <>
           {search && <Search tool={search} side={side} {...drawn} />}
-          <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2">
+          <div className="thin-scroll relative min-h-0 flex-1 overflow-y-auto px-2">
             <div className="pt-2 empty:hidden">
               {nav.teams.length > 0 && <Teams nav={nav} {...drawn} />}
             </div>

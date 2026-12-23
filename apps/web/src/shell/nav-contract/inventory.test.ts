@@ -6,8 +6,9 @@ import type { NavObject, NavPanelId, NavToolId } from "./types";
 import { WORDS } from "./words";
 
 /*
- * Everything the navigation draws today (nav.tsx, pages/rail.tsx,
- * sidebar-folders.tsx, space/rail.tsx and the Guides tree), and where it goes.
+ * Everything the navigation drew before it became a template (nav.tsx,
+ * pages/rail.tsx, sidebar-folders.tsx, space/rail.tsx and the Guides tree),
+ * and where it goes.
  * An entry, a tool or a field must be in the object. A host panel is drawn by
  * the core under or beside the entries; the object only names which one is
  * open.

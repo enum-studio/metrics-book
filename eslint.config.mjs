@@ -53,6 +53,11 @@ export default defineConfig([
           message:
             "A navigation template imports react, lucide-react, ../nav-contract/types, ../nav-contract/words and its own folder. Ask the host for the rest through NavHost (host.ts).",
         })),
+        {
+          selector: "JSXOpeningElement[name.name=/^(a|form|iframe|script)$/]",
+          message:
+            "A navigation template makes no link, form or frame of its own. Draw an entry with mb.Link (host.ts).",
+        },
       ],
       "no-restricted-globals": [
         "error",
@@ -70,6 +75,15 @@ export default defineConfig([
           "window",
           "document",
           "globalThis",
+          // Other names for the window, and ways to send or open.
+          "self",
+          "top",
+          "parent",
+          "frames",
+          "open",
+          "Image",
+          "Worker",
+          "BroadcastChannel",
         ].map((name) => ({
           name,
           message:

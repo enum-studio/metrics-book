@@ -82,7 +82,7 @@ export function focusCurrentSearch(event: MouseEvent<HTMLAnchorElement>) {
 const decoded = (path: string) => path.split("/").map(decodeURIComponent);
 
 /** The route an entry's address opens, as the router knows it. */
-function routeOf(target: NavTarget): LinkOptions {
+export function routeOf(target: NavTarget): LinkOptions {
   if (target === "home") return { to: "/" };
   const href = target.href ?? "/";
   const kind = "kind" in target ? target.kind : undefined;
@@ -318,7 +318,8 @@ export function useNavigation(brand: Brand, compact: boolean, place: NavPlace) {
     navObject(input),
     shell,
     brand,
-    me?.kind === "person" && sectionOn(ui, "inbox"),
+    // Only the column draws a bell; on a phone the top bar has its own.
+    place === "side" && me?.kind === "person" && sectionOn(ui, "inbox"),
   );
   const dark = useShownTheme() === "dark";
   const darkRail = useDarkRail();

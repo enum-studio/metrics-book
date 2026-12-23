@@ -339,6 +339,13 @@ describe("navObject", () => {
     }
   });
 
+  it("hides no app before the person or the view is read", () => {
+    for (const more of [{ person: undefined }, { viewing: undefined }])
+      expect(ids({ ...more, team: "supply" })).toContain(
+        "app:purchasing/orders",
+      );
+  });
+
   it("shows a person's own space only once it is known whose view this is", () => {
     const loading = navObject(input({ viewing: undefined, team: "supply" }));
     expect(flat(loading.entries).map(({ kind }) => kind)).not.toContain(
