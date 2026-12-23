@@ -1,0 +1,18 @@
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal
+
+BUILDS = frozenset({"duckdb"})
+
+
+def build_not_ready(warehouse_type: str) -> Refusal | None:
+    """Why a project of this warehouse type cannot build yet, or None."""
+    if warehouse_type in BUILDS:
+        return None
+    return Refusal(
+        codes.WAREHOUSE_BUILD_NOT_READY,
+        "warehouse.type",
+        warehouse_type,
+        f"Building in {warehouse_type} and serving from DuckDB is not ready in "
+        "this version.",
+        "Use warehouse.type: duckdb.",
+    )

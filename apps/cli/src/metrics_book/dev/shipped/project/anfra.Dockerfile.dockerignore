@@ -2,7 +2,6 @@
 *
 !semantic
 semantic/**
-!stack.yml
 !semantic/**/*.[aA][mM][lL]
 !semantic/metric_tree.schema.json
 semantic/**/*.[aA][mM][lL]/*
@@ -34,6 +33,3 @@ secrets/*
 **/.git
 **/.env*
 **/*.key
-
-# The optional gateway is deployed beside the images.
-compose.warehouse_gateway.yml

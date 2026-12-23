@@ -36,8 +36,6 @@ apps/cli/src/metrics_book/project/warehouse_traits.yml @mbrummerstedt
 apps/cli/src/metrics_book/project/warehouse_traits.py @mbrummerstedt
 apps/cli/src/metrics_book/remote/    @mbrummerstedt
 stack/compose.yml                    @mbrummerstedt
-stack/compose.warehouse_gateway.yml  @mbrummerstedt
-stack/runner/src/metrics_book_runner/warehouse_gateway.py @mbrummerstedt
 stack/postgres/                      @mbrummerstedt
 stack/secrets/                       @mbrummerstedt
 stack/project/                       @mbrummerstedt
@@ -109,10 +107,6 @@ docs/decisions/monitoring.md         @mbrummerstedt
 .gitleaksignore                      @mbrummerstedt
 .semgrep-exceptions.yml              @mbrummerstedt
 .semgrep/                            @mbrummerstedt
-apps/cli/src/metrics_book/assets/compose.warehouse_gateway.yml @mbrummerstedt
-apps/cli/src/metrics_book/assets/stack/runner/src/metrics_book_runner/warehouse_gateway.py @mbrummerstedt
-examples/ecommerce/compose.warehouse_gateway.yml @mbrummerstedt
-examples/ecommerce/.metrics_book/stack/runner/src/metrics_book_runner/warehouse_gateway.py @mbrummerstedt
 stack/runner/src/metrics_book_runner/warehouses/run_schemas.py @mbrummerstedt
 apps/cli/src/metrics_book/checks/cerbos.py @mbrummerstedt
 apps/cli/src/metrics_book/checks/   @mbrummerstedt

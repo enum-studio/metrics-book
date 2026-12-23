@@ -2,7 +2,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from metrics_book.upgrade import format_2, format_3, format_4
+from metrics_book.upgrade import format_2, format_3, format_4, format_5
 
 
 @dataclass(frozen=True)
@@ -22,4 +22,5 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(from_format=1, apply=format_2.migrate, describe=format_2.describe),
     Migration(from_format=2, apply=format_3.migrate, describe=format_3.describe),
     Migration(from_format=3, apply=format_4.migrate, describe=format_4.describe),
+    Migration(from_format=4, apply=format_5.migrate, describe=format_5.describe),
 )

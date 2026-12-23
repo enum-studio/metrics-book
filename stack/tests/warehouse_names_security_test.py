@@ -17,7 +17,6 @@ ALLOWLIST = (
     "apps/cli/src/metrics_book/dbt_rules/dialect.py",
     "apps/cli/src/metrics_book/dbt_rules/dialect_functions/bigquery.txt",
     "apps/cli/src/metrics_book/dbt_rules/dialect_functions/snowflake.txt",
-    "apps/cli/src/metrics_book/anfra_check/dialect.py",
     "stack/project/jobs.Dockerfile",
     "apps/cli/src/metrics_book/dev/shipped/project/jobs.Dockerfile",
     # These bundled standards document the portable forms and the storage
@@ -34,19 +33,19 @@ ALLOWLIST = (
 # before the name search, and the type-comparison scan reads the whole file.
 DISPATCH_MACRO_FILES = ("apps/cli/src/metrics_book/assets/project/json_values.sql",)
 DISPATCH_MACRO_DEFINITION = re.compile(
-    rb"{%[-+]?\s*macro\s+(?:bigquery|snowflake|duckdb|postgres)__\w+"
+    rb"{%[-+]?\s*macro\s+(?:bigquery|snowflake|duckdb)__\w+"
 )
 # Files exempt from the bigquery and snowflake name search only. The
 # type-comparison scan still reads them, so their pinned lines below bite.
-NAME_SEARCH_ALLOWLIST = ("apps/cli/src/metrics_book/dbt_profile.py",)
+NAME_SEARCH_ALLOWLIST = (
+    "apps/cli/src/metrics_book/dbt_profile.py",
+    # The format 4 to 5 migration names the types and the settings it rewrites.
+    "apps/cli/src/metrics_book/upgrade/format_5.py",
+)
 # Narrow exceptions for comparisons against "duckdb" or "postgres", each pinned
 # to the exact text of the lines it may match, so a new switch in the same file
 # is still caught. Each is a real rule 11 gap reported for follow-up.
 TYPE_COMPARISON_ALLOWLIST = {
-    # The dbt profile writer's own --warehouse choice picks which profile to write.
-    "apps/cli/src/metrics_book/dbt_profile.py": (
-        'if arguments.warehouse == "duckdb":',
-    ),
     # A dbt pre-hook macro that runs only where dbt's adapter is DuckDB.
     "apps/cli/src/metrics_book/assets/project/profiling.sql": (
         '{%- if target.type == "duckdb"',
@@ -67,6 +66,8 @@ TYPE_COMPARISON_ALLOWLIST = {
         # Format 4 renamed DuckLake's partition key on duckdb projects only.
         'duckdb = _warehouse_type(root) == "duckdb"',
     ),
+    # The format 4 to 5 migration moves a project off the type format 5 dropped.
+    "apps/cli/src/metrics_book/upgrade/format_5.py": ('postgres = kind == "postgres"',),
 }
 TYPE_COMPARISON = re.compile(
     rb"""(?:type|warehouse|kind|adapter)\w*(?:\s*\([^()\n]*\))?\s*(?:==|!=|\bnot\s+in\b|\bin\b)\s*[(\[{]?\s*["'](?:duckdb|postgres)["']"""
@@ -340,12 +341,11 @@ def test_a_name_search_exempt_file_still_gets_the_type_comparison_scan(
     for area in ("stack/runner/src", "apps/api/src", "apps/web/src", "apps/cli/src"):
         (tmp_path / area).mkdir(parents=True)
     relative = NAME_SEARCH_ALLOWLIST[0]
-    (line,) = TYPE_COMPARISON_ALLOWLIST[relative]
     path = tmp_path / relative
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"    {line}\n    kind = 'bigquery'\n")
+    path.write_text("    kind = 'bigquery'\n")
     assert warehouse_name_hits(tmp_path) == []
-    path.write_text(f"    {line}\n    if warehouse.type == 'postgres':\n")
+    path.write_text("    if warehouse.type == 'postgres':\n")
     assert warehouse_name_hits(tmp_path) == [relative]
 
 

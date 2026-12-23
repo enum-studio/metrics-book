@@ -201,7 +201,7 @@ def test_a_compile_for_another_warehouse_is_refused(
 ) -> None:
     root, compiled = project
     monkeypatch.setattr(
-        model_domains_catalog, "project_warehouse", lambda _: "postgres"
+        model_domains_catalog, "project_warehouse", lambda _: "bigquery"
     )
 
     assert _decide(root, compiled, tmp_path / "out") == 1

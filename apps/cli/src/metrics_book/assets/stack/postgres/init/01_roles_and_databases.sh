@@ -4,14 +4,14 @@
 # /docker-entrypoint-initdb.d once, as the superuser, on an empty data
 # directory; a restart does not run them again.
 #
-# The server's own POSTGRES_DB must be neither metrics_book nor warehouse,
-# since this script creates both.
+# The server's own POSTGRES_DB must not be metrics_book, since this script
+# creates it.
 #
 # Passwords reach psql through \getenv, so none is on a command line or in the
 # SQL text psql echoes when a statement fails.
 set -euo pipefail
 
-for name in MIGRATOR_PASSWORD API_RW_PASSWORD AUDIT_WRITER_PASSWORD JOBS_RW_PASSWORD WAREHOUSE_PASSWORD WAREHOUSE_PUBLISHER_PASSWORD WAREHOUSE_READER_PASSWORD WAREHOUSE_DIAGNOSTICS_PASSWORD BENCHMARK_OWNER_PASSWORD BACKUP_READER_PASSWORD POSTGRES_EXPORTER_PASSWORD; do
+for name in MIGRATOR_PASSWORD API_RW_PASSWORD AUDIT_WRITER_PASSWORD JOBS_RW_PASSWORD BACKUP_READER_PASSWORD POSTGRES_EXPORTER_PASSWORD; do
   if [[ -z "${!name:-}" ]]; then
     echo "$name is not set" >&2
     exit 1
@@ -23,11 +23,6 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" << '
 \getenv api_rw_password API_RW_PASSWORD
 \getenv audit_writer_password AUDIT_WRITER_PASSWORD
 \getenv jobs_rw_password JOBS_RW_PASSWORD
-\getenv warehouse_password WAREHOUSE_PASSWORD
-\getenv warehouse_publisher_password WAREHOUSE_PUBLISHER_PASSWORD
-\getenv warehouse_reader_password WAREHOUSE_READER_PASSWORD
-\getenv warehouse_diagnostics_password WAREHOUSE_DIAGNOSTICS_PASSWORD
-\getenv benchmark_owner_password BENCHMARK_OWNER_PASSWORD
 \getenv backup_reader_password BACKUP_READER_PASSWORD
 \getenv postgres_exporter_password POSTGRES_EXPORTER_PASSWORD
 \getenv bootstrap_database POSTGRES_DB
@@ -39,20 +34,6 @@ grant access_owner to migrator with inherit false, set true;
 create role api_rw login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'api_rw_password';
 create role audit_writer login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'audit_writer_password';
 create role jobs_rw login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'jobs_rw_password';
-create role warehouse login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'warehouse_password';
--- The runner's publisher seals and prunes generations and nothing else
--- (04_publication.sql). It is a member of no role and no role is a member of
--- it, so the project login can neither become it nor end its sessions.
-create role warehouse_publisher login noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'warehouse_publisher_password';
-
--- anfra and an operator's explain log in as warehouse_reader, which reads the
--- served marts and nothing else: publish grants it the views in schema marts,
--- which read their run's tables with the warehouse role's rights. It owns
--- nothing and is a member of no role, so it cannot take on the owner's rights.
-create role warehouse_reader login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'warehouse_reader_password';
-
-create role warehouse_diagnostics login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'warehouse_diagnostics_password';
-create role benchmark_owner login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'benchmark_owner_password';
 create role backup_reader login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'backup_reader_password';
 create role postgres_exporter login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'postgres_exporter_password';
 -- pg_monitor can see activity text. Confine this trusted credential to the
@@ -62,19 +43,13 @@ grant pg_monitor to postgres_exporter;
 -- The migrator owns the app database, so it owns every table the migrations
 -- make; the other roles get only what the grants migration hands them.
 create database metrics_book owner migrator;
-create database warehouse owner warehouse;
-create database warehouse_benchmark owner benchmark_owner;
 
 -- public holds connect and temporary on a new database by default. Taking all
--- of it back means a role reaches a database only when named here: the
--- warehouse role cannot open the app database, nor the app roles the
--- warehouse. An owner keeps every right on its own database.
+-- of it back means a role reaches a database only when named here. An owner
+-- keeps every right on its own database.
 revoke all on database metrics_book from public;
-revoke all on database warehouse from public;
-revoke all on database warehouse_benchmark from public;
 revoke all on database :"bootstrap_database", template1 from public;
 grant connect on database metrics_book to api_rw, audit_writer, jobs_rw, backup_reader, postgres_exporter;
-grant connect on database warehouse to warehouse_publisher, warehouse_reader, warehouse_diagnostics;
 
 -- The official entrypoint restarts Postgres after initialization, activating
 -- the preload without a wrapper or a change to existing volumes.
@@ -83,7 +58,8 @@ SQL
 
 # Postgres 15 and later no longer let public create in schema public; said
 # again here so the rule does not rest on a default.
-for database in metrics_book warehouse warehouse_benchmark; do
+# shellcheck disable=SC2043 # one database today; a second is one more word
+for database in metrics_book; do
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$database" \
     --command 'revoke create on schema public from public'
 done
@@ -119,34 +95,4 @@ grant select on all sequences in schema public to backup_reader;
 alter default privileges for role migrator grant usage on schemas to backup_reader;
 alter default privileges for role migrator grant select on tables to backup_reader;
 alter default privileges for role migrator grant select on sequences to backup_reader;
-SQL
-
-# anfra and every operator's explain log in as warehouse_reader, and a role may
-# signal and watch its own sessions. So in the warehouse public may not end,
-# cancel or read another session, nor write WAL that a rollback cannot take
-# back. Schema public is the owner's alone, as database owner: a function the
-# owner leaves there, security definer or not, is out of the reader's reach.
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname warehouse << 'SQL'
-revoke execute on function pg_terminate_backend(integer, bigint) from public;
-revoke execute on function pg_cancel_backend(integer) from public;
-revoke execute on function pg_logical_emit_message(boolean, text, text, boolean) from public;
-revoke execute on function pg_logical_emit_message(boolean, text, bytea, boolean) from public;
--- The view reads these two, and either alone shows a session's SQL.
-revoke select on pg_stat_activity from public;
-revoke execute on function pg_stat_get_activity(integer) from public;
-revoke execute on function pg_stat_get_backend_activity(integer) from public;
-revoke all on schema public from public;
-
--- dbt-postgres ends an interrupted run's queries with pg_terminate_backend.
--- The owner is a member of no other role, warehouse_reader included, so it
--- can signal its own sessions only.
-grant execute on function pg_terminate_backend(integer, bigint) to warehouse;
-grant execute on function pg_cancel_backend(integer) to warehouse;
-
--- Defaults apply only to objects made by the warehouse owner, including
--- future schemas; the marts-only warehouse_reader gains nothing here.
-grant usage on schema public to warehouse_diagnostics;
-grant select on all tables in schema public to warehouse_diagnostics;
-alter default privileges for role warehouse grant usage on schemas to warehouse_diagnostics;
-alter default privileges for role warehouse grant select on tables to warehouse_diagnostics;
 SQL

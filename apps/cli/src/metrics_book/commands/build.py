@@ -1,7 +1,7 @@
 """mb build: the project's images, tagged with its commit."""
 
 from dataclasses import asdict
-from typing import Annotated, Literal
+from typing import Annotated
 
 import typer
 
@@ -21,7 +21,6 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing, sentence
 from metrics_book.project import ProjectError, as_refusal
-from metrics_book.project.warehouse_traits import warehouse_gateway
 from metrics_book.secrets import SecretsError
 
 executor: Executor = SubprocessExecutor()
@@ -41,8 +40,6 @@ executor: Executor = SubprocessExecutor()
         codes.SECRETS_REFUSED,
         *codes.CODEOWNERS_PARSE,
         codes.SYNC_ADAPTER_UNREGISTERED,
-        codes.BUILD_TARGET_REQUIRES_POSTGRES,
-        codes.BUILD_TARGET_REQUIRES_ENV,
         codes.BUILD_DBT_PATH_OUTSIDE,
         codes.BUILD_UNCOMMITTED_FILES,
         *(code for code in codes.SYNC_DELIVERY_REFUSALS if code not in codes.BRAND),
@@ -54,9 +51,6 @@ executor: Executor = SubprocessExecutor()
 )
 def command(
     core: CoreOption = None,
-    target: Annotated[
-        Literal["compose", "railway"], typer.Option(help="Deployment target.")
-    ] = "compose",
     platform: Annotated[str | None, typer.Option(help="Docker build platform.")] = None,
     json_output: JsonOption = False,
 ) -> None:
@@ -67,18 +61,12 @@ def command(
     every container of a deployment runs the same commit. Commit first: a project
     file that goes into an image and is not as that commit has it is refused. In the
     core's checkout it builds the core's api and jobs images first and builds
-    examples/ecommerce. Prints the four MB_*_IMAGE values compose reads. A warehouse
-    needing outbound queries also prints
-    COMPOSE_FILE=compose.yml:compose.warehouse_gateway.yml for deployment.
+    examples/ecommerce. Prints the four MB_*_IMAGE values compose reads.
     The api image also carries the brand: brand.json,
     palette.css, the logo, the mark and every icon made from the mark. A brand
     that fails its checks stops the build before any image is made.
 
-    --target railway requires warehouse.type: postgres and secrets.provider: env.
-    It adds a fifth image, postgres, with the role init scripts, and bakes anfra's
-    password-free data source and Cerbos's config into their images. No serve_init
-    service is needed. Jobs and postgres need RAILWAY_RUN_UID=0; jobs needs
-    BUILD_ARTIFACTS_URI under /tmp. --platform passes through to every Docker build.
+    --platform passes through to every Docker build.
 
     build.core_version_mismatch means stack.core differs from this mb's version.
     build.core_image_unavailable means a core image is neither local nor in the
@@ -107,9 +95,7 @@ def command(
     workspace = workspace_here(core)
     try:
         validate_project_build(workspace.project)
-        images = build_images(
-            workspace, executor, target=target, platform=platform, committed=True
-        )
+        images = build_images(workspace, executor, platform=platform, committed=True)
     except ProjectError as error:
         raise as_refusal(error, exit_code=1) from error
     except SecretsError as error:
@@ -138,17 +124,6 @@ def command(
         if not json_output:
             for refusal in refusals:
                 typer.echo(f"warning: {sentence(refusal)}", err=True)
-    if warehouse_gateway(workspace.project.stack.warehouse.type):
-        environment["COMPOSE_FILE"] = "compose.yml:compose.warehouse_gateway.yml"
-        details["compose_file"] = environment["COMPOSE_FILE"]
-    if target == "railway":
-        details["railway"] = [
-            "No serve_init service is needed.",
-            "jobs and postgres need RAILWAY_RUN_UID=0 for root-owned Railway volumes.",
-            "jobs needs BUILD_ARTIFACTS_URI under /tmp, for example file:///tmp/build/artifacts.",
-            "jobs needs LOAD_SCRATCH_URI on a writable disk volume, not /tmp:"
-            " dlt's files there count against memory.",
-        ]
     emit(
         "build",
         Result(details=details),

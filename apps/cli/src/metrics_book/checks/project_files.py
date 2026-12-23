@@ -57,6 +57,7 @@ from metrics_book.project.source_docs import relative as source_doc_path
 from metrics_book.project.syncs import load_syncs
 from metrics_book.project.warehouse_drops import FILE as DROPS_FILE
 from metrics_book.project.warehouse_drops import DropsError, load_drops
+from metrics_book.project.warehouse_ready import build_not_ready
 from metrics_book.project.warehouse_traits import warehouse_keeps_raw_lake
 from metrics_book.project.writes import SCHEMAS as WRITE_SCHEMAS
 from metrics_book.project.writes import read_writes
@@ -408,6 +409,9 @@ def main(argv: list[str] | None = None) -> int:
                         }
                     )
                 )
+            if not_ready := build_not_ready(project.stack.warehouse.type):
+                failed = True
+                print(json.dumps({"file": str(home / STACK_FILE), **asdict(not_ready)}))
             for index, schedule in enumerate(project.stack.schedules):
                 if refusal := maintenance_refusal(schedule, index):
                     failed = True

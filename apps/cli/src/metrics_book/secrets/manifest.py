@@ -241,7 +241,6 @@ PROJECT_RESERVED_NAMES = (
     "MB_DEMO_MIN_FREE_DISK_PERCENT",
     "SYNC_GRANT_CONSUMER_PASSWORD",
     "SYNC_RESULT_WRITER_PASSWORD",
-    "WAREHOUSE_EXPORT_READER_PASSWORD",
     "MB_TEXTFILES_PATH",
     # The runner sets these for its own children: dlt's config and state
     # folders, dlt telemetry off, and the marts root it hands over.
@@ -538,9 +537,7 @@ def load_manifest(project_root: Path) -> SecretsManifest:
     if syncs_enabled or has_connection_actions(project_root) or notifications_enabled:
         required.add("SYNC_GRANT_DATABASE_URL")
     if syncs_enabled:
-        required.update(
-            {"SYNC_RESULT_WRITER_DATABASE_URL", "WAREHOUSE_EXPORT_READER_DATABASE_URL"}
-        )
+        required.add("SYNC_RESULT_WRITER_DATABASE_URL")
     core = tuple(
         replace(secret, required=True) if secret.name in required else secret
         for secret in core
@@ -586,12 +583,6 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
             if not re.fullmatch(name_pattern, name, flags=re.IGNORECASE | re.ASCII):
                 raise ManifestNameError(
                     path, number, f"fails the pattern rule {json.dumps(name_pattern)}"
-                )
-            if not core and re.fullmatch(
-                r"WAREHOUSE_[A-Z0-9]+_READER_(CREDENTIALS_JSON|PRIVATE_KEY)", name
-            ):
-                raise ManifestNameError(
-                    path, number, "reader credential names belong to core.yml only"
                 )
             if not core and name in WAREHOUSE_DBT_SECRETS:
                 raise ManifestNameError(

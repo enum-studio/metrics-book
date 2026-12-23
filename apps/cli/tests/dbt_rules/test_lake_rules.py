@@ -130,10 +130,10 @@ def test_sorted_by_passes_the_date_order_rule_without_a_final_order_by() -> None
 
 
 def test_sorted_by_counts_only_on_duckdb() -> None:
-    # Postgres ignores the key, so the rows stay unordered there.
+    # Another adapter ignores the key, so the rows stay unordered there.
     rule_id = "models.date_ordered_prefixes"
     config = {"sorted_by": "order_created_date"}
-    found = manifest(code=UNORDERED, config=config, adapter="postgres")
+    found = manifest(code=UNORDERED, config=config, adapter="snowflake")
     assert rule(found, rule_id) != []
 
 
@@ -141,8 +141,8 @@ def test_the_project_s_stack_names_the_warehouse_not_the_harness(
     tmp_path: Path,
 ) -> None:
     # The rules harness parses every project with a duckdb profile, so a
-    # postgres project's manifest says duckdb; its stack.yml decides.
-    (tmp_path / "stack.yml").write_text("warehouse:\n  type: postgres\n")
+    # snowflake project's manifest says duckdb; its stack.yml decides.
+    (tmp_path / "stack.yml").write_text("warehouse:\n  type: snowflake\n")
     sorted_only = manifest(code=UNORDERED, config={"sorted_by": "order_created_date"})
     view = manifest(config={"materialized": "view"})
     ids = ("models.date_ordered_prefixes", "dbt_rules.mart_materialization")
@@ -182,8 +182,8 @@ def test_a_view_outside_marts_or_off_duckdb_passes() -> None:
     view = {"materialized": "view"}
     inside = manifest("int_orders__lines", folder="intermediate", config=view)
     assert rule(inside, "dbt_rules.mart_materialization") == []
-    postgres = manifest(config=view, adapter="postgres")
-    assert rule(postgres, "dbt_rules.mart_materialization") == []
+    snowflake = manifest(config=view, adapter="snowflake")
+    assert rule(snowflake, "dbt_rules.mart_materialization") == []
 
 
 def test_the_date_order_refusal_offers_sorted_by_first() -> None:

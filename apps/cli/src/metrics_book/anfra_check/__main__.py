@@ -25,9 +25,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("paths", nargs="+", type=Path)
     parser.add_argument(
-        "--dialect", help="compile golden queries offline in this SQL dialect"
-    )
-    parser.add_argument(
         "--config-only",
         action="store_true",
         help="Check core-owned repo settings without starting anfra",
@@ -42,9 +39,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             finding
             for root in roots
             for finding in (
-                config_findings(root)
-                if arguments.config_only
-                else check_root(root, arguments.dialect)
+                config_findings(root) if arguments.config_only else check_root(root)
             )
         ]
     except AnfraCheckError as error:

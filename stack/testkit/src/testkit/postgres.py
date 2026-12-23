@@ -26,8 +26,6 @@ PASSWORDS = {
     "api_rw": "api_rw_test",
     "audit_writer": "audit_writer_test",
     "jobs_rw": "jobs_rw_test",
-    "warehouse": "warehouse_test",
-    "warehouse_reader": "warehouse_reader_test",
 }
 TEST_WAIT_SECONDS = 300
 
@@ -199,7 +197,7 @@ class Database:
         """The URL a container reaches this server at once both are on a
         network from joined(). A Linux engine cannot route a container to a
         port published on the host's 127.0.0.1, which is all url() names.
-        dbname picks another database on the server, such as warehouse."""
+        dbname picks another database on the server."""
         return (
             f"postgresql://{role}:{PASSWORDS[role]}@{self.network_alias}:5432/"
             f"{dbname or self.dbname}"
@@ -299,14 +297,7 @@ def container_network(database: Database) -> Iterator[str]:
 
 
 # Maintenance roles use throwaway test credentials shared by the worker fixture.
-MAINTENANCE_ROLES = (
-    "warehouse_diagnostics",
-    "benchmark_owner",
-    "restore_owner",
-    "backup_reader",
-    "postgres_exporter",
-    "warehouse_publisher",
-)
+MAINTENANCE_ROLES = ("restore_owner", "backup_reader", "postgres_exporter")
 
 
 def start_database(

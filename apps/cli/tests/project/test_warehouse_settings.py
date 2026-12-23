@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -8,13 +9,14 @@ from typer.testing import CliRunner
 
 from metrics_book.cli import app
 from metrics_book.project import ProjectError, parse_stack, parse_yaml
+from metrics_book.project.warehouse_ready import build_not_ready
 from metrics_book.project.warehouse_spend import manual_run_limit
+from metrics_book.upgrade.stack_file import GONE_SETTINGS
 
 SETTINGS = {
     "bigquery": {
         "project": "sample",
         "location": "EU",
-        "reader_service_account": "reader",
         "max_bytes_billed_per_query": 1,
         "max_chain_runs_per_day": 24,
     },
@@ -24,8 +26,6 @@ SETTINGS = {
         "warehouse": "sample",
         "owner_user": "owner",
         "owner_role": "owner",
-        "reader_user": "reader",
-        "reader_role": "reader",
         "statement_timeout_seconds": 1,
         "max_chain_runs_per_day": 24,
     },
@@ -52,10 +52,7 @@ def test_hourly_chain_refuses_four_daily_runs() -> None:
 
 @pytest.mark.parametrize("kind", SETTINGS)
 def test_cloud_settings_load_and_reject_unknown_keys(kind: str) -> None:
-    settings = SETTINGS[kind] | {
-        "threads": 2,
-        "extra_outbound_hosts": ["proxy.example.com"],
-    }
+    settings = SETTINGS[kind] | {"threads": 2}
     assert parse_stack(stack_text(kind, settings)).warehouse.settings == settings
     with pytest.raises(ProjectError, match=r"warehouse.settings.typo: unknown key"):
         parse_stack(stack_text(kind, settings | {"typo": 1}))
@@ -90,22 +87,42 @@ def test_budget_and_threads_are_positive_integers(
 
 
 @pytest.mark.parametrize(
-    "host", ["https://example.com", "bad_host", "*.example.com", "host:443", ""]
+    ("kind", "key"),
+    [(kind, key) for kind in SETTINGS for key in sorted(GONE_SETTINGS)],
 )
-def test_extra_hosts_are_hostnames(host: str) -> None:
-    with pytest.raises(ProjectError, match="extra_outbound_hosts"):
-        parse_stack(
-            stack_text(
-                "bigquery", SETTINGS["bigquery"] | {"extra_outbound_hosts": [host]}
-            )
-        )
+def test_a_setting_of_a_serving_cloud_warehouse_is_unknown(kind: str, key: str) -> None:
+    with pytest.raises(ProjectError, match=f"warehouse.settings.{key}: unknown key"):
+        parse_stack(stack_text(kind, SETTINGS[kind] | {key: "reader"}))
 
 
-@pytest.mark.parametrize("kind", ["duckdb", "postgres"])
-def test_legacy_settings_and_unbudgeted_crons_are_unchanged(kind: str) -> None:
+def test_postgres_is_no_warehouse_type() -> None:
+    with pytest.raises(ProjectError, match=r"warehouse.type:"):
+        parse_stack(stack_text("postgres", {}))
+
+
+@pytest.mark.parametrize("kind", ["duckdb", *SETTINGS])
+def test_only_duckdb_builds_in_this_version(kind: str) -> None:
+    refusal = build_not_ready(kind)
+
+    if kind == "duckdb":
+        assert refusal is None
+        return
+    assert refusal is not None
+    assert asdict(refusal) == {
+        "code": "warehouse.build_not_ready",
+        "field": "warehouse.type",
+        "value": kind,
+        "rule": (
+            f"Building in {kind} and serving from DuckDB is not ready in this version."
+        ),
+        "suggestion": "Use warehouse.type: duckdb.",
+    }
+
+
+def test_duckdb_settings_and_unbudgeted_crons_are_unchanged() -> None:
     settings = {"arbitrary": {"nested": True}}
     assert (
-        parse_stack(stack_text(kind, settings, "99 * * * *")).warehouse.settings
+        parse_stack(stack_text("duckdb", settings, "99 * * * *")).warehouse.settings
         == settings
     )
 
@@ -124,15 +141,6 @@ def test_each_chain_rounds_up_and_non_billing_core_jobs_do_not_count(job: str) -
         parse_stack(yaml.safe_dump(document))
 
 
-def test_gateway_traits_default_to_false() -> None:
-    from metrics_book.project.warehouse_traits import warehouse_gateway
-
-    assert all(warehouse_gateway(kind) for kind in SETTINGS)
-    assert not any(
-        warehouse_gateway(kind) for kind in ("duckdb", "postgres", "unknown")
-    )
-
-
 def test_warehouse_traits_keep_reserved_names_keyed_by_warehouse() -> None:
     from metrics_book.project.warehouse_traits import warehouse_traits
     from metrics_book.secrets.manifest import (
@@ -143,7 +151,6 @@ def test_warehouse_traits_keep_reserved_names_keyed_by_warehouse() -> None:
     traits = warehouse_traits()
     assert {kind: trait.dbt_secret_names for kind, trait in traits.items()} == {
         "duckdb": (),
-        "postgres": ("DBT_ENV_SECRET_WAREHOUSE_PASSWORD",),
         "snowflake": ("DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY",),
         "bigquery": (
             "DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY",
@@ -197,7 +204,7 @@ def test_cloud_stack_file_selects_the_jobs_extra(
     assert core_images(workspace).jobs_extra == kind
 
 
-@pytest.mark.parametrize("key", ["project", "location", "reader_service_account"])
+@pytest.mark.parametrize("key", ["project", "location"])
 @pytest.mark.parametrize(
     "value",
     [
@@ -221,7 +228,7 @@ def test_settings_refuse_templates_and_delimiters(key: str, value: str) -> None:
 
 
 @pytest.mark.parametrize("key", ["project", "location"])
-def test_only_reader_setting_can_contain_at(key: str) -> None:
+def test_no_plain_setting_can_contain_at(key: str) -> None:
     with pytest.raises(ProjectError, match=key):
         parse_stack(stack_text("bigquery", SETTINGS["bigquery"] | {key: "a@b"}))
 

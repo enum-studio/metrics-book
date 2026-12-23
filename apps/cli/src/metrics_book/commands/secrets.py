@@ -1095,9 +1095,9 @@ def provision_passwords(
 
     --enable-delivery prepares only the roles the reviewed project uses, without
     contacting Postgres. Connection actions and notifications need only the
-    grant consumer. Syncs also need the result writer, and Postgres syncs the
-    export reader. Recreate Postgres with the generated override, then a person
-    runs its /docker-entrypoint-initdb.d/activate_sender script explicitly.
+    grant consumer. Syncs also need the result writer. Recreate Postgres with the
+    generated override, then a person runs its
+    /docker-entrypoint-initdb.d/activate_sender script explicitly.
 
     Example: mb secrets provision --host-env /etc/metrics-book/shop.env --dry-run --json
     """

@@ -241,6 +241,6 @@ def test_a_pipeline_yml_that_is_refused_is_reported_once(tmp_path: Path) -> None
 def test_a_raw_lake_on_another_warehouse_is_refused(tmp_path: Path) -> None:
     root = package(tmp_path, "store: lake\n")
 
-    (finding,) = raw_lake_findings(root, "postgres")
+    (finding,) = raw_lake_findings(root, "bigquery")
 
     assert finding["field"] == "pipelines/shop/pipeline.yml:store"

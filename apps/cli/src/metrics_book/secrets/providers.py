@@ -181,13 +181,9 @@ def internal_model(
     services = {name: core["services"][name] for name in ("anfra", "serve_init")}
     for service in services.values():
         service.pop("depends_on")
-    services["anfra"]["environment"]["PGPASSWORD"] = None
-    services["serve_init"]["environment"]["WAREHOUSE_READER_DATABASE_URL"] = None
     return {
         "services": services,
-        "networks": {
-            name: core["networks"][name] for name in ("query", "warehouse", "data")
-        },
+        "networks": {name: core["networks"][name] for name in ("query", "data")},
         "volumes": {
             name: core["volumes"][name]
             for name in ("marts", "anfra_config", "anfra_scratch")

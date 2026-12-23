@@ -700,7 +700,6 @@ def measure_memory(
     idle_seconds: int = 900,
     sample_seconds: int = 5,
     scale: Decimal = Decimal("1"),
-    warehouses: tuple[str, ...] = ("duckdb", "postgres"),
 ) -> dict[str, Any]:
     """Write measured evidence, or a failed report, using disposable sample stacks."""
     if (
@@ -712,14 +711,8 @@ def measure_memory(
         raise ValueError(
             "durations need nonnegative warmup and whole positive sample intervals"
         )
-    if (
-        not scale.is_finite()
-        or scale != Decimal("1")
-        or not warehouses
-        or len(set(warehouses)) != len(warehouses)
-        or set(warehouses) - {"duckdb", "postgres"}
-    ):
-        raise ValueError("use --scale 1 and distinct duckdb,postgres warehouses")
+    if not scale.is_finite() or scale != Decimal("1"):
+        raise ValueError("use --scale 1")
     pins = json.loads((HERE / "pins.json").read_text())
     if pins["cadvisor"]["mode"] != "restarts_only":
         raise MeasurementError("profile changed: return to selection review")
@@ -751,7 +744,7 @@ def measure_memory(
     }
     progress = Progress()
     try:
-        for warehouse in warehouses:
+        for warehouse in ("duckdb",):
             progress.stage, progress.service = "bootstrap", None
             # Extra read-only observer mounts are test instrumentation only.
             with monitoring_fixture(warehouse, state, pins) as (running, worker):
@@ -792,11 +785,8 @@ def measure_memory(
                     )
         report["status"] = (
             "measured"
-            if warmup_seconds >= 300
-            and idle_seconds >= 900
-            and sample_seconds == 5
-            and set(warehouses) == {"duckdb", "postgres"}
-            else "partial_duration_or_backends"
+            if warmup_seconds >= 300 and idle_seconds >= 900 and sample_seconds == 5
+            else "partial_duration"
         )
     except BaseException as error:
         record_failure(report, error, stage=progress.stage, service=progress.service)
@@ -877,10 +867,7 @@ Measured results in decimal MB (1,000,000 bytes), including idle and load frames
     if measured:
         headers = [
             "Service",
-            *[
-                ("DuckDB" if name == "duckdb" else "Postgres") + " median / p95 / max"
-                for name in measured
-            ],
+            *["DuckDB median / p95 / max" for name in measured],
         ]
         rows = []
         for service in SERVICES:
@@ -975,7 +962,6 @@ def argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--idle-seconds", type=int, default=900)
     parser.add_argument("--sample-seconds", type=int, default=5)
     parser.add_argument("--scale", default="1")
-    parser.add_argument("--warehouses", default="duckdb,postgres")
     parser.add_argument("--json", action="store_true", help="Return one Result")
     return parser
 
@@ -1005,7 +991,6 @@ def main() -> int:
                 idle_seconds=arguments.idle_seconds,
                 sample_seconds=arguments.sample_seconds,
                 scale=Decimal(arguments.scale),
-                warehouses=tuple(arguments.warehouses.split(",")),
             )
     except (ValueError, InvalidOperation) as error:
         parser.error(str(error))
