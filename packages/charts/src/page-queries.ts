@@ -154,8 +154,11 @@ export type Grain = TrendGrain;
 
 // What a terminal acts on when a shown query is pasted: every C0 control but
 // tab, newline and carriage return, which are written as escapes, then DEL and
-// C1 (ESC [201~ ends a bracketed paste, Ctrl-C interrupts).
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
+// C1 (ESC [201~ ends a bracketed paste, Ctrl-C interrupts). Then the two line
+// ends anfra lets no string run over, and writes unescaped where they are
+// escaped: one would end the literal at a quote inside it.
+const CONTROL =
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/u;
 // AML's string escapes (semantic_rules/aml.py ESCAPES), written in one pass.
 const ESCAPED: Record<string, string> = {
   "\\": "\\\\",
@@ -166,6 +169,13 @@ const ESCAPED: Record<string, string> = {
   "\t": "\\t",
 };
 
+/** A text's characters as an AQL literal writes them, between its quotes. */
+export const aqlEscaped = (value: string): string =>
+  value.replace(
+    /[\\'$\n\r\t]/gu,
+    (character) => ESCAPED[character] ?? character,
+  );
+
 /**
  * A value as an AQL literal: text in single quotes with AML's escapes, so it
  * reads back as exactly the value. Text holding any other control character
@@ -174,7 +184,7 @@ const ESCAPED: Record<string, string> = {
 export function aqlLiteral(value: string | number | boolean): string | null {
   if (typeof value !== "string") return String(value);
   if (CONTROL.test(value)) return null;
-  return `'${value.replace(/[\\'$\n\r\t]/gu, (character) => ESCAPED[character] ?? character)}'`;
+  return `'${aqlEscaped(value)}'`;
 }
 
 /** One field a figure is limited by, and the values it keeps, as mb build resolved them. */

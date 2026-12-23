@@ -201,7 +201,9 @@ it("every queue route requires ops:write on an admin bearer and refuses admin se
     ).status,
   ).toBe(200);
   const write = await stack.opsIdentity(["admin"], "person");
-  expect(deviceReview(stack)).toContain("rolling back what the stack serves");
+  expect(deviceReview(stack)).toContain(
+    "going back to an earlier version of the published data",
+  );
   const account = await stack.opsIdentity(["admin"], "service_account");
   for (const [job, body] of [
     ["ops_disk", {}],
@@ -393,7 +395,7 @@ it("the actual CLI default never asks for a write scope", async () => {
     "--json",
   ]);
   expect(result.exitCode).toBe(0);
-  expect(deviceReview(stack)).not.toContain("rolling back");
+  expect(deviceReview(stack)).not.toContain("going back to an earlier version");
 });
 it("scope-refused rollback is charged and recorded as deny", async () => {
   const read = await stack.deviceIdentity("admin");
