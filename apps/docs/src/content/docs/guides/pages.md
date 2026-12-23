@@ -53,6 +53,78 @@ The page itself shows none of this text. The (?) beside its title opens a panel 
 
 A guide has no `about:`. A sub page without one takes its parent's. To ask for something else, such as the meeting a report belongs to, add a section to the `page` template in [`conventions.yml`](/docs/guides/conventions/#documentation-templates-for-the-quality-score) and answer it with `mb page add --answer agenda_item="Monday meeting"`.
 
+## Say what each block answers
+
+A block that shows data takes `title` and `about:` too, so that search finds the
+block itself and an agent knows what each part is for. These are `kpi_tiles`,
+`trend`, `table`, `pivot`, `map`, `waterfall`, `bridge`, `drivers`,
+`statement`, `profit_and_loss`, `metric_card` and `custom`. The other blocks
+refuse both keys.
+
+```yaml
+- table:
+    title: Returns by reason
+    about:
+      - question: Why are customers sending things back?
+      - question: What is the most common return reason?
+    rows: fct_returns.return_reason
+    columns: [return_rate_value]
+```
+
+| Key | Rule |
+|---|---|
+| `title` | 1 to 32 characters on one line. A small heading above the block, the same whatever draws it |
+| `about` | 1 or more rows, at most 5 with a question |
+| `question` | 1 to 200 characters on one line, ending with `?` |
+| `opens` in a row with a question | `{split: <dimension>}`, one of the dimensions in the table's `rows` list, where the answer needs that button. A period is never named |
+| any other key in a row | a [documentation section for blocks](/docs/guides/conventions/#what-a-block-documents), one line of at most 500 characters |
+
+Write what a colleague would type rather than the metric's name, only what the block answers as it opens or after one of its own buttons, and no figure. Another word for a metric or a value, such as Facebook for Meta, belongs in the definition. Leave `title` out where the section's title already names the block. An agent may draft a block's questions for a person to review, and never makes up a `decision` or an `action`.
+
+Everyone who may open a page can read its title and its sections' titles, whatever figures of it they get. Put no limited figure's name or value in either.
+
+To see whether search can tell your blocks apart, try the questions on `mb dev` before the pull request:
+
+```bash
+mb quality --questions --url <mb dev address>
+```
+
+Sign in there with `mb login` as someone who sees every page. For each question it says where its own block came, or that it is not in the top 5. It asks no deployed stack.
+
+A table that offers several `rows` often answers a question only after one
+press. Name it:
+
+```yaml
+- table:
+    about:
+      - question: Which brands come back most?
+        opens: { split: products.brand }
+    rows: [products.category, products.brand]
+    columns: [return_rate_value]
+```
+
+`mb check` refuses a split the table does not offer
+(`pages.about_opens_not_offered`). A search hit for that question carries
+`opens: {split, key}`, where `key` is the name the choice goes by in `filters`
+and the page's address. A reader who is not offered the split gets the block
+without its words, and so without `opens`.
+
+`get_page` and the Markdown export head each block with its `title` and list
+what its `about:` says under it, so an agent knows what each part is for.
+
+Nothing is required by default, and a project without these keys still passes. `mb check` warns about:
+
+| Code | When |
+|---|---|
+| `pages.block_about_missing` | a block leaves out a section that is asked for. It refuses for a `required` section |
+| `pages.block_question_repeated` | two blocks of the project hold the same question, ignoring case and punctuation |
+| `pages.block_title_repeated` | two blocks of a page share a `title` |
+| `pages.block_title_missing` | a section holds several data blocks and one has no `title` |
+| `pages.block_question_stale` | what a block shows changed since the merge base with `main`, and its questions did not: its metrics, datasets, columns, table rows or map points |
+| `pages.block_questions_not_compared` | that comparison could not be made, as in a shallow checkout |
+
+A guide is asked nothing. A sub page's blocks are its own and take nothing from the parent. Whoever may see a block whole may read its words, so keep restricted figures out of them.
+
 ## Arrange sections, filters and exports
 
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column. From 1024 px wide on a screen, blocks side by side in one row share a height: their cards reach the row's foot, a tile's weekly line sits at its tile's foot, and a `notice` keeps its own height. A drawing beside a taller block grows to the row's height, with its `height` as the least; a PDF and a print keep each block's own height.
@@ -62,7 +134,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 - A reader can open a `trend`, `table`, `pivot` or `profit_and_loss` block over the page with View large. It shows all the block's columns, opens with the numbers already on the page and needs no setting.
 - An amount or a count in a `table` or `pivot` is short, at three significant digits, when its column reaches 10,000: `AED 9.03M`, `AED 678K`, `AED 9.87K`. The column's largest row decides for all of it. The Total and the change follow their own column's rows, so a large Total never shortens small rows, and a number under 1,000 stands in full. A rate, a ratio, a duration, an average, a price per visit and a metric without its `unit:` and `rollup:` tags always stand in full. Sorting uses the full number. It shows on hover, in View large and in Present, and a screen reader says it. A language without a short form for a number's size, such as German below a million, writes it in full. The CSV, PDF, PowerPoint, Markdown and `get_page` always have the full one. This needs no setting, and the short form follows the project's locale. A `profit_and_loss` block, a trend's table view, a waterfall's table and a table drawn by a script, its Total row included, are not shortened.
 - Over a period that is still running, the last step of a trend or a tile's line is not over, so its number is lower than a whole day, week or month would be. Its tooltip and table row say `to date`, as `get_page` and the Markdown export do, and a tile's line rings that point. Over a period that is over (yesterday, last month, last quarter or last year), charts draw whole weeks and months only, and a chart with a `window` ends on its last whole step. A period that holds no whole step keeps its days and says how many, such as `(2 of 7 days)`. Where days of the period are left out, Metrics Book's own charts, `get_page` and the Markdown export say which days they hold, and a `draw` script's chart does not; a tile's number still counts the whole period. A line is solid to its end: dashes mean the comparison and dots a plan. None of this needs a setting.
-- To let a reader split key numbers without leaving the page, add `breakdown` to `kpi_tiles`. The section then shows one Show breakdowns button, and every tile unfolds into its number per value. Name a breakdown the metric offers in `semantic/metric_values.yml`, the same one its own page splits by: the field is named there once, and `mb check` refuses a tile whose metric does not offer it. Counts and amounts that add up show as one bar with each part's share, a rate as a meter with a mark at 100%, and anything else, such as a cost per visit or a rate that stays under 20%, as dots on one line. A value keeps its place and colour on every tile of a block. `value_order` in `metric_values.yml` sets the first ones for every page; the rest follow A to Z, and after eight the tile says how many more there are. The same order places a pivot's rows and columns, and the rows of a table while it is sorted by that field in its first column, also in the Markdown export, PDF and PowerPoint. A reader who sorts by another column gets that sort. A CSV keeps the query's own order. The order is sent with the page as written, so `mb check` refuses one over a field that carries a policy tag, and a tile over a dataset with row rules comes without it, for every reader. Nothing is read until a reader presses the button, so a page opens as fast as without it. A metric can name a breakdown of its own, or `none` to stay as it is, and a block's `title` is a small heading above its tiles: a few words, at most 32 characters, on one line. What the tiles mean goes in its `hint`. The Markdown export and `get_page` write each breakdown as a table; PDF and PowerPoint show the tiles folded.
+- To let a reader split key numbers without leaving the page, add `breakdown` to `kpi_tiles`. The section then shows one Show breakdowns button, and every tile unfolds into its number per value. Name a breakdown the metric offers in `semantic/metric_values.yml`, the same one its own page splits by: the field is named there once, and `mb check` refuses a tile whose metric does not offer it. Counts and amounts that add up show as one bar with each part's share, a rate as a meter with a mark at 100%, and anything else, such as a cost per visit or a rate that stays under 20%, as dots on one line. A value keeps its place and colour on every tile of a block. `value_order` in `metric_values.yml` sets the first ones for every page; the rest follow A to Z, and after eight the tile says how many more there are. The same order places a pivot's rows and columns, and the rows of a table while it is sorted by that field in its first column, also in the Markdown export, PDF and PowerPoint. A reader who sorts by another column gets that sort. A CSV keeps the query's own order. The order is sent with the page as written, so `mb check` refuses one over a field that carries a policy tag, and a tile over a dataset with row rules comes without it, for every reader. Nothing is read until a reader presses the button, so a page opens as fast as without it. A metric can name a breakdown of its own, or `none` to stay as it is, and the block's `title` is a small heading above its tiles. What the tiles mean goes in its `hint`. The Markdown export and `get_page` write each breakdown as a table; PDF and PowerPoint show the tiles folded.
 
   ```yaml
   - kpi_tiles:

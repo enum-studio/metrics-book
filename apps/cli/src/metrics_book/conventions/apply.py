@@ -32,6 +32,7 @@ from metrics_book.output.dry_run import RollbackError, atomic_applied, preview
 from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Check, Result
 from metrics_book.project import ProjectError, parse_yaml
+from metrics_book.quality.templates import TYPES, listed_sections
 from metrics_book.templates import TemplateError
 
 
@@ -84,7 +85,14 @@ def show(root: Path) -> Result:
             )
         )
     return Result(
-        details={"rules": rows, "fixed_rules": [asdict(rule) for rule in FIXED_RULES]}
+        details={
+            "rules": rows,
+            "fixed_rules": [asdict(rule) for rule in FIXED_RULES],
+            "documentation": {
+                type_: listed_sections(loaded.documentation.template(type_))
+                for type_ in TYPES
+            },
+        }
     )
 
 

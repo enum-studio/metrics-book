@@ -157,7 +157,7 @@ This text goes in `docs/standards/naming.md` and the project's agent files:
   belongs in the definition, where every block gets it (T5).
 - State no figure. It will be wrong next month.
 
-### D3. The check warns, and quality counts it
+### D3. The check warns, and `mb quality` counts it
 
 | Finding | Code | Severity |
 |---|---|---|
@@ -171,9 +171,13 @@ This text goes in `docs/standards/naming.md` and the project's agent files:
 - **A missing question never refuses** unless the project says so, as for pages.
   Otherwise every existing project would fail on upgrade. So the file format keeps its
   version, and there is no `mb upgrade` step.
-- **`mb quality` adds one check to each page**, the share of its blocks that have
-  every documentation section asked for, and lists the gaps. Page scores will fall on
-  upgrade until a project writes them. The changelog says so.
+- **`mb quality --local` adds one check to each page**, the share of its blocks that
+  have every documentation section asked for, and names the first gaps. It reads the
+  project's own files. Local page scores will fall until a project writes them.
+- **The served score counts no blocks.** `quality.json`, which the quality job stores
+  and the api serves, holds no block check, so a page's score, gaps, rank, history
+  and totals are as they were. A count over blocks, or a score withheld because of
+  one, would tell a reader of a block they may not see.
 - **Guides are exempt**, as they are for `about:`. A sub page's blocks are its
   own: they never take the parent's.
 - **A repeated question is worth a look, not an error.** It often means two
@@ -254,7 +258,7 @@ not know exists.
 - The MCP `search` description says that a block is something a page already
   shows, to be read with `get_page` before writing a query.
 - `pages.md` in the project's agent files gets D1 and D2, and asks an agent to
-  write both keys when it adds a block. `mb quality --json` lists what is missing.
+  write both keys when it adds a block. `mb check` names what is missing.
 - **An agent may draft a block's questions; it still may not make up a page's
   answers.** What a block answers can be read from its metrics and fields, and a
   person reviews the lines in the pull request. A `decision` or an `action` is a
@@ -512,8 +516,11 @@ reviewer then looks at both. A key leaves out a table's rows, so the comparison 
 those too.
 
 **T7. How does a project know its lines work?** The trial's fixture tests our sample
-shop, not theirs. *Recommended:* `mb quality` asks each question of the project's own search
-and lists those that do not bring their own block to the top 5. In the trial all 223
+shop, not theirs. *Recommended:* `mb quality --questions` asks each question of the
+project's own search and says where each block came, or that it is not in the top 5. It
+asks only `mb dev` on this machine, so that a project's lines enter no deployed stack's
+`search_miss` or search limit, with a sign-in that is served every question. It stores
+nothing. In the trial all 223
 lines passed, so a line that fails stands out. It proves blocks can be told apart, not
 that people ask that way.
 

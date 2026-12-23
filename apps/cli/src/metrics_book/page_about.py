@@ -72,7 +72,14 @@ def about_of(
     source = page
     if "about" not in page.document and page.parent is not None:
         source = next(each for each in pages if each.path == page.parent)
-    sections = applying(template, page_tags(source))
+    return served(rows_of(source), applying(template, page_tags(source)))
+
+
+def served(
+    written: Sequence[Mapping[str, str]], sections: Sequence[Section]
+) -> list[list[dict[str, Any]]]:
+    """Rows as the api serves them, a page's and a block's alike. A row with no
+    key of these sections is left out."""
     rows = [
         [
             {
@@ -84,6 +91,6 @@ def about_of(
             for s in sections
             if s.id in row
         ]
-        for row in rows_of(source)
+        for row in written
     ]
     return [row for row in rows if row]

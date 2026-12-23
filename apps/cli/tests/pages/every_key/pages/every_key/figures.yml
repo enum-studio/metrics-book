@@ -30,6 +30,9 @@ sections:
           metrics: [latest_number_of_units_on_hand]
           ignores: { latest_number_of_units_on_hand: [channel, delivery] }
       - trend:
+          title: A trend
+          about:
+            - question: What does this trend show?
           hint: The hint of a trend.
           width: half
           grain: month
@@ -50,6 +53,9 @@ sections:
   - title: From one figure to another
     blocks:
       - waterfall:
+          title: A waterfall
+          about:
+            - question: What does this waterfall show?
           hint: The hint of a waterfall.
           width: full
           start: opening_number_of_units_on_hand
@@ -78,6 +84,9 @@ sections:
                 - metric: number_of_orders
                   where: { country: DK }
       - profit_and_loss:
+          title: A profit and loss
+          about:
+            - question: What does this profit and loss show?
           hint: The hint of a statement.
           width: full
           grain: month

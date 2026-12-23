@@ -8,6 +8,23 @@ import type { CatalogPage } from "../access/page-catalog.js";
 
 type Block = CatalogPage["sections"][number]["blocks"][number];
 
+/** The sections without the questions of their blocks: paper and previews draw none. */
+export const withoutAbout = <T extends { blocks: Block[] }>(
+  sections: readonly T[],
+): T[] =>
+  sections.map((section) => ({
+    ...section,
+    blocks: section.blocks.map((block) =>
+      Object.fromEntries(
+        Object.entries(block).map(([kind, inputs]) => {
+          const rest = { ...inputs };
+          delete rest.about;
+          return [kind, rest];
+        }),
+      ),
+    ),
+  }));
+
 /** The block without its title and questions. */
 export const withoutWords = (block: Block): Block =>
   Object.fromEntries(

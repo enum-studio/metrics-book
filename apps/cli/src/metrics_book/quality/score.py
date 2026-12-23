@@ -14,7 +14,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from metrics_book.output import codes
-from metrics_book.quality.templates import CORE_SECTIONS
+from metrics_book.quality.templates import BLOCK_CHECK, CORE_SECTIONS
 
 Document = Mapping[str, Any]
 TYPE_ORDER = ("metric", "model", "dataset", "source", "page")
@@ -265,6 +265,12 @@ def fix_for(kind: str, check: Mapping[str, Any]) -> tuple[str, str]:
         rule = f"The {kind} template asks for {label}."
         if kind == "metric":
             return rule, f"Write **{label}:** with text in the description{where}"
+        if kind == "page" and name == BLOCK_CHECK:
+            return (
+                "Each data block of a page says what the block template asks for.",
+                "Write the keys the detail names under about: on each block it "
+                f"names{where}",
+            )
         if kind == "page":
             # The id is the key `about:` takes, for a project's own section too.
             rows = (

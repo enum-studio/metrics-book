@@ -268,7 +268,10 @@ metric average_order_value_excl_vat {
 - **Definition**: what the number is, in one or two sentences.
   Other names people use go in **Also called** as a comma-separated list. Where
   two metrics could claim a name, write one that says which: "orders plan
-  variance", not "plan variance".
+  variance", not "plan variance". Another word for a stored value, such as
+  Facebook for Meta, goes beside its name in `value_names` of
+  `semantic/metric_values.yml`, `{name: Meta Ads, also_called: [Facebook]}`,
+  never in a metric's description or a page.
 - **Short name**: what people say out loud, such as "Visits" for "Total confirmed
   visits". Add it when the label is too long for a tile. The label keeps saying
   exactly what the number is.
@@ -300,6 +303,47 @@ that answers none of the three, or a question with no decision behind it, is a
 reason to change or drop the report. A guide needs no `about:`, and a sub page
 without one takes its parent's. `conventions.yml` may add sections of the
 project's own, such as the meeting a report is for (`documentation.page`).
+
+## What a block answers
+
+A block that shows data (`kpi_tiles`, `trend`, `table`, `pivot`, `map`,
+`waterfall`, `bridge`, `drivers`, `statement`, `profit_and_loss`, `metric_card`
+and `custom`) says which questions it answers, so that search finds the block
+itself. The other blocks take neither key.
+
+```yaml
+- table:
+    title: Returns by reason
+    about:
+      - question: Why are customers sending things back?
+      - question: What is the most common return reason?
+    rows: fct_returns.return_reason
+    columns: [return_rate_value]
+```
+
+A good question line:
+
+- Write what a colleague would type, not the metric's name. Search already knows
+  the metric's name, short name and "Also called".
+- Write only what the block answers as it opens, or after pressing one of its
+  own buttons. Where that is a button of a table's `rows`, name it with `opens:`.
+- Leave out another word for a metric or a value, such as Facebook for Meta. It
+  belongs in the definition, where every block gets it.
+- State no figure. It will be wrong next month.
+
+Write at most 5 questions, each at most 200 characters on one line, ending with
+`?`. `title` is the block's name, at most 32 characters on one line: write one
+where a section holds several blocks, and leave it out where the section's title
+already names the block. A `decision` and an `action` may be written too; a
+block without them leans on the page's. Give a block its own when it leads to a
+different action.
+
+An agent may draft a block's questions: what a block answers can be read from
+its metrics and fields, and a person reviews the lines in the pull request. It
+never makes up a `decision` or an `action`, on a block as on a page: those are a
+person's to give. Whoever may see a block whole may read its words, so keep
+restricted figures out of them. `documentation.block` in `conventions.yml`
+decides what is asked of which blocks.
 
 ## Text on pages
 

@@ -149,6 +149,10 @@ const appliesOf = (entry: unknown): Applies | undefined =>
 export const withoutApplies = (
   pages: readonly Sections[],
   kept: (rule: Applies) => boolean,
+  /** What becomes of a block that loses one. */
+  words: (
+    block: Sections[number]["blocks"][number],
+  ) => typeof block = withoutWords,
 ): readonly Sections[] =>
   pages.map((sections) =>
     sections.map((section) => ({
@@ -160,7 +164,7 @@ export const withoutApplies = (
           return rule !== undefined && !kept(rule);
         };
         if (!tiles?.metrics?.some(drops)) return block;
-        return withoutWords({
+        return words({
           ...block,
           kpi_tiles: {
             ...tiles,

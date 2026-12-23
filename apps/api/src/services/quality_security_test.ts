@@ -390,6 +390,60 @@ describe("visibility", () => {
       ).toMatchObject({ rank: 3, of: 3 });
     });
 
+    it("answers a page a reader gets cut like a page they get whole", async () => {
+      const block = (dataset: string) => ({
+        trend: { metrics: [{ dataset, metric: "net_sales" }] },
+      });
+      // Both are open to everyone; a viewer may not open finance.
+      const pages = [
+        {
+          ...page("sales/mixed", "everyone"),
+          sections: [
+            { blocks: [block(fixture.sales), block(fixture.finance)] },
+          ],
+        },
+        {
+          ...page("sales/week", "everyone"),
+          sections: [{ blocks: [block(fixture.sales)] }],
+        },
+      ];
+      await seedQuality(
+        fixture,
+        pages.map(({ path }) => ({
+          kind: "page" as const,
+          key: path,
+          weight: 1,
+          score: 50,
+          checks: [qualityCheck("question", 50, 0)],
+        })),
+      );
+      const quality = createQualityService({
+        pool: fixture.pool,
+        authorizer,
+        catalog: fixture.datasetCatalog,
+        pages: { shell: PAGES.shell, pages },
+        audit,
+      });
+      const viewer = person(["viewer"], "quality-test-");
+      const read = async (key: string) => {
+        const { resource, ...answer } = await quality.resource(viewer, {
+          kind: "page",
+          key,
+        });
+        expect(resource.key).toBe(key);
+        return answer;
+      };
+      // No answer of one tells a reader the other has a block they do not get.
+      expect(await read("sales/mixed")).toEqual(await read("sales/week"));
+      const { gaps } = await quality.overview(viewer, { type: "page" });
+      const [mixed, week] = ["sales/mixed", "sales/week"].map((key) => {
+        const gap = gaps.find(({ resource }) => resource.key === key);
+        return gap && { score: gap.score, gain: gap.gain, checks: gap.checks };
+      });
+      expect(mixed).toBeDefined();
+      expect(mixed).toEqual(week);
+    });
+
     it("names no page to a print, and answers 503 when Cerbos cannot decide", async () => {
       const viewer = person(["viewer"], "quality-test-");
       expect(

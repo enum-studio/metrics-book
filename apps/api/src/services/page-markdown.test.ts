@@ -4182,3 +4182,64 @@ it.each(["dashboard", "guide"] as const)(
       });
   },
 );
+
+it("heads each data block with its title, its questions under it, above its hint and figures", async () => {
+  const { markdown } = reader();
+  const asked = (section: string, name: string, text: string) => ({
+    section,
+    name,
+    origin: section === "known_gaps" ? ("project" as const) : ("core" as const),
+    text,
+  });
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        title: "Sales",
+        blocks: [
+          {
+            kpi_tiles: {
+              title: "Scale",
+              metrics: [ref],
+              hint: "Before VAT.",
+              about: [
+                [
+                  asked("question", "Question", "Are we *growing*?"),
+                  asked("decision", "Decision", "Where to spend."),
+                ],
+                [asked("known_gaps", "Known gaps", "No marketplaces.")],
+              ],
+            },
+          },
+          {
+            trend: {
+              title: "Sales by week",
+              metrics: [ref],
+              about: [[asked("question", "Question", "When do we sell?")]],
+            },
+          },
+          { kpi_tiles: { metrics: [ref] } },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain(
+    [
+      "### Scale",
+      "",
+      "- Are we \\*growing\\*?",
+      "  - Decision: Where to spend.",
+      "- Known gaps: No marketplaces.",
+      "",
+      "> Before VAT.",
+      "",
+      "| Metric |",
+    ].join("\n"),
+  );
+  // What the block held under headings of its own stands one level down.
+  expect(text).toContain(
+    "### Sales by week\n\n- When do we sell?\n\n#### sales.net_sales (Current)",
+  );
+  expect(text.match(/^### /gmu)).toHaveLength(2);
+  expect(text.match(/^### Scale$/gmu)).toHaveLength(1);
+});
