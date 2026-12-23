@@ -322,7 +322,8 @@ and how much in total ("5,000 DKK" "in 7 days"). `GET /api/v1/admin/people/{id}/
 `mb access people actions ADDRESS` say it for one person, with their own values and what is
 left: "Status is open, country is DK. Up to 1,000 DKK each time. 640 of 5,000 DKK left in 7
 days." That is the computation behind `GET /api/v1/actions/{name}`, run for that person in the
-browser with no row named, beside the values their row rules hold them to.
+browser with no row named, beside the values their row rules hold them to. Access shows both:
+a tab Actions, where the project has actions, and "Can do" in a person's panel.
 
 - **A role's line has no person, so Cerbos is asked about stand-ins.** They hold the role alone
   and were given values nobody has, one the least numbers and one the most. Where such a value

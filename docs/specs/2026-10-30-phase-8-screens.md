@@ -272,13 +272,16 @@ belong to the accounts.
 
 ### Admin
 
-- **Access**: two tabs. People is one list of everyone who has access, with
+- **Access**: two tabs, and a third, Actions, where the project has actions. People is one list of everyone who has access, with
   their role, the single rights on top of it, their team and last sign-in; it
   can show instead the invited, the suspended and those no rule lets in,
   refusals included. A person opens in a panel that shows what they can do and
   which role or rule gives it; every change opens a modal. Sign-in rules lists
   the rules for a domain or a group, where "Test an address" takes an address
-  and shows the rules and roles it would get. Roles come from
+  and shows the rules and roles it would get. Actions lists each action with a
+  line for each role that may run it, and a person's panel says under "Can do"
+  what they may do with each
+  ([what an action can do](2026-12-23-what-an-action-can-do.md)). Roles come from
   Postgres and change through Access or `mb access`, with the person's own
   sign-in, Cerbos and transactional audit. Admins invite with manual delivery,
   create/edit/revoke provider-bound assignments and suspend/unsuspend people.

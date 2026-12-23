@@ -32,6 +32,10 @@ Settings > Access replaces Settings > People. The old address still works.
 | Policy tags | Who sees the real value, and what do the others see? | Give or take that right |
 | Sign-in rules | Who gets in without an invitation? | Add or remove a company domain or group |
 
+Since 23 December 2026 a project with actions has one more tab, Actions, which
+only reads: who may do what with each action, how much each time and in total
+([what an action can do](2026-12-23-what-an-action-can-do.md)).
+
 - A person, a role and a tag open in the same side panel. Every name in it is a
   link: a person to the role, a role to the tag, a tag to both.
 - There is no Invitations tab. An invited person is a person, so "Invited" and
