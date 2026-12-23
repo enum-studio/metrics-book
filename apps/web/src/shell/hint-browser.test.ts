@@ -17,6 +17,7 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
   import "/src/space/space.css";
   import "/src/pages/guide.css";
   import "/src/pages/blocks/breakdown/breakdown.css";
+  import "/src/pages/block-title.css";
   import { createElement as h, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { Hint } from "/src/shell/hint.tsx";
@@ -43,8 +44,8 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
       h("p", null, "A table")),
     h("div", { className: "block-host", style: { marginTop: "48px" } },
       h("button", { type: "button", className: "space-add", "aria-label": "Add tiles" }, "+"),
-      h("div", { className: "hinted kpi-hinted" },
-        h("h3", { "data-kpi-title": true }, "Net sales, orders and new customers in every country. ".repeat(6)),
+      h("div", { className: "hinted title-hinted" },
+        h("h3", { "data-block-title": true }, "Net sales, orders and new customers in every country. ".repeat(6)),
         h(Hint, { about: "these tiles" }, "Short."))),
     h("div", { style: { marginTop: "48px", overflow: "hidden" } },
       h("button", { type: "button", id: "sort", onClick: (event) => event.currentTarget.toggleAttribute("data-sorted") },

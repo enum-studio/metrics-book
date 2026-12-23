@@ -186,14 +186,17 @@
 
 .dashboard-metrics > [data-block]:not(:focus):has(> .mb-kpi-row),
 .dashboard-metrics > [data-block]:not(:focus) > .mb-kpi-row,
-.dashboard-metrics > [data-block]:not(:focus):has(> .kpi-titled),
-.dashboard-metrics > [data-block]:not(:focus) > .kpi-titled,
-.dashboard-metrics > [data-block]:not(:focus) > .kpi-titled > .mb-kpi-row {
+.dashboard-metrics
+  > [data-block]:not(:focus):has(> .block-titled > .mb-kpi-row),
+.dashboard-metrics
+  > [data-block]:not(:focus)
+  > .block-titled:has(> .mb-kpi-row),
+.dashboard-metrics > [data-block]:not(:focus) > .block-titled > .mb-kpi-row {
   display: contents;
 }
 
 /* A heading across the dashboard's row, as it was when the row held it. */
-.dashboard-metrics .kpi-titled > :is([data-kpi-title], .kpi-hinted) {
+.dashboard-metrics .block-titled > :is([data-block-title], .title-hinted) {
   flex: 1 1 100%;
 }
 

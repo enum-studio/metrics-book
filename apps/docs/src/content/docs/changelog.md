@@ -20,6 +20,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- The app draws a block's `title` above every data block that has one, the same whatever draws the block. Only key numbers drawn by the app showed theirs before. A saved block in your space does not repeat the name its card shows.
 - `mb quality --local` has one more check for each page: the share of its blocks that say what they answer. Its page scores fall until you write the lines. The score the app and the API show counts no blocks.
 
 **Security**

@@ -372,8 +372,8 @@ it("leaves the tallest tile of a row as it was, and the others at the foot", asy
 /** The heading of a row of tiles, its first tile and the cell round them. */
 const TITLED = () => {
   const section = document.querySelectorAll(".report-section-blocks")[2];
-  const frame = section?.querySelector("[data-block] > .kpi-titled");
-  const title = frame?.querySelector("[data-kpi-title]");
+  const frame = section?.querySelector("[data-block] > .block-titled");
+  const title = frame?.querySelector("[data-block-title]");
   const tile = frame?.querySelector(".mb-kpi");
   const cell = frame?.closest("[data-block]");
   if (!frame || !title || !tile || !cell) throw new Error("No titled tiles");
@@ -517,8 +517,8 @@ it("keeps a statement a grid and stretches its frame to the row's foot", async (
 const HEADINGS = () =>
   [0, 1].map((index) => {
     const section = document.querySelectorAll(".report-section-blocks")[index];
-    const title = section?.querySelector("[data-kpi-title]");
-    const frame = section?.querySelector(".kpi-titled");
+    const title = section?.querySelector("[data-block-title]");
+    const frame = section?.querySelector(".block-titled");
     const row = frame?.querySelector(".mb-kpi-row");
     const cells = [
       ...(section?.querySelectorAll(":scope > [data-block]") ?? []),
@@ -607,15 +607,15 @@ for (const layout of ["joined", "separate"] as const)
 const LOOK = (section: number) => {
   const cell = document
     .querySelectorAll(".report-section-blocks")
-    [section]?.querySelector("[data-block]:has(> .kpi-titled)");
-  const frame = cell?.querySelector(":scope > .kpi-titled");
+    [section]?.querySelector("[data-block]:has(> .block-titled)");
+  const frame = cell?.querySelector(":scope > .block-titled");
   const row = frame?.querySelector(":scope > .mb-kpi-row");
   const heading = frame?.firstElementChild;
   if (!cell || !frame || !row || !heading) throw new Error("No titled tiles");
   // The markup before the heading moved out: the heading is the row's first line.
   const old = document.createElement("div");
   old.className = "mb-kpi-row";
-  old.setAttribute("data-layout", frame.getAttribute("data-layout") ?? "");
+  old.setAttribute("data-layout", row.getAttribute("data-layout") ?? "");
   old.append(
     heading.cloneNode(true),
     ...[...row.children].map((child) => child.cloneNode(true)),
@@ -731,7 +731,7 @@ it("starts a full-width joined row's heading where its first tile's label does",
   try {
     const found = await page.evaluate(() => {
       const heading = document.querySelector(
-        ".dashboard-metrics [data-kpi-title]",
+        ".dashboard-metrics [data-block-title]",
       );
       const label = document.querySelector(".dashboard-metrics .mb-kpi-label");
       if (!heading || !label) throw new Error("No dashboard tiles");

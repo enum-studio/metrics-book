@@ -73,7 +73,7 @@ refuse both keys.
 
 | Key | Rule |
 |---|---|
-| `title` | 1 to 32 characters on one line. A small heading above the block, the same whatever draws it |
+| `title` | 1 to 32 characters on one line. A small heading above the block, the same whatever draws it. A drawing that shows nothing, such as an empty table on paper, gets none. A `custom` block's frame always stands, so its title stays: its author decides what an empty drawing shows |
 | `about` | 1 or more rows, at most 5 with a question |
 | `question` | 1 to 200 characters on one line, ending with `?` |
 | `opens` in a row with a question | `{split: <dimension>}`, one of the dimensions in the table's `rows` list, where the answer needs that button. A period is never named |
