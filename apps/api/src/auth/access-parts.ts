@@ -7,24 +7,6 @@ import {
   type Branding,
 } from "../brand/page.js";
 
-/** What each scope lets the client do, in the words the person reads. */
-const SCOPE_MEANING: Record<string, string> = {
-  openid: "Know who you are",
-  profile: "See your name",
-  offline_access: "Stay connected for up to 30 days without asking you again",
-  "access:write":
-    "Invite people, change their roles and suspend their access for one hour.",
-  "ops:write":
-    "Queue operational jobs, including rolling back what the stack serves.",
-  "secrets:read":
-    "Read the names and states of the secrets this stack uses, for one hour. It never sees a value or its last characters.",
-  "alerts:write": "Create and remove personal alerts for your account.",
-  "questions:write":
-    "Ask questions about metrics, datasets, pages and reports in your name.",
-  "metrics:read":
-    "Read the metrics, dimensions and data that your roles let you read",
-};
-
 const WILL_NOT = [
   "Change or delete a definition",
   "Run SQL of its own",
@@ -81,6 +63,23 @@ export function accessPage(brand: Branding, title: string, main: unknown) {
         </main>
       </body>
     </html>`;
+}
+
+/** An answer to a client that could not be saved: nothing changed, so the person answers again. */
+export function answerFailedPage(brand: Branding, approving: boolean) {
+  const title = approving
+    ? "Approving did not work"
+    : "Your answer did not work";
+  return accessPage(
+    brand,
+    title,
+    html`<header role="alert">
+      <h1>${title}</h1>
+      <p class="quiet">
+        Nothing was approved. Go back and try again in a moment.
+      </p>
+    </header>`,
+  );
 }
 
 /**
@@ -280,18 +279,15 @@ export function brandPanel(brand: Branding) {
   </aside>`;
 }
 
-/** What allowing gives and what it never gives. */
-export function willLists(scopes: readonly string[]) {
+/** What allowing gives, in the words of grants.ts, and what it never gives. */
+export function willLists(gives: readonly string[]) {
   const list = (mark: unknown, items: readonly string[]) =>
     html`<ul>
       ${items.map((item) => html`<li>${mark}<span>${item}</span></li>`)}
     </ul>`;
   return html`<section>
       <h2>It will be able to</h2>
-      ${list(
-        CHECK,
-        scopes.map((scope) => SCOPE_MEANING[scope] ?? scope),
-      )}
+      ${list(CHECK, gives)}
     </section>
     <hr />
     <section>
