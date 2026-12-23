@@ -1,8 +1,8 @@
 # Each block says what it answers, 23 December 2026
 
-Status: proposed, in discussion. Nothing is built. The points under "To discuss"
-come before any code. The work stays on `feature/answers-in-search` until all of it
-is ready ("Execution").
+Status: agreed to build, 23 December 2026. Nothing is built yet. The work stays on
+`feature/answers-in-search`, beside an assistant that answers from what this finds,
+until both are ready ("Execution"). What is still open is under "Open points".
 
 A page file already says which questions the page answers, and which decision and
 action follow (`about:`). This extends that to the blocks on the page. Each block
@@ -17,8 +17,8 @@ A person types "why are people sending stuff back?" and search offers the table
 An agent with the same question finds the same table before it writes a query of
 its own.
 
-This stands alone. It needs no language model in the app and does not decide
-whether the app ever gets one.
+It needs no language model. An assistant in search is built beside it on the same
+branch, with a spec of its own, and this has to be worth having with that one off.
 
 ## Why: what a trial showed
 
@@ -343,7 +343,8 @@ documentation:
 - **Meaning search over page text.** It would send question lines to the
   project's embedding provider, which `docs/decisions/pages.md` rules out today.
   See T10.
-- **An assistant in the app**, or charts written from a question.
+- **An assistant in the app**, or charts written from a question. That is the other track
+  on this branch, and has a spec of its own.
 - **Editing questions on screen.** They change in git (rule 6).
 - **Suggesting lines from searches that found nothing.** The app counts those
   already (`search_miss`), and an admin's agent can read them with
@@ -395,9 +396,24 @@ spec. Every part gets a branch of its own, cut from the feature branch and merge
 back into it through a pull request. Nothing goes to `main` before everything in
 "What ready means" holds. Then one pull request takes the whole branch to `main`.
 
-**What ready means:** the points under "To discuss" are settled, every part below is
-merged into the feature branch, the acceptance list passes on it with `main` merged
-in, and the security review covers the branch as a whole.
+**Two tracks, side by side.** The maintainer decided on 23 December 2026 to build both at
+once and join them at the end. One session coordinates, reviews and merges.
+
+| Track | Holds | Owns |
+|---|---|---|
+| **Finding** | this spec | the page format and its checks, quality, conventions, `page_catalog.py`, `page-catalog.ts`, `pages.ts`, `space-blocks.ts`, every `search*.ts` service, `page-markdown.ts`, the frame in `content.tsx`, the search results in the web app |
+| **Assistant** | its own spec, written first | new files of its own in the api and the web app, its setting, its limits and its record of use |
+
+- **They meet in one place: a search hit of the kind `block` (D5).** The assistant asks
+  search first and offers what it finds before it makes anything. Its shape is fixed
+  here, so the assistant can be built against it before search returns one.
+- **A track that needs a file the other owns asks for the change.** It does not make it.
+- **Finding works alone.** With the assistant off, which is the default, a project has no
+  new request, no new outbound call and nothing on the screen that says it exists.
+
+**What ready means:** the open points below are settled, both tracks are merged into the
+feature branch, the acceptance lists of both specs pass on it with `main` merged in, and
+the security review covers the branch as a whole.
 
 **Keeping up with `main`.** The cost of waiting is drift, and it is uneven. In the 14
 days to 23 December 2026, `main` changed these files this many times:
@@ -446,17 +462,21 @@ stored, so there is no data to move. A project that already wrote the keys must
 remove them before it goes back to an older core, which refuses keys it does not
 know.
 
-## To discuss
+## Open points
 
-Each point has a recommendation. T1 to T4 change what gets built.
+| | Point | State |
+|---|---|---|
+| T1 | How big the product is | decided: finding and an assistant, two tracks on one branch |
+| T2, T4, T6, T7, T9 | what to ask of a block, `opens`, keeping questions true, `mb quality`, language | built as recommended, unless the maintainer says otherwise |
+| T5 | other words for a value | built as recommended, on this branch and not on `main` first |
+| T3 | small headings on pages | waits for a picture |
+| T8 | real questions from people | waits for the maintainer; the trial's questions are used until then |
+| T10 | question lines to the embedding provider | waits for a key and a yes; words only until then |
 
-**T1. How big is this product?** The branch can hold two things: finding what the
-project already shows (this spec), or that and an assistant that answers from it.
-"Ready" means something different for each, and a branch without a fixed end drifts
-until it cannot be merged. The apps work already designs what a connected assistant may
-do, so one built into search would have to live under those rules. *Recommended:* this
-spec only. If an assistant is ever built, it gets its own spec and branch, and starts
-from this one.
+**T1. How big is this product?** Finding what the project already shows, and an assistant
+that answers from it. The assistant is off by default and has its own spec, because it
+adds an outbound call, a cost and a new way to be wrong. The apps work already designs
+what a connected assistant may do, and this one lives under the same rules.
 
 **T2. What should the core ask of a block?** A project can now change it (D10), so this
 is only the default. Pages ask for a question, a decision and an action. This spec asks
@@ -481,8 +501,8 @@ in the address. Periods stay out: the reader picks those.
 
 **T5. Where does "Facebook means Meta" live?** The contracts settle the place: with the
 value's own name in `value_names`, once, so every block, filter and search has it. What
-is open is when. *Recommended:* a small change of its own that can go to `main` before
-this branch, since search and filters gain from it at once.
+is open is when. *Recommended:* the first step of the finding track, since search and
+filters gain from it at once.
 
 **T6. What keeps a question true?** Someone swaps the metric in a block and the question
 stays. Nothing notices, and search then sends people to a wrong answer with
