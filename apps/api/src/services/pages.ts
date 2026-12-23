@@ -70,6 +70,7 @@ import { withParameter } from "./page-export-scope.js";
 import { readableValueNames } from "./value-names.js";
 import { ServiceError } from "./service-error.js";
 import { openApps, servedApps, shellApp, shellAppEntry } from "./apps.js";
+import { liveColumns, type LiveColumns } from "./live-columns.js";
 import { frontPagePaths, shellParts } from "./shell-parts.js";
 import {
   authorizeEach,
@@ -175,6 +176,8 @@ export type PageAnswer = Omit<
   | "filter_options"
   | "header"
 > & {
+  live_parts?: LiveColumns["live_parts"];
+  live_left_out?: LiveColumns["live_left_out"];
   header?: ReaderHeader;
   family: PageFamily | null;
   actions: PageCatalog["actions"];
@@ -1619,6 +1622,7 @@ export function createPageService({
             labels,
             drawn,
             shown,
+            live,
           ] = inOrder(
             await Promise.allSettled([
               needsAreas ? catalogService.catalogTree(principal) : null,
@@ -1651,6 +1655,10 @@ export function createPageService({
                     },
                   ),
               entityFound,
+              // A plan reads nothing of an app.
+              mode === "display"
+                ? liveColumns(authorizer, principal, servedApps(pages), visible)
+                : undefined,
             ]),
           );
           // The answer a missing page gets, after the same reads.
@@ -1666,6 +1674,7 @@ export function createPageService({
           const entity = entityParameter(page, pages.record_types, queryable);
           const value_names = readableValueNames(pages, catalog, queryable);
           const answer: PageAnswer = {
+            ...live,
             ...(Object.keys(value_names).length > 0 && { value_names }),
             ...(freshness !== undefined && { data_freshness: freshness }),
             ...(descriptors !== undefined && {

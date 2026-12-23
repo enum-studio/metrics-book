@@ -63,10 +63,12 @@ The table is read first and stands without the app. The person's browser then as
 app's server for the keys of the rows shown, at most 200 at a time, with a token for that
 one part. An outside column carries the app's name and "live". It has no sort, filter or
 total, and it is not in a CSV, a PDF, a message or an assistant's answer. Who lacks the
-permission sees the table without it.
+permission sees the table without it. A tagged `by` column needs the tag under the
+part's `unmask`, and a key the person sees masked is never sent.
 
-A table with `draw`, `code` or `splits` takes no live column yet. A figure in a tile and
-a piece of an app's screen as a block are declared and not served yet.
+A table keeps a metric column of its own, and takes no live column yet when it is drawn
+(`draw`) or splits its rows (a list of `rows`). A figure in a tile and a piece of an app's
+screen as a block are declared and not served yet.
 
 ## Numbers in an app
 

@@ -35,12 +35,14 @@ import {
 import type { PageCatalog, ProjectApp } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
+import { appTokenVerifier } from "../auth/app-token.js";
 import {
   CONTENT_SECURITY_POLICY,
   securityHeaders,
   shellPolicy,
 } from "../http/security-headers.js";
 import { appTokenLimiter, createApps, servedApps } from "../services/apps.js";
+import { liveColumns, notInTheFile } from "../services/live-columns.js";
 import { createPageService } from "../services/pages.js";
 import { DEFAULT_UI, type Ui } from "../services/ui.js";
 import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
@@ -164,11 +166,13 @@ function withApps(
   declared: readonly ProjectApp[] = apps,
   over: Partial<Parameters<typeof createApps>[0]> = {},
   ui = DEFAULT_UI,
+  listed: PageCatalog["pages"] = catalog.pages,
 ): Built {
   // The app signs with its own auth, which build makes: read when first used.
   const made: { built?: Built } = {};
   const pages: PageCatalog = {
     ...catalog,
+    pages: listed,
     shell: { ...catalog.shell, ui },
     apps: [...declared],
   };
@@ -242,6 +246,7 @@ const ask = (
     person?: string;
     origin?: string;
     visit?: string;
+    part?: string;
   } = {},
   target: Built["app"] = built.app,
 ) =>
@@ -940,7 +945,7 @@ describe("the browser policy of a page", () => {
       const response = await page(buyer.cookie, path);
       expect(response.status, path).toBe(200);
       expect(response.headers.get("content-security-policy"), path).toBe(
-        `${CONTENT_SECURITY_POLICY}; frame-src 'self' ${purchasing.origin}`,
+        `${CONTENT_SECURITY_POLICY}; frame-src 'self' ${purchasing.origin}; connect-src 'self' ${purchasing.origin}`,
       );
       // One person's list, so no cache keeps it.
       expect(response.headers.get("cache-control"), path).toBe("no-store");
@@ -1025,5 +1030,265 @@ describe("the browser policy of a page", () => {
         path === "/declared" ? policy : `${CONTENT_SECURITY_POLICY}, ${policy}`,
       );
     }
+  });
+});
+
+/** Purchasing answers two parts, one behind a permission the buyer lacks. */
+const provided = (permission: string) => ({
+  path: `/metrics-book/provides/${permission}`,
+  by: "products.product_sku",
+  permission,
+  columns: {
+    units: { type: "integer" as const, label: "On order", unit: "units" },
+    expected: { type: "date" as const, label: "Expected" },
+  },
+});
+const liveApps: ProjectApp[] = [
+  {
+    ...purchasing,
+    provides: {
+      on_order: provided("see_orders"),
+      cost: provided("see_cost"),
+    },
+  },
+  { ...payroll, provides: { pay: provided("see_pay") } },
+];
+const liveSections: PageCatalog["pages"][number]["sections"] = [
+  {
+    blocks: [
+      {
+        table: {
+          rows: "products.product_sku",
+          columns: [],
+          live: [
+            { from: "purchasing.on_order", column: "units" },
+            { from: "purchasing.cost", column: "units" },
+            { from: "payroll.pay", column: "units" },
+          ],
+        },
+      },
+    ],
+  },
+];
+
+describe("the token for one live part", () => {
+  const live = withApps(liveApps);
+  const forPart = async (part: string, name = "purchasing") =>
+    ask(buyer, { part, name }, live.app);
+
+  it("names that part alone, with its permission alone, and is audited with it", async () => {
+    events.length = 0;
+    const response = await forPart("on_order");
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as {
+      token: string;
+      permissions: string[];
+    };
+    expect(answer.permissions).toEqual(["see_orders"]);
+    const claims = decodeJwt(answer.token);
+    expect(claims).toMatchObject({
+      use: "part:on_order",
+      permissions: ["see_orders"],
+      aud: purchasing.origin,
+      sub: buyer.id,
+      attributes: { markets: ["DK", "SE"], regions: [] },
+      visit,
+    });
+    expect(claims).not.toHaveProperty("part");
+    expect(decodeProtectedHeader(answer.token).typ).toBe("mb-app+jwt");
+    expect(events).toEqual([
+      expect.objectContaining({
+        action: "open_app",
+        decision: "allow",
+        reason: JSON.stringify({
+          visit,
+          part: "on_order",
+          permissions: ["see_orders"],
+        }),
+      }),
+    ]);
+  });
+
+  it("is not taken by this API, which reads for a whole app's token alone", async () => {
+    const tokenOf = async (response: Response) =>
+      ((await response.json()) as { token: string }).token;
+    const part = await tokenOf(await forPart("on_order"));
+    const whole = await tokenOf(await ask(buyer, {}, live.app));
+    const keys = await publishedKeys();
+    const verify = appTokenVerifier(new URL(BASE), () => Promise.resolve(keys));
+    expect(await verify(whole, purchasing)).toBe(buyer.id);
+    expect(await verify(part, purchasing)).toBeNull();
+    for (const path of ["/api/v1/me", "/api/v1/shell"])
+      expect(
+        (
+          await from(live.app, path, {
+            headers: { authorization: `Bearer ${part}` },
+          })
+        ).status,
+      ).toBe(401);
+  });
+
+  it.each([
+    ["a part it does not provide", "purchasing", "stock", 404],
+    ["a name of the prototype", "purchasing", "constructor", 404],
+    ["a part behind a permission they lack", "purchasing", "cost", 403],
+    ["a part of an app they may not open", "payroll", "pay", 404],
+  ] as const)("signs nothing for %s", async (_, name, part, status) => {
+    events.length = 0;
+    const response = await forPart(part, name);
+    expect(response.status).toBe(status);
+    const text = await response.text();
+    expect(text).not.toContain("eyJ");
+    const code = {
+      404: name === "payroll" ? "app_not_found" : "app_part_not_found",
+      403: "forbidden",
+    }[status];
+    expect(JSON.parse(text)).toMatchObject({ error: code });
+    expect(events).toEqual([
+      expect.objectContaining({ decision: "deny", status: code }),
+    ]);
+  });
+
+  it("counts in the same allowance as the app's own token", async () => {
+    const limited = withApps(liveApps, {
+      limiter: appTokenLimiter(pool, 1),
+    });
+    const person = await personOf(await signIn(built, ["buyer"]));
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 10_000)
+      await new Promise((resolve) => setTimeout(resolve, left + 100));
+    expect((await ask(person, {}, limited.app)).status).toBe(200);
+    expect((await ask(person, { part: "on_order" }, limited.app)).status).toBe(
+      429,
+    );
+  }, 90_000);
+});
+
+describe("what a page says of its live columns", () => {
+  const person: Principal = {
+    kind: "person",
+    id: "someone",
+    roles: ["buyer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+  const both = [
+    { app: "purchasing", label: "Purchasing" },
+    { app: "payroll", label: "Payroll" },
+  ];
+  const onOrder = {
+    app: "purchasing",
+    part: "on_order",
+    label: "Purchasing",
+    origin: purchasing.origin,
+    url: `${purchasing.origin}/metrics-book/provides/see_orders`,
+    contract: "trial-1",
+    by: "products.product_sku",
+    // Only the column the table asks for.
+    columns: {
+      units: { type: "integer", label: "On order", unit: "units" },
+    },
+  };
+
+  it("gives a person's own browser the parts they hold, and names the rest", async () => {
+    expect(await liveColumns(counting, person, liveApps, liveSections)).toEqual(
+      {
+        live_parts: { "purchasing.on_order": onOrder },
+        live_left_out: both,
+      },
+    );
+  });
+
+  it.each([
+    [
+      "an assistant",
+      {
+        ...person,
+        via: "mcp",
+        connection: {
+          kind: "oauth",
+          id: "assistant",
+          sessionId: "s1",
+          issuedAt: 0,
+          expiresAt: 1,
+        },
+      },
+    ],
+    [
+      "an admin viewing as someone",
+      {
+        ...person,
+        impersonation: {
+          id: "i1",
+          actor_person_id: "admin",
+          actor_session_id: "s2",
+          expires_at: "2026-12-23T12:00:00Z",
+        },
+      },
+    ],
+    [
+      "an API key",
+      {
+        ...person,
+        kind: "service_account",
+        via: "api",
+        connection: { kind: "api_key", id: "k1" },
+      },
+    ],
+    [
+      "a visitor of an open demo",
+      anonymousPrincipal({ version: 1, roles: ["viewer"] }, "browser"),
+    ],
+  ] as [string, Principal][])(
+    "gives %s no address of any app",
+    async (_, principal) => {
+      asked.length = 0;
+      const told = await liveColumns(
+        counting,
+        principal,
+        liveApps,
+        liveSections,
+      );
+      expect(told).toEqual({ live_left_out: both });
+      expect(JSON.stringify(told)).not.toContain("example.com");
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it("says nothing without live columns, or while the apps are off", async () => {
+    expect(await liveColumns(counting, person, liveApps, [])).toEqual({});
+    expect(await liveColumns(counting, person, [], liveSections)).toEqual({});
+  });
+
+  it("is in the page's answer, for that person alone", async () => {
+    const shown = withApps(liveApps, {}, DEFAULT_UI, [
+      { ...page("products/overview", "everyone"), sections: liveSections },
+    ]);
+    const read = async (cookie: string) =>
+      body(
+        await from(shown.app, "/api/v1/pages/products/overview", {
+          headers: { cookie },
+        }),
+      );
+    expect(await read(buyer.cookie)).toMatchObject({
+      live_parts: { "purchasing.on_order": onOrder },
+      live_left_out: both,
+    });
+    const theirs = await read(outsider.cookie);
+    expect(theirs).toMatchObject({ live_left_out: both });
+    expect(theirs).not.toHaveProperty("live_parts");
+  });
+
+  it("is said in a file as not there, once for each app", () => {
+    const live = liveSections[0]?.blocks[0]?.table?.live ?? [];
+    expect(
+      notInTheFile(live, { live_left_out: both }, (label) => label),
+    ).toEqual([
+      "Live columns from Purchasing are not in this file.",
+      "Live columns from Payroll are not in this file.",
+    ]);
+    expect(notInTheFile(live, {}, (label) => label)).toEqual([]);
   });
 });

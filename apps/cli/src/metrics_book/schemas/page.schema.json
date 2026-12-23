@@ -751,7 +751,7 @@
         "columns": {
           "type": "array",
           "items": {
-            "errorMessage": "a column is a name, or {metric}, {dimension} or {record, show}; a dimension takes link, and key only beside it; a metric takes label and where, a breakdown name and one value or a list of 1 to 20 different ones",
+            "errorMessage": "a column is a name, or {metric}, {dimension}, {record, show} or {from, column}; a dimension takes link, and key only beside it; a metric takes label and where, a breakdown name and one value or a list of 1 to 20 different ones",
             "oneOf": [
               {
                 "type": "string",
@@ -878,6 +878,26 @@
                 },
                 "required": ["dimension"],
                 "dependentRequired": { "key": ["link"] }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "A column an app's own server answers live for the rows on the screen: provides.<part>.columns.<column> of apps/<app>.yml, whose by is this table's rows. It stands after the table's own columns, beside at least one metric, and has no sort, total or file. Not with draw or a list of rows.",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                    "description": "The app and the part it provides, as app.part.",
+                    "examples": ["purchasing.on_order"]
+                  },
+                  "column": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$",
+                    "description": "A column of that part.",
+                    "examples": ["units"]
+                  }
+                },
+                "required": ["from", "column"]
               },
               {
                 "type": "object",

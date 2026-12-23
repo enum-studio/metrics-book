@@ -293,6 +293,50 @@ const cacheAnswer = z.object({
 });
 const pageAnswer = z.object({
   reference_date: z.iso.date().optional(),
+  /**
+   * The parts of apps the page's tables take live columns from (a table's
+   * `live` names each as app.part), for a person's own signed-in browser
+   * session and an app they may open and hold the part's permission in. The
+   * browser asks `url` with a token for that part alone (create_app_token).
+   */
+  live_parts: z
+    .record(
+      z.string(),
+      z.object({
+        app: z.string(),
+        part: z.string(),
+        label: z.string(),
+        origin: z.string(),
+        url: z.string(),
+        contract: z.string(),
+        /** The dimension the rows are matched on: the table's `rows`. */
+        by: z.string(),
+        /** Only the columns a table of this page asks for. */
+        columns: z.record(
+          z.string(),
+          z.object({
+            type: z.enum([
+              "text",
+              "integer",
+              "decimal",
+              "bool",
+              "date",
+              "timestamp",
+            ]),
+            label: z.string(),
+            unit: z.string().optional(),
+          }),
+        ),
+      }),
+    )
+    .optional(),
+  /**
+   * The apps with a live column on the page that is not asked for this reader:
+   * a column whose `from` is not in live_parts is not drawn.
+   */
+  live_left_out: z
+    .array(z.object({ app: z.string(), label: z.string() }))
+    .optional(),
   /** When the inputs of the page's metrics the viewer may see last loaded; `behind` after 36 hours. */
   data_freshness: pageDataFreshness.optional(),
   metric_descriptors: z

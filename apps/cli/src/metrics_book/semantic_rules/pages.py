@@ -33,6 +33,7 @@ from metrics_book.page_plan import (
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.entity_keys import names_entity
 from metrics_book.project.inputs import definition_inputs
+from metrics_book.project.live_columns import take_live
 from metrics_book.project.map_places import (
     MAX_TILES,
     Bounds,
@@ -74,6 +75,11 @@ from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.apps import ReportHead, entity_record_types
 from metrics_book.semantic_rules.guides import guide_problems
+from metrics_book.semantic_rules.live_columns import (
+    drop_live_sort,
+    table_live_problems,
+    written_elsewhere,
+)
 from metrics_book.semantic_rules.rules import (
     PAGE_PREFIX,
     Problem,
@@ -400,6 +406,9 @@ def check_pages(
     qualified = {f"{f.owner}.{f.name}" for f in dimensions}
     dimension_fields = {f"{f.owner}.{f.name}": f for f in dimensions}
     dimension_names = {f.name for f in dimensions}
+    rows_named: dict[str, list[str]] = {}
+    for f in dimensions:
+        rows_named.setdefault(f.name, []).append(f"{f.owner}.{f.name}")
     named_fields = {b.name: {f"{b.name}.{f.name}" for f in b.fields} for b in blocks}
     areas = area_names(root, blocks)
     files = {
@@ -2822,9 +2831,24 @@ def check_pages(
                     "Move the page to another folder, such as "
                     + free_path(page_path.rsplit("/", 1)[-1], pages),
                 )
-        problems = document.schema_problems("shell" if path == shell_path else "page")
+        elsewhere = [] if path == shell_path else written_elsewhere(document.value)
+        live = (
+            []
+            if path == shell_path
+            else table_live_problems(document.value, home, metrics, rows_named)
+        )
+        for wrong in (*elsewhere, *live):
+            refuse_at(document, *wrong)
+        # A from in the wrong place is said once, not as a schema error too.
+        problems = (
+            []
+            if elsewhere
+            else document.schema_problems("shell" if path == shell_path else "page")
+        )
         found.extend(problems)
-        if not problems:
+        if not problems and not elsewhere:
+            drop_live_sort(document.value, live)
+            take_live(document.value)
             documents.append(document)
     shell = next((d for d in documents if d.path == shell_path), None)
     # The pages a tile's link may open, as their files say.

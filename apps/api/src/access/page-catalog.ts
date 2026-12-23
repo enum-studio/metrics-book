@@ -331,6 +331,11 @@ const settings = z
     }),
   )
   .max(16);
+/** A table's column an app's server answers live: `from` is app.part. */
+const liveColumn = z.strictObject({
+  from: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u),
+  column: z.string().regex(/^[a-z][a-z0-9_]*$/u),
+});
 const inputs = z
   .object({
     ...hint,
@@ -379,6 +384,8 @@ const inputs = z
       )
       .min(2)
       .optional(),
+    /** A table's live columns, which mb build takes out of `columns` (D17). */
+    live: z.array(liveColumn).min(1).optional(),
     /** A table's columns, or a pivot's one column dimension. */
     columns: z
       .union([

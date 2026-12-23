@@ -16,7 +16,7 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Governed numbers under `reads`, for the app's page and its server | Tables the app gives back (`feeds`), and `work` |
 | The record types under `records` | Opening the app from a page (`opens`), and pausing an app |
 | Opening the pages under `links`, for a person who may see them | |
-| Live columns (`provides`) beside a table's own on a page | |
+| [Live columns](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table (`provides`) | |
 
 `mb apps show` marks the second column.
 

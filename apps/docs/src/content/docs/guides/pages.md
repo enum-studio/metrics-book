@@ -596,6 +596,23 @@ When a policy tag denies a reader every aggregate of a column's metric, the tabl
 
 The CSV, the Markdown export, `get_page`, PDF and PowerPoint hold the joined columns and the Total row. The Page's CSV is one file, written from the rows on the screen. Markdown links the stored CSV of each dataset instead, since the server stores one result per query.
 
+## Show live columns from an app
+
+A table can show, beside its numbers, facts that only an [app with its own backend](/docs/guides/apps-with-a-backend/) knows, such as what is on order right now. The app declares them under `provides` in `apps/<name>.yml`, and `by` names the key its rows are matched on. The table takes each after its own columns:
+
+```yaml
+- table:
+    rows: products.product_sku # the same field as by
+    columns:
+      - {metric: stock_on_hand}
+      - {from: purchasing.on_order, column: units}
+```
+
+- The table is read first and stands without the app. The person's browser then asks the app for the keys of the rows shown.
+- A live column has no sort, filter, total or comparison. It is not in a CSV, the Markdown export, `get_page`, a PDF or a scheduled message.
+- Who lacks the app's permission sees the table without it. So do an assistant, an API key, a demo visitor and an admin viewing as someone.
+- The table keeps at least one metric column. A table with `draw` or a list of `rows` takes no live column yet, and neither does a tile, a chart or a header.
+
 ## Switch a table between groups
 
 Give `rows` a list and one table answers by channel, by country and by customer type. The reader switches with buttons above it, and the metric columns stay the same:

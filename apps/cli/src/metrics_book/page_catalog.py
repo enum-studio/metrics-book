@@ -47,6 +47,7 @@ from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
 from metrics_book.quality.templates import Documentation
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
+from metrics_book.semantic_rules.live_columns import LIVE_CODES
 from metrics_book.semantic_rules.pages import (
     PERIODLESS_BLOCKS,
     check_pages,
@@ -203,6 +204,7 @@ def page_catalog_json(project_root: Path) -> str:
             codes.SHELL_HOME_TEAM_REPEATED,
             *UI_CODES,
             *PART_ERROR_CODES,
+            *LIVE_CODES,
         )
     ]
     if problems:

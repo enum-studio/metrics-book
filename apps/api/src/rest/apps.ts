@@ -38,12 +38,17 @@ const tokenInput = z.strictObject({
   origin: z.string().min(1).max(512),
   /** One id for this opening of the app; the shell makes it. */
   visit: z.uuid(),
+  /**
+   * A name under the app's `provides`, for a page's live column: the token's
+   * `use` is then part:<name> and its `permissions` that part's alone.
+   */
+  part: z.string().min(1).max(256).optional(),
 });
 const tokenAnswer = z.object({
   token: z.string(),
   /** Unix seconds. */
   expires_at: z.number().int(),
-  /** The permissions the person holds in the app, as the token names them. */
+  /** The permissions the token names: the person's in the app, or the part's alone. */
   permissions: z.array(z.string()),
 });
 
@@ -72,13 +77,15 @@ export function appRoutes(
       {
         summary: "Get a token for an app on the screen",
         description:
-          "For the web app's own shell. Signs who the person is and which of the app's permissions they hold, for 60 seconds and for the app's origin alone; this API takes no such token. An app the person may not open answers like one that does not exist. 409 app_changed means the person or the origin is no longer the one sent: read the shell again.",
+          "For the web app's own shell. Signs who the person is and which of the app's permissions they hold, for 60 seconds and for the app's origin alone; this API takes no such token. An app the person may not open answers like one that does not exist. With part it signs for one live part of a page: use is part:<name>, only that part's permission is named, an unknown part answers 404 and a permission the person lacks 403. 409 app_changed means the person or the origin is no longer the one sent: read the shell again.",
       },
       tokenAnswer,
     ),
     validate("param", nameInput),
     validate("query", emptyQuery),
-    jsonBody("Use a JSON object with person, origin and visit."),
+    jsonBody(
+      "Use a JSON object with person, origin, visit and, for a part, part.",
+    ),
     validate("json", tokenInput),
     (c) =>
       answer(c, async () =>
