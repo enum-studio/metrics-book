@@ -84,7 +84,7 @@ describe("a value stays a value", () => {
     "North\\",
     "${secret}",
     "$",
-    "a\tb",
+    "a\nb\r\tc",
     "O'Brien (UK) // --",
     "/* x */ # y",
     "@(today)",
@@ -127,11 +127,9 @@ describe("a value stays a value", () => {
     ).toEqual([]);
   });
 
-  it("half of a pair and a line end stay a filter, which may hold them", () => {
-    for (const value of ["a\ud800", "a\nb", "a\r\nb", "a\rb", "a\n"]) {
-      const asked = input([is("partners.team", value)]);
-      expect(withOneValueConditions(asked, text)).toBe(asked);
-    }
+  it("half of a pair stays a filter, which may hold it", () => {
+    const asked = input([is("partners.team", "a\ud800")]);
+    expect(withOneValueConditions(asked, text)).toBe(asked);
   });
 
   it("what it writes is an input the gate takes, and it changes nothing twice", () => {

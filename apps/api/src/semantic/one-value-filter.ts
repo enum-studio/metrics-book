@@ -5,17 +5,14 @@ import type { QueryTransforms } from "./query-input.js";
 const FIELD = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u;
 const CONDITION =
   /^([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*) == '((?:[^'\\]|\\.)*)'$/u;
-const UNESCAPED: Record<string, string> = { t: "\t" };
+const UNESCAPED: Record<string, string> = { n: "\n", r: "\r", t: "\t" };
 // anfra's input takes as many conditions as query-input.ts lets through.
 const MAX_CONDITIONS = 100;
 
 /** `field == 'value'`, or null for a value no literal can hold. */
 function written(field: string, value: string): string | null {
-  // A stored name with a line end in it is not found by a condition: anfra 0.28
-  // reads another text there (one-value-filter-names_security_test.ts). Half of
-  // a pair is text in a filter's values, and refused in a condition.
-  if (/[\n\r]/u.test(value) || !value.isWellFormed()) return null;
-  const literal = literalOf(value, "text");
+  // Half of a pair is text in a filter's values, and refused in a condition.
+  const literal = value.isWellFormed() ? literalOf(value, "text") : null;
   return literal === null ? null : `${field} == ${literal}`;
 }
 

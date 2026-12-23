@@ -4232,8 +4232,8 @@ declared as text, so that a value stays a value. For a reader without a row rule
 the api itself writes one kind of filter value into AQL: `is` with one value on
 a field declared as text goes to anfra as the condition `field == 'value'`
 (`apps/api/src/semantic/one-value-filter.ts`). `aqlLiteral` escapes the quote,
-the backslash, `$` and the tab, and a value with a line end or any other control
-character stays a filter. The checks before anfra read the filter as it was asked, and the
+the backslash, `$` and line ends, and a value with any other control character
+stays a filter. The checks before anfra read the filter as it was asked, and the
 proofs on the compiled SQL read what anfra was sent
 (`one-value-filter_security_test.ts`, `query-one-value-filter_security_test.ts`).
 `matches`, regular expressions,

@@ -139,8 +139,9 @@ So the api sends an `is` filter with one value as a condition
 (`apps/api/src/semantic/one-value-filter.ts`), under all of these conditions:
 
 - The field is declared `type: 'text'`, so the value can only be compared as text.
-- The value has an AQL literal that finds the same rows. `aqlLiteral` writes it, with its escapes.
-  A value with a line end stays a filter: as a condition it did not find the stored name.
+- The value has an AQL literal. `aqlLiteral` writes it, with its escapes.
+  A stored name with a line end is found in neither form: anfra 0.28 indents the SQL it writes,
+  inside the quoted text too.
 - The gate before anfra takes the condition: at most 4,096 bytes, and nothing that reads like
   a call that can grow without a limit. "Open space (large)" stays a filter for that.
 - No row rule applies to the reader. A rule is a filter too, and its proof reads the joins.
