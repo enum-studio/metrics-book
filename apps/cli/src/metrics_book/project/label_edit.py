@@ -311,8 +311,8 @@ def _yaml(text: str, use: LabelUse, labels: list[str], remove: str | None) -> st
     except yaml.YAMLError as error:
         raise UnsafeEditError("the file is not readable YAML") from error
     base = _path(use)
-    target = _walk(root, base)
-    if target is None:
+    target = None if root is None else _walk(root, base)
+    if root is None or target is None:
         raise UnsafeEditError("the resource is not where it was read")
     target = _block(target)
     for depth in range(1, len(base) + 1):

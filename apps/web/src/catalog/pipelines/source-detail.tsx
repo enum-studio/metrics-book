@@ -22,7 +22,9 @@ import {
 import { dataSourceView, usePipelineAnchor } from "./anchors";
 import { ExecutionTime } from "./execution";
 import { lineageQuery, sourcesQuery, type Sources } from "./queries";
+import { readerZone } from "./period";
 import { ResourceInventory } from "./source-resources";
+import { sourceState } from "./source-state";
 import {
   nextRun,
   PlannedTime,
@@ -54,14 +56,16 @@ export default function SourceDetail() {
   const currentView = dataSourceView(tab ?? view, usePipelineAnchor());
   const sources = useQuery(sourcesQuery);
   const source = sources.data?.sources.find((item) => item.id === id);
-  useRecordVisit("source", source?.name, sources.isSuccess);
+  // No other screen lists a source that never loaded, so none can keep it.
+  const listed = source !== undefined && !holdsNothing(source);
+  useRecordVisit("source", listed ? source.name : undefined, sources.isSuccess);
   return (
     <>
       <Breadcrumbs trail={[sourceCrumb]} />
       <h1 className="page-title wrap-anywhere">
         {source ? (source.label ?? readable(source.name)) : "Data source"}
       </h1>
-      {source && (
+      {listed && (
         <ResourceMeta
           kind="source"
           target={source.name}
@@ -103,14 +107,19 @@ function SourceContent({
   view: DataSourceView;
   failedOnly: boolean;
 }) {
+  const apart = standsApart(source, useScheduleClock());
   return (
     <>
       {source.description && (
         <p className="page-note wrap-anywhere">{source.description}</p>
       )}
       <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-ink-secondary">
-        {source.history_visible && (
-          <StatusPill status={source.execution?.latest_status} />
+        {apart ? (
+          <span>{apart.words}</span>
+        ) : (
+          source.history_visible && (
+            <StatusPill status={source.execution?.latest_status} />
+          )
         )}
         {/* Left out where this reader may not be told an address. */}
         {source.owner !== undefined && (
@@ -149,7 +158,9 @@ function SourceContent({
             <ResourceInventory source={source} />
           ) : (
             <p className="page-note">
-              No resources are visible in the published catalog.
+              {apart?.kind === "never"
+                ? "Not loaded yet, so it has no tables."
+                : "No resources are visible in the published catalog."}
             </p>
           ))}
         {view === "history" && (
@@ -160,12 +171,30 @@ function SourceContent({
   );
 }
 
+/** Whether the source has never loaded, so it has no table and no lineage. */
+const holdsNothing = (source: Source) =>
+  source.freshness?.state === "never" && source.resources.length === 0;
+
+/** The state of a source whose latest load says nothing of its data: one that
+ * never loaded, a one-time copy, or one whose loads read nothing. */
+function standsApart(source: Source, now: number) {
+  const state = sourceState(source, now, readerZone());
+  if (!["never", "copy", "quiet"].includes(state.kind)) return null;
+  const { kind, words, note } = state;
+  return {
+    kind,
+    words: note ? `${words}${kind === "copy" ? "," : ""} ${note}` : words,
+  };
+}
+
 function SourceOverview({ source }: { source: Source }) {
   const execution = source.execution;
   const latestRun = source.recent_runs?.[0];
   const schedules = source.refresh_schedules;
   const now = useScheduleClock();
   const next = schedules ? nextRun(schedules, now) : undefined;
+  const apart = standsApart(source, now);
+  const copy = apart?.kind === "copy";
   return (
     <>
       {loadFailed(source) && (
@@ -184,64 +213,77 @@ function SourceOverview({ source }: { source: Source }) {
           </p>
         </div>
       )}
-      <dl className="kpi-tiles pipeline-stats">
-        <Stat label="Latest load">
-          {source.history_visible ? (
-            <>
-              <StatusPill status={execution?.latest_status} />
-              {latestRun && (
-                <span className="text-meta text-ink-muted">
-                  <ExecutionTime value={latestRun.started_at} />
-                </span>
-              )}
-            </>
-          ) : (
-            "Unavailable"
-          )}
-        </Stat>
-        <Stat label="Last good load">
-          <strong className="font-medium">
-            {execution?.last_success_at ? (
-              <ExecutionTime value={execution.last_success_at} />
-            ) : source.history_visible ? (
-              "None recorded"
+      {/* The nightly loads of a copy say nothing of its data; its history keeps them. */}
+      {!copy && (
+        <dl className="kpi-tiles pipeline-stats">
+          <Stat label="Latest load">
+            {source.history_visible ? (
+              <>
+                {apart?.kind === "never" ? (
+                  <strong className="font-medium">
+                    {latestRun ? "Brought no rows" : "None yet"}
+                  </strong>
+                ) : (
+                  <StatusPill status={execution?.latest_status} />
+                )}
+                {latestRun && (
+                  <span className="text-meta text-ink-muted">
+                    <ExecutionTime value={latestRun.started_at} />
+                  </span>
+                )}
+              </>
             ) : (
               "Unavailable"
             )}
-          </strong>
-        </Stat>
-        <Stat label="Next run">
-          <strong className="font-medium">
-            {next ? (
-              <PlannedTime value={next} />
-            ) : schedules === undefined ? (
-              (source.schedule ?? "No schedule published")
-            ) : (
-              "None planned"
+          </Stat>
+          <Stat label="Last good load">
+            <strong className="font-medium">
+              {apart?.kind === "never" ? (
+                "None yet"
+              ) : execution?.last_success_at ? (
+                <ExecutionTime value={execution.last_success_at} />
+              ) : source.history_visible ? (
+                "None recorded"
+              ) : (
+                "Unavailable"
+              )}
+            </strong>
+          </Stat>
+          <Stat label="Next run">
+            <strong className="font-medium">
+              {next ? (
+                <PlannedTime value={next} />
+              ) : schedules === undefined ? (
+                (source.schedule ?? "No schedule published")
+              ) : (
+                "None planned"
+              )}
+            </strong>
+            {schedules !== undefined && schedules.length > 0 && (
+              <span className="text-meta text-ink-muted">
+                {scheduleCadence(schedules)}
+              </span>
             )}
-          </strong>
-          {schedules !== undefined && schedules.length > 0 && (
-            <span className="text-meta text-ink-muted">
-              {scheduleCadence(schedules)}
-            </span>
-          )}
-        </Stat>
-        <Stat label="Rows in the latest load">
-          <strong className="font-medium tabular-nums">
-            {latestRun?.loaded_rows != null
-              ? latestRun.loaded_rows.toLocaleString("en-GB")
-              : source.history_visible
-                ? "Not recorded"
-                : "Unavailable"}
-          </strong>
-          {latestRun && (
-            <span className="text-meta text-ink-muted">
-              across {count(latestRun.resource_count, "resource")}
-            </span>
-          )}
-        </Stat>
-      </dl>
-      {schedules !== undefined && <SourceSchedules schedules={schedules} />}
+          </Stat>
+          <Stat label="Rows in the latest load">
+            <strong className="font-medium tabular-nums">
+              {latestRun?.loaded_rows != null
+                ? latestRun.loaded_rows.toLocaleString("en-GB")
+                : source.history_visible
+                  ? "Not recorded"
+                  : "Unavailable"}
+            </strong>
+            {latestRun && (
+              <span className="text-meta text-ink-muted">
+                across {count(latestRun.resource_count, "resource")}
+              </span>
+            )}
+          </Stat>
+        </dl>
+      )}
+      {schedules !== undefined && !copy && (
+        <SourceSchedules schedules={schedules} />
+      )}
       {source.resources.length > 0 && (
         <section aria-labelledby="source-resources">
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
@@ -311,7 +353,8 @@ function SourceOverview({ source }: { source: Source }) {
           </DataTable>
         </section>
       )}
-      <Feeds source={source} />
+      {/* A source without a table feeds nothing, and has no lineage to open. */}
+      {!holdsNothing(source) && <Feeds source={source} />}
     </>
   );
 }

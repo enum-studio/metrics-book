@@ -5,6 +5,9 @@ const lines: string[] = [];
 
 export const logger = createLogger("error", (line) => lines.push(line));
 
+/** What this test made the api log as an error so far. */
+export const errorLines = (): readonly string[] => lines;
+
 beforeEach(() => {
   lines.length = 0;
   onTestFailed(({ task }) => {

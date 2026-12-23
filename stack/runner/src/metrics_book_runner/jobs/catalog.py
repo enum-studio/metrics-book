@@ -345,6 +345,23 @@ def report_ignored(
         stretches.detail["ignored"] = lines[:20]
 
 
+def report_missing(
+    context: JobContext, stretches: "Stretches", columns: Sequence[str]
+) -> None:
+    """Names each source column the YAML tags and its loaded table does not
+    have, in the job's log and on its step. The load may have renamed it, and
+    its values then stand under a name that carries no tag."""
+    lines = [UNSTORABLE.sub("\ufffd", context.redact(name)) for name in columns]
+    for line in lines:
+        print(
+            f"mbr: catalog.tagged_column_missing: {line}: the YAML tags it, and "
+            "the loaded table has no such column",
+            file=sys.stderr,
+        )
+    if lines:
+        stretches.detail["tagged_columns_missing"] = lines[:20]
+
+
 def run(context: JobContext) -> None:
     digest = ""
     embedder: Embedder | None = None
@@ -397,12 +414,14 @@ def run(context: JobContext) -> None:
             warnings=warnings,
         )
         _, blocks = read_semantic_source(context.project.root / "semantic", read_file)
+        missing: list[str] = []
         apply_policy_tags(
             graph,
             manifest,
             load_policy_tags(context.project.root),
             blocks,
             warnings=warnings,
+            missing=missing,
             catalog=catalog,
             dialect=context.warehouse.sql_dialect,
             # The flags the lineage step wrote before publish, copied for display.
@@ -410,6 +429,7 @@ def run(context: JobContext) -> None:
             packages=locked_revisions(context.project.root),
             kept=KEPT_TRACES,
         )
+        report_missing(context, stretches, missing)
         graph = read_terms(context.project.root, graph)
         graph = read_reports(context.project.root, graph)
         graph = downstream_datasets(

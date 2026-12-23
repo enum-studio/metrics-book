@@ -14,13 +14,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@astrojs/markdown-remark": "7.3.4",
-    "@astrojs/starlight": "0.42.7",
+    "@astrojs/markdown-remark": "7.4.0",
+    "@astrojs/starlight": "0.43.4",
     "@enum-studio/tokens": "workspace:*",
-    "astro": "7.4.7",
-    "sharp": "0.35.5"
+    "astro": "7.5.3",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
-    "vitest": "5.0.5"
+    "vitest": "5.1.2"
   }
 }

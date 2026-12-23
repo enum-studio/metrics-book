@@ -239,8 +239,12 @@ class PlainValues(ItemTransform[Any, dict[str, Any]]):
         self.resource = resource
         self.cursors: set[str] | None = None
         self.tables_become_rows = loader_file_format in ROW_FORMATS
+        # Whether the resource handed over anything, an empty page included. The
+        # incremental step behind this one leaves out rows already loaded.
+        self.answered = False
 
     def __call__(self, item: Any, meta: Any = None) -> Any:
+        self.answered = True
         if isinstance(meta, HintsMeta) and meta.hints:
             own_format = meta.hints.get("file_format")
             self.tables_become_rows &= own_format is None or own_format in ROW_FORMATS
@@ -432,7 +436,12 @@ class RowsAsBefore(ItemTransform[Any, dict[str, Any]]):
         return table
 
 
-def apply(data: DltSource, loader_file_format: str | None) -> None:
-    for resource in data.selected_resources.values():
-        resource.add_step(PlainValues(resource, loader_file_format))
+def apply(data: DltSource, loader_file_format: str | None) -> dict[str, PlainValues]:
+    """Adds both steps to each resource, and returns the first of them by the
+    resource's name, for whether its source answered."""
+    steps = {}
+    for name, resource in data.selected_resources.items():
+        steps[name] = PlainValues(resource, loader_file_format)
+        resource.add_step(steps[name])
         resource.add_step(RowsAsBefore(data, resource))
+    return steps

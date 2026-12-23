@@ -129,3 +129,54 @@ it.each(["core.submitQuery", "core.fieldSuggestions", "export.query"])(
     }
   },
 );
+
+it.each(["core.submitQuery", "core.fieldSuggestions", "export.query"])(
+  "sends %s from an app only for the datasets it declares",
+  async (name) => {
+    const asked: unknown[] = [];
+    transport.mockImplementation(async (request: Request) => {
+      if (request.method === "GET") return new Response("value\n1\n");
+      asked.push(await request.json());
+      return Response.json({
+        columns: [],
+        result: { records: [], fields: [] },
+        result_id: "stored",
+        next_cursor: null,
+        total_rows: 0,
+      });
+    });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:result");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const mount = mountReport(
+      document.body,
+      "",
+      { sales: { id: "sales", name: "sales", data_models: [], metrics: [] } },
+      "light",
+      "App",
+      false,
+      DEFAULT_NUMBER_BRAND,
+    );
+    const ask = (dataset: unknown) =>
+      mount.call(name, {
+        dataset,
+        model: "orders",
+        field: "country",
+        q: "D",
+        aql: "explore { measures { count() } }",
+        input: { filters: [], conditions: [], sorts: [], dateDrills: [] },
+        format: "csv",
+      });
+    try {
+      for (const other of ["payroll", "constructor", ["sales"], undefined])
+        await expect(ask(other)).rejects.toThrow(
+          "This dataset is not declared for this app",
+        );
+      expect(asked).toEqual([]);
+      await ask("sales");
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatchObject({ dataset: "sales" });
+    } finally {
+      mount.unmount();
+    }
+  },
+);

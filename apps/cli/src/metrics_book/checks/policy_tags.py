@@ -44,6 +44,7 @@ from metrics_book.project.column_tags import (
     declassify_unchanged_text,
     gap_text,
     trace_lineage,
+    undeclared_text,
     upward_text,
 )
 from metrics_book.project.entity_keys import KEY as ENTITY_KEYS
@@ -694,16 +695,17 @@ def _unplaced_dimensions(
     blocks: Iterable[AmlBlock],
     fields: TaggedFields,
 ) -> Iterator[Finding]:
-    """Warns on each dimension whose own `policy:` tag the catalog sync can
-    put on no column: one a dataset declares, or one a model writes without a
-    `#SOURCE.` reference, over columns that do not declare the tag themselves."""
+    """Warns on each dimension whose own `policy:` tag no column it reads
+    declares. The API follows a tag to the column of a model's dimension that
+    names it with `#SOURCE.` or writes no definition, but the lineage check
+    reads the YAML alone, so it guards no other column that holds the value."""
     for block in blocks:
         for field in block.fields:
-            if field.kind != "dimension" or (
-                block.kind == "model"
-                and (field.definition is None or SOURCE_COLUMN.search(field.definition))
-            ):
+            if field.kind != "dimension":
                 continue
+            bound = block.kind == "model" and (
+                field.definition is None or SOURCE_COLUMN.search(field.definition)
+            )
             tags = {tag for tag in aml_tags(field.tags) if tag in names}
             if not tags:
                 continue
@@ -727,11 +729,18 @@ def _unplaced_dimensions(
                 f"{listed}, which no column it reads declares",
                 f"{file}:{dimension}",
                 dimension,
-                "A tag masks columns. The API puts this one on the columns "
-                "anfra compiles the dimension to, only for a query that names "
-                "it: a reader the tag is masked for can still read and filter "
-                "those columns by their own names. "
-                "A warning: it does not fail the check.",
+                (
+                    "A tag masks columns. The API follows this one to the column "
+                    "the dimension reads, and to no other model that holds the "
+                    "value. The column's YAML does not declare it, so mb check "
+                    "cannot tell which other columns need it. "
+                    if bound
+                    else "A tag masks columns. The API puts this one on the columns "
+                    "anfra compiles the dimension to, only for a query that names "
+                    "it: a reader the tag is masked for can still read and filter "
+                    "those columns by their own names. "
+                )
+                + "A warning: it does not fail the check.",
                 f"Declare meta: {{ policy_tags: [{listed}] }} on "
                 + (
                     ", ".join(sorted(columns))
@@ -1213,6 +1222,11 @@ LINEAGE_RULE = (
     "trace takes every tag upstream of its model. At runtime only "
     "declared tags are masked."
 )
+SOURCE_COLUMN_RULE = (
+    "In a project that tags a column, each source column a model reads is "
+    "declared in YAML, where a person decides whether it needs a policy tag. "
+    "dlt's own columns (_dlt_id, _dlt_load_id and the like) need none."
+)
 PACKAGE_HOOK_RULE = (
     "A dbt package's pre-hook, post-hook or on-run hook may write any value "
     "into any relation, so it runs only when the core's allowlist names the "
@@ -1253,7 +1267,8 @@ def lineage_findings(
 ) -> Iterator[Finding]:
     """`policy_tags.lineage_untagged` for each gap the guard finds and
     `policy_tags.upstream_untagged` for each tag that must also be on a column
-    passed through."""
+    passed through, and `policy_tags.source_column_undeclared` for each source
+    column a model reads that no YAML declares."""
     declared = {column.address: column for column in columns}
     files = {column.owner: column.file for column in columns if column.kind == "model"}
     for hook in lineage.package_hooks:
@@ -1316,6 +1331,25 @@ def lineage_findings(
             f"{file}:{column.address}.meta.policy_tags",
             upward.parent,
             UPSTREAM_RULE,
+            suggestion,
+        )
+    tables = {column.owner: column.file for column in columns}
+    for read in lineage.undeclared:
+        # The file that declares the table's other columns, else the table.
+        file = tables.get(
+            lineage.names[read.source],
+            f"transform/{read.file}" if read.file else "transform",
+        )
+        what, suggestion = undeclared_text(read)
+        yield _finding(
+            root,
+            file,
+            None,
+            codes.POLICY_TAGS_SOURCE_COLUMN_UNDECLARED,
+            what,
+            f"{file}:{read.address}",
+            read.name,
+            SOURCE_COLUMN_RULE,
             suggestion,
         )
 
