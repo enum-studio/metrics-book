@@ -32,7 +32,7 @@ something. Two entries say otherwise: `reads: true` on a `POST` that only reads,
 query does, and `reads: false` on a `GET` that changes something, as some older services
 have. Write either only where it is true, since the service is not asked. An action with
 `does: read` may use only operations that read, and one that creates, updates or deletes
-through a single `GET` needs `reads: false` there. `mb help actions` explains what an action
+needs at least one operation that changes something. `mb help actions` explains what an action
 may do.
 
 ```yaml

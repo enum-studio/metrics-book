@@ -131,6 +131,31 @@ def test_a_read_whose_handler_could_write_is_refused(declared: Path) -> None:
         load_declared_action(declared, NAME)
 
 
+@pytest.mark.parametrize(
+    "allow,refused",
+    [
+        ({"method": "GET"}, True),
+        ({"method": "POST", "reads": True}, True),
+        ({"method": "GET", "reads": False}, False),
+        ({"method": "POST"}, False),
+    ],
+)
+def test_a_handler_that_can_change_nothing_is_refused(
+    declared: Path, allow: dict[str, Any], refused: bool
+) -> None:
+    handler_action(declared, f"call('find')\n{DONE}", uses=["crm.find"])
+    crm = yaml.safe_load((declared / "connections/crm.yml").read_text())
+    [find] = [each for each in crm["allow"] if each["operation"] == "find"]
+    find.update(allow)
+    write(declared, "connections/crm.yml", crm)
+    assert codes(declared) == (["actions.write_reads"] if refused else [])
+
+
+def test_a_get_beside_a_writing_operation_is_fine(declared: Path) -> None:
+    handler_action(declared, f"call('find')\n{DONE}")
+    assert codes(declared) == []
+
+
 def test_a_handler_that_can_delete_asks_first(declared: Path) -> None:
     handler_action(declared, DONE, uses=[*USES, "crm.remove"])
     assert codes(declared) == ["actions.confirm_required"]
@@ -148,7 +173,7 @@ def test_several_connections_name_each_operation(declared: Path) -> None:
         uses=["crm.find", "books.add_item"],
     )
     assert codes(declared) == []
-    handler_action(declared, f"call('find')\n{DONE}", target=target, uses=["crm.find"])
+    handler_action(declared, f"call('find')\n{DONE}", target=target)
     assert sorted(codes(declared)) == [
         "actions.handler_call_undeclared",
         "actions.unknown_connection",
