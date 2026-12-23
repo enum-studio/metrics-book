@@ -14996,7 +14996,8 @@ its server. That is a new way out of the warehouse's answers, to code we do not 
   not stop the app for the others, short of the ceiling below. The api refuses to start on a total under twenty times
   `MB_APP_READS_PER_MINUTE`. A token that names nobody is counted apart and not in the total.
   An API key's 120 a minute does not count what an app's server calls: its declared reads, its
-  work and its people. A key stops at ten times the account's limits on reads and work together,
+  work and its people. A key stops at ten times each of the account's two limits, the reads under one count
+  and the work and people under another, so neither raises the other's:
   a ceiling on a flood that a loop of one person can reach.
 - **The audit.** A row `read_app` names the person the numbers are for, the app, the read
   and, for a server, the account. It is written before the queries run and again with the

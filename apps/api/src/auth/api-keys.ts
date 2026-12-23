@@ -27,20 +27,26 @@ export const API_KEY_FAILURE_LIMIT: RateLimit = {
   limit: 600,
   windowSeconds: 60,
 };
-/** A key's ceiling on its app's calls, as a multiple of what the app's server may send. */
-export const APP_CALL_CEILING = 10;
+/** A key's ceiling on app reads, as a multiple of what the app's server may send. */
+export const APP_READ_CEILING = 10;
+/** A key's ceiling on its app's work, as the same multiple of what its server may send. */
+export const APP_WORK_CEILING = 10;
+/** A route a key's requests are counted apart for: an app's declared read. */
+export const isAppRead = (method: string, path: string) =>
+  method === "POST" && /^\/api\/v1\/apps\/[^/]+\/reads\/[^/]+$/.test(path);
+/** The principal id a key's app reads are counted under. */
+export const appReadKeyId = (id: string) => `api_key_app_read:${id}`;
 /**
- * The routes a key's requests are counted apart for, those an app's server
- * calls: a declared read, a piece of work set or ended, and the app's people.
- * Each has limits of its own behind this (services/app-reads.ts, app-work.ts).
+ * The other routes counted apart, those an app's server calls for its work: a
+ * piece set or ended, and the app's people. Each has limits of its own behind
+ * this (services/app-work.ts), and none of them raises the reads' ceiling.
  */
-export const isAppCall = (method: string, path: string) =>
-  (method === "POST" && /^\/api\/v1\/apps\/[^/]+\/reads\/[^/]+$/.test(path)) ||
+export const isAppWork = (method: string, path: string) =>
   ((method === "PUT" || method === "DELETE") &&
     /^\/api\/v1\/apps\/[^/]+\/work\/[^/]+\/[^/]+$/.test(path)) ||
   (method === "GET" && /^\/api\/v1\/apps\/[^/]+\/people$/.test(path));
-/** The principal id a key's calls for its app are counted under. */
-export const appCallKeyId = (id: string) => `api_key_app_read:${id}`;
+/** The principal id a key's calls for its app's work are counted under. */
+export const appWorkKeyId = (id: string) => `api_key_app_work:${id}`;
 /** The principal id a key's requests are counted under: an account name never holds a colon. */
 export const apiKeyPrincipalId = (id: string) => `api_key:${id}`;
 /** The id an address's failures are counted under (failureBucket: an IPv6 address by its /64). */
@@ -59,25 +65,34 @@ export type ApiKeyRuntime = {
   keyLimiter: RateLimiter;
   failureLimiter: RateLimiter;
   /**
-   * Counts a key's calls for its app instead of keyLimiter, so one person's
-   * loop never spends the app's total here. Only a ceiling on a flood: the
-   * totals that count are the routes' own (services/app-reads.ts, app-work.ts).
+   * Counts a key's app reads instead of keyLimiter, so one person's loop never
+   * spends the app's total here. Only a ceiling on a flood: the totals that
+   * count are the read's own (services/app-reads.ts).
    */
-  appCalls: { limiter: RateLimiter; perMinute: number };
+  appReads: { limiter: RateLimiter; perMinute: number };
+  /** The same for a key's calls for its app's work (services/app-work.ts). */
+  appWork: { limiter: RateLimiter; perMinute: number };
 };
 
 export const apiKeyRuntime = (
   pool: Pool,
-  appCallsPerMinute: number = APP_SERVER_READ_LIMIT.default +
-    APP_WORK_LIMIT.default,
+  appReadsPerMinute: number = APP_SERVER_READ_LIMIT.default,
+  appWorkPerMinute: number = APP_WORK_LIMIT.default,
 ): ApiKeyRuntime => ({
   pool,
-  appCalls: {
+  appReads: {
     limiter: createRateLimiter(pool, {
-      limit: appCallsPerMinute * APP_CALL_CEILING,
+      limit: appReadsPerMinute * APP_READ_CEILING,
       windowSeconds: 60,
     }),
-    perMinute: appCallsPerMinute * APP_CALL_CEILING,
+    perMinute: appReadsPerMinute * APP_READ_CEILING,
+  },
+  appWork: {
+    limiter: createRateLimiter(pool, {
+      limit: appWorkPerMinute * APP_WORK_CEILING,
+      windowSeconds: 60,
+    }),
+    perMinute: appWorkPerMinute * APP_WORK_CEILING,
   },
   keyLimiter: createRateLimiter(pool, API_KEY_RATE_LIMIT),
   failureLimiter: createRateLimiter(pool, API_KEY_FAILURE_LIMIT),

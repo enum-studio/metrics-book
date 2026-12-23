@@ -16,7 +16,12 @@ import {
 import type { ProjectApp } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
-import { API_KEY_RATE_LIMIT, isAppCall } from "../auth/api-keys.js";
+import {
+  API_KEY_RATE_LIMIT,
+  apiKeyRuntime,
+  isAppRead,
+  isAppWork,
+} from "../auth/api-keys.js";
 import { createAppHolders } from "../services/app-holders.js";
 import {
   appPeopleLimiter,
@@ -582,7 +587,17 @@ describe("the app's own account", () => {
       ["GET", "/api/v1/me/work"],
       ["POST", "/api/v1/apps/purchasing/token"],
     ] as const)
-      expect(isAppCall(method, path), `${method} ${path}`).toBe(false);
+      expect(isAppWork(method, path), `${method} ${path}`).toBe(false);
+  });
+
+  it("has a ceiling of its own at the key, and raises none of the reads'", () => {
+    const set = "/api/v1/apps/purchasing/work/a/1";
+    expect(isAppWork("PUT", set)).toBe(true);
+    expect(isAppRead("PUT", set)).toBe(false);
+    expect(isAppWork("POST", "/api/v1/apps/purchasing/reads/open")).toBe(false);
+    const runtime = apiKeyRuntime(pool);
+    expect(runtime.appReads.perMinute).toBe(12_000);
+    expect(runtime.appWork.perMinute).toBe(6_000);
   });
 
   it("is in the log for every set, end and read of the people, without the key or a name nobody declared", async () => {

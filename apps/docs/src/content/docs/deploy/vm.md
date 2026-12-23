@@ -413,8 +413,8 @@ person whose token it holds.
 `MB_APP_SERVER_READS_PER_MINUTE` says how many calls one app's server may send in a minute, for
 all its people together, with an API key or a key pair: default 1200, from 120 to 12000. Each
 person's own count comes first, so one person's loop stops at theirs. It must be at least
-twenty times `MB_APP_READS_PER_MINUTE`, or the api does not start. It counts declared reads only; an API key's other requests
-keep their limit of 120 a minute.
+twenty times `MB_APP_READS_PER_MINUTE`, or the api does not start. It counts declared reads only; an API key's other requests,
+besides the work calls below, keep their limit of 120 a minute.
 `MB_APP_READ_KEYS` says how many keys one read may name: default 200, from 1 to 1000.
 `MB_APP_READ_ROWS` says how many rows one read answers: default 1000, from 1 to 1000.
 The operator owns them. Set them the same way. Every query of a read also counts against
@@ -424,7 +424,9 @@ the person's own query rate.
 
 An app's server says what waits for its people. `MB_APP_WORK_PER_MINUTE` says how many pieces
 it may set or end in a minute: default 600, from 60 to 6000. `MB_APP_OPEN_WORK` says how many
-pieces one app may have open at once: default 10000, from 1 to 100000. Past it a new piece is
+pieces one app may have open at once: default 10000, from 1 to 100000. An API key's work and
+people calls are not among its 120 a minute: they stop at ten times `MB_APP_WORK_PER_MINUTE`,
+counted apart from its reads. Past it a new piece is
 refused with `app_work_limit` until one is ended. The operator owns them. Set them the same way.
 
 ## Public sample demo
