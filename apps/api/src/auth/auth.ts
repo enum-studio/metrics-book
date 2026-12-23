@@ -52,6 +52,7 @@ import {
 } from "./oauth.js";
 import { appRevocation } from "./app-revocation.js";
 import { approvalAudit } from "./approval-audit.js";
+import { recordEndedSession } from "./session-audit.js";
 import { AUTH_BASE_PATH } from "./routes.js";
 
 export type AuthDeps = {
@@ -277,6 +278,18 @@ export function createAuth(deps: AuthDeps) {
                   ),
                   true,
                 ),
+        },
+        delete: {
+          after: (session, context) =>
+            recordEndedSession(
+              {
+                pool: deps.deadlinePool,
+                audit: deps.audit,
+                logger: deps.logger,
+              },
+              session,
+              context,
+            ),
         },
       },
       account: {

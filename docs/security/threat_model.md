@@ -1825,7 +1825,14 @@ file and grants no read or write operation.
   request's signature first, so a forged request writes no row. The row says what the person
   answered, so a request the provider refuses after it still has one. A client
   that comes back while its consent stands is not asked about again, and gets no
-  new row. Signing out and ending a session write no row yet.
+  new row.
+- Each browser session a person ends writes one row: `sign_out` for signing out,
+  `end_session` for ending one or more in the session routes. It names the
+  session that ended and the one the request came with, and holds no token
+  (`auth/session-audit.ts`). The session ends first. If the row cannot be
+  written, that is logged and the session stays ended, because a refusal would
+  keep somebody signed in on a computer they are leaving. A session that reaches
+  its end by itself writes nothing (`session-audit_security_test`).
 - An ordinary CLI sign-in (`metrics:read`) is not read only. Within the
   person's roles it also runs the project's actions, asks, answers and verifies
   questions, and changes that person's alerts and settings and the alerts of
