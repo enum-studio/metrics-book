@@ -268,8 +268,14 @@ async function screen(
   askInSearch: boolean,
   fill?: (client: QueryClient) => void,
 ) {
+  // A new root for each draw, because a query's observer stays with the client
+  // it was made with. retryOnMount off, so a seeded error is not fetched again.
+  act(() => root?.unmount());
+  root = createRoot(container);
   const client = new QueryClient({
-    defaultOptions: { queries: { enabled: false, retry: false } },
+    defaultOptions: {
+      queries: { enabled: false, retry: false, retryOnMount: false },
+    },
   });
   client.setQueryData(meQuery.queryKey, {
     kind: "person",
@@ -314,8 +320,12 @@ it("says Ask AI is off instead of asking for limits", async () => {
 
 it("has a loading, an error and a refusal state", async () => {
   expect(await screen(true)).toContain("Loading AI spending");
-  expect(await screen(true, failed(503))).toContain("Something went wrong");
-  expect(await screen(true, failed(403))).toContain("Ask your admin.");
+  const broken = await screen(true, failed(503));
+  expect(broken).toContain("Something went wrong");
+  expect(broken).toContain("Ask your admin.");
+  const refused = await screen(true, failed(403));
+  expect(refused).toContain("This is not available to you");
+  expect(refused).toContain("Ask your admin.");
 });
 
 it("says when nobody has asked", () => {
