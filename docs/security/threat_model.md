@@ -12480,8 +12480,36 @@ the row and `within` checks, since nothing leaves: it returns the send's id,
 and the status route decides what may be read. A press id is not a credential;
 another person who learns one finds nothing. What remains: a press is only as
 old as the database, so after a restore a repeat of one made since the backup
-sends again; and `within` is asked when a send is queued, so a value taken away
-afterwards does not stop one that waits, for up to ten minutes.
+sends again.
+
+**An action's own policy decides on the values, and is asked again before the send.**
+For an action with `policy`, Cerbos is asked `submit` of that policy version, after
+`run` and `query`, the fields, `within` and the row's visibility
+(`services/action-decision.ts`). The question holds the typed fields and the row's
+columns that `decide_on` names, the person's verified email and the door. The columns
+come from the person's own governed query, decided, audited and masked as any other: a
+masked, withheld or empty one is left out, and strict evaluation refuses a rule about
+it. Anything but exactly one row with that key answers like a missing action. The
+version is part of the question and of every kept answer's key, and `submit` itself is
+never answered from one. The audit row names the policy, the fields and the columns,
+never a value or an address. A policy can only narrow: `run` is asked first.
+
+A send of such an action, or of one with a `within` field, carries `needs_release`.
+`api_rw` can no longer call the enqueue that leaves the flag out, only a plain `false`
+clears it, and a repeated press does not change it. `action_send_take` keeps such a send
+pending until `released_until` lies ahead. The sender, `sync_grant_consumer`, cannot give
+a release: `action_send_next` only asks for one (`release_wanted_at` and a notification)
+and `action_send_release`, `api_rw` alone, answers a request that is open, once, for 30
+seconds. The api rebuilds the requester with today's roles and assigned values, asks the
+questions of the press through the same functions, writes the audit row, and releases or
+ends the send (`access_changed`). It ends one whose action is gone or bound to something
+else. A failure of Cerbos, anfra, Postgres or the audit releases nothing and ends
+nothing: the sender asks again after ten seconds, and the grant runs out after ten
+minutes. What remains: what changes in the 30 seconds after a release, or while a
+handler runs; a send queued before the deployment that adds a policy to its action; and
+an api that is taken over can release what it could also have queued.
+Proof: `services/action-release_security_test.ts`, `action_lane_security_test.py` and,
+over a whole stack's logs, `test_a_decided_action_leaves_no_value_in_any_log`.
 
 **What is typed is held to what was given.** For a field with `within`, the api
 refuses a value that is not among the person's assigned values, before anything
@@ -12504,8 +12532,8 @@ The grant binds the send id, connection, operation, the deployed operation diges
 and SHA-256 of the UTF-8
 Postgres jsonb text of that body. It expires after ten minutes. The existing
 isolated lane credential, `sync_grant_consumer`, can read only
-`action_send_pending` and execute `action_send_take`, `action_send_finish` and
-`action_send_recover`. The view's `person` column gives it the requester's id,
+`action_send_pending` and execute `action_send_next`, `action_send_take`,
+`action_send_finish` and `action_send_recover`. The view's `person` column gives it the requester's id,
 their email where they are a person, and the roles the send was queued with,
 for a handler's `action.person`.
 It cannot insert a send, create a grant, change a binding or extend expiry.
@@ -12513,11 +12541,12 @@ It cannot insert a send, create a grant, change a binding or extend expiry.
 all bindings and consumes the grant once before returning the sending row.
 An expired take marks the send failed with `grant_expired`. Taking a person's
 send also reads their access as it is then: when they are suspended, gone, or no
-longer hold a role they queued it with, it ends as `access_changed` and nothing
-is sent. Row attributes are not compared, so a send that waits when only those
-change may still leave within its ten minutes. A service account's
-waiting sends are not checked again, and revoking a key, a session or a connector
-ends none that wait: they leave or expire within ten minutes. Removing the
+longer hold a role or an assigned value they queued it with, it ends as
+`access_changed` and nothing is sent. The database reads those values itself as it
+queues the send (`requested_attributes`), and gaining one ends nothing. A service
+account's waiting sends are checked again only where they need a release, and revoking
+a key, a session or a connector ends none that wait: they leave or expire within ten
+minutes. Removing the
 action's connection binding ends them. Finishing accepts
 only done or a failure from the closed reason list, and only once after take.
 

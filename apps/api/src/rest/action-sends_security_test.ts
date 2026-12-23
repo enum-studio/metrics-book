@@ -194,6 +194,12 @@ const made = async (cookie: string) => {
     fields: { market: "DK" },
     press_id: randomUUID(),
   });
+  // Its field has `within`, so it waits for a release (action-release_security_test.ts).
+  await migrator.query(
+    "update action_send set release_wanted_at=now() where id=$1",
+    [id],
+  );
+  await pool.query("select public.action_send_release($1)", [id]);
   await take(id);
   await consumer.query(
     "select public.action_send_finish($1,'done',null,$2::jsonb)",

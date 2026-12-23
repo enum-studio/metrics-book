@@ -1,7 +1,11 @@
 import type { Pool } from "pg";
+import type { AttributeValue } from "../access/authorize.js";
 import type { CatalogRecordType } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
+import type { QueryColumn, QueryValue } from "../semantic/types.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
+import { ServiceError } from "./service-error.js";
 import {
   rowNarrowAllowed,
   publishedRowPolicies,
@@ -79,4 +83,107 @@ export async function actionRowVisible(
       [key],
     )
   ).has(key);
+}
+
+/**
+ * A column of the row as a policy meets it. A number is a number, unless it is
+ * a whole one a double cannot hold: rounded, it could equal another. A date is
+ * its day, as a typed date is.
+ */
+function columnValue(
+  type: QueryColumn["semantic_type"],
+  value: QueryValue | undefined,
+): AttributeValue | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (type === "number") {
+    const number = typeof value === "string" ? Number(value) : NaN;
+    return Number.isFinite(number) &&
+      value !== "" &&
+      (!Number.isInteger(number) || Number.isSafeInteger(number))
+      ? number
+      : undefined;
+  }
+  return type === "date" && typeof value === "string"
+    ? value.slice(0, 10)
+    : value;
+}
+
+/** A read the reader's policy tags refuse, as a column with the mask `deny` does. */
+const refusedByTag = (error: unknown) =>
+  error instanceof ServiceError && error.code.startsWith("masked_field_");
+
+/**
+ * The named columns of one row, read as the person through the query service:
+ * Cerbos decides it, the audit records it, and their row rules and masks hold.
+ * Each stands under its name without the model. One that is empty, or that they
+ * see only masked, is left out. Null unless exactly one row has the key.
+ */
+export async function readActionRow(
+  queries: Pick<QueryService, "queryDataset" | "queryPageDataset">,
+  principal: Principal,
+  requestId: string,
+  dataset: string,
+  keyDimension: string,
+  key: string,
+  columns: readonly string[],
+): Promise<Record<string, AttributeValue> | null> {
+  async function one(asked: readonly string[]) {
+    // Aliases of our own, so a column may have any name.
+    const named = asked.map((column, at) => `c${String(at)}: ${column}`);
+    const answer = await unstoredQuery(queries)(
+      principal,
+      {
+        dataset,
+        aql: `explore { dimensions { ${[`row_key: ${keyDimension}`, ...named].join(", ")} } }`,
+        input: {
+          filters: [{ field: keyDimension, operator: "is", values: [key] }],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+        limit: 2,
+        page_size: 2,
+      },
+      { requestId },
+    );
+    const { fields, records } = answer.result;
+    const [record] = records;
+    if (answer.has_more || records.length !== 1 || record === undefined)
+      return null;
+    const masked = new Set(answer.masked_fields?.map(({ field }) => field));
+    const cell = (alias: string) =>
+      masked.has(alias) ? undefined : record[fields.indexOf(alias)];
+    const found = cell("row_key");
+    // The key as it is sent on: a filter may match another spelling of it.
+    if (typeof found !== "string" || found !== key) return null;
+    const row: Record<string, AttributeValue> = {};
+    for (const [at, column] of asked.entries()) {
+      const alias = `c${String(at)}`;
+      const value = columnValue(
+        answer.columns.find((each) => each.name === alias)?.semantic_type,
+        cell(alias),
+      );
+      if (value !== undefined)
+        row[column.slice(column.indexOf(".") + 1)] = value;
+    }
+    return row;
+  }
+  try {
+    return await one(columns);
+  } catch (error) {
+    if (!refusedByTag(error)) throw error;
+  }
+  // One denied column refuses the whole read. So each is read alone, and the
+  // ones refused are left out; a refused key refuses here again.
+  const row = await one([]);
+  if (row === null) return null;
+  for (const column of columns)
+    try {
+      const alone = await one([column]);
+      if (alone === null) return null;
+      Object.assign(row, alone);
+    } catch (error) {
+      if (!refusedByTag(error)) throw error;
+    }
+  return row;
 }

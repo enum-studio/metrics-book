@@ -24,7 +24,7 @@ it.each([
   [
     "failed",
     "access_changed",
-    "Failed: The access of whoever sent it changed before it was sent.",
+    "Failed: It was no longer allowed when it was about to be sent.",
   ],
   [
     "unknown",

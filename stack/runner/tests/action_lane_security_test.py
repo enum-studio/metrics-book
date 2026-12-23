@@ -303,6 +303,54 @@ def test_consumed_grant_cannot_send_again(
         ).fetchone() == ("done", None)
 
 
+def test_a_send_that_was_not_released_never_leaves_and_holds_up_no_other(
+    tmp_path: Path, database, transport: Receiver
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    credentials = {descriptor.secret_name: TOKEN}
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        held = enqueue(connection, descriptor.digest)
+        connection.execute(
+            "update action_send set needs_release=true where id=%s", (held,)
+        )
+        asked: list[str] = []
+        connection.add_notify_handler(lambda heard: asked.append(heard.payload))
+        connection.execute("listen action_release")
+        assert next_pending(connection) is None
+        # The sender told the api which send it waits for.
+        connection.execute("select 1")
+        assert asked == [held]
+        # Handed the send all the same, it takes and sends nothing.
+        assert not deliver_pending(connection, root, held, credentials)
+        assert transport.requests == []
+        free = enqueue(connection, descriptor.digest)
+        assert next_pending(connection) == (free, "crm")
+        assert deliver_pending(connection, root, free, credentials)
+        assert connection.execute(
+            "select status,reason from action_send where id=%s", (held,)
+        ).fetchone() == ("pending", None)
+        connection.execute("select public.action_send_release(%s)", (held,))
+        assert next_pending(connection) == (held, "crm")
+        assert deliver_pending(connection, root, held, credentials)
+        assert len(transport.requests) == 2
+        # An api that never answers does not keep one waiting for good.
+        late = enqueue(connection, descriptor.digest)
+        connection.execute(
+            "update action_send set needs_release=true where id=%s", (late,)
+        )
+        connection.execute(
+            "update action_send_grant set issued_at=now()-interval '11 minutes',"
+            "expires_at=now()-interval '1 minute' where send_id=%s",
+            (late,),
+        )
+        assert next_pending(connection) is None
+        assert connection.execute(
+            "select status,reason from action_send where id=%s", (late,)
+        ).fetchone() == ("failed", "grant_expired")
+        assert len(transport.requests) == 2
+
+
 def test_a_send_of_a_suspended_person_ends_and_the_next_one_leaves(
     tmp_path: Path, database, transport: Receiver
 ) -> None:

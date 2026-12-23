@@ -55,9 +55,10 @@ def next_pending(connection: Connection) -> tuple[str, str] | None:
     # A killed container cannot run its child's finally block. Finalize old
     # consumed grants before polling; recovery never makes them sendable again.
     connection.execute("select public.action_send_recover()")
+    # Not from action_send_pending: a send may first need the api to ask again, and
+    # this asks the api for that. action_send_take holds it to the answer.
     row = connection.execute(
-        "select id,connection from public.action_send_pending "
-        "order by requested_at,id limit 1"
+        "select id,connection from public.action_send_next()"
     ).fetchone()
     return (str(row[0]), str(row[1])) if row is not None else None
 
