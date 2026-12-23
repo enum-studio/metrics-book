@@ -1360,21 +1360,22 @@ describe("a key column a run has tagged since the build", () => {
     connection: { kind: "session", id: "s1" },
   };
   const id = "dimension:products.product_sku";
-  const sections: PageCatalog["pages"][number]["sections"] = [
-    {
-      blocks: [
-        {
-          table: {
-            rows: "products.product_sku",
-            columns: [],
-            live: [{ from: "purchasing.on_order", column: "units" }],
-          },
-        },
-      ],
-    },
+  const columns = {
+    rows: "products.product_sku",
+    columns: [],
+    live: [{ from: "purchasing.on_order", column: "units" }],
+  };
+  /** The three places of a page that send a part its keys. */
+  const surfaces: [string, PageCatalog["pages"][number]["sections"]][] = [
+    ["a table", [{ blocks: [{ table: columns }] }]],
+    ["a drawing", [{ blocks: [{ table: { ...columns, draw: "orders" } }] }]],
+    ["a tile", tileSections("purchasing.on_order")],
   ];
-  const told = (apps: ProjectApp[], principal: Principal) =>
-    liveColumns(unlinked(), principal, apps, sections);
+  const told = (
+    apps: ProjectApp[],
+    principal: Principal,
+    sections = surfaces[0]?.[1] ?? [],
+  ) => liveColumns(unlinked(), principal, apps, sections);
   const token = async (apps: ProjectApp[], roles: string[]) => {
     const person = await personOf(await signIn(built, roles));
     return ask(person, { part: "on_order" }, withApps(apps).app);
@@ -1392,21 +1393,34 @@ describe("a key column a run has tagged since the build", () => {
     await migrator.query("delete from catalog_node where id = $1", [id]);
   });
 
-  it.each([
-    ["the part does not list the tag", undefined, ["buyer", "pii_reader"]],
-    ["the reader may not unmask it", ["pii"], ["buyer"]],
-  ])(
-    "gives no address and signs nothing while %s",
-    async (_, unmask, roles) => {
-      expect(await told(tagged(unmask), { ...reader, roles })).toEqual({
-        live_left_out: [{ app: "purchasing", label: "Purchasing" }],
-        live_tagged: ["purchasing.on_order"],
-      });
-      const response = await token(tagged(unmask), roles);
-      expect(response.status).toBe(403);
-      expect(await body(response)).toMatchObject({ field: "part" });
-    },
-  );
+  describe.each(surfaces)("for %s", (_, sections) => {
+    it.each([
+      ["the part does not list the tag", undefined, ["buyer", "pii_reader"]],
+      ["the reader may not unmask it", ["pii"], ["buyer"]],
+    ])(
+      "gives no address and signs nothing while %s",
+      async (_, unmask, roles) => {
+        expect(
+          await told(tagged(unmask), { ...reader, roles }, sections),
+        ).toEqual({
+          live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+          live_tagged: ["purchasing.on_order"],
+        });
+        const response = await token(tagged(unmask), roles);
+        expect(response.status).toBe(403);
+        expect(await body(response)).toMatchObject({ field: "part" });
+      },
+    );
+
+    it("gives both once the tag is listed and the reader sees it", async () => {
+      expect(await told(tagged(["pii"]), reader, sections)).toHaveProperty([
+        "live_parts",
+        "purchasing.on_order",
+      ]);
+      const response = await token(tagged(["pii"]), ["buyer", "pii_reader"]);
+      expect(response.status).toBe(200);
+    });
+  });
 
   it("holds a tile's keyed part as a table's, and not a part that takes no key", async () => {
     const [app] = tagged();
@@ -1427,15 +1441,6 @@ describe("a key column a run has tagged since the build", () => {
       live_tagged: ["purchasing.on_order"],
     });
     expect(Object.keys(told.live_parts ?? {})).toEqual(["purchasing.ad_spend"]);
-  });
-
-  it("gives both once the tag is listed and the reader sees it", async () => {
-    const roles = ["buyer", "pii_reader"];
-    expect(await told(tagged(["pii"]), reader)).toHaveProperty([
-      "live_parts",
-      "purchasing.on_order",
-    ]);
-    expect((await token(tagged(["pii"]), roles)).status).toBe(200);
   });
 });
 
