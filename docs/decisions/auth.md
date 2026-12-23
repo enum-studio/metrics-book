@@ -282,6 +282,8 @@ one of them, and a client is linked only to `/api/mcp`.
   revocation, or is disabled: a revocation still refuses the tokens issued
   before it, and a client removed with its revocation could register the same
   address again. An app that comes back after its row is gone registers anew.
+  At most 10,000 go at one start. A failure is logged and never keeps the api
+  from starting.
   Nothing is removed between two starts. The per-origin fetch policy is
   lowered to what one real client needs (2 in flight and 6 a minute for an
   origin), and a signed-in person (one a rule names) or dynamic

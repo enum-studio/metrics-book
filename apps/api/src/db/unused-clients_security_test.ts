@@ -1,12 +1,28 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
+import { createLogger } from "../log.js";
 import { removeUnusedClients } from "./migrate.js";
 
 const migratorUrl = roleUrl("migrator");
 const pool = new pg.Pool({ connectionString: migratorUrl });
 const tag = randomUUID();
+/** What the clean-up logged, a line at a time. */
+const logged: { level: string; removed?: number }[] = [];
+const logger = createLogger("info", (line) =>
+  logged.push(JSON.parse(line) as (typeof logged)[number]),
+);
+beforeAll(async () => {
+  await pool.query(
+    `insert into "user" (id, name, email, email_verified, created_at, updated_at)
+     values ($1, 'Mia Holm', $1 || '@example.com', true, now(), now())`,
+    [person],
+  );
+});
+beforeEach(() => {
+  logged.length = 0;
+});
 const person = `unused-clients-${tag}`;
 afterAll(async () => {
   await pool.query("delete from oauth_client where client_id like any($1)", [
@@ -32,11 +48,6 @@ async function registered(name: string, days: number, discovery?: string) {
 }
 
 it("removes a registration nobody allowed within 30 days, and no other client", async () => {
-  await pool.query(
-    `insert into "user" (id, name, email, email_verified, created_at, updated_at)
-     values ($1, 'Mia Holm', $1 || '@example.com', true, now(), now())`,
-    [person],
-  );
   await registered("abandoned", 31);
   await registered("by-address", 31, "cimd");
   const recent = await registered("recent", 29);
@@ -86,7 +97,7 @@ it("removes a registration nobody allowed within 30 days, and no other client", 
     [app],
   );
 
-  await removeUnusedClients(migratorUrl);
+  await removeUnusedClients(migratorUrl, logger);
 
   const { rows } = await pool.query<{ client_id: string }>(
     "select client_id from oauth_client where client_id like any($1)",
@@ -95,4 +106,38 @@ it("removes a registration nobody allowed within 30 days, and no other client", 
   expect(rows.map((row) => row.client_id).sort()).toEqual(
     [recent, allowed, revoked, refreshing, disabled, account, app].sort(),
   );
+  // Other tests share the database, so there may be more than these two.
+  expect(logged).toHaveLength(1);
+  expect(logged[0]?.level).toBe("info");
+  expect(logged[0]?.removed).toBeGreaterThanOrEqual(2);
+});
+
+it("leaves a registration alone that somebody is allowing at that moment", async () => {
+  const asked = await registered("asked", 31);
+  const allowing = await pool.connect();
+  try {
+    await allowing.query("begin");
+    await allowing.query(
+      `insert into oauth_consent (id, client_id, user_id, scopes, created_at, updated_at)
+       values ($1, $1, $2, '{metrics:read}', now(), now())`,
+      [asked, person],
+    );
+    await removeUnusedClients(migratorUrl, logger);
+    await allowing.query("commit");
+  } finally {
+    allowing.release();
+  }
+  const { rowCount } = await pool.query(
+    `select 1 from oauth_client c join oauth_consent x on x.client_id = c.client_id
+     where c.client_id = $1`,
+    [asked],
+  );
+  expect(rowCount).toBe(1);
+});
+
+it("logs a failure and lets the start go on", async () => {
+  const nowhere = new URL(migratorUrl);
+  nowhere.pathname = `/no_${tag.replaceAll("-", "")}`;
+  await removeUnusedClients(nowhere.href, logger);
+  expect(logged.map(({ level }) => level)).toEqual(["error"]);
 });
