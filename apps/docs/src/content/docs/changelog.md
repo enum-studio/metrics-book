@@ -17,7 +17,9 @@ There is a database migration, which the api applies when it starts.
   save is kept: that run serves it. After a good run a target is still in the plan about two minutes
   after saving. The metric's budget in the API has a new field, `waits_for_run`.
 - When a restart stops the run that serves a saved target while it builds, that run starts again by
-  itself. Before, the target waited for the next save or the next chain.
+  itself. Before, the target waited for the next save or the next chain. In a project with policy tags
+  such a stop no longer locks columns either, as long as the same commit runs: only the models that
+  run was building are in doubt, not every model.
 - A rollback goes to the chain before the served one, however many targets were saved since. On DuckDB
   the run that serves a saved target takes the place of the run it was built on. Until the
   first chain after the upgrade, a rollback can still go to a run that served a saved target.
