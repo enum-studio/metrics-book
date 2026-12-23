@@ -52,7 +52,9 @@ export function tokenCall({
     } catch (error) {
       if (signal.aborted || !(error instanceof ApiError)) throw error;
       if (error.status === 409) onFailure("changed");
-      if (error.status === 404) onFailure("gone");
+      // A part is refused once its permission or what may leave for it is gone.
+      if (error.status === 404 || (part !== undefined && error.status === 403))
+        onFailure("gone");
       throw new CallRefused(error.kind, error.message);
     }
   };

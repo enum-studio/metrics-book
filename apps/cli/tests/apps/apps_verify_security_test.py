@@ -508,3 +508,50 @@ def test_a_part_that_takes_any_bearer_token_is_found(project: Path) -> None:
         done = verify(url, "--stack", STACK, exit_code=1)
 
     assert refused(done) == [(codes.APPS_TOKEN_ACCEPTED, PART)] * 4
+
+
+VIEWS = """views:
+  timeline:
+    path: /views/timeline?sku={key}
+    entity: products.product_sku
+    permission: see_orders
+  board:
+    path: /views/board
+    permission: see_orders
+"""
+KEYED, BOARD = "/views/timeline?sku=verify", "/views/board"
+
+
+def with_views(
+    keyed: int, board: int, headers: dict[str, str]
+) -> Callable[[str, str | None], Reply]:
+    rest = an_app()
+    statuses = {KEYED: keyed, BOARD: board}
+
+    def answer(path: str, authorization: str | None) -> Reply:
+        if path in statuses:
+            return statuses[path], headers, b"<!doctype html>"
+        return rest(path, authorization)
+
+    return answer
+
+
+@pytest.mark.parametrize(
+    ("keyed", "board", "header", "found"),
+    [
+        # An entity nobody has may be told as missing, with the header.
+        (404, 200, True, []),
+        (200, 404, True, [BOARD]),
+        (500, 200, True, [KEYED]),
+        (200, 200, False, [KEYED, BOARD]),
+    ],
+)
+def test_each_view_names_the_stack_in_frame_ancestors(
+    project: Path, keyed: int, board: int, header: bool, found: list[str]
+) -> None:
+    (project / "apps/purchasing.yml").write_text(APP + VIEWS)
+    policy = {"Content-Security-Policy": f"frame-ancestors {STACK}"}
+    with serving(with_views(keyed, board, policy if header else {})) as (url, _):
+        done = verify(url, "--stack", STACK, exit_code=1 if found else 0)
+
+    assert refused(done) == [(codes.APPS_FRAME_ANCESTORS, path) for path in found]

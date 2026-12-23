@@ -302,7 +302,9 @@ def _manifest_checks(app: AppFile, manifest: Mapping[str, Any]) -> Iterator[Chec
         )
 
 
-def _frame_check(answer: Answer, path: str, stack: str | None) -> Check:
+def _frame_check(
+    answer: Answer, path: str, stack: str | None, statuses: tuple[int, ...] = (200,)
+) -> Check:
     # Every policy counts, and a browser reads the first directive of a name.
     ancestors = []
     for policy in (part for each in answer.policies for part in each.split(",")):
@@ -325,7 +327,7 @@ def _frame_check(answer: Answer, path: str, stack: str | None) -> Check:
         else "no frame-ancestors",
         "the page names your Metrics Book in frame-ancestors, as an exact origin, "
         "with no wildcard" + ("" if stack is None else f" and no site beside {stack}"),
-        answer.status == 200
+        answer.status in statuses
         and bool(ancestors)
         and all(ancestors)
         and exact
@@ -410,9 +412,12 @@ def _part_checks(client: AppClient, app: AppFile, stack: str | None) -> Iterator
 def _view_checks(client: AppClient, app: AppFile, stack: str | None) -> Iterator[Check]:
     """Each view a page frames (views), held to what a screen is."""
     for view in app.document.get("views", {}).values():
-        # A view of one entity is asked for one that need not exist.
-        path = str(view["path"]).replace("{key}", "verify")
-        yield _frame_check(client.get(path), path, stack)
+        # A view of one entity is asked for one that need not exist, so its
+        # page may say so with a 404: the header is what is judged.
+        written = str(view["path"])
+        path = written.replace("{key}", "verify")
+        statuses = (200, 404) if "{key}" in written else (200,)
+        yield _frame_check(client.get(path), path, stack, statuses)
 
 
 def verify_app(app: AppFile, origin: str, stack: str | None) -> list[Check]:

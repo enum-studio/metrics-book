@@ -210,6 +210,11 @@ views:
   those are refused with `not_available`, and a person opens the app for them.
 - A PDF, a message and `get_page` say "A view from Purchasing is not in this file."
 - The view's answers name Metrics Book in `frame-ancestors`, as a screen's do.
+- The app's server takes the view's token with `part(request, "order_timeline")` of
+  `@metrics-book/app/server`; `person()` refuses it.
+- The view's height can change five times at once and then every ten seconds, and
+  `mb.open` works on a press inside the view, not within five seconds of a press on the
+  page around it.
 
 ## Build the app
 

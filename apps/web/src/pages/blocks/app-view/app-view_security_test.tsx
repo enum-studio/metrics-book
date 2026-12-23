@@ -3,6 +3,7 @@
  * the app's own screen has. It gets a token for that one view and hears of its
  * own permission alone, and it reads nothing of the project.
  */
+import { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../../api/client";
@@ -29,6 +30,7 @@ const LIVE = { live_views: { [NAME]: VIEW } };
 
 const stop: (() => void)[] = [];
 beforeEach(() => {
+  signs();
   vi.stubGlobal("IntersectionObserver", undefined);
   Object.defineProperty(navigator, "userActivation", {
     configurable: true,
@@ -50,6 +52,17 @@ const pageWith = (live: object, height = 300) => ({
   exports: ["pdf" as const],
   sections: [{ blocks: [{ app: { view: NAME, height } }] }],
 });
+/** The api signs every token; a test that needs otherwise says so before `show`. */
+const signs = () =>
+  vi.spyOn(api, "POST").mockImplementation((() =>
+    Promise.resolve({
+      data: {
+        token: "view-token",
+        expires_at: 1,
+        permissions: ["see_orders"],
+      },
+      response: new Response(),
+    })) as never);
 const show = async (live: object = LIVE, search = "") =>
   openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, pageWith(live));
@@ -223,9 +236,10 @@ it("reads nothing and runs nothing for a view", async () => {
   const paths = [posted, got].flatMap((spy) =>
     (spy.mock.calls as unknown as unknown[][]).map(([path]) => String(path)),
   );
-  expect(paths.filter((path) => /apps|records|actions/u.test(path))).toEqual(
-    [],
-  );
+  // The one call is the shell asking whether it may draw the frame at all.
+  expect(paths.filter((path) => /apps|records|actions/u.test(path))).toEqual([
+    "/api/v1/apps/{name}/token",
+  ]);
 });
 
 it("opens a listed page on the person's press, and no other", async () => {
@@ -331,7 +345,13 @@ it("waits until the person scrolls near it", async () => {
   expect(box()?.style.height).toBe("300px");
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  act(() => near?.());
+  // The api is asked first, so the frame comes a moment later.
+  const answered = (press: () => void) =>
+    act(async () => {
+      press();
+      await vi.advanceTimersByTimeAsync(10);
+    });
+  await answered(() => near?.());
   expect(frame()).not.toBeNull();
   expect(said()).not.toContain("Loading Purchasing");
   act(() => {
@@ -344,7 +364,7 @@ it("waits until the person scrolls near it", async () => {
   expect(said()).toContain("Purchasing isn't answering");
   expect(box()?.style.height).toBe("300px");
   const first = frame();
-  act(() => {
+  await answered(() => {
     block()?.querySelector<HTMLButtonElement>("[role=alert] button")?.click();
   });
   expect(frame()).not.toBeNull();
@@ -401,4 +421,37 @@ it("draws no frame on our own host", async () => {
     expect(said()).toContain("can't be shown");
   });
   expect(frame()).toBeNull();
+});
+
+it("gives the frame no address while the api signs nothing for it", async () => {
+  vi.mocked(api.POST).mockImplementation((() =>
+    Promise.resolve({
+      error: { error: "forbidden", message: "You lack the permission." },
+      response: new Response(null, { status: 403 }),
+    })) as never);
+  const invalidated = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+  await show();
+  await shows(() => {
+    expect(said()).toContain("You lack the permission.");
+  });
+  expect(frame()).toBeNull();
+  // The page's own account of this reader is read again.
+  expect(invalidated).toHaveBeenCalledWith({ queryKey: ["pages", "page"] });
+});
+
+// Last: the press on the page is remembered for a few seconds.
+it("opens nothing just after a press on the page around it", async () => {
+  await show();
+  await drawn();
+  const port = greet();
+  Object.defineProperty(navigator, "userActivation", {
+    configurable: true,
+    value: { isActive: true },
+  });
+  act(() => {
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  });
+  expect(
+    await port.ask("open", { key: "-", page: "products/overview" }),
+  ).toMatchObject({ ok: false, error: { code: "forbidden" } });
 });

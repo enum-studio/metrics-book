@@ -13,6 +13,19 @@ import type { LiveView } from "./data";
 export const MIN_HEIGHT = 60;
 export const MAX_HEIGHT = 800;
 
+/** How long a browser counts a press as still standing. */
+const PRESS_MS = 5_000;
+/** When this document itself was last pressed: a press inside a frame never arrives here. */
+let pressed = -Infinity;
+const heardPress = (event: Event) => {
+  // Moving to the view with the keyboard is no press to act on.
+  if (event instanceof KeyboardEvent && ["Tab", "Shift"].includes(event.key))
+    return;
+  pressed = performance.now();
+};
+document.addEventListener("pointerdown", heardPress, true);
+document.addEventListener("keydown", heardPress, true);
+
 /** The refusal of every other call. */
 export const notInView = (call: string) =>
   new CallRefused(
@@ -77,10 +90,19 @@ export function viewCalls({
       };
     },
   });
-  const mayResize = bucket(10, 2);
+  // A few at once as the view draws, then seldom: what stands below it moves.
+  const mayResize = bucket(5, 0.1);
   const nothing: Call = () => undefined;
   return {
-    ...(open && { open }),
+    // A press anywhere lets a browser's own check pass, ours included, so a
+    // view opens nothing while the last press may have been outside it.
+    ...(open && {
+      open: (args: unknown, signal: AbortSignal) => {
+        if (performance.now() - pressed < PRESS_MS)
+          throw forbidden("A view opens a page on a press inside the view.");
+        return open(args, signal);
+      },
+    }),
     ...(notice && { notice }),
     ...(token && { token }),
     can(name) {

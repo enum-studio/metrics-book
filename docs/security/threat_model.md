@@ -14726,12 +14726,21 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   refuses a tagged `entity` or filter dimension the view's `unmask` does not list. The api
   asks the catalog again before it names a view and before it signs its token
   (`viewMayLeave`): each of those dimensions is held as a part's `by` is, and a taken name
-  that is no dimension filter never leaves. The address reaches the app's server and its
-  logs.
+  that is no dimension filter never leaves. The web app asks for the view's token before
+  the frame gets an address, so a tab left open sends nothing once the right is gone. The
+  address reaches the app's server and its logs.
+- **What a view's key is.** `{key}` is the key in the page's address, which the person or
+  whoever gave them the link chose. It is not checked against the rows they may read: the
+  app decides from the token who sees what of it, as for an app screen's own address.
 - **What the policy lets out.** The same signed-in page names those origins in
   `connect-src`, so its script may send to them. A visitor, a signed-out answer and a view
   as someone name none, and the navigation frame's and report frames' policies are
   unchanged.
+- **A view cannot act for the person.** It opens a listed page only when the last press on
+  our own page is older than a browser counts one, so a click on our page does not let it
+  move them. Its height changes seldom. Its sandbox is the one of an app's screen (D11), so
+  a view that is taken over can open a dialog or start a download as the person scrolls to
+  it.
 - **Windows.** The web app's screens send `Cross-Origin-Opener-Policy: same-origin`, so a
   window an app opens has no hold on ours. Sign-in, consent, the device page and
   `/api/auth` do not send it: a client may open them in a window and wait for its answer

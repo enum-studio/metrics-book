@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { accountQueryReference } from "../../../api/account-reference";
+import { api, ApiError, read } from "../../../api/client";
 import { onReader } from "../../../api/reader";
 import { refreshMenu } from "../../../api/stale-menu";
 import { drawableOrigin } from "../../../apps/address";
@@ -67,7 +68,10 @@ export default function AppView({ inputs, filters, parameter }: BlockProps) {
   // A page that names no app at all: the project has apps off.
   if (label === undefined) return null;
   if (print !== null || pdf || preview !== undefined)
-    return said(`A view from ${label} is not in this file.`);
+    // Once for each app, at its first view.
+    return firstOf(page?.sections, app) === from
+      ? said(`A view from ${label} is not in this file.`)
+      : null;
   if (view === undefined)
     return said(
       page?.live_tagged?.includes(from)
@@ -88,6 +92,20 @@ export default function AppView({ inputs, filters, parameter }: BlockProps) {
       height={isDeclaredHeight(height) ? height : DEFAULT_HEIGHT}
     />
   );
+}
+
+/** The first view of this app among the page's blocks. */
+function firstOf(sections: unknown, app: string | undefined) {
+  const held = Array.isArray(sections)
+    ? (sections as { blocks: { app?: { view?: unknown } }[] }[])
+    : [];
+  return held
+    .flatMap((section) => section.blocks)
+    .map((block) => block.app?.view)
+    .find(
+      (view): view is string =>
+        typeof view === "string" && view.split(".", 1)[0] === app,
+    );
 }
 
 /** For a person on their own account alone: an app would show that person's own work. */
@@ -157,6 +175,47 @@ function ViewBox({
     });
   }, [person, client]);
 
+  const retry = () => {
+    setAttempt((before) => before + 1);
+  };
+  const shown = near && person !== undefined && !otherReader;
+  // The key and the filters stand in the frame's address, and a tab left open
+  // holds rows and a page's answer, not the right to send them. The api is
+  // asked for this view's token first; it is not kept, the view asks its own.
+  const granted = useQuery({
+    queryKey: ["view-grant", person, view, address, attempt],
+    queryFn: async ({ signal }) => {
+      await read(
+        api.POST("/api/v1/apps/{name}/token", {
+          params: { path: { name: view.app } },
+          body: {
+            person: person ?? "",
+            origin: view.origin,
+            visit: crypto.randomUUID(),
+            part: view.view,
+          },
+          signal,
+        }),
+      );
+      return true;
+    },
+    enabled: shown,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    meta: { keep: () => false },
+  });
+  const refused = granted.error instanceof ApiError ? granted.error : null;
+  const stale = refused !== null && [403, 404, 409].includes(refused.status);
+  // The page's account of this reader is old: it is read again.
+  useEffect(() => {
+    if (!stale) return;
+    void client.invalidateQueries({ queryKey: ["pages", "page"] });
+    void refreshMenu(client);
+  }, [stale, client]);
+
   return (
     <div
       ref={box}
@@ -164,7 +223,7 @@ function ViewBox({
       className="relative w-full overflow-hidden"
       style={{ height: asked ?? height }}
     >
-      {near && person !== undefined && !otherReader && (
+      {shown && granted.data === true && (
         <ViewFrame
           // One frame per person, app, view and address: any change is a new one.
           key={JSON.stringify([view, address, attempt])}
@@ -172,10 +231,29 @@ function ViewBox({
           address={address}
           person={person}
           onHeight={setAsked}
-          onRetry={() => {
-            setAttempt((before) => before + 1);
-          }}
+          onRetry={retry}
         />
+      )}
+      {shown && granted.isPending && (
+        <Later>
+          <div className="app-cover">
+            <p role="status" className="text-ink-muted">
+              Loading {view.label}
+            </p>
+          </div>
+        </Later>
+      )}
+      {shown && granted.isError && (
+        <div className="app-cover">
+          <div role="alert">
+            <p className="font-medium text-ink">
+              {refused?.message ?? `${view.label} isn't answering`}
+            </p>
+            <button type="button" className="mb-button mt-2" onClick={retry}>
+              Try again
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
