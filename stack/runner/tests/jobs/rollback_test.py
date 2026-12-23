@@ -4,7 +4,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from jobs_support import Runs, clear_serving, served_net_sales
+from jobs_support import Runs, clear_serving, served_net_sales, set_net_sales
 from psycopg.types.json import Jsonb
 from rollback_support import (
     UNKNOWN_RUN,
@@ -21,7 +21,13 @@ from metrics_book_runner import records
 from metrics_book_runner.artifacts import read_run_manifest
 from metrics_book_runner.cli import take_and_run
 from metrics_book_runner.context import JobContext, LockLost
-from metrics_book_runner.jobs import load, records_refresh, rollback
+from metrics_book_runner.jobs import (
+    load,
+    policy_tag_lineage,
+    records_refresh,
+    rollback,
+    transform,
+)
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.warehouses import (
     SwitchOutcomeUnknownError,
@@ -492,6 +498,86 @@ def test_a_saved_target_never_publishes_over_an_unrecorded_rollback(
     assert runs.warehouse.current_run() == served
     with pytest.raises(ValueError, match="the next chain serves the save"):
         refresh()
+    assert runs.warehouse.current_run() == served
+
+
+def save_a_target(runs: Runs, monkeypatch: pytest.MonkeyPatch, value: str) -> str:
+    """A records_refresh that serves value. The fixture has no record type, so
+    its load is left out and its build is the project's own."""
+    set_net_sales(runs.project, value)
+    build = transform.run
+
+    def whole(context: JobContext) -> None:
+        context.args = {}
+        build(context)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(records_refresh, "record_type", lambda *_: "budget")
+        patched.setattr(load, "refuse_unless_complete", lambda *_, **__: None)
+        patched.setattr(load, "load_records", lambda *_: None)
+        patched.setattr(transform, "run", whole)
+        patched.setattr(policy_tag_lineage, "run", lambda *_: None)
+        assert take_build_lock(runs.connection, 0)
+        context = runs.start(records_refresh.JOB)
+        records_refresh.run(context)
+    records.finish_run(runs.connection, context.run_id, "passed", None)
+    assert runs.warehouse.current_run() == context.run_id
+    assert served_net_sales(runs.warehouse) == [Decimal(value)] * 2
+    return context.run_id
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.parametrize("saves", [1, 3])
+def test_a_rollback_undoes_a_chain_and_the_targets_saved_after_it(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch, saves: int
+) -> None:
+    """A saved target's generation is the last chain's with new targets, so it
+    takes that chain's place among the kept runs, whatever number is saved."""
+    _, good, _undone = three_runs(runs)
+    for value in range(5, 5 + saves):
+        latest = save_a_target(runs, monkeypatch, str(value))
+    assert attempt(runs, latest)[0] == "passed"
+    assert runs.warehouse.current_run() == good
+    assert served_net_sales(runs.warehouse) == [Decimal(1)] * 2
+    # Its manifest was kept too, which the next build of part of it reads.
+    assert read_run_manifest(runs.start("noop"), good)["nodes"]
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_rollback_keeps_the_targets_saved_before_the_chain_it_undoes(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    three_runs(runs)
+    saved = save_a_target(runs, monkeypatch, "5")
+    chain = build_run(runs, "9")
+    assert attempt(runs, chain)[0] == "passed"
+    assert runs.warehouse.current_run() == saved
+    assert served_net_sales(runs.warehouse) == [Decimal(5)] * 2
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_saved_target_never_builds_on_rows_a_failed_build_left(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker asks for no run after a failed build. One asked for before it,
+    which starts after it, refuses too."""
+    _, _, served = three_runs(runs)
+    chain = runs.start("chain")
+    for name, status in (("dbt select", "passed"), ("dbt build", "failed")):
+        chain.record_step(
+            name,
+            "dbt_build",
+            started_at=datetime.now(UTC),
+            wall_ms=0,
+            status=status,
+            detail={"building": []},
+        )
+    records.finish_run(runs.connection, chain.run_id, "failed", "dbt failed")
+    with pytest.raises(ValueError, match="the next good chain serves the save"):
+        save_a_target(runs, monkeypatch, "5")
     assert runs.warehouse.current_run() == served
 
 

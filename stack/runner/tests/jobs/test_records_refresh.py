@@ -2,7 +2,7 @@
 type, once its writer commits and has been quiet, and never one per record. A
 save counts as answered once a publish served it, never before."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -47,7 +47,14 @@ def save(connection: Connection, name: str, count: int) -> None:
     connection.execute("set local role jobs_rw")
 
 
-def step(connection: Connection, run: str, name: str, kind: str, **detail: Any) -> None:
+def step(
+    connection: Connection,
+    run: str,
+    name: str,
+    kind: str,
+    status: str = "passed",
+    **detail: Any,
+) -> None:
     records.insert_step(
         connection,
         run_id=run,
@@ -55,20 +62,15 @@ def step(connection: Connection, run: str, name: str, kind: str, **detail: Any) 
         kind=kind,
         started_at=datetime.now(UTC),
         wall_ms=0,
-        status="passed",
+        status=status,
         detail=detail or None,
     )
 
 
 def loaded(connection: Connection, run: str, versions: Mapping[str, int]) -> None:
     """The run's records load, which read these versions."""
-    step(
-        connection,
-        run,
-        load.RECORDS_READ_STEP,
-        "dlt_pipeline",
-        **{load.VERSIONS_DETAIL: dict(versions)},
-    )
+    detail: dict[str, Any] = {load.VERSIONS_DETAIL: dict(versions)}
+    step(connection, run, load.RECORDS_READ_STEP, "dlt_pipeline", **detail)
 
 
 def published(connection: Connection, run: str) -> None:
@@ -85,13 +87,41 @@ def serve(connection: Connection, *, git_sha: str = GIT_SHA) -> str:
     return run
 
 
+def start(connection: Connection, job: str, trigger: records.Trigger = "manual") -> str:
+    return records.start_run(
+        connection,
+        job=job,
+        trigger=trigger,
+        git_sha=GIT_SHA,
+        scale=Decimal("0.05") if trigger == "bench" else None,
+    )
+
+
+def build(connection: Connection, run: str, status: str | None, **detail: Any) -> None:
+    """The run's dbt build. status None: the worker died while dbt was writing."""
+    step(connection, run, "dbt select", "dbt_build", building=[])
+    if status is not None:
+        step(
+            connection,
+            run,
+            "dbt build",
+            "dbt_build",
+            status,
+            project_digest="d",
+            **detail,
+        )
+
+
 def fresh(connection: Connection) -> None:
     """Nothing waits and nothing is served, so this test's requests are the only
     ones the worker sees."""
     connection.execute("set local role migrator")
     connection.execute("delete from job_request where completed_at is null")
     connection.execute("delete from record_publish_change")
-    connection.execute("delete from run_step where kind in ('publish', 'rollback')")
+    connection.execute(
+        "delete from run_step where kind in ('publish', 'rollback', 'dbt_build') "
+        "or name in ('load_started', 'records_load_started')"
+    )
     # A refresh another test just ran on this database is not within the gap.
     connection.execute(
         "update run set started_at = started_at - interval '1 hour' where job = %s",
@@ -208,10 +238,18 @@ def test_a_save_is_answered_once_it_is_served(
         assert not due(connection)
         request = take(connection)
         assert request.id == chain
-        # It read version 3, then failed before its publish: the save is asked
-        # for again.
+        # It read version 3, then its build failed. The rows it left are the
+        # ones its tests refused, so the save waits for a chain that passes. That
+        # chain stopped before it read the save, which is then asked for.
+        step(connection, request.run_id, load.LOAD_STARTED, "ops")
         loaded(connection, request.run_id, {budget: 3})
+        build(connection, request.run_id, "failed")
         records.finish_run(connection, request.run_id, "failed", "dbt failed")
+        assert not due(connection)
+        good = start(connection, "chain")
+        build(connection, good, "passed")
+        published(connection, good)
+        records.finish_run(connection, good, "passed", None)
         assert due(connection)
 
         # A refresh that was skipped is asked for again; one that failed is
@@ -239,6 +277,179 @@ def test_a_save_is_answered_once_it_is_served(
             "select version, served_version from record_publish_change"
         ).fetchall() == [(4, 4)]
         assert not due(connection)
+
+
+def chain_failed_a_test(connection: Connection) -> None:
+    run = start(connection, "chain", "schedule")
+    step(connection, run, load.LOAD_STARTED, "ops")
+    build(connection, run, "failed")
+    records.finish_run(connection, run, "failed", "dbt failed")
+
+
+def chain_died_in_its_build(connection: Connection) -> None:
+    run = start(connection, "chain", "schedule")
+    step(connection, run, load.LOAD_STARTED, "ops")
+    build(connection, run, None)
+    records.finish_run(connection, run, "failed", "runner stopped")
+
+
+def chain_failed_in_its_load(connection: Connection) -> None:
+    run = start(connection, "chain", "schedule")
+    step(connection, run, load.LOAD_STARTED, "ops")
+    records.finish_run(connection, run, "failed", "a source failed")
+
+
+def load_passed_on_its_own(connection: Connection) -> None:
+    """New rows of every source, which no build has tested or served."""
+    run = start(connection, "load")
+    step(connection, run, load.LOAD_STARTED, "ops")
+    records.finish_run(connection, run, "passed", None)
+
+
+def chain_failed_in_its_publish(connection: Connection) -> None:
+    run = start(connection, "chain", "schedule")
+    step(connection, run, load.LOAD_STARTED, "ops")
+    build(connection, run, "passed")
+    step(connection, run, "publish", "publish", "failed")
+    records.finish_run(connection, run, "failed", "disk is full")
+
+
+def transform_failed_a_test(connection: Connection) -> None:
+    run = start(connection, "transform")
+    build(connection, run, "failed")
+    records.finish_run(connection, run, "failed", "dbt failed")
+
+
+@pytest.mark.parametrize(
+    "failed",
+    [
+        chain_failed_a_test,
+        chain_died_in_its_build,
+        chain_failed_in_its_load,
+        chain_failed_in_its_publish,
+        load_passed_on_its_own,
+        transform_failed_a_test,
+    ],
+)
+def test_a_save_waits_until_the_whole_project_built_and_was_served(
+    testkit_postgres: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    failed: Callable[[Connection], None],
+) -> None:
+    monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 0)
+    budget = "budget_" + uuid4().hex[:8]
+    with (
+        psycopg.connect(testkit_postgres.url("postgres")) as connection,
+        connection.transaction(force_rollback=True),
+    ):
+        fresh(connection)
+        add_type(connection, budget, published=True)
+        serve(connection)
+        save(connection, budget, 1)
+        with connection.transaction(force_rollback=True):
+            assert due(connection)
+        failed(connection)
+        assert not due(connection)
+        # A run that built part of the project says nothing of the rest.
+        part = start(connection, "chain")
+        build(connection, part, "passed", selection={"select": "fct_orders"})
+        published(connection, part)
+        records.finish_run(connection, part, "passed", None)
+        assert not due(connection)
+        # Nor does a whole build nobody was served.
+        built = start(connection, "transform")
+        build(connection, built, "passed")
+        records.finish_run(connection, built, "passed", None)
+        assert not due(connection)
+        # The save was kept all along: it is asked for after the good chain.
+        good = start(connection, "chain")
+        build(connection, good, "passed")
+        published(connection, good)
+        records.finish_run(connection, good, "passed", None)
+        assert due(connection)
+
+
+def test_a_save_does_not_wait_for_a_run_that_changed_nothing_it_reads(
+    testkit_postgres: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 0)
+    budget = "budget_" + uuid4().hex[:8]
+    with (
+        psycopg.connect(testkit_postgres.url("postgres")) as connection,
+        connection.transaction(force_rollback=True),
+    ):
+        fresh(connection)
+        add_type(connection, budget, published=True)
+        serve(connection)
+        save(connection, budget, 1)
+        # Refused before dbt wrote anything, such as a selector with a typo.
+        refused = start(connection, "chain")
+        step(connection, refused, "dbt select", "dbt_build")
+        records.finish_run(connection, refused, "failed", "no such model")
+        # A benchmark builds a schema of its own.
+        bench = start(connection, "bench", "bench")
+        build(connection, bench, "failed")
+        records.finish_run(connection, bench, "failed", "dbt failed")
+        # Built, tested and served, then failed in a later job.
+        late = start(connection, "chain")
+        step(connection, late, load.LOAD_STARTED, "ops")
+        build(connection, late, "passed")
+        published(connection, late)
+        records.finish_run(connection, late, "failed", "catalog failed")
+        # Built part of the project and was served.
+        part = start(connection, "chain")
+        step(connection, part, load.LOAD_STARTED, "ops")
+        build(connection, part, "passed", selection={"select": "fct_orders"})
+        published(connection, part)
+        records.finish_run(connection, part, "passed", None)
+        assert due(connection)
+
+
+def test_a_failed_refresh_holds_back_other_types_and_not_its_own(
+    testkit_postgres: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refresh builds every model that reads its type, so the next one of that
+    type replaces what a failed one left. One of another type may read it."""
+    monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 0)
+    monkeypatch.setattr(records_refresh, "GAP_SECONDS", 0)
+    budget, note = "budget_" + uuid4().hex[:8], "note_" + uuid4().hex[:8]
+    with (
+        psycopg.connect(testkit_postgres.url("postgres")) as connection,
+        connection.transaction(force_rollback=True),
+    ):
+        fresh(connection)
+        add_type(connection, budget, published=True)
+        add_type(connection, note, published=True)
+        serve(connection)
+        save(connection, note, 1)
+        assert due(connection)
+        request = take(connection)
+        step(connection, request.run_id, load.RECORDS_LOAD_STARTED, "ops")
+        loaded(connection, request.run_id, {note: 1})
+        with connection.transaction(force_rollback=True):
+            # Killed while it loaded: its own next run would refuse those rows.
+            records.finish_run(connection, request.run_id, "failed", "stopped")
+            save(connection, note, 1)
+            assert not due(connection)
+        step(connection, request.run_id, "records", "dlt_pipeline")
+        build(connection, request.run_id, "failed", selection={"select": "n+"})
+        records.finish_run(connection, request.run_id, "failed", "dbt failed")
+        save(connection, budget, 1)
+        assert not due(connection)
+        # The person corrects the record: its own type is asked for at once.
+        save(connection, note, 1)
+        assert due(connection)
+        request = take(connection)
+        assert request.args == {"type": note}
+        step(connection, request.run_id, load.RECORDS_LOAD_STARTED, "ops")
+        loaded(connection, request.run_id, {note: 2})
+        step(connection, request.run_id, "records", "dlt_pipeline")
+        build(connection, request.run_id, "passed", selection={"select": "n+"})
+        published(connection, request.run_id)
+        records.finish_run(connection, request.run_id, "passed", None)
+        # Nothing refused is left, so the other type is no longer held back.
+        assert due(connection)
+        assert take(connection).args == {"type": budget}
 
 
 def test_nothing_is_asked_over_a_rollback_or_other_code(
