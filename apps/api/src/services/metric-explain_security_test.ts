@@ -866,6 +866,7 @@ it("writes get_page Markdown for equation, bridge and drivers without a hidden t
   const [dataset, metric] = ROOT.split(".");
   const ref = { dataset: String(dataset), metric: String(metric) };
   const page: PageAnswer = {
+    days: { today: "2026-11-01", through: ranges.current.end },
     path: "guides/start",
     title: "Start",
     subtitle: "A guide.",
@@ -970,7 +971,8 @@ function valuedBook(refuseQuery?: string, masking: Masking = {}) {
     catalog: services.catalog,
     queries: services.queries,
     audit,
-    now: () => new Date(`${ranges.current.end}T12:00:00Z`),
+    // The day after, so that its last complete day is the data's last.
+    now: () => new Date("2026-11-01T12:00:00Z"),
   });
   return { ...services, book };
 }

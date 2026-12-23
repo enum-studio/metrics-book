@@ -1,11 +1,13 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { freshWindow } from "../api/answer-cache";
 import { HEADER_BLOCK, partNames } from "@metrics-book/charts/page-queries";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { publishHover } from "../charts/hover-sync";
 import { treeQuery, type Tree } from "../api/catalog";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "./data";
+import { pageReadQuery, useSameDays, type PageReadSnapshot } from "./page-read";
 import { presentQuery } from "./present";
 import { reachLine, reachReasons } from "./reach";
 import { close, openAt, PAGE } from "./test-open";
@@ -1124,6 +1126,95 @@ it("draws a map's first metric from the read, and reads a second picked metric o
     "aql",
     expect.stringContaining("orders: orders"),
   );
+});
+
+it("says on the one tile whose source is behind that it has nothing to compare, not on a latest figure", async () => {
+  const page = await openPage({
+    blocks: [
+      { kpi_tiles: { metrics: [SALES, ORDERS] } },
+      { kpi_tiles: { metrics: [ORDERS], period: false } },
+    ],
+    page: { days: { ...PAGE.days, late: { "shop.orders": "2026-10-31" } } },
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  await page.write(
+    (
+      [
+        ["0.0", "tile:0:current", 120],
+        ["0.0", "tile:0:whole", 110],
+        ["0.0", "tile:0:comparison", 100],
+        ["0.0", "tile:1:current", 42],
+        ["0.1", "tile:0:current", 900],
+      ] as const
+    )
+      .map(([block, part, value]) =>
+        line({ block, part, answer: answer(value) }),
+      )
+      .join("") + line({ done: true, queries: 3 }),
+  );
+  await vi.waitFor(() => {
+    expect(
+      document.querySelectorAll("[data-kpi-tile] [data-kpi-value]"),
+    ).toHaveLength(3);
+  });
+  expect(
+    [...document.querySelectorAll("[data-kpi-tile]")].map(
+      (tile) => tile.querySelector("[data-kpi-nothing]")?.textContent ?? null,
+    ),
+  ).toEqual([null, "No complete day to compare yet", null]);
+});
+
+it("asks the page and its read again once where they end on different days", async () => {
+  const client = new QueryClient();
+  const options = pageReadQuery("sales/overview", {}, null, "person:p-1");
+  const read = (through: string): PageReadSnapshot => ({
+    generation: 1,
+    phase: "done",
+    parts: new Map(),
+    stop: null,
+    queries: 1,
+    days: { today: "2026-11-24", through },
+  });
+  const page = {
+    ...PAGE,
+    days: { today: "2026-11-24", through: "2026-11-23" },
+  };
+  client.setQueryData(options.queryKey, read("2026-11-23"));
+  const asked = vi
+    .spyOn(client, "invalidateQueries")
+    .mockResolvedValue(undefined);
+  function Held({ turn }: { turn: number }) {
+    useSameDays(options, page, "sales/overview");
+    return <i>{turn}</i>;
+  }
+  const root = createRoot(document.createElement("div"));
+  const draw = (turn: number) =>
+    act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <Held turn={turn} />
+        </QueryClientProvider>,
+      );
+      await Promise.resolve();
+    });
+  await draw(1);
+  expect(asked).not.toHaveBeenCalled();
+  // A night load ended between the two.
+  await act(async () => {
+    client.setQueryData(options.queryKey, read("2026-11-24"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await draw(2);
+  expect(asked.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
+    pageQuery("sales/overview").queryKey,
+    options.queryKey,
+  ]);
+  act(() => {
+    root.unmount();
+  });
+  client.clear();
 });
 
 it("says that a figure misses something, and not what, where the reader sees the field masked", () => {

@@ -133,6 +133,7 @@ const masked = {
 } as unknown as Metric;
 
 let strict = false;
+let shown = FILTERS;
 let root: Root;
 let client: QueryClient;
 afterEach(() => {
@@ -142,6 +143,7 @@ afterEach(() => {
   client.clear();
   document.body.replaceChildren();
   strict = false;
+  shown = FILTERS;
 });
 
 function Guide() {
@@ -150,7 +152,8 @@ function Guide() {
     <MetricSheetHost
       current={current}
       change={change}
-      filters={FILTERS}
+      filters={shown}
+      filtered
       parameter={null}
     >
       <main>
@@ -197,10 +200,7 @@ async function open(
     ["orders", 30, 40],
   ] as const)
     client.setQueryData(
-      [
-        ...tileQuery({ dataset: "shop", metric }, FILTERS, null, false)
-          .queryKey,
-      ],
+      [...tileQuery({ dataset: "shop", metric }, shown, null, false).queryKey],
       {
         label: metric,
         format: "0",
@@ -267,6 +267,23 @@ it("opens from a metric card link, sets ?metric= and fills the sheet in order", 
   expect(
     body?.querySelector('a[href="/catalog/metrics/shop/orders"]'),
   ).not.toBeNull();
+});
+
+it("ends a late metric's change on its own day, as the figure it was opened from does", async () => {
+  shown = pageFilters(
+    [{ name: "period", kind: "period", default: "month_to_date" }],
+    {},
+    {
+      today: "2026-11-25",
+      through: "2026-11-24",
+      late: { "shop.orders": "2026-11-20" },
+      weekStarts: "monday",
+    },
+  );
+  await open("/guide?metric=shop.orders");
+  const value = () => sheet()?.querySelector("[data-sheet-value]")?.textContent;
+  expect(value()).toContain("20 Nov");
+  expect(value()).not.toContain("24 Nov");
 });
 
 it("holds the sections in the standard's order, each written or Not written yet", async () => {

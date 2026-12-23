@@ -206,6 +206,8 @@ and `used_by: [jobs]` only.
 `hint: last4` lets jobs report the value's last four characters to the app
 database. Add it only for a token the vendor generated, never for a value a
 person chose. `description` and `how_to_get` are for people to read.
+A `SOURCES__*` name that holds a setting lists its `plain_values`, or jobs redact
+the value and stop a build of a model whose name contains it. Never list a credential.
 Core settings belong in an operator's Compose override outside the project.
 `mb check` and `mb build` refuse stale encrypted names. To remove one, ask a
 person to run `mb secrets remove NAME --container CONTAINER`, which rewrites the

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  changeBase,
   entityPagePath,
+  filtersFor,
   guideRanges,
   offeredTrendGrains,
   openFilters,
@@ -54,10 +56,15 @@ it("uses the visible calendar controls before hidden defaults, or the first shel
 });
 
 it("reads a guide's last 90 days against the same days a year before", () => {
-  expect(guideRanges("2026-11-30")).toEqual({
+  expect(guideRanges({ today: "2026-12-01" })).toEqual({
     range: { start: "2026-09-02", end: "2026-11-30" },
     comparison: { start: "2025-09-02", end: "2025-11-30" },
   });
+  // Laid over a page whose own period is running, it leaves none of its days.
+  const page = { whole: { start: "2026-12-01", end: "2026-12-08" } };
+  expect(
+    { ...page, ...guideRanges({ today: "2026-12-09" }) }.whole,
+  ).toBeUndefined();
 });
 
 it.each([
@@ -67,8 +74,6 @@ it.each([
   ["month_to_date", "2026-12-09", "week", "2026-12-07", "running"],
   ["month_to_date", "2026-12-09", "week", "2026-11-30", null],
   ["year_to_date", "2026-12-09", "month", "2026-12-01", "running"],
-  // The week's last day is today, and today is not over.
-  ["last_30_days", "2026-12-13", "week", "2026-12-07", "running"],
   // A period that is over: its last month is whole, its last week is cut.
   ["last_month", "2026-11-30", "month", "2026-11-01", null],
   ["last_month", "2026-11-30", "week", "2026-11-30", "cut"],
@@ -77,13 +82,27 @@ it.each([
   "under %s to %s, says of the %s of %s: %s",
   (period, end, grain, step, said) => {
     expect(
-      unfinishedStep(step, grain, { period, range: { start: end, end } }),
+      unfinishedStep(step, grain, {
+        period,
+        through: "2026-12-08",
+        range: { start: end, end },
+      }),
     ).toBe(said);
   },
 );
 
+it("calls the last step of a period so far running, also on the step's own last day", () => {
+  const sunday = {
+    period: "month_to_date",
+    range: { start: "2026-11-01", end: "2026-11-01" },
+    soFar: true,
+  } as const;
+  expect(unfinishedStep("2026-11-01", "day", sunday)).toBe("running");
+  expect(unfinishedStep("2026-10-26", "week", sunday)).toBe("running");
+});
+
 it("steps a leap day back to the last day of February", () => {
-  expect(guideRanges("2028-02-29")).toEqual({
+  expect(guideRanges({ today: "2028-03-01" })).toEqual({
     range: { start: "2027-12-02", end: "2028-02-29" },
     comparison: { start: "2026-12-02", end: "2027-02-28" },
   });
@@ -93,30 +112,153 @@ const SHELL: ShellFilter[] = [
   { name: "period", kind: "period" },
   { name: "compare", kind: "compare" },
 ];
-/** The page's filters on Saturday 5 December 2026, as the filter bar reads them. */
+/** The page's filters on Saturday 5 December 2026, whose last complete day is the 4th. */
 const page = (search: FilterSearch = {}, weekStarts = "monday") =>
   pageFilters(SHELL, search, { today: "2026-12-05", weekStarts });
 
+describe("the days of a period and of its change", () => {
+  const on = (
+    today: string,
+    search: FilterSearch,
+    days: { through?: string; late?: Record<string, string> } = {},
+  ) =>
+    pageFilters(
+      SHELL,
+      { compare: "prior_period", ...search },
+      { today, ...days, weekStarts: "monday" },
+    );
+
+  // The period, its days with today so far, its complete days and the same days before.
+  it.each([
+    ["week_to_date", "2026-12-07", "2026-12-08", "2026-11-30", "2026-12-01"],
+    ["month_to_date", "2026-12-01", "2026-12-08", "2026-11-01", "2026-11-08"],
+    ["quarter_to_date", "2026-10-01", "2026-12-08", "2026-07-01", "2026-09-08"],
+    ["year_to_date", "2026-01-01", "2026-12-08", "2025-01-01", "2025-12-08"],
+    ["last_7_days", "2026-12-03", "2026-12-08", "2026-11-26", "2026-12-01"],
+    ["last_30_days", "2026-11-10", "2026-12-08", "2026-10-11", "2026-11-08"],
+  ])(
+    "shows %s with today so far and compares its complete days",
+    (period, start, end, from, to) => {
+      expect(on("2026-12-09", { period })).toMatchObject({
+        range: { start, end: "2026-12-09" },
+        whole: { start, end },
+        comparison: { start: from, end: to },
+        soFar: false,
+        through: "2026-12-08",
+      });
+    },
+  );
+
+  it.each([
+    ["yesterday", "2026-12-08", "2026-12-08", "2026-12-07", "2026-12-07"],
+    ["last_month", "2026-11-01", "2026-11-30", "2026-10-01", "2026-10-31"],
+  ])(
+    "compares the shown number itself where %s is over",
+    (period, start, end, from, to) => {
+      const filters = on("2026-12-09", { period });
+      expect(filters).toMatchObject({
+        range: { start, end },
+        comparison: { start: from, end: to },
+      });
+      expect(filters.whole).toBeUndefined();
+    },
+  );
+
+  it.each([
+    // A Monday, and the first day of a month, a quarter and a year.
+    ["week_to_date", "2026-12-07"],
+    ["month_to_date", "2026-12-01"],
+    ["quarter_to_date", "2026-10-01"],
+    ["year_to_date", "2027-01-01"],
+    ["today", "2026-12-09"],
+  ])(
+    "shows %s on %s as the day so far, compared with nothing",
+    (period, today) => {
+      const filters = on(today, { period });
+      expect(filters).toMatchObject({
+        range: { start: today, end: today },
+        comparison: null,
+        soFar: true,
+      });
+      expect(filters.whole).toBeUndefined();
+    },
+  );
+
+  it("compares nothing while a source has not brought the period's first day", () => {
+    expect(
+      on("2026-12-03", { period: "month_to_date" }, { through: "2026-11-30" }),
+    ).toMatchObject({
+      range: { start: "2026-12-01", end: "2026-12-03" },
+      comparison: null,
+      soFar: true,
+    });
+  });
+
+  it("compares fewer days of a period that is over where a source stops short of its end", () => {
+    expect(
+      on("2026-12-01", { period: "last_month" }, { through: "2026-11-28" }),
+    ).toMatchObject({
+      range: { start: "2026-11-01", end: "2026-11-30" },
+      whole: { start: "2026-11-01", end: "2026-11-28" },
+      comparison: { start: "2026-10-01", end: "2026-10-28" },
+      soFar: false,
+    });
+  });
+
+  it("has no complete days to read apart where nothing is compared", () => {
+    const filters = on("2026-12-09", { compare: "none" });
+    expect(filters.comparison).toBeNull();
+    expect(filters.whole).toBeUndefined();
+  });
+
+  it("compares a number over fewer days where its source is behind, and a block over its slowest number's", () => {
+    const filters = on(
+      "2026-12-09",
+      { period: "month_to_date" },
+      { through: "2026-12-08", late: { "web.visits": "2026-12-06" } },
+    );
+    expect(filtersFor(filters, ["shop.orders"]).whole?.end).toBe("2026-12-08");
+    const late = filtersFor(filters, ["shop.orders", "web.visits"]);
+    expect(late).toMatchObject({
+      // The number itself is the page's period, as in every other block.
+      range: { start: "2026-12-01", end: "2026-12-09" },
+      whole: { start: "2026-12-01", end: "2026-12-06" },
+      comparison: { start: "2026-11-01", end: "2026-11-06" },
+      through: "2026-12-06",
+    });
+    // A figure inside the block keeps the block's day, so its parts add up.
+    expect(filtersFor(late, ["shop.orders"]).whole).toEqual(late.whole);
+    // A name every object has is no late metric.
+    expect(filtersFor(filters, ["constructor"]).through).toBe("2026-12-08");
+  });
+
+  it("works a change out from the complete days, also where they hold nothing", () => {
+    expect(changeBase({ value: 640 })).toBe(640);
+    expect(changeBase({ value: 640, whole: 600 })).toBe(600);
+    expect(changeBase({ value: 640, whole: null })).toBeNull();
+  });
+});
+
 describe("a trend's ranges", () => {
-  it("draws a month window that ends with the page's period and compares it a year earlier", () => {
+  it("draws a month window that ends today and compares it a year earlier, to the last complete day", () => {
     expect(trendRanges({ grain: "month", window: 13 }, page())).toEqual({
       grain: "month",
       range: { start: "2025-12-01", end: "2026-12-05" },
-      comparison: { start: "2024-12-01", end: "2025-12-05" },
+      comparison: { start: "2024-12-01", end: "2025-12-04" },
     });
     expect(
       trendRanges(
         { grain: "month", window: 13 },
         page({ compare: "prior_year" }),
       ).comparison,
-    ).toEqual({ start: "2024-12-01", end: "2025-12-05" });
+    ).toEqual({ start: "2024-12-01", end: "2025-12-04" });
   });
 
   it("starts a week window on the brand's first weekday", () => {
     expect(trendRanges({ grain: "week", window: 8 }, page())).toEqual({
       grain: "week",
       range: { start: "2026-10-12", end: "2026-12-05" },
-      comparison: { start: "2026-08-17", end: "2026-10-10" },
+      comparison: { start: "2026-08-17", end: "2026-10-09" },
     });
     expect(
       trendRanges({ grain: "week", window: 8 }, page({}, "sunday")).range,
@@ -127,19 +269,19 @@ describe("a trend's ranges", () => {
     expect(
       trendRanges({ grain: "week", window: 8 }, page({ compare: "prior_year" }))
         .comparison,
-    ).toEqual({ start: "2025-10-13", end: "2025-12-06" });
+    ).toEqual({ start: "2025-10-13", end: "2025-12-05" });
   });
 
   it("draws a day window as the days that end on the period's last day", () => {
     expect(trendRanges({ grain: "day", window: 30 }, page())).toEqual({
       grain: "day",
       range: { start: "2026-11-06", end: "2026-12-05" },
-      comparison: { start: "2026-10-07", end: "2026-11-05" },
+      comparison: { start: "2026-10-07", end: "2026-11-04" },
     });
     expect(
       trendRanges({ grain: "day", window: 30 }, page({ compare: "prior_year" }))
         .comparison,
-    ).toEqual({ start: "2025-11-06", end: "2025-12-05" });
+    ).toEqual({ start: "2025-11-06", end: "2025-12-04" });
   });
 
   it("ends the window where a past period ends", () => {
@@ -154,7 +296,7 @@ describe("a trend's ranges", () => {
     expect(trendRanges(month, page())).toEqual({
       grain: "month",
       range: { start: "2026-12-01", end: "2026-12-05" },
-      comparison: { start: "2025-12-01", end: "2025-12-05" },
+      comparison: { start: "2025-12-01", end: "2025-12-04" },
     });
   });
 
@@ -377,13 +519,13 @@ describe("a reader's step", () => {
     expect(at("week", window)).toEqual({
       grain: "week",
       range: { start: "2025-12-01", end: "2026-12-05" },
-      comparison: { start: "2024-12-02", end: "2025-12-06" },
+      comparison: { start: "2024-12-02", end: "2025-12-05" },
     });
     expect(at("week", window, {}, "sunday").range.start).toBe("2025-11-30");
     expect(at("quarter", window)).toEqual({
       grain: "quarter",
       range: { start: "2025-10-01", end: "2026-12-05" },
-      comparison: { start: "2024-10-01", end: "2025-12-05" },
+      comparison: { start: "2024-10-01", end: "2025-12-04" },
     });
   });
 
@@ -407,7 +549,8 @@ describe("a reader's step", () => {
         const weekday = (day?: string) =>
           new Date(`${day ?? ""}T00:00:00Z`).getUTCDay();
         expect(weekday(comparison?.start)).toBe(weekday(range.start));
-        expect(weekday(comparison?.end)).toBe(weekday(range.end));
+        // Today is not over, so the comparison has no day for it.
+        expect(weekday(comparison?.end)).toBe(weekday(applied.through));
         expect((comparison?.end ?? "") < range.start).toBe(true);
       }
     },
@@ -433,7 +576,7 @@ describe("a reader's step", () => {
   it("moves a windowed trend's comparison back by its own length", () => {
     const { range, comparison } = at("day", { grain: "week", window: 8 });
     expect(range).toEqual({ start: "2026-10-12", end: "2026-12-05" });
-    expect(comparison).toEqual({ start: "2026-08-18", end: "2026-10-11" });
+    expect(comparison).toEqual({ start: "2026-08-18", end: "2026-10-10" });
   });
 
   it.each(["year", "hour", "", ["week", "day"]])(
@@ -573,6 +716,21 @@ describe("a period that is over draws whole steps only", () => {
     expect(sparkRanges({ ...filters, comparison: null }).comparison).toBeNull();
   });
 
+  it("ends the comparison with the last complete day where a source is behind, by week as by day", () => {
+    const late = pageFilters(
+      SHELL,
+      { period: "last_month" },
+      { today: "2026-12-05", through: "2026-11-20", weekStarts: "monday" },
+    );
+    const before = { start: "2026-10-05", end: "2026-10-23" };
+    expect(trendRanges({ grain: "week" }, late).comparison).toEqual(before);
+    expect(sparkRanges(late).comparison).toEqual(before);
+    // Its last complete day is before the first whole week.
+    expect(
+      sparkRanges({ ...late, through: "2026-11-01" }).comparison,
+    ).toBeNull();
+  });
+
   it("compares the same whole weeks a year earlier", () => {
     const filters = november({ compare: "prior_year" });
     const yearBefore = { start: "2025-11-03", end: "2025-11-30" };
@@ -669,5 +827,12 @@ describe("unfinishedWords", () => {
     expect(words("month_to_date", "2026-11-23")).toBe("to date");
     expect(words("yesterday", "2026-11-23")).toBe("(1 of 7 days)");
     expect(words("yesterday", "2026-11-09")).toBeNull();
+    // The same with the last complete day: today is 25 November.
+    const through = "2026-11-24";
+    const said = (period: "last_month" | "yesterday", last: string) =>
+      unfinishedWords("2026-11-23", "week", { period, range, through: last });
+    expect(said("yesterday", through)).toBe("(1 of 7 days)");
+    // A source that is behind: not even the day it holds is complete.
+    expect(said("yesterday", "2026-11-22")).toBe("to date");
   });
 });

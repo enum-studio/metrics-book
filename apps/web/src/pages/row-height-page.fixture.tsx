@@ -17,7 +17,7 @@ import { sampleBrand } from "../shell/sample-look.fixture";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "./data";
-import { pageFilters } from "./filters";
+import { lastCompleteDay, pageFilters } from "./filters";
 import { noticeQuery, tileQuery, trendQuery } from "./blocks/data";
 import "../styles.css";
 import { STANDARD_LAYOUT } from "./test-layouts";
@@ -41,7 +41,9 @@ const UNFOLDED = CASE === "unfolded";
 // screen it wraps to a second line.
 const HEADING = "Sales, orders and returns by day";
 const TODAY = new Date().toISOString().slice(0, 10);
+const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const SHELL: Shell = {
+  days: DAYS,
   guides: [],
   guide_jobs: [],
   groups: [
@@ -85,6 +87,7 @@ const STATUS =
 // Its value has a status and the value it is compared with has none.
 const PART_STATUS = '[>=54][status:warning]"Watch";0.0';
 const PAGE: Page = {
+  days: DAYS,
   path: "sales/overview",
   title: "Sales overview",
   family: null,

@@ -65,6 +65,7 @@ async function open(
     await context.route("**/api/v1/shell", (route) =>
       route.fulfill({
         json: {
+          days: { today: "2026-11-24", through: "2026-11-23" },
           guides: [],
           guide_jobs: [],
           filters: [],

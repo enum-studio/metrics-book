@@ -1,3 +1,4 @@
+import { clockDays } from "../services/clock-days.js";
 import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { DEFAULT_UI } from "../services/ui.js";
 import { DEFAULT_NUMBER_BRAND, sentence } from "@metrics-book/charts";
@@ -1164,6 +1165,7 @@ it.each(["sales_viewer", "admin"])(
         sid: String(identity(role).claims.sid),
       },
       {
+        days: await clockDays().read({ datasets: new Set() }),
         path: `${fixture.prefix}/sales`,
         title: "Sales",
         subtitle: "",
@@ -1263,6 +1265,7 @@ it.each([
           sid: String(identity(role).claims.sid),
         },
         {
+          days: await clockDays().read({ datasets: new Set() }),
           path: `${fixture.prefix}/sales`,
           title: "Sales",
           subtitle: "",

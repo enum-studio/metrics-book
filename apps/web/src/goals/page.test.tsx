@@ -245,9 +245,11 @@ it("shows the map on desktop and preserves plan, period and view choices", async
 it("uses UTC dates for the period switch", async () => {
   media();
   await content();
-  expect(
-    periods(new Date("2027-01-01T00:30:00Z")).map((period) => period.key),
-  ).toEqual(["2027-01", "2027-Q1", "2027"]);
+  expect(periods("2027-01-01").map((period) => period.key)).toEqual([
+    "2027-01",
+    "2027-Q1",
+    "2027",
+  ]);
 });
 
 async function page(initial = "/goals") {

@@ -2,6 +2,7 @@ import { keySegment } from "@metrics-book/charts/page-filters";
 import { z } from "zod";
 import type { CatalogBlock } from "../access/page-catalog.js";
 import type { CatalogTree } from "./catalog-tree.js";
+import { dataDays } from "./clock-days.js";
 
 export const exportCatalogScope = z.object({
   row_scopes: z.record(z.string(), z.string().nullable()).default({}),
@@ -35,6 +36,8 @@ export const exportCatalogScope = z.object({
     )
     .default([]),
   reference_date: z.iso.date(),
+  /** Absent in an export asked for before the days were pinned. */
+  days: dataDays.optional(),
 });
 
 const attachmentScope = z.object({

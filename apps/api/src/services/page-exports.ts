@@ -11,12 +11,14 @@ import type { CatalogService } from "./catalog.js";
 import type { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, gt, sql } from "drizzle-orm";
+import { filtersOfBlock } from "@metrics-book/charts/drawn-refs";
 import {
   pageFilters,
   noteDays,
   trendRanges,
   withBlockChoices,
   type Range,
+  daysOf,
 } from "@metrics-book/charts/page-filters";
 import {
   drawnAlone,
@@ -741,14 +743,12 @@ export function createPageExports(deps: {
         input.parameter,
       );
       refuseOpenFilters(answer.filter_definitions ?? [], input.filters ?? {});
-      const referenceDate = (deps.now?.() ?? new Date())
-        .toISOString()
-        .slice(0, 10);
+      const { days } = answer;
       const applied = pageFilters(
         answer.filter_definitions ?? [],
         input.filters ?? {},
         {
-          today: referenceDate,
+          ...days,
           weekStarts: deps.weekStarts ?? "monday",
           shown: answer.filters,
         },
@@ -829,14 +829,15 @@ export function createPageExports(deps: {
         const trendReads = answer.sections.flatMap((section) =>
           section.blocks.flatMap(({ trend }) => {
             if (!trend) return [];
-            const ranges = trendRanges(trend, applied);
+            const own = filtersOfBlock("trend", trend, applied);
+            const ranges = trendRanges(trend, own);
             const comparison =
               trend.compare === false ? null : ranges.comparison;
             return [
               {
                 metrics: trend.metrics ?? [],
                 notes: trend.annotations !== false,
-                range: noteDays(trend, applied, ranges),
+                range: noteDays(trend, own, ranges),
                 ranges: [ranges.range, ...(comparison ? [comparison] : [])],
               },
             ];
@@ -855,7 +856,7 @@ export function createPageExports(deps: {
           answer.sections,
           {
             filtered: answer.filters.length > 0,
-            today: referenceDate,
+            days,
             allowed,
           },
         );
@@ -1012,11 +1013,7 @@ export function createPageExports(deps: {
               ...sparkPeriods(answer.sections, applied),
               ...figures.periods,
             ],
-            {
-              range: applied.range,
-              comparison: applied.comparison,
-              today: referenceDate,
-            },
+            applied,
           )),
         );
         const metricCatalog = deps.metricCatalog;
@@ -1092,7 +1089,11 @@ export function createPageExports(deps: {
                 },
             applied.input.filters,
           ),
-          reference_date: referenceDate,
+          reference_date: days.today,
+          // The renderer reads the pinned datasets, so it is told of no other.
+          days: daysOf(days, (metric) =>
+            rendered.described.has(metric.slice(0, metric.indexOf("."))),
+          ),
         });
         const inView = (
           block: Sections[number]["blocks"][number],

@@ -84,10 +84,15 @@ afterEach(close);
 
 const SALES = { metric: "net_sales", dataset: "shop" };
 const ORDERS = { metric: "orders", dataset: "shop" };
+/**
+ * A day whose numbers are all in, so a tile's change is of the number it shows.
+ * What a running day does has a test of its own.
+ */
+const OVER = { today: TODAY, through: TODAY };
 const FILTERS = pageFilters(
   SHELL.filters,
   {},
-  { today: TODAY, weekStarts: "monday" },
+  { ...OVER, weekStarts: "monday" },
 );
 
 /** The page at /pages/sales/overview holding these blocks, and what the test seeds into the query cache. */
@@ -95,10 +100,12 @@ const show = (
   blocks: Page["sections"][number]["blocks"],
   seed: (client: QueryClient) => void,
   parameter: Page["parameter"] = null,
+  days: Page["days"] = OVER,
 ) =>
   openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      days,
       parameter,
       sections: [{ blocks }],
     });
@@ -183,6 +190,34 @@ it("shows a tile's value, its absolute and percent change with a verdict, and a 
   expect(
     tile.querySelector("[data-line]")?.getAttribute("data-sparkline"),
   ).toBe("yes");
+});
+
+it("shows the number with today so far and compares its complete days, saying to which", async () => {
+  const running = { today: TODAY, through: "2026-11-23" };
+  const filters = pageFilters(
+    SHELL.filters,
+    {},
+    { ...running, weekStarts: "monday" },
+  );
+  await show(
+    [{ kpi_tiles: { metrics: [SALES] } }],
+    (client) => {
+      client.setQueryData(tileQuery(SALES, filters, null, false).queryKey, {
+        ...TILE,
+        whole: 1100,
+      });
+    },
+    null,
+    running,
+  );
+  const tile = block("kpi_tiles");
+  expect(tile.querySelector("[data-kpi-value]")?.textContent).toBe("1,200");
+  expect(tile.querySelector("[data-kpi-change]")?.textContent).toBe(
+    "↑ 100 (10.0%) to 23 Nov better",
+  );
+  expect(tile.querySelector("[data-kpi-hint]")?.textContent).toBe(
+    "Up 100 on 1,000 in the previous period, to 23 Nov.",
+  );
 });
 
 it("shows a conditional format's label as a chip in its section's kit status", async () => {
@@ -622,7 +657,7 @@ it("offers Clear filters under a tile with no value only while a filter is set",
   const filtered = pageFilters(
     SHELL.filters,
     { period: "last_30_days" },
-    { today: TODAY, weekStarts: "monday" },
+    { ...OVER, weekStarts: "monday" },
   );
   try {
     await openAt("/pages/sales/overview?period=last_30_days", (client) => {
@@ -742,7 +777,7 @@ it("ends a windowed trend on a whole week and says which days it holds", async (
   const filters = pageFilters(
     SHELL.filters,
     { period: "yesterday" },
-    { today: TODAY, weekStarts: "monday" },
+    { ...OVER, weekStarts: "monday" },
   );
   const inputs = {
     metrics: [SALES],
@@ -1044,7 +1079,7 @@ it("reads annotations from the records route for the metric and period, narrowed
   const filters = pageFilters(
     SHELL.filters,
     { country: "DK" },
-    { today: TODAY, weekStarts: "monday" },
+    { ...OVER, weekStarts: "monday" },
   );
   const { client } = await openAt("/pages/sales/overview");
   const parameter = {
@@ -1089,7 +1124,7 @@ it("reads each selected annotation scope once and deduplicates global notes", as
   const filters = pageFilters(
     SHELL.filters,
     { country: ["DK", "SE"] },
-    { today: TODAY, weekStarts: "monday" },
+    { ...OVER, weekStarts: "monday" },
   );
   const { client } = await openAt("/pages/sales/overview");
   expect(await client.query(annotationsQuery(SALES, filters, null))).toEqual([

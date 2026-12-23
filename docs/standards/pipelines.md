@@ -331,6 +331,13 @@ nobody knows it.
 | yields nothing at all | it asked nobody: no login yet, or a file that has not changed | "No new rows since 8 Dec 2026", once 36 hours have passed |
 | yields nothing, and no row ever came | the source waits for its first load | "Not loaded yet" |
 
+The first two also decide which day a Page's changes end on (`docs/decisions/pages.md`,
+"A change ends on the last complete day"). A resource that asked its source moves that
+day on, with rows or without. One that yields nothing leaves it where it was, so every
+change over its table ends there too. Yield `[]` for a file that you looked at and
+know to be still current, and mark a copy that never changes again as `frozen`. Yield
+nothing when a new file should have come and did not.
+
 So a resource that asks for changes and gets none yields the empty page it got.
 `RESTClient.paginate` does that by itself. A filter the source adds to a resource
 runs first: one that leaves out every row leaves nothing to see.

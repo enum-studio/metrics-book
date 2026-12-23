@@ -102,7 +102,7 @@ const read = (
     principal,
     catalog,
     [{ blocks: [{ [kind]: { metric: { dataset, metric } } }] }],
-    { filtered, today: "2026-12-22", allowed: new Set(allowed) },
+    { filtered, days: { today: "2026-12-23" }, allowed: new Set(allowed) },
   );
 };
 const names = (refs: { dataset: string; metric: string }[]) =>
@@ -157,7 +157,7 @@ const list = (
 ) =>
   guideFigureReads(principal, catalog, [{ blocks: [block] }], {
     filtered,
-    today: "2026-12-22",
+    days: { today: "2026-12-23" },
     allowed: new Set(allowed),
   });
 

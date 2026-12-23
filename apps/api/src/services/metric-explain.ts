@@ -1,9 +1,11 @@
 import {
   guideRanges,
+  metricKey,
   rangeFilter,
   type Range,
 } from "@metrics-book/charts/page-filters";
 import type { Principal } from "../access/principal.js";
+import { clockDays, type DataDaysReader } from "./clock-days.js";
 import { readBookValues } from "./book-values.js";
 import type { CatalogService, MetricEdgeTerm, MetricEdges } from "./catalog.js";
 import type { MetricAnswer } from "./catalog-shapes.js";
@@ -27,9 +29,19 @@ export const explainPeriod = (ranges: ExplainRanges): ExplainPeriod => ({
   comparison_from: ranges.comparison?.start ?? null,
   comparison_to: ranges.comparison?.end ?? null,
 });
-/** A guide's default (G4): the last 90 days against the same days a year before. */
-export function guideExplainRanges(today: string): ExplainRanges {
-  const { range, comparison } = guideRanges(today);
+/** A guide's default (G4): 90 days to the metrics' last complete day against the same days a year before. */
+export async function guideExplainRanges(
+  days: DataDaysReader,
+  refs: readonly { dataset: string; metric: string }[],
+): Promise<ExplainRanges> {
+  const named = refs.map((ref) => metricKey(ref));
+  const { range, comparison } = guideRanges(
+    await days.read({
+      datasets: new Set(refs.map(({ dataset }) => dataset)),
+      named,
+    }),
+    named,
+  );
   return { current: range, comparison };
 }
 type Visible = Extract<MetricEdgeTerm, { visible: true }>;
@@ -600,11 +612,14 @@ export function createMetricExplain(deps: {
     "queryDataset" | "queryPageDataset" | "measureGroups"
   >;
   now?: () => Date;
+  /** The days every number ends on. Without it, those of the clock in UTC. */
+  days?: DataDaysReader;
 }) {
   /** Without asked dates, a guide's default period (G4). */
-  const rangesOr = (ranges: ExplainRanges | undefined) =>
-    ranges ??
-    guideExplainRanges((deps.now?.() ?? new Date()).toISOString().slice(0, 10));
+  const rangesOr = async (
+    ranges: ExplainRanges | undefined,
+    ref: { dataset: string; metric: string },
+  ) => ranges ?? guideExplainRanges(deps.days ?? clockDays(deps.now), [ref]);
   function readers(
     principal: Principal,
     options: { requestId?: string; responseSignal?: AbortSignal },
@@ -668,7 +683,8 @@ export function createMetricExplain(deps: {
       explain(
         principal,
         ref,
-        (bound, root) => explainBridge(bound, root, rangesOr(ranges)),
+        async (bound, root) =>
+          explainBridge(bound, root, await rangesOr(ranges, ref)),
         options,
       ),
     drivers: (
@@ -680,7 +696,8 @@ export function createMetricExplain(deps: {
       explain(
         principal,
         ref,
-        (bound, root) => explainDrivers(bound, root, rangesOr(ranges)),
+        async (bound, root) =>
+          explainDrivers(bound, root, await rangesOr(ranges, ref)),
         options,
       ),
   };

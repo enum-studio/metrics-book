@@ -55,8 +55,10 @@ function read(
   calendar: {
     semanticSourceDigest?: string;
     fixedCalendarSource?: boolean;
+    rowRules?: () => { field: string; attribute: string }[];
   } = {},
   more: Pick<QueryService, "fieldsMissed" | "measureGroups"> = {},
+  page: Partial<Pick<PageAnswer, "days" | "sections">> = {},
 ) {
   const sent: {
     stored: boolean;
@@ -105,6 +107,7 @@ function read(
     pages: {
       getPage: () =>
         Promise.resolve({
+          days: { today: "2026-11-24", through: "2026-11-23" },
           sections,
           filter_definitions: [
             { name: "period", kind: "period", default: "last_month" },
@@ -114,6 +117,7 @@ function read(
           filters: ["period", "compare", "market"],
           parameter: null,
           areas: [],
+          ...page,
         }),
     },
     catalog: {
@@ -132,16 +136,15 @@ function read(
     queries,
     datasets: { rowRules: () => [], ...calendar },
     limiter,
-    now: () => new Date("2026-11-15T12:00:00Z"),
   });
   return {
     sent,
     lanes,
-    async run(options?: PageReadOptions) {
+    async run(options?: PageReadOptions, chosen: Record<string, string> = {}) {
       const started = await pageRead.start(
         principal,
         "sales/overview",
-        { filters: { market: ["DK"] } },
+        { filters: { market: ["DK"], ...chosen } },
         "request-1",
         options,
       );
@@ -240,6 +243,54 @@ describe("unapplied", () => {
   });
 });
 
+describe("a page at its limit", () => {
+  // Under a row rule each period is a query of its own: two for the tiles and
+  // two for each trend.
+  const open = (trends: number, late?: Record<string, string>) =>
+    read(
+      reader,
+      { rowRules: () => [{ field: MARKET, attribute: "market" }] },
+      {},
+      {
+        days: {
+          today: "2026-11-24",
+          through: "2026-11-23",
+          ...(late && { late }),
+        },
+        sections: [
+          {
+            title: "Figures",
+            blocks: [
+              { kpi_tiles: { metrics: [SALES, ORDERS] } },
+              ...Array.from({ length: trends }, () => ({
+                trend: { metrics: [SALES] },
+              })),
+            ],
+          },
+        ],
+      },
+    );
+  const running = { period: "month_to_date" };
+
+  it("opens for a period that is running and for a source that is behind", async () => {
+    const onTime = open(19);
+    await onTime.run(undefined, running);
+    // The tiles' complete days are one more than its 40.
+    expect(onTime.sent).toHaveLength(41);
+    // The late tile ends on a day of its own, twice.
+    const late = open(19, { "sales.orders": "2026-11-20" });
+    await late.run(undefined, running);
+    expect(late.sent).toHaveLength(43);
+  });
+
+  it("is refused past it, whatever its sources do", async () => {
+    for (const late of [undefined, { "sales.orders": "2026-11-20" }])
+      await expect(
+        open(20, late).run(undefined, running),
+      ).rejects.toMatchObject({ code: "page.too_many_queries", value: 42 });
+  });
+});
+
 describe("measures kept apart", () => {
   /** The metrics each merged query of figures holds. */
   const measured = (sent: { aql: string }[]) =>
@@ -279,6 +330,38 @@ describe("measures kept apart", () => {
     await split.run();
     expect(measured(split.sent)).toStrictEqual([["net_sales"], ["orders"]]);
     expect(fields.every((names) => names.includes(DATE))).toBe(true);
+  });
+
+  it("keeps a figure's complete days with its number and comparison on either side of the split", async () => {
+    const split = read(
+      reader,
+      {},
+      {
+        measureGroups: () =>
+          Promise.resolve((measures) =>
+            ["net_sales", "orders"]
+              .map((metric) => measures.filter((each) => each.includes(metric)))
+              .filter((group) => group.length > 0),
+          ),
+      },
+    );
+    const { parts } = await split.run(undefined, { period: "month_to_date" });
+    expect(measured(split.sent)).toStrictEqual([["net_sales"], ["orders"]]);
+    // Today is 24 November, and 23 November the last complete day.
+    for (const { aql } of split.sent.filter(
+      ({ aql }) => !aql.includes("dimensions"),
+    ))
+      for (const [start, end] of [
+        ["2026-11-01", "2026-11-24"],
+        ["2026-11-01", "2026-11-23"],
+        ["2026-10-01", "2026-10-23"],
+      ])
+        expect(aql).toContain(
+          `where(${DATE} >= @${start ?? ""}, ${DATE} <= @${end ?? ""})`,
+        );
+    expect(parts).toEqual(
+      expect.arrayContaining(["0.0 tile:0:whole", "0.0 tile:1:whole"]),
+    );
   });
 
   it("leaves them together when the lookup fails: the query service decides again", async () => {

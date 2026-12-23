@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { drawnRefsOf } from "./drawn-refs.js";
+import { drawnRefsOf, filtersOfBlock, metricsOfBlock } from "./drawn-refs.js";
+import { filtersFor, pageFilters } from "./page-filters.js";
 
 const sales = (metric: string) => ({ dataset: "sales", metric });
 
@@ -92,5 +93,62 @@ describe("drawnRefsOf", () => {
         metrics: [sales("net_sales"), limited("net_sales")],
       }),
     ).toEqual([{ ...sales("net_sales"), limited: true }]);
+  });
+});
+
+it("ends a table's changes on the day of the columns that show one, not of every column", () => {
+  const columns = [{ ...sales("net_sales"), change: "percent" }, sales("late")];
+  expect(metricsOfBlock("table", { columns })).toEqual(["sales.net_sales"]);
+  // A drawing works out what it likes from every column it is given.
+  expect(metricsOfBlock("table", { columns, draw: "bars" })).toEqual([
+    "sales.net_sales",
+    "sales.late",
+  ]);
+});
+
+describe("a block's days where one source is days behind", () => {
+  const days = {
+    today: "2026-12-23",
+    through: "2026-12-22",
+    late: { "sales.cost": "2026-12-19" },
+  };
+  const page = pageFilters(
+    [
+      { name: "period", kind: "period", default: "month_to_date" },
+      { name: "compare", kind: "compare", default: "prior_year" },
+    ],
+    {},
+    { ...days, weekStarts: "monday", shown: ["period", "compare"] },
+  );
+  const cost = sales("cost");
+  const lateEnd = filtersFor(page, ["sales.cost"]).whole?.end;
+
+  it("keeps every day for a list of figures, so each takes its own as the page read plans it", () => {
+    expect(lateEnd).toBe("2026-12-19");
+    for (const kind of ["metrics", "areas"]) {
+      const block = filtersOfBlock(kind, {}, page);
+      expect(filtersFor(block, ["sales.cost"]).whole?.end).toBe(lateEnd);
+      expect(filtersFor(block, ["sales.orders"]).whole?.end).toBe("2026-12-22");
+    }
+  });
+
+  it("ends an explained metric on its own day, as the api does without dates", () => {
+    for (const kind of ["bridge", "drivers"])
+      expect(filtersOfBlock(kind, { metric: cost }, page).days).toEqual({
+        today: "2026-12-23",
+        through: "2026-12-19",
+      });
+  });
+
+  it("tells a script that names no metric nothing of a late one", () => {
+    for (const block of [
+      filtersOfBlock("custom", { script: "walk" }, page),
+      filtersOfBlock("prose", { draw: "walk" }, page),
+      filtersOfBlock("kpi_tiles", { metrics: [sales("orders")] }, page),
+    ])
+      expect(block.days).toEqual({
+        today: "2026-12-23",
+        through: "2026-12-22",
+      });
   });
 });

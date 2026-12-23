@@ -3,7 +3,7 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { figureRanges, partNames } from "@metrics-book/charts/page-queries";
+import { partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useEffect } from "react";
 import { ApiError } from "../../../api/client";
@@ -11,7 +11,17 @@ import { changeArrow, verdict } from "../../../charts/change";
 import { brandQuery } from "../../../shell/brand";
 import { metricDefinition, type MetricRef, type Page } from "../../data";
 import { PageDefinition } from "../../definition-context";
-import { guideRanges, type PageFilters, type Range } from "../../filters";
+import {
+  filtersFor,
+  guideRanges,
+  lastCompleteDay,
+  metricKey,
+  type DataDays,
+  type PageFilters,
+  type Range,
+  changeBase,
+} from "../../filters";
+import { changeUntil } from "../../ends-apart";
 import {
   usePageMetricRead,
   usePageViewer,
@@ -19,40 +29,56 @@ import {
 } from "../../viewer";
 import type { AreaMetric } from "../../../book/area-api";
 import { useCsvLines } from "../block-csv";
+import { completeColumns } from "../csv";
 import { directionOfTag, tileQuery } from "../data";
 import { partSource, useBlockRead, type BlockRead } from "../../page-read";
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** The days filters without any run on, as those of a screen that is no page. */
+const daysOf = ({ days }: Pick<PageFilters, "days">): DataDays =>
+  days ?? { today: new Date().toISOString().slice(0, 10) };
 
 /**
- * The day a guide's period ends on. An export carries the day it was asked
- * for, which its credential's dates are pinned to: one drawn after midnight
- * UTC still reads that day's 90. Everywhere else it is today.
+ * The page's filters with a guide's period: a guide has no filter bar. It ends
+ * on the last complete day of the metrics named, or on the page's.
  */
-export const useGuideDay = () =>
-  useContext(PageDefinition)?.reference_date ?? today();
-
-/** The page's filters with a guide's period: a guide has no filter bar. */
 export function guideFilters(
   filters: PageFilters,
-  on: string = today(),
+  metrics: readonly MetricRef[] = [],
 ): PageFilters {
-  const { range, comparison } = figureRanges(filters, false, on);
-  return { ...filters, compare: "prior_year", range, comparison };
+  const days = daysOf(filters);
+  const named = metrics.map(metricKey);
+  return {
+    ...filters,
+    compare: "prior_year",
+    ...guideRanges(days, named),
+    soFar: false,
+    through: lastCompleteDay(days, named),
+    days:
+      named.length === 0
+        ? days
+        : { today: days.today, through: lastCompleteDay(days, named) },
+  };
 }
 
-/** The ranges a guide block asks the api for. */
-export const useGuideRanges = () => guideRanges(useGuideDay());
+/** The ranges a bridge or drivers ask the api for: to its metric's last complete day. */
+export const guideRangesOf = (
+  filters: Pick<PageFilters, "days">,
+  metric: MetricRef,
+) => guideRanges(daysOf(filters), [metricKey(metric)]);
 
 /**
  * The filters a guide block reads values under: the guide period on a page
- * with no filter bar, the page's own filters on one that has a bar.
+ * with no filter bar, the page's own filters on one that has a bar. Either
+ * way to the last complete day of the metrics named.
  */
 export const figureFilters = (
   filters: PageFilters,
   filtered: boolean,
-  on?: string,
-) => (filtered ? filters : guideFilters(filters, on));
+  metrics: readonly MetricRef[] = [],
+) =>
+  filtered
+    ? filtersFor(filters, metrics.map(metricKey))
+    : guideFilters(filters, metrics);
 
 const DATE = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -69,9 +95,9 @@ const same = (left: Range, right: Range) =>
 export function periodWords(
   range: Range,
   comparison: Range | null,
-  on: string = today(),
+  days?: DataDays,
 ) {
-  const guide = guideRanges(on);
+  const guide = guideRanges(daysOf({ days }));
   if (
     same(range, guide.range) &&
     comparison !== null &&
@@ -84,9 +110,9 @@ export function periodWords(
 }
 
 /** The guide period, as every guide figure's caption words it. */
-export function guidePeriodWords(on?: string) {
-  const { range, comparison } = guideRanges(on ?? today());
-  return periodWords(range, comparison, on);
+export function guidePeriodWords(days?: DataDays) {
+  const { range, comparison } = guideRanges(daysOf({ days }));
+  return periodWords(range, comparison, days);
 }
 
 /**
@@ -113,10 +139,10 @@ export function PeriodCaption({
   /** What else holds for the block's numbers (`wholeWords`). */
   also?: readonly string[];
 }) {
-  const on = useGuideDay();
+  const days = useContext(PageDefinition)?.days;
   return (
     <p data-guide-period className="text-meta text-ink-muted">
-      {[periodWords(range, comparison, on), ...also].join(" · ")}
+      {[periodWords(range, comparison, days), ...also].join(" · ")}
     </p>
   );
 }
@@ -129,8 +155,7 @@ export function FiguresCaption({
   filters: PageFilters;
   filtered: boolean | undefined;
 }) {
-  const on = useGuideDay();
-  const { range, comparison } = figureFilters(filters, filtered === true, on);
+  const { range, comparison } = figureFilters(filters, filtered === true);
   return <PeriodCaption range={range} comparison={comparison} />;
 }
 
@@ -225,7 +250,7 @@ export function GuideFigure({
   onHidden?: () => void;
 }) {
   const brand = useQuery(brandQuery);
-  const filters = figureFilters(page, filtered, useGuideDay());
+  const filters = figureFilters(page, filtered, [metric]);
   const viewer = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
   const descriptor = usePageMetricRead(viewer, metric);
@@ -242,11 +267,19 @@ export function GuideFigure({
     descriptor === null || read === null ? { ...query, enabled: false } : query,
   );
   const hidden = isHidden(error);
+  const complete = completeColumns(filtered ? page : {});
   useCsvLines(
-    ["metric", "value", "comparison"],
+    ["metric", "value", "comparison", ...complete.headings],
     data === undefined || error !== null
       ? null
-      : [[data.label, data.value, data.comparison]],
+      : [
+          [
+            data.label,
+            data.value,
+            data.comparison,
+            ...complete.cells(data.whole, filters.whole),
+          ],
+        ],
   );
   useEffect(() => {
     if (hidden) onHidden?.();
@@ -269,7 +302,7 @@ export function GuideFigure({
       </span>
     );
   const change = changeOf(
-    data.value,
+    changeBase(data),
     data.comparison,
     data.direction,
     brand.data,
@@ -283,6 +316,7 @@ export function GuideFigure({
           : formatValue(data.value, data.format, brand.data)
       }
       change={change}
+      until={changeUntil(filters, brand.data.locale)}
     />
   );
 }
@@ -294,7 +328,10 @@ function FigureView({
   size,
   text,
   change,
+  until,
 }: {
+  /** The day the change runs to, where the figure holds more (`changeUntil`). */
+  until?: string | undefined;
   size: "tile" | "line";
   text: string;
   change: FigureChange | null;
@@ -320,6 +357,9 @@ function FigureView({
           className={`text-meta tabular-nums ${change.className}${lineText(size)}`}
         >
           {change.text}
+          {until !== undefined && (
+            <span className="text-ink-muted">{` ${until}`}</span>
+          )}
         </span>
       )}
     </span>

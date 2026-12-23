@@ -7,12 +7,26 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Before you upgrade: the numbers of a running period change**
+
+- A change on a period that is still running now compares complete days only. The number itself still includes today so far. A few hours of today used to be compared with a whole day a year ago, so every change looked worse than it was. An example: on the morning of 10 May a shop reads Month to date. It shows 646 orders for 1 to 10 May, as before. It compared them with 720 for 1 to 10 May last year, down 10.3%. Only 6 of the 646 came from the 10th, so it now compares the 640 of 1 to 9 May with the 650 of 1 to 9 May last year, down 1.5%, and says "to 9 May" beside the change. Tell your readers before you deploy.
+- Today, a month, quarter or year on its first day, and a week on its first day hold no complete day yet. They show the day so far and no change.
+- A day is complete once every source behind a number was read after that day ended. A load at noon does not complete today. Where one source is behind, the changes that read it stop at an earlier day and say which, or say that there is no complete day to compare.
+- Look for sources that would hold their changes back. A file that never changes again needs `frozen` in its `pipeline.yml`. A resource that looks at a file, finds it unchanged and knows that it is still current must yield an empty page (`yield []`); one that yields nothing at all counts as not read. [A load that brings nothing](https://github.com/enum-studio/metrics-book/blob/main/docs/standards/pipelines.md) has the cases.
+- Set `time_zone` under `brand` in `stack.yml` if your days do not end at midnight UTC: `mb brand locale en-GB --time-zone Europe/Copenhagen`. With markets in several time zones, name the one whose day ends last.
+- A drawing script that works out a change itself must set the comparison against `whole` where it is there: a tile's, a statement's and a map's data carry it beside `value` and `comparison` while the shown number holds an unfinished day. `whole ?? value` is right in both cases. `filters.whole` holds its days. A script that reads the clock keeps its own days; use `filters.through` for the last complete day and `filters.days.today` for the project's date.
+
 **Added**
 
+- `time_zone` under `brand` in `stack.yml` says when the project's days end. The default is UTC. `mb brand locale --time-zone` sets it, and `mb check` refuses a name that is no IANA time zone (`time_zone_unknown`).
+- The API's page and shell answers, `get_page` and the last line of a page read carry `days`: the project's date, the last complete day, and the last complete day of each metric whose source is behind.
 - A pipeline's setting in `secrets.yml` can list its `plain_values`, such as `[full, recent]`. Jobs treated each declared value as a secret, so a value that is part of a model's name stopped the build. Only a value equal to a listed one is left alone; any other, such as a key put there by mistake, stays a secret. For `SOURCES__` names, and never together with `hint` or `generate`.
 
 **Changed**
 
+- Tiles, tables, statements, waterfalls, maps, exports, previews and `get_page` compare the same complete days. Tiles and statements read them in the query they already sent; a table that shows changes, a map, and a number under a row rule send one more query for each query of their comparison. On a running period the CSV file of tiles, a statement or a waterfall has the value over the complete days in `complete_days` and their last day in `complete_to`; tiles drawn by a script leave the day out where a source of theirs is behind. That of a trend that compares and of a table with changes has `complete_to` alone. The queries over the complete days do not count toward a page's 40, so no page is refused for the period a reader picks or for a source that is behind; a page read may hold 120 with them. A trend draws today as its unfinished last point, and the comparison line stops at the last complete day. Home, a metric's page, Goals and guides show complete days only. There were four rules before: today, yesterday, the last date in the data, and today in the reader's own browser.
+- A trend's table shows no change for a step that is not over.
+- `completed_days: true` on a waterfall draws the complete days alone, in the project's time zone, and leaves the bridge out while a period has none. Without it the bridge includes today so far.
 - A query that the data source stops for lack of memory is run once more, in another anfra process. If there is none, or it fails too, the reader and the API get 503 `engine_out_of_memory`, "The query engine is too busy right now. Try again in a moment.", with the cause in `detail`. It was 400 `engine_query_failed`, "The data source failed to run the query", which reads like a missing table. The metric `metrics_book_anfra_out_of_memory_total` counts the second tries and the refusals.
 
 **Security**

@@ -385,12 +385,19 @@ export const customDataQuery = (
         }
         case "map": {
           // A script gets the first metric's points, and the comparison's
-          // when the map compares: what the page read plans for the map.
+          // when the map compares, then those of the period's complete days
+          // where a change is of these: what the page read plans for the map.
           const ref = metricRefs(inputs.metrics)[0];
           if (ref === undefined) throw new Error("Map metric missing");
           const periods =
             inputs.compare === true && props.filters.comparison !== null
-              ? (["current", "comparison"] as const)
+              ? ([
+                  "current",
+                  "comparison",
+                  ...(props.filters.whole === undefined
+                    ? []
+                    : (["whole"] as const)),
+                ] as const)
               : (["current"] as const);
           return {
             datasets: {},

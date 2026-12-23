@@ -15,6 +15,7 @@ import "../../styles.css";
  */
 const search = new URLSearchParams(location.search);
 const page: Page = {
+  days: { today: "2026-11-24", through: "2026-11-23" },
   path: "guides/areas",
   title: "Areas",
   family: null,

@@ -9,11 +9,11 @@ jobs: [{ title: Change a data app's period, line: Open a data app and pick the m
 
 ## Pick the period you want to read
 
-A data app is a page built for one job your team does, on your company's metrics. Its filter bar sits at the top. The period chip sets the days every number covers. It runs from Today to Last year, with Month to date and Last 30 days in between. Your team chose the period a page opens on.
+A data app is a page built for one job your team does, on your company's metrics. Its filter bar sits at the top. The period chip sets the days every number covers. It runs from Today to Last year, with Month to date and Last 30 days in between. A period that is still running includes today so far, and the chip shows its dates. Your team chose the period a page opens on.
 
 ## Compare it with the period before or last year
 
-The Compare chip measures each change against the period before, the same days last year, or nothing. Press `C` to turn the comparison on or off.
+The Compare chip measures each change against the period before, the same days last year, or nothing. While a period is running, the change leaves today out, since today is not over: on 10 May, 1 to 9 May this year is measured against 1 to 9 May last year. The change then says "to 9 May". Press `C` to turn the comparison on or off.
 
 ## Narrow every number with a filter
 

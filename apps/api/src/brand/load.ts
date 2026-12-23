@@ -2,6 +2,7 @@ import { DEFAULT_NUMBER_BRAND, type NumberBrand } from "@metrics-book/charts";
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { validZone } from "../services/source-period.js";
 import {
   BRAND_FILE_TYPES,
   BRAND_PREFIX,
@@ -85,6 +86,12 @@ export const brandDocumentSchema = z.looseObject(
     week_starts: z.enum(WEEK_STARTS, {
       error: "is not one of the seven weekdays",
     }),
+    time_zone: text()
+      .refine(validZone, "is not an IANA time zone")
+      .optional()
+      .describe(
+        "The IANA time zone the project's days end in, UTC without one.",
+      ),
     sign_in_line: text(),
     support: text()
       .refine(
@@ -146,6 +153,8 @@ export type Brand = NumberBrand & {
   fontFiles: readonly string[];
   name: string;
   weekStarts: string;
+  /** The IANA time zone the project's days end in. */
+  timeZone: string;
   signInLine: string;
   /** An https: or mailto: link, or "". */
   support: string;
@@ -173,6 +182,7 @@ export const DEFAULT_BRAND: Brand = {
   fontFiles: [],
   name: "Metrics Book",
   weekStarts: "monday",
+  timeZone: "UTC",
   signInLine: "",
   support: "",
   mark: null,
@@ -364,6 +374,7 @@ function settingsOf(
     font_files: fontFiles,
     support,
     week_starts: weekStarts,
+    time_zone: timeZone = "UTC",
     paths,
   } = root;
   const path = (role: string): string | null => {
@@ -402,6 +413,7 @@ function settingsOf(
     locale: root.locale,
     currency: root.currency,
     weekStarts,
+    timeZone,
 
     name: root.name,
     signInLine: root.sign_in_line,

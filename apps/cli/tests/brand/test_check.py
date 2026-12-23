@@ -47,6 +47,8 @@ def test_the_core_defaults_pass_every_check() -> None:
         ({"currency": "dkk"}, codes.CURRENCY_UNKNOWN, "DKK"),
         ({"currency": "DKR"}, codes.CURRENCY_UNKNOWN, "DKK"),
         ({"week_starts": "mon"}, codes.WEEK_STARTS_UNKNOWN, "monday"),
+        ({"time_zone": "Asia/Tokio"}, codes.TIME_ZONE_UNKNOWN, "Asia/Tokyo"),
+        ({"time_zone": "CEST"}, codes.TIME_ZONE_UNKNOWN, "UTC"),
         (
             {"support": "intranet.acme.example"},
             codes.SUPPORT_INVALID,
@@ -91,6 +93,7 @@ def test_good_settings_pass_and_report_what_they_measured() -> None:
     settings |= {
         "currency": "DKK",
         "week_starts": "monday",
+        "time_zone": "Asia/Tokyo",
         "support": "help@acme.example",
     }
     checks = check_brand(settings, {})

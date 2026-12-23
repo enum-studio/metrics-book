@@ -142,7 +142,8 @@ and no last line.
 With `"plan": true` the API answers JSON instead and runs nothing: each planned
 query's `dataset`, `aql`, `priority` and the `parts` it serves, and the parts
 refused before any query. A Page that needs more than 40 queries is refused with
-`page.too_many_queries`, naming the blocks to move to a sub page. `mb check`
+`page.too_many_queries`, naming the blocks to move to a sub page. Queries over the
+complete days of a running period do not count toward the 40. `mb check`
 refuses the same page before it is deployed, and warns from 32 queries up.
 
 ## Today's query answer

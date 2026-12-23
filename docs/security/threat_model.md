@@ -440,8 +440,8 @@ file and grants no read or write operation.
   generation, or the last recorded before it. Reading timestamps requires describe and query on every
   dataset reached by a node and an explicit unscoped dataset in the baked and
   published catalogs. A walk stops at withheld nodes and omits their labels
-  and timestamps. No refresh facts are included with delegated export or
-  preview credentials. After a newer publish that no catalog job has recorded,
+  and timestamps. A delegated export or preview credential gets no refresh
+  facts here, only the `days` described below. After a newer publish that no catalog job has recorded,
   the last recorded dates are still answered; they can only be older than what
   is served. After a rollback to a run older than the recorded one, with any
   rollback between the recorded run's publish and the served one's, or with no
@@ -454,6 +454,23 @@ file and grants no read or write operation.
   learn that a metric they may see reads a live table they may not, or one the
   catalog hides. Without it, a period looked complete while a source they could
   not see had stopped. Test: `catalog_security_test.ts`.
+- A second walk looks past withheld nodes (`liveInputDays`): it finds, for every
+  metric, when the raw tables behind it were last read, so that two readers of one
+  metric get the same change. Page and shell answers, the page read's last line,
+  the exports and the previews carry its result as `days`: the project's date, the day
+  most metrics share, and `late`, one calendar day for each metric with a source behind
+  it. The shared day is the commonest over every metric, also hidden ones and those of
+  datasets the caller may not see. Metric values, goals, bridge and drivers send no
+  `days`, but the periods they answer end by the same day. A page's numbers run to today and
+  its changes to that day, so a change can be worked out from three values, each decided and
+  masked as the first is. `late` names only metrics of
+  datasets the caller may describe, row-scoped ones included, and does not ask for query
+  as the refresh evidence above does. It names a hidden metric only where the page they
+  may view draws it. An export's renderer gets it for the pinned datasets alone. A drawing script gets the page's day and the days of the metrics its
+  block names, never another's (`drawn-refs.test.ts`). No table, source, count or time of day leaves. A caller
+  can so learn that a metric they may see has some source that was last read on a given
+  day. The days are read after the page's own decision, and an export keeps those of
+  the request that made it. Test: `data-days_security_test.ts`.
 
 - `GET /api/v1/shell` and `GET /api/v1/pages/{path}` authenticate for the API
   resource before validating input, send `Cache-Control: no-store`, and are
@@ -908,8 +925,8 @@ file and grants no read or write operation.
   page export's row conditions when the principal is a page export. Metric
   names and dates in the AQL come from the catalog, and `from`, `to`,
   `compare_from` and `compare_to` are ISO dates at most 3,660 days apart;
-  without dates the routes read a guide's last 90 days against the same days a
-  year before. A bridge walks at most 6 levels and draws at most 40 lines in
+  without dates the routes read a guide's 90 days to the metric's last complete
+  day against the same days a year before. A bridge walks at most 6 levels and draws at most 40 lines in
   all, the asked metric's own terms included; an answer the cap cut says
   `truncated: true`. Drivers read at most 12 influences. The anonymous caller
   reaches both routes. The request takes one query token from the demo
@@ -935,7 +952,8 @@ file and grants no read or write operation.
   `anonymous_security_test.ts` and `spa_security_test.ts`.
 - Book and area answers carry `value`, `comparison` and `change` for the
   metrics they list (Metrics Book guides, 30 November 2026), over the
-  answer's `period`: the last 90 days against the same days a year before.
+  answer's `period`: the 90 days to the last complete day of the slowest of them,
+  against the same days a year before.
   Only metrics the caller's `catalogTree` holds are listed, so a hidden
   metric is never read or named. The listed metrics are grouped by dataset
   and values date. Each group is one query service read per range, every
@@ -5697,9 +5715,12 @@ the route in `apps/api/src/rest/pages.ts`.
   cover reads each of its periods in a query of its own, so that export can be
   refused where the page opens. Figures that anfra would answer wrong beside
   each other are read in queries of their own ("Measures one query would
-  answer wrong" in B3). Those do not count toward the 40; the split plan holds at most
-  120 (`MAX_SPLIT_QUERIES`) and is refused past it. Only the page's files in git
-  decide how many there are.
+  answer wrong" in B3). Neither those nor the
+  queries over the complete days of a running period (`readsCompleteDays`)
+  count toward the 40, since a reader's period adds the latter; the full plan holds at most
+  120 (`MAX_SPLIT_QUERIES`) and is refused past it. Only the page's files in git,
+  the period a reader picks and a source that is behind decide how many there are. The 40
+  count the page as it is with every source on time.
   Each one it asks for later is a query request of its own. The read pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
   dataset and each further dataset draws one more, as a goals read does. A

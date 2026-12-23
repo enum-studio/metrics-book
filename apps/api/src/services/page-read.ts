@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   pageFilters,
   withBlockChoices,
+  type DataDays,
 } from "@metrics-book/charts/page-filters";
 import { figureRanges } from "@metrics-book/charts/page-queries";
 import type { Principal } from "../access/principal.js";
@@ -227,6 +228,8 @@ export type PageReadLine =
   | {
       done: true;
       queries: number;
+      /** The days the read's periods end on, which a page held open compares with its own. */
+      days: DataDays;
       timings: {
         query: number;
         dataset: string;
@@ -331,7 +334,12 @@ type Deps = {
     ): Promise<
       Pick<
         PageAnswer,
-        "sections" | "filter_definitions" | "filters" | "parameter" | "areas"
+        | "sections"
+        | "filter_definitions"
+        | "filters"
+        | "parameter"
+        | "areas"
+        | "days"
       > &
         Partial<
           Pick<PageAnswer, "record_types" | "exports" | "header" | "kind">
@@ -356,7 +364,6 @@ type Deps = {
   /** Answers the page's alerts blocks inside the read. */
   alerts?: Pick<AlertService, "evaluateInRead">;
   limiter: RateLimiter;
-  now?: () => Date;
   /** The bytes an anonymous read may send, its stop line included. */
   anonymousAnswerBytes?: number;
   /** How long an anonymous read may run before it stops; tests shorten it. */
@@ -473,15 +480,14 @@ export function createPageRead(deps: Deps) {
   ) {
     const input = pageReadInput.parse(raw);
     const page = await deps.pages.getPage(principal, path, requestId, "plan");
-    // An export reads its page as of the day it was asked for, as its
-    // renderer draws it (docs/specs/2026-12-02-page-query-planner.md, D5).
-    const today =
-      principal.page_export?.reference_date ??
-      (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
+    // The page's own days, so this read and what draws it end on the same
+    // one. An export reads its page as of the day it was asked for
+    // (docs/specs/2026-12-02-page-query-planner.md, D5).
+    const { days } = page;
     const filters = pageFilters(
       page.filter_definitions ?? [],
       input.filters ?? {},
-      { today, weekStarts: deps.queries.weekStarts, shown: page.filters },
+      { ...days, weekStarts: deps.queries.weekStarts, shown: page.filters },
     );
     refuseOpenFilters(page.filter_definitions ?? [], input.filters ?? {});
     const entity = page.parameter;
@@ -507,39 +513,47 @@ export function createPageRead(deps: Deps) {
       withHeaderMetrics(sections, page.header),
       withholding,
     );
+    const only = input.blocks === undefined ? undefined : new Set(input.blocks);
+    const asked = (days: DataDays) => {
+      const own = { ...filters, days };
+      return pageAsks(
+        {
+          sections,
+          filters: own,
+          figures: (ref) =>
+            figureRanges(own, page.filters.length > 0, days, ref),
+          parameter:
+            entity === null
+              ? null
+              : {
+                  dimension: entity.dimension,
+                  value: input.parameter ?? entity.value,
+                  ...(entity.choices !== undefined && {
+                    choices: entity.choices,
+                  }),
+                },
+          ...(page.kind !== undefined && { kind: page.kind }),
+          ...(page.header !== undefined && { header: page.header }),
+          skipHeader: options.skipHeader === true,
+          anonymous: principal.kind === "anonymous",
+          exported: principal.page_export !== undefined,
+          areas: page.areas,
+          recordTypes: page.record_types,
+          closedTrends: options.closedTrends === true,
+        },
+        lookups,
+        only,
+      );
+    };
     const {
       asks: found,
       refused,
       closed: closedTrends,
       opens,
-    } = await pageAsks(
-      {
-        sections,
-        today,
-        filters,
-        figures: figureRanges(filters, page.filters.length > 0, today),
-        parameter:
-          entity === null
-            ? null
-            : {
-                dimension: entity.dimension,
-                value: input.parameter ?? entity.value,
-                ...(entity.choices !== undefined && {
-                  choices: entity.choices,
-                }),
-              },
-        ...(page.kind !== undefined && { kind: page.kind }),
-        ...(page.header !== undefined && { header: page.header }),
-        skipHeader: options.skipHeader === true,
-        anonymous: principal.kind === "anonymous",
-        exported: principal.page_export !== undefined,
-        areas: page.areas,
-        recordTypes: page.record_types,
-        closedTrends: options.closedTrends === true,
-      },
-      lookups,
-      input.blocks === undefined ? undefined : new Set(input.blocks),
-    );
+    } = await asked(days);
+    // What the page's bound counts (`planPage`): the same lookups, each once.
+    const { late, ...shared } = days;
+    const onTime = late === undefined ? undefined : (await asked(shared)).asks;
     await withholding?.record(requestId);
     const alerts =
       principal.kind === "anonymous" ||
@@ -571,9 +585,11 @@ export function createPageRead(deps: Deps) {
     };
     // A spark is dropped as an ask, never as a planned query, so a query it
     // shares with a drawn part still reads for that part.
-    const asks = options.figuresOnly
-      ? found.filter((ask) => ask.kind !== "own" || !SPARK_PART.test(ask.part))
-      : found;
+    const drawn = (asks: PageAsk[]) =>
+      options.figuresOnly
+        ? asks.filter((ask) => ask.kind !== "own" || !SPARK_PART.test(ask.part))
+        : asks;
+    const asks = drawn(found);
     const deferKpiComparisons =
       input.defer_kpi_comparison_series === true &&
       (principal.kind === "person" || options.interactive === true) &&
@@ -588,6 +604,7 @@ export function createPageRead(deps: Deps) {
         ]),
       }),
       deferKpiComparisons,
+      onTime: onTime && drawn(onTime),
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
     if (scope === undefined) {
@@ -605,6 +622,7 @@ export function createPageRead(deps: Deps) {
       });
       return {
         input,
+        days,
         asks: eager,
         deferred,
         planned: plan,
@@ -619,6 +637,7 @@ export function createPageRead(deps: Deps) {
     const { planned, outside } = exportScoped(scope, plan);
     return {
       input,
+      days,
       asks,
       deferred: [],
       planned,
@@ -722,6 +741,7 @@ export function createPageRead(deps: Deps) {
       if (principal.prefetch !== undefined) await opening;
       const {
         input,
+        days,
         asks,
         planned,
         refused,
@@ -802,6 +822,7 @@ export function createPageRead(deps: Deps) {
             requestId,
             prepaid,
             input.inline_complete === true,
+            days,
             options.stores,
             unapplied,
             emit,
@@ -821,6 +842,7 @@ export function createPageRead(deps: Deps) {
     requestId: string,
     prepaid: PrepaidRead,
     inlineComplete: boolean,
+    days: DataDays,
     stores: PageReadOptions["stores"],
     unapplied: (signal: AbortSignal) => Promise<UnappliedFigure[]>,
     emit: (line: PageReadLine) => Promise<void> | void,
@@ -1149,6 +1171,7 @@ export function createPageRead(deps: Deps) {
       await send({
         done: true,
         queries: planned.length,
+        days,
         timings,
         ...(missed.length > 0 && { unapplied: missed }),
       });
