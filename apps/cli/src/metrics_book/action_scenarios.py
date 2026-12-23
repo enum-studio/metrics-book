@@ -161,7 +161,7 @@ class _Project:
         entity = self.entity(action)
         model = None if entity is None else entity.partition(".")[0]
         return {
-            field.name: field.type
+            field.name: None if model is None else field.type
             for block in self.blocks
             for field in block.fields
             if field.kind == "dimension" and model in (field.owner, field.model)
