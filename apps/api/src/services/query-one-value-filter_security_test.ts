@@ -59,7 +59,7 @@ const scoped = (on: boolean) =>
     [`dataset:${dataset}`, on],
   );
 
-function service({ text = true, ruled = false } = {}) {
+function service({ text = true, ruled = false, markets = ["DK"] } = {}) {
   const sent: (QueryTransforms | undefined)[] = [];
   const engine: SemanticEngine = {
     ...anfra,
@@ -101,7 +101,7 @@ function service({ text = true, ruled = false } = {}) {
   });
   const ask = async (input: QueryTransforms) => {
     const { result, warnings } = await queries.queryDataset(
-      { ...person(["viewer"]), attributes: { markets: ["DK"] } },
+      { ...person(["viewer"]), attributes: { markets } },
       { dataset, aql, input, limit: 100, page_size: 100 },
       { requestId: randomUUID() },
     );
@@ -193,6 +193,25 @@ describe("under a row rule", () => {
           operator: "is",
           values: ["DK"],
         });
+      }
+    } finally {
+      await scoped(false);
+    }
+  });
+
+  // anfra 0.28 indents the SQL it writes, inside a quoted text with a line end
+  // too. The proof then finds a value the rule does not hold, and refuses.
+  it("a rule's value with a line end shows no rows", async () => {
+    await scoped(true);
+    try {
+      for (const markets of [["D\nK"], ["DK", "D\nK"], ["D\r\nK", "SE"]]) {
+        const { ask, sent } = service({ ruled: true, markets });
+        for (const input of [only(), only("DK")])
+          await expect(
+            ask(input),
+            JSON.stringify(markets),
+          ).rejects.toMatchObject({ status: 403, code: "forbidden" });
+        expect(sent.length).toBeGreaterThan(0);
       }
     } finally {
       await scoped(false);
