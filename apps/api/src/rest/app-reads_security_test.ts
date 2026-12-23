@@ -61,12 +61,14 @@ const GROSS = { dataset: DATASET, metric: "total_gross_sales_excl_vat" };
 // In the finance dataset, which no row rule scopes here.
 const COGS = { dataset: PROFIT, metric: "total_cost_of_goods_sold_excl_vat" };
 const METRIC_NODE = `metric:${DATASET}.${GROSS.metric}`;
+// Dated as sales are, so a period narrows both sides of a two-dataset read.
+const COGS_NODE = `metric:${PROFIT}.${COGS.metric}`;
 const TAGGED = `dbt_column:${CUSTOMER}`;
 const DIMENSIONS: [string, string[]][] = [
-  [CUSTOMER, [DATASET]],
+  [CUSTOMER, [DATASET, PROFIT]],
   [CHANNEL, [DATASET, PROFIT]],
   [COUNTRY_FIELD, [DATASET, PROFIT]],
-  [DATE, [DATASET]],
+  [DATE, [DATASET, PROFIT]],
 ];
 const COUNTRY: RowRule = {
   field: COUNTRY_FIELD,
@@ -231,9 +233,16 @@ beforeAll(async () => {
     ],
   );
   await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, dataset, datasets)
+     select $1::text, 'metric', 'semantic', $2::text, attrs, $3::text, array[$3::text]
+     from catalog_node where id = $4
+     on conflict (id) do nothing`,
+    [COGS_NODE, COGS.metric, PROFIT, METRIC_NODE],
+  );
+  await migrator.query(
     `insert into catalog_node (id, kind, layer, name, attrs, datasets)
-     values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array[$2])`,
-    [TAGGED, DATASET],
+     values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, $2::text[])`,
+    [TAGGED, [DATASET, PROFIT]],
   );
   // Each dimension a table groups or scopes by is listed, or it takes every
   // tag of its model.
@@ -282,6 +291,12 @@ beforeAll(async () => {
       named: read("see_orders", { rows: CUSTOMER, unmask: ["pii"] }),
       cost: read("see_cost", {}),
       both: read("see_orders", { rows: CHANNEL, metrics: [GROSS, COGS] }),
+      bought: read("see_orders", { rows: CUSTOMER, metrics: [GROSS, COGS] }),
+      bought_named: read("see_orders", {
+        rows: CUSTOMER,
+        metrics: [GROSS, COGS],
+        unmask: ["pii"],
+      }),
     },
   });
   payroll = app("payroll", {});
@@ -329,7 +344,12 @@ afterAll(async () => {
     [`dataset:${DATASET}`],
   );
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
-    [TAGGED, METRIC_NODE, ...DIMENSIONS.map(([field]) => `dimension:${field}`)],
+    [
+      TAGGED,
+      METRIC_NODE,
+      COGS_NODE,
+      ...DIMENSIONS.map(([field]) => `dimension:${field}`),
+    ],
   ]);
   await fixture.close();
 });
@@ -499,6 +519,34 @@ describe("a declared read", () => {
     expect(
       (await post("both", inBrowser(buyer))).status,
     ).toBeGreaterThanOrEqual(400);
+  });
+
+  it("joins two datasets on a masked key, each number on the row it has in the clear", async () => {
+    const person = await signedIn(["viewer", "finance_viewer", "pii_reader"], {
+      markets: MARKETS,
+    });
+    // A week, so both sides fit in one page and join.
+    const week = async (name: string) =>
+      answered(await post(name, inBrowser(person), { period: "last_7_days" }));
+    const clear = await week("bought_named");
+    const masked = await week("bought");
+    const figures = (answer: Answer) =>
+      answer.rows
+        .map(
+          (row) =>
+            `${String(row[GROSS.metric]?.value)}/${String(row[COGS.metric]?.value)}`,
+        )
+        .sort();
+    expect(clear.rows.some((row) => row[COGS.metric]?.value !== null)).toBe(
+      true,
+    );
+    expect(figures(masked)).toEqual(figures(clear));
+    for (const row of masked.rows)
+      expect(String(row[CUSTOMER]?.value)).toMatch(/^h_[0-9a-f]{16}$/u);
+    expect(masked.masked).toEqual([
+      expect.objectContaining({ name: CUSTOMER, tag: "pii" }),
+    ]);
+    expect(clear.masked).toEqual([]);
   });
 
   it("masks a tagged column unless the read lists the tag, and then asks the person's own right", async () => {

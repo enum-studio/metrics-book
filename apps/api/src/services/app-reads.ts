@@ -429,7 +429,11 @@ export function createAppReads(deps: AppReadsDeps) {
         const column = answer.columns.find((each) => each.name === alias);
         types.set(name, column?.semantic_type);
         for (const each of answer.masked_fields ?? [])
-          if (each.field === alias)
+          // Each dataset's answer says it for the key, so once is enough.
+          if (
+            each.field === alias &&
+            !masked.some((said) => said.name === name && said.tag === each.tag)
+          )
             masked.push({ name, tag: each.tag, mask: each.mask });
       }
     };
