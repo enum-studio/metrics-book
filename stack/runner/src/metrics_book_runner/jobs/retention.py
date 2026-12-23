@@ -14,10 +14,13 @@ def run(context: JobContext) -> None:
             deleted = context.connection.execute(
                 "delete from query_execution where at < now() - interval '30 days'"
             ).rowcount
-            # What each Ask AI call cost; a month's limit reads at most 31 days.
-            asks = context.connection.execute(
-                "delete from ask_in_search_use where at < now() - interval '90 days'"
-            ).rowcount
+            # What each Ask AI call cost, kept 90 days; the function removes
+            # nothing younger, so the job cannot open a limit.
+            forgotten = context.connection.execute(
+                "select ask_in_search_forget()"
+            ).fetchone()
+            assert forgotten is not None
+            asks = forgotten[0]
             plans = context.connection.execute(
                 """with expired as (
                     select step.id from run_step step join run on run.id=step.run_id

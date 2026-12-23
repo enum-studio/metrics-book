@@ -70,6 +70,10 @@ def summary(data: JsonObject) -> str:
             f"{name}: {usd(line['spent_micro_usd'])} spent, limit "
             f"{usd(line['limit_micro_usd'])}, starts again {line['resets_at']}"
         )
+        share = line["search_limit_micro_usd"]
+        spent = line["search_spent_micro_usd"]
+        if isinstance(share, int) and isinstance(spent, int) and spent >= share:
+            lines.append("  Search has used its share and matches words only.")
     everyone = data["person_month"]
     assert isinstance(everyone, dict)
     lines.append(f"Each person a month: {usd(everyone['limit_micro_usd'])}")

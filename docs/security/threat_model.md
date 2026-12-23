@@ -14384,11 +14384,22 @@ before.
   amount. A compromised api can fill the ledger until everyone is refused, or
   settle held calls at 0 and so spend past a limit; it also holds the provider
   key, so the provider's own spend limit is the brake that does not depend on
-  it.
+  it. `ask_in_search_limit_apply` asks for a live administrator session but
+  cannot tell who is at the other end, so a compromised api can change a limit
+  in the name of an administrator who is signed in; the audit shows the change.
 - A search embedding is checked against the project's limits and holds nothing,
   so searches at the same moment can pass a limit by their own small cost. At a
   limit a search matches on words and sends nothing. The index the `catalog` job
   builds is counted and never stopped; `ops` budgets still cover it.
+- Anyone who may search can spend. So only the first 500 characters of a search
+  text are embedded, and search's embeddings get at most a fifth of the
+  project's day and month. What remains: one person searching at the rate limit
+  can use that fifth, in minutes with text that takes many tokens, and search
+  then matches by words for everyone until the day turns. Ask AI goes on.
+- The jobs role removes nothing from the ledger but through
+  `ask_in_search_forget`, which takes rows older than 90 days only, so it cannot
+  open a limit. `ask_in_search_reserve` refuses a transaction stricter than read
+  committed, which would not see what was held while it waited.
 - What is stored: per call the person's id, provider, model, token counts, cost,
   purpose and request id, never the question's text, kept 90 days. A person
   reads only their own total. An administrator reads totals per person, by

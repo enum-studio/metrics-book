@@ -470,9 +470,10 @@ const live = catalogServices(services);
 const { reportService, modelTests } = live;
 const catalogService = timeService(live.catalogService, "catalog");
 // Ask AI in search: off unless stack.yml turns it on.
-const askSettings = readAskSettings(config.projectRoot);
-if (askSettings !== null && config.anonymous !== null)
-  throw new Error("Anonymous access cannot turn Ask AI in search on");
+const askSettings = readAskSettings(
+  config.projectRoot,
+  config.anonymous !== null,
+);
 const search = createSearchService({
   ...services,
   aiLimited: askSettings !== null,

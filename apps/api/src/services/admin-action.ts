@@ -12,14 +12,14 @@ export function requireOAuthGrant(
     curation = false,
     baseUrl,
     area,
-    scope = "access:write",
+    scope,
   }: {
     write?: boolean;
     curation?: boolean;
     baseUrl: URL;
     area?: "access" | "curation" | "owners" | "titles" | "Ask AI limit";
-    /** The restricted scope a change needs. */
-    scope?: "access:write" | "limits:write";
+    /** The one restricted scope this action's change needs; no scope stands for another. */
+    scope: "access:write" | "limits:write";
   },
 ): void {
   const connection = principal.connection;
@@ -133,6 +133,7 @@ export function createAdminActions(deps: {
       requireOAuthGrant(principal, forbidden, {
         baseUrl: deps.baseUrl,
         write: permission !== "read_audit" && permission !== "read_access",
+        scope: "access:write",
       });
     } catch (error) {
       await record(

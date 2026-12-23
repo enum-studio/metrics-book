@@ -166,7 +166,9 @@ FUNCTIONS = frozenset(
     [
         "ask_in_search_since",
         "ask_in_search_project_spent",
-        "ask_in_search_project_open",
+        "ask_in_search_search_spent",
+        "ask_in_search_search_open",
+        "ask_in_search_forget",
         "ask_in_search_reserve",
         "ask_in_search_settle",
         "ask_in_search_limit_apply",

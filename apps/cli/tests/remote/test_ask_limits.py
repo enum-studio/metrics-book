@@ -4,10 +4,12 @@ import pytest
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
+from metrics_book.commands import ask
 from metrics_book.commands.ask import amount, preview, summary
 from metrics_book.output.refusal import RefusalError
 from metrics_book.remote import store
 from metrics_book.remote.authentication import access_credential
+from metrics_book.remote.results import remote_result
 
 ORIGIN = "https://metrics.example.com"
 
@@ -17,11 +19,15 @@ LIMITS = {
             "limit_micro_usd": 1_000_000,
             "spent_micro_usd": 4_000,
             "resets_at": "2027-01-02T00:00:00.000Z",
+            "search_limit_micro_usd": 200_000,
+            "search_spent_micro_usd": 200_000,
         },
         "month": {
             "limit_micro_usd": None,
             "spent_micro_usd": 1_250_000,
             "resets_at": "2027-02-01T00:00:00.000Z",
+            "search_limit_micro_usd": None,
+            "search_spent_micro_usd": 40_000,
         },
     },
     "person_month": {"limit_micro_usd": 2_000_000},
@@ -62,6 +68,7 @@ def test_the_text_names_dollars_and_no_limit() -> None:
     assert "under USD 0.01 spent, limit USD 1.00" in text
     assert "USD 1.25 spent, limit no limit" in text
     assert "Alex@example.com: USD 0.00 spent, limit USD 0.00 (own limit)" in text
+    assert text.count("Search has used its share") == 1
 
 
 def test_a_preview_shows_each_named_limit_before_and_after() -> None:
@@ -82,6 +89,19 @@ def test_a_preview_shows_each_named_limit_before_and_after() -> None:
     assert '+  "project_month": "25",' in diff
     assert '+  "sam@example.com": "none"' in diff
     assert result.details["applied"] is False
+
+
+def test_a_dry_run_reads_and_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    current = remote_result(LIMITS, status_code=200, request_id="read")
+    monkeypatch.setattr(ask, "current", lambda url: current)
+    opened: list[object] = []
+    monkeypatch.setattr(ask, "remote_client", opened.append)
+    result = CliRunner().invoke(
+        app, ["ask", "limits", "set", "--project-day", "5", "--dry-run", "--json"]
+    )
+    assert result.exit_code == 0
+    assert json.loads(result.stdout)["applied"] is False
+    assert opened == []
 
 
 def test_only_a_limits_write_grant_changes_a_limit() -> None:

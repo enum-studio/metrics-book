@@ -85,13 +85,17 @@ export type SearchDeps = {
   limiter: RateLimiter;
   embedder: QueryEmbedder | null;
   /**
-   * The project has Ask AI on, so its limits cover search embeddings too: at a
-   * limit a search matches on words (decision 10).
+   * The project has Ask AI on, so its limits cover search embeddings too
+   * (decision 10): only the start of a search text is embedded, and at a limit,
+   * or at search's share of one, a search matches on words.
    */
   aiLimited?: boolean;
   /** Warns when a search miss cannot be counted; the warning never holds the query. */
   logger?: Logger;
 };
+/** What of a search text is embedded where its spend is limited. */
+const EMBEDDED_WITH_LIMITS = 500;
+
 type SearchRow = {
   id: string;
   kind: string;
@@ -499,7 +503,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
             "The documents are not embedded yet; search used words only.";
         } else if (
           deps.aiLimited === true &&
-          !(await createAskLedger(client).projectOpen())
+          !(await createAskLedger(client).searchOpen())
         ) {
           reason = "ai_budget";
           notice =
@@ -507,7 +511,13 @@ export function createSearchService(deps: SearchDeps): SearchService {
         } else {
           let vector: number[] | null = null;
           try {
-            const embedded = await embedder.embed(input.query);
+            const embedded = await embedder.embed(
+              deps.aiLimited === true
+                ? Array.from(input.query)
+                    .slice(0, EMBEDDED_WITH_LIMITS)
+                    .join("")
+                : input.query,
+            );
             if (!embedded.cached)
               billed = {
                 provider: embedder.provider,

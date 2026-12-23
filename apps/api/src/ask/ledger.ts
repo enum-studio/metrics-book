@@ -88,12 +88,12 @@ export function createAskLedger(pool: Database) {
       );
     },
 
-    /** Whether the project's limits leave anything for a search embedding. */
-    async projectOpen(): Promise<boolean> {
+    /** Whether the limits, and search's share of them, leave a search embedding. */
+    async searchOpen(): Promise<boolean> {
       const {
         rows: [row],
       } = await pool.query<{ open: boolean | null }>(
-        "select public.ask_in_search_project_open() as open",
+        "select public.ask_in_search_search_open() as open",
       );
       return row?.open === true;
     },

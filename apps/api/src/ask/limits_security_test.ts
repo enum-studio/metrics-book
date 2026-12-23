@@ -197,7 +197,7 @@ it("lets nothing through at 0 and anything through with no limit", async () => {
   for (const scope of ["project_day", "project_month", "person_month"])
     await set(scope, null);
   await expect(reserve(alex, 10_000_000_000)).resolves.toHaveProperty("useId");
-  await expect(ledger.projectOpen()).resolves.toBe(true);
+  await expect(ledger.searchOpen()).resolves.toBe(true);
 });
 
 it("lets nothing through when a limit's row is gone", async () => {
@@ -205,7 +205,7 @@ it("lets nothing through when a limit's row is gone", async () => {
     "delete from ask_in_search_limit where scope='project_month'",
   );
   await expect(reserve(alex, 1)).resolves.toEqual({ refused: "project_month" });
-  await expect(ledger.projectOpen()).resolves.toBe(false);
+  await expect(ledger.searchOpen()).resolves.toBe(false);
   await owner.query(
     "insert into ask_in_search_limit(scope,micro_usd) values ('project_month',10000000)",
   );
@@ -289,13 +289,13 @@ it("replaces the hold with the real cost once, and releases it at 0", async () =
 });
 
 it("counts every search embedding against the project, and stops search at the limit", async () => {
-  await expect(ledger.projectOpen()).resolves.toBe(true);
+  await expect(ledger.searchOpen()).resolves.toBe(true);
   await owner.query(
     `insert into embedding_usage(provider,model,tokens,cost_micro_usd,tokens_estimated,purpose,duration_ms,request_id)
      values ('openai','test',1,1000000,false,'query',1,$1)`,
     [randomUUID()],
   );
-  await expect(ledger.projectOpen()).resolves.toBe(false);
+  await expect(ledger.searchOpen()).resolves.toBe(false);
   await expect(reserve(alex, 1)).resolves.toEqual({ refused: "project_day" });
 });
 
@@ -437,4 +437,87 @@ it("refuses a change from a session that has ended, whatever the caller says", a
       "update session set expires_at=now()+interval '1 day' where id='ask-admin-session'",
     );
   }
+});
+
+/** A search embedding's cost, written as the runner and the api write one. */
+async function embedded(microUsd: number, purpose = "query") {
+  await owner.query(
+    `insert into embedding_usage(provider,model,tokens,cost_micro_usd,tokens_estimated,purpose,duration_ms,request_id)
+     values ('openai','test',1,$1,false,$2,1,$3)`,
+    [microUsd, purpose, randomUUID()],
+  );
+}
+
+it("gives search's embeddings a fifth of a day and a month, and Ask AI the rest", async () => {
+  // The index a build makes is counted, and is not search's share.
+  await embedded(300_000, "document");
+  await embedded(199_999);
+  await expect(ledger.searchOpen()).resolves.toBe(true);
+  await embedded(1);
+  await expect(ledger.searchOpen()).resolves.toBe(false);
+  await expect(reserve(alex, 500_000)).resolves.toHaveProperty("useId");
+  await expect(limits.get(admin, randomUUID())).resolves.toMatchObject({
+    project: {
+      day: {
+        search_spent_micro_usd: 200_000,
+        search_limit_micro_usd: 200_000,
+      },
+      month: {
+        search_spent_micro_usd: 200_000,
+        search_limit_micro_usd: 2_000_000,
+      },
+    },
+  });
+  await set("project_day", null);
+  await set("project_month", 1_000_000);
+  await expect(ledger.searchOpen()).resolves.toBe(false);
+});
+
+it("holds nothing for a call inside a transaction that reads from before it", async () => {
+  const client = await pool.connect();
+  try {
+    await client.query("begin isolation level repeatable read");
+    await expect(
+      client.query(
+        "select * from public.ask_in_search_reserve('ask-alex','anthropic','m',1,gen_random_uuid())",
+      ),
+    ).rejects.toMatchObject({ code: "25000" });
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
+});
+
+it("lists a person with a limit of their own who has not asked", async () => {
+  await limits.set(admin, randomUUID(), {
+    people: [{ email: "ask-sam@example.com", month_micro_usd: 5_000_000 }],
+  });
+  await expect(limits.get(admin, randomUUID())).resolves.toMatchObject({
+    people: [
+      {
+        email: "ask-sam@example.com",
+        own_limit: true,
+        limit_micro_usd: 5_000_000,
+        spent_micro_usd: 0,
+        questions: 0,
+      },
+    ],
+  });
+});
+
+it("lets the jobs remove only what is older than 90 days, by the one function", async () => {
+  await spent(alex, 1, "now() - interval '91 days'");
+  await spent(alex, 2, "now() - interval '89 days'");
+  const jobs = new pg.Pool({ connectionString: isolated.url("jobs_rw") });
+  try {
+    await expect(
+      jobs.query("delete from ask_in_search_use"),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      jobs.query("select public.ask_in_search_forget() as gone"),
+    ).resolves.toMatchObject({ rows: [{ gone: "1" }] });
+  } finally {
+    await jobs.end();
+  }
+  expect(await rows()).toEqual([{ cost: "2", hold: "2" }]);
 });
