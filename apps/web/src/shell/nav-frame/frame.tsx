@@ -318,7 +318,7 @@ export function NavFrame({
     // A start that hangs leaves its note behind (hang.ts).
     const ended = noteStart(own.code.sha256);
     const fail = () => {
-      ended();
+      ended("ran");
       now.current.onFail();
     };
     let started = false;
@@ -354,7 +354,7 @@ export function NavFrame({
           seen = 0;
         },
         drawn: () => {
-          ended();
+          ended("ran");
           window.clearInterval(clock);
         },
         point: setPointed,

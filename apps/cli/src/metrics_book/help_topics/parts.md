@@ -31,7 +31,8 @@ person's own browser session.
 
 `mb shell parts` lists what the project chose and what else it could choose.
 `mb help parts nav` gives the navigation's settings, contract and rules, and all a
-script of your own needs.
+script of your own needs. `mb shell preview` shoots the navigation on the local dev
+stack and tests it as a person uses it.
 
 `mb check` refuses a part the core lacks (shell.part_unknown), a setting or value
 it lacks (shell.setting_unknown) and a choice a part does not have

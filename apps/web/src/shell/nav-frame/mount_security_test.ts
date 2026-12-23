@@ -3,12 +3,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
+import { navPolicy } from "../../../../api/src/spa/nav-frame-policy";
 import { NO_LOOK } from "../../pages/blocks/custom/look";
 import { flat, input } from "../nav-contract/fixture";
 import { navObject } from "../nav-contract/nav-object";
 import type { NavObject } from "../nav-contract/types";
 import { framed } from "./fixture";
-import { NAV_FRAME_POLICY } from "./frame-browser";
 import {
   actOf,
   FRAME_TOOLS,
@@ -116,21 +116,24 @@ describe("the frame's host", () => {
   });
 
   it("names only a pinned font's folder, as the served policy does", () => {
-    expect(
-      `${policyOf(navDocument("", NO_LOOK))}; frame-ancestors 'self'`,
-    ).toBe(NAV_FRAME_POLICY);
+    const origin = "https://example.test";
+    // The served one adds the brand's own font files, which the document holds
+    // as data, and who may frame it.
+    const served = (hrefs: string[]) =>
+      navPolicy(origin, hrefs)
+        .replace(`font-src ${origin}/brand/fonts/ `, "font-src ")
+        .replace("; frame-ancestors 'self'", "");
+    expect(policyOf(navDocument("", NO_LOOK))).toBe(served([]));
     const folder =
       "https://cdn.jsdelivr.net/npm/@fontsource/example-sans@5.0.1/";
-    const href = `${folder}index.css`;
-    const policy = policyOf(
-      navDocument("", {
-        ...NO_LOOK,
-        fonts: [{ href, integrity: `sha384-${"a".repeat(64)}` }],
-      }),
-    ).split("; ");
-    expect(policy).toContain(`style-src 'unsafe-inline' ${folder}`);
-    expect(policy).toContain(`font-src data: ${folder}`);
-    expect(policy.join(" ").split("https://")).toHaveLength(3);
+    const fonts = [`${folder}index.css`].map((href) => ({
+      href,
+      integrity: `sha384-${"a".repeat(64)}`,
+    }));
+    const policy = policyOf(navDocument("", { ...NO_LOOK, fonts }));
+    expect(policy).toBe(served(fonts.map(({ href }) => href)));
+    expect(policy).toContain(`style-src 'unsafe-inline' ${folder};`);
+    expect(policy.split("https://")).toHaveLength(3);
   });
 
   it("lets neither the script nor a name end the element it stands in", () => {

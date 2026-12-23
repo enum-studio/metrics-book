@@ -81,7 +81,8 @@ export function securityHeaders(
       c.res.status === 200 &&
       own === framePolicy;
     const navFrame =
-      c.req.path === "/nav-frame" &&
+      (c.req.path === "/nav-frame" ||
+        c.req.path === "/app-preview/nav-frame") &&
       c.res.status === 200 &&
       own !== null &&
       own === navPolicy;

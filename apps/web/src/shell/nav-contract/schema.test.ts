@@ -38,7 +38,6 @@ const rules = parse(read("packages/parts/nav.yml")) as {
     checked_by?: string;
     /** The name of the contract's test that proves the rule. */
     test?: string;
-    planned?: boolean;
   }[];
 };
 
@@ -46,6 +45,7 @@ const rules = parse(read("packages/parts/nav.yml")) as {
 const CHECKS: Record<string, string> = {
   contract: "apps/web/src/shell/nav-contract/nav-object.test.ts",
   check: "apps/cli/tests/pages/test_shell_script.py",
+  preview: "stack/runner/tests/jobs/test_nav_preview.py",
 };
 
 describe("the schema, the types and nav.yml", () => {
@@ -139,13 +139,22 @@ describe("the rules of nav.yml", () => {
     }
   });
 
-  it("name no check that does not exist, unless it is planned", () => {
-    for (const { id, checked_by = "", planned } of rules.rules) {
-      if (planned === true || checked_by === "nobody") continue;
+  it("name no check that does not exist", () => {
+    for (const { id, checked_by = "" } of rules.rules) {
+      if (checked_by === "nobody") continue;
       const file = CHECKS[checked_by];
       expect(file, `${id}: ${checked_by}`).toBeDefined();
       expect(existsSync(resolve(root, file ?? "")), id).toBe(true);
     }
+  });
+
+  it("are each a code of what mb shell preview finds, where it checks them", () => {
+    const codes = read("apps/cli/src/metrics_book/output/codes.py");
+    const previewed = rules.rules.filter(
+      (rule) => rule.checked_by === "preview",
+    );
+    expect(previewed.length).toBeGreaterThan(0);
+    for (const { id } of previewed) expect(codes, id).toContain(`"${id}"`);
   });
 
   it("name a test of the contract that exists", () => {

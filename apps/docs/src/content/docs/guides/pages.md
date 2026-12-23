@@ -549,6 +549,14 @@ parts:
 
 The script runs in a sandboxed frame. It gets the navigation object, with only the entries the person may open, and asks the app to open one after a press. It makes no call, stores nothing and imports nothing. `mb help parts nav` gives the whole runtime, the settings and the checks. `mb check` refuses a missing file or a link (`shell.template_missing`), a call or storage (`shell.template_unsafe`), a typed colour or size (`shell.template_literal`) and an `mb-` class the kit lacks (`shell.template_class`). It notes when our side navigation has changed since your copy (`shell.template_behind`) and warns when `shell/` has no owner in `CODEOWNERS`. If the script throws or draws nothing, the person gets our navigation.
 
+With the local stack running (`mb dev up`), `mb shell preview` shows you the result:
+
+```bash
+mb shell preview --json
+```
+
+It draws the front page at 1920, 1280, 768 and 375 px, in light and dark, with the menu open on the narrow ones, and once more with 40 long entries and with none. The pictures go to `.metrics_book/state/kit-preview/nav/`. It then uses the navigation as a person would and refuses when your script did not start (`nav.falls_back`, with its first error), Tab or Enter misses an entry (`nav.every_entry_reachable`), the open entry is not marked for a screen reader (`nav.current_marked`), something is cut off (`nav.everything_fits`), or text is faint or a target small (`nav.readable`). It reads as a service account, so check apps, alerts and your own space by signing in.
+
 `home`, `catalog`, `goals`, `questions` and `reports` take `screen`: a page under `pages/` or a screen of an [app](/docs/guides/apps-with-a-backend/). It replaces the section's front screen alone, so a metric still opens on our metric screen, and a team's home stays ours. A person who may not open the replacement gets our screen, and so does everyone while the section, or the `pages` or `apps` section the replacement needs, is off. A screen of an app is shown only in a person's own browser session.
 
 `mb shell parts` lists each part, what the project chose and what else it could choose, with `--json`. `mb help parts nav` gives the navigation's settings and rules. `mb check` refuses a part, setting or choice the core lacks and says what would pass (`shell.part_unknown`, `shell.setting_unknown`, `shell.part_choice`), and a page, app or screen that does not exist (`pages.unknown_page`, `apps.unknown_app`, `apps.unknown_screen`). It warns, without failing, when fewer people may open a replacement than see the section (`shell.screen_audience`): a page whose audience, or whose parent page's audience, is not `everyone` and does not list `viewer`, or a screen whose permission `viewer` does not hold.
