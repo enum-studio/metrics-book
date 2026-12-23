@@ -80,6 +80,10 @@ Dependents elsewhere are invisible. Drops are not transactional, so a later drop
 No backup covers the cloud warehouse; reloading cannot recover rows a source has lost.
 
 A build starts from the served run's dataset: its incremental marts are copied into the new run's before dbt starts.
+A build of part of the project copies every served mart it leaves out as well, because a model it builds may read one and the next run starts from this dataset. Copy jobs are free, and each kept run then stores a full set of marts.
+On the server such a mart stays as the served generation has it, so no query reads it.
+A view or a function that reads a mart names the dataset of the run that made it, so a build that leaves one out is refused. Building it unasked was not chosen: a run would then build, and be billed for, more than a person named.
+A materialized view of a mart is refused in every build, because dbt refreshes one that is there and keeps its old SQL.
 So a run whose tests or copy failed, or that was rolled back, is never built on.
 If the served dataset has lost such a mart, or if nothing is served though runs were published and the project has an incremental mart, the run refuses with `build.served_mart_missing` before it builds, because building the mart from nothing would drop every row its sources no longer hold.
 It refuses before the load where a run built the same commit before.

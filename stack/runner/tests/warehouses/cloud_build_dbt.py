@@ -2,6 +2,9 @@
 folder in place of BigQuery. A child process runs this, so it imports no test kit."""
 
 import json
+import re
+import subprocess
+import sys
 import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -9,7 +12,10 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pyarrow as pa
+
+TABLE_NAME = re.compile(r"`test`\.`(\w+)`\.`(\w+)`")
 
 
 def order_schema() -> Any:
@@ -105,6 +111,8 @@ def merge_visits(cloud: Path, node: Mapping[str, Any], full: bool) -> None:
 
 def stand_in_dbt(cloud: Path, argv: list[str]) -> None:
     target = Path(argv[argv.index("--target-path") + 1])
+    if argv[0] == "docs" and "--no-compile" not in argv:
+        compile_again(argv, target)
     # dbt has parsed the project in this folder, in the select step.
     manifest = json.loads((target / "manifest.json").read_text())
     if argv[0] == "docs":
@@ -113,16 +121,23 @@ def stand_in_dbt(cloud: Path, argv: list[str]) -> None:
     script = json.loads((cloud / "script.json").read_text())
     source = json.loads((cloud / "source.json").read_text())
     nodes = manifest["nodes"]
-    results, orders = [], []
+    # The select step asked dbt itself, beside this folder.
+    asked = json.loads((target.parent / "selected.json").read_text())
+    building = set(asked["nodes"]["building"])
+    results = []
+    staging = cloud / "staging/stg_orders.arrow"
     for name in ("stg_orders", "fct_orders", "dim_customers"):
-        node = nodes[f"model.shop.{name}"]
+        node = nodes.get(f"model.shop.{name}")
+        if node is None or node["unique_id"] not in building:
+            continue
+        orders = [] if name == "stg_orders" else read_table(staging).to_pylist()
         dataset = cloud / node["schema"]
         # dbt makes a missing dataset itself, which any Viewer could then read.
         assert dataset.is_dir(), f"dbt would make {node['schema']}"
         table = dataset / f"{name}.arrow"
         schema = order_schema()
         if name == "stg_orders":
-            rows = orders = source
+            rows = source
         elif name == "fct_orders":
             fresh = not table.exists() or (
                 "--full-refresh" in argv
@@ -137,13 +152,25 @@ def stand_in_dbt(cloud: Path, argv: list[str]) -> None:
         write_table(table, rows, schema)
         node["compiled_code"] = compiled(node, nodes)
         results.append(result(f"model.shop.{name}", "success"))
-    if visits := nodes.get("model.shop.fct_visits"):
+    visits = nodes.get("model.shop.fct_visits")
+    if visits and visits["unique_id"] in building:
         merge_visits(cloud, visits, "--full-refresh" in argv)
         visits["compiled_code"] = compiled(visits, nodes)
         results.append(result("model.shop.fct_visits", "success"))
+    done = {each["unique_id"] for each in results}
+    # Any other model by the SQL dbt would send, after those it reads.
+    left = {id for id in building - done if id.startswith("model.")}
+    while left:
+        unique_id = min(
+            id for id in left if not left & set(nodes[id]["depends_on"]["nodes"])
+        )
+        left.remove(unique_id)
+        nodes[unique_id]["compiled_code"] = compiled(nodes[unique_id], nodes)
+        make(cloud, nodes[unique_id])
+        results.append(result(unique_id, "success"))
     failed = bool(script.get("fail_test"))
     for unique_id, node in nodes.items():
-        if node["resource_type"] == "test":
+        if node["resource_type"] == "test" and unique_id in building:
             results.append(result(unique_id, "fail" if failed else "pass"))
     (target / "manifest.json").write_text(json.dumps(manifest))
     (target / "run_results.json").write_text(
@@ -161,13 +188,55 @@ def stand_in_dbt(cloud: Path, argv: list[str]) -> None:
     raise SystemExit(1 if failed else 0)
 
 
+def compile_again(argv: list[str], target: Path) -> None:
+    """dbt's own parse, and the SQL of every model: a build of part of the project
+    has none of the ones it left out."""
+    dbt = str(Path(sys.executable).with_name("dbt"))
+    subprocess.run([dbt, "parse", *argv[2 : argv.index("--exclude")]], check=True)
+    manifest = json.loads((target / "manifest.json").read_text())
+    for node in manifest["nodes"].values():
+        if node["resource_type"] == "model":
+            node["compiled_code"] = compiled(node, manifest["nodes"])
+    (target / "manifest.json").write_text(json.dumps(manifest))
+
+
+def make(cloud: Path, node: Mapping[str, Any]) -> None:
+    """A view keeps its SQL, which names the datasets of the run that made it. A
+    table keeps what its SQL answers now."""
+    place = cloud / node["schema"] / node["alias"]
+    if node["config"]["materialized"] == "view":
+        place.with_suffix(".sql").write_text(node["compiled_code"])
+    else:
+        with pa.ipc.new_stream(
+            place.with_suffix(".arrow"), (rows := answer(cloud, node)).schema
+        ) as writer:
+            writer.write_table(rows)
+
+
+def answer(cloud: Path, node: Mapping[str, Any]) -> Any:
+    with duckdb.connect() as connection:
+
+        def named(found: re.Match[str]) -> str:
+            table = cloud / found[1] / f"{found[2]}.arrow"
+            if not table.exists():
+                view = table.with_suffix(".sql").read_text()
+                return f"({TABLE_NAME.sub(named, view)})"
+            connection.register(f"{found[1]}__{found[2]}", read_table(table))
+            return f"{found[1]}__{found[2]}"
+
+        return connection.sql(
+            TABLE_NAME.sub(named, node["compiled_code"])
+        ).to_arrow_table()
+
+
 def compiled(node: Mapping[str, Any], nodes: Mapping[str, Any]) -> str:
-    text = str(node["raw_code"])
-    for name in ("stg_orders",):
-        place = nodes[f"model.shop.{name}"]
-        text = text.replace(
-            f"{{{{ ref('{name}') }}}}", f"`test`.`{place['schema']}`.`{name}`"
-        )
+    def named(found: re.Match[str]) -> str:
+        place = nodes[f"model.shop.{found[1]}"]
+        if place["config"]["materialized"] == "ephemeral":
+            return f"({compiled(place, nodes)})"
+        return f"`test`.`{place['schema']}`.`{found[1]}`"
+
+    text = re.sub(r"\{\{ ref\('(\w+)'\) \}\}", named, str(node["raw_code"]))
     text = text.replace("{{ source('shop', 'orders') }}", "`test`.`raw_shop`.`orders`")
     text = text[text.index("}}") + 2 :]
     if "{%" in text:

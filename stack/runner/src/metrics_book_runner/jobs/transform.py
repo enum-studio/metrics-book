@@ -25,9 +25,9 @@ one of dbt's own macros. Only a parse shows that, so a chain that loads parses t
 project once before it does, in the `dbt compare` step.
 
 Before every build but a benchmark's, the `dbt select` step asks dbt which nodes
-the build will run and, on a warehouse that takes partial builds, which differ from
-the baseline. The run prints the answer in one line, records the nodes it is about
-to build, so a run that dies without results leaves exactly those in doubt, and:
+the build will run and which differ from the baseline. The run prints the answer in
+one line, records the nodes it is about to build, so a run that dies without results
+leaves exactly those in doubt, and:
 
 - adds the marts a sync sends to the selection, since a sync reads its mart's
   own build and tests;
@@ -80,7 +80,6 @@ from metrics_book_runner.identity import share_directory
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
     WarehouseError,
-    WarehouseRefusal,
     manifest_mart_nodes,
 )
 
@@ -210,15 +209,9 @@ def uses_state(chosen: Mapping[str, str]) -> bool:
 
 
 def compares(context: JobContext) -> bool:
-    """Whether a later state: selector can compare with this run: not on a
-    warehouse that always builds the whole project, and not a benchmark."""
-    if in_benchmark(context):
-        return False
-    try:
-        context.warehouse.refuse_partial_build()
-    except WarehouseRefusal:
-        return False
-    return True
+    """Whether a later state: selector can compare with this run: not with a
+    benchmark."""
+    return not in_benchmark(context)
 
 
 def in_benchmark(context: JobContext) -> bool:
@@ -247,7 +240,6 @@ def find_baseline(context: JobContext, chosen: Mapping[str, str]) -> Baseline | 
     """What the project's data was built from. A state: selector needs it, so
     without one the run refuses; any other run only gets to keep it."""
     if not compares(context):
-        # A warehouse that takes no partial build refused the selector before.
         if uses_state(chosen):
             raise state_in_benchmark(chosen)
         return None
@@ -617,10 +609,6 @@ def workspace(context: JobContext) -> Iterator[tuple[Path, list[str], dict[str, 
 def run(context: JobContext) -> None:
     chosen = selection(context.args)
     from_scratch = full_refresh(context.args)
-    if chosen:
-        # Before dbt spends anything: only a warehouse that can serve the
-        # marts a build skipped takes part of the project.
-        context.warehouse.refuse_partial_build()
     start = find_baseline(context, chosen)
     with workspace(context) as (run_dir, shared, environment):
         # The generation this build's skipped marts come from.

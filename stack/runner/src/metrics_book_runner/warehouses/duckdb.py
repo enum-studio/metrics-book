@@ -1924,8 +1924,8 @@ class DuckdbWarehouse(PruningWarehouse):
             raise invalid_saved_marts(run)
         return tuple(ddl.identifier(name) for name in names)
 
-    def refuse_partial_build(self) -> None:
-        """The lake keeps the marts a build skips, as the last publish left them."""
+    def refuse_build_per_save(self) -> None:
+        """A build of what reads one record type costs this server seconds."""
 
     def served_generations(self) -> tuple[str | None, list[str]]:
         """The served run, and the runs whose generations are kept."""

@@ -184,6 +184,17 @@ def lake_refused(
     )
 
 
+def mart_unserved(names: Sequence[str]) -> WarehouseRefusal:
+    """A mart a build of part of the project left out, and nothing ever served."""
+    return WarehouseRefusal(
+        PARTIAL_BUILD_MART_UNSERVED,
+        field="args.select",
+        value=list(names),
+        rule="Every mart of the manifest is a table of the lake's marts schema.",
+        suggestion=f"Select {' '.join(names)} too, or run without select.",
+    )
+
+
 def settings_refused(name: str, value: object, rule: str) -> WarehouseRefusal:
     return WarehouseRefusal(
         SETTING_OUT_OF_RANGE,
@@ -462,13 +473,7 @@ def validate(
             relative_path(field, path, relative),
         )
     if missing := sorted(wanted - {item[0] for item in tables.values()}):
-        raise WarehouseRefusal(
-            PARTIAL_BUILD_MART_UNSERVED,
-            field="args.select",
-            value=missing,
-            rule="Every mart of the manifest is a table of the lake's marts schema.",
-            suggestion=f"Select {' '.join(missing)} too, or run without select.",
-        )
+        raise mart_unserved(missing)
     for table_id, _, live in rows(catalog, "inlined", 3):
         if table_id in tables and integer("inlined.rows", live) > 0:
             raise lake_refused(

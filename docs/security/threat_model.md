@@ -7818,7 +7818,8 @@ guard in Phase 7.
   commits it into the build file and removes it. Both now use the step's uid.
   A partial build needs no carry-over: the lake keeps the marts dbt skipped, and
   the generation links their sealed files. A mart missing from the lake is
-  refused (`PARTIAL_BUILD_MART_UNSERVED`), and a link, FIFO or foreign file a
+  refused (`PARTIAL_BUILD_MART_UNSERVED`), on BigQuery before dbt starts, and a
+  link, FIFO or foreign file a
   step plants where a lake file belongs fails the run
   (`partial_build_security_test.py`). Publish copies and seals what the lake
   holds as it does any run's. A `state:`
@@ -7829,7 +7830,8 @@ guard in Phase 7.
   the one it was built on. It is left out too when a macro it reaches, a parent, a
   source or its own name in the warehouse is not the one the manifest of its own
   run has, and where its code can read declared columns, when its own or a
-  parent's differ, policy tags included. So a mart is built again when the macro
+  parent's differ, policy tags included. The dataset of a BigQuery run is not part
+  of a mart's name in this comparison. So a mart is built again when the macro
   its code calls to mask a column is overridden, or when that override is gone,
   also after a run that was never published or was rolled back. dbt lists only the
   macros a macro calls by name, so each word of a project's or a package's code that
@@ -7893,7 +7895,11 @@ guard in Phase 7.
   carries. The worker takes dbt's comparison and adds the nodes that inline a
   changed ephemeral model or read a parent under another name
   (`baseline.with_changed_sql`). A view with no record of the SQL it was made with
-  is refused too, and so is a run whose select step got no answer from dbt. The
+  is refused too, and so is a run whose select step got no answer from dbt. On
+  BigQuery a selected run that leaves out a view or a function that reads a mart is
+  refused whatever its SQL, because it names the dataset of the run that made it. A
+  materialized view of a mart is refused in every run, because dbt never replaces
+  its SQL (`cloud_build.refuse_old_marts`). The
   saved manifests say what the project made, not what the warehouse has, so the
   policy tag check looks there: a model left out that is a table in the project and
   still a view in the warehouse may hold every tag (`earlier_tags`). As for every
@@ -8532,7 +8538,8 @@ reads anywhere.
   project's code as that identity. The `lake_` steps get no credential. `lake_restore`
   copies every file of the lake back from the served generation, whatever is on the
   build volume, which project code can write: a mart copied in part keeps what the
-  lake held. `lake_count` runs before the copy and says how the restored lake holds a mart and
+  lake held, and so does a mart the run did not build, which the copy never reads.
+  `lake_count` runs before the copy and says how the restored lake holds a mart and
   how many rows each partition has. The supervisor checks the shape and size of that
   answer and only compares it: none of it reaches SQL.
   The copy connects to three fixed hosts: `oauth2.googleapis.com`,
@@ -8559,10 +8566,13 @@ reads anywhere.
   use; for dbt it reads them from dbt's own parse. dbt or dlt would make a missing
   one that every Viewer of the Google Cloud project can read. A model in another
   Google Cloud project refuses before the build. SQL in a project's own hook can
-  still make a dataset: that is reviewed code with the owner's credential.
+  still make a dataset: that is reviewed code with the owner's credential. A build
+  of part of the project also checks the access list of each dataset its models
+  read, though it builds nothing there.
 - Three risks stay with a BigQuery build. Whoever can write a retained run dataset
-  can change a later number: an incremental mart of the next run starts from the
-  served run's dataset, and the copy compares row counts, so a value changed
+  can change a later number: an incremental mart of the next run, and every mart
+  that a build of part of the project leaves out, starts from the served run's
+  dataset, and the copy compares row counts, so a value changed
   between runs is not noticed until its partition is next read. And a query's result
   stays about a day in a temporary table that only the owner's account can read, with
   the values of masked columns in it. Google does not say how soon its record of a

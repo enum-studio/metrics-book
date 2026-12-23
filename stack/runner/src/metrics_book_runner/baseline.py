@@ -71,6 +71,7 @@ from metrics_book_runner.dbt_select import (
 from metrics_book_runner.jobs import load as load_job
 from metrics_book_runner.report import LOAD_STEP
 from metrics_book_runner.warehouses import WarehouseError, manifest_mart_nodes
+from metrics_book_runner.warehouses.run_schemas import run_schema
 
 # The step that asks dbt what a build will run. Its `building` detail, written
 # just before dbt starts, is all a run that died without results leaves behind.
@@ -360,10 +361,18 @@ def overrides_changed(
 
 
 def manifest_of(context: JobContext, run_id: str) -> tuple[dict[str, Any], object]:
-    """The manifest the run's bundle holds, and its baseline or None."""
+    """The manifest the run's bundle holds, and its baseline or None.
+
+    A cloud build puts each run's marts in a dataset of the run. The marts get the name
+    they have in this run, or every one would count as moved, and so as changed."""
     document = read_bundle(context, run_id)
     manifest = fields(document, {"manifest": dict})["manifest"]
     validate(manifest)
+    own, this = run_schema(run_id), run_schema(context.run_id)
+    for unique_id in manifest_mart_nodes(manifest):
+        node = manifest["nodes"][unique_id]
+        if node.get("relation_name"):
+            node["relation_name"] = node["relation_name"].replace(own, this)
     return manifest, document.get("baseline")
 
 
