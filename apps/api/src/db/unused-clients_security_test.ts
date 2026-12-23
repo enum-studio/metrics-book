@@ -8,6 +8,7 @@ import { removeUnusedClients } from "./migrate.js";
 const migratorUrl = roleUrl("migrator");
 const pool = new pg.Pool({ connectionString: migratorUrl });
 const tag = randomUUID();
+const person = `unused-clients-${tag}`;
 /** What the clean-up logged, a line at a time. */
 const logged: { level: string; removed?: number }[] = [];
 const logger = createLogger("info", (line) =>
@@ -15,15 +16,14 @@ const logger = createLogger("info", (line) =>
 );
 beforeAll(async () => {
   await pool.query(
-    `insert into "user" (id, name, email, email_verified, created_at, updated_at)
-     values ($1, 'Mia Holm', $1 || '@example.com', true, now(), now())`,
-    [person],
+    `insert into "user" (id, name, email, provider, email_verified_at_sign_in, updated_at)
+     values ($1, 'Mia Holm', $2, 'dev', true, now())`,
+    [person, `${person}@example.com`],
   );
 });
 beforeEach(() => {
   logged.length = 0;
 });
-const person = `unused-clients-${tag}`;
 afterAll(async () => {
   await pool.query("delete from oauth_client where client_id like any($1)", [
     [`%${tag}`, `%${tag.replaceAll("-", "")}`],
