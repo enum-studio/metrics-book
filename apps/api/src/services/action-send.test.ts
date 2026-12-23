@@ -53,6 +53,9 @@ it.each(["pending", "sending", "done", "failed"])(
       send_id: "send",
       status,
       reason: row.reason,
+      // What to do about it: a fixed sentence for each reason, which says
+      // nothing of the row, what was typed or who asked.
+      advice: status === "failed" ? "The service refused it." : null,
       requested_at: "2026-11-25T00:00:00.000Z",
       started_at: null,
       finished_at: null,
