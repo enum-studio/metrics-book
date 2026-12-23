@@ -16,8 +16,8 @@
 # Only its CA bundle is used, mounted into one apt step; same digest as the jobs base.
 FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS ca_bundle
 
-# Node 24.22.3 security release, 2026-11-11; digest checked 2026-11-20.
-FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0 AS pnpm
+# Node 24.24.0 security release, 2026-12-07; digest checked 2026-12-23.
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS pnpm
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 # Corepack installs the pnpm that the root package.json pins.
@@ -92,8 +92,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 COPY apps/api/scripts/prune-runtime.mjs /prune-runtime.mjs
 RUN node /prune-runtime.mjs /repo/apps/api /repo/node_modules/.pnpm
 
-# Digest checked 2026-11-20, matching the build interpreter and Debian release.
-FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0
+# Digest checked 2026-12-23, matching the build interpreter and Debian release.
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 # Signed immutable sources provide patched C, compression and TLS libraries.
 # The node slim base has no CA certificates: this one step borrows the
 # ca_bundle stage's bundle through a mount, so apt fetches over https and
