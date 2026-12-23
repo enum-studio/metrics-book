@@ -967,6 +967,15 @@ export function createPageService({
               needed !== undefined && opens === undefined,
           );
     },
+    /** The page's filters that take one value: an agent passes no second one. */
+    pickOneFiltersOf: (path: string, queryable: ReadonlySet<string>) => {
+      const page = byPath.get(path);
+      return page === undefined
+        ? []
+        : filterDefinitions(page, queryable).filter(
+            ({ pick }) => pick === "one",
+          );
+    },
     /** What an entity page at this path is read for, or null for any other page. */
     entityOf: (path: string, queryable: ReadonlySet<string>) => {
       const page = byPath.get(path);

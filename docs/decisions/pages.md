@@ -1646,3 +1646,21 @@ number can never exist for this entity. The page file now says the second
   through the export's own recorded query (`docs/security/threat_model.md`).
 
 This stops being right when a block other than tiles needs the same rule.
+
+## A filter may take one value, and several are refused
+
+`pick: one` on a dimension filter in `shell.yml` (23 December 2026). It sits on
+the filter, unlike `needed`, because what it says is about the dimension: the
+numbers of two teams side by side under one heading may answer no question.
+
+- **None still means all.** A page that waits for a choice says `needed: one`.
+- **Several are refused, never trimmed.** The first of two values from an old
+  link or a call would give a number that looks right and answers another
+  question. `openFilters` holds the page back, the api answers
+  `pages.filter_takes_one`, and the web app offers the named values to choose
+  from. A saved view stays as saved until its reader saves it again.
+- **A value remembered from another page is not carried** when it holds
+  several, as for `needed: one`.
+
+Stops being right when one page needs to compare values of a filter that other
+pages take one at a time. The option then belongs on the page's entry.

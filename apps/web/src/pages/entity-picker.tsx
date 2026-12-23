@@ -69,6 +69,7 @@ export function ChoiceList({
   hidden,
   accepts = () => true,
   chosen = [],
+  chosenFirst = false,
   within = NO_NARROWERS,
   row,
 }: {
@@ -80,6 +81,8 @@ export function ChoiceList({
   accepts?: (key: string) => boolean;
   /** Values already chosen: listed too when the data no longer holds them. */
   chosen?: readonly string[];
+  /** Those lead the list until a search. */
+  chosenFirst?: boolean;
   /** The other chosen filters that narrow this list. */
   within?: readonly Chosen[];
   /** `shown` is the name as a person reads it; `name` is as stored. */
@@ -152,6 +155,9 @@ export function ChoiceList({
     // search they come last: Enter takes the first row, and would untick one.
     .sort(
       (a, b) =>
+        (chosenFirst && search === ""
+          ? Number(chosen.includes(b.key)) - Number(chosen.includes(a.key))
+          : 0) ||
         (search === "" ? 1 : -1) *
           (Number(outside.includes(b.key)) - Number(outside.includes(a.key))) ||
         a.name.localeCompare(b.name),

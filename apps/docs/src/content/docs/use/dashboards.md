@@ -17,7 +17,7 @@ The Compare chip measures each change against the period before, the same days l
 
 ## Narrow every number with a filter
 
-Press **+ Filter**, or `F`, to add one, such as a channel or a market, and tick as many values as you need. Each filter shows as a chip: press its × to remove it. Some pages open with their main filters in view. Remove one you do not need, and press **Default** to get them back. A report about one customer or store first asks you to choose which.
+Press **+ Filter**, or `F`, to add one, such as a channel or a market, and tick as many values as you need. Some filters take one value at a time: picking another replaces it, and picking the same one again takes it off. Each filter shows as a chip: press its × to remove it. Some pages open with their main filters in view. Remove one you do not need, and press **Default** to get them back. A report about one customer or store first asks you to choose which.
 
 A filter's list can hold only the values that fit your other filters: it then says "Narrowed by", and **Show all** lists the rest. A value you chose that no longer fits is kept and marked "no match" until you remove it.
 

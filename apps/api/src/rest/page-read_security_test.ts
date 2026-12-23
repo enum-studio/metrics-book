@@ -3505,6 +3505,30 @@ describe("a comparison beside a masked key column", () => {
     expect((await ndjson(chosen)).length).toBeGreaterThan(1);
   });
 
+  it("refuses several values of a pick: one filter before any query", async () => {
+    const country = pages.shell.filters.find(({ name }) => name === "country");
+    if (country === undefined) throw new Error("no country filter");
+    country.pick = "one";
+    try {
+      const { app, sql } = services();
+      const refused = await read(
+        app(),
+        "sales/gross-country",
+        { cookie: await signIn(fixture.built, ["viewer"]), origin: BASE },
+        { filters: { country: ["DK", "SE"] } },
+      );
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({
+        error: "pages.filter_takes_one",
+        field: "filters.country",
+        value: 2,
+      });
+      expect(sql).toEqual([]);
+    } finally {
+      delete country.pick;
+    }
+  });
+
   const denmark = { filters: { country: "DK" } };
   const DENMARK = [{ field: COUNTRY_FIELD, operator: "is", values: ["DK"] }];
   /** Reads a page as one query of both periods; each part must be its own query's answer. */

@@ -9,6 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Added**
 
+- A dimension filter in `shell.yml` may say `pick: one`: a reader picks one value at a time, and none still means all. A read, an export or a `get_page` call with several values is refused with `pages.filter_takes_one`. A link or saved view with several shows the choice instead of the page. `mb check` refuses it beside `needed: several`.
 - A pipeline's setting in `secrets.yml` can list its `plain_values`, such as `[full, recent]`. Jobs treated each declared value as a secret, so a value that is part of a model's name stopped the build. Only a value equal to a listed one is left alone; any other, such as a key put there by mistake, stays a secret. For `SOURCES__` names, and never together with `hint` or `generate`.
 
 **Changed**

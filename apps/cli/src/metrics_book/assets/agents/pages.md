@@ -104,6 +104,10 @@ chosen filters on the same rows (its model, or one reached many to one);
 would narrow each other, set `under: category` on the subcategory filter: it then
 never narrows the category's list, nor any above it, and `mb check` refuses a
 parent that cannot narrow it. Queries and `get_page` are not changed by either.
+`pick: one` on a dimension filter in `shell.yml` lets a reader pick one value at
+a time; none still means all. Several in a read, an export or a link are refused
+(`pages.filter_takes_one`), and `mb page list --json` gives the page's
+`pick_one_filters`.
 A page's `filters` entry may be a name or `{name: market, show: always}`, which
 keeps that dimension on the bar without a value, or `{name: customer, needed: one}`
 (or `several`), which the page reads nothing without. Show the one to three

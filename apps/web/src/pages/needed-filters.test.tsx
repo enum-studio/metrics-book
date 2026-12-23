@@ -1,7 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { pageQuery, shellQuery, type Page } from "./data";
+import {
+  optionsQuery,
+  optionsSourceQuery,
+  pageQuery,
+  shellQuery,
+  type Page,
+} from "./data";
 import { entitiesQuery } from "./entity";
 import { FILTER_COMMAND } from "./filter-bar";
 import { pageReadQuery } from "./page-read";
@@ -464,4 +470,66 @@ it("keeps the needed choice on Default and on a view that names none, and can sa
 it("shows the choice, not an empty slide, for a Present link without it", async () => {
   await openAt(`${AT}?export=present&step=1`, seed());
   expect(panel()).not.toBeNull();
+});
+
+it("asks which of two values a pick: one filter takes, and reads nothing until then", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => undefined));
+  const single = page("one", [{ ...dimension("customer"), pick: "one" }]);
+  const two = encodeURIComponent(JSON.stringify(["Initech", "Globex"]));
+  const open = () =>
+    openAt(`${AT}?customer=${two}`, (client) => {
+      seed(single)(client);
+      // The shell, unlike a needed option, carries pick.
+      client.setQueryData(shellQuery.queryKey, (shell) =>
+        shell === undefined
+          ? undefined
+          : {
+              ...shell,
+              filters: shell.filters.map((filter) => ({
+                ...filter,
+                pick: "one" as const,
+              })),
+            },
+      );
+      client.setQueryData(
+        optionsSourceQuery("orders.customer", ["shop"]).queryKey,
+        {
+          dataset: "shop",
+          detail: { dimensions: [], models: [], relationships: [] },
+        } as never,
+      );
+      client.setQueryData(optionsQuery("orders.customer", "shop").queryKey, {
+        values: ["Acme", "Globex", "Initech"],
+        by: [],
+        whole: true,
+      });
+      client.setQueryDefaults(READS, { enabled: true });
+    });
+  const first = await open();
+  expect(panel()?.textContent).toContain(
+    "This link or view names 2 values, and this filter takes one.",
+  );
+  expect(rows(panel()).map((each) => each.textContent)).toEqual([
+    "Initech",
+    "Globex",
+    "Acme",
+  ]);
+  expect(first.router.state.location.search).toEqual({
+    customer: ["Initech", "Globex"],
+  });
+  expect(reads(first.client)).toBe(0);
+  await pick(panel(), "Globex", first.router);
+  expect(first.router.state.location.search).toEqual({ customer: ["Globex"] });
+  expect(panel()).toBeNull();
+  expect(reads(first.client)).toBe(1);
+  close();
+
+  const second = await open();
+  await act(async () => {
+    button("Show all")?.click();
+    await second.router.invalidate();
+  });
+  expect(second.router.state.location.search).toEqual({});
+  expect(panel()).toBeNull();
+  expect(reads(second.client)).toBe(1);
 });

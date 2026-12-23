@@ -573,6 +573,7 @@ export default function PageScreen() {
                         <ChooseNeeded
                           key={open.name}
                           filter={open}
+                          asked={values.dimensions[open.name] ?? []}
                           chosen={chosenFilters(
                             declared,
                             values.dimensions,

@@ -126,6 +126,7 @@ it("lists pages with our path or the template, and their target", async () => {
       pageService: {
         getShell: () => Promise.resolve(shell),
         neededFiltersOf: () => [],
+        pickOneFiltersOf: () => [],
         purposeOf: () => null,
         entityOf: (path: string) =>
           path === "sales/[partner]" ? PARAMETER : null,

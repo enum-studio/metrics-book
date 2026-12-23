@@ -5245,6 +5245,7 @@
               "pages.export_too_many",
               "pages.choice_not_offered",
               "pages.filter_needed",
+              "pages.filter_takes_one",
               "pages.filters_too_long",
               "pages.grain_not_offered",
               "pages.open_not_offered",
@@ -47095,6 +47096,10 @@
                             "enum": ["one", "several"],
                             "type": "string"
                           },
+                          "pick": {
+                            "const": "one",
+                            "type": "string"
+                          },
                           "show": {
                             "const": "always",
                             "type": "string"
@@ -56822,6 +56827,10 @@
                           },
                           "narrowed": {
                             "type": "boolean"
+                          },
+                          "pick": {
+                            "const": "one",
+                            "type": "string"
                           },
                           "under": {
                             "type": "string"
