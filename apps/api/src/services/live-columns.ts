@@ -7,7 +7,10 @@ import { keysMayLeave, viewMayLeave } from "./part-keys.js";
 
 type Provided = NonNullable<ProjectApp["provides"]>[string];
 
-/** One part of an app a page's table takes columns from, as the browser asks it. */
+/**
+ * One part of an app a page's table takes columns from, or a tile its figure,
+ * as the browser asks it.
+ */
 export type LivePart = {
   app: string;
   part: string;
@@ -15,7 +18,8 @@ export type LivePart = {
   origin: string;
   url: string;
   contract: string;
-  by: string;
+  /** Absent for a part that takes no key: a tile's one figure. */
+  by?: string;
   columns: Provided["columns"];
 };
 /** One view of an app a page's `app` block frames. */
@@ -33,23 +37,34 @@ export type LiveView = {
   links?: string[];
 };
 export type LiveColumns = {
-  /** By `app.part`, as a table's `live` names it. */
+  /** By `app.part`, as a table's or a tile block's `live` names it. */
   live_parts?: Record<string, LivePart>;
   /** By `app.view`, as an `app` block's `view` names it. */
   live_views?: Record<string, LiveView>;
-  /** The apps with a column or a view on the page that this reader is not given. */
+  /** The apps with a column, figure or view on the page left out for this reader. */
   live_left_out?: { app: string; label: string }[];
   /** The `app.part` and `app.view` left out because what names them is tagged. */
   live_tagged?: string[];
 };
 
-/** Each `app.part` the tables of these sections take, and its columns. */
+/**
+ * Each `app.part` the tables and tiles of these sections take, its columns, and
+ * whether a table is among them: only a table sends the keys of its rows.
+ */
 function asked(sections: PageCatalog["pages"][number]["sections"]) {
-  const found = new Map<string, Set<string>>();
+  const found = new Map<string, { columns: Set<string>; inTable: boolean }>();
   for (const section of sections)
-    for (const block of section.blocks)
-      for (const { from, column } of block.table?.live ?? [])
-        found.set(from, (found.get(from) ?? new Set()).add(column));
+    for (const { table, kpi_tiles: tiles } of section.blocks)
+      for (const block of [table, tiles])
+        for (const { from, column } of block?.live ?? []) {
+          const part = found.get(from) ?? {
+            columns: new Set<string>(),
+            inTable: false,
+          };
+          part.columns.add(column);
+          part.inTable ||= block === table;
+          found.set(from, part);
+        }
   return found;
 }
 
@@ -87,7 +102,7 @@ function viewOf(
 }
 
 /**
- * What a page tells this reader of its tables' live columns and its views. A
+ * What a page tells this reader of its live columns and figures and its views. A
  * part or a view is given to a person's own signed-in browser session alone,
  * for an app they may open and whose permission they hold (openApps), and only
  * while what names it may leave (keysMayLeave, viewMayLeave); everyone else is
@@ -113,10 +128,10 @@ export async function liveColumns(
 ): Promise<LiveColumns> {
   const wanted = asked(sections);
   const byName = new Map(apps.map((app) => [app.name, app]));
-  const refs = [...wanted].flatMap(([from, columns]) => {
+  const refs = [...wanted].flatMap(([from, taken]) => {
     const [name = "", part = ""] = from.split(".");
     const app = byName.get(name);
-    return app === undefined ? [] : [{ from, app, part, columns }];
+    return app === undefined ? [] : [{ from, app, part, ...taken }];
   });
   const viewRefs = [...framed(sections)].flatMap((from) => {
     const [name = "", view = ""] = from.split(".");
@@ -134,12 +149,15 @@ export async function liveColumns(
   const parts: Record<string, LivePart> = {};
   const leftOut = new Map<string, string>();
   const tagged: string[] = [];
-  for (const { from, app, part, columns } of refs) {
+  for (const { from, app, part, columns, inTable } of refs) {
     const declared = Object.hasOwn(app.provides ?? {}, part)
       ? app.provides?.[part]
       : undefined;
+    // A table would send its rows' keys to a part that names no column to
+    // check them by, so it gets none (mb check refuses the pair).
     if (
-      declared?.by === undefined ||
+      declared === undefined ||
+      (inTable && declared.by === undefined) ||
       opened.get(app.name)?.held.includes(declared.permission) !== true
     ) {
       leftOut.set(app.name, app.label);
@@ -157,7 +175,7 @@ export async function liveColumns(
       origin: app.origin,
       url: `${app.origin}${declared.path}`,
       contract: app.contract,
-      by: declared.by,
+      ...(declared.by !== undefined && { by: declared.by }),
       columns: Object.fromEntries(
         Object.entries(declared.columns).filter(([name]) => columns.has(name)),
       ),
@@ -210,8 +228,8 @@ export async function liveColumns(
 }
 
 /**
- * What a file or an assistant is told of a table's live columns, which it does
- * not hold: one line for each app, by its label as the page's answer gives it.
+ * What a file or an assistant is told of a block's live columns or figures,
+ * which it does not hold: one line for each app, by its label as the page's answer gives it.
  */
 export function notInTheFile(
   live: readonly { from: string }[],

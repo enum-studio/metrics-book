@@ -294,8 +294,8 @@ const cacheAnswer = z.object({
 const pageAnswer = z.object({
   reference_date: z.iso.date().optional(),
   /**
-   * The parts of apps the page's tables take live columns from (a table's
-   * `live` names each as app.part), for a person's own signed-in browser
+   * The parts of apps the page's tables take live columns from, and its tiles
+   * live figures (their `live` names each as app.part), for a person's own signed-in browser
    * session and an app they may open and hold the part's permission in. The
    * browser asks `url` with a token for that part alone (create_app_token).
    */
@@ -309,9 +309,12 @@ const pageAnswer = z.object({
         origin: z.string(),
         url: z.string(),
         contract: z.string(),
-        /** The dimension the rows are matched on: the table's `rows`. */
-        by: z.string(),
-        /** Only the columns a table of this page asks for. */
+        /**
+         * The dimension whose keys are sent: a table's `rows`, or the entity
+         * of a tile's page. Absent for one figure, asked with the key "".
+         */
+        by: z.string().optional(),
+        /** Only the columns a block of this page asks for. */
         columns: z.record(
           z.string(),
           z.object({
@@ -358,8 +361,8 @@ const pageAnswer = z.object({
     )
     .optional(),
   /**
-   * The apps with a live column or a view on the page that this reader is not
-   * given: a column whose `from` is not in live_parts is not drawn, and a view
+   * The apps with a live column, figure or view on the page that this reader is
+   * not given: a column or figure whose `from` is not in live_parts is not drawn, and a view
    * that is not in live_views is left out.
    */
   live_left_out: z
