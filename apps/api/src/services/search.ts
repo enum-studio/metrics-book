@@ -227,7 +227,12 @@ async function recordMiss(
 }
 
 export interface SearchService {
-  search(principal: Principal, input: SearchInput): Promise<SearchAnswer>;
+  search(
+    principal: Principal,
+    input: SearchInput,
+    /** Ends when the caller has gone. */
+    signal?: AbortSignal,
+  ): Promise<SearchAnswer>;
   withReports(reports: ReportVisibility): SearchService;
 }
 export function createSearchService(deps: SearchDeps): SearchService {
@@ -241,6 +246,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
   async function search(
     principal: Principal,
     input: SearchInput,
+    signal?: AbortSignal,
   ): Promise<SearchAnswer> {
     const requestId = randomUUID();
     const record = async (
@@ -360,6 +366,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
           labels,
           limit,
           requestId,
+          signal,
         });
       }
       const kinds = [

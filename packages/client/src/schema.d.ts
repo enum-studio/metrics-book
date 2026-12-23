@@ -24831,6 +24831,7 @@ export interface operations {
             }[];
             filters: string[];
             header?: {
+              applies?: string[];
               dataset: string;
               facts: (
                 | {

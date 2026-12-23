@@ -420,7 +420,7 @@ export default function SearchPage() {
                 a type.
               </p>
             )}
-            {!named && result.data.unsearched !== undefined && (
+            {result.data.unsearched !== undefined && (
               <p className="text-ink-muted">
                 Not searched by name: {result.data.unsearched.join(", ")}. Open
                 the page to find one there.

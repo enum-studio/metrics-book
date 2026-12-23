@@ -12,6 +12,7 @@ import {
   type NumberBrand,
 } from "@metrics-book/charts";
 import {
+  appliesNotText,
   partNames,
   tilesBreakDown,
   tilesUndated,
@@ -21,6 +22,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import {
   createContext,
+  useCallback,
   useContext,
   useId,
   useLayoutEffect,
@@ -52,6 +54,7 @@ import {
   StatusChangeLine,
   statusChange,
 } from "../../shell/status-chip";
+import { AppliesHereContext } from "../applies-here";
 import type { MetricRef } from "../data";
 import { usePageNameOf } from "../value-names";
 import { sparkRanges, type PageFilters } from "../filters";
@@ -177,7 +180,42 @@ export { compactValue };
 type TileBrand = NumberBrand & Partial<Pick<Brand, "components">>;
 
 /** The tiles sit in a dashboard's grid, where the look's pill change is drawn. */
-export const DashboardTiles = createContext(false);
+const DashboardTiles = createContext(false);
+
+/** How many of a block's tiles are left out, by the block, for the row they share. */
+const LeftOutTiles = createContext<
+  ((block: string, count: number) => void) | undefined
+>(undefined);
+
+/**
+ * The row that adjacent blocks' tiles share on a dashboard. Its layout goes by
+ * how many tiles it draws, so those left out are not counted.
+ */
+export function DashboardRow({
+  metrics,
+  children,
+}: {
+  metrics: number;
+  children: ReactNode;
+}) {
+  const [left, setLeft] = useState<ReadonlyMap<string, number>>(new Map());
+  const report = useCallback((block: string, count: number) => {
+    setLeft((held) =>
+      (held.get(block) ?? 0) === count ? held : new Map(held).set(block, count),
+    );
+  }, []);
+  const out = [...left.values()].reduce((sum, count) => sum + count, 0);
+  return (
+    <div
+      data-metric-count={metrics - out}
+      className="dashboard-metrics col-span-full"
+    >
+      <DashboardTiles.Provider value={true}>
+        <LeftOutTiles.Provider value={report}>{children}</LeftOutTiles.Provider>
+      </DashboardTiles.Provider>
+    </div>
+  );
+}
 
 function Tile({
   metric,
@@ -188,6 +226,7 @@ function Tile({
   waiting = false,
   unfold,
   order,
+  leave,
 }: {
   metric: MetricRef;
   props: BlockProps;
@@ -200,6 +239,8 @@ function Tile({
   /** The page read has not started: nothing to read yet. */
   waiting?: boolean;
   unfold: Unfold;
+  /** Says that the tile is left out, by its label, or null that it is drawn. */
+  leave: (order: number, label: string | null) => void;
 }) {
   const descriptor = usePageMetricRead(viewer, metric);
   const deferComparison =
@@ -215,6 +256,26 @@ function Tile({
   const { data, error } = useQuery(
     descriptor === null || waiting ? { ...query, enabled: false } : query,
   );
+  const appliesHere = useContext(AppliesHereContext);
+  // Only a tile that read no number is left out, so none can be hidden by it.
+  const applies =
+    metric.applies !== undefined &&
+    descriptor !== null &&
+    error === null &&
+    data?.value === null &&
+    data.comparison === null &&
+    data.data.current.masked === undefined &&
+    data.data.comparison?.masked === undefined
+      ? appliesHere(metric.applies)
+      : "unsaid";
+  const left = applies === "no" ? (data?.label ?? null) : null;
+  useLayoutEffect(() => {
+    leave(order, left);
+    return () => {
+      leave(order, null);
+    };
+  }, [leave, order, left]);
+  if (left !== null) return null;
   return (
     <TileView
       metric={metric}
@@ -226,7 +287,7 @@ function Tile({
           : undefined
       }
       latest={tilesUndated(props.inputs)}
-      data={descriptor === null ? undefined : data}
+      data={descriptor === null || applies === "waiting" ? undefined : data}
       error={descriptor === null ? null : error}
       brand={brand}
       unfold={unfold}
@@ -928,6 +989,25 @@ export default function KpiTiles(props: BlockProps) {
     breakdown: breakdowns[index],
     shown,
   });
+  const [leftOut, setLeftOut] = useState<ReadonlyMap<number, string>>(
+    new Map(),
+  );
+  const leave = useCallback((order: number, label: string | null) => {
+    setLeftOut((held) => {
+      if ((held.get(order) ?? null) === label) return held;
+      const next = new Map(held);
+      if (label === null) next.delete(order);
+      else next.set(order, label);
+      return next;
+    });
+  }, []);
+  const block = useId();
+  const report = useContext(LeftOutTiles);
+  const count = leftOut.size;
+  useLayoutEffect(() => {
+    report?.(block, count);
+    return () => report?.(block, 0);
+  }, [report, block, count]);
   if (metrics.length === 0)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
   if (brandError !== null) return <BlockFailure error={brandError} />;
@@ -937,7 +1017,11 @@ export default function KpiTiles(props: BlockProps) {
   const title = props.inputs.title;
   const layout = brand.components.kpi_tiles.layout;
   const row = (
-    <div className="mb-kpi-row" data-layout={layout}>
+    <div
+      className="mb-kpi-row"
+      data-layout={layout}
+      hidden={leftOut.size === metrics.length}
+    >
       {section === undefined && tilesBreakDown(props.inputs) && (
         <div data-tools data-own-toggle>
           <BreakdownToggle
@@ -961,11 +1045,13 @@ export default function KpiTiles(props: BlockProps) {
             waiting={read === null}
             unfold={unfold(index)}
             order={index}
+            leave={leave}
           />
         ))
       ) : previewIdentity === undefined &&
         props.inputs.query_together === true &&
-        metrics.length > 1 ? (
+        metrics.length > 1 &&
+        !metrics.some(({ applies }) => applies !== undefined) ? (
         <GroupedTiles
           metrics={metrics}
           props={props}
@@ -983,6 +1069,7 @@ export default function KpiTiles(props: BlockProps) {
             viewer={viewer}
             unfold={unfold(index)}
             order={index}
+            leave={leave}
           />
         ))
       )}
@@ -991,13 +1078,27 @@ export default function KpiTiles(props: BlockProps) {
   // The heading stands above the row of tiles, not in it, so that a row made
   // taller by its neighbour gives the room to the tiles; a joined look draws
   // its frame round both (breakdown.css).
-  if (typeof title !== "string") return row;
+  const line = leftOut.size > 0 && (
+    <p data-tiles-left-out className="tiles-left-out text-meta text-ink-muted">
+      {appliesNotText(metrics.flatMap((_, index) => leftOut.get(index) ?? []))}
+    </p>
+  );
+  if (typeof title !== "string")
+    return (
+      <>
+        {row}
+        {line}
+      </>
+    );
   return (
-    <div className="kpi-titled" data-layout={layout}>
-      <Hinted about={title} hint={props.inputs.hint} className="kpi-hinted">
-        <h3 data-kpi-title>{title}</h3>
-      </Hinted>
-      {row}
-    </div>
+    <>
+      <div className="kpi-titled" data-layout={layout}>
+        <Hinted about={title} hint={props.inputs.hint} className="kpi-hinted">
+          <h3 data-kpi-title>{title}</h3>
+        </Hinted>
+        {row}
+      </div>
+      {line}
+    </>
   );
 }

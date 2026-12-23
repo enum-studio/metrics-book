@@ -31,6 +31,10 @@ import {
   type Range,
 } from "@metrics-book/charts/page-filters";
 import {
+  appliesNotText,
+  appliesWhen,
+  type AppliesWhen,
+  fieldRulesOut,
   HEADER_BLOCK,
   headerDimensions,
   headerLabel,
@@ -562,15 +566,28 @@ type FigureRef = {
   metric: string;
   where?: readonly FigureFilter[];
   label?: string;
+  /** What the tile applies to (`applies_when`). */
+  applies?: AppliesWhen;
 };
+/** A tile as its row of the table, or left out: it has no number and does not apply. */
+type TileText = { row: unknown[] } | { out: FigureRef };
+/** Two tiles of one block are the same tile when all they name is. */
+const tileKey = (ref: FigureRef) => JSON.stringify(canonical(ref));
 const refs = (value: unknown): FigureRef[] => {
   if (Array.isArray(value)) return value.flatMap(refs);
   const entry = object(value);
   const figure = figureOf(entry);
+  const applies = appliesWhen(entry);
   return typeof entry.dataset === "string" && typeof entry.metric === "string"
     ? figure === null
       ? []
-      : [{ dataset: entry.dataset, ...figure }]
+      : [
+          {
+            dataset: entry.dataset,
+            ...figure,
+            ...(applies !== undefined && { applies }),
+          },
+        ]
     : Object.values(entry).flatMap(refs);
 };
 /** A figure as Markdown names it: the metric, after the page's own label and with its filter in words. */
@@ -1045,6 +1062,8 @@ export function createPageMarkdown(deps: Deps) {
     async function value(
       ref: Omit<FigureRef, "label">,
       range: typeof applied.range,
+      /** Told when a policy tag masks the number, which then is no missing one. */
+      masked?: () => void,
     ) {
       const detail = await metric(ref);
       const date = detail.values?.date;
@@ -1054,19 +1073,24 @@ export function createPageMarkdown(deps: Deps) {
         aql: scalarAql(figureAql(ref), date, range),
         input,
       });
+      if (answer.masked_fields?.length) masked?.();
       return (
         answer.result.records[0]?.[answer.result.fields.indexOf("value")] ??
         null
       );
     }
     /** A tile of a block with `period: false`: the metric over every date. */
-    async function undatedValue(ref: Omit<FigureRef, "label">) {
+    async function undatedValue(
+      ref: Omit<FigureRef, "label">,
+      masked?: () => void,
+    ) {
       await metric(ref);
       const answer = await query({
         dataset: ref.dataset,
         aql: undatedScalarAql(figureAql(ref)),
         input,
       });
+      if (answer.masked_fields?.length) masked?.();
       return (
         answer.result.records[0]?.[answer.result.fields.indexOf("value")] ??
         null
@@ -1498,6 +1522,50 @@ export function createPageMarkdown(deps: Deps) {
      * What each tile unfolds into on the screen: one table per query, a row
      * per category and a column per tile, through the same query.
      */
+    /** Whether the page's entity has this tile's number at all, by its own field. */
+    async function rulesOut(ref: FigureRef) {
+      if (ref.applies === undefined) return false;
+      const held = await entityFields();
+      return (
+        held !== null &&
+        held.has(ref.applies.field) &&
+        fieldRulesOut(ref.applies, held.get(ref.applies.field)) === true
+      );
+    }
+    /** The tiles as a table, and the ones left out named in a line under it. */
+    function tileTable(
+      columns: string[],
+      tiles: readonly TileText[],
+      checkPending: (part: string) => void,
+    ) {
+      const out = tiles.flatMap((tile) =>
+        "out" in tile ? [cell(figureName(tile.out))] : [],
+      );
+      const rows = tiles.flatMap((tile) => ("row" in tile ? [tile.row] : []));
+      if (out.length === 0) return markdownTable(columns, rows);
+      const line = `_${appliesNotText(out)}._`;
+      checkPending(line);
+      return rows.length === 0
+        ? line
+        : `${markdownTable(columns, rows)}\n\n${line}`;
+    }
+    /** A block's inputs without the tiles that were left out. */
+    function withoutTiles(
+      inputs: CatalogBlock[string],
+      tiles: readonly TileText[],
+    ): CatalogBlock[string] {
+      const out = new Set(
+        tiles.flatMap((tile) => ("out" in tile ? [tileKey(tile.out)] : [])),
+      );
+      return out.size === 0 || inputs.metrics === undefined
+        ? inputs
+        : {
+            ...inputs,
+            metrics: inputs.metrics.filter(
+              (entry) => !refs(entry).some((ref) => out.has(tileKey(ref))),
+            ),
+          };
+    }
     async function tileBreakdowns(
       inputs: CatalogBlock[string],
       named: ReturnType<typeof refs>,
@@ -1970,32 +2038,56 @@ export function createPageMarkdown(deps: Deps) {
       if (kind === "prose") text = prose(inputs.text);
       else if (kind === "kpi_tiles" && tilesUndated(inputs)) {
         // Read without the page's period: the latest figure, with no change.
-        const rows = await mapReads(named, async (ref) => {
-          const row = [figureName(ref), await undatedValue(ref)];
+        const tiles = await mapReads(named, async (ref): Promise<TileText> => {
+          const read = { masked: false };
+          const latest = await undatedValue(ref, () => (read.masked = true));
+          if (latest === null && !read.masked && (await rulesOut(ref)))
+            return { out: ref };
+          const row = [figureName(ref), latest];
           checkPending(markdownRow(row));
-          return row;
+          return { row };
         });
-        text = markdownTable(["Metric", "Latest"], rows);
-        const parts = await tileBreakdowns(inputs, named, checkPending);
+        text = tileTable(["Metric", "Latest"], tiles, checkPending);
+        const parts = await tileBreakdowns(
+          withoutTiles(inputs, tiles),
+          named,
+          checkPending,
+        );
         if (typeof inputs.title === "string")
           text = `### ${cell(inputs.title)}\n\n${text}`;
         text = [text, ...parts].join("\n\n");
       } else if (kind === "kpi_tiles") {
-        const rows = await mapReads(named, async (ref) => {
+        const tiles = await mapReads(named, async (ref): Promise<TileText> => {
+          const read = { masked: false };
           const [current, prior] = await mapReads(
             [applied.range, applied.comparison],
-            (range) => (range ? value(ref, range) : Promise.resolve(null)),
+            (range) =>
+              range
+                ? value(ref, range, () => (read.masked = true))
+                : Promise.resolve(null),
           );
+          // Only a tile without a number is left out, so none can be hidden.
+          if (
+            current === null &&
+            prior === null &&
+            !read.masked &&
+            (await rulesOut(ref))
+          )
+            return { out: ref };
           const change =
             current !== null && prior !== null && Number(prior) !== 0
               ? `${String(((Number(current) - Number(prior)) / Math.abs(Number(prior))) * 100)}%`
               : "";
           const row = [figureName(ref), current, change];
           checkPending(markdownRow(row));
-          return row;
+          return { row };
         });
-        text = markdownTable(["Metric", "Value", "Change"], rows);
-        const parts = await tileBreakdowns(inputs, named, checkPending);
+        text = tileTable(["Metric", "Value", "Change"], tiles, checkPending);
+        const parts = await tileBreakdowns(
+          withoutTiles(inputs, tiles),
+          named,
+          checkPending,
+        );
         if (typeof inputs.title === "string")
           text = `### ${cell(inputs.title)}\n\n${text}`;
         text = [text, ...parts].join("\n\n");
@@ -3276,6 +3368,63 @@ export function createPageMarkdown(deps: Deps) {
       }
     }
     /**
+     * The entity's own row, read once for the header and for what the tiles
+     * apply to; null on a page that shows no entity.
+     */
+    let entityRow: ReturnType<typeof readEntity> | undefined;
+    const entityAnswer = () => (entityRow ??= readEntity());
+    async function readEntity() {
+      const { header } = page;
+      if (header === undefined || !entity) return null;
+      const dimensions = headerDimensions(header);
+      const label = headerLabel(header, entity);
+      const answer = await query({
+        dataset: header.dataset,
+        ...headerQuery(entity.dimension, label, dimensions),
+        input: {
+          ...input,
+          filters: [
+            {
+              field: entity.dimension,
+              operator: "is",
+              values: [parameter ?? entity.value],
+            },
+          ],
+        },
+      });
+      return { header, dimensions, label, answer };
+    }
+    /**
+     * The entity's one value in each field its header reads. A field without a
+     * row, with several values or under a mask is left out, and null means the
+     * row could not be read: neither says anything of a tile.
+     */
+    async function entityFields(): Promise<Map<string, unknown> | null> {
+      let read;
+      try {
+        read = await entityAnswer();
+      } catch (error) {
+        if (notShown(error)) return null;
+        throw error;
+      }
+      if (read === null) return null;
+      const { dimensions, answer } = read;
+      const { fields, records } = answer.result;
+      const masked = new Set(answer.masked_fields?.map(({ field }) => field));
+      return new Map(
+        dimensions.flatMap((dimension, index) => {
+          const alias = `value_${String(index)}`;
+          const at = fields.indexOf(alias);
+          const values = new Map(
+            records.map((row) => [JSON.stringify(row[at]), row[at]]),
+          );
+          return at < 0 || masked.has(alias) || values.size !== 1
+            ? []
+            : [[dimension, [...values.values()][0]] as const];
+        }),
+      );
+    }
+    /**
      * An entity page's header as the screen draws it: the entity's name, and
      * its facts in one line. The name, the status and the dimensions are the
      * entity's own, so neither the page's filters nor its period narrow them; a
@@ -3283,25 +3432,10 @@ export function createPageMarkdown(deps: Deps) {
      * alone, as a block's refusal is, and the page keeps its own title.
      */
     async function headerText(): Promise<{ name?: string; facts?: string }> {
-      const { header } = page;
-      if (header === undefined || !entity) return {};
-      const dimensions = headerDimensions(header);
-      const label = headerLabel(header, entity);
       try {
-        const answer = await query({
-          dataset: header.dataset,
-          ...headerQuery(entity.dimension, label, dimensions),
-          input: {
-            ...input,
-            filters: [
-              {
-                field: entity.dimension,
-                operator: "is",
-                values: [parameter ?? entity.value],
-              },
-            ],
-          },
-        });
+        const top = await entityAnswer();
+        if (top === null) return {};
+        const { header, dimensions, label, answer } = top;
         const { fields, records } = answer.result;
         const shown = (alias: string) => {
           const values = new Set(

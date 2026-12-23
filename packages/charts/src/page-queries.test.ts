@@ -53,6 +53,7 @@ import {
   seriesAql,
   statementLabel,
   statementFacts,
+  fieldRulesOut,
   headerDimensions,
   headerLabel,
   headerOf,
@@ -191,6 +192,33 @@ describe("page block queries", () => {
     expect(statementLabel("orders.customer_name")).toBe(true);
     expect(statementLabel("orders.customer_name; drop")).toBe(false);
     expect(statementLabel(3)).toBe(false);
+  });
+
+  it.each<
+    [string, (string | number | boolean)[], unknown, boolean | undefined]
+  >([
+    ["another text", ["shop"], "online", true],
+    ["a listed text", ["shop", "online"], "online", false],
+    ["false for true", [true], false, true],
+    ["true as the warehouse writes it", [true], "True", false],
+    ["zero for true, which is no true or false", [true], 0, undefined],
+    ["a listed number in decimal text", [3], "3.00", false],
+    ["another number", [3], 4, true],
+    ["no number", [3], "", undefined],
+    ["no value", ["shop"], null, undefined],
+    ["an empty text", ["shop"], "", undefined],
+  ])("reads what a tile applies to: %s", (_, values, held, out) => {
+    expect(fieldRulesOut({ field: "stores.kind", values }, held)).toBe(out);
+  });
+
+  it("reads what the tiles apply to with the header, each field once", () => {
+    const header = { dataset: "sales", status: "stores.kind", facts: [] };
+    expect(
+      headerDimensions({
+        ...header,
+        applies: ["stores.kind", "stores.has_parking"],
+      }),
+    ).toEqual(["stores.kind", "stores.has_parking"]);
   });
 
   it("reads an entity page's header in one query: the name, the status, then each fact once", () => {

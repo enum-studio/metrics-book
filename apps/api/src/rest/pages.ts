@@ -342,6 +342,8 @@ const pageAnswer = z.object({
           }),
         ]),
       ),
+      /** The fields the tiles apply by (`applies_when`), read with the rest. */
+      applies: z.array(z.string()).optional(),
     })
     .optional(),
   /** The page that lists this entity page's entities, where the reader may open it. */

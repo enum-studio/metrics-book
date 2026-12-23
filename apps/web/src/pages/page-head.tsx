@@ -1,5 +1,6 @@
 import { formatResultCell, formatValue, valueName } from "@metrics-book/charts";
 import {
+  fieldRulesOut,
   HEADER_BLOCK,
   headerDimensions,
   headerLabel,
@@ -15,13 +16,14 @@ import {
   type QueryFunctionContext,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { api, read } from "../api/client";
 import { brandQuery } from "../shell/brand";
 import { dateWords } from "../shell/dates";
 import { MASKED_VALUE, maskedValueTitle } from "../shell/policy-tags";
 import { readable, sentence } from "../shell/text";
 import { PageTitle } from "./about";
+import { AppliesHereContext, type AppliesHere } from "./applies-here";
 import { tileQuery, type TileSummary } from "./blocks/data";
 import { figureSource, isHidden } from "./blocks/guide/value";
 import { scopedInput } from "./blocks/types";
@@ -319,6 +321,62 @@ function useEntityFacts(
     partSource(block ?? undefined, partNames.entity),
   );
   return useQuery(block === null ? { ...query, enabled: false } : query);
+}
+
+/** Reads what the page's tiles apply to with its header, for the blocks below. */
+export function EntityApplies({
+  children,
+  ...props
+}: {
+  page: Page;
+  filters: PageFilters;
+  exported: boolean;
+  children: ReactNode;
+}) {
+  const header = headerOf(props.page);
+  // The blocks below take their own ids, so the header's reaches only the read.
+  return header?.applies === undefined ? (
+    children
+  ) : (
+    <BlockIdContext.Provider value={HEADER_BLOCK}>
+      <HeaderApplies {...props} header={header}>
+        {children}
+      </HeaderApplies>
+    </BlockIdContext.Provider>
+  );
+}
+
+function HeaderApplies({
+  page,
+  filters,
+  exported,
+  header,
+  children,
+}: {
+  page: Page;
+  filters: PageFilters;
+  exported: boolean;
+  header: PageHeader;
+  children: ReactNode;
+}) {
+  const { data, error } = useEntityFacts(header, page, filters, exported);
+  const appliesHere = useCallback<AppliesHere>(
+    (rule) => {
+      if (error !== null || data === null) return "unsaid";
+      if (data === undefined) return "waiting";
+      const cell = data.cells.get(rule.field);
+      return cell !== undefined &&
+        !cell.several &&
+        cell.masked.length === 0 &&
+        fieldRulesOut(rule, cell.value) === true
+        ? "no"
+        : "unsaid";
+    },
+    [data, error],
+  );
+  return (
+    <AppliesHereContext value={appliesHere}>{children}</AppliesHereContext>
+  );
 }
 
 /** The entity's name as its header reads it, where it reads one name in the clear. */

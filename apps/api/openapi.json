@@ -46880,6 +46880,12 @@
                     "header": {
                       "additionalProperties": false,
                       "properties": {
+                        "applies": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
                         "dataset": {
                           "type": "string"
                         },

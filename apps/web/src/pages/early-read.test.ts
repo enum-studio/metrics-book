@@ -14,7 +14,7 @@ import {
   takeEarlyRead,
 } from "./early-read";
 import { pageReadQuery } from "./page-read";
-import { SHARED_FILTERS_KEY } from "./shared-filters";
+import { SHARED_CLEARED_KEY, SHARED_FILTERS_KEY } from "./shared-filters";
 import {
   forgetInlineDefinition,
   PAGE_INLINE_ID,
@@ -123,6 +123,7 @@ it("names the storage the boot script reads as the app writes it", () => {
     EARLY_READS_KEY,
     EARLY_READ_GLOBAL,
     SHARED_FILTERS_KEY,
+    SHARED_CLEARED_KEY,
     KEPT_KEY,
     PAGE_INLINE_ID,
   ])
@@ -232,6 +233,14 @@ it.each([
     "changed shared filters",
     () => {
       localStorage.setItem(SHARED_FILTERS_KEY, '{"p-1":{}}');
+    },
+  ],
+  [
+    "shared filters the tab alone holds",
+    () => {
+      localStorage.setItem(SHARED_CLEARED_KEY, "now");
+      sessionStorage.setItem(SHARED_CLEARED_KEY, "now");
+      sessionStorage.setItem(SHARED_FILTERS_KEY, '{"p-1":{}}');
     },
   ],
   [
@@ -488,6 +497,47 @@ it("sends the carried read when a shared value names none of the page's filters"
     SHARED_FILTERS_KEY,
     JSON.stringify({ person: "p-1", values: { market: "DK" } }),
   );
+  carry();
+  expect(await boot()).toMatchObject({ body: FIRST_BODY });
+});
+
+it.each([
+  ["holds none", ""],
+  [
+    "holds its own",
+    JSON.stringify({ person: "p-1", values: { market: "DK" } }),
+  ],
+])(
+  "sends the carried read in a tab that %s, whatever another tab chose last",
+  async (_, held) => {
+    window.history.replaceState(null, "", `/pages/${PATH}`);
+    vi.stubGlobal("fetch", () => Promise.resolve(stream()));
+    localStorage.setItem(
+      SHARED_FILTERS_KEY,
+      JSON.stringify({ person: "p-1", values: { period: "last_7_days" } }),
+    );
+    localStorage.setItem(SHARED_CLEARED_KEY, "now");
+    sessionStorage.setItem(SHARED_CLEARED_KEY, "now");
+    sessionStorage.setItem(SHARED_FILTERS_KEY, held);
+    carry();
+    expect(await boot()).toMatchObject({ body: FIRST_BODY });
+  },
+);
+
+it.each([
+  ["before they were cleared in another", "now", "later"],
+  ["with nothing left to say when they were cleared", null, null],
+  ["where the last clearing found no room", "now", null],
+])("reads no filters a tab held %s, as the app does", async (_, held, last) => {
+  window.history.replaceState(null, "", `/pages/${PATH}`);
+  vi.stubGlobal("fetch", () => Promise.resolve(stream()));
+  sessionStorage.setItem(
+    SHARED_FILTERS_KEY,
+    JSON.stringify({ person: "p-1", values: { period: "last_7_days" } }),
+  );
+  if (held !== null) sessionStorage.setItem(SHARED_CLEARED_KEY, held);
+  if (last !== null) localStorage.setItem(SHARED_CLEARED_KEY, last);
+  expect(sharedNow()).toBeNull();
   carry();
   expect(await boot()).toMatchObject({ body: FIRST_BODY });
 });

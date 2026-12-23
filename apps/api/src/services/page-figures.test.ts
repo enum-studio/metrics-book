@@ -3,7 +3,11 @@ import type { Authorizer } from "../access/authorize.js";
 import type { CatalogPage } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { DimensionTags } from "./query-masking.js";
-import { readableFigures, wholeFigures } from "./page-figures.js";
+import {
+  appliedFields,
+  readableFigures,
+  wholeFigures,
+} from "./page-figures.js";
 
 // The tags each dimension carries, as the catalog tables would answer. The
 // same decision on real Postgres, Cerbos and anfra: page-read_security_test.ts.
@@ -288,4 +292,44 @@ it("leaves out a masked tile with its link", async () => {
     read,
   );
   expect(JSON.stringify(pages)).not.toContain("sales/orders");
+});
+
+const applying = (field: string, values: (string | boolean)[]) => ({
+  ...whole,
+  applies_when: { field, values, source: "stores" },
+});
+const tilesOf = (...metrics: (typeof whole)[]): CatalogPage["sections"] => [
+  { blocks: [{ kpi_tiles: { metrics } }] },
+];
+
+it("keeps a tile and sends nothing of what it applies to where that field is masked for the reader", async () => {
+  tags.set("stores.kind", carries(["internal"]));
+  tags.set("stores.has_parking", carries([]));
+  const parking = applying("stores.has_parking", [true]);
+  const page = tilesOf(applying("stores.kind", ["outlet"]), parking);
+  const { sections: shown = [], masking } = await readAs(false, page);
+  expect(shown).toEqual(tilesOf(whole, parking));
+  expect(appliedFields(shown)).toEqual(["stores.has_parking"]);
+  expect(masking).toEqual({ unmasked: [], masked: ["internal"] });
+  expect((await readAs(true, page)).sections).toEqual(page);
+});
+
+it("sends no value from git that a row rule on the field's dataset may keep from the reader", async () => {
+  tags.set("stores.kind", carries([]));
+  tags.set("stores.has_parking", carries([]));
+  // True and false name no value, so they stay.
+  const parking = applying("stores.has_parking", [true]);
+  const page = tilesOf(applying("stores.kind", ["outlet"]), parking);
+  ruled.add("stores");
+  expect((await readAs(true, page)).sections).toEqual(tilesOf(whole, parking));
+  expect(read).toHaveBeenLastCalledWith(
+    ["stores.kind", "stores.has_parking"],
+    new Map([["stores", "stores"]]),
+  );
+});
+
+it("sends nothing of what a tile applies to when it cannot be decided", () => {
+  expect(
+    wholeFigures([tilesOf(applying("stores.has_parking", [true]))]),
+  ).toEqual([tilesOf(whole)]);
 });

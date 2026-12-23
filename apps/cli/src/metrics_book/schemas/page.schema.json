@@ -361,7 +361,7 @@
         "metrics": {
           "type": "array",
           "items": {
-            "errorMessage": "an entry is a metric's name, or {metric, label, where, breakdown, link} with where a breakdown name and one value or a list of 1 to 20 different ones",
+            "errorMessage": "an entry is a metric's name, or {metric, label, where, breakdown, link, applies_when} with where a breakdown name and one value or a list of 1 to 20 different ones",
             "oneOf": [
               {
                 "type": "string",
@@ -421,6 +421,29 @@
                       ]
                     },
                     "examples": [{ "referral": true }]
+                  },
+                  "applies_when": {
+                    "type": "object",
+                    "description": "On an entity page, the entities this tile is about: one field with one value per entity, as model.field, and the list of values it applies to. For an entity with another value the tile is left out while it has no value in the period or the one before, and one line under the tiles names it. A tile with a value always stays, and so does one whose field is empty, masked for the reader or could not be read. The field is read with the page's header, so it takes no query of its own. Not with draw.",
+                    "errorMessage": "applies_when names one field as model.field and a list of 1 to 20 different values, such as {products.is_shippable: [true]}",
+                    "propertyNames": {
+                      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+                    },
+                    "minProperties": 1,
+                    "maxProperties": 1,
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": ["string", "number", "boolean"],
+                        "minLength": 1,
+                        "minimum": -999999999999999,
+                        "maximum": 999999999999999
+                      },
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "uniqueItems": true
+                    },
+                    "examples": [{ "products.is_shippable": [true] }]
                   }
                 },
                 "required": ["metric"]

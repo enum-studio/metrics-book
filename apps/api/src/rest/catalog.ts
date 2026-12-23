@@ -97,7 +97,11 @@ export function catalogRoutes(
       answer(c, async () => {
         const { q, ...options } = c.req.valid("query");
         return c.json(
-          await search.search(c.get("principal"), { query: q, ...options }),
+          await search.search(
+            c.get("principal"),
+            { query: q, ...options },
+            c.req.raw.signal,
+          ),
         );
       }),
   );

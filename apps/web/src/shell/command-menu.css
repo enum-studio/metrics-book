@@ -182,6 +182,14 @@
   }
 }
 
+/* What the search could not look through: under the results, never among them. */
+.command-note {
+  padding: var(--space-2) var(--space-4);
+  border-block-start: 1px solid var(--mb-border);
+  font-size: var(--type-meta);
+  color: var(--mb-ink-muted);
+}
+
 .command-foot {
   display: none;
 }
