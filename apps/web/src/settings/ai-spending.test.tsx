@@ -314,7 +314,7 @@ it("says Ask AI is off instead of asking for limits", async () => {
 
 it("has a loading, an error and a refusal state", async () => {
   expect(await screen(true)).toContain("Loading AI spending");
-  expect(await screen(true, failed(503))).toContain("Ask your admin.");
+  expect(await screen(true, failed(503))).toContain("Something went wrong");
   expect(await screen(true, failed(403))).toContain("Ask your admin.");
 });
 
