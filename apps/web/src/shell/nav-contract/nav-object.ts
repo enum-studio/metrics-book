@@ -50,8 +50,8 @@ export type NavInput = {
   brand: Brand;
   /** `me.kind`, undefined before the profile has come. */
   person: "person" | "service_account" | "anonymous" | undefined;
-  /** An administrator is viewing as someone. */
-  viewing: boolean;
+  /** An administrator is viewing as someone; undefined until that is read. */
+  viewing: boolean | undefined;
   /** The team the person chose last, or "". */
   team: string;
   /** The `team` search param. Only the home's address names one. */
@@ -436,7 +436,8 @@ function panelOf(input: NavInput): NavPanel | undefined {
   return id === undefined ? undefined : { id, replaces_entries: false };
 }
 
-function brandOf(brand: Brand, homeOn: boolean): NavBrand {
+/** The brand as the object carries it; the phone's top bar draws it too. */
+export function brandOf(brand: Brand, homeOn: boolean): NavBrand {
   const files = {
     logo: local(brandFile(brand, "logo", false)),
     mark: local(brandFile(brand, "mark", false)),
@@ -473,7 +474,9 @@ export function navObject(given: NavInput): NavObject {
   const input: NavInput = given.compact
     ? { ...given, open: {}, counts: {} }
     : given;
-  const own = input.person === "person" && !input.viewing;
+  // The api already leaves apps out for anyone but a person on their own
+  // account, so a person or a view not yet read hides none.
+  const own = (input.person ?? "person") === "person" && input.viewing !== true;
   // App entries leave before anything counts a group's pages or teams.
   const shell = input.shell && {
     ...input.shell,
@@ -492,7 +495,11 @@ export function navObject(given: NavInput): NavObject {
     input.team,
     section === "" ? input.askedTeam : undefined,
   );
-  const space = own && sectionOn(ui, "saved");
+  // Their own space waits until it is known that this is their own view.
+  const space =
+    input.person === "person" &&
+    input.viewing === false &&
+    sectionOn(ui, "saved");
   const bookGroup = sectionOn(ui, "book")
     ? groups.find((group) => group.book === true)
     : undefined;
@@ -611,5 +618,7 @@ export function navObject(given: NavInput): NavObject {
     compact: input.compact,
     place: input.place,
     ...(panel !== undefined && { panel }),
+    ...(withGroups && { grouped: true }),
+    ...(withGroups && space && selected === "" && { own_space: true }),
   } satisfies NavObject);
 }

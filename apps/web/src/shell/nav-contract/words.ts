@@ -1,10 +1,8 @@
-import { GUIDES_TITLE } from "../../guides/place";
-import { SPACE_TITLE } from "../../space/title";
-
 /** The words the navigation writes itself: none of them comes from the api. */
 export const WORDS = {
   navigation: "Navigation",
   main: "Main",
+  pages: "Pages",
   home: "Home",
   brandHome: (name: string) => `${name} home`,
   search: "Search",
@@ -12,13 +10,13 @@ export const WORDS = {
   alertsUnread: (unread: number) => `Alerts, ${String(unread)} unread`,
   help: "Help for this page",
   resources: "Resources",
-  guides: GUIDES_TITLE,
+  guides: "Guides",
   overview: "Overview",
   goals: "Goals",
   team: "Team",
   switchTeam: "Switch team",
   allTeams: "All teams",
-  space: SPACE_TITLE,
+  space: "Your space",
   loose: "Not in a section",
   empty: "Empty",
   /** The compact column shows no heading above the row, so it says whose. */

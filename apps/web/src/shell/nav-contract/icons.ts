@@ -5,8 +5,8 @@ import { shellIcons } from "../../pages/shell-icons";
 
 /*
  * The names of the icons the sidebar draws. The object is JSON, so it carries
- * a name where nav.tsx and rail.tsx hold a component; `nav-object.test.ts`
- * holds each name to that component.
+ * a name, which the host turns into a drawing (`nav-icons.ts`);
+ * `nav-object.test.ts` holds each name to its drawing.
  */
 
 /** The guess from a page's route, as `pageIcon` in pages/rail.tsx makes it. */

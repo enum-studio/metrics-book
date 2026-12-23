@@ -16,7 +16,7 @@ because an app in the navigation makes the navigation matter more. Both land on
 this is built.
 
 Status: written for the maintainer's review, and changed after a general and a security
-review. Nothing here is built.
+review. P1 and P2 are built on `feature/apps`; the rest is not.
 
 ## The design on one page
 
@@ -144,6 +144,9 @@ and every navigation draws that:
   core's fixed rows have their own (`core:`, `resource:`, `guides:`), and Home is `home`.
 - **`compact` is resolved in the object.** In a narrow column of icons every group is
   open, and tabs, counts of entries and the catalog's panels are left out, as today.
+- **An empty list keeps its place.** `grouped` says the project lists pages or apps in
+  groups, and `own_space` that the person's own space is shown, also when the person
+  sees nothing in them.
 - **`label`, `count` and `says` come ready.** A template writes no words of its own for
   them, so a count is never a bare number to a screen reader. The host fills counts
   after the entries, through the same governed queries as today, since a badge follows
@@ -162,10 +165,15 @@ one, since a name and a number already tell that a private app exists.
 
 ### D3. Our own navigation is a template on that contract
 
-`side` and `top` read the contract, their settings and the kit, and nothing else. A
-lint and a test hold that border, as for a block's template. Our navigation then
-proves the contract every day: if it needs something the contract lacks, the
-contract gets it, and every project's drawing has it too.
+`side` and `top` read the contract, their settings and what the host hands them, and
+nothing else. The host hands a link by entry, folding, the team switch and the icons
+by name, which the frame's runtime of D4 gives a project's drawing too. It also hands
+two things a frame cannot get, as components: the kit's select and the New section
+button. A drawing in a frame has `mb.team(id)` for the first, and P4 names an
+`mb.tool` for the second. A lint and a test hold that border, as for a block's
+template.
+Our navigation then proves the contract every day: if it needs something the
+contract lacks, the contract gets it, and every project's drawing has it too.
 
 Moving ours is a pull request of its own, with no visible change, that deletes the old
 one. The apps spec does not wait for it.

@@ -144,8 +144,22 @@ version checks and a clear on sign-out.
 `navObject` (`apps/web/src/shell/nav-contract/`) makes the object every
 navigation draws from the shell's answer and what the host already knows
 (parts and templates spec, D2). `packages/parts/nav.schema.json` describes it
-and `packages/parts/nav.yml` holds its rules. The sidebar does not read it yet:
-moving our own drawing onto it is the next step.
+and `packages/parts/nav.yml` holds its rules. Our own navigation is the template
+`side` (`apps/web/src/shell/nav-templates/`), drawn from that object.
+
+The border of a template is the object and what the host hands it (`host.ts`): a
+link by entry, folding, the team switch, the kit's select, the icons by name and
+the button that makes a section. The host keeps the addresses, the current mark,
+the queries behind each count and every fold. The lint refuses a template any
+other import, a call, a store or a link of its own. It guards against a slip, not
+against someone who means to get round it: that is what the frame is for. Folding,
+the team switch and the icons cross a frame as they are, and a link becomes an id
+the host looks up in the object it sent. The select and the section button are
+components, which a drawing in a frame does not get.
+
+A fold of a page's sub pages is now remembered by the whole column, so it holds
+while Settings is open and across a team switch, where each group forgot it
+before.
 
 It carries what the sidebar draws beyond the spec's example:
 
@@ -168,7 +182,10 @@ It carries what the sidebar draws beyond the spec's example:
 - `no_team`, `compact`, the dark logo and mark, the kinds `space`, `item` and
   `goals`, and a count that could not be read.
 - The Guides tree hangs under the Guides entry. A template may draw the entry
-  alone.
+  alone, as `side` does. The areas of the Metrics Book in it take a read of their
+  own, which the host makes only for a drawing that shows them.
+- `grouped` and `own_space` say that the groups and the person's own space have
+  their place while they are empty, which the entries alone cannot.
 
 This stops being right when a navigation needs something the object lacks: add
 it here and to the schema, never to one template.
