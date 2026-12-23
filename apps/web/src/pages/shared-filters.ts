@@ -20,6 +20,13 @@ import {
  */
 export const SHARED_FILTERS_KEY = "mb-shared-filters";
 /**
+ * Which clearing the shared filters stand after: new in localStorage each time
+ * they are cleared, and in each tab's sessionStorage beside the copy it holds. A
+ * tab's copy with another one is from before, and counts as not there, so one
+ * sign-out clears every tab, a sleeping, restored or duplicated one too.
+ */
+export const SHARED_CLEARED_KEY = "mb-shared-cleared";
+/**
  * The last entity a person opened on each entity page, by that page's path,
  * kept under the same rules as the filter values.
  */
@@ -56,11 +63,31 @@ const browserStores = (): SharedStores => ({
   last: browserStore(),
 });
 
-/** This tab's shared values as stored, or the ones it would start from; null for none. */
-export function sharedText({ tab, last }: SharedStores = browserStores()) {
+const clearing = (store: Store | undefined) => {
   try {
-    const held =
-      tab?.getItem(SHARED_FILTERS_KEY) ?? last?.getItem(SHARED_FILTERS_KEY);
+    return store?.getItem(SHARED_CLEARED_KEY) ?? null;
+  } catch {
+    return null;
+  }
+};
+
+/** What this tab holds as stored; null when it has not looked since the last clearing. */
+const heldText = ({ tab, last }: SharedStores) =>
+  clearing(tab) === clearing(last)
+    ? (tab?.getItem(SHARED_FILTERS_KEY) ?? null)
+    : null;
+
+/** Says that what the tab holds was stored after the last clearing. */
+function markHeld({ tab, last }: SharedStores) {
+  const now = clearing(last);
+  if (now === null) tab?.removeItem(SHARED_CLEARED_KEY);
+  else tab?.setItem(SHARED_CLEARED_KEY, now);
+}
+
+/** This tab's shared values as stored, or the ones it would start from; null for none. */
+export function sharedText(stores: SharedStores = browserStores()) {
+  try {
+    const held = heldText(stores) ?? stores.last?.getItem(SHARED_FILTERS_KEY);
     return held === undefined || held === NONE ? null : held;
   } catch {
     return null;
@@ -93,16 +120,18 @@ function cleanValues(parsed: unknown): SharedFilters {
  * known yet, the stored entry belongs to someone else or has the old flat format,
  * or storage is missing, refuses or holds something else. A new tab takes the
  * last made in any tab, once: from then on it has its own, even where that is
- * nothing. What it holds for another person stays until this one has a choice.
+ * nothing, until the filters are cleared. What it holds for another person stays
+ * until this one has a choice.
  */
 export function readShared(
   person: string | undefined,
-  { tab, last }: SharedStores = browserStores(),
+  stores: SharedStores = browserStores(),
 ): SharedFilters {
   if (person === undefined) return {};
+  const { tab, last } = stores;
   let unread = true;
   try {
-    const held = tab?.getItem(SHARED_FILTERS_KEY);
+    const held = heldText(stores);
     if (held === NONE) return {};
     const own = valuesOf(held, person);
     if (own !== undefined) return own;
@@ -120,6 +149,7 @@ export function readShared(
       SHARED_FILTERS_KEY,
       none ? NONE : (last?.getItem(SHARED_FILTERS_KEY) ?? NONE),
     );
+    markHeld(stores);
   } catch {
     // Full or blocked storage: the tab reads the last made again.
   }
@@ -166,17 +196,21 @@ function readEntry(
 export function writeShared(
   next: SharedFilters,
   person: string | undefined,
-  { tab, last }: SharedStores = browserStores(),
+  stores: SharedStores = browserStores(),
 ) {
+  const { tab, last } = stores;
   writeEntry(SHARED_FILTERS_KEY, next, person, last);
-  if (person === undefined || Object.keys(next).length > 0)
-    writeEntry(SHARED_FILTERS_KEY, next, person, tab);
-  else
-    try {
+  // Taken out first: where the new one does not fit, one from before a clearing
+  // must not stand to be marked as current.
+  writeEntry(SHARED_FILTERS_KEY, {}, undefined, tab);
+  writeEntry(SHARED_FILTERS_KEY, next, person, tab);
+  try {
+    if (person !== undefined && Object.keys(next).length === 0)
       tab?.setItem(SHARED_FILTERS_KEY, NONE);
-    } catch {
-      // Blocked storage: nothing was held.
-    }
+    markHeld(stores);
+  } catch {
+    // Blocked storage: nothing was held.
+  }
 }
 
 function writeEntry(
@@ -203,11 +237,22 @@ function writeEntry(
 }
 
 /**
- * Forget every shared value and last entity. Sign-out and the start and end of a view as
- * another person call it, so the next person in this browser starts clean.
+ * Forget every shared value, in every tab, and every last entity. Sign-out and the
+ * start and end of a view as another person call it, so the next person in this
+ * browser starts clean. Another tab's copy is not ours to remove: it stops counting
+ * here, and its next read writes over it.
  */
 export function clearShared(stores: SharedStores = browserStores()) {
   writeShared({}, undefined, stores);
+  try {
+    // Not `randomUUID`, which a site served without TLS does not have.
+    stores.last?.setItem(
+      SHARED_CLEARED_KEY,
+      crypto.getRandomValues(new Uint32Array(4)).join("-"),
+    );
+  } catch {
+    // Blocked storage: no tab has a last choice to start from.
+  }
   writeEntry(LAST_ENTITIES_KEY, {}, undefined, stores.last);
 }
 

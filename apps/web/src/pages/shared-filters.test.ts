@@ -8,6 +8,7 @@ import {
   lastEntity,
   readShared,
   rememberEntity,
+  SHARED_CLEARED_KEY,
   SHARED_FILTERS_KEY,
   sharedText,
   sharedValue,
@@ -356,7 +357,52 @@ describe("each tab's own copy", () => {
     writeShared({ country: ["DK"] }, "ann", a);
     clearShared(a);
     expect(a.tab.kept.size).toBe(0);
-    expect(last.kept.size).toBe(0);
+    expect([...last.kept.keys()]).toEqual([SHARED_CLEARED_KEY]);
+  });
+
+  it("forgets every tab's on one sign-out, a duplicated or restored tab's too", () => {
+    const { last, a, b } = tabs();
+    // A view as bob, with a choice made in the other tab.
+    writeShared({ customer: ["Acme"] }, "bob", b);
+    const copy = { tab: memory(Object.fromEntries(b.tab.kept)), last };
+    expect(readShared("bob", copy)).toEqual({ customer: ["Acme"] });
+    clearShared(a);
+    for (const tab of [b, copy]) {
+      expect(sharedText(tab)).toBeNull();
+      expect(readShared("bob", tab)).toEqual({});
+      // Read once, the old choice is gone from the tab as well.
+      expect(JSON.stringify([...tab.tab.kept])).not.toContain("Acme");
+    }
+    // From here on each tab keeps its own again, until the next clearing.
+    writeShared({ customer: ["Nordlys"] }, "bob", b);
+    writeShared({ customer: ["Havn"] }, "bob", a);
+    expect(readShared("bob", b)).toEqual({ customer: ["Nordlys"] });
+    clearShared(b);
+    expect(readShared("bob", a)).toEqual({});
+  });
+
+  it("never brings an old choice back where the new one does not fit in the tab's store", () => {
+    const { last, a, b } = tabs();
+    writeShared({ customer: ["Acme"] }, "bob", b);
+    clearShared(a);
+    const full = {
+      ...b.tab,
+      setItem: (key: string, value: string) => {
+        if (key === SHARED_FILTERS_KEY)
+          throw new DOMException("Full", "QuotaExceededError");
+        b.tab.setItem(key, value);
+      },
+    };
+    writeShared({ customer: ["Havn"] }, "bob", { tab: full, last });
+    expect(readShared("bob", b)).toEqual({ customer: ["Havn"] });
+  });
+
+  it("takes the choice made since the clearing in a tab that has not looked since", () => {
+    const { a, b } = tabs();
+    writeShared({ customer: ["Acme"] }, "bob", b);
+    clearShared(a);
+    writeShared({ customer: ["Havn"] }, "bob", a);
+    expect(readShared("bob", b)).toEqual({ customer: ["Havn"] });
   });
 
   it("reads the last choice where only the tab's store is blocked", () => {

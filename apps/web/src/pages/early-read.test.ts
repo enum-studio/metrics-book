@@ -14,7 +14,7 @@ import {
   takeEarlyRead,
 } from "./early-read";
 import { pageReadQuery } from "./page-read";
-import { SHARED_FILTERS_KEY } from "./shared-filters";
+import { SHARED_CLEARED_KEY, SHARED_FILTERS_KEY } from "./shared-filters";
 import {
   forgetInlineDefinition,
   PAGE_INLINE_ID,
@@ -123,6 +123,7 @@ it("names the storage the boot script reads as the app writes it", () => {
     EARLY_READS_KEY,
     EARLY_READ_GLOBAL,
     SHARED_FILTERS_KEY,
+    SHARED_CLEARED_KEY,
     KEPT_KEY,
     PAGE_INLINE_ID,
   ])
@@ -518,3 +519,16 @@ it.each([
     expect(await boot()).toMatchObject({ body: FIRST_BODY });
   },
 );
+
+it("reads no filters a tab held before they were cleared in another, as the app does", async () => {
+  window.history.replaceState(null, "", `/pages/${PATH}`);
+  vi.stubGlobal("fetch", () => Promise.resolve(stream()));
+  sessionStorage.setItem(
+    SHARED_FILTERS_KEY,
+    JSON.stringify({ person: "p-1", values: { period: "last_7_days" } }),
+  );
+  localStorage.setItem(SHARED_CLEARED_KEY, "later");
+  expect(sharedNow()).toBeNull();
+  carry();
+  expect(await boot()).toMatchObject({ body: FIRST_BODY });
+});

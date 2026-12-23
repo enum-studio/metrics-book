@@ -506,13 +506,21 @@ file and grants no read or write operation.
   not an access bound: Cerbos and row rules decide what each query returns. The shell and the family list only the sub pages the
   person may view, and a family with none of them is `null`. A page in a
   family asks one more batch call, for its family's sub pages. Filter values
-  shared between pages stay in the browser's `localStorage` with the id of
-  the person whose data the page shows (the viewed person during a view as
-  another person), grant nothing, and are read or written only for that
-  person and only once they are known. A session that ends without sign
-  out leaves its entry in the browser until the next person's first write
-  replaces it, but that person's pages never read it. Sign-out and the start
-  or end of a view remove the entry. An open page's read can start from the
+  shared between pages stay in the browser, in each tab's own
+  `sessionStorage` and, the choice made last in any tab, in `localStorage`,
+  with the id of the person whose data the page shows (the viewed person
+  during a view as another person). They grant nothing, and are read or written
+  only for that person and only once they are known. A session that ends without
+  sign out leaves its entries in the browser: the one in `localStorage` until the
+  next person's first write replaces it, a tab's own until that person has a
+  choice there or the tab is closed. That person's pages never read them.
+  Sign-out and the start or end of a view remove the entry in `localStorage` and
+  that of the tab they happen in, and end every other tab's: they put a new
+  random marker in `localStorage` (`mb-shared-cleared`), and a tab's entry
+  counts only beside the marker it was stored with. So an entry in a sleeping,
+  duplicated or restored tab is never read after them, though its text stays
+  in that tab's `sessionStorage` until the tab next opens a page with filters
+  or is closed. An open page's read can start from the
   HTML (`apps/web/src/boot.ts`, a script of its own under the same CSP): the
   SPA records in `localStorage` (`mb-early-reads`, 50 addresses, a week) the
   body of each read it sent whose filters are all in the page's address, so a
