@@ -922,7 +922,10 @@ const personalAlerts = createPersonalAlerts({
   limiter,
   available: enabledNotifications,
 });
+// One set of the provider's public keys: sign-in's and the app reads'.
+const signingKeys = publishedKeys(auth);
 const app = createApp({
+  signingKeys,
   queryLimiter: limiter,
   rowsChoice: createRowsChoice({ pages, authorizer, datasets: catalog }),
   pageRead,
@@ -961,7 +964,7 @@ const app = createApp({
       queries,
       pages,
       brand,
-      verify: appTokenVerifier(config.publicBaseUrl, publishedKeys(auth)),
+      verify: appTokenVerifier(config.publicBaseUrl, signingKeys),
       person: (id) => statedPerson(limiterPool, id),
       limiter: appReadLimiter(limiterPool, config.appReadsPerMinute),
       calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
