@@ -213,6 +213,8 @@ class StackConfig:
     sign_in_oidc_label: str | None = None
     # Chains people may start by hand in one UTC day, all of them together.
     manual_runs_per_day: int = 10
+    # ask_in_search.provider, empty when the block is absent and Ask AI is off.
+    ask_provider: str = ""
 
 
 @dataclass(frozen=True)
@@ -551,6 +553,7 @@ def parse_stack(text: str, *, allow_missing_search: bool = False) -> StackConfig
         sign_in_providers=None if sign_in is None else tuple(sign_in["providers"]),
         sign_in_oidc_label=None if sign_in is None else sign_in.get("oidc_label"),
         manual_runs_per_day=document.get("manual_runs_per_day", 10),
+        ask_provider=document.get("ask_in_search", {}).get("provider", ""),
     )
 
     from metrics_book.project.warehouse_spend import refuse_unbudgeted_schedule

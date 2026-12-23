@@ -417,8 +417,9 @@ call them supported before that.
 
 **The key is the operator's own.** It is declared in `core.yml`, and only its name
 is in the project (rule 12). Only the chosen provider's key reaches the api
-container. An `only_when` in `core.yml` needs every condition to hold today. The
-two shared keys need "search or Ask AI uses this provider".
+container. An `only_when` in `core.yml` needs every condition to hold. The two shared
+keys also have an `also_when` for the api alone: Ask AI uses this provider. So
+`jobs` never starts with a key that only Ask AI uses.
 
 **The call** goes through the guarded fetcher to the one host, in one try, with no
 redirect and at most 2,000 output tokens. It joins the named exceptions of

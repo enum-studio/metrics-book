@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { readAskSettings } from "./settings.js";
+import { readAskKey, readAskSettings } from "./settings.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -47,4 +47,29 @@ it.each([
       false,
     ),
   ).toThrow();
+});
+
+it.each([
+  ["anthropic", "ANTHROPIC_API_KEY"],
+  ["openai", "OPENAI_API_KEY"],
+  ["gemini", "GEMINI_API_KEY"],
+] as const)("takes the %s key from %s and no other", (provider, name) => {
+  const settings = { provider, model: "any" };
+  const keys = {
+    ANTHROPIC_API_KEY: "anthropic-key",
+    OPENAI_API_KEY: "openai-key",
+    GEMINI_API_KEY: "gemini-key",
+  };
+  expect(readAskKey(settings, keys)).toBe(keys[name]);
+  expect(readAskKey(settings, { ...keys, [name]: undefined })).toBeNull();
+  expect(readAskKey(settings, { ...keys, [name]: "" })).toBeNull();
+});
+
+it("refuses a key that is no header value, without saying it", () => {
+  const settings = { provider: "anthropic", model: "any" } as const;
+  const environment = { ANTHROPIC_API_KEY: "secret-value\nsecond-line" };
+  expect(() => readAskKey(settings, environment)).toThrow(
+    "ANTHROPIC_API_KEY must be one header value of visible ASCII",
+  );
+  expect(() => readAskKey(settings, environment)).not.toThrow(/secret-value/);
 });

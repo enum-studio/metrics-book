@@ -328,6 +328,33 @@ describe("guarded fetch", () => {
     },
   );
 
+  it("gives the deadline a caller names to that caller alone, up to 30 s", async () => {
+    const reach = (timeoutMs: number) =>
+      createGuardedFetch({
+        lookup: lookupFrom({ "public.test": [PUBLIC] }),
+        ca: certificate.cert,
+        dial: () => ({ host: "127.0.0.1", port: originPort }),
+        timeoutMs,
+      });
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    onTestFinished(() => {
+      timeout.mockRestore();
+    });
+    await reach(20_000)("https://public.test/");
+    await at("/");
+    await expect(
+      reach(200)("https://public.test/stall-headers"),
+    ).rejects.toMatchObject({
+      reason: "timeout",
+      message: "public.test took over 0.2 s",
+    });
+    expect(timeout.mock.calls).toEqual([[20_000], [5000], [200]]);
+    for (const refused of [0, 30_001, 1.5])
+      expect(() => createGuardedFetch({ timeoutMs: refused })).toThrow(
+        RangeError,
+      );
+  });
+
   it("connects to the checked address itself, so no second lookup can rebind it", async () => {
     let lookups = 0;
     const pinned = createGuardedFetch({

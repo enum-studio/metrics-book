@@ -106,7 +106,8 @@ anything it reads to any internet host. This includes request data and process
 credentials (`apps/cli/src/metrics_book/secrets/core.yml`): `DATABASE_URL`,
 `AUDIT_DATABASE_URL` (forged audit rows), `AUTH_SECRET`, `GITHUB_REVIEW_TOKEN`,
 `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_SECRET`, `OIDC_CLIENT_SECRET`,
-`VICTORIAMETRICS_PASSWORD`, and the selected `OPENAI_API_KEY` or `GEMINI_API_KEY`.
+`VICTORIAMETRICS_PASSWORD`, the selected `OPENAI_API_KEY` or `GEMINI_API_KEY`,
+and, where Ask AI asks Claude, `ANTHROPIC_API_KEY`.
 `MIGRATOR_DATABASE_URL` permits schema changes during migration startup;
 the server starts without it (`apps/api/Dockerfile`, final `CMD`).
 Under Infisical, api's uid can still read the mounted machine identity after
@@ -14421,6 +14422,14 @@ before.
   `ask_in_search_forget`, which takes rows older than 90 days only, so it cannot
   open a limit. `ask_in_search_reserve` refuses a transaction stricter than read
   committed, which would not see what was held while it waited.
+- The key is the operator's own, and only the api container starts with it:
+  `ANTHROPIC_API_KEY` where Ask AI asks Claude; `OPENAI_API_KEY` or
+  `GEMINI_API_KEY` where it asks those, which `jobs` gets only for search
+  (`also_when` in `core.yml`). It is a named value in the api process, so a
+  compromised api holds it.
+- The model call may wait 20 seconds for its answer. The guarded fetcher takes
+  that deadline from its caller, up to 30 seconds; every other caller keeps 5,
+  and connecting has 5 whoever asks.
 - What is stored: per call the person's id, provider, model, token counts, cost,
   purpose and request id, never the question's text, kept 90 days. A person
   reads only their own total. An administrator reads totals per person, by

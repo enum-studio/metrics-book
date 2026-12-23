@@ -10,6 +10,31 @@ export type AskSettings = {
   model: string;
 };
 
+/** The variable that holds each provider's key (core.yml). */
+const KEY_NAMES = {
+  anthropic: "ANTHROPIC_API_KEY",
+  openai: "OPENAI_API_KEY",
+  gemini: "GEMINI_API_KEY",
+} as const;
+
+/**
+ * The operator's key for the chosen provider, or null: none is set, and Ask AI
+ * answers that it is unavailable. It goes into one request header as it is, so
+ * a value that could not is a start-up error that names the variable, never
+ * the value.
+ */
+export function readAskKey(
+  settings: AskSettings,
+  environment: Record<string, string | undefined>,
+): string | null {
+  const name = KEY_NAMES[settings.provider];
+  const key = environment[name];
+  if (key === undefined || key === "") return null;
+  if (!/^[!-~]+$/.test(key))
+    throw new Error(`${name} must be one header value of visible ASCII`);
+  return key;
+}
+
 const STACK = projectFileValidator<{ ask_in_search?: AskSettings }>({
   type: "object",
   properties: {
