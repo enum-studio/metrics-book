@@ -85,7 +85,7 @@ def cast_advice(column: str, declared: str) -> str:
     if kind == "RANGE":
         return (
             f"select {written('range_start({})')} and {written('range_end({})')} as "
-            "two columns"
+            "two columns" + (", with ifnull around an open end" if array else "")
         )
     if kind == "INTERVAL":
         return (

@@ -70,7 +70,7 @@ A run adds to the served run's incremental marts. When it cannot, it refuses wit
 |---|---|
 | The project moved from `duckdb` to `bigquery` | Run with `{"full_refresh": true}` |
 | The BigQuery table or dataset was deleted | Restore it. BigQuery keeps it for seven days by default |
-| The server's volumes are new or not mounted | Mount or restore them. The BigQuery datasets stay until another run is published |
+| The server's volumes are new or not mounted | Mount or restore them. The BigQuery datasets stay until another run is published. If a volume is gone for good, first copy the marts the message names into a dataset of your own |
 
 `{"full_refresh": true}` is also the last way on in the other two cases. **It builds every incremental model from nothing. Rows that the sources no longer hold are then gone.** A mart with `full_refresh: false` in its config keeps its rows, so take that setting out first if its table is the missing one.
 

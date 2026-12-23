@@ -150,17 +150,18 @@ def dbt_datasets(
 def keeps_rows(
     manifest: Mapping[str, object], *, full_refresh: bool
 ) -> tuple[str, ...]:
-    """The incremental marts dbt adds to. With full_refresh it builds each one from
-    nothing, but for one whose own config says `full_refresh: false`."""
+    """The incremental marts dbt adds to. It builds the others from nothing: a
+    mart's own `full_refresh` decides, and the run's where it has none (dbt's
+    should_full_refresh)."""
     nodes: Any = manifest["nodes"]
-    return tuple(
-        name
-        for unique_id, name in manifest_mart_nodes(
-            manifest, materialized="incremental"
-        ).items()
-        if not full_refresh
-        or (nodes[unique_id].get("config") or {}).get("full_refresh") is False
-    )
+    kept = []
+    for unique_id, name in manifest_mart_nodes(
+        manifest, materialized="incremental"
+    ).items():
+        own = (nodes[unique_id].get("config") or {}).get("full_refresh")
+        if not (full_refresh if own is None else own):
+            kept.append(name)
+    return tuple(kept)
 
 
 def sort_keys(manifest: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
@@ -273,9 +274,11 @@ class CloudBuildWarehouse:
                 rule="A run adds to the served run's incremental marts. The server "
                 f"serves nothing, though run {published[0].run_id} was published, so "
                 "a volume of the marts or of anfra's config is new or not mounted.",
-                suggestion="Mount or restore both volumes. BigQuery keeps the "
-                "datasets of the published runs until another run is published. "
-                f"{cloud_sql.REBUILD}",
+                suggestion="Mount or restore both volumes. Any BigQuery dataset of a "
+                "published run stays until another run is published. If a volume is "
+                f"gone for good, first copy {', '.join(sorted(keeping))} from "
+                f"{run_schema(published[0].run_id)}, if BigQuery has it, into a "
+                f"dataset of your own. {cloud_sql.REBUILD}",
             )
         return []
 

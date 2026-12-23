@@ -81,7 +81,7 @@ No backup covers the cloud warehouse; reloading cannot recover rows a source has
 
 A build starts from the served run's dataset: its incremental marts are copied into the new run's before dbt starts.
 So a run whose tests or copy failed, or that was rolled back, is never built on.
-If the served dataset has lost such a mart, or if nothing is served though runs were published, the run refuses with `build.served_mart_missing` before it builds, because building the mart from nothing would drop every row its sources no longer hold.
+If the served dataset has lost such a mart, or if nothing is served though runs were published and the project has an incremental mart, the run refuses with `build.served_mart_missing` before it builds, because building the mart from nothing would drop every row its sources no longer hold.
 It refuses before the load where a run built the same commit before.
 A person then restores what is missing, or runs with `full_refresh`.
 The dataset of a run goes when its sealed generation does, and a failed run's goes when the next build starts.

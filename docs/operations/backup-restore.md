@@ -777,7 +777,10 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    The `warehouse` database is empty: this app backup contains no warehouse
    data. Rebuild it from the reviewed project's sources by running the declared
    load and transform jobs through `mbr run <job>` in the recovered jobs image,
-   then its declared publish job. Reconcile business totals before opening
+   then its declared publish job. A project that builds in BigQuery refuses this
+   with `build.served_mart_missing` when it has an incremental mart: first save the
+   old rows, as `serving-state.md` says under "A project that builds in BigQuery".
+   Reconcile business totals before opening
    traffic. Verify provider sign-in, audit writes and a recorded job, then direct
    the reverse proxy to the recovered loopback API and resume scheduled jobs.
 

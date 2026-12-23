@@ -63,7 +63,7 @@ or `cluster_by` on the date: the copy into DuckDB sorts by those, and reads no
 order from the select.
 `dbt_rules`, which `mb check` runs, refuses a mart whose name starts with a
 prefix in `models.date_ordered_prefixes` (`fct_` by default) and that has
-neither `sorted_by` nor a final `order by`. A project sets
+none of the settings above for its warehouse. A project sets
 its own prefixes, turns the rule off, or waives one model in
 `conventions.yml`. Unset, `models.date_ordered_prefixes` follows the
 project's fact-mart prefix in `models.prefixes.marts`: a project that renamed

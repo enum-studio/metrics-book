@@ -26,6 +26,7 @@ from metrics_book_runner.warehouses.cloud_build import (
     PREPARE_STEP,
     CloudBuildWarehouse,
     dbt_datasets,
+    keeps_rows,
     serve_half,
     sort_keys,
 )
@@ -145,6 +146,21 @@ def test_a_mart_the_served_generation_does_not_hold_is_not_copied(shop: Shop) ->
         },
     }
     assert shop.warehouse._to_copy(context, first, manifest) == ["fct_orders"]
+
+
+@pytest.mark.parametrize("run", [False, True])
+@pytest.mark.parametrize(("own", "kept"), [(None, None), (True, False), (False, True)])
+def test_a_marts_own_full_refresh_decides_before_the_runs(
+    own: bool | None, run: bool, kept: bool | None
+) -> None:
+    node = mart_node("fct_orders", [], package="shop", materialized="incremental")
+    node["config"]["full_refresh"] = own
+    manifest = {
+        "metadata": {"project_name": "shop"},
+        "nodes": {"model.shop.fct_orders": node},
+    }
+    expected = not run if kept is None else kept
+    assert bool(keeps_rows(manifest, full_refresh=run)) is expected
 
 
 def test_a_failed_test_leaves_what_is_served_and_is_no_start(shop: Shop) -> None:
@@ -329,6 +345,8 @@ def test_a_lost_serving_volume_never_costs_the_old_rows(
         context.warehouse.refuse_unreadable_served_generation(context)
     assert refused.value.code == "build.served_mart_missing"
     assert second in str(refused.value)
+    # What a person can save before the last way on.
+    assert f"copy fct_orders from {run_schema(second)}" in str(refused.value)
     failed = shop.failed(WarehouseRefusal)
     assert BUILD_STEP not in shop.step_names(failed)
     assert kept <= shop.cloud.runs()

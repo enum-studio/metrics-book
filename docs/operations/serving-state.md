@@ -272,7 +272,9 @@ fresh volume, the marts volume holds none of the runs the anfra config volume
 names. That happens when build and marts move to fresh volumes and anfra config
 keeps its old one. Give anfra config a fresh volume too, together with build and
 marts, and run the chain again: it starts from an empty lake. Or mount the marts
-volume that holds the runs. When the marts volume still holds another kept run,
+volume that holds the runs. **On a project that builds in BigQuery, do not
+start with a fresh anfra config volume first:** save the old rows as "A project that
+builds in BigQuery" below says. When the marts volume still holds another kept run,
 only the served one is gone: treat it as an incident and restore the marts
 volume from a backup, since an empty lake would drop rows the kept runs still
 have.
@@ -373,6 +375,16 @@ sources no longer hold would be gone.
 `{"full_refresh": true}` ends the first three. A person decides it: it builds **every**
 incremental model from nothing. A mart with `full_refresh: false` in its config keeps
 its rows, so if its own table is missing, that setting has to go first.
+
+**When a volume is gone for good, save the old rows before that run.** The dataset
+`marts__<run>` of the last published run may hold the only copy, and it is dropped once
+another run is published. The refusal names the dataset and the marts. Copy those tables
+in BigQuery into a dataset of your own, with a name that does not start with `marts__`.
+The core never touches it. Then run with `{"full_refresh": true}`, and bring the rows
+back with a source that reads your copy.
+
+A new commit is not held to the table it no longer needs. Commit the change first: an
+image built from uncommitted files carries the old commit's id, and is judged as it.
 
 A restored copy of the app database has the installation id of the stack it came
 from. Never let it use the same Google Cloud project: each stack would drop the run

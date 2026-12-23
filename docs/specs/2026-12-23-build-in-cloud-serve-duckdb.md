@@ -146,7 +146,8 @@ the numbers. `duckdb` gets this by restoring the served catalog before every bui
 - With nothing served and no run ever published, nothing is copied. **With nothing served
   though runs were published, the run refuses** when the project has an incremental mart:
   a volume of the server is new or not mounted, and the datasets of the published runs
-  may hold the only copy of the old rows. They stay until another run is published.
+  may hold the only copy of the old rows. They stay until another run is published. The
+  refusal names the dataset and the marts to save before a `full_refresh`.
 - **A missing table refuses.** When the served generation holds a mart that is
   `incremental` now and `marts__<served>` has no such table, the run refuses with
   `build.served_mart_missing`, naming the mart. Building it in full without a word would
@@ -193,7 +194,7 @@ On `duckdb`, `lake_prepare` runs before dbt. Here it runs after, for two reasons
 failed build costs the server nothing, and no project code runs between the restore
 and the seal.
 
-The protocol's `fill_lake(context, manifest)` takes the place of `maintain_lake`, which
+The protocol's `fill_lake(context, manifest_path)` takes the place of `maintain_lake`, which
 `duckdb` runs under that name. `prepare_lake` gets the project as dbt parsed it and the
 nodes it will build, so every warehouse has the `dbt select` step, and records the served
 run it copied from. `fill_lake` refuses when the lake would be restored from another.
