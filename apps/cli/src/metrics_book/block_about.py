@@ -19,6 +19,8 @@ from metrics_book.quality.templates import Section, Template, applies
 
 # The most blocks a quality detail names.
 NAMED_MOST = 5
+# The key of a block's row that is no section: the press its question needs.
+OPENS = "opens"
 
 
 @cache
@@ -57,7 +59,7 @@ class Block:
         return f"{self.kind}{called} at {self.place}"
 
     @property
-    def rows(self) -> list[dict[str, str]]:
+    def rows(self) -> list[dict[str, Any]]:
         return list(self.inputs.get("about", []))
 
 
@@ -123,6 +125,22 @@ class Served(list[list[dict[str, Any]]]):
     a block's inputs, and these are words: it leaves them as they are."""
 
 
+def _served(
+    written: Sequence[Mapping[str, Any]], sections: Sequence[Section]
+) -> list[list[dict[str, Any]]]:
+    """The rows as a page's are served, with `opens` on its row's question."""
+    return [
+        [
+            {**entry, OPENS: row[OPENS]}
+            if OPENS in row and entry["section"] == "question"
+            else entry
+            for entry in entries
+        ]
+        for row in written
+        for entries in page_about.served([row], sections)
+    ]
+
+
 def compiled_sections(page: Page, template: Template) -> list[dict[str, Any]]:
     """The page's sections with each block's `about:` rows as the api serves them.
     A block without the key is as the file wrote it."""
@@ -131,7 +149,7 @@ def compiled_sections(page: Page, template: Template) -> list[dict[str, Any]]:
         if kind not in data_blocks() or "about" not in inputs:
             return inputs
         sections = allowed(template, tags_of(page, kind))
-        rows = page_about.served(inputs["about"], sections)
+        rows = _served(inputs["about"], sections)
         rest = {key: value for key, value in inputs.items() if key != "about"}
         return {**rest, "about": Served(rows)} if rows else rest
 

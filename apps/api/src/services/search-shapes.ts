@@ -23,6 +23,12 @@ export const searchAnchor = z.object({
     .object({ path: z.string(), title: z.string() })
     .optional()
     .describe("The page a block is on; only blocks carry it."),
+  opens: z
+    .object({ split: z.string(), key: z.string() })
+    .optional()
+    .describe(
+      "The press the asked question needs on a block: the table split by `split`, held in `filters` and the page's address under `key`.",
+    ),
   score: z.number(),
   from_template: z.boolean(),
 });

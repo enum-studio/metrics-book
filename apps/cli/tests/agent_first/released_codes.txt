@@ -394,6 +394,7 @@ ops.write_uncertain
 page.many_queries
 page.too_many_queries
 pages.about_missing
+pages.about_opens_not_offered
 pages.about_repeated
 pages.about_too_many
 pages.about_unknown_section

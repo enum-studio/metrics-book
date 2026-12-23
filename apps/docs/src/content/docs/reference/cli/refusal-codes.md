@@ -106,6 +106,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.column_role_repeated` | current |
 | `pages.statement_fact` | current |
 | `pages.about_missing` | current |
+| `pages.about_opens_not_offered` | current |
 | `pages.about_unknown_section` | current |
 | `pages.about_repeated` | current |
 | `pages.about_too_many` | current |
@@ -1277,6 +1278,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `pages.about_opens_not_offered` added. A question's `opens:` in a
+  block's `about:` names no split its table offers.
 - 2026-12-23: `pages.block_about_missing`, `pages.block_question_repeated`,
   `pages.block_title_repeated` and `pages.block_title_missing` added for a data
   block's `title` and `about:`. All warn; `pages.block_about_missing` refuses for

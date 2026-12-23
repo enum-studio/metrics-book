@@ -10,7 +10,7 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
-from metrics_book.block_about import data_blocks
+from metrics_book.block_about import compiled_sections, data_blocks
 from metrics_book.cli import app
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.render import render
@@ -20,6 +20,7 @@ from metrics_book.project import ProjectError
 from metrics_book.project.pages import block_catalog, load_pages
 from metrics_book.quality.build import quality_document, quality_json
 from metrics_book.quality.score import gaps, resource_scores
+from metrics_book.quality.templates import Documentation
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.block_about import check_block_about
 from metrics_book.semantic_rules.pages import check_pages
@@ -492,3 +493,73 @@ def test_the_agent_guidance_holds_the_block_sections_a_project_sets(
     assert "## Block documentation" in text
     assert '"id": "known_gaps"' in text
     assert '"block:table"' in text
+
+
+MANAGER = {"split": "partners.account_manager"}
+SPLIT = {
+    "rows": ["partners.country", "partners.account_manager"],
+    "dataset": "sales",
+    "columns": ["number_of_partners"],
+}
+OPENS = {
+    "question": "Who manages our partners?",
+    "opens": {"split": "partners.account_manager"},
+}
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"opens": MANAGER, "decision": "Where to go next."},
+        {**ASKS, "opens": {}},
+        {**ASKS, "opens": {"split": ""}},
+        {**ASKS, "opens": {**MANAGER, "period": "last_7_days"}},
+        {**ASKS, "opens": "partners.account_manager"},
+    ],
+)
+def test_the_schema_holds_opens_to_a_split_beside_a_question(
+    page_project: Path, row: dict[str, Any]
+) -> None:
+    page(page_project, {"table": {**SPLIT, "about": [row]}})
+    with pytest.raises(ProjectError):
+        load_pages(page_project)
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"table": {**SPLIT, "about": [{**ASKS, "opens": {"split": "partners.name"}}]}},
+        table(about=[{**ASKS, "opens": {"split": "partners.country"}}]),
+        tiles(about=[{**ASKS, "opens": {"split": "partners.country"}}]),
+    ],
+)
+def test_opens_names_a_split_the_table_offers(
+    page_project: Path, block: dict[str, Any]
+) -> None:
+    page(page_project, block)
+    [problem] = findings(page_project)
+    assert (problem.code, problem.severity) == (
+        "pages.about_opens_not_offered",
+        "error",
+    )
+
+
+def test_opens_is_served_with_its_question_and_keeps_the_block_answered(
+    page_project: Path,
+) -> None:
+    page(
+        page_project,
+        {"table": {**SPLIT, "about": [{**OPENS, "decision": "Where to go next."}]}},
+    )
+    assert findings(page_project) == []
+    [loaded] = load_pages(page_project)
+    [section] = compiled_sections(loaded, Documentation().template("block"))
+    [[question, decision]] = section["blocks"][0]["table"]["about"]
+    assert question["opens"] == {"split": "partners.account_manager"}
+    assert "opens" not in decision
+
+
+def test_no_project_section_takes_the_name_opens(page_project: Path) -> None:
+    template(page_project, sections=[{"name": "Opens"}])
+    with pytest.raises(RefusalError):
+        load_conventions(page_project)

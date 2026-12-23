@@ -3236,7 +3236,7 @@ export function createPageMarkdown(deps: Deps) {
               : blockMarkdown(
                   inputs,
                   { hint: hint?.text, body: rendered.text },
-                  { inline: cell, line: lineStart },
+                  { inline: cell, line: lineStart, code },
                 ),
           definitions: [...(hint?.definitions ?? []), ...rendered.definitions],
         };

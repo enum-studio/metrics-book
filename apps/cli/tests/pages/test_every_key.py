@@ -69,7 +69,8 @@ def documented(schema: dict[str, Any], at: str = "#") -> Iterator[tuple[str, str
     schema, at = resolved(schema, at)
     for key, value in schema.get("properties", {}).items():
         yield at, key
-        yield from documented(value, f"{at}/{key}")
+        # The pointer a `$ref` names, so one schema is one form however reached.
+        yield from documented(value, f"{at}/properties/{key}")
     if isinstance(schema.get("items"), dict):
         yield from documented(schema["items"], f"{at}/items")
     for form in FORMS:
@@ -86,7 +87,7 @@ def written(
         for key, each in schema.get("properties", {}).items():
             if key in value:
                 yield at, key
-                yield from written(each, value[key], f"{at}/{key}")
+                yield from written(each, value[key], f"{at}/properties/{key}")
     if isinstance(value, list) and isinstance(schema.get("items"), dict):
         for each in value:
             yield from written(schema["items"], each, f"{at}/items")

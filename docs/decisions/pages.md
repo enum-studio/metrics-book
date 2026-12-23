@@ -1072,6 +1072,11 @@ asked of a block is the sixth documentation type, `documentation.block`.
 This stops being right when projects need a different weight for blocks than
 for a page's own sections.
 
+A question may carry `opens: {split}`, the one press a table needs (T4). Only a
+split is named: a period is the reader's to pick, and no other choice of a
+block has been asked for. It lives inside `about:`, so every rule for a block's
+words covers it and a saved block keeps its key.
+
 ## A reader chooses a chart's step
 
 A trend opens on the step its author set, and a menu beside Chart and Table

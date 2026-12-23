@@ -76,9 +76,28 @@ refuse both keys.
 | `title` | 1 to 32 characters on one line. A small heading above the block, the same whatever draws it |
 | `about` | 1 or more rows, at most 5 with a question |
 | `question` | 1 to 200 characters on one line, ending with `?` |
+| `opens` in a row with a question | `{split: <dimension>}`, one of the dimensions in the table's `rows` list, where the answer needs that button. A period is never named |
 | any other key in a row | a [documentation section for blocks](/docs/guides/conventions/#what-a-block-documents), one line of at most 500 characters |
 
 Write what a colleague would type rather than the metric's name, only what the block answers as it opens or after one of its own buttons, and no figure. Another word for a metric or a value, such as Facebook for Meta, belongs in the definition. Leave `title` out where the section's title already names the block. An agent may draft a block's questions for a person to review, and never makes up a `decision` or an `action`.
+
+A table that offers several `rows` often answers a question only after one
+press. Name it:
+
+```yaml
+- table:
+    about:
+      - question: Which brands come back most?
+        opens: { split: products.brand }
+    rows: [products.category, products.brand]
+    columns: [return_rate_value]
+```
+
+`mb check` refuses a split the table does not offer
+(`pages.about_opens_not_offered`). A search hit for that question carries
+`opens: {split, key}`, where `key` is the name the choice goes by in `filters`
+and the page's address. A reader who is not offered the split gets the block
+without its words, and so without `opens`.
 
 `get_page` and the Markdown export head each block with its `title` and list
 what its `about:` says under it, so an agent knows what each part is for.

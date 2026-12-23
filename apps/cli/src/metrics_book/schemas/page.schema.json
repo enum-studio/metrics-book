@@ -351,8 +351,24 @@
                 "pattern": "^(?:[^\\s\\x00-\\x1f\\x7f-\\x9f][^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*)?\\?$(?!\\n)",
                 "patternErrorMessage": "a question is one line that ends with ?",
                 "suggestion": "Write the question a colleague would type, on one line, ending with ?."
+              },
+              "opens": {
+                "description": "The press the question needs: the split of a table's rows it is answered by, where that is not the one the table opens on. A period is never named: the reader picks those.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["split"],
+                "properties": {
+                  "split": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "One of the dimensions in the table's rows list, as written there.",
+                    "examples": ["products.brand"]
+                  }
+                },
+                "examples": [{ "split": "products.brand" }]
               }
             },
+            "dependentRequired": { "opens": ["question"] },
             "additionalProperties": {
               "$ref": "#/properties/about/items/additionalProperties"
             }

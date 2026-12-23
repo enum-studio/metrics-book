@@ -1,4 +1,5 @@
 import type { CatalogPage } from "../access/page-catalog.js";
+import { opensOf } from "./block-opens.js";
 
 // A data block in a page's Markdown opens with its own words
 // (docs/specs/2026-12-23-questions-on-blocks.md, D7): its title as its
@@ -13,12 +14,18 @@ type Format = {
   inline: (text: string) => string;
   /** The same where it opens a line. */
   line: (text: string) => string;
+  /** A value in a code span. */
+  code: (value: string) => string;
 };
 
-/** A row as a list item: its question, then each other section under its name. */
+/**
+ * A row as a list item: its question, with the filter that answers it where
+ * that takes a press, then each other section under its name.
+ */
 function rowLines(
+  inputs: Inputs,
   row: NonNullable<Inputs["about"]>[number],
-  { inline, line }: Format,
+  { inline, line, code }: Format,
 ): string[] {
   const asked = row.find(
     ({ section, origin }) => section === "question" && origin === "core",
@@ -26,9 +33,16 @@ function rowLines(
   const rest = row
     .filter((entry) => entry !== asked)
     .map(({ name, text }) => `${inline(name)}: ${inline(text)}`);
-  return asked === undefined
-    ? rest.map((each) => `- ${each}`)
-    : [`- ${line(asked.text)}`, ...rest.map((each) => `  - ${each}`)];
+  if (asked === undefined) return rest.map((each) => `- ${each}`);
+  const press = opensOf({ table: inputs }, asked.opens?.split);
+  const filter =
+    press === undefined
+      ? ""
+      : ` Opens with \`filters\` ${code(JSON.stringify({ [press.key]: [press.split] }))}.`;
+  return [
+    `- ${line(asked.text)}${filter}`,
+    ...rest.map((each) => `  - ${each}`),
+  ];
 }
 
 /**
@@ -47,7 +61,7 @@ export function blockMarkdown(
   const rows = inputs.about ?? [];
   return [
     title === undefined ? "" : `### ${format.inline(title)}`,
-    rows.flatMap((row) => rowLines(row, format)).join("\n"),
+    rows.flatMap((row) => rowLines(inputs, row, format)).join("\n"),
     hint ?? "",
     title === undefined ? body : body.replaceAll(/^### /gmu, "#### "),
   ]
