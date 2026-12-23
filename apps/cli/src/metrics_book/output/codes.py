@@ -42,6 +42,7 @@ WAREHOUSE_SCHEDULE_BUDGET: Final = "warehouse.schedule_budget"
 WAREHOUSE_DROPS_INVALID: Final = "warehouse_drops.invalid"
 WAREHOUSE_BUILD_NOT_READY: Final = "warehouse.build_not_ready"
 WAREHOUSE_SWITCH: Final = "warehouse_switch"
+COPY_TYPE_REFUSED: Final = "copy.type_refused"
 DBT_PACKAGES_LOCKED: Final = "dbt_packages_locked"
 DBT_CHILD_TIMEOUT: Final = "dbt_child_timeout"
 DBT_LINT_COMPILE: Final = "dbt_lint_compile"
@@ -1310,6 +1311,7 @@ BRAND: Final = tuple(
             "conventions.",
             "perf_",
             "warehouse",
+            "copy.",
             "export_",
             "dbt_",
             "dialect_",

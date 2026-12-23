@@ -1,5 +1,6 @@
 """The rules for lake marts: file count, `sorted_by`, lake options and partitions
-(docs/specs/2026-12-09-ducklake-marts.md, D16 and D17)."""
+(docs/specs/2026-12-09-ducklake-marts.md, D16 and D17), and the column types the
+copy from BigQuery takes (docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md, D6)."""
 
 from dataclasses import replace
 from pathlib import Path
@@ -10,7 +11,11 @@ import pytest
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.load import ExceptionRecord
 from metrics_book.conventions.model import DEFAULTS
-from metrics_book.dbt_rules.rules import file_layout_failures, manifest_failures
+from metrics_book.dbt_rules.rules import (
+    Failure,
+    file_layout_failures,
+    manifest_failures,
+)
 from metrics_book.marts import MartLayout
 
 MIB = 1024 * 1024
@@ -279,3 +284,99 @@ def test_partition_by_outside_marts_is_another_warehouses_own_key() -> None:
         adapter="bigquery",
     )
     assert rule(found, "dbt_rules.partition_outside_marts") == []
+
+
+def typed(
+    declared: dict[str, str | None], *, adapter: str = "bigquery", folder: str = "marts"
+) -> list[Failure]:
+    found = manifest(adapter=adapter, folder=folder)
+    (node,) = found["nodes"].values()
+    node["columns"] = {
+        name: {"name": name, "data_type": kind} for name, kind in declared.items()
+    }
+    return [
+        failure
+        for failure in manifest_failures(found, Path("."))
+        if failure.rule_id == "copy.type_refused"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("declared", "suggested"),
+    [
+        ("bignumeric", "NUMERIC(p, s)"),
+        ("BIGDECIMAL(40, 2)", "NUMERIC(p, s)"),
+        ("struct<a int64>", "TO_JSON_STRING"),
+        ("array<struct<a int64>>", "TO_JSON_STRING"),
+        ("array", "INT64"),
+        ("range<date>", "RANGE_START"),
+        ("interval", "EXTRACT"),
+        ("geography", "ST_ASTEXT"),
+        ("numeric(20, 12)", "at most 9"),
+        ("varchar", "STRING"),
+    ],
+)
+def test_a_bigquery_mart_column_the_copy_cannot_take_is_refused(
+    declared: str, suggested: str
+) -> None:
+    (failure,) = typed({"amount": declared})
+
+    assert failure.subject == f"{MART}.amount"
+    assert failure.file.endswith(f"{MART}.sql")
+    refusal = failure.refusal
+    assert refusal is not None
+    assert refusal.code == "copy.type_refused"
+    assert refusal.field == f"{MART}.amount"
+    assert refusal.value == declared
+    assert "into DuckDB" in refusal.rule
+    assert suggested in str(refusal.suggestion)
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [
+        "int64",
+        "integer",
+        "float64",
+        "bool",
+        "string",
+        "bytes",
+        "date",
+        "time",
+        "datetime",
+        "timestamp",
+        "numeric",
+        "numeric(10, 2)",
+        "json",
+        "array<string>",
+        None,
+    ],
+)
+def test_a_bigquery_mart_column_the_copy_takes_passes(declared: str | None) -> None:
+    assert typed({"amount": declared}) == []
+
+
+@pytest.mark.parametrize("parent", [{}, {"buyer": None}])
+def test_nested_fields_declare_a_struct_and_are_refused_once(
+    parent: dict[str, str | None],
+) -> None:
+    (failure,) = typed(parent | {"buyer.id": "int64", "buyer.name": "string"})
+
+    assert failure.subject == f"{MART}.buyer"
+    assert failure.refusal is not None
+    assert failure.refusal.value == "STRUCT"
+
+
+def test_nested_fields_of_a_refused_parent_are_not_reported_again() -> None:
+    (failure,) = typed({"buyer": "struct", "buyer.id": "int64"})
+
+    assert failure.subject == f"{MART}.buyer"
+
+
+def test_only_marts_of_a_bigquery_project_are_held_to_the_copy_s_types() -> None:
+    refused: dict[str, str | None] = {"amount": "bignumeric", "shape": "geography"}
+
+    assert len(typed(refused)) == 2
+    assert typed(refused, adapter="duckdb") == []
+    assert typed(refused, adapter="snowflake") == []
+    assert typed(refused, folder="intermediate") == []

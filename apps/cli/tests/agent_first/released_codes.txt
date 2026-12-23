@@ -223,6 +223,7 @@ conventions.invalid
 conventions.required_section_off
 conventions.stale
 conventions.unknown
+copy.type_refused
 curation.invalid_home
 curation.item_replaced
 curation.target_unavailable

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from dbt_rules_support import write_project
 
+from metrics_book.checks.findings import split_findings
 from metrics_book.checks.syncs import project_of
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import Conventions
@@ -103,6 +104,34 @@ def test_a_project_that_keeps_the_rules_prints_nothing(
 
     assert main([str(project)]) == 0
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("house_style", [False, True])
+def test_a_bigquery_mart_of_a_refused_type_is_a_finding_with_its_code(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], house_style: bool
+) -> None:
+    project = write_project(
+        tmp_path / "acme" / "transform",
+        {
+            "models/marts/fct_events.sql": "select 1 as amount\n",
+            "models/marts/fct_events.yml": "models:\n"
+            "  - name: fct_events\n"
+            "    config: {contract: {enforced: true}}\n"
+            "    columns:\n"
+            "      - {name: amount, data_type: bignumeric}\n",
+        },
+    )
+    (project.parent / "stack.yml").write_text("warehouse:\n  type: bigquery\n")
+
+    assert main([str(project)], house_style=house_style) == 1
+
+    found, rest = split_findings(capsys.readouterr().out)
+    (finding,) = [each for each in found if each["code"] == "copy.type_refused"]
+    assert finding["file"] == str(project / "models/marts/fct_events.yml")
+    assert finding["field"] == "fct_events.amount"
+    assert finding["value"] == "bignumeric"
+    assert "NUMERIC" in str(finding["suggestion"])
+    assert "copy.type_refused" not in rest and "bignumeric" not in rest
 
 
 def test_a_project_dbt_cannot_be_set_up_for_is_a_failure_that_says_why(

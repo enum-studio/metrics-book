@@ -208,6 +208,13 @@
                     "maximum": 1440,
                     "description": "Budget for scheduled billable jobs per UTC day, at most 1440."
                   },
+                  "max_copy_bytes_per_run": {
+                    "type": "integer",
+                    "minimum": 1073741824,
+                    "maximum": 10995116277760,
+                    "default": 53687091200,
+                    "description": "The most bytes of marts one run copies from BigQuery into DuckDB, from 1 GiB to 10 TiB. A run over it is refused before a row is read. Defaults to 50 GiB."
+                  },
                   "job_timeout_seconds": {
                     "type": "integer",
                     "minimum": 1,

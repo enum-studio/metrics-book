@@ -62,6 +62,7 @@ and add a line under Changes. Do not delete the row.
 | `chain_load_incomplete` | current |
 | `chain_skip_load_invalid` | current |
 | `conventions.required_section_off` | current |
+| `copy.type_refused` | current |
 | `kit.block.duplicate` | current |
 | `kit.block.foreign` | current |
 | `kit.block.missing` | current |
@@ -1262,6 +1263,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `copy.type_refused` added: `mb check` refuses a mart column of a
+  `bigquery` project whose declared type the copy into DuckDB cannot take.
 - 2026-12-23: `warehouse.build_not_ready` added: `mb check` refuses
   `warehouse.type: bigquery` and `snowflake` until building there and serving
   from DuckDB is ready. `warehouse_type_invalid` removed with the Postgres

@@ -21,6 +21,9 @@ from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.dbt_rules.adapter_traits import lake_marts
 from metrics_book.dbt_rules.projects import conventions_root
 from metrics_book.marts import MartLayout
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal
+from metrics_book.project.bigquery_types import LAKE_TYPES, lake_type
 from metrics_book.project.profile_settings import (
     column_profile,
     model_setting_problems,
@@ -64,6 +67,8 @@ class Failure:
     subject: str
     message: str
     rule_id: str | None = None
+    # Set when an agent can match the failure by a code.
+    refusal: Refusal | None = None
 
     def __str__(self) -> str:
         return f"{self.file}: {self.subject}: {self.message}"
@@ -116,6 +121,7 @@ def manifest_failures(
                     node, root, conventions=style, exceptions=model_exceptions
                 ),
                 *_contract_failures(node, root, conventions=style, excepted=excepted),
+                *_copy_type_failures(node, adapter, root),
                 *_date_order_failures(
                     node,
                     root,
@@ -365,6 +371,83 @@ def _contract_failures(
         if not column["data_type"]
     )
     return failures
+
+
+COPY_TYPE_RULE = (
+    f"The copy into DuckDB takes {', '.join(LAKE_TYPES)} and an ARRAY of one of these."
+)
+
+
+def _copy_type_failures(
+    node: Document, adapter: str | None, root: Path
+) -> list[Failure]:
+    """The declared types of a BigQuery mart that the copy would refuse, found
+    before a run spends anything."""
+    if adapter != "bigquery" or model_layer(node["fqn"]) != "marts":
+        return []
+    columns = {column["name"]: column for column in node["columns"].values()}
+    refused: dict[str, str] = {}
+    for name, column in columns.items():
+        parent, nested, _ = name.partition(".")
+        declared = column["data_type"]
+        if nested:
+            # A nested field makes its parent a STRUCT, declared or not.
+            if not columns.get(parent, {}).get("data_type"):
+                refused[parent] = "STRUCT"
+        elif declared and lake_type(declared) is None:
+            refused[name] = declared
+    failures = []
+    for name, declared in refused.items():
+        subject = f"{node['name']}.{name}"
+        suggestion = _copy_type_suggestion(name, declared)
+        failures.append(
+            Failure(
+                _file(node, root),
+                subject,
+                f"is {declared}, which the copy into DuckDB cannot take; {suggestion}",
+                codes.COPY_TYPE_REFUSED,
+                Refusal(
+                    codes.COPY_TYPE_REFUSED,
+                    subject,
+                    declared,
+                    COPY_TYPE_RULE,
+                    suggestion,
+                ),
+            )
+        )
+    return failures
+
+
+def _copy_type_suggestion(column: str, declared: str) -> str:
+    """The cast or the columns that would pass, in BigQuery's SQL."""
+    text = declared.upper().replace(" ", "").removeprefix("ARRAY<")
+    kind = re.split(r"[<(>]", text)[0]
+    if kind in ("BIGNUMERIC", "BIGDECIMAL"):
+        return (
+            f"cast it in the model to NUMERIC or NUMERIC(p, s), as in "
+            f"cast({column} as numeric)"
+        )
+    if kind in ("STRUCT", "RECORD"):
+        return (
+            "select each field as its own column of a plain type, or return the "
+            f"value as JSON with TO_JSON({column}) or as STRING with "
+            f"TO_JSON_STRING({column})"
+        )
+    if kind == "RANGE":
+        return (
+            f"select RANGE_START({column}) and RANGE_END({column}) as two columns "
+            "of plain types"
+        )
+    if kind == "INTERVAL":
+        return (
+            "select the parts you need as INT64 columns with EXTRACT, or a STRING "
+            f"with cast({column} as string)"
+        )
+    if kind == "GEOGRAPHY":
+        return f"return a STRING with ST_ASTEXT({column}) or ST_ASGEOJSON({column})"
+    if kind in ("NUMERIC", "DECIMAL"):
+        return "declare NUMERIC(p, s) with s at most 9 and p from s to s + 29"
+    return f"cast it in the model to one of {', '.join(LAKE_TYPES)}, or an ARRAY of one"
 
 
 DATE_ORDER_RULE = "models.date_ordered_prefixes"
