@@ -84,7 +84,7 @@ const tooManyAtOnce = (cause: unknown) =>
   new ServiceError(
     503,
     "unavailable",
-    "Too many calls about apps' work are running at once. Nothing was changed. Retry in 5 s.",
+    "Too many calls about apps' work are running at once. Retry in 5 s: a call may be repeated.",
     5,
     {
       field: "request",
