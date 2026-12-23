@@ -959,7 +959,9 @@ def check_writes(
                 f"Write {tests_path(d.name)}, and run mb actions test {d.name}.",
             )
 
-    def check_scope(d: WriteDefinition, does: str | None) -> None:
+    def check_scope(
+        d: WriteDefinition, does: str | None, operation: dict[str, Any] | None
+    ) -> None:
         """What a create or a read reaches is narrowed, or the file says why not."""
         doc = d.document
         within = {f["within"]: f["name"] for f in doc["fields"] if "within" in f}
@@ -981,19 +983,44 @@ def check_writes(
                 )
         if does not in ("create", "read") or "unscoped" in doc:
             return
+        # A GET and a DELETE carry no body, so only what is in their path is sent.
+        # A value the service never gets narrows nothing there.
+        # A handler has no operation of its own: it chooses what each call carries.
+        method = "POST" if operation is None else operation["method"]
+        path = "" if operation is None else operation.get("path", "")
+        sent = {
+            f["within"]
+            for f in doc["fields"]
+            if "within" in f
+            and (method not in ("GET", "DELETE") or f"{{{f['name']}}}" in path)
+        }
+
+        def narrow(attribute: str, otherwise: str) -> str:
+            if operation is None or attribute not in within:
+                return otherwise
+            return (
+                f"{method} sends no body, so what is typed in {within[attribute]} "
+                f"never reaches the service. Put {{{within[attribute]}}} in the path "
+                f"of {operation['operation']}, or say "
+                "unscoped: <why everyone with the role may>."
+            )
+
         entity = doc.get("entity")
         if entity is None:
-            if not within:
+            if not sent:
+                attribute = min(within or assigned, default="<assigned value>")
                 refuse(
                     d,
                     "unscoped",
                     "entity",
                     "missing",
                     f"A {does} with no entity has no row rule to narrow it, so it "
-                    "says within on a field, or unscoped with the reason",
-                    "Add within: "
-                    + (sorted(assigned)[0] if assigned else "<assigned value>")
-                    + " to a field, or unscoped: <why everyone with the role may>.",
+                    "says within on a field that is sent, or unscoped with the reason",
+                    narrow(
+                        attribute,
+                        f"Add within: {attribute} to a field, or "
+                        "unscoped: <why everyone with the role may>.",
+                    ),
                 )
         elif does == "create" and entity in dimensions:
             field = dimensions[entity]
@@ -1004,7 +1031,7 @@ def check_writes(
                 if b.name == field.owner or owner in b.models
                 for _, attribute in b.row_rules
             }
-            for attribute in sorted(ruled - within.keys()):
+            for attribute in sorted(ruled - sent):
                 refuse(
                     d,
                     "unscoped",
@@ -1012,8 +1039,11 @@ def check_writes(
                     entity,
                     f"The rows of {entity} are narrowed by {attribute}, and a new "
                     "one has no row to check yet",
-                    f"Add within: {attribute} to the field that holds it, or "
-                    "unscoped: <why everyone with the role may>.",
+                    narrow(
+                        attribute,
+                        f"Add within: {attribute} to the field that holds it, or "
+                        "unscoped: <why everyone with the role may>.",
+                    ),
                 )
 
     def check_result(d: WriteDefinition) -> None:
@@ -1210,7 +1240,7 @@ def check_writes(
                     "confirm: true",
                 )
             check_uses(d, does, operations)
-            check_scope(d, does)
+            check_scope(d, does, operation)
             check_result(d)
             if handled:
                 check_handler(d)

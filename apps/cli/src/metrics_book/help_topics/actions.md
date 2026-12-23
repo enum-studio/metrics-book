@@ -63,6 +63,11 @@ without an `entity`. So such an action says one of two things:
   such a value can type nothing.
 - **`unscoped: <why>`**: a sentence that says why everyone with a role in `roles` may.
 
+The core holds what may be typed, and the service must apply the value: a service that
+ignores the market it is sent lists every market. So a `within` counts only where its value
+is sent. A `GET` and a `DELETE` send no body, so there the field stands in the
+operation's path, as in `path: /markets/{market}/products`.
+
 `mb check` refuses one with neither (`actions.unscoped`). Where the rows of a create's
 `entity` are narrowed by several values, each needs its `within`.
 
@@ -186,12 +191,13 @@ covers, `policy_tags`, as declared in `access/policy_tags.yml`.
 
 The service answers with a list of objects, or with an object that holds the list under
 the result's name. The whole answer is refused where a row has a column that is not
-declared, a value has another type, or there are more than 1,000 rows. A missing value is
-empty. A `decimal` may be a number or exact text. A `timestamp` says its offset. Secrets
+declared, a value has another type, there are more than 1,000 rows, or the answer is over
+64 KiB. A list with many columns reaches 64 KiB first. A missing value is empty. A `decimal` may be a number or exact text. A `timestamp` says its offset. Secrets
 and tokens are taken out before anything is kept.
 
 ## Deleting
 
-A delete always asks first. `mb check` refuses one with `confirm: false`
+The screens ask before every delete. `mb actions run` does not, and the api does not refuse a
+delete nobody confirmed yet: that check comes with the api's half. `mb check` refuses one with `confirm: false`
 (`actions.delete_unconfirmed`) and a `DELETE` that leaves `confirm` out
 (`actions.confirm_required`).

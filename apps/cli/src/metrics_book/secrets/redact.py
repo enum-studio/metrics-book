@@ -20,10 +20,6 @@ def written_forms(value: str) -> set[str]:
 
 
 def redact(text: str, values: Iterable[str]) -> str:
-    return redactor(values)(text)
-
-
-def redactor(values: Iterable[str]) -> Callable[[str], str]:
     """Replaces every occurrence of each value of four or more characters.
 
     Shorter values are left alone: replacing every "on" or "42" would wreck a
@@ -31,6 +27,11 @@ def redactor(values: Iterable[str]) -> Callable[[str], str]:
     URL-encoded and JSON-escaped. Matches that overlap or touch become one
     span, so no part of either value is left beside the marker.
     """
+    return redactor(values)(text)
+
+
+def redactor(values: Iterable[str]) -> Callable[[str], str]:
+    """`redact` for many texts and the same values: their forms are listed once."""
     forms = sorted(
         {
             form

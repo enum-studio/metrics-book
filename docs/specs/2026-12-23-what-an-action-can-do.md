@@ -64,14 +64,14 @@ roles: [buyer]
 | `does:` | Starts from | What the core does for it |
 |---|---|---|
 | `create` | nothing; a table shows it above its rows | no row to check, so `within` holds a field to the values the person was given, as row rules do for a read |
-| `read` | a row, or nothing | may use only operations that read; shows the answer, which may be a `table` of at most 1,000 rows; kept 24 hours, as every result. No confirm from our own screens; from a drawing or an app's frame it asks, since what is typed leaves the stack |
+| `read` | a row, or nothing | may use only operations that read; shows the answer, which may be a `table` of at most 1,000 rows and 64 KiB; kept 24 hours, as every result. No confirm from our own screens; from a drawing or an app's frame it asks, since what is typed leaves the stack |
 | `update` | a row | a field with `current: products.price` starts with today's value, and the confirm dialog shows "100 to 120" |
 | `delete` | a row | always asks first, and names what goes. The api refuses one that does not carry the confirmation of those exact values, so the command line asks too |
 
 - **Left out, the core works it out.** An action on a record creates, changes or hides,
   and which one is known from each request. A `DELETE` operation is `delete`, anything else
-  is `update`. One thing changes for a project: a `DELETE` action without a confirm gets
-  one, and `mb upgrade` says so.
+  is `update`. Nothing changes for a project: `mb check` has refused a `DELETE` action
+  without `confirm: true` since the first release that had `DELETE`, so `mb upgrade` has no step.
 - **`uses: [create_product, add_picture]`** lists the operations the handler may call for
   this action, so a `read` cannot reach one that writes. An operation that reads by another
   method than `GET`, as a GraphQL query does, says `reads: true` in the connection.
@@ -356,7 +356,7 @@ signature was refused, or the call was. An agent can act on each.
 
 | Code | When | Kind |
 |---|---|---|
-| `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused after `mb upgrade` |
+| `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused. No `mb upgrade` step: `mb check` refused it before, under `actions.confirm_required` |
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |

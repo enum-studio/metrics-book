@@ -265,6 +265,9 @@ it("serves the actions it can run, and holds back one it cannot check yet", () =
       { name: "removes", ...base, confirm: true },
     ]);
     for (const wrong of [
+      // Not left out in silence: only a create or a read has no entity.
+      { ...base, entity: undefined },
+      { ...base, entity: undefined, does: "delete", confirm: true },
       { ...base, does: "update" },
       { ...base, does: "purge" },
       { ...base, starts_from: "a row" },

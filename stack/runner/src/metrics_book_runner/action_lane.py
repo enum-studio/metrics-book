@@ -182,10 +182,11 @@ def deliver_pending(
             if (
                 sent.began
                 and sent.reason in ("network", "timeout", "invalid")
-                and not descriptor.reads
+                and not declared.reads_only
             ):
-                # The answer is lost or does not read, not the request: a repeat
-                # could write twice.
+                # The answer is lost or cannot be read, not the request: a repeat
+                # could write twice. The action says whether it only reads. A GET
+                # does not: an update may well call one.
                 reason = "sender_failed"
             if reason is None and declared.result:
                 [(answer, carried)] = answers

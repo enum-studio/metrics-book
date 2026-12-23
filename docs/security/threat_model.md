@@ -12710,7 +12710,9 @@ A failed or timed-out child is reaped before its consumed send is marked failed;
 no automatic resend occurs after an uncertain destination response. Once the child
 has begun to write the request, a timeout, a broken connection or an answer it
 cannot read is recorded as `sender_failed`, which tells the person to check the destination first.
-`destination_unavailable` means that nothing was sent; a failed token request is one.
+`destination_unavailable` means that nothing was sent; a failed token request is one. For
+an action with `does: read` it also covers a lost answer, since a repeat changes nothing.
+The action's file decides that, never the method: an update may call a GET.
 
 A connection may hold up to eight secrets and say how each is sent (`auth`):
 named headers, Basic, a secret URL, a key in the query or an HMAC of the body, or
@@ -12735,12 +12737,15 @@ operation outside its `uses`, on whichever connection, and for `does: read` any 
 not read (a GET, or a POST with `reads: true`). It does not trust that `mb check` ran.
 The child also refuses a create that names a row and an update that names none. An
 action that declares a `result` gets the body of a 2xx answer inside the child only:
-`action_result.py` keeps the declared columns in their types, at most 1,000 rows and
-1 MiB, and takes out the run's secrets, its token, the header values made from them and
-their base64 and URL-encoded forms. An answer that breaks a rule is refused whole, and
+`action_result.py` keeps the declared columns in their types, at most 1,000 rows of an
+answer of at most 64 KiB (1 MiB once every empty cell is written out; a handler's result
+is at most 1 MiB too), and takes out the run's secrets, its token, the header values made from them, the token in a secret URL, a
+signing key without its `whsec_` and their base64 and URL-encoded forms. An answer that breaks a rule is refused whole, and
 the reason names no value. The database cannot keep a result yet, and the api serves no
 create, read, result or `within` until it checks them, so none of this reaches a person
-today. What remains: `reads: true` over a call that writes is a reviewed file's mistake.
+today. What remains: a read over a call that changes something, `reads: true` on a POST or
+a GET that is not one, is a reviewed file's mistake. So is a service that ignores the
+value of a `within`: the core holds only what may be typed.
 Proofs: `action_kinds_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`.
 
 **The boundary moved on 23 December 2026: project code runs beside the action child.**

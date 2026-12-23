@@ -122,6 +122,35 @@ def test_nothing_to_narrow_it_needs_a_reason(declared: Path, does: str) -> None:
     assert "within: markets" in problem.suggestion
     action(declared, does=does, entity=None, unscoped=WHY)
     assert codes(declared, "markets") == []
+    # Sent by the path of a GET, so the service can apply it.
+    operation(declared, "GET", path="/tasks/{market}")
+    action(declared, does=does, entity=None, fields=[MARKET])
+    assert codes(declared, "markets") == []
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+@pytest.mark.parametrize("entity", [ENTITY, None])
+def test_a_value_the_service_never_gets_narrows_nothing(
+    declared: Path, method: str, entity: str | None
+) -> None:
+    operation(declared, method)
+    action(declared, does="create", entity=entity, fields=[MARKET], confirm=True)
+    [problem] = found(declared, "markets")
+    assert problem.code == "actions.unscoped"
+    assert f"{method} sends no body" in problem.suggestion
+    assert "Put {market} in the path of create_task" in problem.suggestion
+    # One of two fields that hold the same value is enough.
+    operation(declared, method, path="/tasks/{market}")
+    second = {**MARKET, "name": "other"}
+    action(
+        declared, does="create", entity=entity, fields=[MARKET, second], confirm=True
+    )
+    assert codes(declared, "markets") == []
+
+
+@pytest.mark.parametrize("does", ["create", "read"])
+def test_a_value_in_the_body_reaches_the_service(declared: Path, does: str) -> None:
+    operation(declared, "POST", reads=True)
     action(declared, does=does, entity=None, fields=[MARKET])
     assert codes(declared, "markets") == []
 

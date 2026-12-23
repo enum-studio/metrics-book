@@ -1,9 +1,11 @@
 """What keeps a secret value out of a log tail, in any form a log writes it."""
 
 import json
+import random
 from urllib.parse import quote, quote_plus
 
-from metrics_book.secrets import redact
+from metrics_book.secrets import redact, redactor
+from metrics_book.secrets.redact import written_forms
 
 
 def test_redact_replaces_every_occurrence_of_every_value() -> None:
@@ -48,3 +50,33 @@ def test_redact_replaces_overlapping_and_adjacent_values_as_one() -> None:
     assert redact("abcdefghij", ["abcdef", "cdefghij"]) == "[redacted]"
     assert redact("[abcdwxyz]", ["abcd", "wxyz"]) == "[[redacted]]"
     assert redact("aaaaa", ["aaaa"]) == "[redacted]"
+
+
+def marked(text: str, values: list[str]) -> str:
+    """What `redact` promises, character by character and without a pattern."""
+    spans: list[tuple[int, int]] = []
+    for value in values:
+        for form in written_forms(value) if len(value) >= 4 else ():
+            for start in range(len(text)):
+                if text.startswith(form, start):
+                    spans.append((start, start + len(form)))
+    out, position = "", 0
+    for start, end in sorted(spans):
+        if start > position or not out:
+            out += text[position:start] + "[redacted]"
+        position = max(position, end)
+    return out + text[position:]
+
+
+def test_one_redactor_for_many_texts_does_what_redact_does_for_each() -> None:
+    draw = random.Random(7)
+    values = ["abab", "babcb", "a/b c", 'c"b\\a', "cc", "", "abab"]
+    clean = redactor(iter(values))
+    texts = ["", "abab", "ababcb"] + [
+        "".join(draw.choices('abc/ "\\%', k=draw.randrange(1, 60)))
+        + draw.choice([quote(value, safe="") for value in values])
+        for _ in range(500)
+    ]
+    for text in texts:
+        assert clean(text) == redact(text, values) == marked(text, values)
+    assert redactor(["on"])("port on") == "port on"
