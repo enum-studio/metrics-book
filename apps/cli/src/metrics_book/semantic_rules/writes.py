@@ -35,6 +35,7 @@ from metrics_book.project.action_policies import (
     PLACEHOLDER,
     TESTS,
     action_policy_files,
+    everyone_fault,
     everyone_may_run,
     other_answers,
     read_action_policy,
@@ -1269,26 +1270,37 @@ def check_writes(
                     severity="error" if "policy" in doc else "warning",
                 )
             return
-        if "records" in doc["target"]:
+        if fault := everyone_fault(d.name, doc):
             refuse(
                 d,
                 "everyone_invalid",
-                "roles",
-                EVERYONE,
-                "roles: everyone is for an action on a connection. The roles of an "
-                "action on a record also say who may write that record type",
-                "List the roles that may write it.",
+                fault.field,
+                fault.value,
+                fault.rule,
+                fault.suggestion,
             )
-        elif "policy" not in doc:
+            return
+        limits = {field["name"]: field for field in doc["fields"]}
+        for name, total in doc.get("totals", {}).items():
+            if total["per"] != "everyone":
+                continue
+            summed = total.get("sum")
+            unlimited = "max" not in limits.get(summed, {}) if summed else False
             refuse(
                 d,
-                "everyone_invalid",
-                "roles",
-                EVERYONE,
-                "roles: everyone leaves the whole decision to the action's own policy, "
-                "and this action has none, so any signed-in person could run it",
-                f"Run mb access policies new {d.name} and say policy: {d.name}, or "
-                "list the roles that may run it.",
+                "everyone_total",
+                f"totals.{name}",
+                name,
+                "Whoever may sign in can see what is left of this one total, and a "
+                "press counts in it until its policy refuses it",
+                (
+                    f"Give {summed} a max:, so one press holds no more than that. "
+                    if unlimited
+                    else ""
+                )
+                + "Write per: person, or list the roles that may run it, if they may "
+                "not see or hold up what all did together.",
+                severity="warning",
             )
 
     def check_decide_on(d: WriteDefinition) -> None:
@@ -1464,18 +1476,28 @@ def check_writes(
                         f"R.attr.totals.planned in {file}.",
                         severity="warning",
                     )
-        answers = tested_answers(root.parent, name)
+        everyone = for_everyone(doc)
+        answers = tested_answers(root.parent, name, refused_person=everyone)
         for answer, word in ((ALLOW, "allowed"), (DENY, "refused")):
             if answer not in answers:
+                person = everyone and answer == DENY
                 refuse(
                     d,
                     "policy_untested",
                     "policy",
                     name,
-                    f"A policy has a test for both answers, and none is {word}",
+                    "The policy of an action for everyone has a test that refuses a "
+                    "person, since a service account is refused without it"
+                    if person
+                    else f"A policy has a test for both answers, and none is {word}",
                     f"In {TESTS}/{name}_test.yaml, expect submit: {answer} of a "
-                    f"resource with kind: action and policyVersion: {name}; "
-                    "mb help actions has an example.",
+                    f"resource with kind: action and policyVersion: {name}"
+                    + (
+                        ", for a principal with principal_kind: person"
+                        if person
+                        else ""
+                    )
+                    + "; mb help actions has an example.",
                 )
 
     def check_result(d: WriteDefinition) -> None:
@@ -1550,6 +1572,12 @@ def check_writes(
         for file, read in own_policies.items()
         for comparison in read.minimums
     ]
+    # Nothing but the policy stands between these and whoever may sign in.
+    decides_alone = {
+        root.parent / FOLDER / f"{d.document.get('policy')}.yaml"
+        for d in definitions["actions"].values()
+        if for_everyone(d.document)
+    }
     found += [
         Problem(
             file,
@@ -1560,8 +1588,14 @@ def check_writes(
             PLACEHOLDER,
             "A rule says in its own words what it allows",
             "Write the rule and its sentence. As mb access policies new wrote it, it "
-            "compares with made-up values, or lets in every person with the role.",
-            severity="warning",
+            "compares with made-up values, or lets in every person with the role."
+            + (
+                " An action with roles: everyone names it, so that is whoever may "
+                "sign in."
+                if file in decides_alone
+                else ""
+            ),
+            severity="error" if file in decides_alone else "warning",
         )
         for file, read in own_policies.items()
         if read.unfinished

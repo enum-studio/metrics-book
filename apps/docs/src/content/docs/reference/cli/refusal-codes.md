@@ -258,6 +258,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.entity_mismatch` | current |
 | `actions.everyone_closed` | current |
 | `actions.everyone_invalid` | current |
+| `actions.everyone_total` | current |
 | `actions.field_duplicate` | current |
 | `actions.field_limits` | current |
 | `actions.field_unknown` | current |
@@ -279,6 +280,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.test_missing` | current |
 | `actions.test_not_run` | current |
 | `actions.total_invalid` | current |
+| `actions.total_restarts` | current |
 | `actions.unit_editable` | current |
 | `actions.unit_missing` | current |
 | `actions.unit_unknown` | current |
@@ -1363,6 +1365,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `actions.total_restarts` added, a warning: a change gives a running total
+  another name, action or unit, so it finds none of the earlier presses.
+  `actions.everyone_total` added, a warning: `roles: everyone` with one total for all.
+  With `roles: everyone`, `actions.policy_placeholder` is an error, and
+  `actions.policy_untested` asks for a test that refuses a person. `mb actions can` also
+  gives `actions.everyone_invalid`.
 - 2026-12-23: `actions.everyone_invalid` added for `roles: everyone` on an action that has no
   `policy`, writes a record or lists the word among roles, which is a warning where the
   action has no policy. `actions.everyone_closed` added: `access/policies/actions.yaml` has

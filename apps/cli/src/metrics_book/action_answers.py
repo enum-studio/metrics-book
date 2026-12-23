@@ -44,6 +44,7 @@ from metrics_book.project.action_policies import (
     DENY,
     EVERYONE_LINES,
     FOLDER,
+    everyone_fault,
     named_rules,
     read_action_policy,
     values_read,
@@ -123,6 +124,15 @@ def load_action(root: Path, name: str) -> tuple[dict[str, Any], Does | None]:
     definition = declared[name]
     validate(str(definition.path), definition.document, SCHEMAS["actions"])
     action = {"name": name, **definition.document}
+    if fault := everyone_fault(name, action):
+        # The api does not start on such an action, so no answer of it is a yes.
+        raise refuse(
+            codes.ACTIONS_EVERYONE_INVALID,
+            fault.rule,
+            field=fault.field,
+            value=fault.value,
+            suggestion=fault.suggestion,
+        )
     if action.get("owners"):
         from metrics_book.page_catalog import page_catalog_json
 

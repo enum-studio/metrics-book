@@ -32,6 +32,7 @@ from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.project import ProjectError, as_refusal, parse_yaml, validate
 from metrics_book.project.action_handlers import tests_path
 from metrics_book.project.action_kinds import DeclaredAction, load_declared_action
+from metrics_book.project.action_questions import for_everyone
 from metrics_book.project.action_result import read_values
 from metrics_book.project.connection_tests import printable
 from metrics_book.project.syncs import safe_input
@@ -191,6 +192,8 @@ def _run(
         return Reply(answer.get("status", 200), body)
 
     person = case.get("person", {})
+    # `everyone` is no role, so somebody it lets in may hold none that the file names.
+    named = [] if for_everyone(definition.document) else definition.document["roles"]
     with handler_process() as channel:
         ending = run_handler(
             channel,
@@ -202,7 +205,7 @@ def _run(
                 "person": {
                     "id": person.get("id", "person-1"),
                     "email": person.get("email"),
-                    "roles": person.get("roles", definition.document["roles"]),
+                    "roles": person.get("roles", named),
                 },
             },
             send=send,

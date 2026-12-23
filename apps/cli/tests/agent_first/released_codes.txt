@@ -32,6 +32,7 @@ actions.delete_unconfirmed
 actions.entity_mismatch
 actions.everyone_closed
 actions.everyone_invalid
+actions.everyone_total
 actions.field_duplicate
 actions.field_limits
 actions.field_required
@@ -59,6 +60,7 @@ actions.test_invalid
 actions.test_missing
 actions.test_not_run
 actions.total_invalid
+actions.total_restarts
 actions.unconfirmed
 actions.unit_editable
 actions.unit_missing
