@@ -841,7 +841,7 @@ it.each([
   },
 );
 
-it.each(["access:write", "secrets:read"])(
+it.each(["access:write", "secrets:read", "limits:write"])(
   "issues an explicit %s grant for one hour without refresh or offline access",
   async (scope) => {
     const login = await signIn(["admin"]);
@@ -876,6 +876,7 @@ it.each([
   ["access:write", "To end it sooner, sign out of this browser."],
   ["metrics:read ops:write", "To end it sooner, sign out of this browser."],
   ["secrets:read", "To end it sooner, sign out of this browser."],
+  ["limits:write", "To end it sooner, sign out of this browser."],
 ])(
   "shows all that %s opens before the answer, and after it where that ends",
   async (scope, ending) => {
@@ -912,7 +913,7 @@ it("tells the person what secrets:read lets mb read, for how long, and what it n
   expect(text).not.toContain("secrets:read");
 });
 
-it.each(["access:write", "secrets:read"])(
+it.each(["access:write", "secrets:read", "limits:write"])(
   "refuses %s on refresh and authorization-code exchanges",
   async (scope) => {
     for (const grant_type of [
