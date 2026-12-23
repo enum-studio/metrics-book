@@ -199,7 +199,7 @@ export function sendState(
 }
 
 const TITLES: Record<ResultState, string> = {
-  waiting: "Not done yet",
+  waiting: "Sending",
   done: "Done",
   failed: "Nothing was done",
   part: "Only part of it was done",
@@ -236,14 +236,8 @@ export function resultWords(send: Told) {
       state === "done" && send.effect === "all"
         ? (send.done ?? TITLES.done)
         : TITLES[state],
-    said:
-      state === "waiting"
-        ? [
-            send.status === "sending"
-              ? "It is being sent."
-              : "It is waiting to be sent.",
-          ]
-        : saidOf(send, state),
+    // A send that waits says it in the heading alone.
+    said: state === "waiting" ? [] : saidOf(send, state),
   };
 }
 
@@ -327,10 +321,7 @@ export function ActionSendStatus({
   }, [finished, client]);
   const said =
     state === "waiting"
-      ? [
-          ...(words?.said ?? ["It is waiting to be sent."]),
-          "You can close this, it carries on.",
-        ]
+      ? ["You can close this, it carries on."]
       : words === undefined || state !== words.state
         ? [...(send.error ? [send.error.message] : []), LOOK_FIRST]
         : state === "done" && words.said.length === 0 && confirms

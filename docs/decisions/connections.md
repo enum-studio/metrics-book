@@ -237,8 +237,13 @@ typed and a handler's sentence are kept nowhere new. This stops being right when
 must see their team's sends: that is a rule about people, and needs a policy of its own.
 
 The page is in the navigation of whoever may run an action that sends, or has sent something
-before: a person who lost their role still finds what they did. A project without actions has
-no entry.
+before: a person who lost their role still finds what they did. Whoever may read everyone's has
+it as soon as the project has an action that sends, since watching what others send needs no
+send of their own, and it opens on everyone's while they have none. A project without actions
+has no entry.
+
+A read of the list takes one token of the caller's query allowance, as the other lists that
+count do: a read decides every line again, may query the dataset and writes an audit row.
 
 This stops being right when a press must hold longer than the row it is kept in: a
 press is forgotten with its send, and a database put back from a backup does not

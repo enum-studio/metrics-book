@@ -292,6 +292,44 @@ it("says that a person has a list of what they sent where they may send or have 
     impersonation: { by: "u2" },
   } as unknown as Principal;
   expect(await has({ actions: [task], sent: true }, viewed)).toBe(false);
+
+  // Whoever reads everyone's has the list once an action sends. Asking the
+  // database fails here: neither a right to run it nor a send of theirs is needed.
+  const admin: Principal = { ...person, roles: ["admin"] };
+  const both = async (options: Options, who: Principal = admin) => {
+    const shell = await read(options, who);
+    return [shell.sends === true, shell.sends_everyone === true];
+  };
+  const watched = { actions: [task], refused: ["task"] };
+  expect(await both(watched)).toEqual([true, true]);
+  // With Cerbos' no to the audit log they are as anybody else.
+  const denied = { actions: [task], refused: ["task", "action_send"] };
+  expect(await both({ ...denied, sent: false })).toEqual([false, false]);
+  expect(await both({ actions: [task], refused: ["action_send"] })).toEqual([
+    true,
+    false,
+  ]);
+  // No action sends, so there is nothing to watch.
+  expect(await both({ actions: [note], sent: false })).toEqual([false, false]);
+  expect(await both({ ...watched, sent: false }, person)).toEqual([
+    false,
+    false,
+  ]);
+  for (const who of [
+    { ...viewed, roles: ["admin"] },
+    { ...account, roles: ["admin"] },
+  ])
+    expect(await both(watched, who)).toEqual([false, false]);
+  // Another client's token is not the person's own session.
+  const client = {
+    ...admin,
+    client_id: "a-connector",
+    connection: { kind: "oauth" },
+  } as unknown as Principal;
+  expect(await both({ ...watched, sent: false }, client)).toEqual([
+    false,
+    false,
+  ]);
 });
 
 it("leaves parts out of the shell that is not the web app's", async () => {
