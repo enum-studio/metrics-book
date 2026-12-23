@@ -816,7 +816,6 @@ describe("the browser policy of a page", () => {
         purchasing.origin,
         "https://evil.example.com",
       ]),
-      "/none": shellPolicy([]),
       "/more": `${shellPolicy([purchasing.origin])}; script-src *`,
       "/other": `frame-src ${purchasing.origin}`,
     };

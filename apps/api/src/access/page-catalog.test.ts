@@ -213,7 +213,7 @@ it("keeps the project's apps, and reads a catalog without any as before", () => 
       {
         ...app,
         screens: {
-          orders: { ...app.screens.orders, permission: "constructor" },
+          orders: { ...app.screens.orders, permission: "hasOwnProperty" },
         },
       },
       {
@@ -275,7 +275,7 @@ it("keeps an app's entries out of the shell's pages, and their places beside", (
     for (const refused of [
       { app: "receiving" },
       { app: "purchasing", screen: "suppliers" },
-      { app: "purchasing", screen: "constructor" },
+      { app: "purchasing", screen: "hasOwnProperty" },
     ])
       expect(() => load([refused])).toThrow("rebuild the api image");
     expect(() => load([{ app: "goals", screen: "orders" }])).toThrow(
