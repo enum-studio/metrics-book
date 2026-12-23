@@ -881,7 +881,7 @@ it("reads no value for a metric without a values date", async () => {
 
 it("reads metrics apart that one query would answer wrong, and none past the cap", async () => {
   const fake = fakeQueries();
-  const refs = ["rent", "net_sales", "orders"].map((metric) => ({
+  const refs = ["profit", "net_sales", "orders"].map((metric) => ({
     dataset: "sales",
     metric,
   }));
@@ -895,8 +895,8 @@ it("reads metrics apart that one query would answer wrong, and none past the cap
     measureGroups: ((dataset) => {
       looked.push(dataset);
       return Promise.resolve((measures) => [
-        measures.filter((each) => each !== "rent"),
-        measures.filter((each) => each === "rent"),
+        measures.filter((each) => each !== "profit"),
+        measures.filter((each) => each === "profit"),
       ]);
     }) satisfies MeasureGroups,
   };
@@ -915,7 +915,7 @@ it("reads metrics apart that one query would answer wrong, and none past the cap
     fake.asked
       .map(({ aql }) => /measures \{ ([^}]*) \}/u.exec(aql)?.[1])
       .sort(),
-  ).toEqual(["m0: net_sales, m1: orders", "m0: rent"]);
+  ).toEqual(["m0: net_sales, m1: orders", "m0: profit"]);
   expect([...read.values.values()].every(({ value }) => value !== null)).toBe(
     true,
   );

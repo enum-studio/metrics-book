@@ -3463,8 +3463,9 @@ export interface components {
       };
       target_to_date: string | null;
       unavailable: boolean;
-      /** @constant */
-      unavailable_code?: "records.split_binding_conflict";
+      /** @enum {string} */
+      unavailable_code?:
+        "records.split_binding_conflict" | "measure_counts_two_ways";
     };
     GoalsAnswer: {
       csv_url: string;
@@ -3519,8 +3520,9 @@ export interface components {
           value: string;
         }[];
         unavailable: boolean;
-        /** @constant */
-        unavailable_code?: "records.split_binding_conflict";
+        /** @enum {string} */
+        unavailable_code?:
+          "records.split_binding_conflict" | "measure_counts_two_ways";
       }[];
       status_rules: {
         at_risk: string;

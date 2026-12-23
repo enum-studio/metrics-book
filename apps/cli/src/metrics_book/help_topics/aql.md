@@ -165,7 +165,8 @@ asked. Each names a `field` and `metric` and carries a `suggestion`.
 - `warnings_not_checked`: repeating will not help. A query that uses
   `where`, `of_all`, `of_all_except`, `select` or `with_relationships`, one over
   64 KiB, and multi-field `and` or `or` filters are not checked. Silence says nothing about whether each
-  field applied, so check the figure against a simpler query.
+  field applied, so check the figure against a simpler query. If it says that
+  measures may not stand beside each other, ask for each in a query of its own.
 
 ## 5. Refusals you may meet
 

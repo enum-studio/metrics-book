@@ -1438,7 +1438,7 @@ export type ReachLeaf = {
    * model, as in `orders | group(dates.day) | select(...)`.
    */
   condition: boolean;
-  /** The fields that conditions around it name; kept by `leafReader`'s `listing`. */
+  /** The models whose fields conditions around it name; kept for `listing`. */
   narrowed?: ReadonlySet<string>;
 };
 type ReachContext = Omit<ReachLeaf, "model">;
@@ -1501,17 +1501,26 @@ function leafReader(
     ),
   ]);
   const models = new Set(definition.models?.map((model) => model.name));
+  const modelsBehind = fieldModels(definition);
   // Leaves are kept once per model and context, and a definition is walked
   // once per context: a metric built from the same ratio twice, many levels
   // deep, would otherwise walk it twice at every level (2^depth).
   const leaves = new Map<string, ReachLeaf>();
   const walked = new Map<string, LeavesFound>();
   const keys = new WeakMap<ReachContext, string>();
+  /** A short name for each context's text, which a wide dataset makes long. */
+  const names = new Map<string, string>();
   const relationshipKeys = new WeakMap<RelationshipAnswer, string>();
   const contextKey = (context: ReachContext) => {
     let key = keys.get(context);
     if (key === undefined) {
-      key = JSON.stringify([
+      listing?.spend(
+        context.relationships.length +
+          context.uncatalogued.length +
+          context.excluded.size +
+          (context.narrowed?.size ?? 0),
+      );
+      const text = JSON.stringify([
         [...context.excluded].sort(),
         context.relationships.map((relationship) => {
           let each = relationshipKeys.get(relationship);
@@ -1526,7 +1535,8 @@ function leafReader(
         context.condition,
         [...(context.narrowed ?? [])].sort(),
       ]);
-      listing?.spend(context.relationships.length);
+      key = names.get(text) ?? String(names.size);
+      names.set(text, key);
       keys.set(context, key);
     }
     return key;
@@ -1543,34 +1553,53 @@ function leafReader(
   const unreadJoins = () => {
     recording.unknown = recording.joinsUnknown = true;
   };
+  const read = new Map<string, { tokens: string[]; hidden: boolean }>();
+  /** For each token list, the index of the bracket that closes each one opened. */
+  const closers = new WeakMap<string[], number[]>();
   const tokensOf = (text: string) => {
-    const { source, literals } = scanWarningText(text);
-    // A space beside the dot of a field would hide its model.
-    if (/[a-zA-Z_]\w*(?:\s+\.\s*|\.\s+)[a-zA-Z_]/.test(source)) unreadJoins();
-    // A join's name and direction are written in quotes, which the scan
-    // blanks in place: a literal of one word is kept as a token of its own.
-    let kept = source;
-    for (const [start, end] of literals) {
-      const literal = text.slice(start, end);
-      if (/^'\w+'$/.test(literal))
-        kept = kept.slice(0, start) + literal + kept.slice(end);
+    let known = read.get(text);
+    if (!known) {
+      // Charged before the scan and by the character: one long word is work too.
+      listing?.spend(text.length);
+      const { source, literals } = scanWarningText(text);
+      // A join's name and direction are written in quotes, which the scan
+      // blanks in place: a literal of one word is kept as a token of its own.
+      const kept: string[] = [];
+      let from = 0;
+      for (const [start, end] of literals) {
+        const literal = text.slice(start, end);
+        if (!/^'\w+'$/.test(literal)) continue;
+        kept.push(source.slice(from, start), literal);
+        from = end;
+      }
+      kept.push(source.slice(from));
+      const tokens =
+        kept
+          .join("")
+          .match(
+            /'\w+'|[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?|[(),|:]|[^\s\w(),|:']+|\d\w*/g,
+          ) ?? [];
+      const closes: number[] = [];
+      const open: number[] = [];
+      tokens.forEach((token, at) => {
+        if (token === "(") open.push(at);
+        else if (token === ")") {
+          const opened = open.pop();
+          if (opened !== undefined) closes[opened] = at;
+        }
+      });
+      closers.set(tokens, closes);
+      // A space beside the dot of a field would hide its model.
+      const hidden = /\b[a-zA-Z_]\w*(?:\s+\.\s*|\.\s+)[a-zA-Z_]/.test(source);
+      known = { tokens, hidden };
+      read.set(text, known);
     }
-    const tokens =
-      kept.match(
-        /'\w+'|[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?|[(),|:]|[^\s\w(),|:']+|\d\w*/g,
-      ) ?? [];
-    listing?.spend(tokens.length);
-    return tokens;
+    if (known.hidden) unreadJoins();
+    return known.tokens;
   };
-  /** The index of the bracket closing the one opened at `open`. */
-  const closing = (tokens: string[], open: number) => {
-    let depth = 0;
-    for (let at = open; at < tokens.length; at++) {
-      if (tokens[at] === "(") depth++;
-      else if (tokens[at] === ")" && --depth === 0) return at;
-    }
-    return tokens.length;
-  };
+  /** The index of the bracket closing the one at `open`, or the end. */
+  const closing = (tokens: string[], open: number) =>
+    closers.get(tokens)?.[open] ?? tokens.length;
   /** [start, end) split at each top-level `separator`. */
   const split = (
     tokens: string[],
@@ -1600,6 +1629,7 @@ function leafReader(
     context: ReachContext,
   ): ReachContext | undefined => {
     if (EXCLUDES.has(name)) {
+      listing?.spend(context.excluded.size + argumentRanges.length);
       const excluded = new Set(context.excluded);
       let keepFilters = false;
       for (const [start, end] of argumentRanges) {
@@ -1620,6 +1650,9 @@ function leafReader(
     let next = context;
     const seen = new Set<number>();
     for (const [start, end] of argumentRanges) {
+      listing?.spend(
+        context.relationships.length + context.uncatalogued.length,
+      );
       const after = switched(tokens, start, end, next, seen);
       if (after) next = after;
       else unreadJoins();
@@ -1727,20 +1760,29 @@ function leafReader(
     recording.unknown ||= found.unknown;
     recording.joinsUnknown ||= found.joinsUnknown;
   };
-  /** `context` with the fields these conditions name, for `listing`. */
+  /** `context` with the models whose fields these conditions name, for `listing`. */
   const narrowed = (
     tokens: string[],
     ranges: readonly [number, number][],
     context: ReachContext,
   ): ReachContext => {
     if (!listing) return context;
-    const fields = new Set(context.narrowed);
-    for (const [start, end] of ranges)
-      for (const token of tokens.slice(start, end)) {
-        const [model = "", column] = token.split(".");
-        if (column !== undefined && models.has(model)) fields.add(token);
+    const more = new Set<string>();
+    for (const [start, end] of ranges) {
+      listing.spend(end - start);
+      for (let at = start; at < end; at++) {
+        const token = tokens[at] ?? "";
+        if (token.includes("."))
+          for (const model of modelsBehind(token)) more.add(model);
       }
-    return { ...context, narrowed: fields };
+    }
+    if ([...more].every((model) => context.narrowed?.has(model)))
+      return context;
+    listing.spend(context.narrowed?.size ?? 0);
+    return {
+      ...context,
+      narrowed: new Set([...(context.narrowed ?? []), ...more]),
+    };
   };
   /** The call at `at` walked under `context`; returns the index after it. */
   const call = (tokens: string[], at: number, context: ReachContext) => {
@@ -1779,7 +1821,7 @@ function leafReader(
       return;
     }
     nesting++;
-    listing?.spend(end - start);
+    listing?.spend(2 * (end - start));
     compared(tokens, [start, end], { ...context, condition: true }, context);
     nesting--;
   };
@@ -1821,7 +1863,7 @@ function leafReader(
       return;
     }
     nesting++;
-    listing?.spend(end - start);
+    listing?.spend(2 * (end - start));
     pipeline(tokens, start, end, context);
     nesting--;
   };
@@ -1897,7 +1939,40 @@ function leafReader(
 }
 
 /** The work one query's check for shared lists may take (WorkBudget). */
-const LISTS_WORK = 400_000;
+const LISTS_WORK = 500_000;
+
+/**
+ * The models a `model.field` word reads: its own, and those of the fields its
+ * definition names, as a dimension taken from a joined model does. None for a
+ * word that is no field of this dataset's models.
+ */
+function fieldModels(definition: Pick<ShowDataset, "models">) {
+  const models = new Map(definition.models?.map((each) => [each.name, each]));
+  const known = new Map<string, ReadonlySet<string>>();
+  const none: ReadonlySet<string> = new Set();
+  return (field: string): ReadonlySet<string> => {
+    const [name = "", column = ""] = field.split(".");
+    if (!models.has(name)) return none;
+    let found = known.get(field);
+    if (!found) {
+      const all = new Set([name]);
+      const seen = new Set([field]);
+      for (const each of seen) {
+        const [model = "", of = ""] = each.split(".");
+        all.add(model);
+        const text = models
+          .get(model)
+          ?.fields.find((shown) => shown.name === of)?.definition;
+        for (const next of fieldsNamed([text ?? ""], models)) seen.add(next);
+      }
+      found = all;
+      // A name no model has is the caller's: there is no end of those.
+      if (models.get(name)?.fields.some((shown) => shown.name === column))
+        known.set(field, found);
+    }
+    return found;
+  };
+}
 
 type AskedJoins = Pick<DatasetJoins, "value" | "uncatalogued">;
 
@@ -1919,7 +1994,7 @@ function measureLists(
     joins.uncatalogued ?? [],
     budget,
   );
-  const listsOf = listReader(shared, budget);
+  const listsOf = listReader(shared, fieldModels(definition), budget);
   return (measure: string): ListWays => {
     if (/^[a-zA-Z_]\w*$/.test(measure) && !reader.defines(measure))
       return undefined;
@@ -1932,7 +2007,8 @@ function measureLists(
 }
 
 /** A query's text as `queryLists` reads it. */
-function readMeasures(aql: string) {
+function readMeasures(aql: string, budget: WorkBudget) {
+  budget.spend(aql.length);
   const { source, measureRanges, explores } = scanWarningText(aql);
   // Metrics the query defines for itself, as in `metric a = b | where(...);`.
   const own = [...source.matchAll(/\bmetric\s+([a-zA-Z_]\w*)\s*=([^;]*)/g)].map(
@@ -1958,7 +2034,9 @@ function readMeasures(aql: string) {
     const written = aql.slice(start, end).trim();
     if (!written) continue;
     const measure = written.replace(/^\w+\s*:\s*/, "");
-    measures.set(measure, [...(measures.get(measure) ?? []), written]);
+    const same = measures.get(measure);
+    if (same) same.push(written);
+    else measures.set(measure, [written]);
   }
   return {
     /** Each distinct measure without its name, and as the query writes it. */
@@ -2002,32 +2080,50 @@ export function queryLists(
   if (!switchesJoins(definition, aql)) return undefined;
   // `unappliedFields` says that a query this long is not checked.
   if (aql.length > WARNING_PLAN_MAX_CHARS) return undefined;
-  const { measures, metrics, around, explores } = readMeasures(aql);
-  const shown = {
-    ...definition,
-    metrics: [...(definition.metrics ?? []), ...metrics],
-  };
-  const shared = fieldsNamed(
-    [around, ...fields.map((field) => scanWarningText(field).source)],
-    new Set(definition.models?.map(({ name }) => name)),
-  );
   try {
-    const listsOf = measureLists(shown, joins, shared, budget);
+    const { measures, metrics, around, explores } = readMeasures(aql, budget);
+    const shared = fieldsNamed(
+      [
+        around,
+        ...fields.map((field) => {
+          budget.spend(field.length);
+          return scanWarningText(field).source;
+        }),
+      ],
+      new Set(definition.models?.map(({ name }) => name)),
+    );
+    const listsOf = measureLists(
+      {
+        ...definition,
+        metrics: [...(definition.metrics ?? []), ...metrics],
+      },
+      joins,
+      shared,
+      budget,
+    );
     // Without an explore no measure can be told from the rest.
-    if (explores === 0)
-      return mixedLists(listsOf(aql))
+    if (explores === 0) {
+      const ways = listsOf(aql);
+      return ways === undefined || mixedLists(ways)
         ? { kind: "unread", measures: [] }
         : undefined;
-    const found = sharedLists([...measures.keys()], listsOf, budget);
-    if (found?.kind !== "apart") return found;
-    // Which of several explores each measure is in is not read here.
-    if (explores > 1) return { kind: "unread", measures: [...measures.keys()] };
-    return {
-      kind: "apart",
-      groups: found.groups.map((group) =>
-        group.flatMap((measure) => measures.get(measure) ?? []),
-      ),
-    };
+    }
+    const asked = [...measures.keys()];
+    const found = sharedLists(asked, listsOf, budget);
+    // Which of several explores each measure is in is not read here, nor what
+    // a query's own block of relationships makes of each measure's joins.
+    if (explores > 1 || /\brelationships\s*\{/.test(around))
+      return found || asked.length > 1
+        ? { kind: "unread", measures: asked }
+        : undefined;
+    return found?.kind === "apart"
+      ? {
+          kind: "apart",
+          groups: found.groups.map((group) =>
+            group.flatMap((measure) => measures.get(measure) ?? []),
+          ),
+        }
+      : found;
   } catch (error) {
     if (error instanceof WorkSpent) return { kind: "unread", measures: [] };
     throw error;
@@ -3228,34 +3324,24 @@ export function createQueryService(deps: QueryDeps): QueryService {
     },
     async measureGroups(dataset, signal) {
       const { definition } = await governedMetricNames(dataset, signal);
-      if (definition !== undefined && !switchesJoins(definition))
+      if (definition === undefined)
+        throw new Error("Could not read the dataset's definitions");
+      if (!switchesJoins(definition))
         return (measures) => [[...new Set(measures)]];
       const joins = datasetJoins.read(dataset);
       await untilAborted(joins.done, signal);
-      const models = new Set(definition?.models?.map(({ name }) => name));
-      const rules = catalog.rowRules?.(dataset) ?? [];
+      const models = new Set(definition.models?.map(({ name }) => name));
+      const rules = narrowedBy(undefined, catalog.rowRules?.(dataset));
       return (measures, fields) => {
         const distinct = [...new Set(measures)];
         const budget = new WorkBudget(LISTS_WORK);
+        const shared = fieldsNamed(
+          [...fields, ...rules].map((field) => scanWarningText(field).source),
+          models,
+        );
         try {
-          return listGroups(
-            distinct,
-            definition === undefined
-              ? () => undefined
-              : measureLists(
-                  definition,
-                  joins,
-                  fieldsNamed(
-                    [...fields, ...narrowedBy(undefined, rules)].map(
-                      (field) => scanWarningText(field).source,
-                    ),
-                    models,
-                  ),
-                  budget,
-                ),
-            "apart",
-            budget,
-          );
+          const listsOf = measureLists(definition, joins, shared, budget);
+          return listGroups(distinct, listsOf, "apart", budget);
         } catch (error) {
           if (error instanceof WorkSpent) return distinct.map((each) => [each]);
           throw error;

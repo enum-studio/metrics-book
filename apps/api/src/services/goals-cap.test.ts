@@ -6,6 +6,8 @@ import { MAX_GOAL_LOOKUPS } from "./goals-data.js";
 import { createGoalsService } from "./goals.js";
 import { openPrepaidRead, payPrepaidBatch } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
+import type { ServiceCode } from "./codes.js";
+import { ServiceError } from "./service-error.js";
 import type { MeasureGroups } from "./shared-lists.js";
 import { goalsAnswer } from "../../test/goals-answers.js";
 
@@ -65,7 +67,12 @@ function slowLimiter() {
 function service(
   maxQueries: number,
   limiter: RateLimiter,
-  more: { date?: string; measureGroups?: MeasureGroups } = {},
+  more: {
+    date?: string;
+    measureGroups?: MeasureGroups;
+    /** A goal whose queries are refused, with the code. */
+    refused?: { metric: string; code: ServiceCode };
+  } = {},
 ) {
   const aqls: string[] = [];
   const goals = createGoalsService({
@@ -100,6 +107,10 @@ function service(
       ...(more.measureGroups && { measureGroups: more.measureGroups }),
       queryDataset: (_: Principal, input: { aql: string }) => {
         aqls.push(input.aql);
+        if (more.refused && input.aql.includes(more.refused.metric))
+          return Promise.reject(
+            new ServiceError(400, more.refused.code, "refused"),
+          );
         return Promise.resolve(goalsAnswer(input.aql, "2026-11-20"));
       },
     } as never,
@@ -157,6 +168,43 @@ it("reads goals apart that one query would answer wrong, with the same answer", 
   expect(apart.aqls.some((aql) => aql.includes("right_total"))).toBe(true);
   expect([...fields]).toStrictEqual(["day"]);
 });
+
+it.each(["root_total", "right_total"])(
+  "shows the other goals where no query answers %s right",
+  async (metric) => {
+    const { limiter } = slowLimiter();
+    const whole = await service(1000, limiter, { date: "day" }).goals(caller, {
+      year: 2026,
+    });
+    // Nobody could sort the goals beforehand, so the merged query is refused.
+    const { goals, aqls } = service(1000, limiter, {
+      date: "day",
+      refused: {
+        metric: metric === "root_total" ? "total_net" : metric,
+        code: "measure_counts_two_ways",
+      },
+    });
+    const answer = await goals(caller, { year: 2026 });
+    const flat = (tree: typeof answer.tree): typeof answer.tree =>
+      tree.flatMap((each) => [each, ...flat(each.children)]);
+    const name = metric === "root_total" ? "total_net" : metric;
+    const before = flat(whole.tree);
+    for (const [at, goal] of flat(answer.tree).entries())
+      if (goal.metric.name === name)
+        expect(goal).toMatchObject({
+          so_far: null,
+          unavailable: true,
+          unavailable_code: "measure_counts_two_ways",
+        });
+      else {
+        expect(goal.unavailable).toBe(false);
+        expect(goal.so_far).toBe(before[at]?.so_far);
+        expect(goal.so_far).not.toBeNull();
+      }
+    expect(answer.period).toStrictEqual(whole.period);
+    expect(aqls.length).toBeLessThan(10);
+  },
+);
 
 it("takes one token for the first queries of a batch, however many start together", async () => {
   const { limiter, taken } = slowLimiter();

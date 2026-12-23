@@ -241,12 +241,18 @@ describe("unapplied", () => {
 });
 
 describe("measures kept apart", () => {
+  /** The metrics each merged query of figures holds. */
   const measured = (sent: { aql: string }[]) =>
     sent
-      .map(({ aql }) => aql)
-      .filter((aql) => !aql.includes("dimensions"))
-      .map((aql) =>
-        ["net_sales", "orders"].filter((each) => aql.includes(each)),
+      .filter(({ aql }) => !aql.includes("dimensions"))
+      .map(({ aql }) =>
+        [
+          ...new Set(
+            [...aql.matchAll(/(?:m\d+|value): (net_sales|orders)\b/gu)].map(
+              ([, metric = ""]) => metric,
+            ),
+          ),
+        ].sort(),
       )
       .sort();
 

@@ -1331,7 +1331,10 @@ through orders and through ad spend do the same under a date filter alone.
 **The rule** (`apps/api/src/services/shared-lists.ts`). For each model that a filter,
 breakdown or row rule names, it takes the best way to what the measure counts. A
 condition counts too, for the part it stands around: one the query writes and one
-inside a definition. A field a measure leaves out with `of_all` does not count for it.
+inside a definition. A filter on a field a
+measure leaves out with `of_all` does not count for it; a condition written around it
+still does, which can keep apart what anfra answers right. A dimension taken from
+another model counts as that model too.
 
 The way matters only where it goes back across a fact: from an order to its shop
 over a two-way join, or from a rent to its days over an interval join. There anfra
@@ -1361,8 +1364,15 @@ alone, and no split helps. It is refused with `measure_counts_two_ways`.
 direct query runs, with `warnings_not_checked` naming the measure: a refusal
 would stop questions that are answered right today.
 
-The same warning comes where a query takes more than 400,000 steps to check, defines
-a measure the api does not know, holds several explores, or asks for measures without one.
+The same warning comes where a query takes more than 500,000 steps to check, names
+a measure the api does not know, holds several explores or a `relationships` block of
+its own, or asks for measures without an explore.
+
+**A metric used as a filter is not looked at.** anfra answered `sales_to_date` right
+beside `rent > 1` in every case tried.
+
+**A goal no query answers right** is shown without numbers, as unavailable with
+`measure_counts_two_ways`. The other goals keep theirs.
 
 **Queries that split for this do not count toward a page's limit of 40.** The
 author did not write them and cannot take them out. The split page holds at most

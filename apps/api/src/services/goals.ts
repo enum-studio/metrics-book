@@ -105,7 +105,12 @@ const rowProofRefusal = (error: unknown) =>
   error.status === 403 &&
   error.code === "forbidden";
 
-const BINDING_CONFLICT = "records.split_binding_conflict";
+const BINDING_CONFLICT = "records.split_binding_conflict" as const;
+const COUNTS_TWO_WAYS = "measure_counts_two_ways" as const;
+/** A query refused for what anfra would answer wrong in it (shared-lists.ts). */
+const isCountedApart = (error: unknown) =>
+  error instanceof ServiceError &&
+  (error.code === COUNTS_TWO_WAYS || error.code === "measures_not_together");
 /** The records service's refusal of a split key that two catalog nodes bind to different fields. */
 const bindingConflict = (error: unknown) =>
   error instanceof ServiceError &&
@@ -468,31 +473,43 @@ export function createGoalsService(deps: {
                 metrics.includes(fieldOf(key)),
               ),
             }));
-          if (others.length === 0)
-            return windowsTogether(group, parts, dimension, probe);
-          const read = await windowsTogether(
-            group,
-            only(first),
-            dimension,
-            probe,
-          );
-          for (const metrics of others) {
+          const queue = [first, ...others];
+          let read: Awaited<ReturnType<typeof windowsTogether>> | undefined;
+          for (let metrics = queue.shift(); metrics; metrics = queue.shift()) {
+            let more;
+            try {
+              more = await windowsTogether(
+                group,
+                only(metrics),
+                dimension,
+                probe && read === undefined,
+              );
+            } catch (error) {
+              if (!isCountedApart(error)) throw error;
+              // One goal no query answers right: it alone has no numbers.
+              if (metrics.length === 1) {
+                for (const key of keys.values())
+                  if (fieldOf(key) === metrics[0])
+                    uncounted.add(`${group.key}\0${key}`);
+                // The freshness it would have read is still needed.
+                if (queue.length === 0 && read === undefined) queue.push([]);
+              } else queue.unshift(...metrics.map((metric) => [metric]));
+              continue;
+            }
+            if (read === undefined) read = more;
+            else if (more.rows === null || read.rows === null)
+              read = { ...read, rows: null };
+            else
+              for (const name of WINDOWS)
+                for (const [member, values] of more.rows[name]) {
+                  const into = read.rows[name].get(member);
+                  if (into)
+                    for (const [key, value] of values) into.set(key, value);
+                  else read.rows[name].set(member, values);
+                }
             if (read.rows === null) break;
-            const more = await windowsTogether(
-              group,
-              only(metrics),
-              dimension,
-              false,
-            );
-            if (more.rows === null) return { ...read, rows: null };
-            for (const name of WINDOWS)
-              for (const [member, values] of more.rows[name]) {
-                const into = read.rows[name].get(member);
-                if (into)
-                  for (const [key, value] of values) into.set(key, value);
-                else read.rows[name].set(member, values);
-              }
           }
+          if (read === undefined) throw new Error("Goals read missing");
           return read;
         }
         /** `windowsOf` for goals that may share a query. */
@@ -653,6 +670,8 @@ export function createGoalsService(deps: {
         // Batches whose reads row rules refused. Their goals stay in the tree
         // with no numbers, marked unavailable, and no later read of the batch runs.
         const withheld = new Set<string>();
+        // The goals of a read, by its key, that no query answers right.
+        const uncounted = new Set<string>();
         const emptyGroups = new Set<string>();
         // Assume every batch holds data up to yesterday. The fact's last date
         // comes back in the same query; when it is earlier, the windows that
@@ -959,6 +978,22 @@ export function createGoalsService(deps: {
         splitList.forEach((scoped, index) => {
           splitRows.set(scoped.key, splitAnswers[index] ?? null);
         });
+        /** Whether no query answers this goal, or its budget, right (`uncounted`). */
+        const countsTwoWays = (node: PlanNode, dimension: string | null) => {
+          const metric = metrics.get(node.metric);
+          if (!metric) return false;
+          const batch = batchKey(metric);
+          const read = dimension === null ? batch : `${batch}:${dimension}`;
+          return [node.metric, planKey(node.metric)].some((key) =>
+            uncounted.has(`${read}\0${key}`),
+          );
+        };
+        const unavailableBy = (node: PlanNode, dimension: string | null) =>
+          conflicted.has(node.metric)
+            ? { unavailable_code: BINDING_CONFLICT }
+            : countsTwoWays(node, dimension)
+              ? { unavailable_code: COUNTS_TWO_WAYS }
+              : {};
         // The numbers of one goal, or of one goal by a split's members, from the reads above.
         function numbers(
           node: PlanNode,
@@ -970,7 +1005,11 @@ export function createGoalsService(deps: {
           const group = groups.get(batchKey(metric));
           if (!group) throw new Error("Goal query group missing");
           // A split of a withheld batch is withheld without a read of its own.
-          if (withheld.has(group.key) || conflicted.has(node.metric))
+          if (
+            withheld.has(group.key) ||
+            conflicted.has(node.metric) ||
+            countsTwoWays(node, dimension)
+          )
             return null;
           let windows: Windows;
           if (emptyGroups.has(group.key)) windows = EMPTY;
@@ -1029,9 +1068,7 @@ export function createGoalsService(deps: {
           return {
             ...amounts,
             unavailable: rows === null,
-            ...(conflicted.has(node.metric)
-              ? { unavailable_code: BINDING_CONFLICT }
-              : {}),
+            ...unavailableBy(node, null),
             metric: {
               key: node.metric,
               dataset: metadata.dataset,
@@ -1071,9 +1108,7 @@ export function createGoalsService(deps: {
             ...(rows === null ? {} : { field }),
             budgeted,
             unavailable: rows === null,
-            ...(conflicted.has(node.metric)
-              ? { unavailable_code: BINDING_CONFLICT }
-              : {}),
+            ...unavailableBy(node, field),
             rows: rows ?? [],
           });
         }

@@ -258,13 +258,67 @@ it("asks for no joins where no measure switches one", () => {
   ).toStrictEqual({ kind: "unread", measures: ["rent"] });
 });
 
+it("says so where an explore cannot be told from the rest", () => {
+  const shown = definition({
+    ...shop.metrics,
+    unread: "sum(orders.amount) | with_relationships('no_such_join')",
+  });
+  const none = { kind: "unread", measures: [] };
+  const pipe = (measures: string) =>
+    `unique(shops.shop) | select(shops.shop, ${measures}) | filter(shops.shop == 'A')`;
+  expect(
+    queryLists(shown, joins, pipe("r: rent, s: sales_to_date"), []),
+  ).toStrictEqual(none);
+  expect(queryLists(shown, joins, pipe("unread, rent"), [])).toStrictEqual(
+    none,
+  );
+  expect(queryLists(shown, joins, pipe("rent, spend"), [])).toBeUndefined();
+  // Which explore the filter is in decides, and that is not read.
+  expect(
+    queryLists(
+      shown,
+      joins,
+      `${asked(["sales_and_rent"], null)} ${asked(["spend"], "shops.shop == 'A'")}`,
+      [],
+    )?.kind,
+  ).toBe("unread");
+  // A query's own joins change where every measure starts.
+  expect(
+    queryLists(
+      shown,
+      joins,
+      `explore { relationships { orders.ship_shop > shops.shop } measures { every_shop, shops_spending } filters { dates.is_past } }`,
+      [],
+    )?.kind,
+  ).toBe("unread");
+});
+
+it("follows a dimension to the model it is taken from", () => {
+  const shown = definition();
+  const taken = {
+    ...shown,
+    models: shown.models?.map((model) =>
+      model.name === "ad_spend"
+        ? {
+            ...model,
+            fields: [...model.fields, field("town", "dimension", "shops.town")],
+          }
+        : model,
+    ),
+  };
+  const aql = asked(["rent", "sales_to_date"], "ad_spend.town == 'X'");
+  expect(queryLists(taken, joins, aql, [])?.kind).toBe("apart");
+});
+
 // Work, not time: the check runs on the event loop, on text a caller writes.
+// Every scan is charged before it runs, so the charge bounds the work.
 const LONG = 60 * 1024;
-const long = (each: (at: number) => string) => {
+const long = (each: (at: number) => string, length = LONG) => {
   let text = "";
-  for (let at = 0; text.length < LONG; at++) text += each(at);
+  for (let at = 0; text.length < length; at++) text += each(at);
   return text;
 };
+const where = (at: number) => `(z | where(shops.a${String(at)} == 1)) + `;
 it.each([
   [
     "many measures",
@@ -279,22 +333,43 @@ it.each([
     `metric a0 = rent; ${long((at) => `metric a${String(at + 1)} = a${String(at)} + rent; `)}explore { measures { a2000, a9 } }`,
   ],
   [
+    "one long word under many conditions",
+    `metric z = rent + ${"a".repeat(LONG / 2)}; explore { measures { x: ${long(where, LONG / 2)} 1, rent } }`,
+  ],
+  [
+    "one long pipe under many conditions",
+    `metric z = rent ${"| b".repeat(LONG / 6)}; explore { measures { x: ${long(where, LONG / 2)} 1, rent } }`,
+  ],
+  [
+    "many fields left out one by one",
+    `explore { measures { ${long((at) => `rent | of_all(shops.b${String(at)}), `, LONG / 2)}rent } filters { ${long((at) => `shops.a${String(at)} == 1, `, LONG / 2)}dates.is_past } }`,
+  ],
+  [
     "deep brackets",
     `explore { measures { rent, ${"(".repeat(LONG / 2)}1${")".repeat(LONG / 2)} } }`,
   ],
-])("gives up on %s within its budget", (_, aql) => {
+])("charges %s for its text, and ends at the limit", (_, aql) => {
   let spent = 0;
+  let largest = 0;
   class Counted extends WorkBudget {
     override spend(steps: number) {
       spent += steps;
+      largest = Math.max(largest, steps);
       super.spend(steps);
     }
   }
-  const limit = 100_000;
-  const found = queryLists(definition(), joins, aql, [], new Counted(limit));
-  expect(found?.kind).toBe("unread");
-  // One step past the limit ends it, and no step is larger than the text.
-  expect(spent).toBeLessThan(limit + aql.length);
+  const limit = 500_000;
+  queryLists(definition(), joins, aql, [], new Counted(limit));
+  expect(spent).toBeGreaterThanOrEqual(aql.length);
+  expect(largest).toBeLessThanOrEqual(4 * aql.length);
+  expect(spent).toBeLessThanOrEqual(limit + largest);
+});
+
+it("gives up, and says so, once the budget is spent", () => {
+  const aql = asked(["rent", "spend"], null);
+  expect(
+    queryLists(definition(), joins, aql, [], new WorkBudget(aql.length + 1)),
+  ).toStrictEqual({ kind: "unread", measures: [] });
 });
 
 it("keeps a group's lists as one, whatever its size", () => {

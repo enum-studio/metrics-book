@@ -18,7 +18,7 @@ export type ListedModel = {
   uncatalogued: readonly UncataloguedJoinState[];
   /** The fields whose filters and breakdowns do not reach it (`of_all`). */
   excluded: ReadonlySet<string>;
-  /** The fields that conditions around it name, as in `metric | where(...)`. */
+  /** The models whose fields conditions around it name, as in `metric | where(...)`. */
   narrowed?: ReadonlySet<string>;
 };
 
@@ -122,6 +122,7 @@ function waysFrom(source: string, steps: readonly Step[], budget: WorkBudget) {
       const known = best.get(to);
       const order = known === undefined ? -1 : cheaper(cost, known.cost);
       if (order > 0) continue;
+      budget.spend(before.joins.size);
       const joins = union(before.joins, new Set([join]));
       const lists = back ? new Map([[to, joins]]) : before.lists;
       if (order < 0 || known === undefined) {
@@ -145,17 +146,23 @@ function waysFrom(source: string, steps: readonly Step[], budget: WorkBudget) {
   return best;
 }
 
-const modelOf = (field: string) => field.slice(0, field.indexOf("."));
-
 /**
  * Reads the ways of one query's measures: `shared` are the fields that narrow
- * or break down all of them. Measures under the same joins are walked once.
+ * or break down all of them, `modelsBehind` the models each one reads. Measures under the same joins are walked once.
  */
-export function listReader(shared: ReadonlySet<string>, budget: WorkBudget) {
+export function listReader(
+  shared: ReadonlySet<string>,
+  modelsBehind: (field: string) => ReadonlySet<string>,
+  budget: WorkBudget,
+) {
   type Joins = {
     steps: Step[];
     from: Map<string, ReturnType<typeof waysFrom>>;
   };
+  budget.spend(4 * shared.size);
+  const behind = [...shared].map(
+    (field) => [field, modelsBehind(field)] as const,
+  );
   const byJoins = new Map<string, Joins>();
   const known = new WeakMap<object, WeakMap<object, Joins>>();
   const joinsOf = (leaf: ListedModel) => {
@@ -164,7 +171,7 @@ export function listReader(shared: ReadonlySet<string>, budget: WorkBudget) {
     let joins = inner.get(leaf.uncatalogued);
     if (!joins) {
       const steps = stepsOf(leaf);
-      budget.spend(steps.length);
+      budget.spend(10 * steps.length);
       const key = JSON.stringify(steps);
       joins = byJoins.get(key) ?? { steps, from: new Map() };
       byJoins.set(key, joins);
@@ -177,11 +184,11 @@ export function listReader(shared: ReadonlySet<string>, budget: WorkBudget) {
     const ways = new Map<string, Set<string>>();
     for (const leaf of leaves) {
       const joins = joinsOf(leaf);
-      const sources = new Set(
-        [...shared].filter((field) => !leaf.excluded.has(field)).map(modelOf),
-      );
-      for (const field of leaf.narrowed ?? []) sources.add(modelOf(field));
+      const sources = new Set(leaf.narrowed);
       budget.spend(shared.size + sources.size);
+      for (const [field, models] of behind)
+        if (!leaf.excluded.has(field))
+          for (const model of models) sources.add(model);
       for (const source of sources) {
         let reached = joins.from.get(source);
         if (!reached) {
@@ -248,7 +255,7 @@ export function listGroups<T>(
 /** The `model.field` words of texts without quotes, of the models the dataset has. */
 export function fieldsNamed(
   texts: Iterable<string>,
-  models: ReadonlySet<string>,
+  models: Pick<ReadonlySet<string>, "has">,
 ): Set<string> {
   const named = new Set<string>();
   for (const text of texts)

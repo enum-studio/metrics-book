@@ -1,5 +1,5 @@
 {
-  "note": "An invented shop whose measures count days and shops through different facts. `together` is whether anfra answers them in one query as it does alone, in every order; `cautious` marks what it answers right only because two conditions are written differently, which the api's rule does not rely on. shared-lists.test.ts holds the api's rule to it and test_shared_lists_against_anfra.py the pinned anfra.",
+  "note": "An invented shop whose measures count days and shops through different facts. `together` is whether anfra answers them in one query as it does alone, in every order; `cautious` marks what it answers right by the way it writes its SQL, such as two conditions with different text, which the api's rule does not rely on. shared-lists.test.ts holds the api's rule to it and test_shared_lists_against_anfra.py the pinned anfra.",
   "dates": {
     "from": "2026-11-01",
     "to": "2026-11-30"
@@ -289,7 +289,8 @@
       "measures": ["rent", "sales_to_date | where(shops.shop == 'A')"],
       "filter": null,
       "breakdown": "shops.town",
-      "together": true
+      "together": true,
+      "cautious": true
     },
     {
       "why": "one shop's rent beside another's sales",

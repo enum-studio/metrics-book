@@ -87,8 +87,10 @@ export const goalNumbers = z.object({
 // True when the caller may read the metric but not its numbers here, such as
 // when row rules refuse the read. It never says why.
 const unavailable = z.boolean();
-// Present only when a misconfiguration, not row rules, makes the numbers unavailable.
-const unavailableCode = z.literal("records.split_binding_conflict").optional();
+// Present only when a definition, not row rules, makes the numbers unavailable.
+const unavailableCode = z
+  .enum(["records.split_binding_conflict", "measure_counts_two_ways"])
+  .optional();
 export const goalNode = goalNumbers
   .extend({
     unavailable,

@@ -23,7 +23,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
   them in queries of their own. A direct query, from an AI tool, the CLI or a Page's own script, is
   refused with `measures_not_together`, and the refusal lists the queries to send instead. So is a
   table with two such columns. A metric built from two such parts is refused with
-  `measure_counts_two_ways`. **What to do:** ask any answer that held two such metrics under a
+  `measure_counts_two_ways`, and a goal on one shows as unavailable. **What to do:** ask any answer that held two such metrics under a
   filter again.
 - An answer now says when a filter has no effect on a metric that switches its joins with `relationship(...)`. Before, it said only that this was not checked. In a dataset with a join over a range it says so once the catalog job has run on this version.
 - In a project with policy tags, a restart that stops the run serving a saved target no longer keeps

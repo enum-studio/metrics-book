@@ -6376,9 +6376,10 @@ still run on anfra's compiled SQL for every query it lets through or splits.
 - **Order.** It runs after Cerbos and the first audit row, and before anfra. Who
   may not query the dataset gets the same answer as before.
 - **Work.** It reads text a caller writes, on the event loop. One query may take
-  400,000 steps (`WorkBudget`) and nest 400 brackets. Past either it gives up, and
-  the query runs with `warnings_not_checked`. Tests count steps, not time
-  (`shared-lists.test.ts`).
+  500,000 steps (`WorkBudget`) and nest 400 brackets. A text is charged by its
+  length before it is scanned, and a definition is scanned once per query. Past
+  either limit the check gives up, and the query runs with `warnings_not_checked`.
+  Tests count steps, not time (`shared-lists.test.ts`).
 - **What a refusal says.** The caller's own measures, cut at 2,000 characters. It
   names no join, no model from a definition and no row rule.
 - **Residual.** Two measures that run together for one reader and are refused for
@@ -6386,7 +6387,9 @@ still run on anfra's compiled SQL for every query it lets through or splits.
   model it is on. No rule value and no row shows.
   `row_scoped_expression` already says that a rule applies.
 - **A failed lookup.** A page that cannot learn which figures to split keeps them
-  together. The query service then checks each query again.
+  together. The query service then checks each query again. The lookup reads
+  definitions and joins, never rows, and runs before the read's token clears, as
+  the rest of the plan does.
 
 ### B4: jobs, serve_init and Postgres (`data`)
 
