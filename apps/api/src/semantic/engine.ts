@@ -397,6 +397,8 @@ function takeRetry(shape: string): boolean {
 }
 
 function retriable(error: AnfraError): boolean {
+  // The query ended without an answer because others held the memory.
+  if (error.reason === "out_of_memory") return true;
   // A refusal anfra classified by its message stays refused on a retry.
   if (error.reason !== undefined) return false;
   return (
@@ -463,7 +465,8 @@ export class AnfraError extends Error {
      * JSON.stringify could serialize.
      */
     _diagnostics: unknown,
-    readonly reason?: "relationship_not_found" | "compile_refused",
+    readonly reason?:
+      "relationship_not_found" | "compile_refused" | "out_of_memory",
     engine: { fields?: Record<string, unknown>; sent?: string } = {},
     withheld: readonly string[] = [],
   ) {
@@ -518,7 +521,7 @@ export class AnfraError extends Error {
       // Only a compile or input refusal reads no row; anything else, a
       // query_failed or an engine error, may quote a stored value.
       dataSource:
-        this.reason === undefined &&
+        (this.reason === undefined || this.reason === "out_of_memory") &&
         this.code !== "query_invalid" &&
         this.code !== "validation_failed",
     });
@@ -714,7 +717,10 @@ const RELATIONSHIP_NOT_FOUND =
 const RELATIONSHIP_NOT_FOUND_V2 =
   /^compile AQL for dataset "[^"\n]*": Relationship not found\. Cannot resolve relationship between selected fields/u;
 
-/** anfra's classified compile refusal, from its status, code and message. */
+// DuckDB's own refusal when a query needs more than its share of the process.
+const OUT_OF_MEMORY = /^run query: Out of Memory Error: /u;
+
+/** What anfra's refusal says, from its status, code and message. */
 export function refusalReason(
   status: number,
   code: string | null,
@@ -724,6 +730,8 @@ export function refusalReason(
     return RELATIONSHIP_NOT_FOUND_V2.test(message)
       ? "relationship_not_found"
       : undefined;
+  if (status === 422 && code === "query_failed" && message !== null)
+    return OUT_OF_MEMORY.test(message) ? "out_of_memory" : undefined;
   if (status !== 500 || code !== "internal_server_error" || message === null)
     return undefined;
   if (RELATIONSHIP_NOT_FOUND.test(message)) return "relationship_not_found";
@@ -886,20 +894,30 @@ async function withAnfraResponse<T>(
       )
         throw error;
       const logger = options.logger ?? createLogger("warn");
-      logger.warn("retrying anfra sidecar blip", {
-        operation,
-        kind,
-        status: error.status,
-        code: error.code,
-        request_id:
-          error.request_id !== null &&
-          /^[A-Za-z0-9_-]{1,64}$/.test(error.request_id)
-            ? error.request_id
-            : null,
-      });
+      const full = error.reason === "out_of_memory";
+      logger.warn(
+        full ? "retrying anfra out of memory" : "retrying anfra sidecar blip",
+        {
+          operation,
+          kind,
+          status: error.status,
+          code: error.code,
+          request_id:
+            error.request_id !== null &&
+            /^[A-Za-z0-9_-]{1,64}$/.test(error.request_id)
+              ? error.request_id
+              : null,
+        },
+      );
       await delay(200, undefined, { signal }).catch(() => {
         signal.throwIfAborted();
       });
+      // Another process has its own memory, and fewer queries in it.
+      if (full && options.process === undefined && processes.count() > 1) {
+        const before = lease.address;
+        lease.release();
+        lease = processes.take(undefined, before);
+      }
       attempt = new AbortController();
       request = anfraRequest(
         lease,

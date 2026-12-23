@@ -353,6 +353,11 @@ const TYPECHECK =
 const SIDECAR_EOF =
   'compile AQL for dataset "ecommerce_sales": rpc aql.compile_to_sql: EOF';
 
+const OUT_OF_MEMORY =
+  "run query: Out of Memory Error: failed to pin block of size 256.0 KiB (427.8 MiB/428.0 MiB used)";
+const QUOTED_OUT_OF_MEMORY =
+  "run query: Invalid Input Error: run query: Out of Memory Error: x";
+
 test.each([
   ["/core.query", 500, "internal_server_error", 200, 2],
   ["/core.query", 503, "sidecar_unavailable", 200, 2],
@@ -371,6 +376,11 @@ test.each([
   ["/core.query", 500, "internal_server_error", 200, 1, TYPECHECK],
   ["/core.query.compile", 500, "internal_server_error", 200, 2, SIDECAR_EOF],
   ["/core.query", 503, "sidecar_unavailable", 200, 2, SIDECAR_EOF],
+  // The data source ran out of memory: once more, then the caller is told.
+  ["/core.query", 422, "query_failed", 200, 2, OUT_OF_MEMORY],
+  ["/core.query", 422, "query_failed", 422, 2, OUT_OF_MEMORY],
+  // A stored value that holds the same words is no such refusal.
+  ["/core.query", 422, "query_failed", 200, 1, QUOTED_OUT_OF_MEMORY],
 ] as const)(
   "%s retries only one sidecar blip (%s %s, then %s, %s calls)",
   async (operation, status, code, secondStatus, count, message?: string) => {

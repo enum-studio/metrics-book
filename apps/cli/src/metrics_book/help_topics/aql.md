@@ -178,6 +178,8 @@ A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
   lower case name it suggests.
 - `engine_query_failed`: the AQL compiled but the warehouse failed. Read
   `detail`; if the query is sound, run `mb ops doctor --json`.
+- `unavailable`: the query engine is busy or out of memory. Retry in a few
+  seconds; if it fails again, narrow the period or select fewer columns.
 - `unrelated_dimensions`: the dimensions share no relationship, such as
   `fct_orders_base__returns.return_reason` with
   `fct_orders_base__order_costs.order_cost_type`. Query each separately.

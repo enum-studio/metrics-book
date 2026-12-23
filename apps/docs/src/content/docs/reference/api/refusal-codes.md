@@ -237,7 +237,7 @@ An ambiguous name lists only visible candidates.
 | `sync.uncertain` | 503 | The outcome is not known. Inspect the sync with `mb sync status` before asking again. |
 | `term_not_found` | 404 | Search for terms, then use a returned name or id. |
 | `too_many_live_keys` | 409 | Revoke one of the two live keys before adding another. |
-| `unavailable` | 503 | Retry after authorization, database or audit service recovery. |
+| `unavailable` | 503 | Retry after a few seconds: the query engine is busy or out of memory, or the authorization, database or audit service has to recover. If a query keeps failing, narrow the period or select fewer columns. |
 | `unknown_field` | 400 | Remove the unrecognized body field. |
 | `unknown_filter` | 400 | Use only the documented audit filters. |
 | `unrelated_dimensions` | 400 | Query the unrelated facts separately. |

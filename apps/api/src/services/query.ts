@@ -5102,7 +5102,9 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
   if (
     principal?.kind === "anonymous" &&
     (error instanceof AnfraQueueTimeout ||
-      (error instanceof AnfraError && [408, 429, 503].includes(error.status)) ||
+      (error instanceof AnfraError &&
+        ([408, 429, 503].includes(error.status) ||
+          error.reason === "out_of_memory")) ||
       (error instanceof DOMException &&
         ["TimeoutError", "AbortError"].includes(error.name)) ||
       (error instanceof Error &&
@@ -5131,6 +5133,21 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
   const detail = error instanceof AnfraError ? error.detail() : undefined;
   if (error instanceof AnfraError && error.reason === "relationship_not_found")
     return unrelatedDimensions(detail);
+  // Nothing is broken, the engine is full, also after its retry (semantic/engine.ts).
+  if (error instanceof AnfraError && error.reason === "out_of_memory")
+    return new ServiceError(
+      503,
+      "unavailable",
+      "The query engine is too busy right now. Try again in a moment.",
+      undefined,
+      {
+        rule: "A query runs within its share of the query engine's memory.",
+        suggestion:
+          "Retry in a few seconds. If it fails again, narrow the period or select fewer columns.",
+        cause: error,
+        ...(detail !== undefined && { detail }),
+      },
+    );
   // anfra compiled the AQL, but its data source could not run the SQL: a mart
   // not built yet, a dropped table or a full disk (SQLSTATE 53100).
   if (

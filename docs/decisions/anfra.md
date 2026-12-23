@@ -663,7 +663,10 @@ warning (`semantic.md`, Field warnings), so neither retry applies.
 
 anfra 0.22.0 tells a broken query from a broken engine by code, not status.
 A query its data source could not run (a mart not built yet, a dropped table,
-SQLSTATE 53100) is 422 `query_failed`; the API answers it as 400
+SQLSTATE 53100) is 422 `query_failed`. One that DuckDB stopped for lack of memory
+is told apart by its message, `run query: Out of Memory Error:`: it has ended, so
+the api runs it once more, in another process where there is one, and then answers
+503 `unavailable` (23 December 2026). The API answers the others as 400
 `engine_query_failed` and passes none of anfra's message, which can carry the
 source's cause. Other anfra 4xx answers stay 400 `invalid_query`. Its 500
 `internal_server_error` covers both the sidecar resets above and the 580

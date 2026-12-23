@@ -7,11 +7,14 @@ import { anfraProcesses, createSemanticEngine } from "./engine.js";
 // DNS answers for ANFRA_URL's host. Two boundaries hold: a call goes only to
 // an address of that answer, and a call goes to a second process only when
 // the first refused the connection and so read nothing. A call anfra may have
-// read, and so may have run on the warehouse, is never sent again by it.
+// read, and so may have run on the warehouse, is never sent again by it. One
+// answer is another matter: that the query ended for lack of memory. It has
+// stopped running, so it goes to one more process, once.
 // Stand-in processes listen on loopback addresses, one port; the test host
 // is Linux, which routes all of 127.0.0.0/8 to loopback.
 
-type Behaviour = "answer" | "drop_after_read" | "drop_mid_answer";
+type Behaviour =
+  "answer" | "drop_after_read" | "drop_mid_answer" | "out_of_memory";
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -42,6 +45,19 @@ async function standIns(
           response.writeHead(200, { "content-type": "application/json" });
           response.write('{"sql": "select');
           setTimeout(() => request.socket.destroy(), 20);
+          return;
+        }
+        if (behaviour === "out_of_memory") {
+          response.writeHead(422, { "content-type": "application/json" });
+          response.end(
+            JSON.stringify({
+              error: {
+                code: "query_failed",
+                message:
+                  "run query: Out of Memory Error: failed to pin block of size 256.0 KiB (427.8 MiB/428.0 MiB used)",
+              },
+            }),
+          );
           return;
         }
         response.end(JSON.stringify({ sql: `select '${address}'` }));
@@ -108,6 +124,32 @@ test("a call goes to another process only after a refused connection, once", asy
     Array.from({ length: 4 }, () => "select '127.0.0.2'"),
   );
   expect(received).toEqual(Array.from({ length: 4 }, () => "127.0.0.2"));
+});
+
+test("a query that ended for lack of memory goes to one other process, once", async () => {
+  const { engine, received } = await standIns(
+    {
+      "127.0.0.2": "out_of_memory",
+      "127.0.0.3": "out_of_memory",
+      "127.0.0.4": "out_of_memory",
+    },
+    ["127.0.0.2", "127.0.0.3", "127.0.0.4"],
+  );
+  await expect(compile(engine)).rejects.toMatchObject({
+    status: 422,
+    reason: "out_of_memory",
+  });
+  expect(received).toHaveLength(2);
+  expect(new Set(received).size).toBe(2);
+});
+
+test("a call meant for one process stays there when it ran out of memory", async () => {
+  const { engine, received } = await standIns(
+    { "127.0.0.2": "answer", "127.0.0.3": "out_of_memory" },
+    ["127.0.0.2", "127.0.0.3"],
+  );
+  await expect(compile(engine, "127.0.0.3")).rejects.toThrow();
+  expect(new Set(received)).toEqual(new Set(["127.0.0.3"]));
 });
 
 test("a call is sent only to an address the resolver answered, whatever process it names", async () => {
