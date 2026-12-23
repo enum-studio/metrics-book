@@ -239,6 +239,26 @@ def test_copy_records_its_source_and_check_notes_when_ours_changed(
     page_catalog_json(page_project)
 
 
+@pytest.mark.parametrize("linked", ["shell/side.js", "shell"])
+def test_a_dry_run_never_reads_through_a_link(
+    page_project: Path, tmp_path: Path, linked: str
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "side.js").write_text("kept out of the diff\n")
+    if linked == "shell":
+        (page_project / "shell").symlink_to(outside, target_is_directory=True)
+    else:
+        (page_project / "shell").mkdir()
+        (page_project / linked).symlink_to(outside / "side.js")
+
+    code, out = run("shell", "template", "copy", "side", "--dry-run", "--json")
+
+    assert "kept out of the diff" not in out
+    if linked == "shell/side.js":
+        assert code != 0
+
+
 @pytest.mark.parametrize(
     ("arguments", "code", "suggestion", "status"),
     [

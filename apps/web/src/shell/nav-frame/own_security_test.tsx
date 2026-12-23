@@ -288,20 +288,23 @@ it("folds a section of Guides, as every group the drawing is told is open", asyn
   await expect.poll(() => section()?.open).toBe(false);
 });
 
-it("draws ours when the shell cannot be read for a remembered drawing", async () => {
+it("draws ours, and keeps it, when the shell cannot be read for a remembered drawing", async () => {
   localStorage.setItem("mb-nav-template", "own:side:256");
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(Response.json({ error: "internal" }, { status: 500 })),
+  );
   await openAt("/", (client) => {
     client.removeQueries({ queryKey: shellQuery.queryKey });
-    client
-      .getQueryCache()
-      .build(client, { queryKey: shellQuery.queryKey })
-      .setState({ status: "error", error: new Error("The shell is down.") });
+    // Read for real: each new reader of a failed query asks for it again.
+    client.setQueryDefaults(shellQuery.queryKey, {
+      enabled: true,
+      retry: false,
+    });
   });
-  await expect
-    .poll(() =>
-      document.querySelector(
-        "aside[aria-label=Navigation] [data-settings-link]",
-      ),
-    )
-    .not.toBeNull();
+  const ours = () =>
+    document.querySelector("aside[aria-label=Navigation] [data-settings-link]");
+  await expect.poll(ours).not.toBeNull();
+  const drawn = ours();
+  await act(() => new Promise((done) => setTimeout(done, 200)));
+  expect(drawn?.isConnected).toBe(true);
 });

@@ -65,10 +65,13 @@ function useMadeFor(own: OwnNav): string | undefined {
   const me = useQuery(meQuery);
   const viewing = useViewing();
   const alone = me.data?.kind === "anonymous";
-  if (me.data === undefined) return me.isError ? "" : undefined;
-  if (shell.data === undefined) return shell.isError ? "" : undefined;
-  if (!alone && viewing.data === undefined)
-    return viewing.isError ? "" : undefined;
+  // Not isError: ours reads these too, and that refetch would turn it false,
+  // take ours away and start over.
+  const failed = (read: { errorUpdatedAt: number }) =>
+    read.errorUpdatedAt > 0 ? "" : undefined;
+  if (me.data === undefined) return failed(me);
+  if (shell.data === undefined) return failed(shell);
+  if (!alone && viewing.data === undefined) return failed(viewing);
   const view = viewing.data ?? null;
   return JSON.stringify([
     own.template,

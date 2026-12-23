@@ -259,6 +259,9 @@ and `size` always filled in. A project without a script gets the answer it got b
   Measured on 23 December 2026 in Chrome 159 and in Safari's engine on macOS 27, each
   way also without the policy to show that it was seen. Firefox is not measured.
 
+  A pinned font's folder is the one place a request with data in it can go: to the
+  CDN, whose logs the script's author does not read.
+
   | What a script tries | Chrome | Safari's engine |
   |---|---|---|
   | A request with data in its path or query: fetch, XHR, beacon, socket, image, style, script, frame, `a ping`, `import()` | nothing arrives | nothing arrives |

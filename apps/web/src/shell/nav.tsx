@@ -723,7 +723,7 @@ const OwnMenu = lazy(() =>
  * the next load holds the right space before the shell has answered.
  */
 export function DeskNav({ brand }: { brand: Brand }) {
-  const { data: shell, isError } = useQuery(shellQuery);
+  const { data: shell, errorUpdatedAt } = useQuery(shellQuery);
   const { template, own } = navChoice(shell);
   const kept =
     own === undefined ? template : `own:${own.place}:${String(own.size)}`;
@@ -739,8 +739,9 @@ export function DeskNav({ brand }: { brand: Brand }) {
       </Suspense>
     );
   const remembered = shell === undefined ? rememberedSpace() : undefined;
-  // A shell that cannot be read leaves no script to draw with: ours then.
-  if (remembered?.size !== undefined && !isError)
+  // A shell that cannot be read leaves no script to draw with: ours then. Asked
+  // by errorUpdatedAt, which the refetch of a newly mounted reader keeps.
+  if (remembered?.size !== undefined && errorUpdatedAt === 0)
     return <OwnSpace place={remembered.place} size={remembered.size} />;
   if ((remembered?.place ?? template) === "side")
     return <SideNav brand={brand} />;

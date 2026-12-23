@@ -546,7 +546,12 @@ def _write_script(
     file = f"shell/{name}.js"
     path = root / file
     there = os.path.lexists(path)
-    if there and not dry_run:
+    # A dry run over a script of theirs shows what ours would change in it. A link
+    # is never followed, and what cannot be read is refused as below.
+    old: list[str] = []
+    if dry_run and file in shell_scripts(root) and oversize(path) is None:
+        old = (script_text(path) or "").splitlines(True)
+    if there and not old:
         raise refuse(
             codes.SHELL_TEMPLATE_EXISTS,
             "A script of yours is never overwritten",
@@ -556,11 +561,6 @@ def _write_script(
         )
     if not dry_run:
         safe_write(root, path, content)
-    # A dry run over a script of theirs shows what ours would change in it. A
-    # link is never followed.
-    old: list[str] = []
-    if there and file in shell_scripts(root) and oversize(path) is None:
-        old = (script_text(path) or "").splitlines(True)
     diff = "".join(
         difflib.unified_diff(
             old,
