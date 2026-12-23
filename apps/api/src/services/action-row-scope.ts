@@ -28,6 +28,29 @@ export async function actionKeyDimension(
   return rows.length === 1 ? (rows[0]?.dimension ?? null) : null;
 }
 
+/**
+ * Whether the key could be one of this column's: a column of numbers holds no
+ * word, so a read for one fails however often it is tried. Yes where that
+ * cannot be asked, since only a failed read asks.
+ */
+export async function keyCouldExist(
+  pool: Pick<Pool, "query">,
+  dimension: string | null,
+  key: string | undefined,
+): Promise<boolean> {
+  if (dimension === null || key === undefined) return true;
+  if (/^-?\d{1,38}(\.\d+)?$/.test(key)) return true;
+  try {
+    const { rows } = await pool.query<{ type: string | null }>(
+      "select attrs->>'type' as type from catalog_node where id=$1 and kind='dimension' and layer='semantic'",
+      [`dimension:${dimension}`],
+    );
+    return rows[0]?.type !== "number";
+  } catch {
+    return true;
+  }
+}
+
 /** Null where nobody can say: the published row rules are not this api's own. */
 export async function actionRowVisible(
   pool: Pick<Pool, "query">,

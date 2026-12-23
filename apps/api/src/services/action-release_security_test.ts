@@ -528,6 +528,34 @@ describe("a press", () => {
     }
   });
 
+  it("answers a word for a numbered row as a missing action, never as try again", async () => {
+    const cookie = await person();
+    const typed = async (type: string) =>
+      migrator.query(
+        "update catalog_node set attrs=$1 where id='dimension:deals.deal'",
+        [JSON.stringify({ primary_key: true, type })],
+      );
+    const unreadable = () =>
+      read.mockImplementationOnce(() =>
+        Promise.reject(
+          new ServiceError(400, "engine_query_failed", "It failed."),
+        ),
+      );
+    try {
+      await typed("number");
+      unreadable();
+      expect((await run(cookie, "refund_deal", refund())).status).toBe(404);
+      unreadable();
+      const numbered = { ...refund(), entity_key: "17" };
+      expect((await run(cookie, "refund_deal", numbered)).status).toBe(503);
+      expect(await count()).toBe(0);
+    } finally {
+      await migrator.query(
+        `update catalog_node set attrs='{"primary_key":true}' where id='dimension:deals.deal'`,
+      );
+    }
+  });
+
   it("is not answered while Cerbos is down, and queues nothing", async () => {
     const cookie = await person();
     const { service } = serve({

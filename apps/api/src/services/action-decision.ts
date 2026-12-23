@@ -18,6 +18,7 @@ import {
 import type { Principal } from "../access/principal.js";
 import {
   actionKeyDimension,
+  keyCouldExist,
   actionRowVisible,
   readActionRow,
 } from "./action-row-scope.js";
@@ -296,7 +297,11 @@ export function createActionDecision({
           if (!visible) return hidden;
         }
       } catch (cause) {
-        if (!refuses(cause)) throw new Undecided("row", cause);
+        if (
+          !refuses(cause) &&
+          (await keyCouldExist(pool, keyDimension, body.entity_key))
+        )
+          throw new Undecided("row", cause);
         return hidden;
       }
       if (policy === undefined) return { keyDimension };
@@ -351,7 +356,11 @@ export function createActionDecision({
           submitted,
         };
       } catch (cause) {
-        if (!refuses(cause)) throw new Undecided("submit", cause);
+        if (
+          !refuses(cause) &&
+          (await keyCouldExist(pool, keyDimension, body.entity_key))
+        )
+          throw new Undecided("submit", cause);
         return hidden;
       }
     },
