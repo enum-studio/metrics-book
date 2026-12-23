@@ -542,9 +542,10 @@ starts from:
 - app: {view: purchasing.order_timeline, height: 400}
 ```
 
-- **Served: a table's columns and views.** A `from` in a tile, a chart or a header, and a
-  table that is drawn or splits its rows, are refused as not served yet. A table also keeps
-  a metric column of its own.
+- **Served: a table's columns, a tile and views.** A drawn table takes columns as any
+  table does. A `from` in a chart or a header, in drawn tiles and in a table that splits
+  its rows is refused as not served yet. A table also keeps a metric column of its own,
+  and a tile block a metric tile.
 - **How columns arrive.** The table is read first, as today. The page then asks the app's
   backend for the keys of the rows it shows, at most 200 at a time, and puts the answer beside
   each row. The numbers never wait for the app. The browser asks, so the api still calls

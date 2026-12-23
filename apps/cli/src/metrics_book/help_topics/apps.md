@@ -67,7 +67,7 @@ permission it needs:
 | `operations` | what the backend accepts from an action: `path`, `object`, and a permission with `writes: true` |
 | `actions`, `records`, `links` | the actions, record types and pages the app's page may ask for |
 | `reads` | governed numbers: `permission`, `rows`, `metrics`, `filters` and `unmask` |
-| `provides` | live columns for a page: `path`, `by` and typed `columns`. A table takes one as `{from: <app>.<part>, column: <name>}` (mb help mixing) |
+| `provides` | live columns and figures for a page: `path`, `by` and typed `columns`. A table or a `kpi_tiles` block takes one as `{from: <app>.<part>, column: <name>}`; a part without `by` is one figure for a tile (mb help mixing) |
 | `views` | a piece of the app as a block on a page: `path`, `entity`, `takes` and `unmask` (Views on a page, below) |
 | `feeds` | tables the app gives back: `path`, `key`, `full` and typed `columns`. It needs `SOURCES__<APP>__TOKEN` in `secrets.yml` |
 | `work` | what waits for a person, and the `screen` that shows it |
@@ -89,10 +89,10 @@ A screen can also be the front screen of a section, as
 What works now: the screens; `mb.token()`, with the person's name, address,
 permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records` for
 the listed `records`; `mb.open` for the listed `links` that the person may see;
-live columns in a page's table for `provides` and views as blocks (`mb help
-mixing`); and `mb.can`, `mb.title`, `mb.path`, `mb.unsaved` and `mb.notice`. Not
-yet: `opens`, `operations`, `actions`, `feeds`, `work`, a live figure in a tile,
-and pausing an app.
+live columns in a page's table and live figures in its tiles for `provides`, and
+views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
+`mb.unsaved` and `mb.notice`. Not yet: `opens`, `operations`, `actions`, `feeds`,
+`work`, and pausing an app.
 
 ## Numbers in the app
 
@@ -174,7 +174,7 @@ const { provides } = metricsBook({ stack, origin });
 return provides(request, "on_order", async ({ person, keys }) => ({ "A-1": { units: 3 } }));
 ```
 
-A live column has no sort, filter or total, and no file holds it: load the data
+A live column or figure has no sort, filter or total, and no file holds it: load the data
 with a pipeline, until feeds are served, for
 those. See mb help mixing for when to use which.
 

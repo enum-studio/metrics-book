@@ -12,11 +12,11 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Works now | Checked, but not run yet |
 |---|---|
 | The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
-| A token that says who the person is, what they may do and the `attributes` you list | Live figures in a tile |
-| Governed numbers under `reads`, for the app's page and its server | Tables the app gives back (`feeds`), and `work` |
-| The record types under `records` | Opening the app from a page (`opens`), and pausing an app |
+| A token that says who the person is, what they may do and the `attributes` you list | Tables the app gives back (`feeds`), and `work` |
+| Governed numbers under `reads`, for the app's page and its server | Opening the app from a page (`opens`), and pausing an app |
+| The record types under `records` | |
 | Opening the pages under `links`, for a person who may see them | |
-| [Live columns](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table (`provides`) | |
+| [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`) | |
 | [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`) | |
 
 `mb apps show` marks the second column.
@@ -178,7 +178,18 @@ A page's table takes a column after its own. Its `rows` is the part's `by`:
       - {from: purchasing.on_order, column: units}
 ```
 
-The page draws its numbers first and never waits for the app. The person's browser then asks the app for the rows on the screen, at most 200 keys in a request, with a token for that one part. A key that is masked or missing is never sent. An app that does not answer in 10 seconds, or answers something else than the file declares, shows "isn't answering" in its column, with Try again. A live column has no sort, filter or total, and it is not in a CSV, a PDF, a message or an assistant's answer. Load the data with a pipeline for those, until feeds are served. A table with `draw` or a list of `rows` takes none.
+The page draws its numbers first and never waits for the app. The person's browser then asks the app for the rows on the screen, at most 200 keys in a request, with a token for that one part. A key that is masked or missing is never sent. An app that does not answer in 10 seconds, or answers something else than the file declares, shows "isn't answering" in its column, with Try again. A live column has no sort, filter or total, and it is not in a CSV, a PDF, a message or an assistant's answer. Load the data with a pipeline for those, until feeds are served. A table with `draw` gets the values in the drawing's data. A table with a list of `rows` takes none.
+
+A tile takes a column too, after the block's own metrics:
+
+```yaml
+- kpi_tiles:
+    metrics:
+      - {metric: sales}
+      - {from: purchasing.ad_spend, column: today}
+```
+
+A part without `by` is one figure on any page: the browser sends `"keys": [""]` and the app answers `{"rows": {"": {"today": 1250}}}`. A part with `by` stands on the entity page of that field and is asked with the open entity's key.
 
 The app answers its path with `provides` of `@metrics-book/app/server`, which handles the browser's preflight, the headers that let your Metrics Book's origin alone read the answer, and the token:
 
