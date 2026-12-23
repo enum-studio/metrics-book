@@ -978,15 +978,25 @@ def check_writes(
             + f"{entry['operation']} in connections/{c}.yml"
             for c, entry in entries
         )
+        only = (
+            f"all it uses only reads: {named}"
+            if handler
+            else f"the one it sends only reads: {named}"
+        )
+        missing = (
+            "add the operation that writes to uses"
+            if handler
+            else "name the operation that writes in target"
+        )
         refuse(
             d,
             "write_reads",
             "uses" if handler else "target.operation",
             named if handler else target.get("operation"),
             f"An action with does: {does} changes something, so it must use at least "
-            f"one operation that writes, and all it uses only reads: {named}",
-            f"If it does change something at the service, {ways}. If it only reads, "
-            "say does: read in the action.",
+            f"one operation that writes, and {only}",
+            f"If it does change something at the service, {ways}, or {missing}. If "
+            "it only reads, say does: read in the action.",
         )
 
     def check_handler(d: WriteDefinition) -> None:

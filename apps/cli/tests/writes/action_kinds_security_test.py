@@ -152,7 +152,9 @@ def test_an_operation_that_writes_and_is_never_sent_allows_nothing(
     ]
     write(declared, "connections/crm.yml", crm)
     action(declared, does="update", confirm=True, uses=["create_task", "remove"])
-    assert "actions.write_reads" in codes(declared)
+    [problem] = [p for p in found(declared) if p.code == "actions.write_reads"]
+    assert (problem.field, problem.value) == ("target.operation", "create_task")
+    assert "the one it sends only reads: crm.create_task" in problem.rule
 
 
 def test_uses_opens_no_write_and_no_second_connection(declared: Path) -> None:
