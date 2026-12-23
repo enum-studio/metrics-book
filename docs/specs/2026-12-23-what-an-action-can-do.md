@@ -29,9 +29,9 @@ handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
 that start an action from nothing or show what came back (A3). Of A5, `decide_on`, `policy`,
 `submit`, the release before sending, the decision log turned off, numbers as assigned
-values, `totals` for each unit, `mb access policies new`, `mb actions can`, units and the filter
+values, `totals` for each unit, `roles: everyone`, `mb access policies new`, `mb actions can`, units and the filter
 shown (R6), with what is left of a total, over the API and `mb actions show` are built; the filter on the screens and in an assistant's
-tool, and `roles: everyone` are not. `mb actions can` asks `run`, `within` and `submit`, and says
+tool is not. `mb actions can` asks `run`, `within` and `submit`, and says
 in its answer that it does not ask who may query the dataset or see the row. It never prints
 a limit.
 
@@ -157,7 +157,12 @@ resourcePolicy:
 - **So a policy can only narrow** what `roles:` gives, and a mistake in one file opens no
   other action. `roles: everyone` is added, for signed-in people
   and never a service account, for an action whose
-  policy does all the deciding, such as "only the owner of the row".
+  policy does all the deciding, such as "only the owner of the row". It is the word and not
+  a list, so a role somebody named `everyone` is another thing and opens nothing by it. A
+  person is signed in only while an assignment gives them a role, any role, so somebody with
+  none runs nothing, as before: that is also how a suspended person looks. It is for an action
+  on a connection. The roles of an action on a record also say who may write that record
+  type, so there it is refused.
 - **Nothing changes for an action without `policy:`.** The shared `actions.yaml` stays the
   project's to edit, as today. One that lacks the line for `everyone` is named by `mb check`,
   with the line.
@@ -215,6 +220,7 @@ tests. A person merges it.
 | The right | Where it is written |
 |---|---|
 | These roles, this team, this person | `roles:`; roles come from teams, rules and people |
+| Any signed-in person, if the rule says so | `roles: everyone` and a policy |
 | Only in my markets, stores or brands | the row rules of the action's `entity`; `within` for something new; an app's `attributes` |
 | Only my own | a policy: `R.attr.row.owner_email == P.attr.email` |
 | Only in this state, or up to this amount | a policy, as in R2 |
@@ -480,11 +486,13 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |
 | `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared | refused |
+| `actions.total_restarts` | against the branch it merges into, a total has another name, action or unit | warned |
+| `actions.everyone_total` | `roles: everyone` with a total that is `per: everyone` | warned |
 | `actions.batch_unlimited` | a policy limits a number of each budget, and no total sums it | warned |
 | `actions.assigned_minimum` | an action's policy asks for at least an assigned number | warned |
 | `actions.unit_missing`, `actions.unit_unknown` | a number the policy decides on, or a total sums, has no unit, or one we do not know; or the policy compares a unit column with text that is not trimmed and in capitals | refused, with one that would pass |
 | `actions.unit_editable` | a role of the action may write the column that says the unit | warned |
-| `actions.policy_placeholder` | a policy still has the sentence `mb access policies new` wrote | warned |
+| `actions.policy_placeholder` | a policy still has the sentence `mb access policies new` wrote | warned; refused where an action with `roles: everyone` names it |
 | `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |
 | `connections.auth_unknown` | a method we lack | refused, with the nearest and `script` |
 | `connections.auth_incomplete` | a method misses a setting | refused, with an example |

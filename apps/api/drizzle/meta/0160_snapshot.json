@@ -639,6 +639,10 @@
         "action_send_run_seconds_check": {
           "name": "action_send_run_seconds_check",
           "value": "\"action_send\".\"run_seconds\" is null or (\"action_send\".\"run_seconds\" >= 0 and \"action_send\".\"run_seconds\" <= 3600)"
+        },
+        "action_send_decided_units_check": {
+          "name": "action_send_decided_units_check",
+          "value": "\"action_send\".\"decided_units\" is null or jsonb_typeof(\"action_send\".\"decided_units\") = 'object'"
         }
       },
       "isRLSEnabled": false

@@ -349,6 +349,10 @@ def _segment(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
 
 
+# The least an RSA key may be to sign with.
+LEAST_RSA_BITS = 2048
+
+
 def _signature(algorithm: str, pem: str, message: bytes) -> bytes:
     # Loaded here, since mb reads connections on commands that never sign.
     from cryptography.exceptions import UnsupportedAlgorithm
@@ -363,7 +367,7 @@ def _signature(algorithm: str, pem: str, message: bytes) -> bytes:
         # Raised below, outside the handler, so no parser text travels with it.
         key = None
     if algorithm == "RS256" and isinstance(key, rsa.RSAPrivateKey):
-        if key.key_size >= 2048:
+        if key.key_size >= LEAST_RSA_BITS:
             return key.sign(message, padding.PKCS1v15(), hashes.SHA256())
     elif (
         algorithm == "ES256"

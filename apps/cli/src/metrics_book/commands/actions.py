@@ -140,6 +140,7 @@ def test_action(
 
 CAN_CODES = (
     codes.ACTIONS_CERBOS_UNAVAILABLE,
+    codes.ACTIONS_EVERYONE_INVALID,
     codes.ACTIONS_OUTSIDE_WITHIN,
     codes.ACTIONS_POLICY_INVALID,
     codes.ACTIONS_POLICY_MISSING,
@@ -278,7 +279,7 @@ def can(
 
     Refusal codes: actions.refused, actions.outside_within, actions.value_missing,
     actions.cerbos_unavailable, actions.policy_missing, actions.policy_invalid,
-    actions.unknown.
+    actions.everyone_invalid, actions.unknown.
     """
     from metrics_book import action_answers
 
@@ -515,7 +516,7 @@ def run(
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Run an action with your own sign-in and the roles it declares.
+    """Run an action with your own sign-in, if its roles and its policy let you.
 
     Agents run it against a production project only when a person tells them to.
     No access:write grant is needed. Dry-run calls the server and is audited.

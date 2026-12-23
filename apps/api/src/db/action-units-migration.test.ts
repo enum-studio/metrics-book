@@ -52,6 +52,13 @@ it("keeps the unit of the first press, and goes down and up again", async () => 
         ).rows,
       ).toEqual([{ decided_units: { currency: "EUR" } }]);
 
+      // Units stand by the field they are of, or not at all.
+      for (const units of ['["EUR"]', '"EUR"', "1", "true", "null"])
+        await expect(queue(randomUUID(), units)).rejects.toMatchObject({
+          code: "23514",
+          constraint: "action_send_decided_units_check",
+        });
+
       await run("drizzle/down/0160_action_units.sql");
       expect(await functions()).toEqual(before);
       const { rows } = await owner.query(

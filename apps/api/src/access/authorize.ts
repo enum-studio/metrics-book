@@ -8,7 +8,7 @@ import {
   MAX_AGE_MS,
 } from "./decision-scope.js";
 import { accessAttributes } from "./labels.js";
-import type { Principal } from "./principal.js";
+import { EVERYONE, type Principal } from "./principal.js";
 
 /** What a policy condition reads: any JSON, so a policy meets a malformed value as it would in AML. */
 export type AttributeValue =
@@ -118,6 +118,19 @@ export type Plan =
   | { kind: "allowed" }
   | { kind: "denied" }
   | { kind: "conditional"; condition: PlanExpressionOperand };
+
+/**
+ * Whether the action is for every signed-in person and this caller is none. The
+ * shared policy says so too, but a project edits that file, so a service account,
+ * a visitor and a channel are refused here before Cerbos is asked anything.
+ */
+const closedTo = (
+  kind: AttributeValue | undefined,
+  resource: AccessResource,
+): boolean =>
+  resource.kind === "action" &&
+  resource.attr.roles === EVERYONE &&
+  kind !== "person";
 
 /** One decision and the values its activated rules output for the action. */
 export type Decision = { allowed: boolean; outputs: unknown[] };
@@ -472,7 +485,11 @@ export function createAuthorizer(
     action,
   }: Question): Promise<Decision> {
     // No policy can allow a principal without a role, and Cerbos refuses one.
-    if (principal.roles.length === 0) return { allowed: false, outputs: [] };
+    if (
+      principal.roles.length === 0 ||
+      closedTo(principal.attr.principal_kind, resource)
+    )
+      return { allowed: false, outputs: [] };
     const [result] = await check({
       principal: structuredClone(principal),
       resources: [{ resource: cerbosResource(resource), actions: [action] }],
@@ -510,7 +527,7 @@ export function createAuthorizer(
     }
     return plan;
   }
-  return {
+  const authorizer: Authorizer = {
     async hasAdminPermission(principal, actions) {
       if (!principal.roles.length) return false;
       const plans = await Promise.all(
@@ -537,7 +554,11 @@ export function createAuthorizer(
     ask: decided,
     async plan({ principal, resource, action }) {
       // As in `ask`: no policy can allow a principal without a role.
-      if (principal.roles.length === 0) return { kind: "denied" };
+      if (
+        principal.roles.length === 0 ||
+        closedTo(principal.attr.principal_kind, resource)
+      )
+        return { kind: "denied" };
       const { kind, policyVersion, attr } = cerbosResource(resource);
       const plan = await planned({
         principal: structuredClone(principal),
@@ -578,6 +599,20 @@ export function createAuthorizer(
       // Cerbos refuses a principal with no role. No policy can allow one: every
       // rule names a role, and the derived roles need one too.
       if (principal.roles.length === 0) return resources.map(() => false);
+      const open = resources.filter(
+        (resource) => !closedTo(principal.kind, resource),
+      );
+      if (open.length < resources.length) {
+        const answers = await authorizer.authorize(
+          principal,
+          action,
+          open,
+          options,
+        );
+        return resources.map(
+          (resource) => answers[open.indexOf(resource)] ?? false,
+        );
+      }
       // The sync lane keeps its one reserved slot and deadline: no memo.
       const memo = syncSignal ? undefined : decisionMemo();
       if (memo !== undefined)
@@ -604,4 +639,5 @@ export function createAuthorizer(
       });
     },
   };
+  return authorizer;
 }
