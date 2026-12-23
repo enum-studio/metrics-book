@@ -1,5 +1,6 @@
 import { namedReferences } from "@metrics-book/charts";
 import { catalogUi, type PageCatalog } from "../access/page-catalog.js";
+import { clockDays, type DataDaysReader } from "./clock-days.js";
 import type { Principal } from "../access/principal.js";
 import type { Logger } from "../log.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -140,10 +141,14 @@ export function createBookService(deps: {
   /** Logs the code of a failed value read, never a value. */
   logger?: Logger;
   now?: () => Date;
+  /** The days every number ends on. Without it, those of the clock in UTC. */
+  days?: DataDaysReader;
 }) {
   const byPath = new Map(deps.pages.pages.map((page) => [page.path, page]));
-  const ranges = () =>
-    guideExplainRanges((deps.now?.() ?? new Date()).toISOString().slice(0, 10));
+  // One period for every number of an answer, so they can be compared: to the
+  // last complete day of the metric whose sources are furthest behind.
+  const ranges = (refs: readonly Ref[]) =>
+    guideExplainRanges(deps.days ?? clockDays(deps.now), refs);
   /** The tree, with each metric's values date when the answer reads values; read once per answer. */
   const treeOf = (
     principal: Principal,
@@ -162,7 +167,7 @@ export function createBookService(deps: {
     requestId: string | undefined,
     values = true,
   ) {
-    const period = ranges();
+    const period = await ranges(refs);
     const read = values
       ? await readBookValues(
           deps.queries,

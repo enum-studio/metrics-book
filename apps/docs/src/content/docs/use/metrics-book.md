@@ -17,7 +17,7 @@ When you pick your team in the left column, the Overview shows "For" your team: 
 
 ## Numbers in a guide are live
 
-Every number in a guide reads the last 90 days against the same days last year, with the same access as everywhere else. A number you may not see says "Not visible to you".
+Every number in a guide reads the last 90 complete days, so not today, against the same days last year, with the same access as everywhere else. A number you may not see says "Not visible to you".
 
 ## Open a metric without losing your place
 

@@ -1,5 +1,6 @@
 import { rangeFilter, type Range } from "@metrics-book/charts/page-filters";
 import {
+  readsCompleteDays,
   scalarAql as blockScalarAql,
   type Grain,
   type TableLayout,
@@ -16,7 +17,10 @@ import { ServiceError } from "./service-error.js";
 
 /** Most queries one page read may run. */
 export const MAX_PAGE_QUERIES = 40;
-/** Most once figures that cannot share a query are split (`options.apart`). */
+/**
+ * Most once figures that cannot share a query are split (`options.apart`) and
+ * a running period's complete days are read.
+ */
 export const MAX_SPLIT_QUERIES = 120;
 /** The blocks of the first screen: their asks never merge with later ones. */
 export const FIRST_SCREEN_BLOCKS = 4;
@@ -142,18 +146,28 @@ export function planPage(
   options: PlanOptions & {
     maxQueries?: number;
     deferKpiComparisons?: boolean;
+    /**
+     * The page's asks as they are when every source is on time. A source that
+     * is behind ends its metrics' days earlier, so fewer asks can merge, which
+     * no author can change: the page's bound counts these. `asks` without it.
+     */
+    onTime?: readonly PageAsk[] | undefined;
   },
 ): PlannedQuery[] {
   // The bound is on what the page asks, which its author can change. Queries
-  // that only split because anfra cannot share them have a bound of their own.
-  const whole = mergedQueries(asks, { ...options, apart: undefined });
+  // that only split because anfra cannot share them, and those over the
+  // complete days of the running period a reader picked, have a bound of
+  // their own.
+  const authored = (options.onTime ?? asks).filter(
+    ({ part }) => !readsCompleteDays(part),
+  );
+  const counted = mergedQueries(authored, { ...options, apart: undefined });
   const max = options.maxQueries ?? MAX_PAGE_QUERIES;
-  if (whole.length > max) throw tooManyQueries(whole, max);
+  if (counted.length > max) throw tooManyQueries(counted, max);
   const read =
     options.deferKpiComparisons === true
       ? asks.filter((ask) => ask.kind !== "own" || !ask.onKpiInspection)
       : asks;
-  if (read === asks && options.apart === undefined) return whole;
   const planned = mergedQueries(read, options);
   const most = Math.max(max, MAX_SPLIT_QUERIES);
   if (planned.length > most) throw tooManyQueries(planned, most);

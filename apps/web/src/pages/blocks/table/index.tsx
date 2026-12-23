@@ -106,6 +106,7 @@ import {
   useTableSplit,
 } from "../../block-choices";
 import { withTableSplit } from "../../filters";
+import { changeUntil } from "../../ends-apart";
 import { against, Change } from "./change";
 import { dateWords } from "../../../shell/dates";
 import { ActionDrawer } from "../records/action-drawer";
@@ -358,12 +359,14 @@ function SplitTable({
   // answer puts a metric's short name there too), else a metric's label as a
   // tile reads it, else the name in words. Display only: sorting, CSV and the
   // catalog keep the name.
+  const until = brand.data && changeUntil(filters, brand.data.locale);
+  const versus = `${against(filters.compare)}${until === undefined ? "" : `, ${until}`}`;
   const heading = (
     column: (typeof declared)[number],
     index: number,
   ): string => {
     if (column.change !== undefined)
-      return `${heading(column.change.of, index)} ${against(filters.compare)}`;
+      return `${heading(column.change.of, index)} ${versus}`;
     if (column.label !== undefined) return column.label;
     if (column.kind !== "metric") {
       // The dimension's own label, as the governed model gives it, then the
@@ -816,8 +819,8 @@ function SplitTable({
         ? undefined
         : typeof answered.csv === "string"
           ? answered.csv
-          : `data:text/csv;charset=utf-8,${encodeURIComponent(tableCsv(answered))}`,
-    [script, answered],
+          : `data:text/csv;charset=utf-8,${encodeURIComponent(tableCsv(answered, undefined, filters.whole?.end))}`,
+    [script, answered, filters.whole?.end],
   );
   if (error instanceof TableJoinError)
     return without(
@@ -2195,9 +2198,7 @@ function SplitTable({
                 }
                 onClick={sortOn}
               >
-                {column.change === undefined
-                  ? heading(column, index)
-                  : against(filters.compare)}
+                {column.change === undefined ? heading(column, index) : versus}
               </button>
             ) : (
               // The name and the sort are two controls side by side: a press
@@ -2207,7 +2208,7 @@ function SplitTable({
                 <Explained alone meaning={meaning} note={limit(column)}>
                   {column.change === undefined
                     ? heading(column, index)
-                    : against(filters.compare)}
+                    : versus}
                 </Explained>
                 <button
                   className="data-sort"
@@ -2369,7 +2370,9 @@ function SplitTable({
               stale !== undefined ? (
               <DownloadText
                 name={`${label(text(inputs.rows))}.csv`}
-                text={() => tableCsv(answer.data, openedCsv)}
+                text={() =>
+                  tableCsv(answer.data, openedCsv, filters.whole?.end)
+                }
                 waits={
                   stale !== undefined ||
                   (openedCsv !== undefined &&

@@ -2829,6 +2829,7 @@ def check_pages(
         # A template contribution is checked in the project mb init supplies.
         declared_filters.extend(load_shell(ASSETS / "project")["filters"])
     filters = {entry["name"] for entry in declared_filters}
+    single_filters = {e["name"] for e in declared_filters if e.get("pick") == "one"}
     period_filters = {e["name"] for e in declared_filters if e.get("kind") == "period"}
     filter_dimensions = {
         entry["name"]: entry["dimension"]
@@ -3152,6 +3153,17 @@ def check_pages(
                     f"The page is read for one {parameter}, which its address "
                     "already names",
                     f"Remove {name} from filters",
+                )
+            elif entry.get("needed") == "several" and name in single_filters:
+                refuse_at(
+                    document,
+                    (*named[:-1], "needed"),
+                    codes.PAGES_FILTER_CONFLICT,
+                    entry["needed"],
+                    f"shell.yml lets a reader pick one value of {name}, so a "
+                    "page cannot take several",
+                    f"Use {{name: {name}, needed: one}}, or remove pick: one from "
+                    f"{name} in shell.yml",
                 )
         # What narrows every query of the page: its filters and its entity.
         scope = [filter_dimensions[name] for name in shown if name in filter_dimensions]

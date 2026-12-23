@@ -405,7 +405,7 @@ describe("the range", () => {
     const { read } = serviceWith(
       totals("1", "1"),
       {},
-      "2026-11-01T01:00:00Z",
+      "2026-11-02T01:00:00Z",
       "monday",
       undefined,
       {
@@ -434,7 +434,7 @@ describe("the range", () => {
     const { read, asked } = serviceWith(
       totals("1", "1"),
       {},
-      "2026-11-01T01:00:00Z",
+      "2026-11-02T01:00:00Z",
     );
     const answer = await read({ period: "12m" });
     const points = answer.series[0]?.points ?? [];
@@ -498,7 +498,7 @@ describe("the range", () => {
     const { read, asked } = serviceWith(totals("1", "1"));
     const answer = await read({ period: "7d" });
     expect(asked.at(-1)?.aql).toContain("interval(-1 year)");
-    expect(answer.series[1]?.points[0]?.start).toBe("2025-10-14");
+    expect(answer.series[1]?.points[0]?.start).toBe("2025-10-13");
   });
 
   it("compares with the preceding range of equal length", async () => {
@@ -508,9 +508,9 @@ describe("the range", () => {
       compare: "previous_period",
       grain: "day",
     });
-    expect(days.asked.at(-1)?.aql).toContain(`${DATE} >= @2026-09-23`);
+    expect(days.asked.at(-1)?.aql).toContain(`${DATE} >= @2026-09-22`);
     expect(days.asked.at(-1)?.aql).toContain("interval(-28 day)");
-    expect(answer.series[1]?.points[0]?.start).toBe("2026-08-26");
+    expect(answer.series[1]?.points[0]?.start).toBe("2026-08-25");
     const months = serviceWith(totals("1", "1"));
     await months.read({ period: "12m", compare: "previous_period" });
     expect(months.asked.at(-1)?.aql).toContain("interval(-12 month)");
@@ -1010,7 +1010,7 @@ describe("on real anfra, the sample build", () => {
         "ecommerce_customers",
         365,
       );
-      expect(answer.through).toBe("2024-11-02");
+      expect(answer.through).toBe("2024-11-01");
       expect(answer.headline.value).not.toBeNull();
       expect(answer.headline.comparison).toBeNull();
       expect(answer.headline.change).toBeNull();
@@ -1037,7 +1037,7 @@ describe("on real anfra, the sample build", () => {
         "ecommerce_customers",
         365,
       );
-      expect(answer.through).toBe("2023-11-03");
+      expect(answer.through).toBe("2023-11-02");
       expect(answer.headline.comparison).toBeNull();
       expect(answer.headline.change).toBeNull();
       expect(answer.headline.verdict).toBeNull();
@@ -1300,11 +1300,11 @@ describe("on real anfra, the sample build", () => {
     );
     expect(Number(answer.headline.value)).toBeCloseTo(sum, 3);
     expect(Number(answer.headline.value)).toBeCloseTo(
-      await between("total_net_sales_excl_vat", "2026-09-23", "2026-10-20"),
+      await between("total_net_sales_excl_vat", "2026-09-22", "2026-10-19"),
       3,
     );
     expect(Number(answer.headline.comparison)).toBeCloseTo(
-      await between("total_net_sales_excl_vat", "2025-09-23", "2025-10-20"),
+      await between("total_net_sales_excl_vat", "2025-09-22", "2025-10-19"),
       3,
     );
   }, 60_000);
@@ -1319,7 +1319,7 @@ describe("on real anfra, the sample build", () => {
       point.value === null ? [] : [Number(point.value)],
     );
     const mean = points.reduce((a, b) => a + b, 0) / points.length;
-    const range = await between(metric, "2026-09-23", "2026-10-20");
+    const range = await between(metric, "2026-09-22", "2026-10-19");
     expect(Number(answer.headline.value)).toBeCloseTo(range, 6);
     expect(Math.abs(mean - range)).toBeGreaterThan(0.01);
   }, 60_000);
@@ -1331,7 +1331,7 @@ describe("on real anfra, the sample build", () => {
       compare: "previous_period",
     });
     expect(Number(answer.headline.comparison)).toBeCloseTo(
-      await between("total_net_sales_excl_vat", "2026-08-26", "2026-09-22"),
+      await between("total_net_sales_excl_vat", "2026-08-25", "2026-09-21"),
       3,
     );
   }, 60_000);
@@ -1368,7 +1368,7 @@ it("keeps the maturity boundary month partial until its last day has fully matur
     "2026-11-02T09:00:00Z",
   );
   const answer = await read({ period: "12m", grain: "month", compare: "none" });
-  expect(answer.through).toBe("2026-10-31");
+  expect(answer.through).toBe("2026-10-30");
   expect(answer.series[0]?.points.at(-1)).toMatchObject({
     start: "2026-10-01",
     partial: true,
@@ -1386,7 +1386,7 @@ it("marks the first month of a daily window partial when it starts mid-month", a
 
 it("marks the first week of a daily window partial when it starts mid-week, and a whole one not", async () => {
   // The 90 days that end on 20 October 2026 begin on Thursday 23 July.
-  const { read } = serviceWith(totals("1", "1"), {}, "2026-10-20T09:00:00Z");
+  const { read } = serviceWith(totals("1", "1"), {}, "2026-10-21T09:00:00Z");
   const cut = await read({ period: "90d", grain: "week", compare: "none" });
   expect(cut.from).toBe("2026-07-23");
   expect(cut.series[0]?.points.slice(0, 2)).toMatchObject([

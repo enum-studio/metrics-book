@@ -332,10 +332,7 @@ function Trend({
     ],
     [current, label],
   );
-  const toDate = useMemo(
-    () => valuesPartSteps(answer, new Date().toISOString().slice(0, 10)),
-    [answer],
-  );
+  const toDate = useMemo(() => valuesPartSteps(answer), [answer]);
   const drawn = lines[0]?.values.filter((value) => value !== null).length ?? 0;
   if (drawn < 2) return null;
   return (

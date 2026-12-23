@@ -18,7 +18,9 @@ pipelines/shopify/
 - `pipelines/<name>/__init__.py` defines `source`. dlt resolves its
   arguments from config and secrets, so in a container they come from
   environment variables named `SOURCES__<NAME>__<ARG>`
-  (`SOURCES__SHOPIFY__ACCESS_TOKEN`).
+  (`SOURCES__SHOPIFY__ACCESS_TOKEN`). `secrets.yml` declares each name, a
+  setting's too: jobs drop a name it does not declare. A setting such as a mode
+  lists its `plain_values` there, or its value counts as a secret.
 - The runner runs it as pipeline `<name>` into dataset `raw_<name>`,
   through the warehouse's dlt destination. Nothing in the package names a
   destination, so the package loads into any warehouse the project picks.
@@ -328,6 +330,13 @@ nobody knows it.
 | yields rows, or an empty page (`yield []`) | it asked its source | when it loaded |
 | yields nothing at all | it asked nobody: no login yet, or a file that has not changed | "No new rows since 8 Dec 2026", once 36 hours have passed |
 | yields nothing, and no row ever came | the source waits for its first load | "Not loaded yet" |
+
+The first two also decide which day a Page's changes end on (`docs/decisions/pages.md`,
+"A change ends on the last complete day"). A resource that asked its source moves that
+day on, with rows or without. One that yields nothing leaves it where it was, so every
+change over its table ends there too. Yield `[]` for a file that you looked at and
+know to be still current, and mark a copy that never changes again as `frozen`. Yield
+nothing when a new file should have come and did not.
 
 So a resource that asks for changes and gets none yields the empty page it got.
 `RESTClient.paginate` does that by itself. A filter the source adds to a resource

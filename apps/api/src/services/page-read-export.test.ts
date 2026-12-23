@@ -1,3 +1,4 @@
+import type { PeriodFilters } from "@metrics-book/charts/page-filters";
 import { figureAql, scalarAql } from "@metrics-book/charts/page-queries";
 import { entityReads } from "./page-asks.js";
 import { exportScopedInput } from "./page-export-conditions.js";
@@ -313,9 +314,14 @@ it("reads what a page says of its entity without the page's period or filters, a
   expect(entityReads({ parameter: null, sections: [] }, null, [])).toEqual([]);
 });
 
-it.each([false, true])(
-  "uses each waterfall metric's date with a shared dataset and custom own dates %s",
-  async (ownDates) => {
+it.each([
+  [false, false],
+  [true, false],
+  // A period that holds today reads its complete days too, under grants of their own.
+  [false, true],
+])(
+  "uses each waterfall metric's date with a shared dataset, custom own dates %s, and today in the period %s",
+  async (ownDates, running) => {
     const dataset = "sales";
     const count = { dataset, metric: "balance" };
     const flow = { dataset, metric: "sales_count" };
@@ -348,7 +354,15 @@ it.each([false, true])(
     };
     const range = { start: "2026-11-01", end: "2026-11-30" };
     const comparison = { start: "2025-11-01", end: "2025-11-30" };
-    const period = { range, comparison, today: "2026-12-01" };
+    const period: PeriodFilters = {
+      range,
+      comparison,
+      ...(running && { whole: { start: "2026-11-01", end: "2026-11-29" } }),
+      period: running ? "month_to_date" : "last_month",
+      compare: "prior_year",
+      weekStarts: "monday",
+      days: { today: running ? "2026-11-30" : "2026-12-01" },
+    };
     const dates = await pageExportPeriods(
       {} as Principal,
       catalog,
@@ -401,6 +415,25 @@ it.each([false, true])(
         .map(({ part }) => part)
         .sort(),
     ).toEqual(asks.map(({ part }) => part).sort());
+    // Measures that cannot share a query each keep every period under the grant.
+    const apart = exportScoped(
+      grant,
+      planPage(asks, {
+        ruled: () => false,
+        waterfall: waterfallExportPlan(grant, [range, comparison]),
+        apart: (group) =>
+          [...new Set(group.map(({ metric }) => metric))].map((metric) =>
+            group.filter((ask) => ask.metric === metric),
+          ),
+      }),
+    );
+    expect(apart.outside).toEqual([]);
+    expect(
+      apart.planned
+        .flatMap(({ parts }) => parts)
+        .map(({ part }) => part)
+        .sort(),
+    ).toEqual(asks.map(({ part }) => part).sort());
     const reader = { page_export: grant } as Principal;
     for (const item of planned) {
       expect(item.input?.filters).toEqual(scope.filters);
@@ -437,12 +470,14 @@ it.each([false, true])(
     }
     if (!ownDates) {
       // The three movements use the same field and period and can share a query.
-      expect(planned).toHaveLength(6);
+      // The complete days open on the period's own first day.
+      const queries = running ? 8 : 6;
+      expect(planned).toHaveLength(queries);
       expect(
         planned.some(({ aql }) => aql.includes("orders.channel == 'shop'")),
       ).toBe(true);
       expect(planned.filter(({ parts }) => parts.length === 32)).toHaveLength(
-        2,
+        running ? 3 : 2,
       );
       for (const hidden of [
         new Set([0]),
@@ -462,7 +497,7 @@ it.each([false, true])(
           }),
         );
         expect(subset.outside).toEqual([]);
-        expect(subset.planned).toHaveLength(6);
+        expect(subset.planned).toHaveLength(queries);
         expect(
           subset.planned
             .flatMap(({ parts }) => parts)

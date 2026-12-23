@@ -13,7 +13,7 @@ import {
 } from "./page-export-conditions.js";
 
 const waterfallPart =
-  /^waterfall:(?:current|comparison):(?:opening|closing|[0-7]:[0-3])$/u;
+  /^waterfall:(?:current|comparison|whole):(?:opening|closing|[0-7]:[0-3])$/u;
 
 /** Unpinned datasets use ordinary queries. A waterfall on a pinned dataset
  * can need one date instead of all the dataset dates, or a preceding day. */

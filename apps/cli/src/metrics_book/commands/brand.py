@@ -374,17 +374,29 @@ def locale(
     week_starts: Annotated[
         str | None, typer.Option(help="The first day of the week.")
     ] = None,
+    time_zone: Annotated[
+        str | None,
+        typer.Option(
+            help="The IANA time zone the project's days end in, like Europe/Copenhagen."
+        ),
+    ] = None,
     dry_run: DryRunOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Set how numbers read.
 
     Definitions keep their currency. The brand currency applies only where no
-    currency is defined. Nothing converts amounts.
+    currency is defined. Nothing converts amounts. The time zone sets when the
+    project's days end: a change compares the complete ones.
 
     Example: mb brand locale da-DK --currency DKK --json
     """
-    given = {"locale": value, "currency": currency, "week_starts": week_starts}
+    given = {
+        "locale": value,
+        "currency": currency,
+        "week_starts": week_starts,
+        "time_zone": time_zone,
+    }
     changes = [edit.set_settings(**{k: v for k, v in given.items() if v is not None})]
     _apply("locale", changes, dry_run=dry_run, json_output=json_output)
 

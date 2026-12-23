@@ -587,8 +587,9 @@ function SpaceBlock({
           <Loading what={item.label} />
         ) : open !== undefined ? (
           <p className="text-ink-secondary">
-            The page now needs a {readable(open.name).toLowerCase()}. Choose one
-            there and add this again.
+            The page now {open.needed === undefined ? "takes one" : "needs a"}{" "}
+            {readable(open.name).toLowerCase()}. Choose one there and add this
+            again.
           </p>
         ) : (
           <PageReadContext.Provider value={read}>

@@ -104,3 +104,10 @@ describe("the address a tile's number opens", () => {
     expect(tileLinkOf("sales/orders")).toBe(undefined);
   });
 });
+
+it("opens nothing where two values would go to a pick: one filter", () => {
+  const single = shell.map((filter) =>
+    filter.name === "country" ? { ...filter, pick: "one" as const } : filter,
+  );
+  expect(tileLinkSearch(link, single, read(), null)).toBeNull();
+});

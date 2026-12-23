@@ -1,3 +1,4 @@
+import { clockDays } from "../services/clock-days.js";
 import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "../services/ui.js";
 import {
@@ -868,6 +869,7 @@ function services(
     catalog: datasets,
     catalogService: fixture.catalog,
     audit: fixture.audit,
+    days: clockDays(() => NOW),
   });
   const pageRead = createPageRead({
     pages: pageService,
@@ -884,7 +886,6 @@ function services(
         },
     datasets,
     limiter,
-    now: () => NOW,
     ...(alerts !== undefined && { alerts }),
     ...(anonymousAnswerBytes !== undefined && { anonymousAnswerBytes }),
     ...(anonymousDeadlineMs !== undefined && { anonymousDeadlineMs }),
@@ -1328,10 +1329,12 @@ describe("who may read a page's data", () => {
     expect(lines).toEqual([
       expect.objectContaining({ block: "0.0", part: "tile:0:current" }),
       expect.objectContaining({ block: "0.0", part: "tile:0:comparison" }),
+      // The period holds today, so its change is of the complete days.
+      expect.objectContaining({ block: "0.0", part: "tile:0:whole" }),
       expect.objectContaining({ done: true, queries: 1 }),
     ]);
     expect(lines.at(-1)).not.toHaveProperty("kept_answers");
-    for (const line of lines.slice(0, 2))
+    for (const line of lines.slice(0, 3))
       expect(line).toMatchObject({
         answer: { result: { fields: ["value"] } },
       });
@@ -1616,6 +1619,7 @@ describe("who may read a page's data", () => {
             parts: [
               { block: "0.0", part: "tile:0:current" },
               { block: "0.0", part: "tile:0:comparison" },
+              { block: "0.0", part: "tile:0:whole" },
             ],
           },
         ],
@@ -1717,7 +1721,11 @@ describe("who may read a page's data", () => {
     expect(lines[0]).toMatchObject({
       answer: { result_id: null, next_cursor: null },
     });
-    expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
+    expect(parts(lines).map((line) => "answer" in line)).toEqual([
+      true,
+      true,
+      true,
+    ]);
     await expect(readLines(visitor, "finance/costs")).rejects.toMatchObject({
       status: 404,
       code: "page_not_found",
@@ -3028,11 +3036,16 @@ describe("each planned query", () => {
       randomUUID(),
       [COUNTRY],
     );
-    // The period and the comparison are one query each, never filtered measures.
-    expect(plan.queries).toHaveLength(2);
+    // The period, its complete days and the comparison are one query each,
+    // never filtered measures.
+    expect(plan.queries).toHaveLength(3);
     for (const query of plan.queries) expect(query.aql).not.toContain("where(");
-    expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
-    expect(sql).toHaveLength(2);
+    expect(parts(lines).map((line) => "answer" in line)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(sql).toHaveLength(3);
     for (const each of sql)
       await expect(
         verifyRowPlan(each, [{ ...COUNTRY, values: ["DK"] }], JOINS),
@@ -3081,6 +3094,7 @@ describe("each planned query", () => {
       ["table", true],
       ["tile:0:comparison", true],
       ["tile:0:current", true],
+      ["tile:0:whole", true],
       ["trend:0:comparison", true],
       ["trend:0:current", true],
     ]);
@@ -3224,7 +3238,7 @@ describe("each planned query", () => {
         {},
         randomUUID(),
       );
-      expect(parts(lines)).toHaveLength(2);
+      expect(parts(lines)).toHaveLength(3);
       for (const ask of started.asks) {
         if (ask.kind !== "scalar") throw new Error("Expected scalar asks");
         const own = await queries.queryDataset(reader, {
@@ -3276,6 +3290,10 @@ describe("each planned query", () => {
       }),
       expect.objectContaining({
         part: "tile:0:comparison",
+        error: expect.objectContaining({ code: "masked_field_use" }) as unknown,
+      }),
+      expect.objectContaining({
+        part: "tile:0:whole",
         error: expect.objectContaining({ code: "masked_field_use" }) as unknown,
       }),
     ]);
@@ -3505,6 +3523,55 @@ describe("a comparison beside a masked key column", () => {
     expect((await ndjson(chosen)).length).toBeGreaterThan(1);
   });
 
+  it("refuses several values of a pick: one filter before any query", async () => {
+    const country = pages.shell.filters.find(({ name }) => name === "country");
+    if (country === undefined) throw new Error("no country filter");
+    country.pick = "one";
+    try {
+      const { app, sql } = services();
+      const refused = await read(
+        app(),
+        "sales/gross-country",
+        { cookie: await signIn(fixture.built, ["viewer"]), origin: BASE },
+        { filters: { country: ["DK", "SE"] } },
+      );
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({
+        error: "pages.filter_takes_one",
+        field: "filters.country",
+        value: 2,
+      });
+      expect(sql).toEqual([]);
+    } finally {
+      delete country.pick;
+    }
+  });
+
+  it("reads every value of a pick: one filter with a default for an empty list, as its refusal says", async () => {
+    const country = pages.shell.filters.find(({ name }) => name === "country");
+    if (country === undefined) throw new Error("no country filter");
+    Object.assign(country, { pick: "one", default: "DK" });
+    try {
+      const { pageRead } = services();
+      const asked = async (filters?: { country: string[] }) => {
+        const { asks } = await pageRead.start(
+          person(["viewer"]),
+          "sales/gross-country",
+          filters === undefined ? {} : { filters },
+          randomUUID(),
+        );
+        expect(asks.length).toBeGreaterThan(0);
+        return asks.map(({ input }) => JSON.stringify(input));
+      };
+      for (const input of await asked()) expect(input).toContain(COUNTRY_FIELD);
+      for (const input of await asked({ country: [] }))
+        expect(input).not.toContain(COUNTRY_FIELD);
+    } finally {
+      delete country.pick;
+      delete country.default;
+    }
+  });
+
   const denmark = { filters: { country: "DK" } };
   const DENMARK = [{ field: COUNTRY_FIELD, operator: "is", values: ["DK"] }];
   /** Reads a page as one query of both periods; each part must be its own query's answer. */
@@ -3524,7 +3591,8 @@ describe("a comparison beside a masked key column", () => {
     expect(plan.queries[0]?.aql).toContain("| where(");
     const { pageRead } = services();
     const { asks } = await pageRead.start(reader, path, body, randomUUID());
-    expect(asks).toHaveLength(2);
+    // A trend reads its period and the comparison, a number its complete days too.
+    expect(asks).toHaveLength(path.endsWith("trend") ? 2 : 3);
     const queries = ownQueries();
     for (const ask of asks) {
       const own = await queries.queryDataset(reader, {
@@ -3585,8 +3653,10 @@ describe("a comparison beside a masked key column", () => {
       `table_total:${GROSS.dataset}`,
       "tile:0:comparison",
       "tile:0:current",
+      "tile:0:whole",
       "tile:1:comparison",
       "tile:1:current",
+      "tile:1:whole",
       "trend:0:comparison",
       "trend:0:current",
     ]);
@@ -3685,7 +3755,7 @@ describe("a comparison beside a masked key column", () => {
         [COUNTRY],
         body,
       );
-      expect(plan.queries).toHaveLength(2);
+      expect(plan.queries).toHaveLength(3);
       expect(answers(lines).sort()).toEqual(answers(unruled.lines).sort());
     }
     // The merged query itself: the row proof refuses it before any mask.
@@ -3705,7 +3775,7 @@ describe("a comparison beside a masked key column", () => {
     expect(calls).toContain("compile");
     for (const run of ["queryRows", "runCompiled"])
       expect(calls).not.toContain(run);
-    // A rule on the masked column refuses both periods, as any query of it.
+    // A rule on the masked column refuses every period, as any query of it.
     const { lines } = await readLines(
       ruled(["viewer"]),
       "sales/gross",
@@ -3721,10 +3791,14 @@ describe("a comparison beside a masked key column", () => {
     );
     expect(
       parts(lines).map((line) => "error" in line && line.error.code),
-    ).toEqual(["masked_field_filter", "masked_field_filter"]);
+    ).toEqual([
+      "masked_field_filter",
+      "masked_field_filter",
+      "masked_field_filter",
+    ]);
   });
 
-  it("refuses both windows of a metric that carries the tag itself, as its own query is refused", async () => {
+  it("refuses every period of a metric that carries the tag itself, as its own query is refused", async () => {
     await migrator.query(
       `update catalog_node set attrs = attrs || '{"policy_tags":["pii"],"policy_tags_own":["pii"]}'::jsonb where id = $1`,
       [`metric:${GROSS.dataset}.${GROSS.metric}`],
@@ -3738,6 +3812,7 @@ describe("a comparison beside a masked key column", () => {
     ).toEqual([
       ["tile:0:current", "masked_field_use"],
       ["tile:0:comparison", "masked_field_use"],
+      ["tile:0:whole", "masked_field_use"],
     ]);
   });
 });
@@ -4024,8 +4099,9 @@ describe("a pivot's parts", () => {
           field: CUSTOMER,
         });
       }
-      // Tile, its comparison, the trend's two ranges, the table and its total.
-      expect(asked).toBe(6);
+      // Tile, its complete days, its comparison, the trend's two ranges, the
+      // table and its total.
+      expect(asked).toBe(7);
       await expect(
         ownQueries().queryDataset(viewer, {
           dataset: SALES.dataset,
@@ -4311,6 +4387,7 @@ describe("a metric no aggregate of may reach the reader", () => {
         "0.0 tile:0:current": WITHHELD,
         "0.0 tile:1:current": "answer",
         "0.0 tile:1:comparison": "answer",
+        "0.0 tile:1:whole": "answer",
         "0.1 table": "answer",
         [`0.1 table_total:${SALES.dataset}`]: "answer",
         "0.2 pivot:0:cells": WITHHELD,
@@ -4318,6 +4395,7 @@ describe("a metric no aggregate of may reach the reader", () => {
         "0.3 profit_and_loss:0:current": WITHHELD,
         "0.3 profit_and_loss:1:current": "answer",
         "0.3 profit_and_loss:1:comparison": "answer",
+        "0.3 profit_and_loss:1:whole": "answer",
         "0.3 profit_and_loss:columns:0": "answer",
         "0.4 table": "answer",
         "0.5 table": "answer",
@@ -4977,6 +5055,7 @@ describe("an anonymous visitor's read", () => {
     expect(rest.at(-1)).toEqual({
       done: true,
       queries: 2,
+      days: { today: "2026-10-20", through: "2026-10-19" },
       timings: expect.any(Array) as unknown,
     });
     expect(parts(rest).map((line) => line.block)).toContain("4.0");
@@ -5044,7 +5123,7 @@ describe("an anonymous visitor's read", () => {
   });
 
   it("stops with an error line before its next line would pass the byte cap", async () => {
-    const cap = 2_000;
+    const cap = 4_000;
     const demo = await anonymousServer({ anonymousAnswerBytes: cap });
     const response = await demo.read("sales/long");
     expect(response.status).toBe(200);
@@ -5070,7 +5149,7 @@ describe("an anonymous visitor's read", () => {
   });
 
   it("sends the line that stops it only once the client took the lines before it", async () => {
-    const { pageRead } = services([], { anonymousAnswerBytes: 2_000 });
+    const { pageRead } = services([], { anonymousAnswerBytes: 4_000 });
     const started = await pageRead.start(
       anonymousPrincipal({ version: 1, roles: ["viewer"] }, "api"),
       "sales/long",
@@ -5274,7 +5353,11 @@ describe("a signed-in read", () => {
     await started.run((line) => {
       lines.push(line);
     });
-    expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
+    expect(parts(lines).map((line) => "answer" in line)).toEqual([
+      true,
+      true,
+      true,
+    ]);
     expect(lines.at(-1)).toMatchObject({ done: true, queries: 1 });
   });
 });
@@ -5341,6 +5424,7 @@ describe("a block read from a person's space", () => {
     expect(lines).toEqual([
       expect.objectContaining({ block: "4.0", part: "tile:0:current" }),
       expect.objectContaining({ block: "4.0", part: "tile:0:comparison" }),
+      expect.objectContaining({ block: "4.0", part: "tile:0:whole" }),
       expect.objectContaining({ done: true, queries: 1 }),
     ]);
     const decided = await migrator.query(

@@ -17,7 +17,14 @@ import {
   waterfallChange,
 } from "@metrics-book/charts/waterfall";
 import {
+  filtersOfBlock,
+  metricsOfBlock,
+} from "@metrics-book/charts/drawn-refs";
+import {
+  filtersFor,
   guideRanges,
+  lastCompleteDay,
+  metricKey,
   pageFilters,
   rangeFilter,
   tableSplitKeys,
@@ -28,6 +35,7 @@ import {
   unfinishedWords,
   trendRanges,
   type FilterSearch,
+  type PageFilters,
   type Range,
 } from "@metrics-book/charts/page-filters";
 import {
@@ -1008,25 +1016,34 @@ export function createPageMarkdown(deps: Deps) {
       }
     }
 
-    const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
+    const { days } = page;
     const barred = pageFilters(page.filter_definitions ?? [], filters, {
-      today,
+      ...days,
       weekStarts: deps.queries.weekStarts,
       shown: page.filters,
     });
-    // A guide has no filter bar: it reads the last 90 days against the same
-    // days a year before (G4), whatever the shell's period filter says.
-    const guide = page.kind === "guide" ? guideRanges(today) : null;
-    const applied =
-      guide === null
-        ? barred
-        : {
+    // A guide has no filter bar: it reads 90 days against the same days a year
+    // before (G4), whatever the shell's period filter says. Either way both
+    // periods end on the metrics' last complete day.
+    const periodsFor = (metrics: readonly string[]): PageFilters =>
+      page.kind === "guide"
+        ? {
             ...barred,
-            compare: "prior_year" as const,
-            range: guide.range,
-            comparison: guide.comparison,
-          };
-    const input = structuredClone(applied.input);
+            compare: "prior_year",
+            soFar: false,
+            ...guideRanges(days, metrics),
+          }
+        : filtersFor(barred, metrics);
+    const pagePeriods = periodsFor([]);
+    /** A block's periods: tiles and listed figures have their own (`figurePeriods`). */
+    const blockPeriods = (kind: string, inputs: CatalogBlock[string]) =>
+      periodsFor(kind === "kpi_tiles" ? [] : metricsOfBlock(kind, inputs));
+    const figurePeriods = (ref: { dataset: string; metric: string }) =>
+      periodsFor([metricKey(ref)]);
+    /** Said beside a change that leaves out an unfinished day its number holds. */
+    const until = ({ whole }: Pick<PageFilters, "whole">) =>
+      whole === undefined ? "" : ` to ${whole.end}`;
+    const input = structuredClone(pagePeriods.input);
     const entity = page.parameter;
     if (entity)
       input.filters.push({
@@ -1061,7 +1078,7 @@ export function createPageMarkdown(deps: Deps) {
     }
     async function value(
       ref: Omit<FigureRef, "label">,
-      range: typeof applied.range,
+      range: Range,
       /**
        * Told when the number is no missing one: a policy tag masks it, or the
        * metric has no date and was never read.
@@ -1107,7 +1124,10 @@ export function createPageMarkdown(deps: Deps) {
       if (!spec) return "";
       // The balance follows the page filters in the planner, including on
       // a guide whose other, undated figures use the fixed guide window.
-      const ranges = waterfallRanges(spec, barred, today);
+      const ranges = waterfallRanges(
+        spec,
+        filtersOfBlock("waterfall", inputs, barred),
+      );
       if (!ranges) return "No completed days.";
       const requests = waterfallRequests(spec, ranges);
       const numbers = new Map(
@@ -1154,14 +1174,13 @@ export function createPageMarkdown(deps: Deps) {
         rows,
         (ref) => descriptor(ref)?.format ?? null,
       );
-      const over = (range: typeof applied.range) =>
-        `${range.start} to ${range.end}`;
+      const over = (range: Range) => `${range.start} to ${range.end}`;
       const comparison = ranges.comparison;
       const table = markdownTable(
         [
           "Movement",
           over(ranges.range),
-          ...(comparison ? [over(comparison), "Change"] : []),
+          ...(comparison ? [over(comparison), `Change${until(ranges)}`] : []),
         ],
         rows.map((row, index) => [
           row.label,
@@ -1170,7 +1189,7 @@ export function createPageMarkdown(deps: Deps) {
             ? [
                 pivotText(row.comparison, formats[index] ?? null, deps.brand),
                 pivotText(
-                  waterfallChange(row.current, row.comparison),
+                  waterfallChange(row.base, row.comparison),
                   "0.0%",
                   deps.brand,
                 ),
@@ -1209,6 +1228,7 @@ export function createPageMarkdown(deps: Deps) {
      * The query sorts by the metric, so its first rows are the top.
      */
     async function mapTable(inputs: CatalogBlock[string], ref: FigureRef) {
+      const applied = blockPeriods("map", inputs);
       const date = (await metric(ref)).values?.date ?? null;
       const built = mapQuery(inputs, ref.metric, {
         date,
@@ -1266,6 +1286,7 @@ export function createPageMarkdown(deps: Deps) {
      * reader may not know its metric.
      */
     async function heatTable(inputs: CatalogBlock[string], linked: boolean) {
+      const applied = blockPeriods("map", inputs);
       const heat = mapHeatOf(inputs);
       if (heat === null || inputs.draw !== undefined) return "";
       try {
@@ -1324,6 +1345,7 @@ export function createPageMarkdown(deps: Deps) {
     ) {
       const lines = statementLines(inputs);
       if (lines.length === 0) return "";
+      const applied = blockPeriods("profit_and_loss", inputs);
       const details = await mapReads(lines, async (line) =>
         line.ref === null ? null : metric(line.ref),
       );
@@ -1342,6 +1364,7 @@ export function createPageMarkdown(deps: Deps) {
           : null;
       const current = lines.map((): number | null => null);
       const previous = lines.map((): number | null => null);
+      const complete = lines.map((): number | null => null);
       const byStep = lines.map(() => new Map<string, number | null>());
       const buckets = new Set<string>();
       // A line masked for the requester reads null: the note says so.
@@ -1360,10 +1383,7 @@ export function createPageMarkdown(deps: Deps) {
         const metrics = group.lines.map(
           (index) => lines[index]?.ref?.metric ?? "",
         );
-        const totals = async (
-          into: (number | null)[],
-          range: typeof applied.range,
-        ) => {
+        const totals = async (into: (number | null)[], range: Range) => {
           const answer = await query({
             dataset: group.dataset,
             aql: scalarsAql(metrics, group.date, range),
@@ -1378,6 +1398,8 @@ export function createPageMarkdown(deps: Deps) {
         };
         await totals(current, applied.range);
         if (comparison !== null) await totals(previous, comparison);
+        if (comparison !== null && applied.whole !== undefined)
+          await totals(complete, applied.whole);
         const answer = await query({
           dataset: group.dataset,
           aql: statementColumnsAql(metrics, group.date, applied.range, grain),
@@ -1405,6 +1427,10 @@ export function createPageMarkdown(deps: Deps) {
           : [...buckets].sort();
       const shown = statementValues(lines, (index) => current[index] ?? null);
       const before = statementValues(lines, (index) => previous[index] ?? null);
+      const changing =
+        applied.whole === undefined
+          ? shown
+          : statementValues(lines, (index) => complete[index] ?? null);
       const columns = steps.map((step) =>
         statementValues(lines, (index) => byStep[index]?.get(step) ?? null),
       );
@@ -1460,7 +1486,7 @@ export function createPageMarkdown(deps: Deps) {
                 : [
                     points(
                       ratioChange(
-                        shown[line.index] ?? null,
+                        changing[line.index] ?? null,
                         before[line.index] ?? null,
                         details[line.index]?.tags.includes(
                           "direction:lower_is_better",
@@ -1471,7 +1497,7 @@ export function createPageMarkdown(deps: Deps) {
             ],
           ];
         const { change } = statementChange(
-          shown[line.index] ?? null,
+          changing[line.index] ?? null,
           before[line.index] ?? null,
           line.effective,
         );
@@ -1507,8 +1533,8 @@ export function createPageMarkdown(deps: Deps) {
             ? []
             : [
                 applied.compare === "prior_year"
-                  ? "Change vs last year"
-                  : "Change vs previous period",
+                  ? `Change vs last year${until(applied)}`
+                  : `Change vs previous period${until(applied)}`,
               ]),
         ],
         rows,
@@ -1600,7 +1626,7 @@ export function createPageMarkdown(deps: Deps) {
         try {
           answer = await query({
             dataset: group.dataset,
-            aql: breakdownAql(group, applied.range),
+            aql: breakdownAql(group, pagePeriods.range),
             input,
             limit: 1000,
             page_size: 1000,
@@ -1724,7 +1750,7 @@ export function createPageMarkdown(deps: Deps) {
       },
       linked: boolean,
     ) {
-      const { comparison, range } = applied;
+      const { comparison, range, whole } = blockPeriods("table", inputs);
       const columns = columnsOf(inputs, comparison !== null);
       try {
         checkTableRowKeys(rows, key);
@@ -1747,7 +1773,7 @@ export function createPageMarkdown(deps: Deps) {
             inputs,
             breakdown,
             { dataset, key, date },
-            { anonymous, range, comparison },
+            { anonymous, range, comparison, whole },
           ).map(({ part, metrics, ...sent }) => ({ part, metrics, sent })),
           async ({ part, metrics, sent }) => ({
             metrics,
@@ -1824,6 +1850,7 @@ export function createPageMarkdown(deps: Deps) {
       parts: ReturnType<typeof tableParts>,
       linked: boolean,
     ) {
+      const applied = blockPeriods("table", inputs);
       const dates = await mapReads(parts, tableDate);
       const options = {
         entity: entity !== null,
@@ -1849,7 +1876,7 @@ export function createPageMarkdown(deps: Deps) {
           date: dates[index + 1] ?? null,
         }),
       }));
-      const before = applied.comparison;
+      const { comparison: before, whole } = applied;
       const changing =
         before === null
           ? []
@@ -1858,25 +1885,34 @@ export function createPageMarkdown(deps: Deps) {
               dataset,
               key,
               (name) => dateOf(name) !== null,
-            ).map(({ dataset, metrics, dated, changing, beside }) => ({
-              metrics,
-              dated,
-              changing,
-              query: {
-                dataset,
-                ...tableColumnsQuery(key, metrics, {
-                  anonymous,
-                  date: dateOf(dataset),
-                  range: before,
-                  beside,
-                }),
-              },
-            }));
+            ).map(({ dataset, metrics, dated, changing, beside }) => {
+              const options = { anonymous, date: dateOf(dataset), beside };
+              return {
+                metrics,
+                dated,
+                changing,
+                query: {
+                  dataset,
+                  ...tableColumnsQuery(key, metrics, {
+                    ...options,
+                    range: before,
+                  }),
+                },
+                whole: whole && {
+                  dataset,
+                  ...tableColumnsQuery(key, metrics, {
+                    ...options,
+                    range: whole,
+                  }),
+                },
+              };
+            });
       const [main, ...beside] = await mapReads(
         [
           { dataset, aql, limit, page_size, fields },
           ...queries,
           ...changing.map((each) => each.query),
+          ...changing.flatMap((each) => each.whole ?? []),
         ],
         (sent) => everyRow(sent, linked),
       );
@@ -1884,14 +1920,22 @@ export function createPageMarkdown(deps: Deps) {
       const others = beside.slice(0, queries.length);
       const compared = changing.map(
         ({ metrics, dated, changing, query }, index) => {
-          const rows = beside[queries.length + index]?.rows ?? [];
+          const then = beside[queries.length + index]?.rows ?? [];
+          const done =
+            beside[queries.length + changing.length + index]?.rows ?? [];
           return {
             dataset: query.dataset,
             metrics,
             dated,
             changing,
-            rows,
-            cut: rows.length >= query.limit,
+            rows: then,
+            cut: then.length >= query.limit,
+            ...(whole && {
+              whole: {
+                rows: done,
+                cut: done.length >= query.limit,
+              },
+            }),
           };
         },
       );
@@ -2033,6 +2077,7 @@ export function createPageMarkdown(deps: Deps) {
       inputs: CatalogBlock[string],
       named: ReturnType<typeof refs>,
     ): Promise<string | null> {
+      const applied = blockPeriods(kind, inputs);
       let pending = 0;
       function checkPending(part: string) {
         if (!anonymous) return;
@@ -2065,8 +2110,9 @@ export function createPageMarkdown(deps: Deps) {
       } else if (kind === "kpi_tiles") {
         const tiles = await mapReads(named, async (ref): Promise<TileText> => {
           const read = { notMissing: false };
-          const [current, prior] = await mapReads(
-            [applied.range, applied.comparison],
+          const own = figurePeriods(ref);
+          const [current, prior, whole] = await mapReads(
+            [own.range, own.comparison, own.whole],
             (range) =>
               range
                 ? value(ref, range, () => (read.notMissing = true))
@@ -2080,9 +2126,10 @@ export function createPageMarkdown(deps: Deps) {
             (await rulesOut(ref))
           )
             return { out: ref };
+          const base = own.whole === undefined ? current : (whole ?? null);
           const change =
-            current !== null && prior !== null && Number(prior) !== 0
-              ? `${String(((Number(current) - Number(prior)) / Math.abs(Number(prior))) * 100)}%`
+            base !== null && prior !== null && Number(prior) !== 0
+              ? `${String(((Number(base) - Number(prior)) / Math.abs(Number(prior))) * 100)}%${until(own)}`
               : "";
           const row = [figureName(ref), current, change];
           checkPending(markdownRow(row));
@@ -2153,6 +2200,8 @@ export function createPageMarkdown(deps: Deps) {
               const words = unfinishedWords(step, grain, {
                 period: applied.period,
                 range,
+                soFar: applied.soFar,
+                through: applied.through,
               });
               if (words !== null) marked = `${step} ${words}`;
             }
@@ -2714,12 +2763,16 @@ export function createPageMarkdown(deps: Deps) {
                     metrics: changing,
                     dated,
                   }));
-            const [now, then] = await mapReads(
+            const { whole } = applied;
+            const [now, then, done] = await mapReads(
               [
                 { parts, range: applied.range },
                 ...(before === null || compared.length === 0
                   ? []
-                  : [{ parts: compared, range: before }]),
+                  : [
+                      { parts: compared, range: before },
+                      ...(whole ? [{ parts: compared, range: whole }] : []),
+                    ]),
               ],
               ({ parts, range }) => tableTotals(parts, range, narrow),
             );
@@ -2730,7 +2783,7 @@ export function createPageMarkdown(deps: Deps) {
                   ? {}
                   : tableTotalChanges(
                       shownColumns,
-                      Object.fromEntries(now ?? []),
+                      Object.fromEntries(done ?? now ?? []),
                       Object.fromEntries(then),
                       joined.factsOf,
                     ),
@@ -2804,7 +2857,7 @@ export function createPageMarkdown(deps: Deps) {
           if (others.length > 0 && splitKey !== undefined)
             text += `\n\nSplit by \`${inputs.rows}\`. Read it by another with the filter \`${splitKey}\`: ${others.map(({ rows }) => `\`${rows}\``).join(", ")}.`;
           if (changing.length > 0)
-            text += `\n\nChanges are on ${applied.comparison?.start ?? ""} to ${applied.comparison?.end ?? ""}.`;
+            text += `\n\nChanges are${applied.whole ? ` of ${applied.whole.start} to ${applied.whole.end}` : ""} on ${applied.comparison?.start ?? ""} to ${applied.comparison?.end ?? ""}.`;
           const dates = tableDatesText(inputs);
           text += `\n\n${dates === undefined ? "" : `${dates}. `}First ${String(shown.length)} of ${String(total)} rows.${shown.length < total ? (totals === undefined ? "" : over === "all" ? " The total covers every row." : ` The total covers all ${String(total)} rows.`) : ""}${totalMissing === undefined ? "" : ` ${totalMissing}`}${csv}${typeof found === "object" ? partsCsv(found.csv) : ""}`;
           if (joined?.capped)
@@ -3022,11 +3075,19 @@ export function createPageMarkdown(deps: Deps) {
               )
               .join(" ") + ` = ${first.metric}`;
         const rows = await mapReads([...terms, first], async (ref) => {
-          const [current, prior] = await mapReads(
-            [applied.range, applied.comparison],
+          const [current, prior, whole] = await mapReads(
+            [applied.range, applied.comparison, applied.whole],
             (range) => (range ? value(ref, range) : Promise.resolve(null)),
           );
-          const row = [ref.metric, current, changeText(current, prior)];
+          const change = changeText(
+            applied.whole === undefined ? current : (whole ?? null),
+            prior,
+          );
+          const row = [
+            ref.metric,
+            current,
+            change ? `${change}${until(applied)}` : change,
+          ];
           checkPending(markdownRow(row));
           return row;
         });
@@ -3226,7 +3287,14 @@ export function createPageMarkdown(deps: Deps) {
           renderBlock(kind, inputs, named),
         );
         if (drawn === null) return null;
-        const rendered = { ...(await defined(drawn, named)), names };
+        const { range } = blockPeriods(kind, inputs);
+        const text =
+          drawn === "" ||
+          inputs.period === false ||
+          range.end === pagePeriods.range.end
+            ? drawn
+            : `${drawn}\n\nThese numbers end on ${range.end}, the last complete day of their sources.`;
+        const rendered = { ...(await defined(text, named)), names };
         // A block that shows nothing now has nothing to explain. A refused
         // hint leaves the block's numbers standing.
         const hint = drawn === "" ? null : await readHint(inputs.hint);
@@ -3315,7 +3383,7 @@ export function createPageMarkdown(deps: Deps) {
         {
           sections: page.sections,
           header: page.header,
-          filters: applied.input.filters,
+          filters: pagePeriods.input.filters,
           definitions: page.filter_definitions ?? [],
           entity,
         },
@@ -3463,7 +3531,7 @@ export function createPageMarkdown(deps: Deps) {
             : `${words}: ${shown(`value_${String(dimensions.indexOf(dimension))}`)}.`;
         const measured = async (fact: { metric: string; dataset: string }) => {
           try {
-            return cell(await value(fact, applied.range));
+            return cell(await value(fact, figurePeriods(fact).range));
           } catch (error) {
             if (refusedBlock(error)) return "not visible to you";
             if (notShown(error)) return "not available right now";
@@ -3555,11 +3623,14 @@ export function createPageMarkdown(deps: Deps) {
     const dates = pageDates(shown, top.text.facts ? page : undefined);
     const words = [
       ...(dates?.map((line) => `${line}.`) ?? [
-        `Period: ${applied.range.start} to ${applied.range.end}.`,
-        `Compare: ${applied.compare.replaceAll("_", " ")}.`,
+        `Period: ${pagePeriods.range.start} to ${pagePeriods.range.end}${pagePeriods.soFar ? ", so far: no day of it is complete yet" : ""}.`,
+        `Compare: ${pagePeriods.soFar ? "none" : pagePeriods.compare.replaceAll("_", " ")}.`,
+        `Last complete day: ${lastCompleteDay(days)}.`,
       ]),
-      ...(applied.currency ? [`Currency: ${cell(applied.currency)}.`] : []),
-      ...Object.entries(applied.dimensions)
+      ...(pagePeriods.currency
+        ? [`Currency: ${cell(pagePeriods.currency)}.`]
+        : []),
+      ...Object.entries(pagePeriods.dimensions)
         .filter(([, values]) => values.length)
         .map(([name, values]) => {
           const field = page.filter_definitions?.find(

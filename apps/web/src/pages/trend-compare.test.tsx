@@ -141,11 +141,11 @@ it("sets last year's values against their own months where the history starts la
   const changes = [
     ["No value", "No value", "+112.0%", "+110.9%", "+109.8%", "+108.7%"],
     ["+107.7%", "+106.7%", "+105.7%", "+104.7%", "+103.7%", "+102.8%"],
-    ["+101.8%"],
+    // November is still running: it is not set against last year's whole one.
+    ["No value"],
   ].flat();
   expect(rows()).toEqual(
     CURRENT.map(([date, value], index) => [
-      // November is still running.
       `${monthName(date)}${index === 12 ? " to date" : ""}`,
       String(value),
       String(lastYear[index]),

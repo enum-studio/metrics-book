@@ -104,6 +104,10 @@ chosen filters on the same rows (its model, or one reached many to one);
 would narrow each other, set `under: category` on the subcategory filter: it then
 never narrows the category's list, nor any above it, and `mb check` refuses a
 parent that cannot narrow it. Queries and `get_page` are not changed by either.
+`pick: one` on a dimension filter in `shell.yml` lets a reader pick one value at
+a time; none still means all. Several in a read, an export or a link are refused
+(`pages.filter_takes_one`), and `mb page list --json` gives the page's
+`pick_one_filters`.
 A page's `filters` entry may be a name or `{name: market, show: always}`, which
 keeps that dimension on the bar without a value, or `{name: customer, needed: one}`
 (or `several`), which the page reads nothing without. Show the one to three
@@ -123,6 +127,12 @@ step the metric opens by on its own page, and the finest step a page's trend
 offers for it. So `grain: month` takes day and week off every trend that holds
 the metric, though never the step the page file sets. `grain_switch: false` on a
 trend offers no other step.
+A running period's number includes today so far; its change compares complete days
+only and says to which day. The last complete day is the last one that every source
+behind the number was read after, in `brand.time_zone`. `today`, and a period on its
+first day, compare nothing. A `draw` script never reads the clock: `filters.range`
+holds the number's days, `filters.whole` the complete ones where those are fewer,
+`filters.comparison` the days before, and `filters.days.today` the project's date.
 Over a period that is over (yesterday, last month, quarter or year), a trend or
 a tile's sparkline draws whole weeks and months only, so its points can add up
 to less than the tile's number; a `window` ends on its last whole step. Where
@@ -200,7 +210,9 @@ use `--parameter P-1` as for export. A page over 40 queries is refused with
 `mb check` counts the same plan from the page file and refuses such a page before
 it is deployed. On a dataset with row rules each number, sparkline and trend
 reads its comparison in a query of its own, so a page there needs up to twice as
-many. The count leaves out what the file does not show, such as a guide block's
+many. While a period is still running, a number there, a table with changes and a
+map also read its complete days. Those queries depend on the period a reader
+picks, so neither the limit nor the count includes them. The count leaves out what the file does not show, such as a guide block's
 figures, so from 32 queries up `mb check` warns with `page.many_queries`: run
 `mb pages plan`, which gives the exact number.
 The api reuses a query's compiled SQL with a date bound only while every

@@ -318,6 +318,34 @@ describe("a change on the comparison period", () => {
     ]);
   });
 
+  it("works a change out from the complete days, and shows the number with today", () => {
+    // SE sold nothing on the complete days; its only sale is today's.
+    const rows = withTableChanges(
+      columnsOf(inputs),
+      key,
+      sales,
+      [...now, { [key]: "SE", net_sales: 5, return_rate: 0 }],
+      [
+        {
+          ...before,
+          whole: {
+            rows: [{ [key]: "DK", net_sales: 120, return_rate: 0.1 }],
+            cut: false,
+          },
+        },
+      ],
+      factsOf,
+    );
+    expect(
+      rows
+        .filter((row) => row[key] !== "NO")
+        .map((row) => [row[key], row.net_sales, row["change:net_sales"]]),
+    ).toEqual([
+      ["DK", 150, expect.closeTo(0.2) as unknown],
+      ["SE", 5, -1],
+    ]);
+  });
+
   it("accepts equal grouped amounts and refuses a confirmed unrelated metric", () => {
     const repeated = { code: "repeated_total", field: "net_sales" };
     expect(unappliedTableSplit(inputs, [repeated])).toBeUndefined();

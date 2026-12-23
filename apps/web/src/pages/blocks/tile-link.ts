@@ -119,6 +119,7 @@ export function tileLinkSearch(
         name === link.entity && key !== null ? [key] : undefined,
       ]);
       if (values?.length === 0) return null;
+      if (filter.pick === "one" && (values?.length ?? 0) > 1) return null;
       search[name] =
         values === undefined
           ? ""
