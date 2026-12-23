@@ -38,6 +38,7 @@ import {
   personalAlertRows,
 } from "./personal-alert-rows.js";
 import { unavailable, type DatasetCatalog } from "./query.js";
+import type { RateLimiter } from "./rate-limit.js";
 import { notFound, ServiceError } from "./service-error.js";
 
 const condition = z
@@ -55,6 +56,10 @@ const condition = z
   );
 export const recipientQuery = z.strictObject({
   cursor: z.string().min(1).max(200).optional(),
+});
+/** One person's whole address, to find who it belongs to. */
+export const recipientAddress = z.strictObject({
+  email: z.string().trim().min(3).max(254),
 });
 export const recipientPage = z.object({
   /**
@@ -180,6 +185,12 @@ export function requireOwnAlertAccount(principal: Principal, changes: boolean) {
     );
 }
 
+/** A person's name for a caller who gets no addresses. A sign-in without a name of its own has its address as one. */
+function toldName(principal: Principal, name: string | null): string | null {
+  const told = nameFor(principal, name);
+  return told?.includes("@") === true ? null : told;
+}
+
 export function createPersonalAlerts(deps: {
   pool: pg.Pool;
   audit: AuditLog;
@@ -187,6 +198,8 @@ export function createPersonalAlerts(deps: {
   gitSha: string;
   datasets: DatasetCatalog;
   authorizer: Authorizer;
+  /** Counts each look-up of an address as one query. */
+  limiter: Pick<RateLimiter, "take">;
   available: readonly string[];
   /** The project's first day of the week, which a weekly alert's period follows. */
   weekStarts: string;
@@ -198,11 +211,23 @@ export function createPersonalAlerts(deps: {
     gitSha,
     datasets,
     authorizer,
+    limiter,
     available,
     weekStarts,
   } = deps;
   type Action =
-    "list" | "create" | "update" | "remove" | "reset" | "list_alert_recipients";
+    | "list"
+    | "create"
+    | "update"
+    | "remove"
+    | "reset"
+    | "list_alert_recipients"
+    | "find_alert_recipient";
+  const READS: readonly Action[] = [
+    "list",
+    "list_alert_recipients",
+    "find_alert_recipient",
+  ];
   async function record(
     principal: Principal,
     requestId: string,
@@ -226,10 +251,7 @@ export function createPersonalAlerts(deps: {
     }
   }
   function requireOwnAccount(principal: Principal, action: Action) {
-    requireOwnAlertAccount(
-      principal,
-      action !== "list" && action !== "list_alert_recipients",
-    );
+    requireOwnAlertAccount(principal, !READS.includes(action));
   }
   async function decide<T>(
     principal: Principal,
@@ -397,9 +419,7 @@ export function createPersonalAlerts(deps: {
             )[0] === true;
           const people = listed.map(({ id, email, name }) => {
             if (addresses) return { id, email };
-            // A sign-in without a name of its own has its address as one.
-            const told = nameFor(principal, name);
-            return { id, name: told?.includes("@") === true ? null : told };
+            return { id, name: toldName(principal, name) };
           });
           await allow();
           return {
@@ -407,6 +427,54 @@ export function createPersonalAlerts(deps: {
             roles: principal.roles,
             next_cursor:
               result.rows.length > 200 ? (listed.at(-1)?.id ?? null) : null,
+          };
+        },
+      );
+    },
+    /**
+     * Who an address belongs to, for a caller who already has all of it: a
+     * person who signs in with a password has their address as their name, so
+     * the list tells a colleague nothing to pick them by. One page of the same
+     * shape as the list's, holding one person or nobody. Nobody is the answer
+     * for a suspended person too. The audit row names who was found, never the
+     * address asked for.
+     */
+    async findRecipient(
+      principal: Principal,
+      requestId: string,
+      { email }: z.infer<typeof recipientAddress>,
+    ) {
+      return decide(
+        principal,
+        requestId,
+        "find_alert_recipient",
+        principal.id,
+        async (allow) => {
+          const taken = await limiter.take(principal);
+          if (!taken.allowed)
+            throw new ServiceError(
+              429,
+              "rate_limited",
+              `Rate limited. Retry after ${String(taken.retryAfter)} s.`,
+              taken.retryAfter,
+            );
+          const { rows } = await pool.query<{
+            id: string;
+            name: string | null;
+          }>(
+            `select id,name from "user" where lower(email)=lower($1)
+             and not coalesce(banned,false)
+             and jsonb_array_length(access_person(id)->'roles')>0`,
+            [email],
+          );
+          await allow(rows[0]?.id ?? "nobody");
+          return {
+            people: rows.map(({ id, name }) => ({
+              id,
+              name: toldName(principal, name),
+            })),
+            roles: principal.roles,
+            next_cursor: null,
           };
         },
       );

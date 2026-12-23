@@ -100,9 +100,20 @@ const settingsService = createNotificationSettings(
     catalog,
   },
 );
+/** The next look-up of an address is over the caller's allowance. */
+let spent = false;
 const personal = createPersonalAlerts({
   pool,
   authorizer,
+  limiter: {
+    take: () => {
+      const refused = spent;
+      spent = false;
+      return Promise.resolve(
+        refused ? { allowed: false, retryAfter: 7 } : { allowed: true },
+      );
+    },
+  },
   gitSha,
   audit,
   datasets,
@@ -616,6 +627,93 @@ it("lists active recipients by name, with addresses only for a person who may re
   expect(addressed).toContainEqual({ id: nameless.id, email: nameless.email });
   for (const people of [named, addressed])
     expect(people.map((person) => person.id)).not.toContain(banned.id);
+});
+it("finds one person by a whole address, tells no address back, and counts and audits the look-up", async () => {
+  const owner = await signIn(built, ["viewer"]);
+  const added: string[] = [];
+  const personOf = async (cookie: string) => {
+    const session = await built.auth.api.getSession({
+      headers: new Headers({ cookie }),
+    });
+    if (!session) throw new Error("no session");
+    return session.user;
+  };
+  /** A person with access; without a name of their own, their address is the name. */
+  const person = async (name?: string) => {
+    const cookie = await signIn(built, ["viewer"]);
+    const me = await personOf(cookie);
+    await migrator.query('update "user" set name=$2 where id=$1', [
+      me.id,
+      name ?? me.email,
+    ]);
+    added.push(me.email);
+    return me;
+  };
+  const named = await person("Mia Holm");
+  const nameless = await person();
+  const banned = await person("Gone Away");
+  await migrator.query(
+    'update "user" set banned=true,ban_reason=$2 where id=$1',
+    [banned.id, "test suspension"],
+  );
+  const route = "/api/v1/me/alert-recipients";
+  const find = (body: unknown, headers: Record<string, string> = {}) =>
+    from(app, route, {
+      method: "POST",
+      headers: {
+        cookie: owner,
+        origin: BASE,
+        "content-type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    });
+  const people = async (email: string) => {
+    const reply = await find({ email });
+    expect(reply.status).toBe(200);
+    expect(reply.headers.get("cache-control")).toBe("no-store");
+    const text = await reply.text();
+    expect(text).not.toContain("@");
+    return (JSON.parse(text) as { people: unknown[] }).people;
+  };
+  expect(await people(named.email.toUpperCase())).toEqual([
+    { id: named.id, name: "Mia Holm" },
+  ]);
+  expect(await people(nameless.email)).toEqual([
+    { id: nameless.id, name: null },
+  ]);
+  for (const nobody of [
+    banned.email,
+    "nobody@example.com",
+    "%@example.com",
+    nameless.email.slice(0, -1),
+    nameless.email.slice(1),
+  ])
+    expect(await people(nobody), nobody).toEqual([]);
+
+  spent = true;
+  const refused = await find({ email: named.email });
+  expect(refused.status).toBe(429);
+  expect(await refused.text()).not.toContain(named.id);
+  expect((await find({ email: named.email }, { cookie: "" })).status).toBe(401);
+  expect(
+    (await find({ email: named.email }, { origin: "https://other.invalid" }))
+      .status,
+  ).toBe(403);
+  expect((await find({})).status).toBe(400);
+
+  const { id: asker } = await personOf(owner);
+  const { rows } = await migrator.query<Record<string, unknown>>(
+    "select * from audit_event where principal_id=$1 and action='find_alert_recipient' order by at,id",
+    [asker],
+  );
+  expect(rows.map((row) => [row.resource_id, row.decision])).toEqual([
+    [named.id, "allow"],
+    [nameless.id, "allow"],
+    ...Array.from({ length: 5 }, () => ["nobody", "allow"]),
+    [asker, "deny"],
+  ]);
+  for (const email of added) expect(JSON.stringify(rows)).not.toContain(email);
 });
 /** What a list says about an alert that was just saved. */
 const unchecked = {
@@ -1207,6 +1305,16 @@ it("requires explicit MCP consent to create and remove personal alerts", async (
     name: "Sam Reyes",
   });
   expect(JSON.stringify(recipients)).not.toContain("@");
+  expect(
+    (
+      await call(read.accessToken, "list_alert_recipients", {
+        email: signedIn.email,
+      })
+    ).structuredContent,
+  ).toMatchObject({
+    people: [{ id: named.rows[0]?.id, name: "Sam Reyes" }],
+    next_cursor: null,
+  });
   expect(
     await call(read.accessToken, "remove_personal_alert", { id }),
   ).toMatchObject({

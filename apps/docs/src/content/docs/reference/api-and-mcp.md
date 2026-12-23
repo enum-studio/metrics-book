@@ -14,7 +14,7 @@ All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
 | `search`        | `query`, optional `kinds`, `labels`, `include_templates`, `limit` | `GET /search` with `q` for the query |
 | `get_metric`    | `name`, dataset-qualified or an alias                   | `GET /metrics/{name}`                |
 | `get_metric_rows` | `name`, optional `from`, `to`, `filters`, `part`, `page_size` | `POST /metrics/{name}/rows` |
-| `list_alert_recipients` | Optional `cursor` | `GET /me/alert-recipients` |
+| `list_alert_recipients` | Optional `cursor`, or `email` for one person by their whole address | `GET /me/alert-recipients`, `POST /me/alert-recipients` |
 | `list_personal_alerts` | none | `GET /me/alerts` |
 | `create_personal_alert` | `label`, `metric`, `when`, `grain`, optional `severity`, `channels` and `max_messages` | `POST /me/alerts` |
 | `remove_personal_alert` | `id` | `DELETE /me/alerts/{id}` |
@@ -173,7 +173,7 @@ Cerbos decides dataset access before the engine runs. Hidden and missing resourc
 
 `GET /api/v1/openapi.json` serves the OpenAPI document of the running version, and `GET /api/v1/brand.schema.json` the JSON schema of `/brand/brand.json`. Both need any credential and answer 401 without one. The checked-in [OpenAPI document](https://github.com/enum-studio/metrics-book/blob/main/apps/api/openapi.json) is the same file for a release. It is generated from the REST routes and is the authority for their request and response shapes. It covers `/api/v1`; the connector's OAuth routes are implemented separately. From 0.5.0, each release publishes a client typed from that document to npm at the release's version, `@metrics-book/client`, with the look as `@enum-studio/tokens`. The client ships the document as `@metrics-book/client/openapi.json`, so you can generate types without a credential. [Build your own frontend](/docs/guides/build-your-own-frontend/#use-the-typed-client) shows both credential modes and [what each credential can do](/docs/guides/build-your-own-frontend/#what-each-credential-can-do). The [CLI reference](/docs/reference/cli/commands/) documents the commands that call these services.
 
-For a shared alert, select any combination of the metric business owner, yourself and named people. In MCP, use `list_alert_recipients` to find a person by name, then pass `person:<id>` in `notify` when drafting the rule. It gives names. An admin gets addresses instead, in their own browser session and `mb`. A person who signed in without a name has a null name, so ask an admin for their ID. Each person receives the alert once per selected channel.
+For a shared alert, select any combination of the metric business owner, yourself and named people. In MCP, use `list_alert_recipients` to find a person by name, then pass `person:<id>` in `notify` when drafting the rule. It gives names. An admin gets addresses instead, in their own browser session and `mb`. A person who signed in without a name has a null name. Give their whole address as `email` to find them: the answer holds that person, or nobody. Each person receives the alert once per selected channel.
 
 ## Team alerts
 

@@ -73,11 +73,12 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
       ],
     },
     {
-      text: "Create, change and remove your own alerts, and the alerts of teams where you may edit them",
+      text: "Create, change and remove your own alerts, and the alerts of teams where you may edit them, and look up the person an address belongs to, to send them one",
       opens: [
         "create_personal_alert",
         "create_team_alert",
         "delete_team_alert",
+        "find_alert_recipient",
         "mute_team_alert",
         "remove_personal_alert",
         "reset_personal_alert",

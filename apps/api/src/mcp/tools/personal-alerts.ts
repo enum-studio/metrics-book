@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  recipientAddress,
   recipientQuery,
   personalAlertId,
   personalAlertInput,
@@ -18,11 +19,14 @@ export function personalAlertTools(server: McpServer, context: ToolContext) {
     "list_alert_recipients",
     {
       description:
-        "List active people available for a shared alert, each with an id and a name, which can be null. Use person:<id> in draft_alert_rule. Continue with next_cursor when present.",
-      inputSchema: recipientQuery,
+        "List active people available for a shared alert, each with an id and a name, which can be null. Use person:<id> in draft_alert_rule. Continue with next_cursor when present. With email, the whole address of one person, it answers with that person, or with nobody; use it when their name is null.",
+      inputSchema: recipientQuery.extend(recipientAddress.partial().shape),
       annotations: ANNOTATIONS,
     },
-    ({ cursor }) => service.recipients(principal, requestId, cursor),
+    ({ cursor, email }) =>
+      email === undefined
+        ? service.recipients(principal, requestId, cursor)
+        : service.findRecipient(principal, requestId, { email }),
   );
   registerTool(
     server,

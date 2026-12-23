@@ -879,6 +879,7 @@ const personalAlerts = createPersonalAlerts({
   gitSha: config.gitSha,
   datasets: catalog,
   authorizer,
+  limiter,
   available: enabledNotifications,
 });
 const app = createApp({

@@ -28,6 +28,7 @@ it("answers a condition the database refuses with a 400, not unavailable", async
     gitSha: "test",
     datasets: {} as never,
     authorizer: {} as never,
+    limiter: { take: () => Promise.resolve({ allowed: true }) },
     available: ["inbox"],
     weekStarts: "monday",
   });
@@ -119,6 +120,7 @@ function resetting(answer: (since: string) => unknown) {
     gitSha: "test",
     datasets: {} as never,
     authorizer: {} as never,
+    limiter: { take: () => Promise.resolve({ allowed: true }) },
     available: ["inbox"],
     weekStarts: "sunday",
   });
