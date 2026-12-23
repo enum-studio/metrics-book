@@ -25,6 +25,9 @@ _FAILURES: dict[str, str | None] = {
     "redirect": "destination_refused",
     "http": "destination_refused",
     "callback": "sender_failed",
+    # The database's list has no reason for a sign-in, so each takes the nearest.
+    "token_refused": "destination_refused",
+    "token_changes": "request_refused",
 }
 
 

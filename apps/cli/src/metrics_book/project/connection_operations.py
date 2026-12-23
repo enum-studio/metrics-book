@@ -16,6 +16,20 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from metrics_book.project import ProjectError, validate
+from metrics_book.project.connection_sign_in import (
+    SEND_ID,
+    ConnectionProblem,
+    TokenRequest,
+    one_line_secret,
+    query_target,
+    read_token,
+    sign_in_headers,
+    sign_in_problems,
+    sign_in_secrets,
+    token_header,
+    token_method,
+    token_request,
+)
 from metrics_book.project.syncs import public_origin
 from metrics_book.project.writes import connection_secret, read_writes
 
@@ -23,7 +37,6 @@ _PATH = re.compile(r"/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|\{[a-z][a-z0-9_]*\})*")
 _FIELD = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 _HEADER_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}")
 _HEADER_VALUE = re.compile(r"[ -~]{0,256}")
-_SEND_ID = "{send_id}"
 # The sender owns these: each changes where, how or how much is sent.
 _TRANSPORT_HEADERS = frozenset(
     {
@@ -52,15 +65,6 @@ _TRANSPORT_HEADERS = frozenset(
 )
 _WEBHOOK_HEADERS = ("webhook-id", "webhook-timestamp", "webhook-signature")
 _SIGNING_KEY = re.compile(r"whsec_[A-Za-z0-9+/]{32,}={0,2}")
-
-
-@dataclass(frozen=True)
-class ConnectionProblem:
-    code: str
-    field: str
-    value: object
-    rule: str
-    suggestion: str
 
 
 def _credential_header(name: str, value: str) -> bool:
@@ -94,7 +98,7 @@ def auth_secrets(auth: Mapping[str, Any]) -> list[str]:
     ]
     used += [auth["url"]] if "url" in auth else []
     used += [auth["sign"]["secret"]] if "sign" in auth else []
-    return used
+    return used + sign_in_secrets(auth)
 
 
 def _one_secret_header(name: str) -> str:
@@ -117,6 +121,8 @@ def _header_problems(document: Mapping[str, Any]) -> list[ConnectionProblem]:
             named += [(header, "auth.sign") for header in _WEBHOOK_HEADERS]
         elif "header" in sign:
             named.append((sign["header"], "auth.sign"))
+        if method := token_method(auth):
+            named.append((token_header(method[1])[0], f"auth.{method[0]}"))
     static = document.get("headers", {})
     named += [(header, "headers") for header in static]
     found: list[ConnectionProblem] = []
@@ -170,8 +176,10 @@ def _header_problems(document: Mapping[str, Any]) -> list[ConnectionProblem]:
         values.append(
             ("auth.sign", sign.get("header", ""), sign.get("prefix", ""), False)
         )
+        if method := token_method(auth):
+            values.append((f"auth.{method[0]}", *token_header(method[1]), False))
     for field, header, value, whole in values:
-        rest = value.replace(_SEND_ID, "") if field == "headers" else value
+        rest = value.replace(SEND_ID, "") if field == "headers" else value
         if (
             not _HEADER_VALUE.fullmatch(value)
             or "{" in rest
@@ -186,7 +194,7 @@ def _header_problems(document: Mapping[str, Any]) -> list[ConnectionProblem]:
                     field,
                     header,
                     "A header value is printable ASCII, at most 256 characters, "
-                    f"without outer spaces; only {_SEND_ID} is filled in, "
+                    f"without outer spaces; only {SEND_ID} is filled in, "
                     "and only in headers",
                     "Remove the braces, outer spaces and control characters.",
                 )
@@ -282,6 +290,7 @@ def connection_problems(
                 )
             )
     found += _header_problems(document)
+    found += sign_in_problems(document)
     from_secret = auth is not None and "url" in auth
     for entry in document["allow"]:
         path = entry.get("path")
@@ -338,13 +347,6 @@ def operation_digest(document: Mapping[str, Any], entry: Mapping[str, Any]) -> s
         binding, ensure_ascii=False, separators=(",", ":"), sort_keys=True
     )
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def _secret(secrets: Mapping[str, str], name: str) -> str:
-    value = secrets[name]
-    if not value or len(value) > 8192 or any(not 32 <= ord(c) <= 126 for c in value):
-        raise ValueError("connection_secret_value")
-    return value
 
 
 def _url_target(origin: str, value: str) -> str:
@@ -405,33 +407,39 @@ class ConnectionOperation:
         fields: dict[str, object],
         send_id: str,
         timestamp: int,
+        token: str | None = None,
     ) -> tuple[str, list[tuple[str, str]]]:
-        """The request target and the headers that carry the credentials."""
+        """The request target and the headers that carry the credentials.
+
+        `token` is what `read_token` took from the answer to `token_request`.
+        """
         declared = json.loads(self.scheme)
         auth = declared["auth"]
         headers: list[tuple[str, str]] = []
         for header, value in (declared["headers"] or {}).items():
-            headers.append((header, value.replace(_SEND_ID, send_id)))
+            headers.append((header, value.replace(SEND_ID, send_id)))
         if auth is None:
-            value = _secret(secrets, self.secret_name)
+            value = one_line_secret(secrets, self.secret_name)
             if self.auth_header == "Authorization":
                 value = "Bearer " + value
             headers.append((self.auth_header, value))
             return self.target(fields), headers
         for entry in auth.get("headers", []):
-            value = entry.get("prefix", "") + _secret(secrets, entry["secret"])
+            value = entry.get("prefix", "") + one_line_secret(secrets, entry["secret"])
             headers.append((entry["name"], value))
         if basic := auth.get("basic"):
-            username = _secret(secrets, basic["username"])
+            username = one_line_secret(secrets, basic["username"])
             password = (
-                _secret(secrets, basic["password"]) if "password" in basic else ""
+                one_line_secret(secrets, basic["password"])
+                if "password" in basic
+                else ""
             )
             if ":" in username:
                 raise ValueError("connection_secret_value")
             encoded = base64.b64encode(f"{username}:{password}".encode()).decode()
             headers.append(("Authorization", "Basic " + encoded))
         if sign := auth.get("sign"):
-            key = _secret(secrets, sign["secret"])
+            key = one_line_secret(secrets, sign["secret"])
             if sign["scheme"] == "standard_webhooks":
                 if not _SIGNING_KEY.fullmatch(key):
                     raise ValueError("connection_secret_value")
@@ -458,9 +466,23 @@ class ConnectionOperation:
                     else mac.hexdigest()
                 )
                 headers.append((sign["header"], sign.get("prefix", "") + signature))
+        headers += sign_in_headers(
+            auth, secrets, token=token, send_id=send_id, timestamp=timestamp
+        )
         if "url" in auth:
-            return _url_target(self.origin, _secret(secrets, auth["url"])), headers
-        return self.target(fields), headers
+            secret_url = one_line_secret(secrets, auth["url"])
+            return _url_target(self.origin, secret_url), headers
+        return query_target(auth, secrets, self.target(fields)), headers
+
+    def token_request(
+        self, secrets: Mapping[str, str], *, send_id: str, timestamp: int
+    ) -> TokenRequest | None:
+        """What is sent first, where the method trades its secrets for a token."""
+        auth = json.loads(self.scheme)["auth"]
+        return token_request(auth, secrets, send_id=send_id, timestamp=timestamp)
+
+    def read_token(self, secrets: Mapping[str, str], answer: bytes) -> str:
+        return read_token(json.loads(self.scheme)["auth"], secrets, answer)
 
 
 def load_connection_operation(

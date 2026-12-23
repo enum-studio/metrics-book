@@ -8,7 +8,7 @@
     "secret_names": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 4,
+      "maxItems": 8,
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1 }
     },
@@ -21,7 +21,7 @@
         "headers": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 4,
+          "maxItems": 8,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -58,6 +58,201 @@
             "encoding": { "enum": ["hex", "base64"] }
           },
           "required": ["scheme", "secret"]
+        },
+        "query": {
+          "description": "The secret stands in the address, after the path.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "secret": { "type": "string", "minLength": 1 }
+          },
+          "required": ["name", "secret"]
+        },
+        "client_credentials": {
+          "description": "An id and a secret traded for a short token before each send.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "url": { "type": "string", "minLength": 1 },
+            "client_id": { "type": "string", "minLength": 1 },
+            "client_secret": { "type": "string", "minLength": 1 },
+            "scope": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[ -~]+$"
+            },
+            "audience": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[ -~]+$"
+            },
+            "extra": {
+              "description": "Public fields sent with the token request.",
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 10,
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[ -~]+$"
+              }
+            },
+            "send": { "enum": ["body", "basic"] },
+            "token": { "type": "string", "minLength": 1 },
+            "header": { "type": "string", "minLength": 1 },
+            "prefix": { "type": "string" }
+          },
+          "required": ["url", "client_id", "client_secret"]
+        },
+        "jwt": {
+          "description": "A token signed with a private key, sent as it is or traded for one.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "algorithm": { "enum": ["RS256", "ES256"] },
+            "key": {
+              "description": "The secret that holds a PEM private key, or a JSON file with key_field.",
+              "type": "string",
+              "minLength": 1
+            },
+            "key_field": { "type": "string", "minLength": 1 },
+            "key_id": {
+              "description": "A fixed value, or { field: <name> } of a key that is a JSON file.",
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 512 },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": { "type": "string", "minLength": 1 }
+                  },
+                  "required": ["field"]
+                }
+              ]
+            },
+            "issuer": {
+              "description": "A fixed value, or { field: <name> } of a key that is a JSON file.",
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 512 },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": { "type": "string", "minLength": 1 }
+                  },
+                  "required": ["field"]
+                }
+              ]
+            },
+            "subject": {
+              "description": "A fixed value, or { field: <name> } of a key that is a JSON file.",
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 512 },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": { "type": "string", "minLength": 1 }
+                  },
+                  "required": ["field"]
+                }
+              ]
+            },
+            "claims": {
+              "description": "Public claims. {send_id} is filled in.",
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 20,
+              "additionalProperties": {
+                "type": ["string", "number", "boolean", "array"],
+                "items": { "type": "string" },
+                "maxLength": 1024,
+                "maxItems": 20
+              }
+            },
+            "lifetime": { "type": "integer", "minimum": 60, "maximum": 3600 },
+            "exchange": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "url": { "type": "string", "minLength": 1 },
+                "grant": { "enum": ["jwt_bearer", "bearer"] },
+                "scope": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "^[ -~]+$"
+                },
+                "audience": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "^[ -~]+$"
+                },
+                "extra": {
+                  "description": "Public fields sent with the token request.",
+                  "type": "object",
+                  "minProperties": 1,
+                  "maxProperties": 10,
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "^[ -~]+$"
+                  }
+                },
+                "token": { "type": "string", "minLength": 1 }
+              },
+              "required": ["url"]
+            },
+            "header": { "type": "string", "minLength": 1 },
+            "prefix": { "type": "string" }
+          },
+          "required": ["algorithm", "key"]
+        },
+        "refresh_token": {
+          "description": "An account somebody allowed once, whose refresh token stays the same.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "url": { "type": "string", "minLength": 1 },
+            "client_id": { "type": "string", "minLength": 1 },
+            "client_secret": { "type": "string", "minLength": 1 },
+            "refresh_token": { "type": "string", "minLength": 1 },
+            "scope": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[ -~]+$"
+            },
+            "audience": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[ -~]+$"
+            },
+            "extra": {
+              "description": "Public fields sent with the token request.",
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 10,
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[ -~]+$"
+              }
+            },
+            "send": { "enum": ["body", "basic"] },
+            "token": { "type": "string", "minLength": 1 },
+            "header": { "type": "string", "minLength": 1 },
+            "prefix": { "type": "string" }
+          },
+          "required": ["url", "client_id", "refresh_token"]
         }
       }
     },

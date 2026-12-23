@@ -722,6 +722,24 @@ export const recordType = z
 const secretName = z.string().regex(/^CONNECTION__[A-Z0-9_]+$/);
 // How each secret is sent. Names only: the api holds no value and builds no
 // request. `mb check` says which combinations are sound.
+const tokenHeader = {
+  header: name.optional(),
+  prefix: z.string().optional(),
+};
+const tokenAsk = {
+  url: z.url({ protocol: /^https$/ }),
+  scope: name.optional(),
+  audience: name.optional(),
+  extra: z.record(z.string(), name).optional(),
+  token: name.optional(),
+};
+const tokenClient = {
+  ...tokenAsk,
+  ...tokenHeader,
+  client_id: secretName,
+  send: z.enum(["body", "basic"]).optional(),
+};
+const fromKey = z.union([name, z.strictObject({ field: name })]);
 const connectionAuth = z.strictObject({
   headers: z
     .array(
@@ -743,6 +761,41 @@ const connectionAuth = z.strictObject({
       header: name.optional(),
       prefix: z.string().optional(),
       encoding: z.enum(["hex", "base64"]).optional(),
+    })
+    .optional(),
+  query: z.strictObject({ name, secret: secretName }).optional(),
+  client_credentials: z
+    .strictObject({ ...tokenClient, client_secret: secretName })
+    .optional(),
+  jwt: z
+    .strictObject({
+      ...tokenHeader,
+      algorithm: z.enum(["RS256", "ES256"]),
+      key: secretName,
+      key_field: name.optional(),
+      key_id: fromKey.optional(),
+      issuer: fromKey.optional(),
+      subject: fromKey.optional(),
+      claims: z
+        .record(
+          z.string(),
+          z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+        )
+        .optional(),
+      lifetime: z.int().optional(),
+      exchange: z
+        .strictObject({
+          ...tokenAsk,
+          grant: z.enum(["jwt_bearer", "bearer"]).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+  refresh_token: z
+    .strictObject({
+      ...tokenClient,
+      client_secret: secretName.optional(),
+      refresh_token: secretName,
     })
     .optional(),
 });

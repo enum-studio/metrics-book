@@ -69,7 +69,9 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
 - **Sync HTTP uses only `sync_sender.py`.** Reviewed core descriptors fix
   idempotent PUT/PATCH, origin and paths. Declared connection actions additionally
   bind their deployed allow entry for one POST/PUT/PATCH send under a single-use
-  API grant. Notifications bind only the core's fixed Resend and Slack endpoints.
+  API grant. Before it, a connection that signs in for a token makes one POST to its
+  declared token address, under the same guard with seven seconds; the token is
+  never stored or logged. Notifications bind only the core's fixed Resend and Slack endpoints.
   An alert message is the api's rendering: the lane refuses any payload outside
   a whitelist of plain-text Slack blocks and tagged email text, then adds only
   the address, the core-built link and a fixed fallback line. The link opens

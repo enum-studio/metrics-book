@@ -38,9 +38,12 @@ confirm: false
 
 `connections/<name>.yml` declares an HTTPS origin, allowed HTTP operations
 and secret names declared in `secrets.yml`, with `used_by: [jobs]`. `auth`
-says how they are sent: named headers, Basic, a secret webhook URL or a
-body signature. `headers` are public and may hold `{send_id}`. A path may
-hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
+says how the service is signed in to: headers, Basic, a secret webhook URL,
+a key in the address, a token traded for an id and secret, a private key or a
+refresh token, or a body signature. `mb help connections` has each with an
+example. Write `tests/connections/<name>.yml` with made-up secrets and run
+`mb connections test <name>`, which sends nothing. `headers` are public and
+may hold `{send_id}`. A path may hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.

@@ -211,7 +211,10 @@ agent. It answers these, in writing, in the pull request:
   `apps/api/src/http/guarded-fetch.ts`. Sync HTTP uses only the isolated core
   `stack/runner/src/metrics_book_runner/sync_sender.py`, for reviewed idempotent
   PUT/PATCH to one public HTTPS origin, and single-use API-granted actions bound
-  to a deployed connection's exact POST/PUT/PATCH allow entry. Notification
+  to a deployed connection's exact POST/PUT/PATCH/DELETE allow entry. Such an
+  action may first POST to the one token address its connection declares under
+  `auth` (`client_credentials`, `refresh_token` or `jwt` with `exchange`), through the
+  same guard, once for a send. Notification
   delivery binds only the core's fixed Resend and Slack operations. This is no
   general Python fetch exception.
   - Right: a CIMD document's fetch goes through the guarded fetcher, so a
