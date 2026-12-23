@@ -40,11 +40,11 @@ const tileKey = z
   })
   .refine(({ z: zoom, x }) => x < 2 ** zoom, {
     path: ["x"],
-    message: "At zoom z, x and y are below 2 to the power z.",
+    error: "At zoom z, x and y are below 2 to the power z.",
   })
   .refine(({ z: zoom, y }) => y < 2 ** zoom, {
     path: ["y"],
-    message: "At zoom z, x and y are below 2 to the power z.",
+    error: "At zoom z, x and y are below 2 to the power z.",
   });
 
 export function mapTileRoutes(

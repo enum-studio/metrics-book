@@ -97,9 +97,9 @@ WORKER = ("-n", "1", "--dist", "loadgroup")
         # However the command writes the path.
         (LEFT_OUT, ("-m", "not docker", "named=./{guard}"), 1, "left out and run"),
         (LEFT_OUT, ("-m", "not docker", "named={root}/{guard}"), 1, "left out and run"),
-        # pytest's own refusal of a name that is gone: 4, and 5 from a worker.
+        # pytest's own refusal of a name that is gone, from a worker too.
         ("def test_renamed(): ...", (), 4, "not found"),
-        ("def test_renamed(): ...", WORKER, 5, "no tests ran"),
+        ("def test_renamed(): ...", WORKER, 4, "not found"),
     ],
 )
 def test_a_run_that_names_a_guard_cannot_pass_without_it(

@@ -21,6 +21,7 @@ There is a database migration, which the api applies when it starts.
 
 - `mb check` names each source column a model reads that no YAML declares. Such a column can carry no policy tag, so a model that showed it under a new name would show its values in full. A read in a filter, in a join condition or through a `select *` of the same model counts too.
 - When the YAML tags a source column that the loaded table does not have, the catalog sync names the column in the job's log and on its step. It gave only a count before.
+- Alertmanager moves from v0.34.1 to v0.35.1. A Slack message refused because Slack is busy is now sent again instead of dropped.
 - Monitoring moves to VictoriaMetrics and vmalert v1.159.0 and node_exporter v1.13.1. VictoriaMetrics now keeps a new index for each day: going back to an earlier version keeps the data, but that version cannot find what was stored after the upgrade.
 - Each caller may run 120 declared actions a minute, dry runs included, and have 20 sends to a connection waiting at once. A call with 400 targets counts once, so saving targets and backfilling them with `mb budgets set` work as before. Over a limit the answer is 429 `rate_limited` and says when to try again.
 - A send to a connection leaves only while the person who asked for it is not suspended and still holds the roles they asked with. Otherwise it ends as failed with the reason `access_changed`, and nothing is sent.
@@ -42,6 +43,8 @@ There is a database migration, which the api applies when it starts.
 - When two readers ask at the same moment for a query result that was never finished, both are now told to run the query again (`result_publication_failed`). One of them used to be told to try again shortly
 - A tile whose metric has no date stays on a partner's, store's or client's page and says "No value". It used to be listed under "Doesn't apply here"
 - Ending all sessions of a person with more than a hundred old ones now ends every live one. It used to look at a hundred only
+- Reports, page pictures and exports are drawn by Chromium 161, up from 156. The api, the runner, the web app and `mb` move to the newest minor versions of the libraries they use.
+- `mb` refuses an empty label file or shell file with a message that names the file. It used to stop with a Python error.
 
 - Data sources says where each source stands:
   - A source marked `frozen:` reads "One-time copy, 30 Jun 2024". The day comes from the new `copied_on: 2024-06-30` in its `pipeline.yml`.
