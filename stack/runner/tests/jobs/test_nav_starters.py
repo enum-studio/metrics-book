@@ -133,7 +133,7 @@ __anfraPlugin.default({
 """
 
 # The app around the drawing (nav.tsx, nav-frame/own.tsx, nav-frame/frame.tsx).
-HOST = """({ setup, page, nav, script, head, shim, scheme, wide }) => {
+HOST = """({ setup, page, nav, script, head, shim, scheme, wide, noPrefetch }) => {
   const json = (value) => JSON.stringify(value).replaceAll("<", "\\\\u003c");
   const ARIA_CURRENT = { page: "page", section: "page", parent: "true" };
   const HEARD_PRESSES = "let heard = Promise.resolve();";
@@ -146,6 +146,7 @@ HOST = """({ setup, page, nav, script, head, shim, scheme, wide }) => {
     const runtime = fill(setup, { json, ARIA_CURRENT, HEARD_PRESSES, first });
     const drawing = fill(page, {
       json,
+      NO_PREFETCH: noPrefetch,
       script,
       look: {},
       policy: () =>
@@ -231,6 +232,19 @@ def between(start: str, end: str) -> str:
 # What runs before the script, and the document both stand in.
 SETUP = between("first: FrameContent,\n) => ", r"\}\};`")
 PAGE = between("  return ", r"</html>`").strip()
+LOOK = (ROOT / "apps/web/src/pages/blocks/custom/look.ts").read_text()
+FOUND = re.search(r"export const NO_PREFETCH =\s*'([^']*)';", LOOK)
+assert FOUND is not None
+# The document names it; the host fills it in as look.ts writes it.
+NO_PREFETCH = FOUND[1]
+# Every name HOST fills the document with.
+FILLED = frozenset({"json", "NO_PREFETCH", "script", "look", "policy", "frameHead"})
+
+
+def test_the_host_fills_every_name_of_the_frame_s_document() -> None:
+    """A name the document uses and HOST leaves out ends its script, and then
+    neither a drawing nor ours is ever put up."""
+    assert set(re.findall(r"\$\{\s*([A-Za-z_]+)", PAGE)) <= FILLED
 
 
 def variables(mode: str) -> str:
@@ -314,6 +328,7 @@ def shot(
             {
                 "setup": SETUP,
                 "page": PAGE,
+                "noPrefetch": NO_PREFETCH,
                 "nav": {
                     **NAV,
                     "place": place if width >= WIDE else "menu",
