@@ -189,7 +189,7 @@ it("refuses an admin viewing as someone else, and audits it", async () => {
   );
   expect(rows).toEqual(
     ROUTES.map(([method]) => ({
-      resource_id: `${method} ${API}/ask-in-search`,
+      resource_id: `${method} ${new URL(API).pathname}/ask-in-search`,
       decision: "deny",
     })),
   );
