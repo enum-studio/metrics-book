@@ -83,6 +83,14 @@ Write what a colleague would type rather than the metric's name, only what the b
 
 Everyone who may open a page can read its title and its sections' titles, whatever figures of it they get. Put no limited figure's name or value in either.
 
+To see whether search can tell your blocks apart, try the questions on `mb dev` before the pull request:
+
+```bash
+mb quality --questions --url <mb dev address>
+```
+
+Sign in there with `mb login` as someone who sees every page. For each question it says where its own block came, or that it is not in the top 5. It asks no deployed stack, and it says whether search matched by meaning or by words only, which depends on an embedding key.
+
 A table that offers several `rows` often answers a question only after one
 press. Name it:
 

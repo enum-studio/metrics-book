@@ -1084,10 +1084,14 @@ of, with a table's rows and a map's points, computed from the page file. It is a
 warning: a question can still be true after the change.
 
 `mb quality --questions` asks each question of the project's own search (T7).
-The questions and places come from each page as the api serves it to the
-reader, so they are the ones search holds. It is a flag, not part of every `mb
-quality`, since it makes one search per question against the reader's query
-limit.
+It asks only `mb dev` on this machine. A deployed stack's `search_miss` is where
+we learn what people look for in vain, which the project's own lines must not
+enter, its search limit is its readers', and the useful moment is before the pull
+request. It refuses where the sign-in is not served every question, since a block
+the reader does not get would read as one search cannot find. It is a flag, not
+part of every `mb quality`, since it makes one search per question. Its result is
+printed, never stored or served. This stops being right if a project has to test
+lines only a deployed stack can answer, such as ones that need its embeddings.
 
 ## A reader chooses a chart's step
 

@@ -124,6 +124,8 @@ and add a line under Changes. Do not delete the row.
 | `quality.freshness_missing` | current |
 | `quality.manifest_unavailable` | current |
 | `quality.ownership_missing` | current |
+| `quality.questions_not_all_served` | current |
+| `quality.questions_not_local` | current |
 | `quality.response_invalid` | current |
 | `quality.tests_missing` | current |
 | `records.field_unknown` | current |
@@ -1280,6 +1282,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `quality.questions_not_local` and
+  `quality.questions_not_all_served` added. `mb quality --questions` asks only
+  `mb dev` on this machine, with a sign-in that gets every question.
 - 2026-12-23: `pages.block_question_stale` and
   `pages.block_questions_not_compared` added. Both warn: what a block shows
   changed and its questions did not, or the change base could not be read.

@@ -18,10 +18,11 @@ owner in the app) or `measured` (fix the data or pipeline). `--type`, `--area`
 and `--fixable` narrow the list. `mb quality --local --json` scores the working
 tree with no sign-in, so you see your change move the score before you merge;
 tests, freshness and business owners show as not measured locally.
-After a deploy that changes blocks' `about:`, `mb quality --questions --json`
-asks each question of the project's search and lists those that do not bring
-their own block to the top 5: reword them, or give the blocks titles that tell
-them apart.
+Before a pull request that changes blocks' `about:`, try the questions on
+`mb dev`: `mb quality --questions --url <its address> --json`, signed in there
+as someone who sees every page. It says for each question where its own block
+came, or that it is not in the top 5: reword those, or give the blocks titles
+that tell them apart. It asks no deployed stack.
 
 Documentation follows a template per type. Without `documentation:` in
 `conventions.yml` it is the core standard of the type: metrics in

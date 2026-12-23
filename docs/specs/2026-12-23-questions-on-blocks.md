@@ -516,8 +516,11 @@ reviewer then looks at both. A key leaves out a table's rows, so the comparison 
 those too.
 
 **T7. How does a project know its lines work?** The trial's fixture tests our sample
-shop, not theirs. *Recommended:* `mb quality` asks each question of the project's own search
-and lists those that do not bring their own block to the top 5. In the trial all 223
+shop, not theirs. *Recommended:* `mb quality --questions` asks each question of the
+project's own search and says where each block came, or that it is not in the top 5. It
+asks only `mb dev` on this machine, so that a project's lines enter no deployed stack's
+`search_miss` or search limit, with a sign-in that is served every question. It says
+whether search matched by meaning or by words only, and stores nothing. In the trial all 223
 lines passed, so a line that fails stands out. It proves blocks can be told apart, not
 that people ask that way.
 

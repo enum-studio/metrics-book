@@ -44,7 +44,6 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root.mkdir()
     (root / "stack.yml").write_text("")
     write(root, "sales", [block(FOUND, MISSED)])
-    write(root, "new", [block("Is it deployed?")])
     # Search looks in neither, so neither is read.
     write(root, "hidden", [block("Is it searched?")], search=False)
     write(root, "how", [block("Is a guide?")], kind="guide")
@@ -80,7 +79,7 @@ def served(*questions: str) -> dict[str, Any]:
     }
 
 
-def test_the_questions_that_miss_their_block_are_listed(project: Path) -> None:
+def test_each_question_says_where_its_block_came(project: Path) -> None:
     asked: list[dict[str, list[str]]] = []
     limited = [True]
 
@@ -126,20 +125,66 @@ def test_the_questions_that_miss_their_block_are_listed(project: Path) -> None:
         )
 
     assert result.exit_code == 0, result.stdout
+    assert "Asking search 2 questions." in result.stderr
     document = json.loads(result.stdout)
     assert (document["asked"], document["found"]) == (2, 1)
-    assert document["missed"] == [
+    assert document["searched_by"] == "words"
+    where = {"page": "sales", "block": "0.1", "name": "Countries"}
+    assert document["results"] == [
+        {**where, "question": FOUND, "rank": 1},
         {
-            "page": "sales",
-            "block": "0.1",
-            "name": "Countries",
+            **where,
             "question": MISSED,
+            "rank": None,
             "found_instead": ["block:sales/0.0-0123456789ab"],
-        }
+        },
     ]
-    assert document["pages_not_served"] == ["new"]
     assert [each["q"] for each in asked] == [[FOUND], [MISSED]]
     assert asked[0]["kinds"] == ["block"] and asked[0]["limit"] == ["5"]
+
+
+@pytest.mark.parametrize("missing", ["page", "question"])
+def test_a_question_that_is_not_served_is_refused(project: Path, missing: str) -> None:
+    """A block its reader does not get would read as one search cannot find."""
+    searched: list[str] = []
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        if not request.path.startswith("/api/v1/pages/"):
+            searched.append(request.path)
+        if missing == "page":
+            send(request, b'{"error": "page_not_found"}', status=404)
+            return
+        send(request, json.dumps(served(FOUND)).encode())
+
+    with listener(respond) as origin:
+        token = secrets.token_urlsafe(32)
+        write_login(
+            origin,
+            LoginToken(token, secrets.token_urlsafe(32), 4_000_000_000, "metrics:read"),
+        )
+        result = CliRunner().invoke(
+            app, ["quality", "--questions", "--url", origin, "--json"]
+        )
+
+    assert result.exit_code == 1, result.stdout
+    [refusal] = json.loads(result.stdout)["refusals"]
+    assert refusal["code"] == "quality.questions_not_all_served"
+    assert refusal["value"] == "sales"
+    assert searched == []
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["https://bi.example.com", "https://localhost.example.com", "https://192.0.2.7"],
+)
+def test_only_a_stack_on_this_machine_is_asked(project: Path, address: str) -> None:
+    result = CliRunner().invoke(
+        app, ["quality", "--questions", "--url", address, "--json"]
+    )
+    assert result.exit_code == 2, result.stdout
+    [refusal] = json.loads(result.stdout)["refusals"]
+    assert refusal["code"] == "quality.questions_not_local"
+    assert "mb dev" in refusal["suggestion"]
 
 
 @pytest.mark.parametrize("flag", ["--local", "--fixable"])

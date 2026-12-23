@@ -261,9 +261,8 @@ def command(
         bool,
         typer.Option(
             "--questions",
-            help="Ask each block's own questions of the search over the API, and "
-            "list those that do not bring their block to the top 5. No score is "
-            "read.",
+            help="Ask each block's own questions of the search of mb dev on this "
+            "machine, and say where each block came. No score is read.",
         ),
     ] = False,
     url: UrlOption = None,
@@ -295,13 +294,14 @@ def command(
     conventions.yml.
 
     With --questions it shows whether search can tell the project's blocks
-    apart. It reads each page of the working tree that asks something from the
-    api, asks every question the api serves there with kinds=block, and lists
-    the ones whose own block is not among the first 5, with what came instead.
-    It shows the questions you have deployed, as you see the pages; run it
-    against mb dev with --url to try an edit first. It makes one search per
-    question, which counts against your query limit of 60 a minute, so it
-    waits where the api says to. A pass does not show that people ask that way.
+    apart. It asks only a stack on this machine, mb dev: run mb dev up, sign in
+    there with mb login, and pass --url. Sign in as someone who sees every page;
+    it refuses where a question is not served to you. It asks every question
+    with kinds=block, says for each where its own block came (1 to 5, or not in
+    the top 5), and whether search matched by meaning or by words only, as it
+    does without an embedding key. It makes one search per question, so it
+    waits where the api says to. It prints and stores nothing else, and the
+    score is as it was. A pass does not show that people ask that way.
 
     Example: mb quality --fixable --type metric --json
     """

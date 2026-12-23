@@ -1265,6 +1265,8 @@ BUDGETS_SPLIT_BINDING_CONFLICT: Final = "budgets.split_binding_conflict"
 # name the dimension a missing point belongs to in `mb quality`.
 QUALITY_MANIFEST_UNAVAILABLE: Final = "quality.manifest_unavailable"
 QUALITY_RESPONSE_INVALID: Final = "quality.response_invalid"
+QUALITY_QUESTIONS_NOT_LOCAL: Final = "quality.questions_not_local"
+QUALITY_QUESTIONS_NOT_ALL_SERVED: Final = "quality.questions_not_all_served"
 QUALITY_DOCUMENTATION_MISSING: Final = "quality.documentation_missing"
 QUALITY_OWNERSHIP_MISSING: Final = "quality.ownership_missing"
 QUALITY_TESTS_MISSING: Final = "quality.tests_missing"

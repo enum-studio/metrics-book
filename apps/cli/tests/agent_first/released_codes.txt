@@ -587,6 +587,8 @@ quality.documentation_missing
 quality.freshness_missing
 quality.manifest_unavailable
 quality.ownership_missing
+quality.questions_not_all_served
+quality.questions_not_local
 quality.response_invalid
 quality.tests_missing
 question_not_found

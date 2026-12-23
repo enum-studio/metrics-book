@@ -1,33 +1,39 @@
 """`mb quality --questions`: each block's own questions, asked of the project's
 own search (docs/specs/2026-12-23-questions-on-blocks.md, T7).
 
-The questions are read from each page as the api serves it to the reader, so
-they are the ones search holds, at the places its hits name. It shows that
-blocks can be told apart, not that people ask that way.
+It asks only a stack on this machine (`mb dev`). A deployed stack keeps what
+people searched for in vain, which the project's own lines must not enter, and
+its search limit is its readers'. The questions are read from each page as that
+stack serves it, so they are the ones search holds, at the places its hits
+name. It shows that blocks can be told apart, not that people ask that way.
 """
 
 import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+
+import typer
 
 from metrics_book.block_about import blocks_of
 from metrics_book.output import codes
-from metrics_book.output.refusal import RefusalError
+from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Result
+from metrics_book.project.apps import LOCAL_HOSTS
 from metrics_book.project.pages import Page, load_pages
 from metrics_book.remote.client import execute_read
+from metrics_book.remote.config import resolve_origin
 
 # The rank a question's own block has to reach.
 TOP = 5
 # Waits for the rate limit's window before one request is given up.
 MOST_WAITS = 5
-# The most a wait lasts, whatever the reply says: the window is one minute.
-LONGEST_WAIT = 60.0
 
 
 def _read(operation: str, **request: Any) -> Any:
-    """One read; search shares the reader's query limit, so a long list waits."""
+    """One read. Search limits each reader, so a long list waits as long as the
+    reply says and goes on."""
     for _ in range(MOST_WAITS):
         try:
             return execute_read(operation, **request).details["data"]
@@ -36,8 +42,25 @@ def _read(operation: str, **request: Any) -> Any:
             # A 429 carries its wait in seconds; anything else ends the run.
             if not isinstance(wait, str) or not wait.isdigit():
                 raise
-            time.sleep(min(float(wait), LONGEST_WAIT))
+            time.sleep(float(wait))
     return execute_read(operation, **request).details["data"]
+
+
+def _this_machine(url: str | None) -> None:
+    origin = resolve_origin(url)
+    if urlsplit(origin).hostname not in LOCAL_HOSTS:
+        raise refuse(
+            codes.QUALITY_QUESTIONS_NOT_LOCAL,
+            "--questions asks only the stack on this machine: a deployed one "
+            "records what its readers searched for in vain and limits their "
+            "searches.",
+            field="--url",
+            value=origin,
+            suggestion="Run mb dev up, sign in to the address it gives with mb "
+            "login --url <address>, then run mb quality --questions --url "
+            "<address>.",
+            exit_code=2,
+        )
 
 
 def _searched(page: Page) -> bool:
@@ -66,63 +89,97 @@ def _questions(answer: Mapping[str, Any]) -> list[tuple[str, str, str]]:
     return found
 
 
-def ask_questions(root: Path, url: str | None) -> Result:
-    asked = 0
-    missed: list[dict[str, Any]] = []
-    not_served: list[str] = []
+def _served(root: Path, url: str | None) -> list[tuple[str, str, str, str]]:
+    """Every question of the working tree as the stack serves it: the page, the
+    block's place and name, and the text. Refuses where one is not served: a
+    block the reader does not get would read as one that search cannot find."""
+    found: list[tuple[str, str, str, str]] = []
+    unseen: list[str] = []
     for page in load_pages(root):
         if not _searched(page):
             continue
+        written = {
+            row["question"]
+            for block in blocks_of(page)
+            for row in block.rows
+            if "question" in row
+        }
         try:
             answer = _read("get_page", url=url, path_parameters={"path": page.path})
         except RefusalError as error:
-            # Not deployed there yet, or not this reader's to open.
             if error.refusals[0].code != codes.REMOTE_NOT_FOUND:
                 raise
-            not_served.append(page.path)
+            unseen.append(page.path)
             continue
-        for place, name, question in _questions(answer):
-            reply = _read(
-                "search",
-                url=url,
-                parameters={"q": question, "kinds": "block", "limit": str(TOP)},
-            )
-            asked += 1
-            hits = [anchor["id"] for anchor in reply["anchors"]]
-            own = f"block:{page.path}/{place}-"
-            if not any(hit.startswith(own) for hit in hits):
-                missed.append(
-                    {
-                        "page": page.path,
-                        "block": place,
-                        "name": name,
-                        "question": question,
-                        "found_instead": hits,
-                    }
-                )
+        served = _questions(answer)
+        if not written <= {question for _, _, question in served}:
+            unseen.append(page.path)
+        found += [(page.path, *each) for each in served]
+    if unseen:
+        raise refuse(
+            codes.QUALITY_QUESTIONS_NOT_ALL_SERVED,
+            "The stack does not serve you every question of these pages: "
+            + ", ".join(unseen),
+            field="pages",
+            value=", ".join(unseen),
+            suggestion="Sign in as an admin, who sees every page, and restart mb "
+            "dev so that it serves your working tree.",
+        )
+    return found
+
+
+def ask_questions(root: Path, url: str | None) -> Result:
+    _this_machine(url)
+    questions = _served(root, url)
+    typer.echo(f"Asking search {len(questions)} questions.", err=True)
+    modes: set[str] = set()
+    results: list[dict[str, Any]] = []
+    for path, place, name, question in questions:
+        reply = _read(
+            "search",
+            url=url,
+            parameters={"q": question, "kinds": "block", "limit": str(TOP)},
+        )
+        modes.add(reply["mode"])
+        hits = [anchor["id"] for anchor in reply["anchors"]]
+        own = f"block:{path}/{place}-"
+        rank = next((n for n, hit in enumerate(hits, 1) if hit.startswith(own)), None)
+        result: dict[str, Any] = {
+            "page": path,
+            "block": place,
+            "name": name,
+            "question": question,
+            "rank": rank,
+        }
+        if rank is None:
+            result["found_instead"] = hits
+        results.append(result)
     return Result(
         details={
             "mode": "questions",
-            "asked": asked,
-            "found": asked - len(missed),
-            "missed": missed,
-            "pages_not_served": not_served,
+            "asked": len(results),
+            "found": sum(each["rank"] is not None for each in results),
+            # "words", "hybrid" (by meaning too), or both where it changed.
+            "searched_by": " and ".join(sorted(modes)),
+            "results": results,
         }
     )
 
 
 def questions_text(result: Result) -> str:
     data: dict[str, Any] = result.details
+    how = {
+        "": "nothing",
+        "words": "words only",
+        "hybrid": "meaning and words",
+    }.get(data["searched_by"], "meaning for some questions, words only for others")
     lines = [
         f"{data['found']} of {data['asked']} questions bring their own block "
-        f"to the top {TOP}."
+        f"to the top {TOP}. Search matched by {how}."
     ]
     lines += [
-        f"  {each['page']} {each['name']}: {each['question']}"
-        for each in data["missed"]
+        f"  {each['page']} {each['block']} {each['name']}: {each['question']} "
+        + (f"{each['rank']}" if each["rank"] else f"not in the top {TOP}")
+        for each in data["results"]
     ]
-    if data["pages_not_served"]:
-        lines.append(
-            "Not served to you, so not asked: " + ", ".join(data["pages_not_served"])
-        )
     return "\n".join(lines)
