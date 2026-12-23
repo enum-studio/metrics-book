@@ -575,8 +575,11 @@ def test_a_named_path_and_a_file_without_a_commit_stay_strict(
 ) -> None:
     with pytest.raises(RefusalError):
         committed(tmp_path, UNOWNED).require_data_owners(OWNERS, (folder,))
-    other = next(each for each in WHEN_PRESENT if each != folder)
-    source = f"{UNOWNED}/{other} @example/data\n".encode()
+    # Every other folder has an owner, so only the one asked about can be refused.
+    others = "".join(
+        f"/{each} @example/data\n" for each in WHEN_PRESENT if each != folder
+    )
+    source = f"{UNOWNED}{others}".encode()
     with pytest.raises(RefusalError) as caught:
         parse_ownership(source, "CODEOWNERS").require_data_owners(OWNERS)
     assert caught.value.refusals[0].value == folder
