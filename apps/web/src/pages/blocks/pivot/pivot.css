@@ -159,6 +159,10 @@
 .mb-pivot td[data-step="6"] {
   --mb-pivot-heat: 100%;
 }
+/* Which columns the Total covers may take a second line. */
+[data-column-part] .mb-pivot thead .mb-pivot-total {
+  white-space: normal;
+}
 /* On a narrow sheet of a file the columns stand closer, so there are fewer
    parts (column-parts.tsx). */
 [data-compact] .mb-pivot table {

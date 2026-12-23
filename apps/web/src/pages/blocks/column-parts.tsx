@@ -14,8 +14,58 @@ export const FileLayout = createContext(false);
 /** Up to this width, about a sheet of paper's, a file's columns stand closer. */
 const COMPACT = 832;
 
-/** Which columns one part of a wide table draws: from `from`, up to but not with `to`. */
-export type ColumnPart = { from: number; to: number; last: boolean };
+/**
+ * Which columns one part of a wide table draws: from `from`, up to but not with
+ * `to`. In a `split` table the Total covers more than the part's own columns,
+ * so its heading says so.
+ */
+export type ColumnPart = {
+  from: number;
+  to: number;
+  last: boolean;
+  split: boolean;
+};
+
+/**
+ * Draws a table still wider than its place smaller, so a file never leaves a
+ * column out of sight: a part of one very wide column, or a table of many.
+ */
+function fitTable(table: HTMLTableElement) {
+  table.style.zoom = "";
+  const room = table.parentElement?.clientWidth ?? 0;
+  const { width } = table.getBoundingClientRect();
+  if (room > 0 && width > room + 0.5)
+    // Rounded down, so the last column stays inside the edge.
+    table.style.zoom = String(Math.floor((1000 * room) / width) / 1000);
+}
+
+/** Whether the page's fonts have arrived since; a count to measure again by. */
+function useFonts(file: boolean) {
+  const [fonts, setFonts] = useState(0);
+  useEffect(() => {
+    if (!file || !("fonts" in document)) return;
+    const again = () => {
+      setFonts((before) => before + 1);
+    };
+    document.fonts.addEventListener("loadingdone", again);
+    return () => {
+      document.fonts.removeEventListener("loadingdone", again);
+    };
+  }, [file]);
+  return fonts;
+}
+
+/** A table as wide as its place at most, in a PDF: with many columns it is drawn smaller. */
+export function FittedTable({ children }: { children: ReactNode }) {
+  const file = use(FileLayout);
+  const frame = useRef<HTMLDivElement>(null);
+  const fonts = useFonts(file);
+  useLayoutEffect(() => {
+    const table = frame.current?.querySelector("table");
+    if (file && table) fitTable(table);
+  }, [file, fonts, children]);
+  return <div ref={frame}>{children}</div>;
+}
 
 /**
  * Where each part of a wide table ends: the fewest parts whose columns fit in
@@ -66,7 +116,7 @@ export function ColumnParts({
 }) {
   const file = use(FileLayout);
   const frame = useRef<HTMLDivElement>(null);
-  const [fonts, setFonts] = useState(0);
+  const fonts = useFonts(file);
   // The parts of these columns in this font; anything else is measured again.
   const key = JSON.stringify([columns, closing, fonts]);
   const [measured, setMeasured] = useState<{ key: string; ends: number[] }>();
@@ -80,6 +130,7 @@ export function ColumnParts({
     // Kept as it was measured: a print lays its page out wider and shrinks it
     // when anything on it is too wide, and the parts have to fit then too.
     box.toggleAttribute("data-compact", box.clientWidth <= COMPACT);
+    table.style.zoom = "";
     const room = table.parentElement?.clientWidth ?? 0;
     // A narrow pivot lists its columns under each other, so none is out of sight.
     const listed = getComputedStyle(table).display !== "table";
@@ -103,21 +154,19 @@ export function ColumnParts({
           : partEnds(widths, room - repeated),
     });
   }, [file, ends, key, columns, closing]);
-  useEffect(() => {
-    if (!file || !("fonts" in document)) return;
-    // The page's font may arrive after the table, with other widths.
-    const again = () => {
-      setFonts((before) => before + 1);
-    };
-    document.fonts.addEventListener("loadingdone", again);
-    return () => {
-      document.fonts.removeEventListener("loadingdone", again);
-    };
-  }, [file]);
+  useLayoutEffect(() => {
+    if (file && ends !== undefined)
+      frame.current?.querySelectorAll("table").forEach(fitTable);
+  }, [file, ends]);
   const whole = { from: 0, to: columns.length, last: true };
-  if (!file) return draw(whole);
+  if (!file) return draw({ ...whole, split: false });
   if (ends === undefined || ends.length === 1)
-    return <div ref={frame}>{draw(whole)}</div>;
+    return (
+      <div ref={frame}>
+        {/* Measured with the heading the Total of a split table has. */}
+        {draw({ ...whole, split: ends === undefined })}
+      </div>
+    );
   return (
     <div ref={frame} className="grid gap-(--density-gap)">
       {ends.map((to, index) => {
@@ -133,7 +182,12 @@ export function ColumnParts({
             >
               {name}
             </p>
-            {draw({ from, to, last: index === ends.length - 1 })}
+            {draw({
+              from,
+              to,
+              last: index === ends.length - 1,
+              split: true,
+            })}
           </div>
         );
       })}

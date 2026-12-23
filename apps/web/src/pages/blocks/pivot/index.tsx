@@ -460,7 +460,7 @@ export function PivotGrid({
       )}
       <ColumnParts
         columns={columnNames}
-        draw={({ from, to }) => (
+        draw={({ from, to, split }) => (
           <div className="mb-pivot-frame">
             <div
               className="mb-pivot"
@@ -493,7 +493,7 @@ export function PivotGrid({
                         scope="col"
                         className="mb-pivot-total"
                       >
-                        Total
+                        {split ? "Total, all columns" : "Total"}
                       </th>
                     )}
                   </tr>

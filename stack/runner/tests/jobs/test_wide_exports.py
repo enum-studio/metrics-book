@@ -4,7 +4,7 @@ On a screen a statement by month and a pivot scroll sideways; a file does not. A
 PDF once left out every month, and a slide showed the first seven beside the
 Total of twelve. The probe page, written by
 apps/web/scripts/report-preview-server.ts, has a statement of a year, a pivot of
-23 brands and a table of 13 columns. How the web app splits a block into parts is
+23 brands and a table of 19 columns. How the web app splits a block into parts is
 tested in apps/web/src/pages/blocks/column-parts-browser.test.ts.
 """
 
@@ -73,7 +73,10 @@ def test_a_pdf_and_a_powerpoint_show_every_column_of_a_wide_block(
     # What lies off the paper is not in the text of a PDF. The names of the
     # parts are painted before their tables, so they are read apart.
     text = squash("".join("".join(runs) for runs in pdf_text(files["pdf"])))
-    for columns, row in ((months, "Gross profit"), (brands(), "Germany")):
+    for columns, row, total in (
+        (months, "Gross profit", "Total, all months"),
+        (brands(), "Germany", "Total, all columns"),
+    ):
         one = "|".join(re.escape(squash(column)) for column in columns)
         name = re.compile(rf"(?:{one})(?:to(?:{one}))?,part(\d+)of(\d+)")
         parts = [(int(part), int(of)) for part, of in name.findall(text)]
@@ -83,6 +86,7 @@ def test_a_pdf_and_a_powerpoint_show_every_column_of_a_wide_block(
         # Each part repeats the names of the rows; the table has the countries too.
         tables = len(parts) + (row == "Germany")
         assert text.count(squash(row)) == tables, text
+        assert text.count(squash(total)) == len(parts), text
     # The columns after the Total stand on the statement's last part.
     assert text.count(squash("% of net sales")) == 1, text
     assert text.count(squash("vs last year")) == 1, text
@@ -118,4 +122,7 @@ def test_a_pdf_and_a_powerpoint_show_every_column_of_a_wide_block(
         for shape in slide.shapes
         if shape.has_table
     ]
-    assert len(table.columns) == 13
+    assert len(table.columns) == 19
+    # The same columns are on the paper, the last ones too.
+    for heading in (cell.text for cell in table.rows[0].cells):
+        assert squash(heading) in text, heading
