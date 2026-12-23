@@ -24,8 +24,8 @@ digests and Action or third-party skill SHAs.
 
 Change the manifest and its lockfile together. Find every shipped copy of the
 pin and run `uv run python apps/cli/scripts/sync_assets.py` for copied assets.
-For a third-party skill pin, inspect `mb skills sync --update` before using
-`--yes`, then run `mb skills sync`.
+For a third-party skill pin, review the diff of `mb skills sync --update`, run
+the command it ends with, which pins exactly that commit, then `mb skills sync`.
 
 Run `uv run python stack/probe/run_probe.py` and inspect its recorded answers
 against the spec's probe criteria, including publish visibility and query time.

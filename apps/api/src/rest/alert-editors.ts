@@ -1,3 +1,4 @@
+import { ACCESS_WRITE_SCOPE } from "../auth/scopes.js";
 import { callers } from "./validation.js";
 import { Hono, type Context } from "hono";
 import type { AppEnv } from "../app.js";
@@ -61,7 +62,11 @@ export function alertEditorRoutes(
           })
         );
       },
-      { response: alertEditorsResult, body: alertEditorsInput },
+      {
+        response: alertEditorsResult,
+        body: alertEditorsInput,
+        scope: ACCESS_WRITE_SCOPE,
+      },
     ),
   );
   return routes;

@@ -1,3 +1,4 @@
+import { ACCESS_WRITE_SCOPE } from "../auth/scopes.js";
 import { callers } from "./validation.js";
 import type { OperationDoc } from "./validation.js";
 import { Hono, type Context } from "hono";
@@ -59,6 +60,7 @@ export function warehouseResourceRoutes(
           ...(method === "get"
             ? {}
             : {
+                scope: ACCESS_WRITE_SCOPE,
                 parameters: [
                   {
                     name: "expected_revision",

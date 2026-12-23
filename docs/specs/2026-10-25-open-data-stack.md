@@ -110,7 +110,7 @@ Newest set that works together on 25 October 2026:
 | anfra | `ghcr.io/holistics/anfra:0.28.0@sha256:88da7d340cbf904f5b84b11896b07b9abd5536ccd5926e31e29855e63d064160`, `@holistics/anfra-sdk@0.28.0` | Bumped together, each bump its own PR with the probe re-run. |
 | Node | 24 LTS | Node 26 enters LTS late October 2026; move then, in its own PR. |
 | API | `hono@4.13.14`, `@hono/node-server@2.1.5`, `hono-openapi@1.5.0` | |
-| Auth | `better-auth@1.7.12` | Pinned exact; advisories watched (Risks). |
+| Auth | `better-auth@1.7.16` | Pinned exact; advisories watched (Risks). |
 | Policies | `ghcr.io/cerbos/cerbos:0.58.0`, `@cerbos/http@0.30.1` | |
 | UI | `react@19.3.1`, `vite@8.3.7`, `@tanstack/react-router@1.170.46`, `@tanstack/react-query@5.104.5`, `tailwindcss@4.3.3`, `@xyflow/react@12.12.0`, Radix primitives | |
 | Docs | Astro 7, `@astrojs/starlight@0.42.7` | Starlight's peer range is `astro ^7.2.10`. |
@@ -1105,7 +1105,7 @@ type Principal = {
 The implemented [7 November access design](2026-11-07-people-access.md) replaces
 the assignment-file design. It uses the existing
 Google, Microsoft and generic OIDC sign-in methods, adds pending address
-invitations, and reuses Better Auth 1.7.12's admin session and ban facilities.
+invitations, and reuses Better Auth 1.7.16's admin session and ban facilities.
 Its shared service applies People and person-admin CLI changes directly, with
 Cerbos decisions and audit in the same transaction for both. Impersonation is
 browser only. It does not introduce open sign-up or workspaces.
@@ -2150,7 +2150,8 @@ left out, because it would steer the agent wrong.
   every clone gets exactly the pinned version.
 - A skill is instructions the agent follows, so it is treated as code from
   outside: pinned by SHA, and `mb skills sync --update` shows the diff of
-  every skill before the new SHA is written.
+  every skill. The new SHA is written only when `--expect` names the commit
+  that was reviewed.
 - Root `AGENTS.md` says: where a third-party skill disagrees with this
   repository's standards, the standards win.
 
