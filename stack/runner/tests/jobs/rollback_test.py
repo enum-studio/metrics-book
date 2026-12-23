@@ -560,7 +560,7 @@ def test_a_rollback_keeps_the_targets_saved_before_the_chain_it_undoes(
 @pytest.mark.usefixtures("rollback_runs")
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 def test_a_saved_target_never_builds_on_rows_a_failed_build_left(
-    runs: Runs, monkeypatch: pytest.MonkeyPatch
+    runs: Runs, database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The worker asks for no run after a failed build. One asked for before it,
     which starts after it, refuses too."""
@@ -576,12 +576,13 @@ def test_a_saved_target_never_builds_on_rows_a_failed_build_left(
             detail={"building": []},
         )
     records.finish_run(runs.connection, chain.run_id, "failed", "dbt failed")
-    runs.connection.execute(
-        "insert into record_publish_change"
-        "(type,version,changed_at,requested_version,served_version) "
-        "values ('budget',3,now(),3,2) on conflict (type) do update set "
-        "version=3,requested_version=3,served_version=2"
-    )
+    with psycopg.connect(database.url("migrator"), autocommit=True) as admin:
+        admin.execute(
+            "insert into record_publish_change"
+            "(type,version,changed_at,requested_version,served_version) "
+            "values ('budget',3,now(),3,2) on conflict (type) do update set "
+            "version=3,requested_version=3,served_version=2"
+        )
     with pytest.raises(ValueError, match="the next good chain serves the save"):
         save_a_target(runs, monkeypatch, "5")
     # It answered nothing, so the save is asked for again after that chain.

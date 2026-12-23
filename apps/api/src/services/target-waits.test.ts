@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeEach, afterEach, expect, it } from "vitest";
-import { roleUrl } from "../../test/database.js";
+import { superuserUrl } from "../../test/database.js";
 import { targetWaits } from "./target-waits.js";
 
 // The person is told what the runner will do: test_records_refresh.py runs the
 // same cases against the worker's own question.
 
-const owner = new pg.Pool({ connectionString: roleUrl("migrator") });
+// Writes the runs, and then asks as the api's own role.
+const owner = new pg.Pool({ connectionString: superuserUrl() });
 let db: pg.PoolClient;
 
 /** A step as [name, kind, status, detail]. */
