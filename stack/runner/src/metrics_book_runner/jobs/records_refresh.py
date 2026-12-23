@@ -74,40 +74,50 @@ SERVED = """
     and s.kind in ('publish', 'rollback')
   order by s.started_at desc nulls last, s.id desc nulls last limit 1
 """
+# The publish step of the last good chain: it built the whole project, passed and
+# was served. 0 before the first. Read on its own, newest first, so that UNPROVEN
+# gets its id as a value and reads the few steps after it, however long the
+# history is.
+LAST_GOOD = """
+  select coalesce((select p.id from run_step p join run r on r.id = p.run_id
+    where p.status = 'passed' and p.kind in ('publish', 'rollback')
+      and p.kind = 'publish' and p.name = 'publish' and r.trigger <> 'bench'
+      and (select b.status = 'passed' and not b.detail ? 'selection' from run_step b
+        where b.run_id = p.run_id and b.kind = 'dbt_build' and b.name = 'dbt build'
+        order by b.id desc limit 1)
+    order by p.started_at desc nulls last, p.id desc nulls last limit 1), 0)
+"""
 # A run since the last good chain that began to load or build and was never
 # served: what it left is in no plan anyone sees, and may be rows no test passed.
-# A good chain built the whole project, passed and was served, so it replaced
-# them all; one that built a selection did not. A target's own run that was not
-# served holds back the other types only, once its records are loaded: its
-# type's next run builds everything it wrote again, and when that is served
-# nothing is left. Killed in its load, it holds back its own type too, whose
-# next run would refuse the half-loaded rows. `{type}` is the type asked about.
-# The api answers a person from the same question (services/target-waits.ts).
+# A good chain replaced them all; one that built a selection did not. A target's
+# own run that was not served holds back the other types only, once its records
+# are loaded: its type's next run builds everything it wrote again, and when that
+# is served nothing is left. Killed in its load, it holds back its own type too,
+# whose next run would refuse the half-loaded rows. `{type}` is the type asked
+# about and `{good}` what LAST_GOOD answered. The api answers a person from the
+# same two questions (services/target-waits.ts).
 UNPROVEN = """
   select 1 from run_step s join run r on r.id = s.run_id
-  left join job_request own on own.run_id = r.id and own.job = 'records_refresh'
-    and r.job = own.job
-  where r.trigger <> 'bench'
+  where s.id > {good} and r.trigger <> 'bench'
     and (s.kind = 'ops' and s.name in ('load_started', 'records_load_started')
       or s.kind = 'dbt_build' and s.name = 'dbt select' and s.detail ? 'building')
-    and s.id > coalesce((select p.id from run_step p
-      join run good on good.id = p.run_id
-      where p.kind = 'publish' and p.name = 'publish' and p.status = 'passed'
-        and good.trigger <> 'bench'
-        and exists (select 1 from run_step b where b.run_id = p.run_id
-          and b.kind = 'dbt_build' and b.name = 'dbt build' and b.status = 'passed'
-          and not b.detail ? 'selection')
-      order by p.id desc limit 1), 0)
     and not exists (select 1 from run_step p where p.run_id = r.id
       and p.kind = 'publish' and p.name = 'publish' and p.status = 'passed')
-    and not (own.args->>'type' is not distinct from {type} and (
-      select l.status from run_step l where l.run_id = r.id
-        and l.kind = 'dlt_pipeline' and l.name = 'records'
-      order by l.id desc limit 1) is not distinct from 'passed')
-    and not exists (select 1 from job_request later
-      join run_step p on p.run_id = later.run_id
-      where later.job = own.job and later.args = own.args and p.id > s.id
-        and p.kind = 'publish' and p.name = 'publish' and p.status = 'passed')
+    and not (r.job = 'records_refresh' and exists (
+      select 1 from run_step own where own.run_id = r.id
+        and own.kind = 'dlt_pipeline' and own.name = 'records_read'
+        and (own.detail->'record_versions' ? {type} and (
+          select l.status from run_step l where l.run_id = r.id
+            and l.kind = 'dlt_pipeline' and l.name = 'records'
+          order by l.id desc limit 1) is not distinct from 'passed'
+        or exists (select 1 from run_step p join run later on later.id = p.run_id
+          join run_step again on again.run_id = p.run_id
+            and again.kind = 'dlt_pipeline' and again.name = 'records_read'
+          cross join jsonb_object_keys(own.detail->'record_versions') as same(type)
+          where p.id > {good} and p.id > s.id and p.kind = 'publish'
+            and p.name = 'publish' and p.status = 'passed'
+            and later.job = 'records_refresh'
+            and again.detail->'record_versions' ? same.type))))
 """
 ASK = f"""
 with served as ({SERVED}), due as (
@@ -125,7 +135,7 @@ with served as ({SERVED}), due as (
     and exists (select 1 from served
       where served.kind = 'publish' and served.git_sha = %(git_sha)s
         and not served.switching)
-    and not exists ({UNPROVEN.format(type="change.type")})
+    and not exists ({UNPROVEN.format(type="change.type", good="%(good)s")})
   order by change.changed_at, change.type
   limit 1
   for update of change skip locked
@@ -141,6 +151,12 @@ returning id
 """
 
 
+def last_good(connection: records.Connection) -> int:
+    row = connection.execute(LAST_GOOD).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
 def request_due(connection: records.Connection, git_sha: str) -> bool:
     """Asks for one run of the type whose saved records waited longest, once it
     has been quiet, and says whether it did. git_sha is the worker's code."""
@@ -148,6 +164,7 @@ def request_due(connection: records.Connection, git_sha: str) -> bool:
         asked = connection.execute(
             ASK,
             {
+                "good": last_good(connection),
                 "job": JOB,
                 "quiet": QUIET_SECONDS,
                 "gap": GAP_SECONDS,
@@ -216,7 +233,8 @@ def run(context: JobContext) -> None:
         )
     # A run that failed after this one was asked for.
     if context.connection.execute(
-        UNPROVEN.format(type="%(type)s"), {"type": name}
+        UNPROVEN.format(type="%(type)s", good="%(good)s"),
+        {"type": name, "good": last_good(context.connection)},
     ).fetchone():
         # Nothing answered the save, so it is asked for again after that chain,
         # which may have loaded nothing.

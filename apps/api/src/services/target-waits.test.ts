@@ -24,10 +24,16 @@ const built = (status: string, detail: object = {}): Step => [
 const PUBLISHED: Step = ["publish", "publish", "passed"];
 const RECORDS: Step = ["records", "dlt_pipeline", "passed"];
 const READING: Step = ["records_load_started", "ops", "passed"];
+const NOTES: Step = [
+  "records_read",
+  "dlt_pipeline",
+  "passed",
+  { record_versions: { note: 1 } },
+];
 const GOOD = [LOADING, BUILDING, built("passed"), PUBLISHED];
 const FAILED = [LOADING, BUILDING, built("failed")];
 
-async function run(job: string, status: string, steps: Step[], type?: string) {
+async function run(job: string, status: string, steps: Step[]) {
   const id = randomUUID();
   await db.query(
     `insert into run(id,job,trigger,git_sha,status,scale)
@@ -41,12 +47,6 @@ async function run(job: string, status: string, steps: Step[], type?: string) {
       job === "bench" ? 0.05 : null,
     ],
   );
-  if (type !== undefined)
-    await db.query(
-      `insert into job_request(job,args,requested_by,trigger,run_id)
-        values ($1,jsonb_build_object('type',$2::text),'t','schedule',$3)`,
-      [job, type, id],
-    );
   for (const [name, kind, state, detail] of steps)
     await db.query(
       `insert into run_step(run_id,name,kind,status,started_at,wall_ms,detail)
@@ -135,17 +135,17 @@ it("does not wait after a chain that built a selection and was served", async ()
 });
 
 it("waits for its own type's run when that stopped while it loaded", async () => {
-  await run("records_refresh", "failed", [READING], "note");
+  await run("records_refresh", "failed", [READING, NOTES]);
   expect(await waits("note")).toBe(true);
 });
 
 it("waits for another type's failed run, not for its own", async () => {
-  const failed = [READING, RECORDS, BUILDING, built("failed")];
-  await run("records_refresh", "failed", failed, "note");
+  const failed = [READING, NOTES, RECORDS, BUILDING, built("failed")];
+  await run("records_refresh", "failed", failed);
   expect(await waits("budget")).toBe(true);
   expect(await waits("note")).toBe(false);
   const part = built("passed", { selection: { select: "n+" } });
-  await run("records_refresh", "passed", [BUILDING, part, PUBLISHED], "note");
+  await run("records_refresh", "passed", [NOTES, BUILDING, part, PUBLISHED]);
   expect(await waits("budget")).toBe(false);
 });
 
