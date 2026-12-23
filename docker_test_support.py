@@ -1,6 +1,5 @@
 """Record exact test-owned Docker objects and refuse leftovers after teardown."""
 
-import ast
 import fcntl
 import json
 import os
@@ -152,11 +151,7 @@ def docker_deselected(config: pytest.Config) -> bool:
     if not source:
         return False
     compiled = Expression.compile(source)
-    mentioned = {
-        node.id[1:]
-        for node in ast.walk(parse_expression(Scanner(source)))
-        if isinstance(node, ast.Name)
-    }
+    _, mentioned = parse_expression(Scanner(source))
     registered = {
         marker.split(":", 1)[0].split("(", 1)[0].strip()
         for marker in config.getini("markers")
