@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from playwright.sync_api import Page
+from playwright.sync_api import Locator, Page
 
 MAX_POWERPOINT_BYTES = 50 * 1024 * 1024
 # The page is built in a way this file does not know; trying again cannot help.
@@ -100,6 +100,8 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
             opened: block.querySelector(
               'tr.data-part, tr.data-note:not(:has([data-parts-left]))') !== null,
             closing: closing(block),
+            parts: Array.from(block.querySelectorAll('[data-column-part]'))
+              .map(part => part.getAttribute('data-column-part')),
             title: text(block.querySelector(
               '[data-kpi-title], [data-table-dates]')),
             note: note(block.querySelectorAll(
@@ -110,6 +112,20 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
           })).filter(block => block.visible),
       })).filter(section => section.visible),
   };
+}"""
+
+
+# A table too wide for its place is drawn as parts, each with some of its columns
+# (apps/web/src/pages/blocks/column-parts.tsx). This shows one of them alone, with
+# its name left to the slide's title, and -1 shows them all again.
+SHOW_PART = """(block, shown) => {
+  block.querySelectorAll('[data-column-part]').forEach((part, index) => {
+    part.style.display = shown === -1 || index === shown ? '' : 'none';
+    part.querySelector('[data-column-part-name]').style.display =
+      shown === -1 ? '' : 'none';
+  });
+  const rect = block.getBoundingClientRect();
+  return [rect.x, rect.y, rect.width, rect.height];
 }"""
 
 
@@ -180,25 +196,38 @@ def capture_page(page: Page) -> RenderedPage:
         raise ValueError(PAGE_NOT_READ)
     sections: list[Section] = []
     image_bytes = 0
+
+    def picture(element: Locator) -> bytes:
+        nonlocal image_bytes
+        png = element.screenshot(type="png", animations="disabled", scale="device")
+        image_bytes += len(png)
+        if image_bytes > MAX_POWERPOINT_BYTES:
+            raise ValueError("too_large")
+        return png
+
     for section in document["sections"]:
+        title: str = section["title"]
         blocks: list[Block] = []
         elements = (
             page.locator(SECTION_SELECTOR).nth(section["index"]).locator(BLOCK_SELECTOR)
         )
         for block in section["blocks"]:
+            element = elements.nth(block["index"])
+            if block["parts"]:
+                # Each part is a slide of its own, after what stands before it.
+                if blocks:
+                    sections.append(Section(title, tuple(blocks)))
+                    blocks = []
+                for index, name in enumerate(block["parts"]):
+                    box = element.evaluate(SHOW_PART, index)
+                    part = Block(block["kind"], tuple(box), png=picture(element))
+                    named = f"{title}: {name}" if title else name
+                    sections.append(Section(named, (part,)))
+                element.evaluate(SHOW_PART, -1)
+                continue
             native = (block["kind"] == "table" and block["cells"]) or (
                 block["kind"] == "kpi_tiles" and block["tiles"]
             )
-            png = (
-                b""
-                if native
-                else elements.nth(block["index"]).screenshot(
-                    type="png", animations="disabled", scale="device"
-                )
-            )
-            image_bytes += len(png)
-            if image_bytes > MAX_POWERPOINT_BYTES:
-                raise ValueError("too_large")
             blocks.append(
                 Block(
                     kind=block["kind"],
@@ -207,14 +236,15 @@ def capture_page(page: Page) -> RenderedPage:
                     tiles=tuple(Tile(**tile) for tile in block["tiles"]),
                     title=block["title"],
                     note=block["note"],
-                    png=png,
+                    png=b"" if native else picture(element),
                     more_rows=block["more_rows"],
                     csv=block["csv"],
                     opened=block["opened"],
                     closing=block["closing"],
                 )
             )
-        sections.append(Section(section["title"], tuple(blocks)))
+        if blocks or not section["blocks"]:
+            sections.append(Section(title, tuple(blocks)))
     return RenderedPage(
         document["title"],
         Look(

@@ -38,6 +38,8 @@ LIGHT_PYTEST = (
     " stack/runner/tests/restore_inventory_security_test.py"
     " apps/cli/tests/agent_first/test_unique_source_shapes.py"
     " apps/cli/tests/agent_first/test_api_contract.py"
+    " stack/monitoring/tests/test_probe.py"
+    "::test_the_evidence_names_the_images_compose_starts"
     " apps/cli/tests/agent_first/reserved_name_guards_security_test.py"
     " apps/cli/tests/secrets/host_launch_security_test.py"
     "::test_every_compose_interpolation_is_reserved_for_projects"
@@ -48,7 +50,7 @@ LIGHT_PYTEST = (
 
 def test_the_light_gate_leaves_the_heavy_checks_to_the_release():
     runs = " ".join(step.get("run", "") for step in steps(CI))
-    # The one pytest the light gate runs: nine file checks that take seconds.
+    # The one pytest the light gate runs: ten file checks that take seconds.
     assert runs.count("pytest") == 1
     assert LIGHT_PYTEST in runs
     for heavy in (

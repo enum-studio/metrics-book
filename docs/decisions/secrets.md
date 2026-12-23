@@ -16,6 +16,16 @@ After provisioning creates the pair, copy `BACKUP_AGE_IDENTITY` from the host
 file to an offline recovery store. Without that copy, offsite backups cannot be
 decrypted.
 
+## A short, plain password in a URL is hidden only inside its URL
+
+A job redacts the password of a connection URL by itself, not only the whole
+URL. A build record that holds a secret value is refused, so a password such as
+`warehouse` would stop every build and, as `[redacted]` in place of each such
+word, tell a reader what it is. A password under 12 characters with only
+lowercase letters, digits and underscores is therefore hidden inside its URL
+alone. This stops being right when a build record is no longer refused for
+holding a secret value, or when the core refuses such passwords itself.
+
 ## The sops key mount ships in compose.yml
 
 The core's `compose.yml` mounts each sops container's own age key, so the

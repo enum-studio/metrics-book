@@ -16,13 +16,13 @@ the token in its URL path. Native `bot_token_file` does not redact those errors.
 This refusal stops being right when a pinned upstream release passes failed
 URL delivery tests and a security review accepts its redaction.
 
-Alertmanager v0.34.1 was measured redacting synthetic Slack and webhook
+Alertmanager v0.35.1 was measured redacting synthetic Slack and webhook
 URL paths for unreachable, DNS and malformed host failures at default and debug
 log levels.
 These are measured cases, not a guarantee that every failure is redacted.
-At v0.34.1, both native receivers were measured logging a synthetic private
+At v0.35.1, both native receivers were measured logging a synthetic private
 path when a controlled stub echoed it in its error body. Slack has not been
-shown to echo its own path. A custom webhook might. At v0.34.1, email's
+shown to echo its own path. A custom webhook might. At v0.35.1, email's
 measured successful delivery and rejected DATA response did not log its synthetic
 password; this does not cover every SMTP server response or an encoded credential
 echoed by a server.
@@ -30,10 +30,7 @@ Every run checks URL failure redaction and the echo residual for both URL
 receivers at debug level. Every run also checks rejected delivery and private
 secret files for email, Slack and webhook. URL failure redaction and the echo
 residual at default level, plus successful delivery, remain measurements at
-v0.34.1 rather than checks on every run.
-The pinned version is v0.35.1. A review of its source on 23 December 2026 found
-the same redaction and no new line that logs a private URL or a password. It has
-not been measured yet.
+v0.35.1, of 23 December 2026, rather than checks on every run.
 
 Keeping Slack and webhook is acceptable while webhook endpoints are under
 operator control and do not echo paths in error responses. It stops being
@@ -314,8 +311,6 @@ must review that assignment and policy change in git before enabling bootstrap.
 Wave 0 at `76ba5e4` selected `restarts_only`. The exact image-index and
 architecture digests, binary paths, health replies, pg_monitor probe and restore
 library sets are in `stack/monitoring/pins.json` and `exporter-evidence.md`.
-Those two files still hold the measurement of the versions before 0.5.37, until
-the probe has run again.
 
 | Native service | Selected version | Health path |
 |---|---|---|
