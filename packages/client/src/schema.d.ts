@@ -254,7 +254,7 @@ export interface paths {
     };
     /**
      * List what can be paused, and what is
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it and when, or null.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. waiting counts the sends still pending that a pause ends as not sent: for a connection its own and those of every handler action that may call it, and 0 for an app. A connection also says the host its file points at and the labels of the actions that go through it.
      */
     get: operations["list_access_pauses"];
     put?: never;
@@ -275,7 +275,7 @@ export interface paths {
     get?: never;
     /**
      * Pause an app or a connection
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app or run the action is told who paused it, by display name, and no reason. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.
      */
     put: operations["pause_access"];
     post?: never;
@@ -3122,7 +3122,7 @@ export interface components {
         };
     AccessPauses: {
       apps: components["schemas"]["Pausable"][];
-      connections: components["schemas"]["Pausable"][];
+      connections: components["schemas"]["PausableConnection"][];
     };
     AccessResult: {
       actor: string;
@@ -4241,8 +4241,34 @@ export interface components {
       name: string;
       paused: {
         at: string;
-        by: string;
+        by: {
+          email: string;
+          name: string | null;
+        };
+        reason: string | null;
       } | null;
+      /** @description The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app. */
+      waiting: number;
+    };
+    PausableConnection: {
+      actions: string[];
+      host: string;
+      label: string;
+      name: string;
+      paused: {
+        at: string;
+        by: {
+          email: string;
+          name: string | null;
+        };
+        reason: string | null;
+      } | null;
+      /** @description The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app. */
+      waiting: number;
+    };
+    PauseRequest: {
+      /** @description Why, for those who manage access: one line of plain text, at most 200 characters. Empty means none. */
+      reason?: string;
     };
     PersonActionRights: {
       actions: {
@@ -6918,7 +6944,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["PauseRequest"];
+      };
+    };
     responses: {
       /** @description The authorized result. */
       200: {
@@ -6926,7 +6956,9 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Pausable"];
+          "application/json":
+            | components["schemas"]["PausableConnection"]
+            | components["schemas"]["Pausable"];
         };
       };
       /** @description The request is invalid. */
@@ -6975,6 +7007,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -7048,7 +7089,9 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Pausable"];
+          "application/json":
+            | components["schemas"]["PausableConnection"]
+            | components["schemas"]["Pausable"];
         };
       };
       /** @description The request is invalid. */
@@ -32146,8 +32189,10 @@ export interface operations {
               };
               origin: string;
               pages: string[];
-              /** @constant */
-              paused?: true;
+              paused?: {
+                at: string;
+                by: string;
+              };
               permissions: string[];
               reads: string[];
               records: string[];
@@ -32200,8 +32245,10 @@ export interface operations {
                     icon: string | null;
                     label: string;
                     path: string;
-                    /** @constant */
-                    paused?: true;
+                    paused?: {
+                      at: string;
+                      by: string;
+                    };
                     screen: string | null;
                   }
               )[];

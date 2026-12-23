@@ -1185,6 +1185,7 @@ export async function startCliStack(
               pausable: {
                 apps: [{ name: "purchasing", label: "Purchasing" }],
                 connections: [],
+                actions: [],
               },
             }),
             adminPeople: createAdminPeople({

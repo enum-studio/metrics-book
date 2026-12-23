@@ -1895,21 +1895,64 @@ describe("a paused app", () => {
     expect((await ask(buyer, {}, target.app)).status).toBe(503);
   });
 
+  it("tells who may open it the name of who paused it, never their address or reason", async () => {
+    const admin = await personOf(await signIn(built, ["admin"]));
+    const reason = "Seen ordering the same stock twice";
+    const named = async (name: string | null) => {
+      const { rows } = await migrator.query<{ email: string }>(
+        'update "user" set name=coalesce($2,email) where id=$1 returning email',
+        [admin.id, name],
+      );
+      return rows[0]?.email ?? "";
+    };
+    await named("Example Admin");
+    await migrator.query(
+      "insert into paused(name,paused_by,reason) values('purchasing',$1,$2)",
+      [admin.id, reason],
+    );
+    // The second is a sign-in without a name, which stores the address as one.
+    for (const [name, told, said] of [
+      ["Example Admin", "Example Admin", "Example Admin"],
+      [null, "An administrator", "an administrator"],
+    ] as const) {
+      const email = await named(name);
+      const refused = await (await ask(buyer)).text();
+      expect(JSON.parse(refused)).toMatchObject({
+        message: `Purchasing is paused by ${said}.`,
+      });
+      const { answer, text } = await shell(buyer.cookie);
+      expect(answer.apps).toEqual([
+        expect.objectContaining({
+          paused: { by: told, at: expect.any(String) as string },
+        }),
+      ]);
+      for (const seen of [refused, text]) {
+        expect(seen).not.toContain(email);
+        expect(seen).not.toContain(reason);
+      }
+    }
+  });
+
   it("is marked in the navigation and among the apps, and its frame is another version", async () => {
     const before = await shell(buyer.cookie);
     expect(before.text).not.toContain('"paused"');
     await pause("purchasing");
     await pause("payroll");
     const { answer, text } = await shell(buyer.cookie);
+    // Who paused it has no row here, so no name either.
+    const paused = {
+      by: "An administrator",
+      at: expect.stringMatching(/^\d{4}-\d\d-\d\dT.+Z$/u) as string,
+    };
     expect(answer.apps).toEqual([
-      expect.objectContaining({ name: "purchasing", paused: true }),
+      expect.objectContaining({ name: "purchasing", paused }),
     ]);
     expect(answer.apps?.[0]?.version).not.toBe(
       before.answer.apps?.[0]?.version,
     );
     expect(answer.groups[0]?.pages).toHaveLength(2);
     for (const entry of answer.groups[0]?.pages ?? [])
-      expect(entry).toMatchObject({ app: "purchasing", paused: true });
+      expect(entry).toMatchObject({ app: "purchasing", paused });
     // Nobody is told of the pause of an app they may not open.
     expect(text).not.toContain("payroll");
     expect((await shell(outsider.cookie)).text).not.toContain('"paused"');

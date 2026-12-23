@@ -558,7 +558,10 @@ def password_link(
 @app.command("pauses")
 @refusing("access pauses", ACCESS_CODES)
 def pauses(url: UrlOption = None, json_output: JsonOption = False) -> None:
-    """List the project's apps and connections, and which are paused by whom.
+    """List the project's apps and connections, and which are paused by whom and why.
+
+    waiting counts the sends still pending that a pause ends as not sent, 0 for an
+    app. A connection also shows its host and the actions that go through it.
 
     Example: mb access pauses --json
     """
@@ -576,8 +579,11 @@ def _set_paused(
     url: str | None,
     dry_run: bool,
     json_output: bool,
+    reason: str | None = None,
 ) -> None:
-    result = set_paused(kind.value, name, hold=hold, url=url, dry_run=dry_run)
+    result = set_paused(
+        kind.value, name, hold=hold, url=url, dry_run=dry_run, reason=reason
+    )
     data = result.details.get("data")
     emit(
         command,
@@ -594,6 +600,12 @@ def _set_paused(
 def pause(
     kind: KindArgument,
     name: NameArgument,
+    reason: Annotated[
+        str | None,
+        typer.Option(
+            help="Why: one line, at most 200 characters, for those who manage access."
+        ),
+    ] = None,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
     json_output: JsonOption = False,
@@ -605,12 +617,14 @@ def pause(
     what waits in it is not shown or told, and its feeds keep their last rows. A
     paused connection takes no new action, and what waits for it ends as failed
     with the reason paused: nothing was sent. What is being sent already goes on.
-    It changes no file, a deploy keeps it and so does a restore. Agents run this
-    only when a person tells them to.
+    It changes no file, a deploy keeps it and so does a restore. Whoever meets the
+    pause is told who made it, by display name, never --reason. To change a
+    reason, resume and pause again. Agents run this only when a person tells them
+    to.
 
-    Example: mb access pause connection shop --dry-run --json
+    Example: mb access pause connection shop --reason "Double orders" --dry-run --json
     """
-    _set_paused("access pause", kind, name, True, url, dry_run, json_output)
+    _set_paused("access pause", kind, name, True, url, dry_run, json_output, reason)
 
 
 @app.command("resume")

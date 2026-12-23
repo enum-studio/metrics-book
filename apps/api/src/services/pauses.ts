@@ -17,20 +17,43 @@ import { notFound, ServiceError, unavailable } from "./service-error.js";
  * an answer kept here would let one more call out after somebody said stop.
  */
 
-/** Which of these names are paused now. A database that cannot say answers 503. */
+/** A person's own name, or null: a sign-in without one stores the address as one. */
+const ownName = (name: string | null): string | null => {
+  const own = name?.trim() ?? "";
+  return own === "" || own.includes("@") ? null : own;
+};
+
+const UNNAMED = "An administrator";
+
+/** What whoever meets a pause is told: who, by display name alone, and since when. */
+export type Held = { by: string; at: string };
+
+const inWords = ({ by }: Held) => (by === UNNAMED ? "an administrator" : by);
+
+/**
+ * Which of these names are paused now, and by whom. It reads no address and no
+ * reason: those are for who manages access. A database that cannot say answers 503.
+ */
 export async function pausedNames(
   pool: Pick<Pool, "query">,
   names: readonly string[],
-): Promise<ReadonlySet<string>> {
-  if (names.length === 0) return new Set();
+): Promise<ReadonlyMap<string, Held>> {
+  if (names.length === 0) return new Map();
   const { rows } = await pool
-    .query<{ name: string }>("select name from paused where name=any($1)", [
-      names,
-    ])
+    .query<{ name: string; by: string | null; at: Date }>(
+      `select p.name,u.name as by,p.paused_at as at
+        from paused p left join "user" u on u.id=p.paused_by where p.name=any($1)`,
+      [names],
+    )
     .catch((cause: unknown) => {
       throw unavailable(cause);
     });
-  return new Set(rows.map(({ name }) => name));
+  return new Map(
+    rows.map(({ name, by, at }) => [
+      name,
+      { by: ownName(by) ?? UNNAMED, at: at.toISOString() },
+    ]),
+  );
 }
 
 const RULE = "An app or a connection that a person paused does nothing.";
@@ -43,14 +66,21 @@ export async function refusePausedApp(
   pool: Pick<Pool, "query">,
   { name, label }: Pick<ProjectApp, "name" | "label">,
 ): Promise<void> {
-  if (!(await pausedNames(pool, [name])).has(name)) return;
-  throw new ServiceError(409, "apps.paused", `${label} is paused.`, undefined, {
-    field: "name",
-    value: name,
-    rule: RULE,
-    suggestion:
-      "Try again once a person who manages access has resumed it in Access.",
-  });
+  const held = (await pausedNames(pool, [name])).get(name);
+  if (held === undefined) return;
+  throw new ServiceError(
+    409,
+    "apps.paused",
+    `${label} is paused by ${inWords(held)}.`,
+    undefined,
+    {
+      field: "name",
+      value: name,
+      rule: RULE,
+      suggestion:
+        "Try again once a person who manages access has resumed it in Access.",
+    },
+  );
 }
 
 /** Every connection a run of the action may call; none for one that writes a record. */
@@ -69,13 +99,13 @@ export async function pausedAction(
 ): Promise<ServiceError | null> {
   const names = actionConnections(action);
   const held = await pausedNames(pool, names);
-  const name = names.find((each) => held.has(each));
-  return name === undefined
-    ? null
-    : new ServiceError(
+  for (const name of names) {
+    const stop = held.get(name);
+    if (stop !== undefined)
+      return new ServiceError(
         409,
         "actions.paused",
-        `${serviceName(connections, name)} is paused, so nothing is sent to it.`,
+        `${serviceName(connections, name)} is paused by ${inWords(stop)}, so nothing is sent to it.`,
         undefined,
         {
           field: "connection",
@@ -85,27 +115,64 @@ export async function pausedAction(
             "Try again once a person who manages access has resumed it in Access.",
         },
       );
+  }
+  return null;
 }
+
+/** The body of a pause. The database says what a good reason is (paused_reason_check). */
+export const pauseBody = z
+  .strictObject({
+    reason: z
+      .string()
+      .optional()
+      .describe(
+        "Why, for those who manage access: one line of plain text, at most 200 characters. Empty means none.",
+      ),
+  })
+  .meta({ id: "PauseRequest" });
 
 export const pausableResult = z
   .object({
     name: z.string(),
     label: z.string(),
-    /** Who paused it, by name, and when. Null while it is not paused. */
-    paused: z.object({ by: z.string(), at: z.string() }).nullable(),
+    /** Null while it is not paused. */
+    paused: z
+      .object({
+        by: z.object({ name: z.string().nullable(), email: z.string() }),
+        at: z.string(),
+        reason: z.string().nullable(),
+      })
+      .nullable(),
+    waiting: z
+      .number()
+      .int()
+      .min(0)
+      .describe(
+        "The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app.",
+      ),
   })
   .meta({ id: "Pausable" });
+export const pausableConnectionResult = pausableResult
+  .extend({
+    /** The host of the origin in its file, as deployed. */
+    host: z.string(),
+    /** The labels of the actions that go through it, sorted. */
+    actions: z.array(z.string()),
+  })
+  .meta({ id: "PausableConnection" });
+export const pauseResult = z.union([pausableConnectionResult, pausableResult]);
 export const pausesResult = z
   .object({
     apps: z.array(pausableResult),
-    connections: z.array(pausableResult),
+    connections: z.array(pausableConnectionResult),
   })
   .meta({ id: "AccessPauses" });
 
-/** What the project's files declare and a person can pause. */
+/** What the project's files declare: what a person can pause, and what goes through it. */
 export type Pausables = {
   apps: readonly Pick<ProjectApp, "name" | "label">[];
   connections: PageCatalog["connections"];
+  actions: readonly Pick<CatalogAction, "name" | "label" | "target">[];
 };
 
 /**
@@ -115,29 +182,67 @@ export type Pausables = {
  */
 export function createPauses(
   run: ReturnType<typeof createPersonAccess>,
-  { apps, connections }: Pausables,
+  { apps, connections, actions }: Pausables,
 ) {
+  const through = (name: string) =>
+    actions.filter((action) => actionConnections(action).includes(name));
   const listed = {
     app: apps.map(({ name, label }) => ({ name, label })),
-    connection: connections.map(({ name }) => ({
+    connection: connections.map(({ name, origin }) => ({
       name,
       label: serviceName(connections, name),
+      host: new URL(origin).host,
+      actions: through(name)
+        .map(({ label }) => label)
+        .sort((a, b) => a.localeCompare(b)),
     })),
   };
-  type Listed = { name: string; label: string };
+  // A handler's sends stand under its first connection, and may call the others.
+  const handlers = JSON.stringify(
+    connections.map(({ name }) => ({
+      name,
+      actions: through(name)
+        .filter(({ target }) => "handler" in target)
+        .map((action) => action.name),
+    })),
+  );
   type Client = Parameters<Parameters<typeof run>[4]>[0];
-  const shown = async (client: Client, asked: readonly Listed[]) => {
-    const { rows } = await client.query<{ name: string; by: string; at: Date }>(
-      `select p.name,coalesce(u.name,p.paused_by) as by,p.paused_at as at
+  const shown = async <Item extends { name: string }>(
+    client: Client,
+    asked: readonly Item[],
+  ) => {
+    const names = asked.map(({ name }) => name);
+    const { rows } = await client.query<{
+      name: string;
+      by: string | null;
+      email: string;
+      at: Date;
+      reason: string | null;
+    }>(
+      `select p.name,u.name as by,coalesce(u.email,p.paused_by) as email,p.paused_at as at,p.reason
         from paused p left join "user" u on u.id=p.paused_by where p.name=any($1)`,
-      [asked.map(({ name }) => name)],
+      [names],
+    );
+    const counted = await client.query<{ name: string; waiting: number }>(
+      `select c.name,action_send_waiting(c.name,c.actions) as waiting
+        from jsonb_to_recordset($1::jsonb) as c(name text,actions text[]) where c.name=any($2)`,
+      [handlers, names],
     );
     const held = new Map(
-      rows.map(({ name, by, at }) => [name, { by, at: at.toISOString() }]),
+      rows.map(({ name, by, email, at, reason }) => [
+        name,
+        {
+          by: { name: ownName(by), email },
+          at: at.toISOString(),
+          reason,
+        },
+      ]),
     );
+    const waiting = new Map(counted.rows.map((row) => [row.name, row.waiting]));
     return asked.map((each) => ({
       ...each,
       paused: held.get(each.name) ?? null,
+      waiting: waiting.get(each.name) ?? 0,
     }));
   };
   return {
@@ -163,13 +268,17 @@ export function createPauses(
           return answer;
         },
       ),
-    /** Pauses or resumes one name. One that is already so answers the same and changes nothing. */
+    /**
+     * Pauses or resumes one name. One that is already so answers the same and changes
+     * nothing, so a second pause keeps the first one's reason.
+     */
     setPaused: (
       principal: Principal,
       requestId: string,
       kind: string,
       name: string,
       hold: boolean,
+      body: unknown = {},
     ) =>
       run(
         principal,
@@ -180,19 +289,36 @@ export function createPauses(
             throw notFound("access.pause_not_found");
           const found = listed[kind].find((each) => each.name === name);
           if (found === undefined) throw notFound("access.pause_not_found");
-          return found;
+          const asked = pauseBody.safeParse(body);
+          if (!asked.success)
+            throw new ServiceError(
+              400,
+              "invalid_body",
+              "A pause takes a reason and nothing else.",
+              undefined,
+              {
+                field: "reason",
+                rule: "no body, or a JSON object with an optional text reason",
+                suggestion: 'Send {"reason": "..."}, or leave the body out.',
+              },
+            );
+          return { found, reason: asked.data.reason ?? null };
         },
-        async (client, _person, sessionId, channel, found) => {
-          await client.query("select access_pause($1,$2,$3,$4,$5,$6,$7,$8)", [
-            principal.id,
-            sessionId,
-            channel,
-            principal.client_id,
-            requestId,
-            kind,
-            found.name,
-            hold,
-          ]);
+        async (client, _person, sessionId, channel, { found, reason }) => {
+          await client.query(
+            "select access_pause($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+            [
+              principal.id,
+              sessionId,
+              channel,
+              principal.client_id,
+              requestId,
+              kind,
+              found.name,
+              hold,
+              reason,
+            ],
+          );
           const [item] = await shown(client, [found]);
           if (item === undefined) throw unavailable();
           return item;

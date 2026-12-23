@@ -20,8 +20,8 @@ import { createAccessManagement } from "../services/access-management.js";
 
 // Pausing an app or a connection (docs/specs/2026-12-23-apps-and-their-contracts.md,
 // D2), on real Postgres and Cerbos through the routes: who may read and who may change
-// it, one audit row for a change and none for no change, and what the database refuses
-// whoever asks. What a pause holds back is proven beside each thing it holds: the token
+// it, one audit row for a change and none for no change, what waits and goes through a
+// connection, and what the database refuses whoever asks. What a pause holds back is proven beside each thing it holds: the token
 // and the shell in apps_security_test.ts, work in app-work_security_test.ts and
 // app-work-messages_security_test.ts, reads in app-reads_security_test.ts, sends in
 // services/action-release_security_test.ts and the runner's lanes.
@@ -41,6 +41,25 @@ const service = createAccessManagement({
         secret_names: ["CONNECTION__SHOP_API__TOKEN"],
         allow: [],
       },
+      {
+        name: "books",
+        kind: "http",
+        origin: "https://books.example.com:8443",
+        secret_names: ["CONNECTION__BOOKS__TOKEN"],
+        allow: [],
+      },
+    ],
+    actions: [
+      {
+        name: "hide_product",
+        label: "Hide product",
+        target: { connection: "shop_api", operation: "hide" },
+      },
+      {
+        name: "book_order",
+        label: "Book order",
+        target: { connections: ["books", "shop_api"], handler: "book_order" },
+      },
     ],
   },
 });
@@ -48,6 +67,7 @@ let account: Awaited<ReturnType<typeof withApiKeys>>;
 let key: string;
 let built: Built;
 let admin: { cookie: string; id: string; session: string };
+let address: string;
 let viewer: string;
 
 beforeAll(async () => {
@@ -60,25 +80,48 @@ beforeAll(async () => {
     (await body(await from(built.app, "/api/v1/me", { headers: { cookie } })))
       .id,
   );
-  const { rows } = await migrator.query<{ id: string; name: string }>(
+  const { rows } = await migrator.query<{ id: string; email: string }>(
     `update "user" set name='Example Admin' where id=$1
-      returning (select s.id from session s where s.user_id=$1 limit 1) as id`,
+      returning email,(select s.id from session s where s.user_id=$1 limit 1) as id`,
     [id],
   );
   admin = { cookie, id, session: rows[0]?.id ?? "" };
+  address = rows[0]?.email ?? "";
   viewer = await signIn(built, ["viewer"]);
 }, 240_000);
-afterEach(() => migrator.query("delete from paused"));
+afterEach(async () => {
+  await migrator.query("delete from paused");
+  await migrator.query("delete from action_send");
+});
 
 const send = (
   method: "GET" | "PUT" | "DELETE",
   path: string,
   headers: Record<string, string> = { cookie: admin.cookie },
+  text?: string,
 ) =>
   from(built.app, path === "" ? PAUSES : `${PAUSES}/${path}`, {
     method,
-    headers: { origin: BASE, ...headers },
+    headers: {
+      origin: BASE,
+      ...(text !== undefined && { "content-type": "application/json" }),
+      ...headers,
+    },
+    ...(text !== undefined && { body: text }),
   });
+const pauseFor = (path: string, payload: unknown) =>
+  send("PUT", path, undefined, JSON.stringify(payload));
+/** A send as the database keeps one; what a pause counts is what still waits. */
+const queued = (action: string, connection: string, status = "pending") =>
+  migrator.query(
+    `insert into action_send(action,connection,operation,fields,requested_by,
+        requested_by_kind,status,started_at,body_digest,operation_digest)
+      values($1,$2,'write','{}','someone','person',$3,
+        case when $3='sending' then clock_timestamp()+interval '1 second' end,
+        encode(sha256(convert_to(jsonb_build_object('action',$1::text,'entity_key',null::text,
+          'fields','{}'::jsonb)::text,'UTF8')),'hex'),repeat('a',64))`,
+    [action, connection, status],
+  );
 const ok = async (response: Response) => {
   const answer = await body(response);
   expect(response.status, JSON.stringify(answer)).toBe(200);
@@ -103,28 +146,56 @@ const at = expect.stringMatching(/^\d{4}-\d\d-\d\dT.+Z$/u) as string;
 
 describe("a person who manages access", () => {
   it("reads what can be paused, and pauses and resumes it with one audit row each", async () => {
+    const shop = {
+      name: "shop_api",
+      label: "Shop api",
+      host: "shop.example.com",
+      actions: ["Book order", "Hide product"],
+      paused: null,
+      waiting: 0,
+    };
     const running = {
-      apps: [{ name: "purchasing", label: "Purchasing", paused: null }],
-      connections: [{ name: "shop_api", label: "Shop api", paused: null }],
+      apps: [
+        { name: "purchasing", label: "Purchasing", paused: null, waiting: 0 },
+      ],
+      connections: [
+        shop,
+        {
+          name: "books",
+          label: "Books",
+          host: "books.example.com:8443",
+          actions: ["Book order"],
+          paused: null,
+          waiting: 0,
+        },
+      ],
     };
     expect(await ok(await send("GET", ""))).toEqual(running);
+    const by = { name: "Example Admin", email: address };
     const item = {
       name: "purchasing",
       label: "Purchasing",
-      paused: { by: "Example Admin", at },
+      paused: { by, at, reason: "Looking into double orders" },
+      waiting: 0,
     };
-    const first = await ok(await send("PUT", "app/purchasing"));
+    const first = await ok(
+      await pauseFor("app/purchasing", {
+        reason: " Looking into double orders ",
+      }),
+    );
     expect(first).toEqual(item);
-    // Again: the same answer, with the first time, and nothing changed.
-    expect(await ok(await send("PUT", "app/purchasing"))).toEqual(first);
+    // Again: the same answer, with the first time and reason, and nothing changed.
+    expect(
+      await ok(await pauseFor("app/purchasing", { reason: "Another" })),
+    ).toEqual(first);
     expect(await ok(await send("GET", ""))).toEqual({
       ...running,
       apps: [first],
     });
-    expect(await ok(await send("PUT", "connection/shop_api"))).toMatchObject({
-      name: "shop_api",
-      paused: { by: "Example Admin" },
-    });
+    // No body and an empty reason are both no reason.
+    expect(
+      await ok(await pauseFor("connection/shop_api", { reason: "" })),
+    ).toEqual({ ...shop, paused: { by, at, reason: null } });
     expect(await held()).toEqual([
       { name: "purchasing", paused_by: admin.id },
       { name: "shop_api", paused_by: admin.id },
@@ -137,6 +208,7 @@ describe("a person who manages access", () => {
     const row = expect.objectContaining({
       name: "purchasing",
       paused_by: admin.id,
+      reason: "Looking into double orders",
     }) as unknown;
     const event = {
       decision: "allow",
@@ -172,6 +244,80 @@ describe("a person who manages access", () => {
         expect.objectContaining({ resource_id: "pauses", status: "ok" }),
       ]),
     );
+  });
+
+  it("is told how many waiting sends a pause of a connection ends", async () => {
+    // Its own, one of a handler that stands under another, and one on its way.
+    await queued("hide_product", "shop_api");
+    await queued("book_order", "books");
+    await queued("hide_product", "shop_api", "sending");
+    // An action with one operation calls its send's own connection alone.
+    await queued("hide_product", "books");
+    const counted = async () => {
+      const { connections } = (await ok(await send("GET", ""))) as {
+        connections: { name: string; waiting: number }[];
+      };
+      return connections.map(({ name, waiting }) => [name, waiting]);
+    };
+    expect(await counted()).toEqual([
+      ["shop_api", 2],
+      ["books", 2],
+    ]);
+    expect(await ok(await send("PUT", "connection/shop_api"))).toMatchObject({
+      waiting: 2,
+    });
+  });
+
+  it("is refused a reason that is not one short line, and nothing is stored", async () => {
+    for (const reason of [
+      "x".repeat(201),
+      "two\nlines",
+      "\n",
+      "a\ttab",
+      "a\u0000nul",
+      "a\u0085next line",
+      "a\u2028separator",
+      "turned \u202eround",
+    ]) {
+      const response = await pauseFor("app/purchasing", { reason });
+      expect(response.status, JSON.stringify(reason)).toBe(400);
+      expect(await body(response)).toMatchObject({
+        error: "invalid_body",
+        field: "reason",
+      });
+    }
+    for (const text of [
+      "not json",
+      "null",
+      '"why"',
+      '{"reason":1}',
+      '{"reason":"x","until":"later"}',
+    ]) {
+      const response = await send("PUT", "app/purchasing", undefined, text);
+      expect(response.status, text).toBe(400);
+      expect(await body(response)).toMatchObject({ error: "invalid_body" });
+    }
+    expect(await held()).toEqual([]);
+    const longest = "y".repeat(200);
+    expect(
+      await ok(await pauseFor("app/purchasing", { reason: longest })),
+    ).toMatchObject({ paused: { reason: longest } });
+  });
+
+  it("reads no name where a sign-in stored the address as one", async () => {
+    await migrator.query('update "user" set name=email where id=$1', [
+      admin.id,
+    ]);
+    try {
+      expect(await ok(await send("PUT", "app/purchasing"))).toMatchObject({
+        paused: { by: { name: null, email: address } },
+      });
+    } finally {
+      await migrator.query(
+        `update "user" set name='Example Admin' where id=$1`,
+        [admin.id],
+      );
+    }
   });
 
   it("is told of a name the project does not have, and nothing is stored", async () => {
@@ -291,7 +437,7 @@ describe("nobody else", () => {
     );
     const pause = () =>
       pool.query(
-        "select access_pause($1,$2,'web',null,$3,'app','purchasing',true)",
+        "select access_pause($1,$2,'web',null,$3,'app','purchasing',true,null)",
         [target, session, randomUUID()],
       );
     // The session is good until somebody views through it.
@@ -319,7 +465,26 @@ describe("nobody else", () => {
 });
 
 describe("the table", () => {
-  it("refuses a name no file can have, a pause by nobody and one without a time", async () => {
+  it("refuses a name no file can have, a pause by nobody, one without a time and a bad reason", async () => {
+    for (const reason of [
+      "",
+      " padded ",
+      "x".repeat(201),
+      "two\nlines",
+      "a\u0085next line",
+      "a\u2029paragraph",
+      "turned \u2066round",
+    ])
+      await expect(
+        migrator.query(
+          "insert into paused(name,paused_by,reason) values('shop','x',$1)",
+          [reason],
+        ),
+        JSON.stringify(reason),
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint: "paused_reason_check",
+      });
     for (const [values, constraint] of [
       ["('Shop','x',now())", "paused_name_check"],
       ["('1shop','x',now())", "paused_name_check"],
@@ -373,7 +538,7 @@ describe("the table", () => {
       ["app", null, true, "23502"],
     ] as const)
       await expect(
-        pool.query("select access_pause($1,$2,'web',null,$3,$4,$5,$6)", [
+        pool.query("select access_pause($1,$2,'web',null,$3,$4,$5,$6,null)", [
           admin.id,
           admin.session,
           randomUUID(),
@@ -383,11 +548,10 @@ describe("the table", () => {
         ]),
       ).rejects.toMatchObject({ code });
     await expect(
-      pool.query("select access_pause($1,$2,'web',null,$3,'app','shop',true)", [
-        admin.id,
-        "no-session",
-        randomUUID(),
-      ]),
+      pool.query(
+        "select access_pause($1,$2,'web',null,$3,'app','shop',true,null)",
+        [admin.id, "no-session", randomUUID()],
+      ),
     ).rejects.toMatchObject({ code: "42501" });
     expect(await held()).toEqual([]);
   });

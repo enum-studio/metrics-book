@@ -6845,6 +6845,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "clock_timestamp()"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -6864,6 +6870,10 @@
         "paused_at_check": {
           "name": "paused_at_check",
           "value": "isfinite(\"paused\".\"paused_at\")"
+        },
+        "paused_reason_check": {
+          "name": "paused_reason_check",
+          "value": "\"paused\".\"reason\" is null or (char_length(\"paused\".\"reason\") between 1 and 200 and btrim(\"paused\".\"reason\")=\"paused\".\"reason\" and \"paused\".\"reason\" !~ '[[:cntrl:]\\u0080-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]')"
         }
       },
       "isRLSEnabled": false

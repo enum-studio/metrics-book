@@ -254,6 +254,7 @@ FUNCTIONS = frozenset(
         "action_send_finish",
         "action_send_recover",
         "action_send_pause",
+        "action_send_waiting",
         "action_send_pressed",
         "action_send_result_read",
         "action_send_ended",

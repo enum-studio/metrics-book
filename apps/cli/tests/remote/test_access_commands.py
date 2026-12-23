@@ -49,7 +49,7 @@ ASSIGNMENT = "f6cce546-f39c-444e-9d01-65ab4af16c7a"
         ["people", "suspend", "person", "--reason", "Requested by operator"],
         ["people", "unsuspend", "person"],
         ["password-link", "a@example.com"],
-        ["pause", "connection", "shop"],
+        ["pause", "connection", "shop", "--reason", "Double orders"],
         ["resume", "app", "purchasing"],
     ],
 )

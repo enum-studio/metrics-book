@@ -232,16 +232,23 @@ route, live parts, work, reads, feeds and the sender all read it. It is in the b
 restore does not start a paused app again. Git still says what exists: pausing changes no
 definition.
 
+A pause takes an optional reason: one line of plain text, at most 200 characters, which the
+table refuses otherwise. It is in the audit row, and only those who manage access read it.
+They also read who paused it, by name and address, how many sends still pending a pause ends
+as not sent, and for a connection the host its file points at and the actions that go through
+it. Whoever else meets a pause, in the navigation or in a refusal, is told who made it, by
+display name or as an administrator, and since when: never an address and never the reason.
+
 - **A paused app** gives nobody a token (`apps.paused`), which stops its live parts and views
   too. Who may not open it still gets the answer of an unknown app. The navigation says
-  `paused: true`. Its service account is refused at the work, people and read routes, its work
+  `paused: {by, at}`. Its service account is refused at the work, people and read routes, its work
   is neither listed, counted nor mailed, and the feeds job does not call it and keeps the last
   good load. Nothing is deleted.
 - **A paused connection** takes no new press, dry run or release (`actions.paused`), also where
-  it is only one of several a handler may call. A send that was queued ends as failed with the
+  it is only one of several a handler may call. A send already queued ends as not sent with the
   reason `paused` when the database is asked to hand it over, so a sender that does not look
-  cannot send it, and what it held of a running total is given back. One already on its way is
-  not stopped.
+  cannot send it, and what it held of a running total is given back. It can be pressed again
+  once the connection is resumed. One already on its way is followed to its end.
 
 Cerbos decides. Three resource kinds join the shipped policies: `app` (`open`),
 `app_permission` (`hold`) and `app_service` (`set_work`,

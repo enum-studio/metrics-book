@@ -3387,6 +3387,13 @@ const PAGE_DELIVERY_FUNCTIONS = [
     "pg_catalog, pg_temp",
     ["sync_grant_consumer"],
   ],
+  [
+    "action_send_waiting",
+    ["text", "text[]"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
   ["action_total_drop", ["uuid[]"], true, "pg_catalog, pg_temp", ["api_rw"]],
   [
     "action_total_lock",

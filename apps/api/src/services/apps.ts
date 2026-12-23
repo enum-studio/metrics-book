@@ -10,7 +10,7 @@ import { assignedTexts, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { AppStatement, AppToken } from "../auth/app-token.js";
 import { invalidName } from "./audit-name.js";
-import { refusePausedApp } from "./pauses.js";
+import { type Held, refusePausedApp } from "./pauses.js";
 import { keysMayLeave, viewMayLeave } from "./part-keys.js";
 import {
   APP_TOKEN_LIMIT,
@@ -235,11 +235,11 @@ export function shellApp(
   opened: OpenedApp,
   principal: Principal,
   visible: ReadonlySet<string>,
-  /** The names of what is paused: the shell shows such an app and does not open it. */
-  held: ReadonlySet<string>,
+  /** What is paused: the shell shows such an app and does not open it. */
+  held: ReadonlyMap<string, Held>,
 ) {
   const { app, held: permissions } = opened;
-  const paused = held.has(app.name);
+  const paused = held.get(app.name);
   const pages = (app.links ?? []).filter((path) => visible.has(path));
   return {
     name: app.name,
@@ -256,14 +256,14 @@ export function shellApp(
           permissions,
           attributesFor(app, principal),
           pages,
-          ...(paused ? ["paused"] : []),
+          ...(paused === undefined ? [] : ["paused"]),
         ]),
       )
       .digest("hex")
       .slice(0, 16),
     screens: screensOf(opened),
     permissions,
-    ...(paused && { paused: true as const }),
+    ...(paused !== undefined && { paused }),
     labels: Object.fromEntries(
       Object.entries(app.permissions).map(([name, { label }]) => [name, label]),
     ),
@@ -282,7 +282,7 @@ export function shellApp(
 export function shellAppEntry(
   entry: { app: string; screen?: string | undefined },
   opened: readonly OpenedApp[],
-  held: ReadonlySet<string> = new Set(),
+  held: ReadonlyMap<string, Held> = new Map(),
 ) {
   const found = opened.find(({ app }) => app.name === entry.app);
   if (found === undefined) return [];
@@ -292,6 +292,7 @@ export function shellAppEntry(
       ? screens[0]
       : screens.find(({ name }) => name === entry.screen);
   if (screen === undefined) return [];
+  const paused = held.get(entry.app);
   return [
     {
       app: entry.app,
@@ -299,7 +300,7 @@ export function shellAppEntry(
       label: entry.screen === undefined ? found.app.label : screen.label,
       icon: screen.icon,
       path: screen.path,
-      ...(held.has(entry.app) && { paused: true as const }),
+      ...(paused !== undefined && { paused }),
     },
   ];
 }

@@ -150,7 +150,12 @@ accepts is checked and not run.
   connection from sharing one. The database cannot know which names git declares, so the api
   refuses an unknown one and the table refuses a name no file can have.
 - **Only `access_pause` writes it,** with the audit row in the same transaction. The roles that
-  read it can only read. Pausing what is paused writes nothing, an audit row neither.
+  read it can only read. Pausing what is paused writes nothing, an audit row neither, so the
+  first reason stands: to change it, resume and pause again, which the audit then shows.
+- **Others get a name, never an address or the reason.** Whoever meets a pause can ask that
+  person. The reason is written for those who manage access, and may say what a suspicion is.
+- **The api counts what waits for a handler.** Which actions may call a connection stands in
+  the deployed files, not in the send, so the api names them to `action_send_waiting`.
 - **It is asked at each use and kept nowhere,** so it holds from the next request on. A token
   given before lives out its minute. Without an answer from Postgres nothing is signed.
 - **The frame's address stays in the page's policy.** The web app decides to show the pause, and

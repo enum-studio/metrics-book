@@ -521,11 +521,20 @@ it("pauses and resumes an app only with access:write, and lists what is paused",
   await refusedAs("access.pause_not_found", "pause", "app", "absent");
   const paused = { name: "purchasing", label: "Purchasing" };
   for (const command of ["pause", "resume"]) {
-    const done = await mb(command, "app", "purchasing");
+    const done = await mb(
+      command,
+      "app",
+      "purchasing",
+      ...(command === "pause" ? ["--reason", "Looking into it"] : []),
+    );
     expect(done?.exitCode).toBe(0);
     const now =
       command === "pause"
-        ? { by: expect.any(String) as string, at: expect.any(String) as string }
+        ? {
+            by: { email: expect.any(String) as string },
+            at: expect.any(String) as string,
+            reason: "Looking into it",
+          }
         : null;
     expect(done?.document).toMatchObject({ data: { ...paused, paused: now } });
     expect((await mb("pauses"))?.document).toMatchObject({

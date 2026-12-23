@@ -103,6 +103,23 @@ function databaseError(
     .safeParse(error);
   if (!parsed.success) return unavailable(error);
   const { code, constraint } = parsed.data;
+  // A NUL is a control character that Postgres refuses before any constraint.
+  if (
+    constraint === "paused_reason_check" ||
+    (resourceId === "pause" && code === "22021")
+  )
+    return new ServiceError(
+      400,
+      "invalid_body",
+      "The database refused this reason.",
+      undefined,
+      {
+        field: "reason",
+        rule: "one line of plain text, at most 200 characters",
+        suggestion:
+          "Use a short line, such as Looking into double orders, or leave it out.",
+      },
+    );
   if (constraint === "curation_person_check")
     return new ServiceError(
       403,
@@ -621,7 +638,10 @@ export function createAccessManagement(
 ) {
   const run = createPersonAccess(deps);
   return {
-    ...createPauses(run, deps.pausable ?? { apps: [], connections: [] }),
+    ...createPauses(
+      run,
+      deps.pausable ?? { apps: [], connections: [], actions: [] },
+    ),
     passwordLink: passwordLinkIssuer(run, {
       baseUrl: deps.baseUrl,
       password: deps.password === true,

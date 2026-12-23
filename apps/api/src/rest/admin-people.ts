@@ -13,7 +13,7 @@ import {
   passwordLinkBody,
   passwordLinkResult,
 } from "../services/password-links.js";
-import { pausableResult, pausesResult } from "../services/pauses.js";
+import { pauseBody, pauseResult, pausesResult } from "../services/pauses.js";
 import { z } from "zod";
 import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
 import { connectionList, revokedConnection } from "../admin/shapes.js";
@@ -393,7 +393,7 @@ export function accessManagementRoutes(
       },
       {
         response: pausesResult,
-        description: `${description} Every app and connection of the project's files, with who paused it and when, or null.`,
+        description: `${description} Every app and connection of the project's files, with who paused it, when and why, or null. waiting counts the sends still pending that a pause ends as not sent: for a connection its own and those of every handler action that may call it, and 0 for an app. A connection also says the host its file points at and the labels of the actions that go through it.`,
       },
     ),
   );
@@ -413,25 +413,35 @@ export function accessManagementRoutes(
           return (
             credentialRefusal(c, principal) ??
             crossSite(c) ??
-            answer(c, async () =>
-              c.json(
+            answer(c, async () => {
+              let body: unknown = {};
+              const text = hold ? await c.req.text() : "";
+              try {
+                if (text !== "") body = JSON.parse(text);
+              } catch (error) {
+                if (!(error instanceof SyntaxError)) throw error;
+                body = null;
+              }
+              return c.json(
                 await services.setPaused(
                   principal,
                   c.get("requestId"),
                   c.req.param("kind") ?? "",
                   c.req.param("name") ?? "",
                   hold,
+                  body,
                 ),
-              ),
-            )
+              );
+            })
           );
         },
         {
-          response: pausableResult,
+          response: pauseResult,
+          ...(hold && { body: pauseBody.optional() }),
           scope: ACCESS_WRITE_SCOPE,
           description: `${description} ${
             hold
-              ? "It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on."
+              ? "The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app or run the action is told who paused it, by display name, and no reason. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on."
               : "What a pause ended stays ended, and an app's open work is listed again."
           } One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.`,
           parameters: [

@@ -383,7 +383,9 @@ has the check in Python.
 `mb access pause app purchasing` stops the app for everyone without a deployment, and
 `mb access resume app purchasing` starts it again. Both are access changes: a person's
 `access:write` login, and an agent runs them only when a person tells it to.
-`mb access pauses` lists what is paused, by whom and since when.
+`mb access pauses` lists what is paused, by whom, since when and why. `--reason "..."` says
+why, in one line of at most 200 characters, to those who manage access alone. Who may open the
+app is told who paused it, by display name, and never an address or the reason.
 
 While an app is paused it opens for nobody and its columns and views on our pages show
 nothing. Its server gets 409 `apps.paused` from the work, people and read routes, its work is

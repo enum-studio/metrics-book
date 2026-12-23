@@ -15308,7 +15308,7 @@ Tests: `rest/app-work_security_test.ts`, `rest/app-work-messages_security_test.t
 ### Pausing an app or a connection
 
 A pause is the quick stop for an app or an outside service that may be taken over, without a
-deployment (`apps/api/src/services/pauses.ts`, migration `0164_paused.sql`).
+deployment (`apps/api/src/services/pauses.ts`, migration `0163_paused.sql`).
 
 - **Who may.** The credential rule of every access change: a person's own browser session, or
   their `mb` login with `access:write` for at most an hour. Not an assistant, a service account
@@ -15318,7 +15318,14 @@ deployment (`apps/api/src/services/pauses.ts`, migration `0164_paused.sql`).
   transaction, or does not happen.
 - **What it reveals.** Nothing to who may not open the app: they get the answer of an unknown
   app, and the navigation leaves it out. A paused connection is named only to who may run the
-  action.
+  action. Those who are told of a pause, the app's service account at its own routes included,
+  learn who made it by display name and no more. A sign-in without a name stores the address as
+  one, so a name holding `@` is said as an administrator. The address and the reason are read
+  only under the `pauses` route and `access_pause`, both Cerbos's `admin` actions, and from the
+  audit log. The query that tells others reads neither.
+- **The reason** is text a person typed, shown in a terminal and in Access. The table refuses
+  more than one line: control characters, line and paragraph separators and marks that turn
+  the direction of text.
 - **An app.** No token, no work, no people, no reads, no call for its feeds. Without an answer
   from Postgres the token route signs nothing.
 - **A connection.** `action_send_take` refuses a queued send before it spends the grant, so a

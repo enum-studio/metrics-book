@@ -1252,7 +1252,11 @@ const app = createApp({
     authorizer,
     baseUrl: config.publicBaseUrl,
     password: config.signInProviders.password === true,
-    pausable: { apps: pages.apps ?? [], connections: pages.connections },
+    pausable: {
+      apps: pages.apps ?? [],
+      connections: pages.connections,
+      actions: pages.actions,
+    },
   }),
   metricOwners,
   adminPeople: createAdminPeople({

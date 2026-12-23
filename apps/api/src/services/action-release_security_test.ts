@@ -2298,6 +2298,33 @@ describe("a paused connection", () => {
     expect((await press(cookie, action)).status).toBe(202);
   });
 
+  it("tells the name of who paused it, never their address or reason", async () => {
+    const cookie = await person();
+    const reason = "The ledger is booking everything twice";
+    const admin = await person(["DK"], ["admin"]);
+    const { id } = (await body(
+      await from(target, "/api/v1/me", { headers: { cookie: admin } }),
+    )) as { id: string };
+    const { rows: people } = await migrator.query<{ email: string }>(
+      `update "user" set name='Example Admin' where id=$1 returning email`,
+      [id],
+    );
+    await migrator.query(
+      "insert into paused(name,paused_by,reason) values('crm',$1,$2)",
+      [id, reason],
+    );
+    for (const answer of [
+      await press(cookie, "plain_deal"),
+      await press(cookie, "plain_deal", undefined, "?dry_run=true"),
+      await from(target, "/api/v1/actions/plain_deal", { headers: { cookie } }),
+    ]) {
+      const told = await answer.text();
+      expect(told).toContain("is paused by Example Admin, so nothing is sent");
+      expect(told).not.toContain(people[0]?.email);
+      expect(told).not.toContain(reason);
+    }
+  });
+
   it("is not told to who may not run the action, or not on this row", async () => {
     const cookie = await person();
     const viewer = await person(["DK"], ["viewer"]);

@@ -1,4 +1,4 @@
--- Reverses 0164. What was paused runs again, so pause it at its own server first. A send
+-- Reverses 0163. What was paused runs again, so pause it at its own server first. A send
 -- ended by a pause keeps that nothing was sent, in the nearest word there was before.
 create or replace function public.action_send_take(send uuid,connection_name text,operation_name text,digest text,expected_operation_digest text) returns public.action_send
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
@@ -57,8 +57,10 @@ $$;
 --> statement-breakpoint
 DROP FUNCTION public.action_send_pause(uuid,text[]);
 --> statement-breakpoint
+DROP FUNCTION public.action_send_waiting(text,text[]);
+--> statement-breakpoint
 SET LOCAL ROLE access_owner;
-DROP FUNCTION public.access_pause(text,text,text,text,uuid,text,text,boolean);
+DROP FUNCTION public.access_pause(text,text,text,text,uuid,text,text,boolean,text);
 RESET ROLE;
 --> statement-breakpoint
 DROP TABLE public.paused;

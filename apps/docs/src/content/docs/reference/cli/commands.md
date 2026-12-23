@@ -560,6 +560,7 @@ mb access pause [OPTIONS] KIND NAME
 
 **Options**
 
+- `--reason VALUE`: Why: one line, at most 200 characters, for those who manage access.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
@@ -567,7 +568,7 @@ mb access pause [OPTIONS] KIND NAME
 **Example**
 
 ```bash
-mb access pause connection shop --dry-run --json
+mb access pause connection shop --reason "Double orders" --dry-run --json
 ```
 
 **Refusal codes**
@@ -576,7 +577,7 @@ mb access pause connection shop --dry-run --json
 
 ### `mb access pauses`
 
-List the project's apps and connections, and which are paused by whom.
+List the project's apps and connections, and which are paused by whom and why.
 
 **Usage**
 

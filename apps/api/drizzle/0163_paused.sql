@@ -2,9 +2,11 @@ CREATE TABLE "paused" (
 	"name" text PRIMARY KEY NOT NULL,
 	"paused_by" text NOT NULL,
 	"paused_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+	"reason" text,
 	CONSTRAINT "paused_name_check" CHECK ("paused"."name" ~ '^[a-z][a-z0-9_]{0,62}$'),
 	CONSTRAINT "paused_by_check" CHECK (length("paused"."paused_by") >= 1 and length("paused"."paused_by") <= 256),
-	CONSTRAINT "paused_at_check" CHECK (isfinite("paused"."paused_at"))
+	CONSTRAINT "paused_at_check" CHECK (isfinite("paused"."paused_at")),
+	CONSTRAINT "paused_reason_check" CHECK ("paused"."reason" is null or (char_length("paused"."reason") between 1 and 200 and btrim("paused"."reason")="paused"."reason" and "paused"."reason" !~ '[[:cntrl:]\u0080-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'))
 );
 --> statement-breakpoint
 ALTER TABLE "action_send" DROP CONSTRAINT "action_send_reason_check";--> statement-breakpoint
@@ -20,9 +22,9 @@ GRANT SELECT,INSERT,DELETE ON TABLE public.paused TO access_owner;
 --> statement-breakpoint
 -- Pauses or resumes one name, with one audit row in the same transaction. The api asked
 -- Cerbos and holds the name against the project's files first. A name that is already as
--- asked changes nothing and leaves no row.
+-- asked changes nothing and leaves no row. An empty reason is none.
 CREATE FUNCTION public.access_pause(person_id text,session_id text,channel text,client text,request uuid,
-  kind text,target text,hold boolean) RETURNS void
+  kind text,target text,hold boolean,why text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE changed public.paused; operation text=CASE WHEN hold THEN 'access_pause' ELSE 'access_resume' END;
 BEGIN
@@ -35,7 +37,8 @@ BEGIN
     RAISE check_violation USING CONSTRAINT='paused_kind_check';
   END IF;
   IF hold THEN
-    INSERT INTO public.paused(name,paused_by) VALUES(target,person_id) ON CONFLICT DO NOTHING RETURNING * INTO changed;
+    INSERT INTO public.paused(name,paused_by,reason) VALUES(target,person_id,nullif(btrim(why),''))
+      ON CONFLICT DO NOTHING RETURNING * INTO changed;
   ELSE
     DELETE FROM public.paused p WHERE p.name=target RETURNING * INTO changed;
   END IF;
@@ -44,13 +47,13 @@ BEGIN
     CASE WHEN NOT hold THEN to_jsonb(changed) END,CASE WHEN hold THEN to_jsonb(changed) END);
 END $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.access_pause(text,text,text,text,uuid,text,text,boolean) FROM public;
+REVOKE ALL ON FUNCTION public.access_pause(text,text,text,text,uuid,text,text,boolean,text) FROM public;
 --> statement-breakpoint
 grant create on schema public to access_owner;
-alter function public.access_pause(text,text,text,text,uuid,text,text,boolean) owner to access_owner;
+alter function public.access_pause(text,text,text,text,uuid,text,text,boolean,text) owner to access_owner;
 revoke create on schema public from access_owner;
 set local role access_owner;
-grant execute on function public.access_pause(text,text,text,text,uuid,text,text,boolean) to api_rw;
+grant execute on function public.access_pause(text,text,text,text,uuid,text,text,boolean,text) to api_rw;
 reset role;
 --> statement-breakpoint
 -- Ends a send that waits, where its own connection or another it could call is paused.
@@ -69,6 +72,18 @@ END $$;
 REVOKE ALL ON FUNCTION public.action_send_pause(uuid,text[]) FROM public;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.action_send_pause(uuid,text[]) TO api_rw,sync_grant_consumer;
+--> statement-breakpoint
+-- How many sends that wait a pause of this connection ends: its own, and those of the
+-- handler actions that may call it, which the api reads from the deployed files.
+CREATE FUNCTION public.action_send_waiting(connection_name text,handler_actions text[]) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT count(*)::integer FROM public.action_send s
+    WHERE s.status='pending' AND (s.connection=connection_name OR s.action=ANY(handler_actions))
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.action_send_waiting(text,text[]) FROM public;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.action_send_waiting(text,text[]) TO api_rw;
 --> statement-breakpoint
 -- As 0158 left it, and a send whose connection is paused ends here.
 create or replace function public.action_send_take(send uuid,connection_name text,operation_name text,digest text,expected_operation_digest text) returns public.action_send
