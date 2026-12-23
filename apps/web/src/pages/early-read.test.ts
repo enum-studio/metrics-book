@@ -222,6 +222,48 @@ it("records nothing from a document another site opened", async () => {
   expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
 });
 
+it("keeps nothing of the shared filters' text with a record, and starts the read while they stand", async () => {
+  const fetches = vi.fn(() => Promise.resolve(stream()));
+  vi.stubGlobal("fetch", fetches);
+  // A filter another page has: this page's address and body never name it.
+  const held = JSON.stringify({
+    person: VIEWER,
+    values: { store: ["Nordlys"] },
+  });
+  localStorage.setItem(SHARED_FILTERS_KEY, held);
+  const client = new QueryClient();
+  await client.query(
+    pageReadQuery(PATH, { period: "last_30_days" }, null, VIEWER),
+  );
+  const records = localStorage.getItem(EARLY_READS_KEY) ?? "";
+  expect(records).toContain(PATH);
+  for (const text of [VIEWER, "store", "Nordlys"])
+    expect(records).not.toContain(text);
+  expect(await boot()).toMatchObject({ url: URL_OF_READ, body: READ_BODY });
+  expect(fetches).toHaveBeenCalledTimes(1);
+});
+
+it("drops the records that hold the shared filters' text, as they were kept before", () => {
+  const before = { body: "{}", kept: keptMarker(PATH), at: Date.now() };
+  localStorage.setItem(
+    EARLY_READS_KEY,
+    JSON.stringify({
+      [`/pages/${PATH}?n=1`]: {
+        ...before,
+        shared: JSON.stringify({ person: "person:p-2", values: {} }),
+      },
+      [`/pages/${PATH}?n=2`]: { ...before, shared: null },
+    }),
+  );
+  record();
+  const records = localStorage.getItem(EARLY_READS_KEY) ?? "";
+  expect(records).not.toContain("p-2");
+  expect(Object.keys(JSON.parse(records) as object)).toEqual([
+    `/pages/${PATH}?n=2`,
+    `/pages/${PATH}?period=last_30_days`,
+  ]);
+});
+
 it.each([
   [
     "another address",
