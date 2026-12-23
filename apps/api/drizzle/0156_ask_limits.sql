@@ -43,7 +43,6 @@ CREATE INDEX "ask_in_search_use_person_at_idx" ON "ask_in_search_use" USING btre
 REVOKE ALL ON public.ask_in_search_use,public.ask_in_search_limit
   FROM PUBLIC,api_rw,jobs_rw,backup_reader;
 GRANT SELECT ON public.ask_in_search_use,public.ask_in_search_limit TO api_rw;
-GRANT SELECT,DELETE ON public.ask_in_search_use TO jobs_rw;
 GRANT SELECT,MAINTAIN ON public.ask_in_search_use,public.ask_in_search_limit TO backup_reader;
 GRANT SELECT,INSERT,UPDATE,DELETE ON public.ask_in_search_limit TO access_owner;
 --> statement-breakpoint
@@ -68,16 +67,26 @@ RETURNS bigint LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       FROM public.embedding_usage e WHERE e.at>=since),0))::bigint
 $$;
 --> statement-breakpoint
--- Whether the project's limits leave anything: what a search embedding asks
--- before it is sent. It holds nothing, so parallel searches can pass a limit
--- by the few micro-dollars they cost. A limit that is missing leaves nothing.
-CREATE FUNCTION public.ask_in_search_project_open()
+-- What search's own embeddings, of the queries people type, came to since a
+-- time. They get at most a fifth of the project's day and month, so that
+-- searching alone cannot stop Ask AI for everyone.
+CREATE FUNCTION public.ask_in_search_search_spent(since timestamptz)
+RETURNS bigint LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce(sum(e.cost_micro_usd),0)::bigint
+    FROM public.embedding_usage e WHERE e.purpose='query' AND e.at>=since
+$$;
+--> statement-breakpoint
+-- Whether the limits leave anything for one more search embedding: what search
+-- asks before it sends one. It holds nothing, so searches in flight at once can
+-- pass their share by what they cost. A limit that is missing leaves nothing.
+CREATE FUNCTION public.ask_in_search_search_open()
 RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT count(*)=2 AND bool_and(l.micro_usd IS NULL OR
-      public.ask_in_search_project_spent(public.ask_in_search_since(
-        clock_timestamp(), CASE l.scope WHEN 'project_day' THEN 'day' ELSE 'month' END
-      )) < l.micro_usd)
+  SELECT count(*)=2 AND bool_and(l.micro_usd IS NULL OR (
+      public.ask_in_search_project_spent(s.since) < l.micro_usd
+      AND public.ask_in_search_search_spent(s.since) < l.micro_usd/5))
   FROM public.ask_in_search_limit l
+  CROSS JOIN LATERAL (SELECT public.ask_in_search_since(clock_timestamp(),
+    CASE l.scope WHEN 'project_day' THEN 'day' ELSE 'month' END) AS since) s
   WHERE l.person_id IS NULL AND l.scope IN ('project_day','project_month')
 $$;
 --> statement-breakpoint
@@ -95,6 +104,11 @@ DECLARE
 BEGIN
   IF person IS NULL OR hold IS NULL OR hold<=0 THEN
     RAISE invalid_parameter_value;
+  END IF;
+  -- The sums below must see what was held while this call waited for the lock;
+  -- a stricter transaction reads from before it, and calls would pass a limit.
+  IF current_setting('transaction_isolation')<>'read committed' THEN
+    RAISE invalid_transaction_state;
   END IF;
   SELECT l.micro_usd INTO day_limit FROM public.ask_in_search_limit l
     WHERE l.scope='project_day' AND l.person_id IS NULL FOR UPDATE;
@@ -204,14 +218,29 @@ BEGIN
     'set_ask_limits','ask_in_search','allow','ok',prior,saved);
 END $$;
 --> statement-breakpoint
+-- The retention job's one way to the ledger: it removes rows older than 90
+-- days and no other, so it cannot open a limit, which reads this month only.
+CREATE FUNCTION public.ask_in_search_forget()
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE gone bigint;
+BEGIN
+  DELETE FROM public.ask_in_search_use u WHERE u.at<clock_timestamp()-interval '90 days';
+  GET DIAGNOSTICS gone = ROW_COUNT;
+  RETURN gone;
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.ask_in_search_forget() FROM PUBLIC,api_rw,jobs_rw,backup_reader;
+GRANT EXECUTE ON FUNCTION public.ask_in_search_forget() TO jobs_rw;
 REVOKE ALL ON FUNCTION public.ask_in_search_since(timestamptz,text),
-  public.ask_in_search_project_spent(timestamptz),public.ask_in_search_project_open(),
+  public.ask_in_search_project_spent(timestamptz),
+  public.ask_in_search_search_spent(timestamptz),public.ask_in_search_search_open(),
   public.ask_in_search_reserve(text,text,text,bigint,uuid),
   public.ask_in_search_settle(uuid,text,int,int,int,int,bigint,text,boolean,int),
   public.ask_in_search_limit_apply(text,text,text,text,uuid,jsonb)
   FROM PUBLIC,api_rw,jobs_rw,backup_reader;
 GRANT EXECUTE ON FUNCTION public.ask_in_search_since(timestamptz,text),
-  public.ask_in_search_project_spent(timestamptz),public.ask_in_search_project_open(),
+  public.ask_in_search_project_spent(timestamptz),
+  public.ask_in_search_search_spent(timestamptz),public.ask_in_search_search_open(),
   public.ask_in_search_reserve(text,text,text,bigint,uuid),
   public.ask_in_search_settle(uuid,text,int,int,int,int,bigint,text,boolean,int)
   TO api_rw;

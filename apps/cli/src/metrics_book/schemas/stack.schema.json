@@ -442,13 +442,48 @@
       "additionalProperties": false,
       "properties": {
         "provider": {
-          "enum": ["anthropic", "openai", "gemini"]
+          "description": "Whose models answer. Gemini is added when it is built.",
+          "enum": ["anthropic", "openai"]
         },
         "model": {
-          "type": "string",
-          "minLength": 1
+          "description": "A model the core has a price for.",
+          "type": "string"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "anthropic"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "model": {
+                "enum": ["claude-sonnet-5-6", "claude-haiku-5-5"]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "openai"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "model": {
+                "enum": ["gpt-6-luna"]
+              }
+            }
+          }
+        }
+      ]
     },
     "brand": {
       "description": "What this project changes of the product's look and language. Every key is optional; what is left out is Metrics Book's own. mb check holds each value to its rule.",

@@ -24,13 +24,22 @@ const line = z.object({
   resets_at: z.iso.datetime().describe("When it starts again, in UTC."),
 });
 
+const projectLine = line.extend({
+  search_spent_micro_usd: money.describe(
+    "What the embeddings of search queries came to, part of spent_micro_usd.",
+  ),
+  search_limit_micro_usd: limit.describe(
+    "Search's share, a fifth of the limit, in micro-dollars: at it a search matches on words and questions go on. Null where there is no limit.",
+  ),
+});
+
 export const askOwnUseShape = line
   .extend({ questions: z.int().nonnegative() })
   .meta({ id: "AskUse" });
 
 export const askLimitsShape = z
   .object({
-    project: z.object({ day: line, month: line }),
+    project: z.object({ day: projectLine, month: projectLine }),
     person_month: z
       .object({ limit_micro_usd: limit })
       .describe("What each person without a line of their own may spend."),
@@ -82,6 +91,8 @@ const READ = `with observed as (select clock_timestamp() as at),
     public.ask_in_search_since(at,'month') as month from observed)
   select public.ask_in_search_project_spent(since.day)::text as day_spent,
     public.ask_in_search_project_spent(since.month)::text as month_spent,
+    public.ask_in_search_search_spent(since.day)::text as day_search,
+    public.ask_in_search_search_spent(since.month)::text as month_search,
     ((since.day at time zone 'UTC') + interval '1 day') at time zone 'UTC' as day_resets,
     ((since.month at time zone 'UTC') + interval '1 month') at time zone 'UTC' as month_resets,
     since.month as month_start
@@ -135,6 +146,22 @@ const invalid = (field: string, rule: string, suggestion: string) =>
     rule,
     suggestion,
   });
+
+/** What the database refused to apply, or null for a failure of its own. */
+function databaseRefusal(error: unknown) {
+  const constraint =
+    error instanceof Error && "constraint" in error
+      ? error.constraint
+      : undefined;
+  if (constraint === "ask_in_search_admin_check") return forbidden();
+  if (constraint === "ask_in_search_limit_amount_check")
+    return invalid(
+      "micro_usd",
+      "A limit is from 0 to 10000000000 micro-dollars (USD 10,000), or null.",
+      "Use an amount up to 10000000000, or null for no limit.",
+    );
+  return null;
+}
 
 type Dependencies = {
   pool: Pool;
@@ -235,6 +262,8 @@ export function createAskLimits({
     } = await db.query<{
       day_spent: string;
       month_spent: string;
+      day_search: string;
+      month_search: string;
       day_resets: Date;
       month_resets: Date;
       month_start: Date;
@@ -254,18 +283,36 @@ export function createAskLimits({
       marked_right: number;
     }>(PEOPLE, [now.month_start]);
     const everyone = lines.get("person_month") ?? null;
+    const project = (
+      scope: "project_day" | "project_month",
+      spent: string,
+      search: string,
+      resets: Date,
+    ) => {
+      const most = lines.get(scope) ?? null;
+      return {
+        limit_micro_usd: most,
+        spent_micro_usd: Number(spent),
+        resets_at: resets.toISOString(),
+        search_spent_micro_usd: Number(search),
+        // As ask_in_search_search_open() divides it.
+        search_limit_micro_usd: most === null ? null : Math.floor(most / 5),
+      };
+    };
     return askLimitsShape.parse({
       project: {
-        day: {
-          limit_micro_usd: lines.get("project_day") ?? null,
-          spent_micro_usd: Number(now.day_spent),
-          resets_at: now.day_resets.toISOString(),
-        },
-        month: {
-          limit_micro_usd: lines.get("project_month") ?? null,
-          spent_micro_usd: Number(now.month_spent),
-          resets_at: now.month_resets.toISOString(),
-        },
+        day: project(
+          "project_day",
+          now.day_spent,
+          now.day_search,
+          now.day_resets,
+        ),
+        month: project(
+          "project_month",
+          now.month_spent,
+          now.month_search,
+          now.month_resets,
+        ),
       },
       person_month: { limit_micro_usd: everyone },
       people: people.rows.map((row) => ({
@@ -344,7 +391,11 @@ export function createAskLimits({
     async ownUse(principal: Principal, requestId: string) {
       try {
         if (ownSignIn(principal) === null) throw forbidden();
-        requireOAuthGrant(principal, forbidden, { write: false, baseUrl });
+        requireOAuthGrant(principal, forbidden, {
+          write: false,
+          baseUrl,
+          scope: LIMITS_WRITE_SCOPE,
+        });
       } catch (error) {
         await record(principal, requestId, "get_ask_use", "deny", "forbidden");
         throw error;
@@ -417,18 +468,16 @@ export function createAskLimits({
           discard = true;
           throw unavailable(cause);
         }
-        const constraint =
-          error instanceof Error && "constraint" in error
-            ? error.constraint
-            : undefined;
-        if (constraint === "ask_in_search_admin_check") throw forbidden();
-        if (constraint === "ask_in_search_limit_amount_check")
-          throw invalid(
-            "micro_usd",
-            "A limit is from 0 to 10000000000 micro-dollars (USD 10,000), or null.",
-            "Use an amount up to 10000000000, or null for no limit.",
-          );
-        throw unavailable(error);
+        const refusal = databaseRefusal(error);
+        if (refusal === null) throw unavailable(error);
+        await record(
+          principal,
+          requestId,
+          "set_ask_limits",
+          "deny",
+          refusal.code,
+        );
+        throw refusal;
       } finally {
         client.release(discard);
       }

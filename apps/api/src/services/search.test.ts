@@ -410,6 +410,30 @@ describe("catalog search", () => {
     }
   });
 
+  it("embeds only the start of a long search text where spend is limited", async () => {
+    await putSearchData([
+      {
+        id: fixture.id.netSales,
+        text: "revenue",
+        embedding: [1],
+        model: "text-embedding-3-large",
+      },
+    ]);
+    const embedder = fakeEmbedder(() => [1]);
+    const embed = embedder.embed.bind(embedder);
+    const sent: number[] = [];
+    embedder.embed = (text) => {
+      sent.push(Array.from(text).length);
+      return embed(text);
+    };
+    const query = `revenue ${"å".repeat(2000)}`;
+    await dependencies(embedder, { aiLimited: true }).search(principal(), {
+      query,
+    });
+    await dependencies(embedder).search(principal(), { query });
+    expect(sent).toEqual([500, 2008]);
+  });
+
   it("leaves nodes marked unsearchable out, even for an exact id", async () => {
     await fixture.db.query(
       "update catalog_node set search_text = 'private name', attrs = attrs || '{\"searchable\": false}'::jsonb where id = $1",

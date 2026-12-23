@@ -679,7 +679,7 @@ describe("approving a code (GHSA-cq3f-vc6p-68fh, GHSA-q84f-53jg-9ppm)", () => {
   });
 });
 
-it.each(["ops:write", "access:write", "secrets:read"])(
+it.each(["ops:write", "access:write", "secrets:read", "limits:write"])(
   "names %s when refusing offline access",
   async (scope) => {
     const refused = await start({ scope: `${scope} offline_access` });

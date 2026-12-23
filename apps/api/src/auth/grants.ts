@@ -45,8 +45,9 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
       ],
     },
     {
-      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, and the limits on the data warehouse",
+      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, the limits on the data warehouse, and what each person spends on AI",
       opens: [
+        "get_ask_limits",
         "get_curated_team",
         "get_person_access",
         "get_usage_report",

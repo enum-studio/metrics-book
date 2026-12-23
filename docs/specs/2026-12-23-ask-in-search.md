@@ -354,7 +354,8 @@ ask_in_search:
 
 As `embedding/settings.ts` does, the api reads both, takes the key that goes with
 the provider, and refuses to start on a model it has no price for. Prices are in
-code, in integer micro-dollars.
+code, in integer micro-dollars. `mb check` takes the Claude and OpenAI models of
+the table below; Gemini joins when it is built.
 
 **One interface, three clients.** Each provider is one function with the same
 input and the same output:
@@ -472,10 +473,17 @@ matters only near a limit and for questions asked at the same moment.
 
 **The project limit covers all AI spend,** Ask AI and the search embeddings in
 `embedding_usage`. When it is reached, Ask AI stops and search matches on words.
-The embedding of a search query is checked against the sum without a hold, since
-one costs a few micro-dollars at most, so parallel searches can pass the limit by
-that little. Building the search index is counted and never stopped. A project
-without Ask AI has no limits and searches as today. The ops budget
+So that searching alone cannot stop Ask AI for everyone:
+
+- with Ask AI on, only the first 500 characters of a search text are embedded;
+- the embeddings of search queries get at most a fifth of the project's day and
+  month, inside the one limit. At that share search goes on by words and Ask AI
+  goes on.
+
+The embedding of a search query is checked without a hold. One costs at most
+about USD 0.0004, so searches in flight at once can pass the share by what they
+cost. Building the search index is counted and never stopped. A project without
+Ask AI has no limits and searches as today. The ops budget
 `embedding_month_micro_usd` stays the alert it is.
 
 **Who may do what.**
@@ -722,6 +730,13 @@ word search was not measured beside it.
 | **2. Api** | setting, key, policy, the ask routes, the OpenAI and Gemini clients | the other security tests; security review |
 | **3. App** | the button and the answer on the search page | web tests, pictures at four widths, light and dark |
 | **4. Words** | the decision file, the documents in decision 14, the guide, the changelog | |
+
+**Step 2 also holds,** from the security review of step 1:
+
+- one question in flight per person;
+- a call is settled also when the browser leaves before the answer;
+- the hold and the provider call take the same output limit;
+- a log line when a call's cost passes its hold.
 
 No model call exists in the product before step 1 is in. Step 0 needs the fixture
 and the list of blocks from finding.

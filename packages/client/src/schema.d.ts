@@ -3109,6 +3109,10 @@ export interface components {
            * @description When it starts again, in UTC.
            */
           resets_at: string;
+          /** @description Search's share, a fifth of the limit, in micro-dollars: at it a search matches on words and questions go on. Null where there is no limit. */
+          search_limit_micro_usd: number | null;
+          /** @description What the embeddings of search queries came to, part of spent_micro_usd. */
+          search_spent_micro_usd: number;
           /** @description Integer micro-dollars. */
           spent_micro_usd: number;
         };
@@ -3120,6 +3124,10 @@ export interface components {
            * @description When it starts again, in UTC.
            */
           resets_at: string;
+          /** @description Search's share, a fifth of the limit, in micro-dollars: at it a search matches on words and questions go on. Null where there is no limit. */
+          search_limit_micro_usd: number | null;
+          /** @description What the embeddings of search queries came to, part of spent_micro_usd. */
+          search_spent_micro_usd: number;
           /** @description Integer micro-dollars. */
           spent_micro_usd: number;
         };
