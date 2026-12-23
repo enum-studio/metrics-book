@@ -48166,6 +48166,18 @@
                       "additionalProperties": {
                         "additionalProperties": false,
                         "properties": {
+                          "also_called": {
+                            "additionalProperties": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
                           "descriptions": {
                             "additionalProperties": {
                               "type": "string"
@@ -56075,7 +56087,8 @@
                               "term",
                               "report",
                               "page",
-                              "entity"
+                              "entity",
+                              "block"
                             ],
                             "type": "string"
                           },
@@ -56090,6 +56103,20 @@
                           },
                           "not_the_same_as": {
                             "type": "string"
+                          },
+                          "page": {
+                            "additionalProperties": false,
+                            "description": "The page a block is on; only blocks carry it.",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["path", "title"],
+                            "type": "object"
                           },
                           "score": {
                             "type": "number"
@@ -57141,6 +57168,18 @@
                       "additionalProperties": {
                         "additionalProperties": false,
                         "properties": {
+                          "also_called": {
+                            "additionalProperties": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
                           "descriptions": {
                             "additionalProperties": {
                               "type": "string"

@@ -13344,6 +13344,34 @@ MCP `ask_question` tool are added in later waves and extend this section.
   `search_miss` is decided per request in the services through Cerbos, not by
   these grants: `api_rw` can read every row of these tables.
 
+### Blocks in search
+
+Code: `services/search-blocks.ts`, `services/block-about.ts`, the block trimming
+in `services/pages.ts` and `services/page-figures.ts`. A block's title and
+questions name what it shows, so they could tell a reader of a metric they may
+not know exists.
+
+- **Only the reader's own view is searched.** Cerbos decides `view` on each page
+  first (`visiblePages`), the view of each page is cut as `get_page` cuts it, and
+  only those blocks are handed to the statement. A block on a refused page, or
+  one left out, changes no hit, rank, count or `truncated`. Entity pages, guides
+  and pages with `search: false` are not searched.
+- **A trimmed block goes without its title and questions.** A table that loses a
+  column or a split, a map that loses its heat layer and a tile row that loses a
+  limited figure are served without them, in the page answer as in search.
+- **Words follow their own rules.** A field's value names and other words
+  (`also_called`) are read only where the page may send them (`readableValueNames`).
+  A metric's or field's label or alias that names something the reader may not
+  see is left out, as a catalog hit leaves it out.
+- **An id opens nothing by itself.** It holds the page's path, the block's place
+  in the reader's view and part of its key, and opening it reads the page under
+  the page's own decision.
+- No new route, store, outbound call or embedded text.
+
+Tests: `services/search-blocks_security_test.ts`,
+`services/search-blocks-pages_security_test.ts`,
+`services/value-names_security_test.ts` (api).
+
 ### Usage reads, the Usage report and searches with no hit
 
 Wave A4, 30 November 2026. Code: `services/resource-usage.ts`,

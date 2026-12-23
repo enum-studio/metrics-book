@@ -25288,6 +25288,9 @@ export interface operations {
             title: string;
             value_names?: {
               [key: string]: {
+                also_called?: {
+                  [key: string]: string[];
+                };
                 descriptions?: {
                   [key: string]: string;
                 };
@@ -29451,10 +29454,16 @@ export interface operations {
                 | "term"
                 | "report"
                 | "page"
-                | "entity";
+                | "entity"
+                | "block";
               labels?: string[];
               name: string;
               not_the_same_as?: string;
+              /** @description The page a block is on; only blocks carry it. */
+              page?: {
+                path: string;
+                title: string;
+              };
               score: number;
               summary: string;
             }[];
@@ -30026,6 +30035,9 @@ export interface operations {
             };
             value_names?: {
               [key: string]: {
+                also_called?: {
+                  [key: string]: string[];
+                };
                 descriptions?: {
                   [key: string]: string;
                 };

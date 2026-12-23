@@ -3925,7 +3925,8 @@ describe("a pivot's parts", () => {
         LIMITED_FIRST.path,
         randomUUID(),
       );
-      const tiles = { metrics: [SALES], title: "All sales" };
+      // A trimmed block goes without the words written for the whole of it.
+      const tiles = { metrics: [SALES] };
       expect(sections).toEqual([
         {
           blocks: [{ kpi_tiles: tiles }, { trend: { metrics: [SALES] } }],
@@ -3942,7 +3943,7 @@ describe("a pivot's parts", () => {
       expect(items).toEqual([
         expect.objectContaining({
           state: "ok",
-          label: "All sales",
+          label: `KPI tiles on ${LIMITED_FIRST.path}`,
           block: expect.objectContaining({
             place: "0.0",
             kind: "kpi_tiles",

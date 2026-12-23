@@ -57,7 +57,7 @@ value_names:
     NL: Netherlands
   fct_marketing_base__ad_spend.platform:
     google_ads: Google Ads
-    meta_ads: Meta Ads
+    meta_ads: { name: Meta Ads, also_called: [Facebook, Instagram] }
     tiktok_ads: TikTok Ads
 datasets:
   ecommerce_customers:
