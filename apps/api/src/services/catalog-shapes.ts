@@ -522,7 +522,8 @@ export const uncataloguedJoins = z.object({
 });
 /**
  * Each of those joins on its own: the name of its Relationship block, by which
- * a metric switches it, null for an inline join, and whether it is active.
+ * a metric switches it, null for an inline join, its models from and to, as AML
+ * writes them, and whether it is active.
  */
 const uncataloguedJoinState = z.object({
   name: z.string().nullable(),

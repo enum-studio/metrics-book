@@ -88,7 +88,7 @@ def test_a_one_to_one_inline_join_is_no_catalog_relationship(
     assert graph.nodes["dataset:sales"].attrs["uncatalogued_joins"] == [["a", "b"]]
     assert graph.nodes["dataset:sales"].attrs["interval_joins"] == []
     assert graph.nodes["dataset:sales"].attrs["uncatalogued_join_states"] == [
-        {"name": None, "models": ["a", "b"], "active": True}
+        {"name": None, "models": ["b", "a"], "active": True}
     ]
 
 
@@ -219,7 +219,7 @@ def test_a_pair_joined_by_more_than_an_interval_is_no_interval_join(
     # Each join keeps its own state, though they join the same two models.
     assert attrs["uncatalogued_join_states"] == [
         {"name": "order_rate", "models": ["orders", "rates"], "active": True},
-        {"name": None, "models": ["orders", "rates"], "active": False},
+        {"name": None, "models": ["rates", "orders"], "active": False},
     ]
 
 
