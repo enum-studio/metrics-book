@@ -6033,7 +6033,19 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
 - **Semantic tags.** At the stream header the api places each masked tag of
   a dimension, measure or metric on the physical columns whose values reach
   its output and proves the streamed plan again, so a filter on a masked
-  measure is refused. A field that reads no column marks every aggregate, and
+  measure is refused. One tag stays where it is: a listed metric or measure
+  that took it only from a column it reads, where the plan reads that column
+  for the output and the column carries the tag there. The plan was proved
+  with it, so the tagged column is still counted at most, and a sort or filter
+  on the metric is refused as one on that count is. The metric's other columns
+  do not take the tag, or a count of orders per customer would refuse the join
+  on the order's date. So such a metric shows a reader what its parts show
+  them alone, and hides nothing more: a metric that must stay hidden itself
+  carries its own `policy:` tag, which goes onto every column as before. So do
+  a fallback's tags, those of a field it references, one that does not fit it
+  and any tag of a catalog that does not publish a metric's own
+  (`inheritedTags`, `query-masking.ts`; tests:
+  `services/query-masking-inherited_security_test.ts`). A field that reads no column marks every aggregate, and
   no filter or sort on an aggregate passes. Both refusals hold for
   `count_only` and `deny` only. An ad hoc field, and a field the
   catalog does not list, such as a measure its model's map leaves out, takes

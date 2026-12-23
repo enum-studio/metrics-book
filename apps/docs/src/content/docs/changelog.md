@@ -14,6 +14,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
   the run that serves a saved target takes the place of the run it was built on. Until the
   first chain after the upgrade, a rollback can still go to a run that served a saved target.
 
+**Before you upgrade, if a project uses policy tags**
+
+- More metrics are answered for readers who may not see a tag. A metric that takes a tag only from a
+  mart column it counts, such as orders per customer where the customer's id is tagged, is answered
+  wherever its parts are. It used to be refused when the query also joined, filtered or summed one of its other
+  columns. Look through the metrics that show a policy tag without being tagged themselves. One that
+  must stay hidden needs a tag of its own, `@tag('policy:<tag>')`, before you upgrade. A metric with a
+  tag of its own, and a tagged column itself, are as protected as before.
+
 ## 0.5.36 (2026-12-23)
 
 Project format 4. To upgrade: `mb upgrade 0.5.36`.

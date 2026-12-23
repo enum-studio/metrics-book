@@ -1571,6 +1571,38 @@ function fieldTags(
 }
 
 /**
+ * The tags a listed metric or measure takes only from columns it reads. Not
+ * its own, those of its fallback or of a field it references, nor one that
+ * does not fit it. None where the catalog does not publish which are its own,
+ * and none for a value the query computes.
+ */
+function inheritedTags(
+  catalog: TagCatalog,
+  column: QueryColumn,
+  computed: boolean,
+): Set<string> {
+  const key = fold(semanticField(column));
+  const listed =
+    column.modelId === undefined
+      ? catalog.metrics.has(key) &&
+        (!column.adhoc || (!column.isMeasure && computed))
+      : !column.adhoc && column.isMeasure && catalog.listed.has(key);
+  const own = catalog.own.get(key);
+  if (!listed || own === undefined) return new Set();
+  const loose = new Set([...own, ...(catalog.fieldsUnfit.get(key) ?? [])]);
+  return new Set(
+    (catalog.fields.get(key) ?? []).filter((tag) => !loose.has(tag)),
+  );
+}
+
+/** The tags on a column a plan reads, `<relation>.<column>`, as its proof finds them. */
+const columnTagsOf = (catalog: TagCatalog, read: string) => {
+  const [relation = "", column = ""] = splitColumn(read);
+  const columns = relationColumns(catalog, catalog.marts, { name: relation });
+  return (columns ?? catalog.byName).get(column) ?? [];
+};
+
+/**
  * The tags the conditions of a filtered metric add to the metric's own
  * (filtered-metrics.ts): those of each field its `where`, the query's own
  * `filters` and the structured input name. The catalog must list the field as
@@ -2276,11 +2308,34 @@ async function readMasking(
           (each) => fold(each.name) === planName(name),
         );
         if (!column || !output) continue;
-        const tags = tagsOf(name, column).filter((tag) => masked.has(tag));
-        if (tags.length === 0) continue;
+        const inherited = inheritedTags(
+          catalog,
+          column,
+          computed(name, column),
+        );
+        const limits = filtered.get(name);
+        for (const tag of [
+          ...named.tags.keys(),
+          ...(limits
+            ? conditionTags(catalog, limits, () => [...catalog.all])
+            : []),
+        ])
+          inherited.delete(tag);
         // A read of a relation the catalog cannot name lands on every column
         // of that name, through byName.
         const reads = output.reads;
+        // A tag the metric took from a column it reads stays on that column,
+        // where the plan was just proved with it. It says nothing of the
+        // metric's other columns, which the query may join or sum.
+        const tags = tagsOf(name, column).filter(
+          (tag) =>
+            masked.has(tag) &&
+            !(
+              inherited.has(tag) &&
+              reads.some((read) => columnTagsOf(catalog, read).includes(tag))
+            ),
+        );
+        if (tags.length === 0) continue;
         if (reads.length === 0)
           for (const tag of tags) unattributed.set(tag, semanticField(column));
         for (const read of reads) {
