@@ -1,6 +1,7 @@
 import { act } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api } from "../../api/client";
 import { shellQuery, type Shell } from "../../pages/data";
 import { close, openAt, SHELL } from "../../pages/test-open";
 import { useDialogs } from "../dialog-test";
@@ -59,6 +60,7 @@ beforeEach(() => {
 afterEach(() => {
   close();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   localStorage.removeItem("mb-nav-template");
   localStorage.removeItem("mb-nav-starting");
   sessionStorage.removeItem("mb-nav-starting");
@@ -290,9 +292,7 @@ it("folds a section of Guides, as every group the drawing is told is open", asyn
 
 it("draws ours, and keeps it, when the shell cannot be read for a remembered drawing", async () => {
   localStorage.setItem("mb-nav-template", "own:side:256");
-  vi.stubGlobal("fetch", () =>
-    Promise.resolve(Response.json({ error: "internal" }, { status: 500 })),
-  );
+  vi.spyOn(api, "GET").mockRejectedValue(new Error("The shell is down."));
   await openAt("/", (client) => {
     client.removeQueries({ queryKey: shellQuery.queryKey });
     // Read for real: each new reader of a failed query asks for it again.
