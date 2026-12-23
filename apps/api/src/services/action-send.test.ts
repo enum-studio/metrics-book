@@ -3,6 +3,7 @@ import {
   connectionOperation,
   connectionOperationDigest,
   sendEffect,
+  sendRun,
   sendStatus,
   withKept,
 } from "./action-send.js";
@@ -73,6 +74,20 @@ it.each(["pending", "sending", "done", "failed"])(
     });
   },
 );
+
+it("keeps whether a call left in the run it answers with", () => {
+  const call = { operation: "crm.create_task", status: null, ms: 3 };
+  const run = {
+    status: "failed",
+    cause: null,
+    message: null,
+    error: null,
+    calls: [{ ...call, started: false }],
+  };
+  expect(sendRun.parse(run).calls[0]?.started).toBe(false);
+  // A run kept before this says nothing of it.
+  expect(sendRun.parse({ ...run, calls: [call] }).calls).toEqual([call]);
+});
 
 const write = (status: number | null, started = true) => ({
   operation: "crm.create_task",

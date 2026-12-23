@@ -5132,6 +5132,7 @@ export interface operations {
                 ms: number;
                 operation: string;
                 refused?: boolean;
+                started?: boolean;
                 status: number | null;
                 unclear?: boolean;
                 write?: boolean;

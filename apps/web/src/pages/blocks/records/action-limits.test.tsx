@@ -120,7 +120,11 @@ function server({
   });
 }
 
-function show(action = REFUND, close: () => void = () => undefined) {
+function show(
+  action = REFUND,
+  close: () => void = () => undefined,
+  onSent?: (sendId: string) => void,
+) {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   act(() => {
@@ -130,6 +134,7 @@ function show(action = REFUND, close: () => void = () => undefined) {
           action={action}
           entityKey="10482"
           close={close}
+          onSent={onSent}
           viewer="person:viewer"
         />
       </QueryClientProvider>,
@@ -530,7 +535,7 @@ it.each([
   server({
     limits: [everyones(LIMITS), everyones(after)],
     answers: [PENDING],
-    send: { status },
+    send: { status, effect: status === "done" ? "all" : "unknown" },
   });
   show();
   await until(() => {
@@ -556,7 +561,7 @@ it.each([
   server({
     limits: [LIMITS, { ...after, ...answer }],
     answers: [PENDING],
-    send: { status: "done" },
+    send: { status: "done", effect: "all" },
   });
   show();
   await until(() => {
@@ -569,6 +574,51 @@ it.each([
   });
   if (said === null) expect(text()).not.toContain("Times left");
   else expect(text()).toContain(said);
+});
+
+const lessThan = (value: number): Limits => ({
+  ...LIMITS,
+  fields: LIMITS.fields.map((each) => ({
+    ...each,
+    left: each.left && { ...each.left, op: "<", value },
+  })),
+});
+
+it("says under what is left of a total that may not all be taken", async () => {
+  server({
+    limits: [lessThan(640), lessThan(280)],
+    answers: [PENDING],
+    send: { status: "done", effect: "all" },
+  });
+  show();
+  await until(() => {
+    expect(text()).toContain("under 640 of 5,000 DKK left in 7 days");
+  });
+  await type("360");
+  await click();
+  await until(() => {
+    expect(text()).toContain("Left for youunder 280 DKK in 7 days");
+  });
+});
+
+it("names a queued send also where the panel closed before the answer", async () => {
+  let answer: (response: Response) => void = () => undefined;
+  const late = new Promise<Response>((resolve) => {
+    answer = resolve;
+  });
+  vi.stubGlobal("fetch", (request: Request) =>
+    request.method === "GET" ? Promise.resolve(Response.json(NONE)) : late,
+  );
+  const sent = vi.fn();
+  show(REFUND, () => undefined, sent);
+  await type("360");
+  await click();
+  act(() => root?.unmount());
+  root = undefined;
+  answer(Response.json(PENDING[1], { status: 202 }));
+  await until(() => {
+    expect(sent).toHaveBeenCalledWith("s1");
+  });
 });
 
 it("takes back a delete's confirmation when Use changes the figure", async () => {
@@ -599,7 +649,7 @@ it("takes back a delete's confirmation when Use changes the figure", async () =>
 });
 
 it("keeps focus when waiting becomes done, and a double click does not close it", async () => {
-  const send = { status: "pending" };
+  const send: { status: string; effect?: string } = { status: "pending" };
   const close = vi.fn();
   server({ answers: [PENDING], send });
   show(REFUND, close);
@@ -614,6 +664,7 @@ it("keeps focus when waiting becomes done, and a double click does not close it"
   const focused = button("Close");
   focused.focus();
   send.status = "done";
+  send.effect = "all";
   await until(() => {
     expect(button("Done")).toBe(focused);
   });

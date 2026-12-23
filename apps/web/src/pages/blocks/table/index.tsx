@@ -110,6 +110,7 @@ import { withTableSplit } from "../../filters";
 import { against, Change } from "./change";
 import { dateWords } from "../../../shell/dates";
 import { ActionDrawer } from "../records/action-drawer";
+import { useSendWatch } from "./send-watch";
 import {
   type Action,
   recordsQuery,
@@ -203,6 +204,8 @@ export default function Table(given: BlockProps) {
   const read = useChosenRead(split.at, text(split.inputs.rows), (asked) =>
     text(withTableSplit(given.inputs, asked).rows),
   );
+  // Here, above every state the table can stand in, so none drops a send.
+  const sends = useSendWatch();
   return (
     <ChosenRead {...read}>
       <SplitTable
@@ -210,7 +213,9 @@ export default function Table(given: BlockProps) {
         inputs={split.inputs}
         splits={split.splits}
         choose={split.choose}
+        onSent={sends.watch}
       />
+      {sends.watched}
     </ChosenRead>
   );
 }
@@ -218,8 +223,12 @@ export default function Table(given: BlockProps) {
 function SplitTable({
   splits,
   choose,
+  onSent,
   ...asked
-}: BlockProps & Pick<ReturnType<typeof useTableSplit>, "splits" | "choose">) {
+}: BlockProps &
+  Pick<ReturnType<typeof useTableSplit>, "splits" | "choose"> & {
+    onSent: (sendId: string) => void;
+  }) {
   const { parameter, place } = asked;
   // A script that listens (mb.onData) keeps the table's controls and notes
   // around its drawing. One that does not gets what a drawing had before them:
@@ -2648,6 +2657,7 @@ function SplitTable({
           )}
           {!whole && action !== null && action.viewer === privateViewer && (
             <ActionDrawer
+              onSent={onSent}
               viewer={action.viewer}
               action={action.definition}
               entityKey={action.key}

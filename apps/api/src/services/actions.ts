@@ -1382,6 +1382,7 @@ export function createActionService({
             body.fields,
             dryRun,
             settle,
+            action,
           );
         } else if ("attach_metric" in body) {
           const { fields, ...target } = body;
@@ -1395,6 +1396,7 @@ export function createActionService({
             fields,
             dryRun,
             settle,
+            action,
           );
         } else {
           written =
@@ -1407,6 +1409,7 @@ export function createActionService({
                   body.fields,
                   dryRun,
                   settle,
+                  action,
                 )
               : "hide" in body
                 ? await records.hideRecord(
@@ -1425,6 +1428,7 @@ export function createActionService({
                     body.fields,
                     dryRun,
                     settle,
+                    action,
                   );
         }
       } catch (error) {

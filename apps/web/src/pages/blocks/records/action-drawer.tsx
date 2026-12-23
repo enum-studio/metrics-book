@@ -11,6 +11,7 @@ import {
   ActionResult,
   ActionSendStatus,
   actionSendQuery,
+  gaveUp,
   type ResultRow,
   sendState,
 } from "../table/action-send";
@@ -22,6 +23,7 @@ import {
   LimitLines,
   limitsQuery,
   tightest,
+  under,
   windowWords,
 } from "./action-limits";
 
@@ -38,6 +40,7 @@ export function ActionDrawer({
   record,
   hide = false,
   viewer,
+  onSent,
 }: {
   action: Action;
   entityKey: string;
@@ -45,6 +48,8 @@ export function ActionDrawer({
   record?: RecordEntry;
   hide?: boolean;
   viewer: SignedInPageViewer;
+  /** A press was queued: whoever mounts this keeps asking after it once closed. */
+  onSent?: (sendId: string) => void;
 }) {
   const client = useQueryClient();
   const [confirmed, setConfirmed] = useState(false);
@@ -95,6 +100,9 @@ export function ActionDrawer({
       else if (sends) setLost(true);
     },
     onSuccess: async (result) => {
+      // Here, not in an effect: the panel may be closed before the answer.
+      if (result.status === "pending" && result.send_id !== undefined)
+        onSent?.(result.send_id);
       if (result.status === "done")
         await Promise.all([
           client.invalidateQueries({ queryKey: ["pages", "records"] }),
@@ -197,7 +205,7 @@ export function ActionDrawer({
     ? undefined
     : sendId === undefined
       ? "done"
-      : sendState(send.data, send.error !== null);
+      : sendState(send.data, gaveUp(send.error));
   // Over, and known to be: what is left of a limit is worth reading again.
   const settled = state === "done" || state === "failed" || state === "part";
   // Read again once it is over: what is left now is the api's to say.
@@ -276,7 +284,7 @@ export function ActionDrawer({
                     : "Left for you",
                   each.name,
                 ),
-                `${figure(each.left.value, each.unit)} in ${windowWords(each.left.within)}`,
+                `${under(each.left)}${figure(each.left.value, each.unit)} in ${windowWords(each.left.within)}`,
               ],
             ]
           : [],

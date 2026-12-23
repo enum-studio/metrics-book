@@ -27,6 +27,8 @@ const WORDS = {
 
 const words = (name: string) => name.replaceAll("_", " ");
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** A field's name in words, as it starts a sentence. */
+export const fieldWords = (name: string) => capital(words(name));
 
 /** A number with its unit: a currency stands beside it, and a word explains it. */
 const written = (value: number, unit: string | null): string =>
@@ -162,7 +164,7 @@ export const countsSomethingElse = (label: string) =>
   `${label} counts something else in a total than when this was sent.`;
 
 export const uncountable = (field: string) =>
-  `${capital(words(field))} must be a number of at least 0, which a total counts.`;
+  `${fieldWords(field)} must be a number of at least 0, which a total counts.`;
 
 /**
  * A number outside the most or the least that the action gives its field.
@@ -185,7 +187,7 @@ export function outOfBounds(
     typeof field.unit === "object"
       ? `${number.format(bound)} (${inTheRows(field.unit.column)})`
       : written(bound, field.unit ?? null);
-  const name = capital(words(field.name));
+  const name = fieldWords(field.name);
   if (field.max !== undefined && value > field.max)
     return `${name} can be at most ${said(field.max)} each time you run ${action.label}.`;
   if (field.min !== undefined && value < field.min)

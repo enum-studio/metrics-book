@@ -12708,7 +12708,8 @@ field, after every decision that could hide the action and never where a row is 
 reserves nothing. The answer tells a caller their own sum and, for `per: everyone`, everyone's
 together, never whose it is. A shared total is told only beside a named row, where the action starts
 from one: before that nobody knows whether the caller could press at all, so they get its cap and not
-what is left. `mb actions show` without a row does the same. An action that starts from no row has none
+what is left. With that cap they learn the total's span and that everyone shares it.
+`mb actions show` without a row does the same. An action that starts from no row has none
 to name, and tells it to whoever may run it and whom the policy does not refuse outright.
 Proof: `access/plan-limits.test.ts`, `services/action-limits-shown_security_test.ts` and
 `services/action-release_security_test.ts`.
@@ -13225,22 +13226,21 @@ What stands between the two, each on its own:
   call got no answer, unless its action has `does: read`, and anything nobody foresaw after
   its first call. In an action that does more than read, a `GET` counts as a write where its
   answer is neither a 2xx nor such a 4xx. One that changes something and answers 2xx is not seen.
-- **What a send held of a total is given back only on proof.** The database gives it back for a
-  `failed` send with any reason but `sender_failed`. After a call left, the child writes such a
-  reason only where the record shows that no call that writes was started or that each was
-  refused by a 4xx other than 408. A refusal inside a 2xx counts only for an action without a
+- **What a send held of a total is given back only on proof that nothing was done.** The
+  database gives it back for a `failed` send with any reason but `sender_failed`. After a call
+  left, a handler's child writes such a reason only where the action only reads, or where each
+  call was refused by a 4xx other than 408, never left, or was a `GET` answered with a 2xx. A
+  word in the project's file about a body that the handler writes is no proof. So a 2xx of a
+  `POST` with `reads: true` counts as a call that may have written: a run that then fails is
+  `unknown` and keeps what it held. An action that only reads is trusted as declared: its
+  handler could write through such a `POST`, which is a reviewed handler's misuse of a
+  reviewed connection. A refusal inside a 2xx counts only for an action without a
   handler, whose body the core builds. A handler could put a second change or an alias in the
   same request, which moves money while the answer reads as refused. A 408, a part that was
   done, an answer that is lost or unclear, and a child that died hold it. A handler cannot give
   an amount back by its word: `action.fail` is weighed by the same record. A run that ended with
   `done` holds it, unless every write was refused by such a 4xx and the handler did not name
   each: then the child ends it as failed. By naming one a handler can only keep an amount held.
-- **An amount is given back only on proof that nothing was done.** A word in the project's
-  file about a body that the handler writes is no proof. So a 2xx of a handler's `POST` with
-  `reads: true` counts as a call that may have written: a run that then fails is `unknown`
-  and keeps what it held. An action that only reads is trusted as declared: its handler
-  could write through such a `POST`, which is a reviewed handler's misuse of a reviewed
-  connection.
 - **What was done is never understated.** The trusted host notes each call before it
   leaves, with whether the connection declares it a read; the handler has no say. A sender
   that is killed stores no record, which reads as the effect `unknown`. `none` needs a

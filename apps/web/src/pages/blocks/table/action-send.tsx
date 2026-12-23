@@ -1,12 +1,22 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clock } from "lucide-react";
 import { useEffect } from "react";
-import { api, read } from "../../../api/client";
+import { api, ApiError, read } from "../../../api/client";
+import { queryRetryDelay } from "../../../api/query-retry";
 import type { operations } from "../../../api/schema";
 import { sentence } from "../../../shell/text";
 
 type Send =
   operations["get_action_send"]["responses"][200]["content"]["application/json"];
+/**
+ * A refusal that asking again does not change. A lost connection, a 429 or a
+ * server's error may pass, so the send is still asked after.
+ */
+export const gaveUp = (error: unknown) =>
+  error instanceof ApiError &&
+  error.status >= 400 &&
+  error.status < 500 &&
+  error.status !== 429;
 export const actionSendQuery = (id: string) =>
   queryOptions({
     queryKey: ["pages", "action_sends", id],
@@ -14,10 +24,11 @@ export const actionSendQuery = (id: string) =>
       read(api.GET("/api/v1/actions/sends/{id}", { params: { path: { id } } })),
     retry: false,
     refetchInterval: (query) =>
-      query.state.error === null &&
+      !gaveUp(query.state.error) &&
       (query.state.data === undefined ||
         ["pending", "sending"].includes(query.state.data.status))
-        ? 1000
+        ? // 1 second, or the wait that a 429 names.
+          queryRetryDelay(0, query.state.error)
         : false,
   });
 /** A term and what it holds, such as Sent and when. */
@@ -133,9 +144,9 @@ const ended = (send: Send | undefined) =>
     : undefined;
 
 /**
- * Where a send stands, by the api's own word on what it did; its calls are never
- * read for this. One that could not be read may have gone through. A done send
- * with no `effect` is one whose record of calls is gone.
+ * Where a send stands, by the api's own word on what it did; its calls and its
+ * status are never read for this. One that the api refuses to tell of, or says no
+ * `effect` of, may have gone through.
  */
 export function sendState(
   send: Send | undefined,
@@ -143,7 +154,7 @@ export function sendState(
 ): ResultState {
   const over = ended(send);
   if (over === undefined) return unread ? "unknown" : "waiting";
-  const effect = over.effect ?? (over.status === "done" ? "all" : "unknown");
+  const effect = over.effect ?? "unknown";
   return (
     { none: "failed", part: "part", all: "done", unknown: "unknown" } as const
   )[effect];
@@ -160,13 +171,14 @@ const TITLES: Record<ResultState, string> = {
 const LOOK_FIRST = "Look at it before you do it again.";
 
 /**
- * Under the heading: the handler's own message, else the api's advice. Where
- * nobody can tell what was done, the advice always stands, the message below it.
+ * Under the heading: the handler's own message, else the api's advice. Where a
+ * part was done, or nobody can tell what was, the advice says where to look: it
+ * always stands, the message below it.
  */
 function saidOf(send: Send, state: ResultState): string[] {
   const message = send.run?.message;
   const said =
-    state === "unknown"
+    state === "unknown" || state === "part"
       ? [send.advice || LOOK_FIRST, message]
       : [message || send.advice];
   return [
@@ -181,21 +193,28 @@ function saidOf(send: Send, state: ResultState): string[] {
 /** A lookup changes nothing, so only the calls that write are steps. */
 function stepsOf(send: Send): ResultStep[] {
   return (send.run?.calls ?? [])
-    .filter((call) => call.write !== false)
-    .map(({ operation, status, refused, unclear }) => {
+    .filter(
+      // A refusal the handler named leaves nothing undone where all was done.
+      (call) =>
+        call.write !== false && !(send.effect === "all" && call.expected),
+    )
+    .map(({ operation, status, started, refused, unclear }) => {
       const [connection = "", name = ""] = operation.split(".");
       const answered = status !== null && status >= 200 && status < 300;
-      const state: ResultStep["state"] = answered
-        ? refused
-          ? "refused"
-          : unclear
-            ? "unknown"
-            : "done"
-        : status !== null && status >= 400 && status < 500 && status !== 408
-          ? "refused"
-          : // With no answer, only an effect of none says that it never left.
-            status === null && send.effect === "none"
-            ? "not_sent"
+      // With no answer and no word on whether it left, only an effect of none
+      // says that it never did.
+      const unsent =
+        started === false || (status === null && send.effect === "none");
+      const state: ResultStep["state"] = unsent
+        ? "not_sent"
+        : answered
+          ? refused
+            ? "refused"
+            : unclear
+              ? "unknown"
+              : "done"
+          : status !== null && status >= 400 && status < 500 && status !== 408
+            ? "refused"
             : "unknown";
       return {
         operation: sentence(name),
@@ -219,7 +238,7 @@ export function ActionSendStatus({
   rows?: readonly ResultRow[];
 }) {
   const send = useQuery(actionSendQuery(sendId));
-  const state = sendState(send.data, send.error !== null);
+  const state = sendState(send.data, gaveUp(send.error));
   const over = ended(send.data);
   const client = useQueryClient();
   const finished = over !== undefined;
@@ -241,11 +260,7 @@ export function ActionSendStatus({
   return (
     <ActionResult
       state={state}
-      title={
-        state === "done" && over?.effect === "all"
-          ? (done ?? TITLES.done)
-          : TITLES[state]
-      }
+      title={state === "done" ? (done ?? TITLES.done) : TITLES[state]}
       steps={over ? stepsOf(over) : []}
       rows={rows}
       said={

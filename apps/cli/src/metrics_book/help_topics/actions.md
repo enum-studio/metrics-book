@@ -78,15 +78,15 @@ works it out from the calls:
 
 | the send | the heading |
 |---|---|
-| all of it was done | `done`, or "Done" |
+| `effect: all` | `done`, or "Done" |
 | `effect: none` | "Nothing was done", with "Change and try again" |
 | `effect: part` | "Only part of it was done" |
-| `effect: unknown` | "We cannot tell if it went through" |
+| `effect: unknown`, or none | "We cannot tell if it went through" |
 | not finished | "Not done yet" |
 
 Under the heading stands the handler's own message, else the api's advice. Where the
-effect is unknown the advice always stands, the message below it. After `part` or
-`unknown` the panel has no button that sends again. For a handler, whoever sent it also
+effect is `part` or `unknown` the advice always stands, since it says where to look, the
+message below it. After `part` or `unknown` the panel has no button that sends again. For a handler, whoever sent it also
 sees the calls that write as steps, each with its operation and connection in words, for
 24 hours. The panel names the connections it goes to under its title. A connection has no
 label of its own, so its name is put in words.
@@ -543,8 +543,8 @@ does a 2xx of a `POST` with `reads: true`, for the same reason: a handler that f
 reads `unknown` and keeps its amount, so look things up with a `GET` where the service has one.
 After 24 hours the calls are forgotten, and a send that was refused, partly done or did not
 reach the service reads `unknown`. So does one from an earlier version, which kept no calls. The
-person who asked also sees each call of a handler in `run`, with `write`, `expected`, `refused`
-and `unclear`. `advice` is there whenever the effect is `part` or `unknown`, also for a done run.
+person who asked also sees each call of a handler in `run`, with `write`, `started`,
+`expected`, `refused` and `unclear`. `advice` is there whenever the effect is `part` or `unknown`, also for a done run.
 
 **The service's answers decide, not the handler's word.** Where a handler said done and the send
 failed, or its effect is `part` or `unknown`, there is no `result`. What the handler gave back is

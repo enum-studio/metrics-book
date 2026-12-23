@@ -35,6 +35,7 @@ import { createApp } from "../app.js";
 import { type AuditEvent, createAuditLog } from "../audit/audit-log.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import { actionBinding, confirmation } from "./action-send.js";
+import { fieldWords } from "./action-words.js";
 import { type ActionDeps, createActionService } from "./actions.js";
 import { invalidName } from "./audit-name.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
@@ -650,7 +651,7 @@ const FAULTS: Fault[] = [
     of: "note",
     break: field("note", "no"),
     status: 400,
-    answer: no("records.field_out_of_range", "note: at least 3 characters", {
+    answer: no("records.field_out_of_range", "Note: at least 3 characters", {
       field: "note",
       value: 2,
       rule: "at least 3 characters",
@@ -1016,7 +1017,7 @@ describe.each([
 
   // Postgres holds a connection's values to their types and limits, after the yes.
   const typed = (rule: string, name: string, value: unknown) =>
-    no("records.field_type", `${name}: ${rule}`, {
+    no("records.field_type", `${fieldWords(name)}: ${rule}`, {
       field: name,
       value,
       rule,
@@ -1050,7 +1051,7 @@ describe.each([
     [
       "a choice that is theirs and no option",
       { desk: "XX" },
-      no("records.choice_unknown", "desk: one of DK, SE", {
+      no("records.choice_unknown", "Desk: one of DK, SE", {
         field: "desk",
         value: "XX",
         rule: "one of DK, SE",
@@ -1061,7 +1062,7 @@ describe.each([
     [
       "a text that is too long",
       { note: "x".repeat(11) },
-      no("records.field_too_long", "note: at most 10 characters", {
+      no("records.field_too_long", "Note: at most 10 characters", {
         field: "note",
         value: 11,
         rule: "at most 10 characters",

@@ -63,6 +63,10 @@ function difference(typed: number, most: number) {
   );
 }
 
+/** What is left of a total capped with `<` may not all be taken. */
+export const under = ({ op, value }: { op: string; value: number }) =>
+  op === "<" && value > 0 ? "under " : "";
+
 /** The lower of what one try may take and what is left, as the api says it. */
 export const tightest = (limit: FieldLimit | undefined) =>
   (limit?.tighter === "left" ? limit.left : limit?.per_press) ?? undefined;
@@ -126,7 +130,7 @@ export function LimitLines({
       : []),
     ...(left
       ? [
-          `${
+          `${under(left)}${
             typeof cap === "number"
               ? `${NUMBER.format(left.value)} of ${figure(cap, unit)}`
               : figure(left.value, unit)

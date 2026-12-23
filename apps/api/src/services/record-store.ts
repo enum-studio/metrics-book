@@ -9,11 +9,13 @@ import { withoutLabelTags } from "../access/labels.js";
 import {
   recordTypeResource,
   rolesNamed,
+  type CatalogAction,
   type PageCatalog,
   type RecordOwnerInputs,
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { needsConsent } from "../auth/client-ids.js";
+import { outOfBounds } from "./action-words.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { ServiceError, unavailable } from "./query.js";
 import {
@@ -354,14 +356,24 @@ export function createRecordStore(
     return rows[0]?.attach_metric ?? "";
   }
 
-  async function refusal(type: string, error: unknown): Promise<never> {
+  /** With the action, a bound that it gives the field is said in words. */
+  async function refusal(
+    type: string,
+    error: unknown,
+    action?: CatalogAction,
+  ): Promise<never> {
     const detail = recordProblem(error);
     if (detail === null) throw error;
     const nearest =
       detail.code === "records.choice_unknown" && detail.field !== null
         ? await nearestOption(type, detail.field, detail.value)
         : null;
-    return recordRefusal(type, detail, nearest);
+    return recordRefusal(
+      type,
+      detail,
+      nearest,
+      action && outOfBounds(action, detail),
+    );
   }
 
   /**
@@ -553,6 +565,7 @@ export function createRecordStore(
     transaction?: { client: PoolClient; denied: (values: unknown[]) => void },
     backfill = false,
     settle?: Settle,
+    declaredBy?: CatalogAction,
   ): Promise<Written> {
     if (principal.kind === "anonymous")
       throw new ServiceError(403, "forbidden", "Sign in to write records.");
@@ -637,7 +650,7 @@ export function createRecordStore(
       if (!row) throw new Error("record_apply returned no row");
       result = row.result;
     } catch (error) {
-      return refusal(type, error);
+      return refusal(type, error, declaredBy);
     }
     if (result === null)
       throw new ServiceError(
@@ -819,6 +832,7 @@ export function createRecordStore(
       fields: RecordFields,
       dryRun = false,
       settle?: Settle,
+      action?: CatalogAction,
     ): Promise<RecordWrite> {
       if (principal.kind !== "person")
         throw new ServiceError(
@@ -873,7 +887,7 @@ export function createRecordStore(
         return row.result;
       } catch (error) {
         if (error instanceof AuthorizerUnavailable) throw unavailable(error);
-        return refusal(annotationType, error);
+        return refusal(annotationType, error, action);
       }
     },
     async openAlertFollowUp(
@@ -932,6 +946,7 @@ export function createRecordStore(
       fields: RecordFields,
       dryRun = false,
       settle?: Settle,
+      action?: CatalogAction,
     ) =>
       apply(
         principal,
@@ -945,6 +960,7 @@ export function createRecordStore(
         undefined,
         false,
         settle,
+        action,
       ).then(({ id, version }) => ({ id, version })),
 
     /** Writes the audit row and a new version with these fields. */
@@ -956,6 +972,7 @@ export function createRecordStore(
       fields: RecordFields,
       dryRun = false,
       settle?: Settle,
+      action?: CatalogAction,
     ) =>
       apply(
         principal,
@@ -969,6 +986,7 @@ export function createRecordStore(
         undefined,
         false,
         settle,
+        action,
       ).then(({ id, version }) => ({ id, version })),
 
     /** Writes the audit row and a hidden copy of the current version. */

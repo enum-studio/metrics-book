@@ -5,7 +5,8 @@ import {
 } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { ActionSendStatus, actionSendQuery } from "./action-send";
+import { ApiError } from "../../../api/client";
+import { ActionSendStatus, actionSendQuery, sendState } from "./action-send";
 
 const LOOK =
   "It may have gone through. Check the service before doing it again.";
@@ -37,8 +38,8 @@ it.each([
   [{ status: "pending" }, "Not done yet"],
   [{ status: "sending" }, "Not done yet"],
   [{ status: "done", effect: "all" }, "Stock moved"],
-  // With its record of calls gone, the author's line claims too much.
-  [{ status: "done" }, "Done"],
+  // Where the api says nothing of what was done, the screen says no more.
+  [{ status: "done" }, "We cannot tell if it went through"],
   [{ status: "done", effect: "part" }, "Only part of it was done"],
   [{ status: "done", effect: "unknown" }, "We cannot tell if it went through"],
   [{ status: "failed", effect: "none" }, "Nothing was done"],
@@ -90,6 +91,19 @@ it("keeps the advice above the message where the effect is unknown", () => {
   });
   expect(markup.indexOf(LOOK)).toBeGreaterThan(-1);
   expect(markup.indexOf("Shelf 4")).toBeGreaterThan(markup.indexOf(LOOK));
+});
+
+it("says where to look first where a part was done", () => {
+  const markup = html({
+    status: "failed",
+    effect: "part",
+    advice: PART,
+    run: run("Nothing was moved."),
+  });
+  expect(markup.indexOf(PART)).toBeGreaterThan(-1);
+  expect(markup.indexOf("Nothing was moved.")).toBeGreaterThan(
+    markup.indexOf(PART),
+  );
 });
 
 it("says one thing once", () => {
@@ -156,6 +170,35 @@ it("says a call that never left was not sent", () => {
   expect(markup).toContain("Ledger: not sent");
 });
 
+it("says so where the record shows that a call never left", () => {
+  const markup = html({
+    status: "failed",
+    effect: "part",
+    run: run(null, [
+      call("store_room.move_stock", 201, { started: true }),
+      call("ledger.add_entry", null, { started: false }),
+    ]),
+  });
+  expect(markup).toContain("Ledger: not sent");
+  expect(markup).not.toContain("not known");
+});
+
+it.each([
+  ["all", false],
+  ["part", true],
+])("shows a named refusal where the effect is %s: %s", (effect, shown) => {
+  const markup = html({
+    status: "done",
+    effect,
+    run: run(null, [
+      call("store_room.move_stock", 201),
+      call("ledger.add_entry", 409, { expected: true }),
+    ]),
+  });
+  expect(markup).toContain("Move stock");
+  expect(markup.includes("Ledger refused it")).toBe(shown);
+});
+
 it("has no list where the api gives no calls", () => {
   expect(html({ status: "failed", effect: "part" })).not.toContain("<ol");
 });
@@ -203,10 +246,50 @@ it.each([false, true])(
         finished_at: null,
       });
     const query = new QueryObserver(client, options).getCurrentQuery();
-    query.setState({ error: new Error("Permission revoked"), status: "error" });
+    query.setState({ error: refusal(403), status: "error" });
     if (typeof options.refetchInterval !== "function")
       throw new Error("missing polling policy");
     expect(options.refetchInterval(query)).toBe(false);
     client.clear();
   },
 );
+
+const refusal = (status: number, retryAfter?: number) =>
+  new ApiError(status, "no", "No.", undefined, retryAfter);
+
+it.each([
+  ["a lost connection", new TypeError("Failed to fetch"), 1000],
+  ["a server's error", refusal(502), 1000],
+  ["a 429", refusal(429, 5), 5000],
+  ["a session that ended", refusal(401), false],
+  ["a send that is not found", refusal(404), false],
+])("asks on after %s: %s", (_, error, wait) => {
+  const client = new QueryClient();
+  const options = actionSendQuery("send");
+  client.setQueryData(options.queryKey, { status: "pending" } as never);
+  const query = new QueryObserver(client, options).getCurrentQuery();
+  query.setState({ error, status: "error" });
+  if (typeof options.refetchInterval !== "function")
+    throw new Error("missing polling policy");
+  expect(options.refetchInterval(query)).toBe(wait);
+  client.clear();
+});
+
+it("keeps the last waiting state through an error that may pass", () => {
+  expect(sendState({ status: "sending" } as never, false)).toBe("waiting");
+  const client = new QueryClient();
+  client.setQueryData(actionSendQuery("send").queryKey, {
+    status: "pending",
+  } as never);
+  client
+    .getQueryCache()
+    .find({ queryKey: actionSendQuery("send").queryKey })
+    ?.setState({ error: refusal(503), status: "error" });
+  const markup = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <ActionSendStatus sendId="send" />
+    </QueryClientProvider>,
+  );
+  expect(heading(markup)).toBe("Not done yet");
+  client.clear();
+});

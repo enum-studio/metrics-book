@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fieldWords } from "./action-words.js";
 import { RECORD_CODES } from "./codes.js";
 import { ServiceError } from "./service-error.js";
 
@@ -106,7 +107,8 @@ export function recordRefusal(
   throw new ServiceError(
     STATUS[detail.code],
     detail.code,
-    message ?? `${detail.field ?? type}: ${detail.rule}`,
+    message ??
+      `${detail.field === null ? type : fieldWords(detail.field)}: ${detail.rule}`,
     undefined,
     {
       field: detail.field ?? undefined,

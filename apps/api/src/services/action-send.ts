@@ -168,6 +168,8 @@ export const sendRun = z.object({
       ms: z.number().int(),
       /** Not a read, by the connection's declaration. A run kept before this has none. */
       write: z.boolean().optional(),
+      /** False where the call never left. A run kept before this has none. */
+      started: z.boolean().optional(),
       /** Refused with a status the handler named when it made the call. */
       expected: z.boolean().optional(),
       /** The answer is a 2xx that holds a refusal. */
