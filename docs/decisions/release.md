@@ -2,13 +2,14 @@
 
 These are the Phase 10 release decisions. The release workflow and packaging are implemented; the first public release has not shipped.
 
-Before tagging the merge commit, five things pass on that commit:
+Before tagging the merge commit, six things pass on that commit:
 
 1. `uv run python apps/cli/scripts/release.py verify <version>`, which checks that every version source names the version.
 2. `release_dry_run.py --version <version>`, which builds the release and starts its api image, with `--native-only` on a test server (A light dry run, below).
 3. The targeted VM runs, through `stack/dev/test-vm.sh proof`: every `*_security_test` file of the areas the release changed since the previous tag (`git diff --name-only v<previous>..HEAD`), with pytest or Vitest as the file is, and `stack/runner/tests/jobs/incremental_chain_security_test.py` (The incremental sequence before each release, below).
 4. `release.py checks-run <version>`, a step you run before tagging (nothing in `release.yml` calls it): it fails unless the newest `release-checks` run on this commit has finished green (Run the release checks before the tag, below). Start that run by hand when the merge lands; it needs no test server.
 5. The web's browser tests, on a test server: `stack/dev/test-vm.sh proof --minutes 60 <sha> -- pnpm --dir apps/web test:browser --maxWorkers 4` (The web's unit tests in two halves, below).
+6. A run of the release workflow by hand, started last: `gh workflow run release.yml --ref main -f ref=<full sha>` (Build and scan as the release does, below).
 
 Once the release workflow has published the wheel, the public demo moves to it: `stack/dev/demo.sh deploy <version>` on the demo host (Public demo, below).
 
@@ -29,11 +30,23 @@ The check set also runs as the first job of `release.yml`, but after the tag, wh
 
 Stops being right when `main` gets the whole check set before every merge.
 
+## Build and scan as the release does, before the tag
+
+**The release workflow runs once by hand on the exact commit, right before the tag, and finishes green.** `gh workflow run release.yml --ref main -f ref=<full sha>` builds both images for amd64 and arm64, each on a machine of that kind, and scans all four with the newest vulnerability list. A run by hand publishes nothing. It took 9 minutes on 23 December 2026 and uses no test server.
+
+That day the release of 0.5.35 stopped at this scan, after the tag. An advisory for the sign-in library had come out 12 hours before. A dry run on an earlier commit of the release had passed 4 hours before, with a list on the test server that did not have the advisory yet. A dry run on a test server also scans amd64 only. A published tag is never moved, so the version was lost.
+
+An advisory can still come out between this run and the tag, which is why it runs last. The dry run stays: it proves the signatures, the start of the api image and the installed wheel, which this run does not.
+
+Stops being right when the workflow scans the images before a tag exists.
+
 ## A light dry run
 
 **`release_dry_run.py` builds and checks the release and runs no test suite.** It proves the registry, the builder, both images with their attestations and signatures, that the api image starts, the wheel and sdist with `mb check` in a new project, both npm packages and the docs archive. Its `--heavy` flag first runs `verify_heavy_proofs`, as `release.py verify --heavy` does. On 17 December 2026 the 0.5.19 dry run spent over 40 minutes in `mb check --all` and the end-to-end suite before building anything, and Martin ruled full suites out of a release: a release gets the targeted VM runs named at the top of this file, and the build-only dry run took under 8 minutes on the test VM.
 
 **The dry run starts the native api image with no network and no environment.** It runs `node dist/db/migrate.js` and `node dist/main.js`, as the image's CMD does, each in a container of its own name, and passes only when each gets as far as refusing its first missing setting (`Error: <NAME> is not set`). It fails with `dry_run.api_image_start` on `ERR_MODULE_NOT_FOUND`, `ERR_PACKAGE_PATH_NOT_EXPORTED` or `SyntaxError`, matched on the output rather than the exit code, and names a failed pull, a container Docker could not start and an entry past 300 seconds apart from those. 0.5.19 shipped an api image that crashed at its first import (#751): no step a tag required started the image. The check proves what the api imports at start; a module it loads later, on a request, is not covered.
+
+**The dry run scans with a vulnerability list it fetches itself.** The image scan elsewhere keeps its list in `~/.cache/mb/trivy` and uses it for up to a day. The dry run gives the scan an empty folder of its own, so it gets the newest list, and removes the folder at the end. Its result says when the list was built (`vulnerability_list`).
 
 **On the test servers the proof is `--native-only`.** They are amd64, where the arm64 images build under emulation: on 19 December 2026 a two-platform dry run did not finish within a proof's 60 minutes, and the same commit passed with `--native-only` in 4 minutes. The release workflow still builds both platforms, each on a native runner.
 
