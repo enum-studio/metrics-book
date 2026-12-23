@@ -16,8 +16,16 @@ def connections_text(data: JsonValue) -> str:
             f"  client: {literal(client['name'])}; client_id: {literal(client['id'])}; "
             f"person: {literal(person['email'])}; person_id: {literal(person['id'])}"
         )
-        fields = ("kind", "id", "scopes", "created_at", "last_used_at", "revoke")
-        lines.extend(f"    {name}: {literal(connection[name])}" for name in fields)
+        shown = (
+            "kind",
+            "id",
+            "scopes",
+            "created_at",
+            "last_used_at",
+            "expires_at",
+            "revoke",
+        )
+        lines.extend(f"    {name}: {literal(connection[name])}" for name in shown)
     lines.append(
         "Service-account credentials:"
         if credentials

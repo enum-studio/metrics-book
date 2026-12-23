@@ -91,17 +91,20 @@ function services(
       records: store,
     }),
     /** The budget block as the metric's page gets it. */
-    budget: async (principal: Principal, metric: string) =>
-      openBudget(
+    budget: async (principal: Principal, metric: string) => {
+      const block = await createMetricBudget(authorizer, {
+        actions: fixture.actions,
+        record_types: fixture.types,
+      })(fixture.api, principal, `orders.${metric}`);
+      return openBudget(
         createTargetAccess(shared),
         logger,
         principal,
         metric,
-        await createMetricBudget(authorizer, {
-          actions: fixture.actions,
-          record_types: fixture.types,
-        })(fixture.api, principal, `orders.${metric}`),
-      ),
+        // A run failed, which only whoever may set the target is told.
+        block && { ...block, waits_for_run: block.can_set },
+      );
+    },
   };
 }
 
@@ -445,8 +448,11 @@ describe("a write of a target", () => {
 
   it("is offered by the metric's page only where it would be taken", async () => {
     const { budget } = services();
-    const offered = async (principal: Principal, metric = fixture.sales) =>
-      (await budget(principal, metric))?.can_set;
+    const offered = async (principal: Principal, metric = fixture.sales) => {
+      const block = await budget(principal, metric);
+      expect(block?.waits_for_run).toBe(block?.can_set);
+      return block?.can_set;
+    };
     expect(await offered(person())).toBe(false);
     expect(await offered(person("cost_reader"))).toBe(true);
     expect(await offered(admin())).toBe(true);

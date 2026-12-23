@@ -74,6 +74,8 @@ export type MaskedOutput = {
    * as a median, or a window.
    */
   computed: boolean;
+  /** Its presence decided which rows there are: the answer must hold it. */
+  kept?: true;
 };
 
 class MaskRefusal extends Error {
@@ -104,6 +106,11 @@ type Value = {
   sem: Map<string, string>;
   /** See MaskedOutput. */
   computed: boolean;
+  /**
+   * The kept rows (Checker.kept) this very value decided, by index. Only a
+   * plain column reference carries them on.
+   */
+  keeps: ReadonlySet<number>;
 };
 type Relation =
   | {
@@ -263,6 +270,7 @@ const emptyValue = (): Value => ({
   year: false,
   sem: new Map(),
   computed: false,
+  keeps: new Set(),
 });
 // A merge stays a year key only when every value carrying a masked tag is one.
 const merge = (values: readonly Value[]): Value => {
@@ -292,6 +300,11 @@ type Checker = {
   anyMasked: boolean;
   /** Nodes read so far, against the size bound. */
   nodes: number;
+  /**
+   * The outputs with a restricted aggregate whose presence decided which rows
+   * a step kept. The answer must show each of them (presence).
+   */
+  kept: Value[];
 };
 
 const refuse = (
@@ -366,7 +379,7 @@ const refuseSemantic = (c: Checker, value: Value, context: Context) => {
       : "masked_field_use",
     tag,
     field,
-    `Remove the ${context === "order" ? "sort" : "filter"} on measures: ${field} is masked for you and the api cannot tell which measure is ${field}.`,
+    `Remove the ${context === "order" ? "sort" : context === "group" ? "breakdown" : "filter"} on measures: ${field} is masked for you and the api cannot tell which measure is ${field}.`,
   );
 };
 const yearOnly = (c: Checker, value: Value) =>
@@ -451,6 +464,23 @@ const lookup = (scope: Scope, alias: string): Relation | undefined => {
   }
   return undefined;
 };
+// A restricted aggregate where no name carries it on: a star, or VALUES.
+const refuseUnnamed = (c: Checker, value: Value) => {
+  const [tag, field] =
+    restricted(c, value.agg) ?? restricted(c, value.sem) ?? [];
+  if (tag !== undefined && field !== undefined)
+    refuse(
+      "masked_field_use",
+      tag,
+      field,
+      `Name each column. ${field} is masked for you.`,
+    );
+};
+// A new name for each column would hide what the column carries.
+const unnamedColumns = (c: Checker, alias: unknown) => {
+  if (c.anyMasked && alias && list(object(alias).colnames ?? []).length > 0)
+    unchecked("aql", "Name no columns in a relation's alias.");
+};
 // A star selects every column, so none may be masked.
 const star = (c: Checker, relations: readonly Relation[]): Value => {
   for (const relation of relations) {
@@ -460,8 +490,10 @@ const star = (c: Checker, relations: readonly Relation[]): Value => {
         : [...(relation.columns ?? c.tags.byName).keys()].map((column) =>
             columnOf(c, relation, column),
           );
-    for (const value of values)
+    for (const value of values) {
       if (value.raw.size) refuseRaw(c, value, "select");
+      refuseUnnamed(c, value);
+    }
   }
   return emptyValue();
 };
@@ -872,18 +904,6 @@ function evaluate(
         inside.computed || !!call.over || !builtin || !PLAIN_FUNCTIONS.has(fn),
     };
   }
-  if (node.NullTest && context === "having") {
-    const inside = evaluate(
-      c,
-      object(node.NullTest).arg,
-      scope,
-      context,
-      depth + 1,
-    );
-    if (inside.raw.size) refuseRaw(c, inside, context);
-    // anfra keeps a row whose allowed aggregate is present; nothing is compared.
-    return emptyValue();
-  }
   const inside = nested(c, Object.values(node), scope, context, depth);
   if (inside.raw.size) refuseRaw(c, inside, context);
   return { ...inside, bare: false, year: false };
@@ -911,6 +931,88 @@ const condition = (
     );
   refuseSemantic(c, value, context);
 };
+// A breakdown or a join key: rows that fall together tell that their measures
+// are equal, so it holds no restricted aggregate either.
+const refuseKey = (c: Checker, value: Value, context: "group" | "join") => {
+  refuseAggregate(
+    c,
+    value,
+    "masked_field_use",
+    context === "group"
+      ? "Break the rows down by another field."
+      : "Join on unmasked fields.",
+  );
+  refuseSemantic(c, value, context);
+};
+// Where a node stands in the text, as libpg-query writes it.
+const POSITIONS = new Set([
+  "location",
+  "list_start",
+  "list_end",
+  "rexpr_list_start",
+  "rexpr_list_end",
+]);
+// Two expressions of one select that read the same: equal but for where they
+// stand in the text. A column without its relation may bind to an output in
+// one clause and to a column in another, so it equals nothing.
+const sameExpression = (a: unknown, b: unknown): boolean => {
+  if (Array.isArray(a))
+    return (
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, index) => sameExpression(item, b[index]))
+    );
+  if (a === null || typeof a !== "object") return a === b;
+  if (b === null || typeof b !== "object" || Array.isArray(b)) return false;
+  const [left, right] = [object(a), object(b)];
+  if (left.ColumnRef && list(object(left.ColumnRef).fields).length < 2)
+    return false;
+  const keys = (node: Obj) =>
+    Object.keys(node).filter((key) => !POSITIONS.has(key));
+  return (
+    keys(left).length === keys(right).length &&
+    keys(left).every((key) => sameExpression(left[key], right[key]))
+  );
+};
+// HAVING. Where a measure joins several steps, anfra keeps the rows that hold
+// one: HAVING (<output>) IS NOT NULL, one for each output, joined with OR. A
+// null check over a CASE or a NULLIF tells on which side of a threshold a
+// group is, so over a restricted aggregate only that check passes: IS NOT
+// NULL of an output of the same select, which the answer must show, where
+// the output's own tags decide it. Any other condition is a filter.
+const presence = (
+  c: Checker,
+
+  raw: unknown,
+  scope: Scope,
+  outputs: Output[],
+  expressions: readonly unknown[],
+  depth: number,
+): void => {
+  bound(c, depth);
+  const node = object(raw);
+  if (node.BoolExpr && object(node.BoolExpr).boolop !== "NOT_EXPR") {
+    for (const part of list(object(node.BoolExpr).args))
+      presence(c, part, scope, outputs, expressions, depth + 1);
+    return;
+  }
+  const test = node.NullTest ? object(node.NullTest) : undefined;
+  const at =
+    test?.nulltesttype === "IS_NOT_NULL"
+      ? expressions.findIndex((each) => sameExpression(each, test.arg))
+      : -1;
+  const output = outputs[at];
+  if (!test || !output) {
+    condition(c, raw, scope, "having", depth);
+    return;
+  }
+  const value = evaluate(c, test.arg, scope, "having", depth + 1);
+  if (value.raw.size) refuseRaw(c, value, "having");
+  if (!restricted(c, value.agg) && !restricted(c, value.sem)) return;
+  const keeps = new Set([...output.value.keeps, c.kept.length]);
+  c.kept.push(value);
+  outputs[at] = { ...output, value: { ...output.value, keeps } };
+};
 function fromItem(c: Checker, raw: unknown, scope: Scope, depth: number): void {
   bound(c, depth);
   const item = object(raw);
@@ -923,6 +1025,7 @@ function fromItem(c: Checker, raw: unknown, scope: Scope, depth: number): void {
     const name = fold(word(table.relname));
     const schema =
       table.schemaname === undefined ? undefined : fold(word(table.schemaname));
+    unnamedColumns(c, table.alias);
     const alias = table.alias
       ? fold(word(object(table.alias).aliasname))
       : undefined;
@@ -969,16 +1072,20 @@ function fromItem(c: Checker, raw: unknown, scope: Scope, depth: number): void {
         ),
       );
       if (value.raw.size) refuseRaw(c, value, "join");
+      refuseKey(c, value, "join");
     }
     return;
   }
   if (item.RangeSubselect) {
     const sub = object(item.RangeSubselect);
+    unnamedColumns(c, sub.alias);
     const alias = fold(word(object(sub.alias).aliasname));
+    // It reads the named steps of the select around it, and on DuckDB the
+    // FROM items before it, LATERAL written or not.
     const outputs = select(
       c,
       object(object(sub.subquery).SelectStmt),
-      sub.lateral ? scope : scope.parent,
+      scope,
       depth + 1,
       true,
     );
@@ -1054,6 +1161,13 @@ const position = (node: Obj, outputs: readonly Output[]) => {
   const found = typeof at === "number" ? outputs[at - 1] : undefined;
   return found?.value ?? unchecked("aql", "Refer to a selected column.");
 };
+// The keys of one GROUP BY item, through ROLLUP, CUBE and GROUPING SETS.
+const groupItems = (raw: unknown): Obj[] => {
+  const node = object(raw);
+  return node.GroupingSet
+    ? list(object(node.GroupingSet).content ?? []).flatMap(groupItems)
+    : [node];
+};
 // `named` outputs become a relation or the answer, read by name: a
 // duplicate name would let one column stand in for another.
 function select(
@@ -1122,9 +1236,11 @@ function select(
     if (statement.valuesLists) {
       const values = nested(c, statement.valuesLists, scope, "other", depth);
       if (values.raw.size) refuseRaw(c, values, "other");
+      refuseUnnamed(c, values);
     }
     outputs = [];
     scope.outputs = outputs;
+    const expressions: unknown[] = [];
     for (const entry of list(statement.targetList ?? [])) {
       const target = object(object(entry).ResTarget);
       const expression = object(target.val);
@@ -1145,6 +1261,7 @@ function select(
       const value = starred
         ? resolve(c, object(expression.ColumnRef), scope)
         : evaluate(c, expression, scope, "select", depth + 1);
+      expressions.push(expression);
       outputs.push({
         name:
           typeof target.name === "string" ? target.name : (named ?? "?column?"),
@@ -1158,25 +1275,38 @@ function select(
     }
     if (statement.whereClause)
       condition(c, statement.whereClause, scope, "where", depth + 1);
-    for (const raw of list(statement.groupClause ?? [])) {
-      const item = object(raw);
+    for (const item of list(statement.groupClause ?? []).flatMap(groupItems)) {
       const value =
         position(item, outputs) ?? evaluate(c, item, scope, "group", depth + 1);
       if (value.raw.size) {
         if (!value.bare) refuseRaw(c, value, "group");
         groupable(c, value);
       }
+      refuseKey(c, value, "group");
     }
     if (statement.havingClause)
-      condition(c, statement.havingClause, scope, "having", depth + 1);
+      presence(
+        c,
+        statement.havingClause,
+        scope,
+        outputs,
+        expressions,
+        depth + 1,
+      );
     const distinct = list(statement.distinctClause ?? []);
     if (distinct.length > 0) {
       if (distinct.every((item) => Object.keys(object(item)).length === 0))
-        for (const o of outputs) groupable(c, o.value);
+        for (const o of outputs) {
+          groupable(c, o.value);
+          refuseKey(c, o.value, "group");
+        }
       else
         for (const item of distinct) {
-          const value = evaluate(c, item, scope, "group", depth + 1);
+          const value =
+            position(object(item), outputs) ??
+            evaluate(c, item, scope, "group", depth + 1);
           if (value.raw.size) groupable(c, value);
+          refuseKey(c, value, "group");
         }
     }
     // A named window is checked like an inline OVER (L2): it may order or
@@ -1240,7 +1370,12 @@ export async function verifyMaskedPlan(
   sql: string,
   tags: PlanTags,
 ): Promise<MaskedOutput[]> {
-  const c: Checker = { tags, anyMasked: tags.masked.size > 0, nodes: 0 };
+  const c: Checker = {
+    tags,
+    anyMasked: tags.masked.size > 0,
+    nodes: 0,
+    kept: [],
+  };
   try {
     let tree: Awaited<ReturnType<typeof prePass>>;
     try {
@@ -1250,13 +1385,28 @@ export async function verifyMaskedPlan(
       return unchecked("aql", error.suggestion);
     }
     const statement = object(object(tree.stmts?.[0]?.stmt).SelectStmt);
-    return select(c, statement, undefined, 0, true).map(({ name, value }) => ({
+    const outputs = select(c, statement, undefined, 0, true);
+    // A step kept rows by an output the answer leaves out: the rows that are
+    // missing would tell what no tag of the answer decides.
+    const shown = new Set(outputs.flatMap(({ value }) => [...value.keeps]));
+    c.kept.forEach((value, index) => {
+      if (shown.has(index)) return;
+      refuseAggregate(
+        c,
+        value,
+        "masked_field_filter",
+        "Show the masked measure, or leave it out of the query.",
+      );
+      refuseSemantic(c, value, "having");
+    });
+    return outputs.map(({ name, value }) => ({
       name,
       masked: [...value.raw.keys()].sort(),
       aggregates: [...value.fns].sort(),
       reads: [...value.cols].sort(),
       yearKey: value.raw.size > 0 && yearOnly(c, value),
       computed: value.computed,
+      ...(value.keeps.size > 0 && { kept: true as const }),
     }));
   } catch (error) {
     if (!(error instanceof MaskRefusal) || error.tag === "")

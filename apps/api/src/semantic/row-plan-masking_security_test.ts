@@ -341,6 +341,8 @@ describe("the checker", () => {
         reads: [`${orders}.customer_id`],
         yearKey: false,
         computed: true,
+        // anfra keeps the rows that hold one of the two, so it must be shown.
+        kept: true,
       },
       {
         name: "q",
@@ -729,6 +731,141 @@ describe("a masked semantic field the api could not place (S3a-H4)", () => {
       await expect(
         verifyMaskedPlan(text, unplaced("allowed")),
       ).resolves.toBeDefined();
+  });
+  // anfra keeps a row of joined steps only where a measure is present:
+  // HAVING (<output>) IS NOT NULL. A null check over a CASE or a NULLIF tells
+  // on which side of a threshold each group is, so only that one passes. The
+  // measure is a tag's own aggregate on a column, or one no column shows.
+  const k = `"${orders}"."shipping_country_code"`;
+  const allowed = {
+    placed: tagged(
+      tagPolicy("pii", "A person.", { mask: "sha256", aggregates: "allowed" }),
+    ),
+    unplaced: unplaced("allowed"),
+  };
+  const hidden = {
+    placed: tagged(
+      tagPolicy("pii", "A person.", {
+        mask: "sha256",
+        aggregates: "count_only",
+      }),
+    ),
+    unplaced: tags,
+  };
+  const proofs = [
+    { name: "placed", measure: `count(${customer})`, tag: "pii" },
+    { name: "unplaced", measure: `sum(${total})`, tag: "salary" },
+  ] as const;
+  for (const { name, measure, tag } of proofs) {
+    const picked = `case when ${measure} > 100 then count(*) end`;
+    const nulled = `nullif(${measure}, 100)`;
+    const step = (value: string, having = "") =>
+      `with t as (select ${k} as k, ${value} as z ${from} group by 1 ${having})`;
+    const refused = {
+      case_dropped: `select ${k} as k ${from} group by 1 having (${picked}) is not null`,
+      nullif_dropped: `select ${k} as k ${from} group by 1 having (${nulled}) is not null`,
+      case_is_null: `select ${k} as k, ${picked} as z ${from} group by 1 having (${picked}) is null`,
+      nullif_negated: `select ${k} as k, ${nulled} as z ${from} group by 1 having not (${nulled} is not null)`,
+      other_threshold: `select ${k} as k, ${picked} as z ${from} group by 1 having (case when ${measure} > 101 then count(*) end) is not null`,
+      beside_an_output: `select ${k} as k, ${measure} as z ${from} group by 1 having (${measure}) is not null or (${nulled}) is not null`,
+      inside_a_comparison: `select ${k} as k, ${picked} as z ${from} group by 1 having ((${picked}) is not null) = true`,
+      // An output of its own step that the answer never shows.
+      inner_case: `${step(picked, `having (${picked}) is not null`)} select t.k as k from t group by 1`,
+      inner_nullif: `${step(nulled, `having (${nulled}) is not null`)} select t.k as k from t`,
+      inner_join: `${step(picked, `having (${picked}) is not null`)} select ${k} as k, count(*) as n ${from} inner join t on ${k} = t.k group by 1`,
+      inner_counted: `${step(picked, `having (${picked}) is not null`)} select count(t.z) as n from t`,
+      inner_in_expression: `${step(picked, `having (${picked}) is not null`)} select t.k as k, coalesce(t.z, 0) as z from t`,
+      two_steps: `${step(picked)}, u as (select t.k as k, max(t.z) as z from t group by 1 having (max(t.z)) is not null) select u.k as k from u`,
+      subquery: `select s.k as k from (select ${k} as k, ${picked} as z ${from} group by 1 having (${picked}) is not null) s`,
+    };
+    const ratio = (list: string) =>
+      `case when ${measure} in (${list}) then null else count(*) / ${measure} end`;
+    const shown = {
+      in_list: `select ${k} as k, ${ratio("0, 1")} as z ${from} group by 1 having (${ratio("0, 1")}) is not null`,
+      case: `select ${k} as k, ${picked} as z ${from} group by 1 having (${picked}) is not null`,
+      nullif: `select ${k} as k, count(*) / ${nulled} as z ${from} group by 1 having (count(*) / ${nulled}) is not null`,
+      any_of: `select ${k} as k, ${measure} as n, ${picked} as z ${from} group by 1 having (${measure}) is not null or (${picked}) is not null`,
+      inner: `${step(picked, `having (${picked}) is not null`)} select t.k as k, t.z as z from t where t.k is not null`,
+      two_steps: `${step(picked, `having (${picked}) is not null`)}, u as (select t.k as k, t.z as renamed from t) select u.k as k, u.renamed as z from u`,
+    };
+    it(`refuses a null check that compares a ${name} measure`, async () => {
+      for (const [shape, text] of Object.entries(refused)) {
+        await expect(
+          verifyMaskedPlan(text, hidden[name]),
+          shape,
+        ).rejects.toMatchObject({ code: "masked_field_filter", value: tag });
+        await expect(
+          verifyMaskedPlan(text, allowed[name]),
+          shape,
+        ).resolves.toBeDefined();
+      }
+      // A bare name in HAVING may be an output or a column.
+      await expect(
+        verifyMaskedPlan(
+          `select ${k} as k, ${picked} as z ${from} group by 1 having z is not null`,
+          hidden[name],
+        ),
+      ).rejects.toMatchObject({ code: "masked_field_use", value: tag });
+    });
+    it(`keeps rows by a ${name} measure the answer shows`, async () => {
+      for (const [shape, text] of Object.entries(shown))
+        await expect(
+          verifyMaskedPlan(text, hidden[name]),
+          shape,
+        ).resolves.toBeDefined();
+    });
+    it(`refuses a breakdown or a join key by a ${name} measure`, async () => {
+      for (const text of [
+        `${step(measure)} select count(*) as n from t group by t.z`,
+        `${step(picked)} select count(*) as n from t group by 1 + t.z`,
+        `${step(measure)} select t.z as z, count(*) as n from t group by 1`,
+        `${step(measure)} select distinct on (t.z) t.k as k from t`,
+        `${step(measure)} select s.k as k from (select distinct t.z as z, 1 as k from t) s`,
+        `${step(measure)}, u as (select 1 as z) select t.k as k from t join u using (z)`,
+        `${step(measure)}, u as (select t.z as z, count(*) as n from t group by grouping sets ((1))) select u.n as n from u`,
+        `${step(measure)}, u as (select t.z as z, count(*) as n from t group by rollup(1)) select u.n as n from u`,
+        // A star and VALUES carry no name to follow the measure by.
+        `${step(picked)}, u as (select * from t) select u.k as k from u where u.z is not null`,
+        `select v.x as x from (values ((select ${measure} ${from}))) v`,
+      ]) {
+        await expect(
+          verifyMaskedPlan(text, hidden[name]),
+          text,
+        ).rejects.toMatchObject({ code: "masked_field_use", value: tag });
+        await expect(
+          verifyMaskedPlan(text, allowed[name]),
+          text,
+        ).resolves.toBeDefined();
+      }
+    });
+  }
+  it("follows a masked column from a named step into a subquery in FROM", async () => {
+    const step = `with t as (select ${customer} as z ${from})`;
+    const text = `${step} select s.z as z from (select t.z as z from t) s`;
+    await expect(verifyMaskedPlan(text, hidden.placed)).resolves.toMatchObject([
+      { name: "z", masked: ["pii"] },
+    ]);
+    await expect(
+      verifyMaskedPlan(
+        `${step} select count(*) as n from (select 1 as one from t where t.z = '1') s`,
+        hidden.placed,
+      ),
+    ).rejects.toMatchObject({ code: "masked_field_filter", value: "pii" });
+    for (const renamed of [
+      `${step} select x.y as y from t as x(y)`,
+      `${step} select x.y as y from (select t.z as z from t) as x(y)`,
+    ])
+      await expect(
+        verifyMaskedPlan(renamed, hidden.placed),
+        renamed,
+      ).rejects.toMatchObject({ code: "masked_field_use" });
+    // DuckDB reads the FROM items before it without LATERAL.
+    await expect(
+      verifyMaskedPlan(
+        `${step} select s.y as y from t, (select t.z as y) s`,
+        hidden.placed,
+      ),
+    ).resolves.toMatchObject([{ name: "y", masked: ["pii"] }]);
   });
   const pickedBySum = `select max_by(k, n) as c from (select "${orders}"."shipping_country_code" as k, sum(${total}) as n ${from} group by 1) s`;
   it("refuses picking a row by any measure, as it refuses a sort", async () => {

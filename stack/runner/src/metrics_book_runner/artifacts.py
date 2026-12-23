@@ -576,12 +576,17 @@ def read_run_manifest(
 
 def retain(context: JobContext, root: int) -> None:
     # Keep published rollback candidates even if a later job failed, and the
-    # latest rollback target even after it has fallen outside the last three.
+    # latest rollback target even after it has fallen outside the last three. A
+    # records_refresh takes the place of the run it was built on, as it does in
+    # the warehouse (publish's replace_served), so each chain counts once.
     rows = context.connection.execute(
-        "select s.run_id::text from run_step s join run r on r.id = s.run_id "
+        "select run_id from (select distinct on (chain) run_id, chain from ("
+        "select s.id, s.run_id::text as run_id, "
+        "count(*) filter (where r.job <> 'records_refresh') over (order by s.id) "
+        "as chain from run_step s join run r on r.id = s.run_id "
         "where r.trigger <> 'bench' and s.kind = 'publish' "
-        "and s.name = 'publish' and s.status = 'passed' "
-        "group by s.run_id order by max(s.id) desc limit 3"
+        "and s.name = 'publish' and s.status = 'passed') published "
+        "order by chain desc, id desc) latest order by chain desc limit 3"
     ).fetchall()
     keep = {str(row[0]) for row in rows} | {context.run_id}
     rollback = context.connection.execute(

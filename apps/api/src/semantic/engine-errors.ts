@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
-import { aqlLiteral } from "@metrics-book/charts/page-queries";
+import { aqlEscaped } from "@metrics-book/charts/page-queries";
 
 /** EngineDetail as the REST schema and MCP output name it. */
 export const engineDetailShape = z
@@ -152,7 +152,9 @@ export function redactEngineText(
       value,
       value.replaceAll("'", "''"),
       JSON.stringify(value).slice(1, -1),
-      aqlLiteral(value)?.slice(1, -1) ?? value,
+      aqlEscaped(value),
+      // anfra may print a `$` without its escape.
+      aqlEscaped(value).replaceAll("\\$", "$"),
     ]),
   );
   for (const value of [...withheld].sort((a, b) => b.length - a.length))
