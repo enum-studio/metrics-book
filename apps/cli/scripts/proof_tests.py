@@ -13,8 +13,9 @@ files, which can take most of an hour. Each part runs in groups, one call each,
 because some groups cannot share one pytest call: stack/e2e's conftest stops a
 call that also collects stack/tests.
 
-Python files run with pytest -v -n 2, the form the release uses for the security
-files, so a proof is no slower than the gate it prepares for. The log names every
+Python files run with pytest -v -n 2 --dist loadgroup, the form the release uses
+for the security files, so a proof is no slower than the gate it prepares for and
+tests of one xdist_group stay on one worker. The log names every
 test, and when a group is quiet for 180 seconds it says so, with the last line,
 long before the proof's time limit.
 
@@ -180,6 +181,10 @@ def command_of(kind: str, root: str, files: list[str]) -> list[str]:
             "-v",
             "-n",
             "2",
+            # Without it pytest ignores xdist_group, and tests that share a
+            # container's name run side by side.
+            "--dist",
+            "loadgroup",
             "-p",
             "no:cacheprovider",
         ]

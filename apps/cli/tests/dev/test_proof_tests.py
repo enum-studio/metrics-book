@@ -47,6 +47,8 @@ def test_each_call_streams_test_names_and_vitest_runs_in_its_app() -> None:
     assert run[:4] == ["uv", "run", "--frozen", "pytest"]
     assert "-v" in run
     assert run[run.index("-n") + 1] == "2"
+    # Tests marked with one xdist_group share a container's name.
+    assert run[run.index("--dist") + 1] == "loadgroup"
     assert proof_tests.command_of("vitest", "apps/api", ["src/x.test.ts"]) == [
         "pnpm",
         "--dir",

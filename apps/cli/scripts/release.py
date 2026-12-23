@@ -144,8 +144,8 @@ RULES = {
     SECURITY_RUNS_MISSING: (
         "Every test of every security file of a changed area passes on the release "
         "commit.",
-        "Run the files in value.required with pytest -v -n 2 or Vitest on this "
-        "commit, and pass each result folder as --results.",
+        "Run the files in value.required with pytest -v -n 2 --dist loadgroup "
+        "or Vitest on this commit, and pass each result folder as --results.",
     ),
     NO_PREVIOUS_TAG: ("A release has a previous tag.", "Fetch the tags."),
     CHECKS_NOT_GREEN: (
