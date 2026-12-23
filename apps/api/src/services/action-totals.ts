@@ -4,6 +4,7 @@ import type { CountedTotals, Refused } from "../access/action-decide.js";
 import { typedValue } from "../access/action-question.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
+import { sumOf } from "./action-limits.js";
 import { pressHeld } from "./action-send.js";
 import { recordRefusal } from "./record-refusal.js";
 import { ServiceError, unavailable } from "./service-error.js";
@@ -128,6 +129,27 @@ const counted = (
     const unit = unitOf(action, name, units);
     return rows.find((each) => each.total === name && each.unit === unit);
   });
+
+/**
+ * The totals of one press where a test says what counted before it, in the unit of
+ * that press. A total it says nothing of held nothing. No database is asked.
+ */
+export function totalsAfter(
+  action: CatalogAction,
+  before: Readonly<Record<string, number>>,
+  press: Counting,
+): CountedTotals {
+  const adds = added(action, [press]);
+  if (adds.refused !== undefined) return adds;
+  return {
+    totals: Object.fromEntries(
+      adds.totals.map(({ name, amounts }) => [
+        name,
+        sumOf([String(before[name] ?? 0), ...amounts]),
+      ]),
+    ),
+  };
+}
 
 /**
  * What one press holds of its action's totals. It is reserved before the policy
