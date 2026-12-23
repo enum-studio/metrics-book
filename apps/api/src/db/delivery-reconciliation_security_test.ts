@@ -37,12 +37,12 @@ async function transaction(work: (client: pg.PoolClient) => Promise<void>) {
     client.release();
   }
 }
-async function enqueue(client: pg.PoolClient, action: string) {
+async function enqueue(client: pg.PoolClient, action: string, caller = "test") {
   await client.query("set local role api_rw");
   const result = await client.query<{ id: string }>(
-    `select public.action_send_enqueue($1,'crm','create_task','42','{}','person','test',
+    `select public.action_send_enqueue($1,'crm','create_task','42','{}','person',$4,
        array['admin'],'browser',null,null,$2,'shop','[]',$3,'shop.order','shop.order_id',array['shop']) as id`,
-    [action, randomUUID(), OPERATION],
+    [action, randomUUID(), OPERATION, caller],
   );
   await client.query("reset role");
   const id = result.rows[0]?.id;
@@ -489,7 +489,9 @@ it("lets a channel message that was lost before its release go again, and ends o
 
 it("bounds one pass to 100 actions and keeps the remaining rows pending for the next pass", async () => {
   await transaction(async (client) => {
-    for (let index = 0; index < 101; index++) await enqueue(client, "removed");
+    // One caller has at most 20 waiting, so these are of several.
+    for (let index = 0; index < 101; index++)
+      await enqueue(client, "removed", `caller_${String(index % 6)}`);
     expect(await reconcile(client)).toBe(100);
     expect(await reconcile(client)).toBe(1);
     expect(await reconcile(client)).toBe(0);

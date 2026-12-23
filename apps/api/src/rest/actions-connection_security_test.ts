@@ -433,7 +433,10 @@ it.each([
   [
     "a suspended person",
     (id: string) =>
-      migrator.query('update "user" set banned=true where id=$1', [id]),
+      migrator.query(
+        'update "user" set banned=true,ban_reason=$2 where id=$1',
+        [id, "Test suspension"],
+      ),
   ],
   [
     "a person who lost a role they sent with",

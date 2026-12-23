@@ -261,14 +261,19 @@ def test_a_send_of_a_suspended_person_ends_and_the_next_one_leaves(
             "('stands_by@example.com','oidc','{admin}','fixture','stands_by',now())"
         )
         waiting = enqueue(connection, descriptor.digest)
-        connection.execute("update \"user\" set banned=true where id='action_fixture'")
+        connection.execute(
+            "update \"user\" set banned=true,ban_reason='Test suspension' "
+            "where id='action_fixture'"
+        )
         deliver_pending(connection, root, waiting, credentials)
         assert transport.requests == []
         assert connection.execute(
             "select status,reason from action_send where id=%s", (waiting,)
         ).fetchone() == ("failed", "access_changed")
         assert next_pending(connection) is None
-        connection.execute("update \"user\" set banned=false where id='action_fixture'")
+        connection.execute(
+            "update \"user\" set banned=false,ban_reason=null where id='action_fixture'"
+        )
         following = enqueue(connection, descriptor.digest)
         assert deliver_pending(connection, root, following, credentials)
         assert len(transport.requests) == 1
