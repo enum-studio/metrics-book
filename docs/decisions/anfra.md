@@ -139,7 +139,9 @@ So the api sends an `is` filter with one value as a condition
 (`apps/api/src/semantic/one-value-filter.ts`), under all of these conditions:
 
 - The field is declared `type: 'text'`, so the value can only be compared as text.
-- The value has an AQL literal of at most 4,096 bytes. `aqlLiteral` writes it, with its escapes.
+- The value has an AQL literal. `aqlLiteral` writes it, with its escapes.
+- The gate before anfra takes the condition: at most 4,096 bytes, and nothing that reads like
+  a call that can grow without a limit. "Open space (large)" stays a filter for that.
 - No row rule applies to the reader. A rule is a filter too, and its proof reads the joins.
 
 Several values keep the `LEFT JOIN` as a condition too, so they stay a filter. So does every other
@@ -1610,7 +1612,9 @@ What the core does:
    is called, all fields of one request under one step budget, and the
    refusal names the field (`input.conditions[0].expr`). A filter's `values`
    are data anfra compares with, so they are not read as AQL: a value may
-   hold quotes or the word "space". `/core.query.compile` is not scanned: it
+   hold quotes or the word "space". The one value the api itself moves into a
+   condition ("One picked value goes to anfra as a condition") is scanned, and
+   stays a filter where the scan would refuse it. `/core.query.compile` is not scanned: it
    builds SQL and never runs it. A field added to the input schema is read
    too, because the test lists every string field.
 

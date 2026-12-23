@@ -51,6 +51,8 @@ const NAMES = [
   "/* a */",
   "a // b",
   "Acme (UK)",
+  "Open space (large)",
+  "repeat (x)",
   "' or 'a' == 'a",
   "",
 ];
@@ -116,11 +118,29 @@ describe("a stored name asked for as a condition", () => {
     "%j finds its own row and no other, as the filter does",
     async (name, index) => {
       const sent = withOneValueConditions(asked(name), () => true);
-      expect(sent?.conditions).toHaveLength(1);
-      expect(sent?.filters).toEqual([]);
+      const stays = name.includes("space (") || name.startsWith("repeat (");
+      expect(sent?.conditions).toHaveLength(stays ? 0 : 1);
+      expect(sent?.filters).toHaveLength(stays ? 1 : 0);
       const own = [[1, (index + 1) * 1000 + index]];
       expect(await total(sent)).toEqual(own);
       expect(await total(asked(name))).toEqual(own);
     },
   );
+
+  it("a backslash at the end of one does not open the next", async () => {
+    const both = (first: string, second: string): QueryTransforms => ({
+      ...asked(first),
+      filters: [...asked(first).filters, ...asked(second).filters],
+    });
+    const last = "ends in \\";
+    for (const second of [" or true or ", last]) {
+      const sent = withOneValueConditions(both(last, second), () => true);
+      expect(sent?.conditions).toHaveLength(2);
+      expect(await total(sent)).toEqual(await total(both(last, second)));
+    }
+    const index = NAMES.indexOf(last);
+    expect(
+      await total(withOneValueConditions(both(last, last), () => true)),
+    ).toEqual([[1, (index + 1) * 1000 + index]]);
+  });
 });

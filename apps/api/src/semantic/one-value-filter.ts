@@ -1,5 +1,5 @@
 import { literalOf } from "../services/filter-literal.js";
-import { AQL_LITERAL_MAX_BYTES } from "./aql-literals.js";
+import { AQL_LITERAL_MAX_BYTES, wideAqlTexts } from "./aql-literals.js";
 import type { QueryTransforms } from "./query-input.js";
 
 const FIELD = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u;
@@ -11,7 +11,8 @@ const MAX_CONDITIONS = 100;
 
 /** `field == 'value'`, or null for a value no literal can hold. */
 function written(field: string, value: string): string | null {
-  const literal = literalOf(value, "text");
+  // Half of a pair is text in a filter's values, and refused in a condition.
+  const literal = value.isWellFormed() ? literalOf(value, "text") : null;
   return literal === null ? null : `${field} == ${literal}`;
 }
 
@@ -30,6 +31,16 @@ export function oneValueCondition(
   );
   return written(field, value) === expr ? { field, value } : undefined;
 }
+
+/**
+ * Whether the gate before anfra (engine.ts admit) refuses the condition. It
+ * reads one as AQL: longer than one constant may be, or a name such as "Open
+ * space (large)", which holds what looks like a call of `space`. The same
+ * value in a filter is data, so it stays there.
+ */
+const refusedAsAql = (expr: string) =>
+  Buffer.byteLength(expr, "utf8") > AQL_LITERAL_MAX_BYTES ||
+  wideAqlTexts([{ field: "expr", text: expr }]) !== undefined;
 
 /**
  * The input as anfra is sent it: an `is` filter with one value on a text field
@@ -72,8 +83,7 @@ export function withOneValueConditions(
     if (
       expr === null ||
       conditions.length >= MAX_CONDITIONS ||
-      // A longer condition is read for wide constants, which a filter is not.
-      Buffer.byteLength(expr, "utf8") > AQL_LITERAL_MAX_BYTES
+      refusedAsAql(expr)
     )
       filters.push(filter);
     else conditions.push({ expr });

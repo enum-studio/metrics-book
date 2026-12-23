@@ -3,7 +3,7 @@ import {
   oneValueCondition,
   withOneValueConditions,
 } from "./one-value-filter.js";
-import type { QueryTransforms } from "./query-input.js";
+import { queryTransforms, type QueryTransforms } from "./query-input.js";
 
 const text = (field: string) =>
   field === "partners.team" || field === "partners.manager";
@@ -108,6 +108,37 @@ describe("a value stays a value", () => {
       const asked = input([is("partners.team", value)]);
       expect(withOneValueConditions(asked, text)).toBe(asked);
     }
+  });
+
+  it("a name the gate would read as a call stays a filter", () => {
+    for (const value of [
+      "Open space (large)",
+      "The Space (Dubai)",
+      "repeat (x)",
+      "lpad(",
+    ]) {
+      const asked = input([is("partners.team", value)]);
+      expect(withOneValueConditions(asked, text), value).toBe(asked);
+    }
+    // The word alone is no call.
+    expect(
+      withOneValueConditions(input([is("partners.team", "Open space")]), text)
+        ?.filters,
+    ).toEqual([]);
+  });
+
+  it("half of a pair stays a filter, which may hold it", () => {
+    const asked = input([is("partners.team", "a\ud800")]);
+    expect(withOneValueConditions(asked, text)).toBe(asked);
+  });
+
+  it("what it writes is an input the gate takes, and it changes nothing twice", () => {
+    const sent = withOneValueConditions(
+      input([is("partners.team", "O'Brien \\ ${x}")]),
+      text,
+    );
+    expect(queryTransforms.parse(sent)).toEqual(sent);
+    expect(withOneValueConditions(sent, text)).toBe(sent);
   });
 
   it("a field that is not plainly named stays a filter", () => {
