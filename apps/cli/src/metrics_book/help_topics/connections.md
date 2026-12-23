@@ -31,9 +31,9 @@ a body. A `GET` counts as a call that only reads, and every other method as one 
 something. Two entries say otherwise: `reads: true` on a `POST` that only reads, as a GraphQL
 query does, and `reads: false` on a `GET` that changes something, as some older services
 have. Write either only where it is true, since the service is not asked. An action with
-`does: read` may use only operations that read. One that creates, updates or deletes is
-refused where its one operation is a `GET` without `reads: false`, or where everything its
-handler uses only reads. `mb help actions` explains what an action may do.
+`does: read` may use only operations that read, and one that creates, updates or deletes
+must use at least one operation that writes. `mb help actions` explains what an action may
+do.
 
 ```yaml
 allow:
