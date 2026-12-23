@@ -35,7 +35,7 @@ export type Asker = {
 const DECIMAL = /^-?[0-9]+(\.[0-9]+)?$/u;
 
 /** A typed value as a policy meets it. Undefined where the type is another. */
-function typedValue(
+export function typedValue(
   type: CatalogAction["fields"][number]["type"],
   value: unknown,
 ): AttributeValue | undefined {
@@ -48,6 +48,63 @@ function typedValue(
   }
   if (type === "bool") return typeof value === "boolean" ? value : undefined;
   return typeof value === "string" ? value : undefined;
+}
+
+/** The columns that say what a field of the action counts, each once. */
+const unitColumns = (action: CatalogAction): Set<string> =>
+  new Set(
+    action.fields.flatMap(({ unit }) =>
+      typeof unit === "object" ? [unit.column] : [],
+    ),
+  );
+
+/**
+ * A row as the policy and the units read it. A column that is a unit stands
+ * trimmed and in capitals, so " eur" and "EUR" are one currency to a rule, a
+ * limit and a total. An empty one is missing.
+ */
+function rowAsRead(
+  action: CatalogAction,
+  row: Readonly<Record<string, AttributeValue>>,
+): Record<string, AttributeValue> {
+  const columns = unitColumns(action);
+  return Object.fromEntries(
+    Object.entries(row).flatMap(([name, value]) => {
+      if (!columns.has(name) || typeof value !== "string")
+        return [[name, value]];
+      const unit = value.trim().toUpperCase();
+      return unit === "" ? [] : [[name, unit]];
+    }),
+  );
+}
+
+/**
+ * What each number the policy decides on counts, by field, and each that a total
+ * sums: the unit the action says, or the one its row says, and never something
+ * typed. Null where a column of units is empty, masked or no text, since a number
+ * would then count nothing.
+ */
+export function unitsOf(
+  action: CatalogAction,
+  row: Readonly<Record<string, AttributeValue>>,
+): Record<string, string> | null {
+  const read = rowAsRead(action, row);
+  const units: Record<string, string> = {};
+  const summed = Object.values(action.totals ?? {}).flatMap((total) =>
+    "sum" in total ? [total.sum] : [],
+  );
+  for (const field of action.fields) {
+    if (field.unit === undefined) continue;
+    const unit =
+      typeof field.unit === "string" ? field.unit : read[field.unit.column];
+    if (typeof unit !== "string") return null;
+    if (
+      action.decide_on?.fields?.includes(field.name) === true ||
+      summed.includes(field.name)
+    )
+      units[field.name] = unit;
+  }
+  return units;
 }
 
 /**
@@ -67,6 +124,8 @@ export function submitQuestion(
   asker: Asker,
   typed: Readonly<Record<string, unknown>>,
   row: Readonly<Record<string, AttributeValue>>,
+  /** Each running total with this press in it. One that is left out refuses. */
+  counted: Readonly<Record<string, number>> = {},
 ): Question {
   // A caller without an address has none, whatever they were assigned.
   const assigned: Record<string, AttributeValue> = { ...principal.attributes };
@@ -79,6 +138,11 @@ export function submitQuestion(
         ? typedValue(declared.type, typed[name])
         : undefined;
     if (value !== undefined) fields[name] = value;
+  }
+  const totals: Record<string, AttributeValue> = {};
+  for (const name of action.decide_on?.totals ?? []) {
+    const total = Object.hasOwn(counted, name) ? counted[name] : undefined;
+    if (total !== undefined) totals[name] = total;
   }
   const { target } = action;
   const connection =
@@ -111,11 +175,27 @@ export function submitQuestion(
         ...(action.entity !== undefined && { entity: action.entity }),
         ...(connection !== undefined && { connection }),
         fields,
-        row: { ...row },
+        row: rowAsRead(action, row),
+        // An action without a total is asked about as before.
+        ...(action.totals !== undefined && { totals }),
       },
     },
     action: "submit",
   };
+}
+
+/**
+ * The same question before anything is typed: the fields stay open, and so does
+ * the row until one is in hand (`Authorizer.plan`). What a write to a record
+ * does is open too: only the request says whether it creates, changes or hides.
+ */
+export function openQuestion(question: Question, rowKnown: boolean): Question {
+  const { row, ...known } = question.resource.attr;
+  delete known.fields;
+  delete known.totals;
+  if (known.target_kind === "records") delete known.does;
+  if (rowKnown && row !== undefined) known.row = row;
+  return { ...question, resource: { ...question.resource, attr: known } };
 }
 
 /** The longest sentence a refusal passes on. */

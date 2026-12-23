@@ -1076,6 +1076,8 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0156_action_sends",
           "0157_action_release",
           "0158_assigned_numbers",
+          "0159_action_totals",
+          "0160_action_units",
         ]);
         const migrationHashes = await Promise.all(
           allEntries.map(async ({ tag }) => ({
@@ -1195,6 +1197,23 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           ).rows[0]?.inserts;
         expect(await intentInserts()).toBe(false);
         const afterDown: Record<string, () => Promise<void>> = {
+          "0160_action_units": async () => {
+            const { rows } = await upgrade.query(
+              `select (select count(*)::int from information_schema.columns where table_schema='public'
+                    and table_name='action_send' and column_name='decided_units') as columns,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and proname='action_send_enqueue' and pronargs=22) as enqueues`,
+            );
+            expect(rows).toEqual([{ columns: 0, enqueues: 0 }]);
+          },
+          "0159_action_totals": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.action_total') as relation,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and starts_with(proname,'action_total_')) as functions`,
+            );
+            expect(rows).toEqual([{ relation: null, functions: 0 }]);
+          },
           "0158_assigned_numbers": async () => {
             const { rows } = await upgrade.query(
               `select access_valid_attributes('{"limit":1000}') as number, access_valid_attributes('{"markets":["DK"]}') as list`,
@@ -1415,6 +1434,8 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
         }
         // Every check above ran, in down order: a skipped down file fails here.
         expect(ran).toEqual([
+          "0160_action_units",
+          "0159_action_totals",
           "0158_assigned_numbers",
           "0157_action_release",
           "0107_record_budget_splits",

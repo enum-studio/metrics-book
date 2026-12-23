@@ -211,6 +211,21 @@ it("answers a hidden action exactly like a missing action, including for admin",
     expect(await body(hidden)).toEqual(await body(missing));
   }
 });
+it("answers a question about limits with a NUL alike for a hidden and an absent action", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  for (const query of ["metric=%00", "entity_key=a%00", "metric=net_sales"]) {
+    const [hidden, absent] = await Promise.all(
+      ["annotation", "absent"].map(async (name) => {
+        const response = await from(app, `/api/v1/actions/${name}?${query}`, {
+          headers: { cookie },
+        });
+        return [response.status, await body(response)] as const;
+      }),
+    );
+    expect(hidden).toEqual(absent);
+    expect(hidden?.[0]).toBe(query.includes("%00") ? 400 : 404);
+  }
+});
 it("requires query on the dataset containing the entity, whose name differs from its model", async () => {
   const payload = createBody();
   const response = await post(

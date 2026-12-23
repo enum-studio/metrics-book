@@ -74,6 +74,8 @@ export type AuditEvent = {
     policy: string;
     fields: readonly string[];
     row: readonly string[];
+    /** The running totals, only where the action has one. */
+    totals?: readonly string[];
   };
 };
 const SECRET_ACTIONS = ["list_secrets", "read_secret_hints"];
@@ -351,6 +353,7 @@ function after({
               policy: submitted.policy,
               fields: submitted.fields,
               row: submitted.row,
+              ...(submitted.totals && { totals: submitted.totals }),
             },
           }),
           ...(masking && {

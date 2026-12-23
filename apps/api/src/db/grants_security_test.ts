@@ -3249,6 +3249,36 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ],
     true,
     "pg_catalog, pg_temp",
+    [],
+  ],
+  [
+    "action_send_enqueue",
+    [
+      "text",
+      "text",
+      "text",
+      "text",
+      "jsonb",
+      "text",
+      "text",
+      "text[]",
+      "text",
+      "text",
+      "text",
+      "uuid",
+      "text",
+      "jsonb",
+      "text",
+      "text",
+      "text",
+      "text[]",
+      "uuid",
+      "integer",
+      "boolean",
+      "jsonb",
+    ],
+    true,
+    "pg_catalog, pg_temp",
     ["api_rw"],
   ],
   [
@@ -3328,6 +3358,51 @@ const PAGE_DELIVERY_FUNCTIONS = [
     true,
     "pg_catalog, pg_temp",
     ["sync_grant_consumer"],
+  ],
+  ["action_total_drop", ["uuid[]"], true, "pg_catalog, pg_temp", ["api_rw"]],
+  [
+    "action_total_lock",
+    ["text", "text", "text", "text", "boolean"],
+    false,
+    "pg_catalog, pg_temp",
+    [],
+  ],
+  [
+    "action_total_of_send",
+    ["uuid", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "action_total_reserve",
+    ["text", "text", "text", "uuid", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "action_total_settle",
+    ["uuid[]", "uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "action_total_used",
+    [
+      "text",
+      "text",
+      "text",
+      "text",
+      "text",
+      "boolean",
+      "integer",
+      "timestamp with time zone",
+    ],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
   ],
   [
     "alert_channel_approve",
@@ -3638,7 +3713,7 @@ async function pageDeliveryFunctionPrivileges(session: pg.PoolClient) {
           from aclexplode(coalesce(proacl,acldefault('f',proowner)))
           where privilege_type='EXECUTE' and grantee<>proowner order by 1) as grantees
         from pg_proc where pronamespace='public'::regnamespace and
-          (starts_with(proname,'action_send_') or starts_with(proname,'alert_channel_') or starts_with(proname,'alert_message_') or starts_with(proname,'notification_')
+          (starts_with(proname,'action_send_') or starts_with(proname,'action_total_') or starts_with(proname,'alert_channel_') or starts_with(proname,'alert_message_') or starts_with(proname,'notification_')
           or starts_with(proname,'page_export_') or proname in ('alert_follow_up_explain','alert_personal_limit','alert_rule_reset','record_apply_unchecked','page_preview_observe_catalog','declared_fields_problem','delivery_reconcile','expire_page_exports','record_fields_problem'))
         order by proname,pronargs,proargtypes`,
     )
@@ -3663,6 +3738,7 @@ it.each([
   ],
   ["action_send_grant", [["backup_reader", ["SELECT"]]]],
   ["action_send_result", [["backup_reader", ["MAINTAIN"]]]],
+  ["action_total", [["backup_reader", ["SELECT"]]]],
   ["delivery_configuration", [["backup_reader", ["SELECT"]]]],
   [
     "action_send_pending",

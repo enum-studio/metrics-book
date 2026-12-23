@@ -84,7 +84,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     assert wire.operation("ops_queries").method == "GET"
     sync_operations = {"list_syncs", "sync_status", "sync_run", "sync_discard"}
     assert sync_operations <= operations
-    action_operations = {"run_action", "get_action_send"}
+    action_operations = {"run_action", "get_action_limits", "get_action_send"}
     assert action_operations <= operations
     record_operations = {"list_records", "find_records", "get_record_history"}
     assert record_operations <= operations

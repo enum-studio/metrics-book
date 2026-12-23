@@ -9,6 +9,7 @@ from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
 
+from metrics_book.brand.check import CURRENCIES
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.project import ProjectError
@@ -70,7 +71,7 @@ from metrics_book.project.writes import (
 from metrics_book.secrets.errors import SecretsError
 from metrics_book.secrets.manifest import read_entries
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField
-from metrics_book.semantic_rules.rules import Problem
+from metrics_book.semantic_rules.rules import UNITS, Problem
 from metrics_book.semantic_rules.terms import Document, read_document
 from metrics_book.templates.library import MANIFEST as TEMPLATE_MANIFEST
 
@@ -1099,6 +1100,148 @@ def check_writes(
                 ),
             )
 
+    def check_totals(
+        d: WriteDefinition, totals: dict[str, dict[str, Any]], asked: list[str]
+    ) -> set[str]:
+        """Each total is asked about, and nothing typed can lower it or count as
+        nothing. Gives the fields that are summed."""
+        for name in sorted(set(totals) - set(asked)):
+            refuse(
+                d,
+                "decide_on_missing",
+                "decide_on.totals",
+                name,
+                f"totals declares {name}, and decide_on.totals does not list it, so "
+                "it limits nothing",
+                f"Add {name} under decide_on.totals, and compare "
+                f"R.attr.totals.{name} in the policy.",
+            )
+        for name in sorted(set(asked) - set(totals)):
+            refuse(
+                d,
+                "total_invalid",
+                "decide_on.totals",
+                name,
+                "decide_on.totals names totals of this action",
+                nearest(name, totals, "Declare it under totals, or remove the name."),
+            )
+        fields = {field["name"]: field for field in d.document["fields"]}
+        summed = {each["sum"]: name for name, each in totals.items() if "sum" in each}
+        for field, name in summed.items():
+            given = fields.get(field, {})
+            if (
+                given.get("type") != "number"
+                or not given.get("required", False)
+                or given.get("min", -1) < 0
+            ):
+                refuse(
+                    d,
+                    "total_invalid",
+                    f"totals.{name}.sum",
+                    field,
+                    "A total sums a number field with required: true and min: 0 or "
+                    "more, or a press could take from it or count as nothing",
+                    f"Declare {{name: {field}, type: number, min: 0, required: true}} "
+                    "under fields."
+                    if field in fields
+                    else nearest(field, fields, f"Declare {field} under fields."),
+                )
+        return set(summed)
+
+    def check_units(d: WriteDefinition, columns: set[str], summed: set[str]) -> None:
+        """A number a policy decides on, itself or as a total, says what it counts:
+        1,000 of nothing is no limit anybody can read."""
+        doc = d.document
+        asked = {*doc.get("decide_on", {}).get("fields", []), *summed}
+        words = [word for word in UNITS if word != "money"]
+        for field in doc["fields"]:
+            at = f"fields.{field['name']}.unit"
+            unit = field.get("unit")
+            if unit is None:
+                if field["type"] == "number" and field["name"] in asked:
+                    refuse(
+                        d,
+                        "unit_missing",
+                        at,
+                        "missing",
+                        "A number a policy decides on or a total sums says its unit",
+                        "Add unit: EUR or another currency, one of "
+                        f"{', '.join(words)}, or {{column: <column under "
+                        "decide_on.row>} where each row says it.",
+                    )
+            elif isinstance(unit, dict):
+                column = unit["column"]
+                if column not in columns:
+                    refuse(
+                        d,
+                        "unit_unknown",
+                        at,
+                        column,
+                        "A unit from the row names a column under decide_on.row, never "
+                        "a field somebody types",
+                        nearest(
+                            column,
+                            columns,
+                            f"List <model>.{column} under decide_on.row.",
+                        ),
+                    )
+                    continue
+                for record, action in unit_writers(doc, column):
+                    refuse(
+                        d,
+                        "unit_editable",
+                        at,
+                        column,
+                        "Whoever is held to a limit does not choose what it counts",
+                        f"{action} lets the same roles write {column} of {record}. "
+                        "Take the unit from a column they cannot write, or give the "
+                        "two actions different roles.",
+                        severity="warning",
+                    )
+            elif unit == "money":
+                refuse(
+                    d,
+                    "unit_unknown",
+                    at,
+                    unit,
+                    "money does not say which currency",
+                    "Write the currency, such as unit: EUR, or {column: "
+                    "currency_code} where each row says it.",
+                )
+            elif unit not in words and unit not in CURRENCIES:
+                refuse(
+                    d,
+                    "unit_unknown",
+                    at,
+                    unit,
+                    f"A unit is one of {', '.join(words)}, or an ISO 4217 code",
+                    unit.upper()
+                    if unit.upper() in CURRENCIES
+                    else "Write the currency's ISO 4217 code, such as EUR."
+                    if re.fullmatch("[A-Za-z]{3}", unit)
+                    else nearest(unit, words, "Write unit: count, or EUR."),
+                )
+
+    def unit_writers(doc: dict[str, Any], column: str) -> list[tuple[str, str]]:
+        """The record types about the same thing with a field of the column's name,
+        each with an action by which one of these roles writes it."""
+        entity = dimensions.get(str(doc.get("entity")))
+        model = (entity.model or entity.owner) if entity else None
+        found = []
+        for other in definitions["actions"].values():
+            record = records.get(other.document["target"].get("records", ""))
+            if record is None or not set(other.document["roles"]) & set(doc["roles"]):
+                continue
+            about = dimensions.get(str(record.document.get("entity")))
+            if (
+                model is not None
+                and about is not None
+                and (about.model or about.owner) == model
+                and any(f["name"] == column for f in other.document["fields"])
+            ):
+                found.append((record.name, other.name))
+        return found
+
     def check_decide_on(d: WriteDefinition) -> None:
         """What the action tells its policy is its own, and exactly what it reads."""
         doc = d.document
@@ -1116,6 +1259,8 @@ def check_writes(
                     "decide_on.fields names fields of this action",
                     nearest(name, declared, "Declare the field, or remove the name."),
                 )
+        totals = doc.get("totals", {})
+        summed = check_totals(d, totals, asked.get("totals", []))
         if columns and starts_from_nothing(doc):
             refuse(
                 d,
@@ -1175,6 +1320,7 @@ def check_writes(
                 f"Declare one primary_key: true dimension in {model}, or remove "
                 "decide_on.row.",
             )
+        check_units(d, named, summed)
         if "policy" not in doc:
             return
         name = doc["policy"]
@@ -1193,11 +1339,34 @@ def check_writes(
             return
         if read.faults:
             return  # Each is named on the policy's own file.
+        units = {
+            field["unit"]["column"]
+            for field in doc["fields"]
+            if isinstance(field.get("unit"), dict)
+        }
+        for column, text in sorted(read.texts):
+            if column in units and text != (unit := text.strip().upper()):
+                refuse(
+                    d,
+                    "unit_unknown",
+                    f"decide_on.row.{column}",
+                    text,
+                    f"{file} compares R.attr.row.{column} with "
+                    f"{json.dumps(text, ensure_ascii=False)}, and "
+                    "the policy meets a unit trimmed and in capitals, so they are "
+                    "never equal",
+                    f"Write {json.dumps(unit, ensure_ascii=False)} in {file}.",
+                )
         listed = {("fields", each) for each in typed}
         listed |= {("row", each.rsplit(".", 1)[1]) for each in columns}
-        for kind, value in sorted(read.reads - listed):
+        listed |= {("totals", each) for each in asked.get("totals", [])}
+        # A total that is declared and not listed is named by check_totals.
+        named_already = {("totals", each) for each in totals}
+        for kind, value in sorted(read.reads - listed - named_already):
             if kind == "row":
                 add = f"Add {model or '<model>'}.{value} under decide_on.row"
+            elif kind == "totals":
+                add = f"Declare {value} under totals and list it in decide_on.totals"
             elif value in declared:
                 add = f"Add {value} under decide_on.fields"
             else:
@@ -1217,9 +1386,35 @@ def check_writes(
                 f"decide_on.{kind}",
                 value,
                 f"decide_on lists {value}, which {file} never reads",
-                f"Remove {value} from decide_on.{kind}, or read "
+                f"Remove {value} from decide_on.{kind}"
+                f"{' and from totals' if kind == 'totals' else ''}, or read "
                 f"R.attr.{kind}.{value} in {file}.",
             )
+        if (
+            written is not None
+            and written.name == "budget"
+            and "explanation" not in doc["target"]
+        ):
+            # Up to 400 budgets are sent together, and each is asked about.
+            for field in doc["fields"]:
+                amount = field["name"]
+                if (
+                    field["type"] == "number"
+                    and ("fields", amount) in read.reads
+                    and amount not in summed
+                ):
+                    refuse(
+                        d,
+                        "batch_unlimited",
+                        "totals",
+                        amount,
+                        f"{file} limits {amount} of each budget, and one request may "
+                        "send 400 of them",
+                        f"Add totals: {{planned: {{sum: {amount}, per: person, "
+                        "within: 1d}}, list planned in decide_on.totals and compare "
+                        f"R.attr.totals.planned in {file}.",
+                        severity="warning",
+                    )
         answers = tested_answers(root.parent, name)
         for answer, word in ((ALLOW, "allowed"), (DENY, "refused")):
             if answer not in answers:

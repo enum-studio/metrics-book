@@ -41,7 +41,7 @@ _LITERAL = re.compile(r"""\s*(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')\s*""")
 _RESOURCE = re.compile(r"(?<![\w.])(?:R|request\.resource)(?!\w)((?:\.\w+)*)")
 # `.R` with nothing before the dot is R itself, and `request` alone holds it.
 _LEADING_DOT = re.compile(
-    r"""(?:(?<![\w\s)\]}"])|(?<!\w)in)\s*\.\s*(?:R|request)(?!\w)"""
+    r"""(?:(?<![\w\s)\]}"])|(?<!\w)in)\s*\.\s*(?:R|P|request)(?!\w)"""
 )
 _WHOLE_REQUEST = re.compile(
     r"(?<![\w.])request(?!\w)(?!\.(?:resource|principal)(?!\w))"
@@ -50,11 +50,22 @@ _WHOLE_REQUEST = re.compile(
 _PRINCIPAL = re.compile(
     r"(?<![\w.])(?:P|request\.principal)\.(?:attr\.([A-Za-z_]\w*)|id(?!\w))"
 )
-_ASKED = r"(?:R|request\.resource)\.attr\.(?:fields|row)\.\w+"
+# The person, to hold every read of their values to one that names the value.
+_PERSON = re.compile(r"(?<![\w.])(?:P|request\.principal)(?!\w)((?:\.\w+)*)")
+_ASKED = r"(?:R|request\.resource)\.attr\.(?:fields|row|totals)\.\w+"
 _HELD = r"(?:P|request\.principal)\.attr\.(\w+)"
-# A typed value or a column against an assigned value, by which one stands first.
+# A typed value, a column or a total against an assigned value, by which one stands
+# first.
 _ASKED_FIRST = re.compile(rf"{_ASKED}\s*([<>])=?\s*{_HELD}")
 _HELD_FIRST = re.compile(rf"{_HELD}\s*([<>])=?\s*{_ASKED}")
+# A column against text, where each text stands as its number in quotes. A value that
+# something is done to, by a call or a +, is not the column or the text itself.
+_COLUMN = r"(?<![\w.+])(?:R|request\.resource)\.attr\.row\.(\w+)(?![\w.(\[]|\s*\+)"
+_SAID = r""""(\d+)"(?!\s*[.+\[])"""
+_BRACKETED = re.compile(rf"(?<![\w)\]])\(\s*({_COLUMN}|{_SAID})\s*\)")
+_COLUMN_FIRST = re.compile(rf"{_COLUMN}\s*[!=]=\s*{_SAID}")
+_SAID_FIRST = re.compile(rf"{_SAID}\s*[!=]=\s*{_COLUMN}")
+_LISTED = re.compile(rf"{_COLUMN}\s*in\s*\[([^\[\]]*)\]")
 
 
 @dataclass(frozen=True)
@@ -67,11 +78,14 @@ class PolicyFault:
 
 @dataclass(frozen=True)
 class ActionPolicy:
-    # ("fields" or "row", name) for each value of the question a condition reads.
+    # ("fields", "row" or "totals", name) for each value of the question a condition
+    # reads.
     reads: frozenset[tuple[str, str]] = frozenset()
     faults: tuple[PolicyFault, ...] = ()
     # Each comparison that takes an assigned number as the least somebody may.
     minimums: tuple[str, ...] = ()
+    # Each column of the row that a condition compares with fixed text, and the text.
+    texts: frozenset[tuple[str, str]] = frozenset()
     # Whether a rule still says the sentence it was written with.
     unfinished: bool = False
 
@@ -237,10 +251,40 @@ def _minimums(policy: dict[Any, Any]) -> Iterator[str]:
                     yield part
 
 
+def _texts(expressions: Iterable[str]) -> Iterator[tuple[str, str]]:
+    """Each column of the row beside each text that ==, != or in compares it with."""
+    for expression in expressions:
+        if any(found["other"] for found in _TOKEN.finditer(expression)):
+            continue  # A fault of its own, and nothing here can be told apart.
+        said: list[str] = []
+
+        def numbered(found: re.Match[str], said: list[str] = said) -> str:
+            if found[0].startswith("//"):
+                return " "
+            said.append(found[0])
+            return f'"{len(said) - 1}"'
+
+        code = _close_dots(_TEXT.sub(numbered, expression))
+        code = _BRACKETED.sub(lambda found: f" {found[1]} ", code)
+        pairs = [(each[1], each[2]) for each in _COLUMN_FIRST.finditer(code)]
+        pairs += [(each[2], each[1]) for each in _SAID_FIRST.finditer(code)]
+        pairs += [
+            (each[1], text)
+            for each in _LISTED.finditer(code)
+            for text in re.findall(_SAID, each[2])
+        ]
+        for column, text in pairs:
+            try:
+                yield column, str(ast.literal_eval(said[int(text)]))
+            except (SyntaxError, ValueError):
+                continue  # An escape that only CEL has.
+
+
 def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]:
     """The values of the question the conditions read, and each read that names
-    none of them: the request, the resource, its attributes, or all of fields or
-    row. A form that could hide a read from this is one of those too."""
+    none of them: the request, the resource, its attributes, all of fields, row or
+    totals, or the person or their attributes whole or by index. A form that could
+    hide a read from this is one of those too."""
     reads: set[tuple[str, str]] = set()
     unnamed: list[str] = []
     for expression in expressions:
@@ -252,11 +296,14 @@ def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]
         unnamed += [found[0].strip() for found in _LEADING_DOT.finditer(spaced)]
         code = _close_dots(spaced)
         unnamed += [found[0] for found in _WHOLE_REQUEST.finditer(code)]
+        for found in _PERSON.finditer(code):
+            if found[1] in ("", ".attr"):
+                unnamed.append(found[0])
         for found in _RESOURCE.finditer(code):
             parts = found[1].split(".")[1:]
             if parts[:1] not in ([], ["attr"]):
                 continue  # R.id and R.kind say nothing of what was typed or the row.
-            if len(parts) > 1 and parts[1] not in ("fields", "row"):
+            if len(parts) > 1 and parts[1] not in ("fields", "row", "totals"):
                 continue
             if len(parts) < 3:
                 unnamed.append(found[0])
@@ -334,21 +381,28 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
                     "Write the sentence as a CEL string, such as "
                     """'"Over 1,000 needs a team lead."'.""",
                 )
-    reads, unnamed = _reads(
-        [*cel_expressions(document), *cel_expressions(_imported(root, policy), True)]
-    )
+    expressions = [
+        *cel_expressions(document),
+        *cel_expressions(_imported(root, policy), True),
+    ]
+    reads, unnamed = _reads(expressions)
     for read in unnamed:
         fault(
             "condition",
             read,
             "A condition names each value it reads, so mb check can hold it to "
             "decide_on",
-            "Write R.attr.fields.<field> or R.attr.row.<column>, not the whole "
-            "request or resource, not an index and no dot in front. Write text in "
-            "plain quotes, not as a raw or triple-quoted string.",
+            "Write R.attr.fields.<field>, R.attr.row.<column>, "
+            "R.attr.totals.<total> or P.attr.<name>, not the whole request, resource "
+            "or person, not an index and no dot in front. Write text in plain quotes, "
+            "not as a raw or triple-quoted string.",
         )
     return ActionPolicy(
-        frozenset(reads), tuple(faults), tuple(_minimums(policy)), unfinished
+        frozenset(reads),
+        tuple(faults),
+        tuple(_minimums(policy)),
+        frozenset(_texts(expressions)),
+        unfinished,
     )
 
 
@@ -377,8 +431,8 @@ def named_rules(path: Path) -> list[NamedRule]:
 
 
 def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, str]]:
-    """What the rules for these roles read: ("fields", "row" or "assigned", name),
-    and ("person", "id"). A rule for other roles alone is never evaluated, so a
+    """What the rules for these roles read: ("fields", "row", "totals" or "assigned",
+    name), and ("person", "id"). A rule for other roles alone is never evaluated, so a
     value only it reads is not one the answer waits for."""
     held = set(roles)
     policy = _mapping((_policy(path) or {}).get("resourcePolicy"))

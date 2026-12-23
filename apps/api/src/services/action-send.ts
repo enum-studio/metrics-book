@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
+import { ServiceError } from "./service-error.js";
 
 type Connections = PageCatalog["connections"];
 export function connectionOperation(
@@ -214,3 +215,32 @@ export function sendStatus(row: {
     finished_at: row.finished_at?.toISOString() ?? null,
   });
 }
+
+/** The press holds its part of a total and nothing was sent for it yet. */
+export const pressHeld = () =>
+  new ServiceError(
+    409,
+    "actions.press_reused",
+    "This press is still held with another amount or unit.",
+    undefined,
+    {
+      field: "press_id",
+      rule: "a press_id names one send, with one amount in one unit",
+      suggestion:
+        "Wait for the first press to be answered, at most five minutes, or use a new press_id.",
+    },
+  );
+
+export const pressReused = () =>
+  new ServiceError(
+    409,
+    "actions.press_reused",
+    "This press already sent other values.",
+    undefined,
+    {
+      field: "press_id",
+      rule: "a press_id names one send",
+      suggestion:
+        "Read what the first press did before sending again, then use a new press_id.",
+    },
+  );

@@ -95,7 +95,7 @@ nothing yet. `mb check` warns until you write the rule's sentence.
 label: Refund
 entity: orders.order_id
 fields:
-  - {name: amount, type: number, min: 0, required: true}
+  - {name: amount, type: number, min: 0, required: true, unit: EUR}
 target: {connection: shop, operation: refund}
 roles: [support]
 decide_on: {fields: [amount], row: [orders.status, orders.country]}
@@ -158,7 +158,8 @@ tests:
 | Key | What it is |
 |---|---|
 | `policy` | names `access/policies/actions/<policy>.yaml`: `snake_case`, not `default`, not ending in `_test`. Several actions may share one |
-| `decide_on.fields` | names of the action's own fields |
+| `decide_on.fields` | names of the action's own fields. A number among them has a `unit` |
+| `decide_on.totals` | names of the action's own `totals`, each read as `R.attr.totals.<name>`. All of them are listed |
 | `decide_on.row` | `<model>.<dimension>` on the model of `entity`, read as `R.attr.row.<dimension>`. Only for an action with a row, so not for a budget, an annotation or a follow-up |
 
 **The policy.** A `resourcePolicy` with `resource: action`, `version` equal to the file's
@@ -176,6 +177,7 @@ triple-quoted string.
 |---|---|
 | `R.attr.fields.<name>` | what was typed: a `number` as a number, a `bool` as a bool, the rest as text |
 | `R.attr.row.<dimension>` | the row's column, read as the person |
+| `R.attr.totals.<name>` | a running total with this press in it, as a number |
 | `R.attr.does` | `create`, `read`, `update` or `delete`. For a record, what this request does: hiding is `delete`, and setting a budget is `update`, since its period may hold one already |
 | `R.attr.name`, `roles`, `target_kind`, `entity`, `connection` | the action itself |
 | `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values: a list of text, or one number |
@@ -223,6 +225,83 @@ assignment can take a value away. A plain rule then refuses. A guard would lift 
 instead: `!has(P.attr.refund_limit) || R.attr.fields.amount <= P.attr.refund_limit` holds such a
 person to nothing, and so does one on `type(P.attr.refund_limit)`. Never guard an assigned value.
 
+**How much in all.** A limit at once does not stop fifty refunds of 1,000. `totals` counts what
+was done over a time, and the policy compares it:
+
+```yaml
+totals:
+  refunded: {sum: amount, per: person, within: 1d}
+decide_on: {fields: [amount], row: [orders.status, orders.country], totals: [refunded]}
+```
+
+```yaml
+              - expr: R.attr.totals.refunded <= 5000.0
+```
+
+| Key | What it is |
+|---|---|
+| `sum` | a number field of the action with `required: true`, `min: 0` or more and a `unit`, so no press takes from the total |
+| `count: true` | how many, in place of `sum` |
+| `per` | `person`: each has a total of their own, and so has a service account. `everyone`: one total for all |
+| `within` | how far back it reaches from now, `1h` to `744h` or `1d` to `31d`. `1d` is the last 24 hours, not today |
+
+**A total of 1,000 a day is 1,000 in each currency.** A sum counts each unit on its own, and an
+amount in one is never added to another. With `unit: {column: currency_code}`, a person may refund
+1,000 EUR and 1,000 DKK in the same day, and `R.attr.totals.refunded` is the sum in the unit of
+the row at hand. A `count` has no unit: it is how many, whatever they were in.
+
+The total has this press in it, so `<= 5000.0` is the limit itself. Postgres counts over the
+browser, `mb`, assistants and the API together, and two presses at the same moment cannot both
+take the last of it. What waits, what is being sent, what was done and what reads as `unknown`
+counts. What was refused or surely failed does not, and neither does a dry run. While a press is
+being decided it counts too, so another at that moment may be refused because of one that is then
+refused itself: try again. With `per: everyone` anybody who may run the action can cause that, and
+can work out the shared sum: `mb actions show` with a row says how much is left of a plain limit,
+and a dry run is decided with the total in it, so trying amounts finds it too.
+
+An action with `does: read` whose read failed, because the answer was lost, too large or not the
+declared result, does not count toward a `count` total, though the service may have been asked.
+
+Budgets sent together count as a whole before any is written, and each is asked about with that
+total. A limit on `value` alone lets 400 budgets through at the limit each, so `mb check` warns
+(`actions.batch_unlimited`). A record counts at each write: setting a budget twice counts twice,
+and hiding one adds 0 to a sum and gives nothing back.
+
+Just before a send leaves, the total is read again in the unit it was pressed in, without what was
+pressed after it, against the limit of that moment. A send queued before its action had the total
+ends as `access_changed`. A total is known by the action's name and its own, so a renamed one starts
+from nothing, and so does one whose field got another unit. A send that waits ends too when its
+action counts something else in the total by then, such as `sum: amount` in place of `count: true`.
+
+In a test the resource has `totals: {refunded: 4800}` beside `fields` and `row`.
+
+**A number says its unit.** A `number` under `decide_on.fields` has `unit:`, so a limit is
+never a bare number:
+
+| `unit:` | What it says |
+|---|---|
+| `count`, `quantity`, `rate`, `ratio`, `duration` | the words of a metric's `unit:` tag. `money` is refused, since it does not say which |
+| `EUR` | one currency, as an ISO 4217 code |
+| `{column: currency_code}` | each row says it, in a column that also stands under `decide_on.row` |
+
+With a unit from the row, **a limit of 1,000 means 1,000 of each**: 1,000 EUR on one order and
+1,000 DKK on another. A running total counts the same way: 1,000 a day is 1,000 in each
+currency. Where that is not what you mean, write one limit for each unit, of the total too:
+
+```yaml
+              - any:
+                  of:
+                    - expr: R.attr.row.currency_code == "EUR" && R.attr.fields.amount <= 1000.0
+                    - expr: R.attr.row.currency_code == "DKK" && R.attr.fields.amount <= 7500.0
+```
+
+The unit is read from the row, never from what is typed. The policy meets it trimmed and in
+capitals, so compare it with `"DKK"`: `!= "dkk"` would always hold, and `mb check` refuses it
+(`actions.unit_unknown`). A row that says none refuses the press. A send that waits ends when its row, or the
+action as it is deployed by then, says another unit. `mb check` warns when one of the action's roles may write the column
+through a record (`actions.unit_editable`): it finds a field of the same name in a record type
+on the same model.
+
 **A refusal can say why.** `output` is a fixed sentence, written as a CEL string: a quoted
 string inside quotes. The person gets it with `actions.refused` (403). A sentence built
 from values is refused by `mb check`, since it could tell what the person may not see.
@@ -248,7 +327,12 @@ policy is never asked about. Hide those one at a time first.
 | `actions.policy_untested` | no test expects `EFFECT_ALLOW`, or none expects `EFFECT_DENY`, of `submit` on a resource with that `policyVersion` |
 | `actions.decide_on_missing` | the policy reads a value that `decide_on` does not list |
 | `actions.decide_on_unused` | `decide_on` lists a value that the policy never reads |
+| `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared |
+| `actions.batch_unlimited` | a warning: a policy limits a number of each budget, and no total sums it |
 | `actions.assigned_minimum` | a warning: the policy asks for at least an assigned number, which is always the most |
+| `actions.unit_missing` | a number the policy decides on, or a total sums, has no `unit` |
+| `actions.unit_unknown` | `unit` is no word or currency we know, or names a column that is not under `decide_on.row`; or the policy compares that column with text that is not trimmed and in capitals |
+| `actions.unit_editable` | a warning: a role of the action may also write the column that says the unit |
 | `actions.policy_placeholder` | a warning: a rule still has the sentence `mb access policies new` wrote |
 
 A policy changes in git with a reviewer. Propose the rule with its tests; a person merges it.
@@ -271,6 +355,7 @@ for no.
 | `--number refund_limit=1000` | an assigned value that is a number, at most 9007199254740991 |
 | `--field amount=800` | what they type, read in the field's own type |
 | `--row status=open` | a column under `decide_on.row`, as the person sees it |
+| `--total refunded=4200` | what counts in a total before this press; its own amount is added, as the api does |
 | `--email`, `--id`, `--via`, `--service-account` | who asks and through which door: `browser` when left out, `api` for a service account, which never comes through a browser |
 | `--does update` | what the request does, for an action on a record |
 
@@ -281,7 +366,7 @@ for no.
 | `policy`, `rules`, `says` | the policy, each rule that spoke, and the sentence the person gets. A rule is named when it has a `name` and an `output` |
 | `missing` | the options that would give what the policy reads and you left out, and each required field (`actions.value_missing`) |
 | `questions` | what Cerbos was asked, word for word |
-| `not_asked` | what the api checks besides: whether they may query the dataset and see the row, and the limits of each field |
+| `not_asked` | what the api checks besides: whether they may query the dataset and see the row, the limits of each field, and what counts in a total by now |
 
 A value the policy reads and you left out gives no answer, even where Cerbos said yes without
 it: a rule with a `has()` guard says yes only because it did not hear the value. Say that there
@@ -292,8 +377,55 @@ the list, and it is empty.
 
 A name that no file has is refused with the nearest one, and is never a no.
 
-A whole example, a refund with a limit, is in `examples/ecommerce/demo/refund_order` of the
-Metrics Book repository.
+It never says how much: it tests the policy with the values you give. For the limit, ask the
+running stack.
+
+### See your own limit
+
+```bash
+mb actions show refund --entity-key 1001 --json
+```
+
+It asks `GET /api/v1/actions/refund?entity_key=1001` with your own sign-in and prints one line,
+such as "amount at most 1,000 EUR; 800 EUR left of refunded within 1d". It runs nothing and holds
+nothing of a total, and the read of the row and the question are audited.
+
+| In the answer (`data`) | What it says |
+|---|---|
+| `allowed` | `false` where no value could pass: you cannot do this, or not on this row, or nothing is left of a total |
+| `limits` | conditions that must all hold, each `{subject, op, value, unit}`. `subject` is `fields.<name>`, `row.<column>` or `totals.<name>`, a running total with the press in it |
+| `more_rules` | others apply that cannot be said exactly, so a press may still be refused |
+| `fields` | each number with a most, with its `unit`: `per_press` (of a list, its largest value), `left` and which of the two is `tighter`. `left` is `{total, op, value, within}`: what the running total over it still takes now, the least where several do |
+| `presses_left` | how many more times you may run it: `0` where `allowed` is `false`, and `null` where no total has `count: true` or one that does cannot be said |
+| `text` | the same in one line |
+
+- **It is read from the policy, with nothing written a second time.** A number is given only
+  where Cerbos's own answer can be read exactly: a plain comparison with one value, or the
+  loosest of several upper bounds joined by `||`. A field that also stands in a `!`, a function or
+  a choice with a column gets no number. Write a limit as `R.attr.fields.amount <= 1000.0` or
+  against an assigned number, and it can be shown.
+- **A total is shown too**, where the policy compares it plainly: `R.attr.totals.refunded <= 5000.0`.
+  What is left is read now, in the unit of the row, for you or, with `per: everyone`, for all
+  together. What is left for all is shown only with `--entity-key`, where the action starts from a
+  row; without it you see the limit alone. It is not held for you: somebody else may take it before you press. A total in a choice
+  with a column or in a function gives no number, and neither does the field it sums.
+- **Nothing left is `allowed: false`:** no press left of a `count`, or less left of a `sum` than the
+  field's `min`. A field that may be 0 still passes at 0.
+- **It is a help.** The press asks the policy again with the real values.
+- **It is for you and your door.** A policy that reads `P.attr.asked_via` may give another limit in
+  the browser than here.
+- **With a row** (`--entity-key`) its columns are part of the question: 1,000 on a Danish order,
+  200 on another. Without one, a rule that depends on the row gives no number, and a unit that the
+  row says leaves the number out. A column that is empty or masked for you gives none either.
+- **A field with `within`** always gives `more_rules: true`, and `allowed: false` where you were given
+  no such value.
+- **An action on a record** creates, changes or hides, as each press says. A policy that reads
+  `R.attr.does` gives no number here.
+- An action on a metric, such as a budget, takes `--metric`.
+
+A whole example, a refund with a limit, is at
+https://github.com/enum-studio/metrics-book/tree/main/examples/ecommerce/demo/refund_order:
+copy each file to the same path in your project and add its secret to `secrets.yml`.
 
 ## Running it
 
@@ -303,7 +435,8 @@ that starts from nothing.
 **One press sends once.** A run is one press, named by a UUID, `press_id`, and the database
 holds one send per press. `mb actions run` makes the id and prints it; over the API
 the caller sends a new one. The same press with the same values answers with the first send
-and `repeated: true`. The same press with other values is refused (`actions.press_reused`).
+and `repeated: true`. The same press with other values is refused (`actions.press_reused`), also
+while the first is still held in a total and nothing was sent: wait for it, or use a new press.
 So after a lost reply, run it again with `--press-id`, never as a new press.
 
 `mb actions status <send_id> --wait` says where it is: `pending`, `sending`, `done`, `failed`

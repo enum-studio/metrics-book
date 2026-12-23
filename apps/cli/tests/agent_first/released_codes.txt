@@ -22,6 +22,7 @@ action_not_found
 actions.assigned_minimum
 actions.batch_duplicate
 actions.batch_size
+actions.batch_unlimited
 actions.cerbos_unavailable
 actions.confirm_required
 actions.connection_not_yet
@@ -55,7 +56,11 @@ actions.test_failed
 actions.test_invalid
 actions.test_missing
 actions.test_not_run
+actions.total_invalid
 actions.unconfirmed
+actions.unit_editable
+actions.unit_missing
+actions.unit_unknown
 actions.unknown
 actions.unknown_connection
 actions.unknown_dimension

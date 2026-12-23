@@ -29,9 +29,11 @@ handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
 that start an action from nothing or show what came back (A3). Of A5, `decide_on`, `policy`,
 `submit`, the release before sending, the decision log turned off, numbers as assigned
-values, `mb access policies new` and `mb actions can` are built; `totals`, the filter shown
-and `roles: everyone` are not. `mb actions can` asks `run`, `within` and `submit`, and says
-in its answer that it does not ask who may query the dataset or see the row.
+values, `totals` for each unit, `mb access policies new`, `mb actions can`, units and the filter
+shown (R6), with what is left of a total, over the API and `mb actions show` are built; the filter on the screens and in an assistant's
+tool, and `roles: everyone` are not. `mb actions can` asks `run`, `within` and `submit`, and says
+in its answer that it does not ask who may query the dataset or see the row. It never prints
+a limit.
 
 ## What is fixed, and what is the maker's
 
@@ -270,21 +272,46 @@ decide_on: {fields: [amount], row: [orders.status, orders.country], totals: [ref
 The policy reads it, this one included: `R.attr.totals.refunded <= 5000.0`. Postgres counts it,
 over all doors together, so nobody gets the amount once in the browser and once more through an
 assistant. What waits and what may have gone through counts. What was refused or surely failed
-does not. The question and the send happen under one lock for each total, so two presses at the
-same moment cannot both take the last 1,000.
+does not. Each press puts its amount on the total under a lock before the policy is asked, and
+takes it off again if it is refused, so two presses at the same moment cannot both take the last
+1,000. No lock is held while Cerbos answers. What the send or the record was queued or written with
+stays, in the same transaction
+([Running totals](../decisions/connections.md#running-totals)).
 
 **The filter is shown, not guessed.** Cerbos can be asked with the values left open, and
 answers with the condition that is left for this person. The api already uses that call for
-admin rights. From it, and from nothing written a second time:
+admin rights. `GET /api/v1/actions/{name}` gives what it says, for a row too with
+`entity_key`. From it, and from nothing written a second time:
 
 - the screen says "Up to 1,000 in Denmark" beside the field, before anything is typed, and the
   field stops there;
 - a list draws the button only on the rows where this person may press it;
 - the tool an assistant gets states the same limit, so it does not try what will be refused;
-- `mb actions can refund --as support` prints it.
+- `mb actions show refund` prints it for whoever is signed in. `mb actions can` does not: it
+  runs tests in Cerbos from the project's files, and a test needs values, so it says yes or no.
 
-Only plain comparisons are turned into words. Anything else is shown as "more rules apply". It
-is a help and never the decision: `submit` is asked with the real values each time.
+A number is stated only where it can be read exactly: a plain comparison that must hold, or the
+loosest of upper bounds on one field alone. A field that also stands in a `not`, a function or
+an `or` with a column gets none, and the answer says "more rules apply". A total is read by the same
+rules, and one that is not read leaves the field it sums without a number too.
+What is left of it is the cap less what counts now, for this person or for everyone, in the unit
+of the row: "800 EUR left of refunded within 1d". The answer says for each number what one press
+may take, what is left and which is lower, and how many presses are left where a total counts them.
+What is left for everyone is said only beside a named row, where the action starts from one.
+Nothing left is a no. It is not held: another press may take it first. Before a number is given,
+Cerbos is asked for a yes at it and a no one step past it. Where more rules apply, a no at the
+number may be theirs, so there only the no past it is proven. What a policy makes of a record
+action may hang on whether the press creates, changes or hides (`does`). That is not known yet, so
+a policy that reads it gives no number. Where nothing could pass, that is said before
+anything is typed. It is a help and never the decision: `submit` is asked with the real values
+each time.
+
+**A number has a unit.** A `number` under `decide_on` says `unit:`, a word of a metric's `unit:`
+tag, a currency, or `{column: currency_code}` where each row says it. 1,000 is then 1,000 of
+each, and a total counts each on its own (`action_total.unit`): 1,000 a day is 1,000 in each
+currency. The unit is read from the row and never typed. A row
+without one refuses. A send whose number counts something else by the release, because its row or
+a deployed action says so, is not sent.
 
 **Beyond the limit: pass it on.** Instead of a dead end, the person can hand the prepared
 action to somebody who may do it. That person sees exactly what will happen and presses, under
@@ -452,7 +479,11 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |
+| `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared | refused |
+| `actions.batch_unlimited` | a policy limits a number of each budget, and no total sums it | warned |
 | `actions.assigned_minimum` | an action's policy asks for at least an assigned number | warned |
+| `actions.unit_missing`, `actions.unit_unknown` | a number the policy decides on, or a total sums, has no unit, or one we do not know; or the policy compares a unit column with text that is not trimmed and in capitals | refused, with one that would pass |
+| `actions.unit_editable` | a role of the action may write the column that says the unit | warned |
 | `actions.policy_placeholder` | a policy still has the sentence `mb access policies new` wrote | warned |
 | `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |
 | `connections.auth_unknown` | a method we lack | refused, with the nearest and `script` |

@@ -86,6 +86,15 @@ const MATCHERS = {
 } as const;
 type Matcher = keyof typeof MATCHERS;
 
+/** What the api saved and says will not do what it looks like it does. */
+function Warnings({ said }: { said: readonly string[] | undefined }) {
+  return said?.map((each) => (
+    <p key={each} role="status" className="text-worse">
+      {each}
+    </p>
+  ));
+}
+
 /**
  * Gives one address access, or everyone at a domain or in a group of the
  * identity provider. An address nobody has signed in with yet becomes an
@@ -139,12 +148,14 @@ export function GiveAccess({
           value={done.sign_in_url ?? ""}
           showLabel={false}
         />
+        <Warnings said={done.warnings} />
       </Modal>
     ) : (
       <Modal title="Access added" onClose={onClose}>
         <p role="status">
           {admits(added)} now gets {added.roles.map(nameOf).join(", ")}.
         </p>
+        <Warnings said={done.warnings} />
       </Modal>
     );
   const field = MATCHERS[matcher];
@@ -286,7 +297,18 @@ export function ChangeRoles({
   const [rule] = useState(current);
   const [roles, setRoles] = useState<string[]>(rule.roles);
   const [attributes, setAttributes] = useState(attributesText(rule.attributes));
-  const change = useChange(onClose);
+  // A change that was saved with a warning stays open until it is read.
+  const [warned, setWarned] = useState<readonly string[]>();
+  const change = useChange((result) => {
+    if (result.warnings === undefined) onClose();
+    else setWarned(result.warnings);
+  });
+  if (warned !== undefined)
+    return (
+      <Modal title="Saved" onClose={onClose}>
+        <Warnings said={warned} />
+      </Modal>
+    );
   return (
     <Modal
       title={

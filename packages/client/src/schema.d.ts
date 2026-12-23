@@ -91,11 +91,15 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * Get what you may do with an action
+     * @description What the caller may do with an action before anything is typed: `limits` are plain conditions that must all hold, read from the action's own policy as Cerbos leaves it for this person and this door. It is a help and never the decision, which run_action makes with the real values. A limit is stated only where it can be read exactly; `more_rules: true` says that others apply. `allowed: false` says that no value could pass. With entity_key the row is read as the caller, as a press reads it, decided and audited, and its columns are part of the question; a row they may not see answers like a missing action. A number carries its unit: where the row says it (`unit_column`) and no row was named, the limit has a null value. `fields` has each number with a most, all in its unit: `per_press`, `left`, which is what the running total over it still takes from this caller now (the least of several), and `tighter`, which of the two is the lower. A sum counts each unit on its own, so `left` is of the unit of the row. `presses_left` is how many more times it may be run: 0 where `allowed` is false, and null where no total counts how many or one that does cannot be said. A total that everyone shares (`per: everyone`) has its cap among the limits, and what is left of it only beside a named row, where the action starts from one. Nothing left is `allowed: false`: no press left, or less left of a sum than the field takes at least. A total that cannot be read exactly gives no number, for itself or for the field it sums. Asking holds nothing, so somebody else may take what is left first. An action without a policy has no limits. A field with `within` gives `more_rules: true`, and `allowed: false` to somebody who was given no such value. For an action on a record the answer holds for a new one and for a change alike, so a policy that tells them apart (`does`) states no limit. A hidden or unknown action answers like a missing one. Counted with the caller's runs, 120 a minute.
+     */
+    get: operations["get_action_limits"];
     put?: never;
     /**
      * Run a declared action
-     * @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. It takes press_id, a UUID new for each press: the same press_id with the same values answers with the first send (repeated: true) and queues nothing, so repeat a request whose answer was lost with it; with other values it is refused (actions.press_reused). A create, and a read about something new, takes no entity_key. A value in a field with `within` must be one the caller was given (actions.outside_within). An action with a policy of its own is decided on the values and the row too, and a refusal carries the rule's sentence (actions.refused). A send of such an action, or of one with a `within` field, is asked about again just before it leaves. A delete is refused until it carries `confirm`, the value the refusal or a dry run gives for exactly these values (actions.unconfirmed). A record action ignores press_id. Agents run it against a production project only when a person tells them to.
+     * @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. It takes press_id, a UUID new for each press: the same press_id with the same values answers with the first send (repeated: true) and queues nothing, so repeat a request whose answer was lost with it; with other values it is refused (actions.press_reused). A create, and a read about something new, takes no entity_key. A value in a field with `within` must be one the caller was given (actions.outside_within). An action with a policy of its own is decided on the values and the row too, and a refusal carries the rule's sentence (actions.refused). Where it has running totals, the rule is asked with each total as it would be with this press, over every door together, and a batch counts as a whole. A send of such an action, or of one with a `within` field, is asked about again just before it leaves. A delete is refused until it carries `confirm`, the value the refusal or a dry run gives for exactly these values (actions.unconfirmed). A record action ignores press_id. Agents run it against a production project only when a person tells them to.
      */
     post: operations["run_action"];
     delete?: never;
@@ -2977,6 +2981,7 @@ export interface components {
         id: string;
       };
       sign_in_url?: string;
+      warnings?: string[];
     };
     AccessRoles: {
       datasets: number;
@@ -5134,6 +5139,156 @@ export interface operations {
             started_at: string | null;
             /** @enum {string} */
             status: "pending" | "sending" | "done" | "failed" | "unknown";
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_action_limits: {
+    parameters: {
+      query?: {
+        /** @description The key of the row the action would start from. */
+        entity_key?: string;
+        /** @description The bare metric name, for an action on a metric, such as a budget. */
+        metric?: string;
+      };
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            action: string;
+            allowed: boolean;
+            fields: {
+              left: {
+                /** @enum {string} */
+                op: "<" | "<=";
+                total: string;
+                value: number;
+                within: string;
+              } | null;
+              name: string;
+              per_press: {
+                /** @enum {string} */
+                op: "<" | "<=";
+                value: number;
+              } | null;
+              tighter: ("per_press" | "left") | null;
+              unit: string | null;
+              unit_column: string | null;
+            }[];
+            limits: {
+              /** @enum {string} */
+              op: "<" | "<=" | ">" | ">=" | "==" | "!=" | "in";
+              subject: string;
+              unit: string | null;
+              value:
+                | ((string | number | boolean) | (string | number | boolean)[])
+                | null;
+            }[];
+            more_rules: boolean;
+            presses_left: number | null;
+            text: string;
           };
         };
       };
@@ -25322,6 +25477,11 @@ export interface operations {
                 scale?: number;
                 /** @enum {string} */
                 type: "text" | "number" | "date" | "bool" | "choice" | "person";
+                unit?:
+                  | string
+                  | {
+                      column: string;
+                    };
                 within?: string;
               }[];
               label: string;
