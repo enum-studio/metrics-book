@@ -11,9 +11,11 @@ from typer.testing import CliRunner
 from metrics_book.checks.project_files import project_of
 from metrics_book.checks.semantic import is_semantic_input
 from metrics_book.cli import app
+from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError, load_project
+from metrics_book.project.app_files import app_file_problems, load_app_files
 from metrics_book.project.pages import block_catalog, load_pages, load_shell
 from metrics_book.semantic_rules.__main__ import main
 from metrics_book.semantic_rules.aml import read_repo
@@ -1515,10 +1517,32 @@ def test_shell_accepts_goals_without_a_page_definition(page_project: Path) -> No
     assert built["shell"]["groups"][0]["pages"][1] == {"app": "goals"}
 
 
+@pytest.mark.parametrize("name", ["unknown", "golas"])
+def test_shell_reads_an_app_no_file_declares_and_check_and_build_refuse_it(
+    page_project: Path, name: str
+) -> None:
+    # shell.yml may name an app of the project, so the loader cannot tell.
+    path = page_project / "shell.yml"
+    shell = yaml.safe_load(path.read_text())
+    shell["groups"][0]["pages"].append({"app": name})
+    path.write_text(yaml.safe_dump(shell))
+    assert load_shell(page_project) == shell
+
+    [found] = app_file_problems(page_project, load_app_files(page_project), ())
+    assert (found.code, found.severity, found.value, found.suggestion) == (
+        codes.APPS_UNKNOWN_APP,
+        "error",
+        name,
+        "goals",
+    )
+    with pytest.raises(RefusalError) as caught:
+        page_catalog_json(page_project)
+    assert [each.code for each in caught.value.refusals] == [codes.APPS_UNKNOWN_APP]
+
+
 @pytest.mark.parametrize(
     "entry",
     [
-        {"app": "unknown"},
         {"app": "goals", "page": "partners/overview"},
         {"app": "goals", "badge": "number_of_partners"},
     ],

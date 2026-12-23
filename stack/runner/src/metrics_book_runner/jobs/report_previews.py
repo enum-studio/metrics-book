@@ -1855,7 +1855,7 @@ def expose_page_drawings(page: Page) -> Generator[None]:
 
 class AppDrawing(Protocol):
     """The app's own front page in place of a page or report: who answers it, when
-    it is drawn, and what its scripts threw (jobs/nav_preview, NavDrawing)."""
+    it is drawn, and what its scripts threw (nav_preview, NavDrawing)."""
 
     thrown: list[str]
     touch: bool

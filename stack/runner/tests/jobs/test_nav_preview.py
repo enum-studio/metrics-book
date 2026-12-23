@@ -17,7 +17,7 @@ from playwright.sync_api import Browser, Page, sync_playwright
 
 from metrics_book.kit.nav_render import OWN, Shot, nav_findings
 from metrics_book_runner.jobs.kit_preview import SCRIPT, carried, measure_frames
-from metrics_book_runner.jobs.nav_preview import BESIDE, PROBE, Asked, NavDrawing
+from metrics_book_runner.nav_preview import BESIDE, PROBE, Asked, NavDrawing
 
 ORIGIN = "http://core.example"
 COLOURS = {"page": "#ffffff", "surface": "#ffffff", "ink": "#171b1e"}

@@ -7931,7 +7931,7 @@ guard in Phase 7.
   script can rename with `//# sourceURL`. `mbr request --args` is accepted
   for `kit_preview` alone. Tests:
   `kit_preview_security_test.py` and `ops-evidence_security_test.ts`.
-- The navigation's preview (`mb shell preview`, `jobs/nav_preview.py`) is that same job
+- The navigation's preview (`mb shell preview`, `nav_preview.py`) is that same job
   with the reserved target `_nav`, in the same child, with the same refusals outside the
   dev stack, sizes, output folder and redaction. A page named `_nav` or `_specimen` does
   not load. It opens the app's own front page, which a service account cannot: the
