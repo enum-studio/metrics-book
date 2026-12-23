@@ -202,6 +202,7 @@ tests. A person merges it.
 | Only in my markets, stores or brands | the row rules of the action's `entity`; `within` for something new; an app's `attributes` |
 | Only my own | a policy: `R.attr.row.owner_email == P.attr.email` |
 | Only in this state, or up to this amount | a policy, as in R2 |
+| Only so much in a day | `totals:` and a policy, as in R6 |
 | Only people, or never from an assistant | a policy on `principal_kind` or `asked_via`, which stays `assistant` when the person presses for one. `cli` may be a person or their agent, so it proves neither |
 | Somebody else must approve | an app; or a record that says "asked", and an action on it whose policy refuses the one who asked |
 | Most people should not see that it exists | `roles:`; an app's permission with `sensitive: true` |
@@ -210,6 +211,72 @@ The connection's account at the service is the project's own, and can usually do
 any one person should. So these rules are what stands between the two. A handler gets
 `action.person` (id, email and roles) and may refuse on a rule of its own. It can narrow the
 right, never widen it.
+
+### R6. A right has a filter, and a size
+
+Nobody simply "may refund". Support may refund, in its own market, open orders, up to 1,000
+each and 5,000 a day. That is row-level security for doing things, and it is how every right
+here is meant to be written. The question behind it is: when this goes wrong, how much can go
+wrong?
+
+| Part of the right | Example | Where it is written |
+|---|---|---|
+| who | support | `roles:` |
+| on what | orders in Denmark that are open | the row rules of the `entity`, and the policy |
+| how much at once | up to 1,000 | the policy |
+| how much in all | up to 5,000 a day | `totals:` and the policy, below |
+| through which door | an assistant only up to 200 | the policy, on `asked_via` |
+| and beyond it | a sentence that says why, or a colleague who may | the rule's `output`, and "pass it on" below |
+
+**One source for seeing and doing.** A person's markets are assigned once. The same value
+narrows the rows in every figure, page, export and answer of the connector, the rows an action
+may start from, and what a new thing may hold. So nobody can act on a row they may not see. The
+rule is asked by the one service every door goes through: the screen, an app, `mb` and the
+connector cannot have rules that differ by mistake, only where the policy says so.
+
+**A limit may belong to the person.** An assigned value can be a number, so one rule serves
+everyone: `R.attr.fields.amount <= P.attr.refund_limit`, with 1,000 for support and 5,000 for a
+lead. Somebody without the value is refused. Assigned values are lists of text today; a number
+is added.
+
+**How much in all.** Fifty refunds of 1,000 are 50,000, and an assistant that repeats itself
+does them in a minute. An action may name a running total:
+
+```yaml
+totals:
+  refunded: {sum: amount, per: person, within: 1d}   # or per: everyone; count: true for how many
+decide_on: {fields: [amount], row: [orders.status, orders.country], totals: [refunded]}
+```
+
+The policy reads it, this one included: `R.attr.totals.refunded <= 5000.0`. Postgres counts it,
+over all doors together, so nobody gets the amount once in the browser and once more through an
+assistant. What waits and what may have gone through counts. What was refused or surely failed
+does not. The question and the send happen under one lock for each total, so two presses at the
+same moment cannot both take the last 1,000.
+
+**The filter is shown, not guessed.** Cerbos can be asked with the values left open, and
+answers with the condition that is left for this person. The api already uses that call for
+admin rights. From it, and from nothing written a second time:
+
+- the screen says "Up to 1,000 in Denmark" beside the field, before anything is typed, and the
+  field stops there;
+- a list draws the button only on the rows where this person may press it;
+- the tool an assistant gets states the same limit, so it does not try what will be refused;
+- `mb actions can refund --as support` prints it.
+
+Only plain comparisons are turned into words. Anything else is shown as "more rules apply". It
+is a help and never the decision: `submit` is asked with the real values each time.
+
+**Beyond the limit: pass it on.** Instead of a dead end, the person can hand the prepared
+action to somebody who may do it. That person sees exactly what will happen and presses, under
+their own right and their own total, and the audit row names both. It is the same prepared
+press an assistant makes, with a colleague as the one who presses. One step, one press, a day to do it. A
+chain of approvals belongs in an app.
+
+**`mb check` says the worst that can happen.** For each action that writes, one line: "One
+person can refund at most 1,000 at once and 5,000 a day". Where it finds no limit it says so:
+"nothing limits `amount`". An action that writes, with a number that neither its field nor its
+policy limits, is `actions.unlimited`: a warning, and a refusal when an assistant may ask for it.
 
 ## Signing in to a service
 
@@ -366,6 +433,7 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |
+| `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |
 | `connections.auth_unknown` | a method we lack | refused, with the nearest and `script` |
 | `connections.auth_incomplete` | a method misses a setting | refused, with an example |
 | `connections.secret_undeclared` | a name that is not in `secrets.yml` | refused, with the lines to add |
@@ -401,7 +469,7 @@ On Track A of the apps spec, on `feature/apps`. Each gets a security review.
 | **A2** | A1 | with the results: `does`, creating and reading without a row, `within`, `table` results, the api's check of a delete's confirmation | a migration, since a send needs a row's key today; a `read` cannot reach an operation that writes; an unscoped one is refused |
 | **A3** | A2 | with the screens: `current`, `list`, `row`, `options_from` | a value changed since it was shown |
 | **A4** | A1 | `script`, and sending a file on | a script sees no other connection's secret and cannot change the host, method or path |
-| **A5** | A2 | `decide_on`, `policy`, `submit`, the release before sending, `roles: everyone`, `mb actions can`, the decision log | no typed value, column or email in any container's log; a row, a role or a market changed between click and send; a missing column refuses; an action without `policy:` decides as before |
+| **A5** | A2 | `decide_on`, `policy`, `submit`, the release before sending, `roles: everyone`, `mb actions can`, the decision log; numbers as assigned values, `totals`, the filter shown (R6) | no typed value, column or email in any container's log; a row, a role or a market changed between click and send; a missing column refuses; an action without `policy:` decides as before; two presses at once for the last of a total, one from the browser and one from an assistant; the filter shown and the answer to `submit` agree on both sides of the limit |
 | **A6** | A1 | a `refresh_token` that changes, and its table | two runs refreshing at once; a lost answer; a dropped session; a restore; a second environment; no token in a real dump |
 
 The outbound calls of A1, A4 and A6 are named in `docs/security/agents.md` rule 4 as each
@@ -434,3 +502,5 @@ lands.
 2. **A project may write its own sign-in script** (S2). It gives project code one
    connection's secrets, as a pipeline has its source's. Recommended: it is what keeps the
    list in S1 from ever being a limit.
+3. **A prepared action can be passed to a colleague who may do it** (R6), with assistants, in
+   round 2. Recommended: a limit is only kept low when there is a way past it.

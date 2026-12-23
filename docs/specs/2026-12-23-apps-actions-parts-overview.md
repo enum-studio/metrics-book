@@ -71,7 +71,7 @@ When these land, the following are the only ways, and the text that teaches anot
 | change something elsewhere | an action |
 | bring outside data in for good | a pipeline; a feed where the source is an app declared here |
 | show an outside fact now | a live column, figure or view |
-| decide who may | roles, and a Cerbos policy where roles are not enough |
+| decide who may | roles, and a Cerbos policy for the filter and the size of the right |
 | sign in to a service | a connection |
 
 A proposal for another way must say which of these it replaces.
@@ -112,3 +112,4 @@ none of the first steps rests on them.
 | 6 | An assistant may ask for an action that allows it, and the person presses | yes | 11 |
 | 7 | An assistant may change something small without a press, within a limit: an exception to rule 14 | not yet, decide after real use | M4 |
 | 8 | A writing action run from `mb` waits for a press in the browser | yes | M3 |
+| 9 | A prepared action can be passed to a colleague who may do it: one step, one press | yes | with M2 |

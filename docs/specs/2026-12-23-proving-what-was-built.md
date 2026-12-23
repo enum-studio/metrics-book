@@ -81,6 +81,7 @@ lea: {roles: [support, support_lead], assigned: {markets: [DK]}}
 - **A refused test also proves that nothing left.**
 - **`row: hidden`** is a row this person may not read. Which rows those are is the semantic
   layer's to decide, so `mb actions try` proves it, not this test.
+- **`so_far: {refunded: 4500}`** is what a running total holds before this one.
 - **A test without `who`** proves only the request, as planned.
 
 **A misspelt name must not pass as a refusal.** Cerbos refuses when a value is missing, so
@@ -118,6 +119,7 @@ the next version.
 cannot answer them without one, and a copy of the rule would be a second validator:
 
 - one press sends once, also when the browser repeats it;
+- a running total counts every door, and two presses at once cannot both take what is left;
 - the role, the market, the connection or the row changed between showing, pressing and
   sending; the person was suspended, or the app paused;
 - somebody who views as another person, or presses what another person was shown;
