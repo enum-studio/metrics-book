@@ -82,7 +82,7 @@ async function show({
   masked,
   search = "",
 }: {
-  app: typeof fetch;
+  app: (url: string | URL | Request, init?: RequestInit) => Promise<Response>;
   rows?: Record<string, string | number>[];
   masked?: string[];
   search?: string;
