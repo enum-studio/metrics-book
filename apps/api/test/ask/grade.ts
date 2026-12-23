@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve as path } from "node:path";
 import { parseArgs } from "node:util";
 import type { Answer } from "../../src/ask/build.js";
+import { unshown } from "../../src/ask/build.js";
 import { readProject } from "./project.js";
 import { type Expected, keyedQuestions } from "./questions.js";
 
@@ -53,8 +54,13 @@ function seen(answer: Answer) {
     const block = blocks.find(
       (each) => each.page.path === answer.page && each.place === answer.place,
     );
+    const hidden = new Set(
+      (block ? unshown(block, answer.choice) : []).map(({ field }) => field),
+    );
     const fields = [
-      ...(shown.get(`${answer.page} ${answer.place}`) ?? []),
+      ...(shown.get(`${answer.page} ${answer.place}`) ?? []).filter(
+        (field) => !hidden.has(field),
+      ),
       ...(answer.choice ? [answer.choice] : []),
       ...answer.filters.map(({ field }) => field),
     ];

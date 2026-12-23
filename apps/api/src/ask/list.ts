@@ -30,7 +30,8 @@ export type ListBlock = {
   /** The fields it shows, by their labels. */
   splitBy: readonly string[];
   /** The splits a reader switches between, and the field each reads. */
-  choices: readonly { label: string; field: string }[];
+  /** A table's split buttons; `splitLabel` is the label of the field. */
+  choices: readonly { label: string; field: string; splitLabel: string }[];
   /** The fields the page's own filters narrow. */
   filters: readonly string[];
 };

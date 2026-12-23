@@ -84,7 +84,9 @@ const block: ListBlock = {
   questions: ["How are sales?"],
   metrics: ["sales.net", "stock.hidden"],
   splitBy: ["Country"],
-  choices: [{ label: "Channel", field: "sales.channel" }],
+  choices: [
+    { label: "Channel", field: "sales.channel", splitLabel: "Channel" },
+  ],
   filters: [],
 };
 

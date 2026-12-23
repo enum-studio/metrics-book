@@ -19,6 +19,8 @@ export function sentenceOf({ code, metric, field, typed }: Gap): string {
       ? `Not split by ${by}.`
       : `${metric} is not split by ${by}.`;
   }
+  if (code === "not_over_time")
+    return "Shown as a table for the whole period, not over time.";
   if (code === "no_forecast") return "There is no forecast.";
   if (code === "cannot_change") return "This cannot change or send anything.";
   if (code === "will_not_list_people") return "This does not list people.";

@@ -16,6 +16,9 @@ export type Value = { value: string; name: string };
 const same = (text: string) =>
   text.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
 
+/** A stored `paid_search` is what a person types as "paid search". */
+const word = (text: string) => same(text.replaceAll("_", " "));
+
 /** The values a field is known to hold, each with its name. */
 export function valuesOf({ names = {}, listed }: FieldValues): Value[] {
   const known = new Set([...Object.keys(names), ...(listed ?? [])]);
@@ -28,10 +31,10 @@ export function valuesOf({ names = {}, listed }: FieldValues): Value[] {
  * are: a guess is never applied.
  */
 export function matchValue(typed: string, field: FieldValues): Value | null {
-  const asked = same(typed);
+  const asked = word(typed);
   const found = valuesOf(field).filter(({ value, name }) =>
     [value, name, ...(field.alsoCalled?.[value] ?? [])].some(
-      (each) => same(each) === asked,
+      (each) => word(each) === asked,
     ),
   );
   return found.length === 1 ? (found[0] ?? null) : null;

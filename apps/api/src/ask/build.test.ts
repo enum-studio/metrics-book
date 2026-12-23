@@ -157,10 +157,11 @@ describe("resolve, a new block", () => {
     });
   });
 
-  it("draws a table where the values are too many for lines", () => {
+  it("draws a table where the lines are too many, and says so", () => {
     expect(ask(make({ kind: "trend", rows: "f1" }))).toMatchObject({
       block: { table: { rows: "orders.channel" } },
       selection: { kind: "table" },
+      gaps: [{ code: "not_over_time" }],
     });
   });
 
@@ -218,14 +219,44 @@ describe("resolve, what is called a part", () => {
     ).toMatchObject({ gaps: [{ code: "not_measured" }] });
   });
 
-  it("drops something else, and a split the block does have", () => {
-    expect(
+  it("drops a split the block does have, and nothing else", () => {
+    const got = ask({
+      ...make({}),
+      whole: false,
+      missing: [missing("something_else"), missing("not_split_by", "f2")],
+    });
+    expect(got.gaps).toEqual([{ code: "something_else" }]);
+  });
+
+  it("keeps a missing split of a metric that is not drawn", () => {
+    const got = ask({
+      ...make({ rows: "f1" }),
+      whole: false,
+      missing: [{ code: "not_split_by", metric: "m2", field: "f1" }],
+    });
+    expect(got.gaps).toEqual([
+      { code: "not_split_by", metric: "cac", field: "Channel" },
+    ]);
+  });
+
+  it("says another number is shown only when it is", () => {
+    const instead = (metric: string, given: Reply = make({})) =>
       ask({
-        ...make({}),
+        ...given,
         whole: false,
-        missing: [missing("something_else"), missing("not_split_by", "f2")],
-      }),
-    ).toMatchObject({ outcome: "made", gaps: [] });
+        missing: [{ code: "not_measured", metric, field: null }],
+      }).gaps;
+    expect(instead("m4")).toEqual([{ code: "not_measured", metric: "net" }]);
+    expect(instead("m2")).toEqual([{ code: "not_measured" }]);
+    expect(instead("m4", reply({ outcome: "none" }))).toEqual([
+      { code: "not_measured" },
+    ]);
+  });
+
+  it("is a part when the reply says so and names nothing", () => {
+    expect(ask({ ...make({}), whole: false }).gaps).toEqual([
+      { code: "something_else" },
+    ]);
   });
 
   it("keeps it as the reason when there is no answer", () => {
@@ -265,6 +296,40 @@ describe("resolve, a block a page has", () => {
     });
   });
 
+  it("counts only the split in view under split buttons", () => {
+    const buttons = renderList(
+      [
+        {
+          ...block,
+          filters: [],
+          splitBy: ["Channel", "Country"],
+          choices: [
+            {
+              label: "Channel",
+              field: "orders.channel",
+              splitLabel: "Channel",
+            },
+            { label: "Market", field: "orders.country", splitLabel: "Country" },
+          ],
+        },
+      ],
+      metrics,
+    );
+    const at = (choice: string | null) =>
+      resolve(
+        shown({
+          choice,
+          values: [{ field: "f2", typed: "Denmark" }],
+        }),
+        buttons,
+        "sales in Denmark",
+        project,
+      ).gaps;
+    expect(at(null)).toEqual([{ code: "not_narrowed", typed: "Denmark" }]);
+    expect(at("c1")).toEqual([{ code: "not_narrowed", typed: "Denmark" }]);
+    expect(at("c2")).toEqual([]);
+  });
+
   it("says when it could not narrow to a value", () => {
     const unfiltered = renderList([{ ...block, filters: [] }], metrics);
     expect(
@@ -287,6 +352,12 @@ describe("matchValue", () => {
   it("matches a name, another word or the stored value, in any case", () => {
     for (const typed of ["meta ads", " FACEBOOK ", "meta_ads"])
       expect(matchValue(typed, field)?.value).toBe("meta_ads");
+  });
+
+  it("reads a stored underscore as a space", () => {
+    expect(matchValue("paid search", { listed: ["paid_search"] })?.value).toBe(
+      "paid_search",
+    );
   });
 
   it("guesses nothing", () => {

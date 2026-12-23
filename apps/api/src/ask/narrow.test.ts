@@ -79,6 +79,23 @@ describe("narrowList", () => {
     expect(list.text).toContain("answers: Which shelves empty first?");
   });
 
+  it("passes over a block too wide to send, and takes the next", async () => {
+    const wide = {
+      ...block("refunds overview", "sales.refunds"),
+      questions: ["refunds ".repeat(600)],
+    };
+    const list = await narrowList(
+      db,
+      "refunds",
+      [wide, ...blocks],
+      metrics,
+      4000,
+    );
+    expect([...list.refs.blocks.values()].map((each) => each.name)).toContain(
+      "refunds",
+    );
+  });
+
   it("still fills the list when no word matches", async () => {
     const list = await narrowList(db, "hvad så?", blocks, metrics, 4000);
     expect(list.refs.metrics.size).toBeGreaterThan(5);

@@ -32,10 +32,16 @@ def listed_values(root: Path) -> dict[str, list[str]]:
                     given = (rule.get("arguments") or rule).get("values")
                     if isinstance(given, list):
                         values[f"{model['name']}.{column['name']}"] = given
+    # A field with no test of its own holds what its namesakes are tested for.
+    for key, given in list(values.items()):
+        held = values.setdefault(key.split(".", 1)[1], [])
+        held.extend(each for each in given if each not in held)
     sys.path.insert(0, str(root / "sample_data"))
     catalog = importlib.import_module("sample_ecommerce.catalog")
     cities = importlib.import_module("sample_ecommerce.cities")
     marketing = importlib.import_module("sample_ecommerce.marketing")
+    orders = importlib.import_module("sample_ecommerce.orders")
+    service = importlib.import_module("sample_ecommerce.service")
     values["brand"] = list(catalog.BRANDS)
     values["product_category"] = list(catalog.CATEGORIES)
     values["product_subcategory"] = [
@@ -43,6 +49,10 @@ def listed_values(root: Path) -> dict[str, list[str]]:
     ]
     values["shipping_city"] = [each for held in cities.CITIES.values() for each in held]
     values["device"] = list(marketing.DEVICE_SESSIONS)
+    values["cancellation_reason"] = list(orders.CANCEL_REASONS)
+    values["complaint_category"] = list(service.COMPLAINT_CATEGORIES)
+    values["contact_channel"] = list(service.CONTACT_CHANNELS)
+    values["campaign_name"] = [c.campaign_name for c in marketing.CAMPAIGNS]
     return values
 
 

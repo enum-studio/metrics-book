@@ -116,7 +116,8 @@ export async function narrowList(
     const cost =
       costOfBlock(block) +
       added.reduce((sum, each) => sum + costOfMetric(each), 0);
-    if (used + cost > most * BLOCK_SHARE) break;
+    // One wide block must not shut out the smaller ones ranked after it.
+    if (used + cost > most * BLOCK_SHARE) continue;
     used += cost;
     takenBlocks.add(at);
     for (const each of added) takenMetrics.set(metricKey(each), each);

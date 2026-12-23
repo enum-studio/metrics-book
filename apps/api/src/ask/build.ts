@@ -1,5 +1,10 @@
 import type { CatalogPage } from "../access/page-catalog.js";
-import { type AskList, type ListMetric, metricKey } from "./list.js";
+import {
+  type AskList,
+  type ListBlock,
+  type ListMetric,
+  metricKey,
+} from "./list.js";
 import type { Code, Kind, Reply } from "./reply.js";
 import { type FieldValues, isTyped, matchValue, valuesOf } from "./values.js";
 
@@ -20,7 +25,7 @@ const HEADING_MOST = 60;
 
 /** Why an answer is a part or none. The app writes each sentence. */
 export type Gap = {
-  code: Code | "not_narrowed";
+  code: Code | "not_narrowed" | "not_over_time";
   /** A metric's label. */
   metric?: string;
   /** A field's label. */
@@ -201,6 +206,15 @@ export function blockOf(
   };
 }
 
+/**
+ * The split buttons a table is not showing: all but the chosen one, or but the
+ * first, which it opens on. What it shows is split by none of them.
+ */
+export function unshown(block: ListBlock, choice: string | null) {
+  const shown = choice ?? block.choices[0]?.field;
+  return block.choices.filter(({ field }) => field !== shown);
+}
+
 /** The reply as the person sees it, checked against the list it was given. */
 export function resolve(
   reply: Reply,
@@ -220,7 +234,7 @@ export function resolve(
     gaps: gaps.length > 0 ? gaps : [{ code: "something_else" }],
     open,
   });
-  const gaps: Gap[] = [];
+  const gaps: { gap: Gap; key: string | undefined }[] = [];
   for (const { code, metric, field } of reply.missing) {
     const named = metric === null ? undefined : refs.metrics.get(metric);
     const by = field === null ? undefined : refs.fields.get(field);
@@ -230,12 +244,24 @@ export function resolve(
     )
       return none();
     gaps.push({
-      code,
-      ...(named && { metric: named.label }),
-      ...(by !== undefined && { field: by }),
+      gap: {
+        code,
+        ...(named && { metric: named.label }),
+        ...(by !== undefined && { field: by }),
+      },
+      key: named && metricKey(named),
     });
   }
-  if (reply.outcome === "none") return none(...gaps);
+  /** "This shows X instead" is true only of a metric that is drawn. */
+  const said = (
+    { gap, key }: (typeof gaps)[number],
+    drawn: ReadonlySet<string>,
+  ): Gap =>
+    gap.code === "not_measured" && (key === undefined || !drawn.has(key))
+      ? { code: gap.code }
+      : gap;
+  if (reply.outcome === "none")
+    return none(...gaps.map((each) => said(each, new Set())));
 
   const typed: { field: string; label: string; typed: string }[] = [];
   for (const each of reply.values) {
@@ -246,18 +272,30 @@ export function resolve(
   /** The model.field a field reference means for these metrics, if any. */
   const fieldOf = (ref: string, metricRefs: readonly string[]) =>
     metricRefs.flatMap((each) => refs.splits.get(each)?.get(ref) ?? [])[0];
-  /** What "part of your question" names. "Something else" tells a reader nothing. */
-  const stated = (narrowedOrSplit: readonly string[]) => {
+  /**
+   * What "part of your question" names. A claim that a drawn metric is not
+   * split by a field it is split or narrowed by here is dropped; nothing else.
+   */
+  const stated = (
+    narrowedOrSplit: readonly string[],
+    drawn: ReadonlySet<string>,
+  ): Gap[] => {
     const has = new Set(narrowedOrSplit.map((each) => each.toLowerCase()));
-    return gaps.filter(
-      ({ code, field }) =>
-        code !== "something_else" &&
-        !(
-          code === "not_split_by" &&
-          field !== undefined &&
-          has.has(field.toLowerCase())
-        ),
-    );
+    const kept = gaps
+      .filter(
+        ({ gap: { code, field }, key }) =>
+          !(
+            code === "not_split_by" &&
+            field !== undefined &&
+            has.has(field.toLowerCase()) &&
+            (key === undefined || drawn.has(key))
+          ),
+      )
+      .map((each) => said(each, drawn));
+    // A reply that says it is a part and names nothing is still a part.
+    return reply.whole || reply.missing.length > 0
+      ? kept
+      : [{ code: "something_else" }];
   };
   const read = { period: reply.period, compare: reply.compare };
   const values: Typed[] = [];
@@ -279,8 +317,17 @@ export function resolve(
     const own = [...refs.metrics]
       .filter(([, metric]) => block.metrics.includes(metricKey(metric)))
       .map(([ref]) => ref);
-    const chosen = block.choices.find(({ field }) => field === choice?.field);
-    const splitBy = [...block.splitBy, ...(chosen ? [chosen.label] : [])];
+    // Under split buttons, only the split in view splits the block.
+    const hidden = unshown(block, choice?.field ?? null);
+    const inView = block.choices.find((each) => !hidden.includes(each));
+    const splitBy = [
+      ...block.splitBy.filter(
+        (label) =>
+          label === inView?.splitLabel ||
+          !hidden.some((each) => each.splitLabel === label),
+      ),
+      ...(choice ? [inView?.label ?? ""] : []),
+    ];
     for (const each of typed) {
       const field = fieldOf(each.field, own);
       const value =
@@ -318,7 +365,10 @@ export function resolve(
       ...read,
       values,
       gaps: [
-        ...stated([...splitBy, ...filters.map(({ label }) => label)]),
+        ...stated(
+          [...splitBy, ...filters.map(({ label }) => label)],
+          new Set(block.metrics),
+        ),
         ...unmet,
       ],
       open,
@@ -393,12 +443,19 @@ export function resolve(
     ...read,
     values,
     gaps: [
-      ...stated([
-        ...[make.rows, make.columns].flatMap((ref) =>
-          ref === null ? [] : [refs.fields.get(ref) ?? ""],
-        ),
-        ...applied.map(({ label }) => label),
-      ]),
+      ...stated(
+        [
+          ...[make.rows, make.columns].flatMap((ref) =>
+            ref === null ? [] : [refs.fields.get(ref) ?? ""],
+          ),
+          ...applied.map(({ label }) => label),
+        ],
+        new Set(built.selection.metrics),
+      ),
+      // A trend no block can hold is a table, and the answer says so.
+      ...(built.selection.kind === make.kind
+        ? []
+        : [{ code: "not_over_time" as const }]),
       ...unmet,
     ],
     open,

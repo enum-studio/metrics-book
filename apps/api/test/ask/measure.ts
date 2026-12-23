@@ -12,11 +12,17 @@
 // relay that holds the provider's key, so this script never sees it.
 
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve as path } from "node:path";
 import { parseArgs } from "node:util";
 import { stringify } from "yaml";
-import { type Answer, resolve } from "../../src/ask/build.js";
+import { type Answer, resolve, unshown } from "../../src/ask/build.js";
 import { createClaude } from "../../src/ask/claude.js";
 import { LIST_MOST, renderList } from "../../src/ask/list.js";
 import type { Usage } from "../../src/ask/provider.js";
@@ -39,13 +45,14 @@ const { values: options } = parseArgs({
     runs: { type: "string", default: "3" },
     questions: { type: "string" },
     project: { type: "string", default: "templates/ecommerce" },
-    model: { type: "string", default: "claude-sonnet-5-6" },
     "max-usd": { type: "string", default: "0.6" },
     list: { type: "boolean", default: false },
   },
 });
 const root = path(import.meta.dirname, "../../../..");
-const { pages, metrics, blocks, project } = await readProject(
+/** The one model the costs below are priced for. */
+const MODEL = "claude-sonnet-5-6";
+const { pages, metrics, blocks, shown, project } = await readProject(
   path(root, options.project),
 );
 const list = renderList(blocks, metrics);
@@ -60,6 +67,12 @@ const { relay, out } = options;
 const tokenFile = options["token-file"];
 if (!relay || !out || !tokenFile)
   throw new Error("--relay, --token-file and --out are needed");
+if (list.text.length > LIST_MOST)
+  throw new Error("this list needs narrowing, which this runner does not do");
+const runs = Number(options.runs);
+const budget = Math.round(Number(options["max-usd"]) * 1_000_000);
+if (!Number.isInteger(runs) || runs < 1 || !(budget > 0))
+  throw new Error("--runs and --max-usd must be positive numbers");
 const token = readFileSync(tokenFile, "utf8").trim();
 
 /** The provider's call, sent to the relay instead, with its token and no key. */
@@ -75,7 +88,7 @@ const send: typeof guardedFetch = async (_, init) =>
   });
 const provider = createClaude({
   apiKey: "relay",
-  model: options.model,
+  model: MODEL,
   fetch: send,
 });
 
@@ -84,9 +97,6 @@ const cost = ({ input, cache_write, cache_read, output }: Usage) =>
   Math.ceil((input * 20 + cache_write * 25 + cache_read + output * 100) / 10);
 /** More than one question can cost: a written cache and a long answer. */
 const ONE_MOST = 70_000;
-const budget = Math.round(Number(options["max-usd"]) * 1_000_000);
-let spent = 0;
-
 const commit = execFileSync("git", ["rev-parse", "HEAD"], {
   cwd: root,
   encoding: "utf8",
@@ -131,6 +141,9 @@ function seen(answer: Answer) {
   const block = blocks.find(
     (each) => each.page.path === answer.page && each.place === answer.place,
   );
+  const hidden = new Set(
+    (block ? unshown(block, answer.choice) : []).map(({ field }) => field),
+  );
   const [section = 0, at = 0] = answer.place.split(".").map(Number);
   return {
     ...shared,
@@ -140,22 +153,66 @@ function seen(answer: Answer) {
     block: `${String(section + 1)}.${String(at + 1)}`,
     block_name: block?.name,
     metrics: block?.metrics ?? [],
-    splits: answer.choice ? [answer.choice] : (block?.splitBy ?? []),
+    choice: answer.choice,
+    splits: (shown.get(`${answer.page} ${answer.place}`) ?? []).filter(
+      (field) => !hidden.has(field),
+    ),
     filters: answer.filters,
   };
 }
 
 // A run that stopped goes on where it was: what is written is not asked again.
-const done = new Set(
-  existsSync(results)
-    ? readFileSync(results, "utf8")
+// A call that got no answer is set aside and asked once more. Both count
+// against the budget, and a call with no status may have been charged.
+type Kept = {
+  commit: string;
+  run: number;
+  id: string;
+  question: string;
+  why: string | null;
+  status?: number;
+  usd: number | null;
+};
+const read = (file: string) =>
+  existsSync(file)
+    ? readFileSync(file, "utf8")
         .split("\n")
         .filter((line) => line !== "")
-        .map((line) => {
-          const { run, id } = JSON.parse(line) as { run: number; id: string };
-          return `${String(run)} ${id}`;
-        })
-    : [],
+        .map((line) => JSON.parse(line) as Kept)
+    : [];
+const failed = join(out, "failed.jsonl");
+const kept = read(results);
+const asked = new Map(questions.map((each) => [each.id, each.question]));
+if (
+  kept.some(
+    (row) => row.commit !== commit || asked.get(row.id) !== row.question,
+  )
+)
+  throw new Error(
+    `${results} holds another commit or other questions; give a new --out`,
+  );
+const lines = (rows: readonly Kept[]) =>
+  rows.map((row) => `${JSON.stringify(row)}\n`).join("");
+const unanswered = kept.filter((row) => row.why === "unavailable");
+if (unanswered.length > 0) {
+  appendFileSync(failed, lines(unanswered));
+  writeFileSync(
+    results,
+    lines(kept.filter((row) => row.why !== "unavailable")),
+  );
+}
+const done = new Set(
+  read(results).map((row) => `${String(row.run)} ${row.id}`),
+);
+let spent = [...read(results), ...read(failed)].reduce(
+  (sum, row) =>
+    sum +
+    (row.usd === null
+      ? row.status === undefined
+        ? ONE_MOST
+        : 0
+      : Math.round(row.usd * 1_000_000)),
+  0,
 );
 let skipped = 0;
 
@@ -175,10 +232,18 @@ async function one(run: number, question: (typeof questions)[number]) {
     maxOutputTokens: 2000,
   });
   const ms = Math.round(performance.now() - started);
-  // An answer without usage keeps what was held for it, as the ledger will.
+  // A refused call costs nothing. One that just stopped keeps what was held.
   if (got.usage) spent += cost(got.usage) - ONE_MOST;
+  else if ("why" in got && got.status !== undefined) spent -= ONE_MOST;
   const reply = "reply" in got ? readReply(got.reply) : null;
-  const answer = reply && resolve(reply, list, question.question, project);
+  // A fault in the code below must not lose a paid reply.
+  let judged: Record<string, unknown> = {};
+  try {
+    const answer = reply && resolve(reply, list, question.question, project);
+    judged = { ...(answer && seen(answer)), answer };
+  } catch (fault) {
+    judged = { answer: null, fault: String(fault) };
+  }
   appendFileSync(
     results,
     `${JSON.stringify({
@@ -195,13 +260,12 @@ async function one(run: number, question: (typeof questions)[number]) {
       why: "why" in got ? got.why : reply === null ? "unreadable" : null,
       status: "why" in got ? got.status : undefined,
       raw: "reply" in got ? got.reply : null,
-      ...(answer && seen(answer)),
-      answer,
+      ...judged,
     })}\n`,
   );
 }
 
-for (let run = 1; run <= Number(options.runs); run += 1) {
+for (let run = 1; run <= runs; run += 1) {
   const [first, ...rest] = questions;
   if (first === undefined) break;
   // The first call writes the cache before the others read it.

@@ -15,6 +15,12 @@ describe("the sentences of an answer", () => {
     );
   });
 
+  it("say when a trend is drawn as a table", () => {
+    expect(sentenceOf({ code: "not_over_time" })).toBe(
+      "Shown as a table for the whole period, not over time.",
+    );
+  });
+
   it("show a banner only where something is missing", () => {
     expect(bannerOf({ outcome: "made", gaps: [] })).toBeNull();
     expect(

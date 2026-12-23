@@ -51,7 +51,7 @@ export function listBlocks(
         const held = labelOf(rows);
         return held === undefined
           ? []
-          : [{ label: button ?? label ?? held, field: rows }];
+          : [{ label: button ?? label ?? held, field: rows, splitLabel: held }];
       }),
       filters: filters.get(page.path) ?? [],
     };
