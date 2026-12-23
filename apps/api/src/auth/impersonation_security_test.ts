@@ -668,6 +668,7 @@ it.each(["timeout", "ban", "role_change", "session_end"])(
       ["GET", "/api/v1/reports"],
       ["GET", "/api/v1/reports/sales.html"],
       ["GET", "/report-frame"],
+      ["GET", "/nav-frame"],
       ["GET", "/api/v1/query-results/missing.csv"],
       ["POST", "/api/v1/query"],
       ["POST", "/api/v1/metrics/sales/rows"],

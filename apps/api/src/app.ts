@@ -230,6 +230,7 @@ import type { createReportService } from "./services/reports.js";
 import { VERSION } from "./version.js";
 import { signedInPage } from "./auth/signed-in-page.js";
 import { reportFrameRoutes, reportFramePolicy } from "./spa/report-frame.js";
+import { navFramePolicy, navFrameRoutes } from "./spa/nav-frame.js";
 import { reportPreviewHostRoutes } from "./spa/report-preview.js";
 import { metricsRoutes } from "./ops/metrics-routes.js";
 import type { OpsMetrics } from "./services/ops-metrics.js";
@@ -475,6 +476,7 @@ export function createApp(
       deps.docs?.contentSecurityPolicy,
       reportFramePolicy(deps.auth.baseUrl),
       deps.apps?.origins,
+      navFramePolicy(deps.auth.baseUrl),
     ),
   );
   if (deps.auth.baseUrl.protocol === "https:") app.use(clearOldCookies());
@@ -1325,6 +1327,7 @@ export function createApp(
     ),
   );
   app.route("/", reportFrameRoutes(deps.auth, ui));
+  app.route("/", navFrameRoutes(deps.auth));
   app.route(
     "/",
     reportPreviewHostRoutes(

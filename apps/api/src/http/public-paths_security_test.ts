@@ -1197,6 +1197,7 @@ it("walks every route group mounted by app.ts", () => {
     docsRoute: "/docs",
     spaRoutes: "/",
     reportFrameRoutes: "/report-frame",
+    navFrameRoutes: "/nav-frame",
     reportPreviewHostRoutes: "/report-preview",
   };
   const source = ts.createSourceFile(
