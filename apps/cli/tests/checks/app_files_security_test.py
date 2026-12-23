@@ -653,6 +653,45 @@ def test_two_apps_share_no_origin_and_no_service_account(root: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize("key", ["origins", "redirect_uris"])
+def test_an_app_and_a_frontend_never_share_an_origin(root: Path, key: str) -> None:
+    frontend = {
+        "name": "portal",
+        "redirect_uris": ["https://portal.example.com/callback"],
+        "origins": ["https://portal.example.com"],
+        "scopes": ["metrics:read"],
+    }
+    path = "/callback" if key == "redirect_uris" else ""
+    write(root, "access/apps.yml", {"apps": [frontend]})
+    declare(root)
+    assert found(root) == []
+    frontend[key] = [f"https://purchasing.example.com{path}"]
+    write(root, "access/apps.yml", {"apps": [frontend]})
+
+    assert found(root) == [
+        (codes.APPS_ORIGIN_SHARED, "origin", "https://purchasing.example.com")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("shell", "runs"),
+    [
+        ("groups:\n  - name: Supply\n    pages: [{app: purchasing}]\n", True),
+        ("groups:\n  - name: Supply\n    pages: [{'app' : purchasing}]\n", True),
+        ("groups:\n  - name: Supply\n    pages: [{app: goals}]\n", False),
+        ("groups:\n  - name: 'app: purchasing'\n    pages: [sales]\n", False),
+        ("# app: purchasing\ngroups: []\n", False),
+        ("groups: [", False),
+    ],
+)
+def test_only_a_group_that_lists_an_app_starts_the_check(
+    root: Path, shell: str, runs: bool
+) -> None:
+    (root / "shell.yml").write_text(shell)
+    names = {check.name for check in checks_for([root / "stack.yml"], all=False)}
+    assert ("app_files" in names) is runs
+
+
 def test_a_feed_without_its_secret_is_refused(root: Path) -> None:
     write(root, "secrets.yml", [])
     declare(root)
@@ -783,3 +822,136 @@ def test_an_app_named_against_the_rule_fails_the_check(root: Path) -> None:
     assert codes.APPS_INVALID in {code for code, _, _ in found(root)}
     with pytest.raises(ProjectError):
         load_project(root)
+
+
+PROTECTED = "/.github/ @example/data\n/access/ @example/data @example/ops\n"
+
+
+@pytest.fixture
+def review(root: Path) -> Callable[[str], None]:
+    """Commit this CODEOWNERS on origin's default branch, then start a change."""
+
+    def start(owners: str) -> None:
+        git(root, "checkout", "-q", "-B", "main")
+        (root / ".github/CODEOWNERS").write_text(owners)
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "Set the owners")
+        git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(
+            root,
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        )
+        git(root, "checkout", "-q", "-b", "change")
+
+    return start
+
+
+def own(root: Path, *owners: str) -> None:
+    path = root / ".github/CODEOWNERS"
+    path.write_text(path.read_text() + "".join(f"{line}\n" for line in owners))
+
+
+def unreviewed(root: Path, base: str | None = None) -> list[tuple[object, object]]:
+    return [(each["code"], each["value"]) for each in app_file_findings(root, base)]
+
+
+def test_a_new_app_cannot_name_its_own_reviewer(
+    root: Path, review: Callable[[str], None]
+) -> None:
+    review(PROTECTED)
+    declare(root)
+    own(root, "/apps/ @example/author")
+    expected = [(codes.APPS_OWNER_UNREVIEWED, "/apps/")]
+    assert unreviewed(root) == expected
+    # A named owner beside a stranger is still a way around review.
+    own(root, "/apps/ @example/data @example/author")
+    assert unreviewed(root) == expected
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "Add an app and own it")
+    assert unreviewed(root) == expected
+    assert unreviewed(root, "main") == expected
+    own(root, "/apps/ @example/ops")
+    assert unreviewed(root) == []
+
+
+def test_a_branch_behind_its_base_is_still_judged(
+    root: Path, review: Callable[[str], None]
+) -> None:
+    review(PROTECTED)
+    git(root, "checkout", "-q", "main")
+    git(root, "commit", "-q", "--allow-empty", "-m", "Move on")
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(root, "checkout", "-q", "change")
+    declare(root)
+    own(root, "/apps/ @example/author")
+    assert unreviewed(root) == [(codes.APPS_OWNER_UNREVIEWED, "/apps/")]
+
+
+@pytest.mark.parametrize("place", ["base", "moved"])
+def test_the_codeowners_file_needs_an_owner_before_a_new_app(
+    root: Path, review: Callable[[str], None], place: str
+) -> None:
+    if place == "base":
+        review("/access/ @example/data\n")
+        own(root, "/apps/ @example/data")
+        value = "/.github/CODEOWNERS"
+    else:
+        # A file of higher priority, in a place the protected branch leaves open.
+        git(root, "checkout", "-q", "-B", "main")
+        (root / "CODEOWNERS").write_text("/CODEOWNERS @example/data\n")
+        git(root, "rm", "-qf", "--cached", ".github/CODEOWNERS")
+        (root / ".github/CODEOWNERS").unlink()
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "Own one file")
+        git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(root, "checkout", "-q", "-b", "change")
+        (root / ".github").mkdir(exist_ok=True)
+        (root / ".github/CODEOWNERS").write_text("/apps/ @example/data\n")
+        value = "/.github/CODEOWNERS"
+    declare(root)
+    assert unreviewed(root, "main") == [(codes.APPS_OWNER_UNREVIEWED, value)]
+
+
+def test_a_folder_the_protected_branch_owns_takes_new_files(
+    root: Path, review: Callable[[str], None]
+) -> None:
+    declare(root)
+    review(PROTECTED + "/apps/ @example/supply\n")
+    declare(root, changed(lambda app: app.update(label="Buying")))
+    assert unreviewed(root) == []
+
+
+def test_a_folder_that_was_there_without_an_owner_is_judged_as_new(
+    root: Path, review: Callable[[str], None]
+) -> None:
+    declare(root)
+    review(PROTECTED)
+    own(root, "/apps/ @example/author")
+    assert unreviewed(root) == [(codes.APPS_OWNER_UNREVIEWED, "/apps/")]
+
+
+def test_a_base_without_codeowners_cannot_be_the_first_gate(
+    root: Path, review: Callable[[str], None]
+) -> None:
+    review("")
+    git(root, "checkout", "-q", "main")
+    git(root, "rm", "-qf", ".github/CODEOWNERS")
+    git(root, "commit", "-qm", "Drop the owners")
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(root, "checkout", "-q", "-B", "change")
+    (root / ".github").mkdir(exist_ok=True)
+    (root / ".github/CODEOWNERS").write_text("* @example/author\n")
+    declare(root)
+    assert unreviewed(root) == [(codes.CODEOWNERS_MISSING, "absent")]
+
+
+def test_without_a_protected_base_only_the_owner_is_asked_for(root: Path) -> None:
+    own(root, "/apps/ @example/author")
+    declare(root)
+    assert unreviewed(root) == []
+    # A base somebody names and the checkout lacks is never passed over.
+    assert [code for code, _ in unreviewed(root, "missing")] == [
+        codes.SYNC_REVIEW_UNVERIFIED
+    ]

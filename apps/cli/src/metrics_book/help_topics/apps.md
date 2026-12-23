@@ -37,12 +37,15 @@ These are the required keys, with `description` as the one optional line.
   changes something, and `sensitive: true` one that shows what most colleagues
   should not see. `viewer`, the role everyone has, may not hold a sensitive one.
 - **Origin.** `https`, one exact public host name, with no port, path or user
-  name. Two apps never share one.
+  name. Two apps never share one, nor an app and a frontend in `access/apps.yml`.
 - **Name.** The file's name. It may not be `goals` or `records`, or the name of a
   connection, a pipeline or a frontend in `access/apps.yml`.
 - **Contract.** `trial-1` is the only one. A trial may change in a minor version.
 - **Owner in CODEOWNERS.** Once `apps/` or `handlers/` has a file, `CODEOWNERS`
-  names an owner for the folder: a line there gives a role a right.
+  names an owner for the folder: a line there gives a role a right. Merge the
+  owner first and add the folder in a second change. `mb check` refuses a new
+  folder whose owner the protected branch does not name, when it knows that
+  branch: `origin`'s default, or `--protected-base`.
 
 The optional contracts. Every name in them must exist, and each entry names the
 permission it needs:

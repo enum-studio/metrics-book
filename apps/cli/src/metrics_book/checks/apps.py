@@ -30,6 +30,7 @@ from metrics_book.output.refusal import RefusalError
 from metrics_book.project import ProjectError, parse_yaml, validate
 from metrics_book.project.app_files import (
     FOLDER,
+    GOALS,
     HANDLERS,
     SCHEMA,
     AppFile,
@@ -39,8 +40,16 @@ from metrics_book.project.app_files import (
     read_app_files,
 )
 from metrics_book.project.apps import FILE, app_problems
-from metrics_book.project.codeowners import CODEOWNERS_PATHS, parse_ownership
+from metrics_book.project.codeowners import (
+    CODEOWNERS_PATHS,
+    Ownership,
+    git,
+    parse_ownership,
+    protected_commit,
+    read_ownership,
+)
 from metrics_book.project.domain_exposure import POLICIES
+from metrics_book.project.pages import load_shell
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.terms import Document, read_document
@@ -89,9 +98,17 @@ def _held(home: Path, folder: str) -> bool:
 @remembered
 def _has_app_files(home: Path) -> bool:
     """Whether the project has an app or a handler, or lists an app in shell.yml."""
-    shell = home / "shell.yml"
-    return any(_held(home, folder) for folder in (FOLDER, HANDLERS)) or (
-        shell.is_file() and "app:" in shell.read_text(errors="replace")
+    if any(_held(home, folder) for folder in (FOLDER, HANDLERS)):
+        return True
+    try:
+        groups = load_shell(home).get("groups", [])
+    except (ProjectError, RefusalError, OSError, UnicodeError, yaml.YAMLError):
+        # A shell that does not read is project_files' to report.
+        return False
+    return any(
+        isinstance(entry, dict) and entry.get("app", GOALS) != GOALS
+        for group in groups
+        for entry in group["pages"]
     )
 
 
@@ -116,7 +133,23 @@ def _finding(problem: Problem) -> dict[str, object]:
     }
 
 
-def owner_findings(home: Path) -> Iterator[dict[str, object]]:
+def _refused(path: Path, error: RefusalError) -> Iterator[dict[str, object]]:
+    for each in error.refusals:
+        yield {
+            "file": str(path),
+            "line": 0,
+            "what": each.rule,
+            "code": each.code,
+            "field": each.field,
+            "value": each.value,
+            "rule": each.rule,
+            "suggestion": each.suggestion,
+        }
+
+
+def owner_findings(
+    home: Path, protected_base: str | None = None
+) -> Iterator[dict[str, object]]:
     """apps/ and handlers/ each need an owner once they hold a file: a line there
     gives a role a right, or sends a person's token to a new address."""
     folders = [folder for folder in (FOLDER, HANDLERS) if _held(home, folder)]
@@ -132,24 +165,15 @@ def owner_findings(home: Path) -> Iterator[dict[str, object]]:
             path.read_bytes() if path.is_file() else b"", relative
         )
     except RefusalError as error:
-        for each in error.refusals:
-            yield {
-                "file": str(path),
-                "line": 0,
-                "what": each.rule,
-                "code": each.code,
-                "field": each.field,
-                "value": each.value,
-                "rule": each.rule,
-                "suggestion": each.suggestion,
-            }
+        yield from _refused(path, error)
         return
     owners = frozenset(owner for rule in ownership.rules for owner in rule.owners)
     operator = next(iter(sorted(owners)), "@<owner>")
+    owned = []
     for folder in folders:
-        try:
-            ownership.require_data_owners(owners, (f"{folder}/",))
-        except RefusalError:
+        if _covered(ownership, owners, folder):
+            owned.append(folder)
+        else:
             rule = (
                 f"{folder}/ has files, so {relative} names its owner, including "
                 "after later lines"
@@ -165,6 +189,73 @@ def owner_findings(home: Path) -> Iterator[dict[str, object]]:
                 "suggestion": f"Add '/{folder}/ {operator}' as the last line of "
                 f"{relative}, with the person or team who reviews it",
             }
+
+    yield from _unreviewed_owners(home, path, ownership, owned, protected_base)
+
+
+def _covered(ownership: Ownership, owners: frozenset[str], folder: str) -> bool:
+    try:
+        ownership.require_data_owners(owners, (f"{folder}/",))
+    except RefusalError:
+        return False
+    return True
+
+
+def _unreviewed_owners(
+    home: Path,
+    path: Path,
+    ownership: Ownership,
+    folders: list[str],
+    protected_base: str | None,
+) -> Iterator[dict[str, object]]:
+    """Folders whose owner the protected branch does not know. One change could
+    otherwise add an app and name its own author as the reviewer."""
+    try:
+        if git(home, "rev-parse", "--show-prefix").strip():
+            return  # GitHub reads no CODEOWNERS below the repository's root.
+        base = protected_commit(home, protected_base)
+        # The fork point, so a branch behind its base is judged as well.
+        base = git(home, "merge-base", base, "HEAD").decode().strip()
+    except RefusalError as error:
+        # Without a base to name, as in a first commit, only review can tell.
+        if protected_base is not None:
+            yield from _refused(path, error)
+        return
+    try:
+        before = read_ownership(home, revision=base)
+    except RefusalError as error:
+        if folders:
+            yield from _refused(path, error)
+        return
+    known = frozenset(owner for rule in before.rules for owner in rule.owners)
+    places = dict.fromkeys((before.effective_file, ownership.effective_file))
+    unowned = next((each for each in places if not before.owners_for(each)), None)
+    for folder in folders:
+        # A folder that was there without an owner is judged as a new one.
+        there = f"{folder}/" not in before.absent_paths
+        if (there and _covered(before, known, folder)) or (
+            unowned is None and _covered(ownership, known, folder)
+        ):
+            continue
+        rule = (
+            f"A new {folder}/ is owned by someone the protected branch already names, "
+            f"in a CODEOWNERS file with an owner"
+        )
+        yield {
+            "file": str(path),
+            "line": 0,
+            "what": rule,
+            "code": codes.APPS_OWNER_UNREVIEWED,
+            "field": ownership.effective_file,
+            "value": f"/{folder}/" if unowned is None else f"/{unowned}",
+            "rule": rule,
+            "suggestion": (
+                f"Merge the owner of /{folder}/ first, then add the folder"
+                if unowned is None
+                else f"Merge an owner for /{unowned} and /{folder}/ first, then add "
+                "the folder"
+            ),
+        }
 
 
 def policy_findings(home: Path) -> Iterator[dict[str, object]]:
@@ -221,9 +312,11 @@ def _read(
     return apps, findings, documents
 
 
-def app_file_findings(home: Path) -> list[dict[str, object]]:
+def app_file_findings(
+    home: Path, protected_base: str | None = None
+) -> list[dict[str, object]]:
     """Every problem of the project's apps, each on its line."""
-    findings = list(owner_findings(home))
+    findings = list(owner_findings(home, protected_base))
     try:
         apps, invalid, documents = _read(home)
         findings += invalid
@@ -298,13 +391,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("paths", nargs="*", type=Path, default=[Path.cwd()])
     parser.add_argument("--app-files", action="store_true", help="check apps/")
+    parser.add_argument("--protected-base", help="origin's branch reviews merge into")
     arguments = parser.parse_args(argv)
     paths: list[Path] = arguments.paths
-    read = app_file_findings if arguments.app_files else apps_findings
     homes = dict.fromkeys(
         home for path in paths if (home := project_root(path.absolute()))
     )
-    findings = [finding for home in homes for finding in read(home)]
+    findings = [
+        finding
+        for home in homes
+        for finding in (
+            app_file_findings(home, arguments.protected_base)
+            if arguments.app_files
+            else apps_findings(home)
+        )
+    ]
     for finding in findings:
         print(json.dumps(finding))
     return int(any(finding.get("severity") != "warning" for finding in findings))

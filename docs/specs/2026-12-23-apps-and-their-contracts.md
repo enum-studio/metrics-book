@@ -177,7 +177,7 @@ address. So:
 - `mb upgrade` and `mb init` add owners for `/apps/`, `/handlers/`, `/actions/` and
   `/connections/` to the project's `CODEOWNERS`. Today's file has none of the four.
 - `mb check` refuses a project with files in `apps/` or `handlers/` and no owner for
-  the folder.
+  the folder. The owner of a new folder is one the protected branch already names.
 - Both folders join the definition digest, so a deploy knows they changed.
 
 **One file, several deployments.** The file names the production origin. A staging stack
@@ -793,6 +793,7 @@ refusal has a code, the value, the rule and a suggestion.
 | Code | When | Kind |
 |---|---|---|
 | `apps.owner_missing` | `apps/` or `handlers/` has no owner in `CODEOWNERS` | refused |
+| `apps.owner_unreviewed` | a new `apps/` or `handlers/` has an owner the protected branch does not name, or that branch does not own its `CODEOWNERS` file | refused, where the base is known |
 | `apps.origin_not_https`, `apps.origin_shared` | the origin cannot be framed safely | refused |
 | `apps.name_taken` | a connection, pipeline, frontend or core screen has the name, compared as secrets are named | refused |
 | `apps.unknown_permission`, `apps.unknown_action`, `apps.unknown_record_type`, `apps.unknown_page` | a name the project lacks | refused, with the nearest |
@@ -915,7 +916,7 @@ Two tracks run side by side. Each step's bridge calls are the ones it can prove.
 | **A4**, **A6** | A1 | The rest of the actions spec's sign-in: own scripts, then refresh tokens that change | the sender, `mb connections`, a migration | in that spec |
 | **A5** | A2 | Fine rights: values and row columns to Cerbos, a policy for one action, a fresh decision before sending | `services/actions.ts`, `access/`, `mb actions can` | in the actions spec |
 | **B1** | | `apps/`, its checks, owners and policies; pausing; permissions in Access, `policy:` on one once A5 is in; the rule on `sensitive` ones | `schemas`, `checks`, `upgrade`, `access-roles.ts` | one case per refusal; an older project denies and does not fail; a `sensitive` right gained through a role, a team or a sign-in rule |
-| **B2** | B1, P1 of the parts spec | The token, the frame, the bridge with `can`, `title`, `path`, `unsaved`, `notice`, `open`, `records` and `token`; `__Host-`; `/brand/app.css`; the development address | `auth`, `spa`, `http`, `apps/web/src/apps` | token vectors; an undeclared origin, a changed person, a moved frame and viewing as someone get nothing; no cookie of ours reaches the app, on another port either; a deployed stack refuses `--app`; a popup cannot move the shell in Chrome, Firefox and Safari |
+| **B2** | B1, P1 of the parts spec | The token, the frame, the bridge with `can`, `title`, `path`, `unsaved`, `notice`, `open`, `records` and `token`; `__Host-`; `/brand/app.css`; the development address; the api refuses at start an app on the origin of `PUBLIC_BASE_URL`, also one named in `APP_ORIGINS` | `auth`, `spa`, `http`, `apps/web/src/apps` | token vectors; an undeclared origin, a changed person, a moved frame and viewing as someone get nothing; no cookie of ours reaches the app, on another port either; a deployed stack refuses `--app`; a popup cannot move the shell in Chrome, Firefox and Safari |
 | **B3** | B2 | `@metrics-book/app`, the starter with a screen and a permission, `mb apps new`, `list`, `show`, `try`, `verify`, `preview` | `packages/app`, `examples/app-starter`, `commands/apps.py` | the starter passes `verify`; pictures at four sizes, light and dark |
 | **7** | A3, B3 | Operations and `mb.action`, with their own path to queue, take and follow a send; the starter gains one | a migration, both tracks | a forged, moved or repeated operation is refused, also after a restart; a role or attribute changed between click and send stops it |
 | **8** | B3 | Reads, `mb.read`, asking for a person, and lineage to the app | page planner, catalog | the same answer as a drawn table; masked unless declared; limits hold; either credential alone, an old token and another app's are refused |

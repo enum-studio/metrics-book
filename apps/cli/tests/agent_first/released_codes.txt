@@ -84,6 +84,7 @@ apps.origin_not_bare
 apps.origin_not_https
 apps.origin_shared
 apps.owner_missing
+apps.owner_unreviewed
 apps.permission_unheld
 apps.policies_outdated
 apps.redirect_invalid

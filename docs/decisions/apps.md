@@ -20,8 +20,18 @@ Built so far: the file, its checks, its policies, the compiled catalog, and
 - **`viewer` is the role everyone has.** The channel, domain and anonymous rules
   already read it so. A `sensitive` permission is refused for it.
 - **The folder is reviewed like `access/`.** `apps/` and `handlers/` need an owner in
-  `CODEOWNERS` once they hold a file. Both are in the definition digest, so a
-  project whose syncs rely on reviewed ownership needs an owner for both.
+  `CODEOWNERS` once they hold a file. Both are in the definition digest.
+- **Syncs ask for the owner only when the folder is in the commit.** A project from
+  before the folders keeps its `CODEOWNERS`, and so its activation. `mb check` looks at
+  the protected base and the change, each in its own Git tree. The api looks at the parent
+  and the merged tree. `mb build` also looks at the folder on disk, because the image
+  copies it. Any entry counts: a file, a link or a submodule. Only `apps/` and
+  `handlers/` are treated so (`owners_when_present` in `definition-paths.json`).
+- **A new folder's owner is one the protected branch already names.** Otherwise one
+  change could add an app and name its author as the reviewer. The base must also own
+  its `CODEOWNERS` file. A folder that the base holds without an owner counts as new.
+  Without a protected base, such as in a shallow checkout, `mb check` cannot tell, and
+  the guide gives the order: owner first, folder second.
 - **An error stops the build as well as the check.** `mb build` runs the same rules
   when it compiles the catalog, so an app that `mb check` refuses is never served.
   Only the two rules that need git or `CODEOWNERS`, and the one that looks for the
@@ -29,6 +39,8 @@ Built so far: the file, its checks, its policies, the compiled catalog, and
 - **One name, one owner.** An app shares its name with no connection, pipeline or
   frontend, compared as secrets are named. `records` is taken as well as `goals`: a
   feed loads into `raw_<app>`, and `raw_records` holds the published records.
+- **An app shares its origin with no other app and no frontend.** A browser lets pages
+  of one origin read each other. The api will also refuse one on `PUBLIC_BASE_URL`.
 - **The origin is a public host on the default port.** The sender that will deliver
   operations and read feeds takes nothing else, so a port is refused in git and not
   at the first send.

@@ -65,6 +65,7 @@ and add a line under Changes. Do not delete the row.
 | `apps.origin_not_https` | current |
 | `apps.origin_shared` | current |
 | `apps.owner_missing` | current |
+| `apps.owner_unreviewed` | current |
 | `apps.permission_unheld` | current |
 | `apps.policies_outdated` | current |
 | `apps.redirect_invalid` | current |
@@ -1307,8 +1308,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `auth.query` can end up in the service's logs. `connections.unknown`,
   `connections.test_missing`, `connections.test_invalid` and `connections.test_failed`
   come from `mb connections test`.
-- 2026-12-23: 31 codes added under `apps.` for `apps/<name>.yml`, an app with its
-  own backend, such as `apps.owner_missing`, `apps.name_taken`,
+- 2026-12-23: 32 codes added under `apps.` for `apps/<name>.yml`, an app with its
+  own backend, such as `apps.owner_missing`, `apps.owner_unreviewed`, `apps.name_taken`,
   `apps.sensitive_for_everyone` and `apps.unknown_permission`.
   `apps.unknown_role`, `apps.permission_unheld` and `apps.screen_unreachable` are
   warnings. `apps.origin_not_bare` now also covers an app's `origin`.

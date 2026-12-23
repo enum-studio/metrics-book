@@ -55,10 +55,15 @@ mb apps show purchasing
 
 A new project from `mb init` has all of this. In an older one:
 
-1. Add an owner for `/apps/`, `/handlers/`, `/actions/` and `/connections/` to `.github/CODEOWNERS`. `mb check` refuses files in `apps/` or `handlers/` without one (`apps.owner_missing`).
-2. Run `mb access policies sync --dry-run`, read the diff, then run it without `--dry-run`. Without the three policies every app is denied, and `mb check` says so (`apps.policies_outdated`).
+1. Add an owner for `/apps/`, `/handlers/`, `/actions/` and `/connections/` to `.github/CODEOWNERS`, and merge that change on its own. The file needs an owner too, such as `/.github/`.
+2. Add the folder in a second change. `mb check` refuses files in `apps/` or `handlers/` without an owner (`apps.owner_missing`), and a new folder whose owner the protected branch does not name yet (`apps.owner_unreviewed`). Otherwise one change could add an app and name its own author as the reviewer.
+3. Run `mb access policies sync --dry-run`, read the diff, then run it without `--dry-run`. Without the three policies every app is denied, and `mb check` says so (`apps.policies_outdated`).
 
-A project without `apps/` and `handlers/` needs neither.
+A project without `apps/` and `handlers/` needs none of this.
+
+`mb check` compares with the default branch of `origin`, or with `--protected-base BRANCH`. A checkout that has neither, such as a shallow one or a first commit, cannot tell who owned what before. There the order is yours to keep: owner first, folder second.
+
+In a project with syncs, both folders are part of the reviewed definitions once they exist. Adding one changes `CODEOWNERS`, so exports pause until a person records a new activation.
 
 ## Not the same as
 

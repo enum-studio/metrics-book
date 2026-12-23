@@ -147,12 +147,13 @@ def app_file_problems(
         return found
     taken = _taken_names(root)
     project = _Known(root, blocks)
+    frontends = _frontend_origins(root)
     origins: dict[str, str] = {}
     accounts: dict[str, str] = {}
     for app in apps:
         found += _name_problems(app, apps, taken)
         found += _contract_problems(app)
-        found += _origin_problems(app, origins)
+        found += _origin_problems(app, origins, frontends)
         found += _account_problems(app, project.accounts, accounts)
         found += _permission_problems(app, project.roles)
         found += _reference_problems(app, project)
@@ -279,17 +280,32 @@ def _roles(root: Path) -> set[str]:
     return roles
 
 
+def _frontends(root: Path) -> list[dict[str, Any]]:
+    path = root / FRONTENDS_FILE
+    if not path.is_file():
+        return []
+    document = parse_yaml(FRONTENDS_FILE, path.read_text(newline=""))
+    validate(FRONTENDS_FILE, document, "apps")
+    found: list[dict[str, Any]] = document["apps"]
+    return found
+
+
+def _frontend_origins(root: Path) -> dict[str, str]:
+    """Each origin a frontend calls from or returns to, with the frontend's name."""
+    return {
+        origin: each["name"]
+        for each in _frontends(root)
+        for url in (*each.get("origins", ()), *each["redirect_uris"])
+        if (origin := bare_origin(url))
+    }
+
+
 def _taken_names(root: Path) -> list[tuple[str, str]]:
     """Every name an app may not take, with what holds it."""
     taken = list(CORE_NAMES.items())
-    path = root / FRONTENDS_FILE
-    if path.is_file():
-        document = parse_yaml(FRONTENDS_FILE, path.read_text(newline=""))
-        validate(FRONTENDS_FILE, document, "apps")
-        taken += [
-            (each["name"], f"a frontend in {FRONTENDS_FILE}")
-            for each in document["apps"]
-        ]
+    taken += [
+        (each["name"], f"a frontend in {FRONTENDS_FILE}") for each in _frontends(root)
+    ]
     taken += [
         (name, f"the connection connections/{name}.yml")
         for name in sorted(_stems(root, "connections"))
@@ -338,7 +354,9 @@ def _contract_problems(app: AppFile) -> Iterator[AppFileProblem]:
         )
 
 
-def _origin_problems(app: AppFile, seen: dict[str, str]) -> Iterator[AppFileProblem]:
+def _origin_problems(
+    app: AppFile, seen: dict[str, str], frontends: Mapping[str, str]
+) -> Iterator[AppFileProblem]:
     origin = str(app.document["origin"])
     bare = bare_origin(origin)
     example = f"https://{app.name.replace('_', '-')}.example.com"
@@ -373,6 +391,14 @@ def _origin_problems(app: AppFile, seen: dict[str, str]) -> Iterator[AppFileProb
             codes.APPS_ORIGIN_SHARED,
             f"Each app has an origin of its own, and apps/{seen[origin]}.yml has "
             "this one: a browser cannot keep two apps on one origin apart",
+            f"Serve this app from a host of its own, like {example}",
+        )
+    elif origin in frontends:
+        yield problem(
+            codes.APPS_ORIGIN_SHARED,
+            f"An app has an origin of its own, and the frontend {frontends[origin]} in "
+            f"{FRONTENDS_FILE} has this one: a browser would let each read what "
+            "the other holds",
             f"Serve this app from a host of its own, like {example}",
         )
     else:

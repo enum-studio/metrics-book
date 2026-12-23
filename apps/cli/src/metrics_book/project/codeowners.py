@@ -27,6 +27,7 @@ REVIEW_PATHS = (
 WHEN_PRESENT = tuple(
     f"{name}/" for name in definition_digest.PATHS["owners_when_present"]
 )
+ORIGIN = "refs/remotes/origin/"
 MAX_BYTES = 3_000_000
 IDENTITY = re.compile(
     r"@[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:/[A-Za-z0-9_][A-Za-z0-9_-]*)?"
@@ -171,6 +172,53 @@ class Ownership:
                         f"{self.effective_file}:{rule.line}",
                         f"Add /{path} @<owner> as the last line",
                     )
+
+
+def base_unverified(problem: str) -> RefusalError:
+    return refuse(
+        codes.SYNC_REVIEW_UNVERIFIED,
+        "A full checkout and protected ancestor branch are required",
+        field="protected_base",
+        value=problem,
+        suggestion="Fetch full history; use origin's distinct ancestor branch.",
+    )
+
+
+def protected_commit(root: Path, name: str | None = None) -> str:
+    """The fetched commit of the branch reviews merge into: origin's `name`, or
+    origin's default. Refuses a branch that could be the change's own."""
+    problem = "shallow repository"
+    try:
+        if git(root, "rev-parse", "--is-shallow-repository").strip() != b"false":
+            raise ValueError(problem)
+        problem = "invalid or self-referencing branch"
+        current = git(root, "branch", "--show-current").decode().strip()
+        if name is None:
+            reference = git(root, "symbolic-ref", ORIGIN + "HEAD").decode().strip()
+            name = reference.removeprefix(ORIGIN)
+        else:
+            reference = ORIGIN + name
+            upstream = (
+                git(
+                    root,
+                    "for-each-ref",
+                    "--format=%(upstream)",
+                    "refs/heads/" + current,
+                )
+                .decode()
+                .strip()
+            )
+            if not name or reference == upstream or upstream == "refs/heads/" + name:
+                raise ValueError(problem)
+        if git(root, "check-ref-format", "--branch", name).decode().strip() != name:
+            raise ValueError(problem)
+        if not reference.startswith(ORIGIN) or name == current:
+            raise ValueError(problem)
+        if git(root, "for-each-ref", "--format=%(symref)", reference).strip():
+            raise ValueError(problem)
+        return git(root, "show-ref", "--verify", "--hash", reference).decode().strip()
+    except (RefusalError, ValueError):
+        raise base_unverified(problem) from None
 
 
 def compare_ownership(
