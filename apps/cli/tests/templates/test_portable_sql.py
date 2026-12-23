@@ -26,16 +26,6 @@ PROJECT = REPO / "examples/ecommerce/transform"
 def stand_in_target(kind: str) -> dict[str, object]:
     # Issue 02's literal targets until its shared helper lands.
     targets: dict[str, dict[str, object]] = {
-        "postgres": {
-            "type": "postgres",
-            "host": "127.0.0.1",
-            "port": 9,
-            "user": "stand-in",
-            "password": "stand-in",
-            "dbname": "warehouse",
-            "schema": "public",
-            "threads": 1,
-        },
         "bigquery": {
             "type": "bigquery",
             "method": "oauth-secrets",
@@ -204,7 +194,7 @@ def marts_rows(database: Path) -> dict[str, tuple[str, list[str], Doubles]]:
     return found
 
 
-@pytest.fixture(scope="module", params=["duckdb", "postgres", "bigquery", "snowflake"])
+@pytest.fixture(scope="module", params=["duckdb", "bigquery", "snowflake"])
 def compiled(request: pytest.FixtureRequest) -> tuple[str, dict[str, Any]]:
     return request.param, compile_models(request.param)
 
@@ -234,24 +224,15 @@ def test_models_compile_portably_with_existing_targets_unchanged(
     assert len(facts) == 20
     for name, node in facts.items():
         # The stored order serves the date filter where rows are read in order.
-        # On duckdb the mart's sorted_by keeps it, so the SQL ends without one;
-        # BigQuery and Snowflake prune by partition or cluster instead.
+        # On duckdb the mart's sorted_by keeps it; BigQuery and Snowflake prune by
+        # partition or cluster instead. None ends its SQL with an order.
         ending = re.search(
             r"\border\s+by\s+(\w+)\s*$", node["compiled_code"], re.IGNORECASE
         )
-        indexes = node["config"].get("indexes") or []
-        if kind in ("duckdb", "bigquery", "snowflake"):
-            assert ending is None, name
-        else:
-            assert ending, name
+        assert ending is None, name
+        assert not node["config"].get("indexes"), name
         if kind == "duckdb":
             assert node["config"].get("sorted_by") in node["columns"], name
-        if kind == "postgres":
-            assert ending and {"columns": [ending[1]]} in [
-                {"columns": index["columns"]} for index in indexes
-            ], name
-        else:
-            assert indexes == [], name
     if kind == "bigquery":
         for forbidden in (
             "at time zone",
@@ -314,7 +295,6 @@ def test_models_compile_portably_with_existing_targets_unchanged(
     daily = models["fct_planning_base__daily_targets"]["compiled_code"]
     division = {
         "duckdb": "divide(cast(cast(",
-        "postgres": "as bigint) / cast(",
         "bigquery": "div(\n",
         "snowflake": "trunc(cast(cast(",
     }[kind]

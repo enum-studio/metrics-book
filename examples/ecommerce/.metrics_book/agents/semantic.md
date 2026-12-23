@@ -8,8 +8,8 @@ For the semantic layer:
 - Use the [AML reference](https://amql.org/docs/reference/aml) and [AQL reference](https://amql.org/docs/reference/aql) for syntax.
 - Read `mb help aql` before writing AQL: what to look up first, working queries, warnings and refusals.
 
-- anfra runs queries in UTC (checked through 0.28.0). Check day boundaries on
-  both warehouses before changing its pin; name every closed-period change in `expected_changes`.
+- anfra runs queries in UTC (checked through 0.28.0). Check day boundaries
+  before changing its pin; name every closed-period change in `expected_changes`.
 - Use plain Model and Dataset blocks. `aml_form_unsupported` refuses other
   forms and `RelationshipConfig`; use `relationship(...)`. `aml_join_unread`
   refuses a `relationship(...)` entry that is not `relationship(a.x > b.y, true)`,

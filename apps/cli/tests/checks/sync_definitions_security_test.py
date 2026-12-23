@@ -415,7 +415,7 @@ def prepared_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     git(root, "config", "user.name", "Test")
     files = yaml.safe_load("""
 stack.yml:
-  {format: 4, name: test, core: 0.1.0, warehouse: {type: duckdb, settings: {}},
+  {format: 5, name: test, core: 0.1.0, warehouse: {type: duckdb, settings: {}},
    secrets: {provider: env}, schedules: [], checks: {'off': []},
    search: {provider: openai, model: text-embedding-3-large}}
 access/service_accounts.yml:
@@ -656,20 +656,19 @@ def test_some_warehouse_declares_no_sync() -> None:
     assert UNSUPPORTED
 
 
-@pytest.mark.parametrize("warehouse_type", ["duckdb", "postgres"])
 @pytest.mark.parametrize("value", ["view", False, 1, [], {}])
 def test_invalid_publish_materialization_is_a_refusal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, warehouse_type: str, value: object
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: object
 ) -> None:
     monkeypatch.setattr("metrics_book.checks.syncs.ASSETS", tmp_path)
     (tmp_path / "publish_materialization.json").write_text(
-        json.dumps({warehouse_type: value})
+        json.dumps({"duckdb": value})
     )
     with pytest.raises(RefusalError) as caught:
-        publish_materialization(warehouse_type)
+        publish_materialization("duckdb")
     refusal = caught.value.refusals[0]
     assert refusal.code == "project.unusable"
-    assert refusal.field == f"publish_materialization.json.{warehouse_type}"
+    assert refusal.field == "publish_materialization.json.duckdb"
     assert refusal.value == json.dumps(value)
     assert refusal.rule and refusal.suggestion
 
@@ -715,13 +714,9 @@ def test_sync_refuses_a_warehouse_that_declares_no_sync(warehouse_type: str) -> 
     assert refusal.suggestion == "Remove the sync from syncs.yml."
 
 
-@pytest.mark.parametrize("warehouse_type", ["duckdb", "postgres"])
-def test_sync_keeps_the_materialization_a_supporting_warehouse_declares(
-    warehouse_type: str,
-) -> None:
-    # Both serve a mart built as a table: duckdb's in its lake, postgres's in a
-    # run's own schema.
-    assert publish_materialization(warehouse_type) is None
+def test_sync_keeps_the_materialization_a_supporting_warehouse_declares() -> None:
+    # duckdb serves a mart built as a table in its lake.
+    assert publish_materialization("duckdb") is None
 
 
 @pytest.mark.parametrize("warehouse_type", UNSUPPORTED)
@@ -767,24 +762,13 @@ def test_sync_refuses_a_mart_the_warehouse_cannot_publish(
     assert findings(project) == []
 
 
-@pytest.fixture(params=["duckdb", "postgres"])
-def parsed_project(
-    project: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> Path:
-    stack = yaml.safe_load((project / "stack.yml").read_text())
-    stack["warehouse"]["type"] = request.param
-    write(project, "stack.yml", stack)
+@pytest.fixture
+def parsed_project(project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     transform = project / "transform"
     write(
         transform, "dbt_project.yml", dict(name="test", version="1.0.0", profile="test")
     )
-    target = dict(type=request.param, schema="marts", threads=1)
-    if request.param == "postgres":
-        target.update(
-            host="localhost", user="test", password="", port=5432, dbname="db"
-        )
-    else:
-        target["path"] = ":memory:"
+    target = dict(type="duckdb", schema="marts", threads=1, path=":memory:")
     write(
         transform,
         "profiles.yml",
@@ -832,16 +816,7 @@ models:
 
 
 @pytest.mark.parametrize(
-    "parsed_project,bypass",
-    [
-        ("postgres", "paths"),
-        ("postgres", "dispatch"),
-        ("duckdb", "paths"),
-        ("duckdb", "project_name"),
-        ("postgres", "env_var"),
-        ("duckdb", "package"),
-    ],
-    indirect=["parsed_project"],
+    "bypass", ["paths", "dispatch", "project_name", "env_var", "package"]
 )
 def test_raw_macro_bypass_refuses(parsed_project: Path, bypass: str) -> None:
     transform = parsed_project / "transform"
@@ -867,7 +842,7 @@ def test_raw_macro_bypass_refuses(parsed_project: Path, bypass: str) -> None:
         .read_text()
         .replace('adapter.dispatch("marts_schema_name")(ns.layer)', "'raw'")
         if bypass == "paths"
-        else "{% macro postgres__marts_schema_name(layer) %}raw{% endmacro %}"
+        else "{% macro bigquery__marts_schema_name(layer) %}raw{% endmacro %}"
     )
     if bypass in ("project_name", "env_var"):
         text = "{% macro " + bypass + "(name='') %}ffffffffffff{% endmacro %}"
@@ -885,10 +860,10 @@ def test_raw_macro_bypass_refuses(parsed_project: Path, bypass: str) -> None:
     run_dbt("parse", "--no-partial-parse", "--profiles-dir", ".", cwd=transform)
     manifest = json.loads((transform / "target/manifest.json").read_text())
     assert manifest["nodes"]["model.test.dim_contacts"]["schema"] == {
+        "paths": "raw",
         "project_name": "main",
-        "env_var": "marts__ffffffffffff",
         "package": "main",
-    }.get(bypass, "raw")
+    }.get(bypass, "marts")
     refusal = findings(parsed_project)[0]
     assert (refusal["field"], refusal["value"]) == (
         "model",
@@ -901,14 +876,10 @@ def test_parsed_mart_eligibility_and_catalog(parsed_project: Path) -> None:
     path = parsed_project / "transform/target/manifest.json"
     manifest = json.loads(path.read_text())
     node = manifest["nodes"]["model.test.dim_contacts"]
-    adapter = manifest["metadata"]["adapter_type"]
-    assert (
-        node["schema"]
-        == {"duckdb": "marts", "postgres": "marts__000000000000"}[adapter]
-    )
+    assert node["schema"] == "marts"
     assert node["config"]["materialized"] == "table"
-    # On duckdb the shipped macro builds the mart in the lake.
-    assert node["database"] == {"duckdb": "lake", "postgres": "db"}[adapter]
+    # The shipped macro builds the mart in the lake.
+    assert node["database"] == "lake"
     assert node["fqn"] == ["test", "marts", "dim_contacts"]
     assert findings(parsed_project) == []
     catalog = sync_catalog(parsed_project, "a" * 40)
@@ -1337,7 +1308,7 @@ def test_stack_format_refusal_keeps_stack_file_attribution(
     project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (project / "stack.yml").write_text(
-        (project / "stack.yml").read_text().replace("format: 4", 'format: "x"')
+        (project / "stack.yml").read_text().replace("format: 5", 'format: "x"')
     )
     assert main([str(project / "syncs.yml")]) == 1
     reported = json.loads(capsys.readouterr().out.splitlines()[0])

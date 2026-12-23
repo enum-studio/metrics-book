@@ -24,8 +24,6 @@ from metrics_book.output import codes
         "verify.baseline_unreadable",
         "verify.not_first_deploy",
         "verify.pr_body_unreadable",
-        "build.target_requires_postgres",
-        "build.target_requires_env",
         "build.core_version_mismatch",
         "build.core_image_unavailable",
         "host_metrics.not_root",

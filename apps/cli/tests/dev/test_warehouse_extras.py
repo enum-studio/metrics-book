@@ -32,7 +32,7 @@ def test_jobs_image_rebuilds_both_local_packages_after_source_changes(
 
 
 @pytest.mark.parametrize(
-    "warehouse", ["bigquery", "snowflake", "duckdb", "postgres", "future_warehouse"]
+    "warehouse", ["bigquery", "snowflake", "duckdb", "future_warehouse"]
 )
 @pytest.mark.parametrize("checkout", [False, True])
 def test_jobs_image_selects_the_warehouse_extra(

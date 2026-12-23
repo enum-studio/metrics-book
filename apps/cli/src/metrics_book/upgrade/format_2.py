@@ -51,7 +51,7 @@ from metrics_book.palettes.reports import reports_of
 from metrics_book.palettes.resolve import PALETTES_FOLDER, resolve_project, with_modes
 from metrics_book.palettes.rules import check
 from metrics_book.project import STACK_FILE, parse_stack
-from metrics_book.upgrade.stack_file import write_core_format
+from metrics_book.upgrade.stack_file import readable_stack, write_core_format
 
 LENGTH = re.compile(r"(\d*\.?\d+)(px|rem|em)", re.IGNORECASE)
 SIZE_PROPERTIES = ("font-size",)
@@ -61,6 +61,11 @@ SPACE_PROPERTIES = LITERAL[codes.KIT_LITERAL_SPACE]
 def migrate(root: Path) -> dict[str, object]:
     """Moves the project at root to format 2 and says what it did and left."""
     write_core_format(root)
+    with readable_stack(root):
+        return _migrate(root)
+
+
+def _migrate(root: Path) -> dict[str, object]:
     moved = _move_input(root)
     rewritten = [found for path in _kit_files(root) for found in _rewrite(root, path)]
     _write_blocks(root)

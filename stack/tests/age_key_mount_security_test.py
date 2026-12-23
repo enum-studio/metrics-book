@@ -18,7 +18,6 @@ from typing import Any
 
 import pytest
 from compose_security_test import (
-    COMPOSE_FILE,
     DEV_OVERLAY,
     MB_BUILT_IMAGES,
     compose_config,
@@ -27,7 +26,6 @@ from compose_security_test import (
 from metrics_book.secrets.keys import CONTAINER_KEY_PATH, AgeKey
 from metrics_book.secrets.manifest import ENTRYPOINT_CONTAINERS
 
-GATEWAY_OVERLAY = COMPOSE_FILE.parent / "compose.warehouse_gateway.yml"
 VARIABLES = {
     container: str(AgeKey(container, Path(), "").compose_variable)
     for container in ENTRYPOINT_CONTAINERS
@@ -44,9 +42,7 @@ DEV_REQUIRED = {
 }
 COMBINATIONS = {
     "base": (),
-    "gateway": (GATEWAY_OVERLAY,),
     "dev": (DEV_OVERLAY,),
-    "gateway_dev": (GATEWAY_OVERLAY, DEV_OVERLAY),
 }
 
 
@@ -117,14 +113,13 @@ def test_the_sops_containers_are_the_entrypoint_containers() -> None:
 def test_each_sops_container_mounts_its_own_key_read_only(
     keys: dict[str, Path],
 ) -> None:
-    for overlays in (COMBINATIONS["base"], COMBINATIONS["gateway"]):
-        services = resolved(key_variables(keys), overlays)["services"]
-        for container, host_path in keys.items():
-            (mount,) = key_mounts(services[container])
-            assert mount["type"] == "bind", container
-            assert mount["source"] == str(host_path), container
-            assert mount["read_only"] is True, container
-            assert mount["bind"]["create_host_path"] is False, container
+    services = resolved(key_variables(keys))["services"]
+    for container, host_path in keys.items():
+        (mount,) = key_mounts(services[container])
+        assert mount["type"] == "bind", container
+        assert mount["source"] == str(host_path), container
+        assert mount["read_only"] is True, container
+        assert mount["bind"]["create_host_path"] is False, container
 
 
 def test_no_other_container_mounts_an_age_key(keys: dict[str, Path]) -> None:
@@ -214,16 +209,15 @@ def test_dev_mounts_no_host_key_or_identity_whatever_the_environment_sets(
     # runs, so the dev overlay binds /dev/null whatever a variable names.
     names = (*VARIABLES.values(), *IDENTITY_VARIABLES)
     variables = {name: str(tmp_path / name) for name in names}
-    for overlays in (COMBINATIONS["dev"], COMBINATIONS["gateway_dev"]):
-        services = resolved(variables, overlays)["services"]
-        sources = {
-            (name, mount["target"]): mount["source"]
-            for name, service in services.items()
-            for mount in service.get("volumes", [])
-            if mount["target"].startswith("/run/secrets/")
-        }
-        assert len(sources) == len(names)
-        assert set(sources.values()) == {"/dev/null"}
+    services = resolved(variables, COMBINATIONS["dev"])["services"]
+    sources = {
+        (name, mount["target"]): mount["source"]
+        for name, service in services.items()
+        for mount in service.get("volumes", [])
+        if mount["target"].startswith("/run/secrets/")
+    }
+    assert len(sources) == len(names)
+    assert set(sources.values()) == {"/dev/null"}
 
 
 def test_unset_key_mounts_an_empty_file_so_other_providers_start() -> None:

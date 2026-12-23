@@ -180,7 +180,6 @@ COPIED = {
     ],
     "anfra": [
         ("semantic/", "/tmp/semantic/"),
-        ("stack.yml", "/project/stack.yml"),
         ("<<EOF", "/project/secret_names/anfra"),
         ("secrets", "/project/secrets"),
     ],
@@ -216,13 +215,12 @@ def test_each_project_image_takes_its_base_from_an_argument(
     if service in ("api", "jobs"):
         assert stages[-1] == "project_${INFISICAL}_infisical\n"
     elif service == "anfra":
-        assert stages[-4].startswith("${BASE_IMAGE} AS sidecars\nUSER 1000:1000\n")
-        assert "RUN --network=none " in stages[-4]
+        assert stages[-3].startswith("${BASE_IMAGE} AS sidecars\nUSER 1000:1000\n")
+        assert "RUN --network=none " in stages[-3]
         assert (
             "COPY --from=sidecars --chown=1000:1000 --chmod=u=rX,go= "
             "/tmp/anfra-rust/ /opt/anfra-rust/\n"
-        ) in stages[-3]
-        assert stages[-2].startswith("project AS railway\nCOPY --from=data_source ")
+        ) in stages[-2]
         assert stages[-1].startswith(
             "project AS compose\nCOPY --from=sidecars --chown=0:0 --chmod=0555 "
         )
@@ -258,8 +256,6 @@ def test_each_project_image_builds_as_a_non_root_user(
     )
     if service == "anfra":
         assert users == ["1000:1000", "1000:1000", "0", "1000:1000", "0", "1000:1000"]
-        assert "&& find /tmp/out -type f -exec chmod 0444 {} +" in text
-        assert "COPY --from=data_source --chown=0:0 /tmp/out/ /repo/.anfra/" in text
         assert (
             "  && APT_CONFIG=/dev/null apt-get -o Acquire::https::Verify-Peer=true"
             " -o Acquire::https::Verify-Host=true \\\n"
@@ -299,11 +295,9 @@ def test_each_project_image_builds_as_a_non_root_user(
             assert final_users[name] == expected
         assert set(final_users) == {
             "jobs",
-            "data_source",
             "semantic_source",
             "sidecars",
             "project",
-            "railway",
             "compose",
         }
     elif service == "jobs":
@@ -363,7 +357,6 @@ def test_the_jobs_image_parses_dbt_for_the_warehouse_type_it_is_given(
     assert "ARG WAREHOUSE_TYPE" in text
     assert "dbt parse --project-dir /project/transform" in text
     assert re.search(r"duckdb\) target=", text)
-    assert re.search(r"postgres\) target=", text)
     assert "no stand-in dbt profile for a $WAREHOUSE_TYPE warehouse" in text
     assert "profiles.yml" in text
 
@@ -505,8 +498,6 @@ MATCHERS = (in_context, in_context_walker)
 PLANTED = [
     "stack.yml",
     "compose.yml",
-    "compose.warehouse_gateway.yml",
-    ".metrics_book/stack/runner/src/metrics_book_runner/warehouse_gateway.py",
     "README.md",
     "semantic/apps/dashboard.html",
     "semantic/models/orders.aml",
@@ -576,12 +567,10 @@ CONTEXTS = {
         "secrets/serve_init.enc.yaml",
     ],
     "anfra": [
-        "stack.yml",
         "semantic/models/orders.aml",
         "secrets/anfra.enc.yaml",
     ],
     "cerbos": ["access/policies/orders.yaml", ".metrics_book/stack/cerbos/config.yaml"],
-    "postgres": [".metrics_book/stack/postgres/init/01_roles.sh"],
 }
 
 
@@ -818,7 +807,7 @@ def test_context_matcher_reads_bom_and_indented_hash(
     assert not matcher([rule, "", "  "], "#terms")
 
 
-@pytest.mark.parametrize("service", (*SERVICES, "postgres"))
+@pytest.mark.parametrize("service", SERVICES)
 @pytest.mark.parametrize("matcher", MATCHERS)
 def test_the_build_context_holds_only_what_the_image_copies_and_its_own_secrets(
     repo_root: Path, matcher: ContextMatcher, service: str
@@ -1040,7 +1029,7 @@ def test_project_ignores_use_portable_characters(repo_root: Path) -> None:
     for folder in ("stack/project", "apps/cli/src/metrics_book/dev/shipped/project"):
         paths = list((repo_root / folder).glob("*.dockerignore"))
         assert {path.name for path in paths} == {
-            f"{service}.Dockerfile.dockerignore" for service in (*SERVICES, "postgres")
+            f"{service}.Dockerfile.dockerignore" for service in SERVICES
         }, folder
         for path in paths:
             assert all(
@@ -1056,7 +1045,7 @@ def test_sync_refuses_nonportable_ignore_characters(
     sync = runpy.run_path(str(repo_root / "apps/cli/scripts/sync_assets.py"))
     for directory in ("stack/project", "shipped/project"):
         (tmp_path / directory).mkdir(parents=True)
-        for service in (*SERVICES, "postgres"):
+        for service in SERVICES:
             (tmp_path / directory / f"{service}.Dockerfile.dockerignore").write_text(
                 "*\n"
             )

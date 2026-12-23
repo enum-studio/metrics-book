@@ -25,7 +25,6 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator, Sequence
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -47,8 +46,7 @@ from metrics_book.monitoring_paths import (
     mode_differs,
     validate_path,
 )
-from metrics_book.output.codes import ALERTS_CHANNEL_CLOSED, WAREHOUSE_TYPE_INVALID
-from metrics_book.output.refusal import Refusal
+from metrics_book.output.codes import ALERTS_CHANNEL_CLOSED
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.notification_operations import has_notifications
@@ -57,7 +55,6 @@ from metrics_book.project.slack_channels import (
     an_alert_names_a_channel,
     channel_targets,
 )
-from metrics_book.project.warehouse_traits import warehouse_gateway
 from metrics_book.project.writes import load_writes, read_writes
 from metrics_book.semantic_roots import SEMANTIC_FOLDER
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
@@ -83,16 +80,12 @@ OVERRIDES = (
     "docker-compose.override.yml",
     "docker-compose.override.yaml",
 )
-GATEWAY_OVERLAY = Path("compose.warehouse_gateway.yml")
-GATEWAY_SCRIPT = Path(STACK) / "runner/src/metrics_book_runner/warehouse_gateway.py"
 DOTENV = ".env"
 POLICY_SUFFIXES = (".yaml", ".yml", ".json")
 CERBOS_INPUTS = (
     CERBOS_CONFIG,
     Path(STACK_FILE),
     Path(COMPOSE_FILE),
-    GATEWAY_OVERLAY,
-    GATEWAY_SCRIPT,
     *(Path(name) for name in (*SHADOWS, *OVERRIDES, DOTENV)),
 )
 # The deployed Cerbos must serve the policies mb check tests, so what decides
@@ -592,7 +585,7 @@ def _copy_command(source: Path, destination: Path) -> str:
     )
 
 
-def _compose_command(project: Path, source: str = COMPOSE_FILE) -> str:
+def _compose_command(project: Path) -> str:
     return shlex.join(
         [
             sys.executable,
@@ -606,16 +599,11 @@ def _compose_command(project: Path, source: str = COMPOSE_FILE) -> str:
             "from metrics_book.project.notification_operations "
             "import has_notifications; "
             "root=Path(sys.argv[1]); "
-            f"(root/{source!r}).write_text("
+            f"(root/{COMPOSE_FILE!r}).write_text("
             "project_compose(parse_stack((root/'stack.yml').read_text()).name"
-            + (
-                ", syncs_enabled=(root/'syncs.yml').is_file()"
-                ", connection_actions_enabled=has_connection_actions(root)"
-                ", notifications_enabled=has_notifications(root)"
-                if source == COMPOSE_FILE
-                else f", {source!r}"
-            )
-            + "))",
+            ", syncs_enabled=(root/'syncs.yml').is_file()"
+            ", connection_actions_enabled=has_connection_actions(root)"
+            ", notifications_enabled=has_notifications(root)))",
             str(project),
         ]
     )
@@ -664,21 +652,6 @@ def _server_refusal(project: Path) -> str | None:
         )
     compose = project / COMPOSE_FILE
     ours = _read(compose)
-    warehouse = stack.get("warehouse", {})
-    kind = warehouse.get("type") if isinstance(warehouse, dict) else None
-    if not isinstance(kind, str):
-        return json.dumps(
-            asdict(
-                Refusal(
-                    WAREHOUSE_TYPE_INVALID,
-                    "warehouse.type",
-                    type(kind).__name__,
-                    "warehouse.type must be a string before selecting "
-                    "managed compose files.",
-                    "Set warehouse.type to a type listed by mb init.",
-                )
-            )
-        )
     try:
         core = yaml.safe_load(
             project_compose(
@@ -696,32 +669,6 @@ def _server_refusal(project: Path) -> str | None:
             f"{compose} differs from what mb generates ({said}); "
             f"run {_compose_command(project)}"
         )
-    needed = warehouse_gateway(kind)
-    for name in (GATEWAY_OVERLAY, GATEWAY_SCRIPT):
-        path = project / name
-        if not needed and not path.exists() and not path.is_symlink():
-            continue
-        try:
-            validate_path(project, path, directory=False)
-        except ProjectError as error:
-            return str(error)
-        source = ASSETS / (
-            name if name == GATEWAY_OVERLAY else Path("stack") / name.relative_to(STACK)
-        )
-        command = (
-            _compose_command(project, str(name))
-            if name == GATEWAY_OVERLAY
-            else _copy_command(source, path)
-        )
-        if not path.is_file():
-            return f"{path} is missing; run {command}"
-        differs = (
-            _read(path) != yaml.safe_load(project_compose(stack["name"], str(name)))
-            if name == GATEWAY_OVERLAY
-            else path.read_bytes() != source.read_bytes()
-        )
-        if differs:
-            return f"{path} differs from what mb generates; run {command}"
     for name in (*SHADOWS, *OVERRIDES):
         if (project / name).exists():
             said = "is a compose file beside compose.yml, which compose reads too"

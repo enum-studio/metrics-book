@@ -14,4 +14,13 @@ for name, area, command, owns in (
         is_dockerfile,
     ),
 ):
-    register(Check(name, area, words(command), owns, needs_docker=True))
+    register(
+        Check(
+            name,
+            area,
+            words(command),
+            owns,
+            existing_files_only=True,
+            needs_docker=True,
+        )
+    )

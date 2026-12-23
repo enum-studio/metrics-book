@@ -142,7 +142,7 @@ services:
     <<: *hardened
     init: true
     image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
-    # Parallel warehouse queries outgrow Docker's 64 MiB default. This is
+    # Parallel queries outgrow Docker's 64 MiB default. This is
     # charged within the container's memory limit; mb sizing gives it a
     # quarter of that limit, at least 256m.
     shm_size: ${MB_HOST_POSTGRES_SHM_SIZE:-256m}
@@ -177,7 +177,7 @@ services:
         -c,
         hba_file=/docker-entrypoint-initdb.d/pg_hba.conf,
       ]
-    networks: [app, data, warehouse]
+    networks: [app, data]
     # The one writable root: the upstream entrypoint starts as root, chowns
     # the data directory and drops to the postgres user, and needs these
     # capabilities for that; KILL lets init forward signals after the uid change.
@@ -189,11 +189,6 @@ services:
       API_RW_PASSWORD:
       AUDIT_WRITER_PASSWORD:
       JOBS_RW_PASSWORD:
-      WAREHOUSE_PASSWORD:
-      WAREHOUSE_PUBLISHER_PASSWORD:
-      WAREHOUSE_READER_PASSWORD:
-      WAREHOUSE_DIAGNOSTICS_PASSWORD:
-      BENCHMARK_OWNER_PASSWORD:
       BACKUP_READER_PASSWORD:
       POSTGRES_EXPORTER_PASSWORD:
     volumes:
@@ -212,8 +207,7 @@ services:
     healthcheck:
       # Over TCP: during first start the entrypoint runs a socket-only server
       # for the init scripts, which pg_isready on the socket reports as ready.
-      # The project login owns the warehouse database, so its defaults reach
-      # the replay; startup options outrank them, \connect included.
+      # Startup options outrank any default set on the database or a role.
       test:
         - CMD-SHELL
         - >-
@@ -226,7 +220,6 @@ services:
           --no-psqlrc --no-password --quiet --set=ON_ERROR_STOP=1
           --file=/docker-entrypoint-initdb.d/02_access_owner.sql
           --file=/docker-entrypoint-initdb.d/03_sync_roles.sql
-          --file=/docker-entrypoint-initdb.d/04_publication.sql
           && /docker-entrypoint-initdb.d/05_sender_hba.sh
       interval: 5s
       timeout: 5s
@@ -272,12 +265,11 @@ services:
       options:
         max-size: 10m
         max-file: "5"
-    # warehouse reaches the local database. The gateway overlay adds remote access.
-    # The entrypoint gives anfra only its reader login from its secrets provider.
-    networks: [query, warehouse]
+    # anfra reads the marts from files, so it reaches no database, holds no
+    # warehouse credential and has no route out.
+    networks: [query]
     tmpfs:
       - /tmp:size=64m
-      - /run/anfra_credentials:size=1m,uid=1000,gid=1000,mode=0700
       # Binaries stay in the read-only image. anfra writes repository state here.
       - /home/anfra/.anfra/repos:size=256m,uid=1000,gid=1000,mode=0700,noexec
     volumes:
@@ -957,9 +949,6 @@ networks:
     internal: true
   data:
     internal: true
-  # anfra and postgres only: anfra's route to a postgres warehouse.
-  warehouse:
-    internal: true
   monitoring:
     internal: true
   monitoring_ingest:
@@ -976,8 +965,7 @@ volumes:
   metrics: {}
   gatus: {}
   # On disk, so anfra's data-source file is still there after serve_init exits.
-  # It holds no secret: on postgres anfra takes its password from its own
-  # environment (docs/decisions/anfra.md).
+  # It holds no secret (docs/decisions/anfra.md).
   anfra_config: {}
   # What anfra's large queries spill. Nothing here outlives its query.
   anfra_scratch: {}

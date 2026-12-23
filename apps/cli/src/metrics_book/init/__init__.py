@@ -254,9 +254,6 @@ def managed_files(name: str) -> dict[str, str]:
     stack = sorted(path for path in (ASSETS / "stack").rglob("*") if path.is_file())
     return {
         "compose.yml": project_compose(name),
-        "compose.warehouse_gateway.yml": project_compose(
-            name, "compose.warehouse_gateway.yml"
-        ),
         **{f"{STANDARDS}/{source.name}": source.read_text() for source in standards},
         **{f"{AGENT_TOPICS}/{source.name}": source.read_text() for source in topics},
         **{
@@ -277,8 +274,8 @@ def stack_yml(name: str, core: str) -> str:
     return f"""\
 # This project's stack: the core version it runs on, its warehouse, where its
 # secrets come from, when its jobs run, how search embeds, and the checks it
-# turns off. Project format 4; mb check validates it.
-format: 4
+# turns off. Project format 5; mb check validates it.
+format: 5
 name: {name}
 core: {core}
 warehouse:

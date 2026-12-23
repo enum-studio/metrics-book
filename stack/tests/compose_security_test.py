@@ -32,6 +32,7 @@ from image_pins_security_test import (
     unquote,
     words,
 )
+from testkit.compose_memory import memory_mib
 from testkit.postgres import create_private_network, docker
 
 from metrics_book.dev.test_resources import resource_labels
@@ -65,8 +66,8 @@ IMAGE_VARIABLE_BY_SERVICE = {
 
 NETWORKS_BY_SERVICE = {
     "api": {"edge", "app", "query", "monitoring", "report_preview"},
-    "postgres": {"app", "data", "warehouse"},
-    "anfra": {"query", "warehouse"},
+    "postgres": {"app", "data"},
+    "anfra": {"query"},
     "cerbos": {"app"},
     "serve_init": {"data"},
     "restore": {"data", "restore_sandbox"},
@@ -83,7 +84,6 @@ INTERNAL_NETWORKS = {
     "app",
     "query",
     "data",
-    "warehouse",
     "monitoring",
     "monitoring_ingest",
     "report_preview",
@@ -341,22 +341,27 @@ def test_anfra_cerbos_and_postgres_have_no_route_out(
         ), name
 
 
-def test_anfra_shares_query_with_the_api_alone_and_warehouse_with_postgres_alone(
-    stack: dict[str, Any], services: dict[str, dict[str, Any]]
+def test_anfra_shares_its_one_network_with_the_api_alone(
+    services: dict[str, dict[str, Any]],
 ) -> None:
-    # The api is the one caller of anfra. warehouse is anfra's route to a
-    # postgres warehouse, which it logs in to as warehouse_reader.
-    def members(network: str) -> set[str]:
-        return {
-            name
-            for name, service in services.items()
-            if network in service.get("networks", {})
-        }
+    # The api is the one caller of anfra, and anfra reads files: it reaches no
+    # database, worker or gateway.
+    assert set(services["anfra"]["networks"]) == {"query"}
+    assert {
+        name
+        for name, service in services.items()
+        if "query" in service.get("networks", {})
+    } == {"api", "anfra"}
 
-    assert set(services["anfra"]["networks"]) == {"query", "warehouse"}
-    assert members("query") == {"api", "anfra"}
-    assert members("warehouse") == {"anfra", "postgres"}
-    assert stack["networks"]["warehouse"]["internal"] is True
+
+def test_the_default_memory_limits_fit_the_smallest_host() -> None:
+    # Each limit at its default: MB_JOBS_MEMORY unset, as on an 8 GB VM.
+    declared = yaml.safe_load(COMPOSE_FILE.read_text())["services"]
+    limits = [
+        service["deploy"]["resources"]["limits"]["memory"]
+        for service in declared.values()
+    ]
+    assert sum(memory_mib(value) for value in limits) == 7968
 
 
 def test_no_service_mounts_the_docker_socket(
@@ -426,16 +431,9 @@ def test_every_service_has_no_new_privileges(
         assert not service.get("privileged"), name
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        COMPOSE_FILE,
-        DEV_OVERLAY,
-        COMPOSE_FILE.with_name("compose.warehouse_gateway.yml"),
-    ],
-)
+@pytest.mark.parametrize("path", [COMPOSE_FILE, DEV_OVERLAY])
 def test_every_service_declares_a_core_limit(path: Path) -> None:
-    # The rendered base fixture omits the dev and warehouse gateway overlays.
+    # The rendered base fixture omits the dev overlay.
     for name, service in yaml.safe_load(path.read_text())["services"].items():
         assert "ulimits" in service, (path, name)
         assert service["ulimits"]["core"] == 1, (path, name)
@@ -739,8 +737,7 @@ def test_anfra_config_holds_no_password_and_only_serving_workers_write_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # An ordinary volume, so the file is still there when anfra reads it again
-    # on every request. That is safe only while the file holds no password: on
-    # postgres anfra takes it as PGPASSWORD from its own secrets file.
+    # on every request. That is safe only while the file holds no password.
     volume = stack["volumes"]["anfra_config"]
     assert volume.get("driver", "local") == "local"
     assert not volume.get("driver_opts")
@@ -776,59 +773,42 @@ def test_anfra_config_holds_no_password_and_only_serving_workers_write_it(
         == "service_completed_successfully"
     )
 
-    owner, reader = "test-only-owner-password", "test-only-reader-password"
-    server = "@postgres:5432/warehouse"
-    monkeypatch.setenv(
-        "WAREHOUSE_DATABASE_URL", f"postgresql://warehouse:{owner}{server}"
-    )
-    monkeypatch.setenv(
-        "WAREHOUSE_READER_DATABASE_URL",
-        f"postgresql://warehouse_reader:{reader}{server}",
-    )
+    secret = "test-only-owner-credential"
+    monkeypatch.setenv("WAREHOUSE_BIGQUERY_CREDENTIALS_JSON", secret)
+    monkeypatch.setenv("WAREHOUSE_SNOWFLAKE_PRIVATE_KEY", secret)
     (tmp_path / "marts").mkdir()
     monkeypatch.setenv("MARTS_URI", f"file://{tmp_path / 'marts'}")
     manifest = tmp_path / "manifest.json"
     manifest.write_text('{"nodes": {}}')
-    for kind in ("duckdb", "postgres"):
-        out = tmp_path / kind
-        load_warehouse(WarehouseConfig(kind, {})).prepare_serving(manifest, out)
-        written = (out / "data_sources.yml").read_text()
-        (source,) = yaml.safe_load(written)["data_sources"].values()
-        assert "password" not in source["connection"], kind
-        assert owner not in written, kind
-        assert reader not in written, kind
+    out = tmp_path / "duckdb"
+    load_warehouse(WarehouseConfig("duckdb", {})).prepare_serving(manifest, out)
+    written = (out / "data_sources.yml").read_text()
+    (source,) = yaml.safe_load(written)["data_sources"].values()
+    assert "password" not in source["connection"]
+    assert secret not in written
 
 
-def test_anfra_is_given_nothing_of_the_warehouse_owners(
-    services: dict[str, dict[str, Any]], tmp_path: Path
+@pytest.mark.parametrize("name", ["anfra", "serve_init"])
+def test_serving_is_given_no_warehouse_credential(
+    services: dict[str, dict[str, Any]], tmp_path: Path, name: str
 ) -> None:
-    # anfra logs in as warehouse_reader, which reads the served views only; the
-    # owner's password would let it write the warehouse. Its secrets file holds
-    # the names core.yml gives it, and PGPASSWORD's description is what a person
-    # sets the value from.
-    (tmp_path / "secrets.yml").write_text("")
-    secrets = load_manifest(tmp_path).for_container("anfra")
-    given = set(services["anfra"].get("environment", {}))
-    given |= {secret.name for secret in secrets}
-    assert not {"WAREHOUSE_PASSWORD", "WAREHOUSE_DATABASE_URL"} & given
-    (pgpassword,) = (secret for secret in secrets if secret.name == "PGPASSWORD")
-    assert pgpassword.description.startswith("warehouse_reader's password")
-
-
-def test_serve_init_holds_nothing_of_the_warehouse_owner(
-    services: dict[str, dict[str, Any]], tmp_path: Path
-) -> None:
-    # serve_init writes anfra's data-source file, which names the reader alone;
-    # the owner's URL would let a broken serve_init write the warehouse.
-    overlay = yaml.safe_load(DEV_OVERLAY.read_text())["services"]["serve_init"]
-    (tmp_path / "secrets.yml").write_text("")
-    declared = load_manifest(tmp_path).for_container("serve_init")
-    for given in (
-        set(services["serve_init"].get("environment", {})),
-        set(overlay.get("environment", {})),
-        {secret.name for secret in declared},
-    ):
-        assert "WAREHOUSE_DATABASE_URL" not in given
+    # anfra reads files and serve_init writes the file that names them. Only jobs
+    # may hold the owner's login, which can write the warehouse.
+    overlay = yaml.safe_load(DEV_OVERLAY.read_text())["services"][name]
+    (tmp_path / "secrets.yml").write_text(
+        "- name: SOURCES__EXAMPLE_READER_PRIVATE_KEY\n"
+        "  used_by: [jobs]\n  description: A source key unrelated to serving\n"
+        "  required: false\n  rotate_days: 180\n"
+    )
+    manifest = load_manifest(tmp_path)
+    assert manifest.for_container(name) == ()
+    warehouse = {s.name for s in manifest.secrets if s.name.startswith("WAREHOUSE_")}
+    assert warehouse
+    assert warehouse <= {s.name for s in manifest.for_container("jobs")}
+    for given in (services[name], overlay):
+        environment = set(given.get("environment", {}))
+        assert not warehouse & environment
+        assert not {n for n in environment if SECRET_NAME.search(n)}
 
 
 def test_mb_built_services_take_their_image_from_mb_build(
@@ -1076,34 +1056,7 @@ def test_every_service_rotates_logs(services: dict[str, dict[str, Any]]) -> None
         }, name
 
 
-def test_anfra_credential_tmpfs_and_reader_scope(
-    services: dict[str, dict[str, Any]], tmp_path: Path
-) -> None:
-    assert (
-        "/run/anfra_credentials:size=1m,uid=1000,gid=1000,mode=0700"
-        in services["anfra"]["tmpfs"]
-    )
-    (tmp_path / "secrets.yml").write_text(
-        "- name: SOURCES__EXAMPLE_READER_PRIVATE_KEY\n"
-        "  used_by: [jobs]\n  description: A source key unrelated to serving\n"
-        "  required: false\n  rotate_days: 180\n"
-    )
-    manifest = load_manifest(tmp_path)
-    readers = {
-        "WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON",
-        "WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY",
-    }
-    assert readers <= {s.name for s in manifest.for_container("jobs")}
-    assert readers == {
-        s.name for s in manifest.for_container("anfra") if s.name != "PGPASSWORD"
-    }
-    assert not readers & set(services["anfra"].get("environment", {}))
-    assert not readers & {s.name for s in manifest.for_container("serve_init")}
-    assert all(
-        "/run/anfra_credentials" not in str(s)
-        for n, s in services.items()
-        if n != "anfra"
-    )
+def test_anfra_starts_through_the_script_that_clears_its_environment() -> None:
     dockerfile = (COMPOSE_FILE.parent / "project/anfra.Dockerfile").read_text()
     assert '"anfra_render.sh", "/usr/bin/tini"' in dockerfile
     assert "/usr/local/bin/anfra_render.sh" in dockerfile
@@ -1126,15 +1079,11 @@ def test_base_compose_keeps_credentials_out_of_service_environments(
 ) -> None:
     assert services["anfra"]["tmpfs"] == [
         "/tmp:size=64m",
-        "/run/anfra_credentials:size=1m,uid=1000,gid=1000,mode=0700",
         "/home/anfra/.anfra/repos:size=256m,uid=1000,gid=1000,mode=0700,noexec",
     ]
-    reader_pattern = re.compile(
-        r"WAREHOUSE_[A-Z0-9]+_READER_(CREDENTIALS_JSON|PRIVATE_KEY)"
-    )
     for service in services.values():
         assert not any(
-            reader_pattern.fullmatch(name) for name in service.get("environment", {})
+            name.startswith("WAREHOUSE_") for name in service.get("environment", {})
         )
 
 

@@ -850,6 +850,7 @@ verify.not_first_deploy
 verify.number_moved
 verify.pr_body_unreadable
 verify.sha_mismatch
+warehouse.build_not_ready
 warehouse.schedule_budget
 warehouse.schedule_invalid
 warehouse_drops.invalid

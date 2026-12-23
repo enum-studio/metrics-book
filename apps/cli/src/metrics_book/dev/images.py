@@ -3,7 +3,6 @@
 import fcntl
 import hashlib
 import json
-import re
 import shutil
 import tomllib
 from collections.abc import Sequence
@@ -34,7 +33,6 @@ from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import Project
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.notification_operations import has_notifications
-from metrics_book.project.warehouse_traits import warehouse_railway_target
 from metrics_book.report_catalog import report_catalog_json
 from metrics_book.secret_catalog import secret_catalog_json
 from metrics_book.secrets import load_manifest
@@ -95,24 +93,20 @@ def require_core_images(workspace: Workspace, executor: Executor) -> None:
 
 @dataclass(frozen=True)
 class Images:
-    """Project images, including Postgres for Railway, named by MB_*_IMAGE."""
+    """Project images, named by MB_*_IMAGE."""
 
     api: str
     jobs: str
     anfra: str
     cerbos: str
-    postgres: str | None = None
 
     def environment(self) -> dict[str, str]:
-        images = {
+        return {
             "MB_API_IMAGE": self.api,
             "MB_JOBS_IMAGE": self.jobs,
             "MB_ANFRA_IMAGE": self.anfra,
             "MB_CERBOS_IMAGE": self.cerbos,
         }
-        if self.postgres is not None:
-            images["MB_POSTGRES_IMAGE"] = self.postgres
-        return images
 
 
 @dataclass(frozen=True)
@@ -160,13 +154,12 @@ def image_tag(name: str, service: str, commit: str) -> str:
     return f"{name}-{service}:{commit}"
 
 
-def project_images(name: str, commit: str, *, target: str = "compose") -> Images:
+def project_images(name: str, commit: str) -> Images:
     return Images(
         api=image_tag(name, "api", commit),
         jobs=image_tag(name, "jobs", commit),
         anfra=image_tag(name, "anfra", commit),
         cerbos=image_tag(name, "cerbos", commit),
-        postgres=image_tag(name, "postgres", commit) if target == "railway" else None,
     )
 
 
@@ -216,7 +209,7 @@ def git_commit(executor: Executor, root: Path) -> str:
 
 
 def base_images(compose: Path) -> dict[str, str]:
-    """The anfra, Cerbos and Postgres images that compose.yml pins, by service.
+    """The anfra and Cerbos images that compose.yml pins, by service.
 
     They are read from the compose file so the digests are written once.
     """
@@ -232,20 +225,7 @@ def base_images(compose: Path) -> dict[str, str]:
             f"{compose} has no x-base-images for {' and '.join(missing)}; "
             "mb upgrade writes it again"
         )
-    services = document.get("services", {})
-    postgres = services.get("postgres", {}) if isinstance(services, dict) else {}
-    postgres_image = postgres.get("image") if isinstance(postgres, dict) else None
-    if not isinstance(postgres_image, str) or not re.fullmatch(
-        r".+@sha256:[0-9a-f]{64}", postgres_image
-    ):
-        raise DevError(
-            f"{compose} has no pinned services.postgres.image; "
-            "mb upgrade writes it again"
-        )
-    return {
-        **{service: pinned[service] for service in ("anfra", "cerbos")},
-        "postgres": postgres_image,
-    }
+    return {service: pinned[service] for service in ("anfra", "cerbos")}
 
 
 def core_build_commands(
@@ -281,7 +261,6 @@ def project_build_commands(
     core: CoreImages,
     pinned: dict[str, str],
     *,
-    target: str = "compose",
     answered: Sequence[str] = (),
 ) -> list[list[str]]:
     """Builds of the project's images, with the project as the context.
@@ -319,7 +298,6 @@ def project_build_commands(
         commit,
         core,
         pinned,
-        target=target,
         anonymous=anonymous,
         answered=answered,
     )
@@ -374,7 +352,6 @@ def _project_layer_commands(
     core: CoreImages,
     pinned: dict[str, str],
     *,
-    target: str = "compose",
     anonymous: str = "",
     images: Images | None = None,
     answered: Sequence[str] = (),
@@ -386,7 +363,7 @@ def _project_layer_commands(
     """
     project = workspace.project
     if images is None:
-        images = project_images(project.stack.name, commit, target=target)
+        images = project_images(project.stack.name, commit)
     # The Infisical CLI goes into the images that run it, and only for a project
     # that names the provider.
     infisical = "with" if project.stack.secrets_provider == "infisical" else "without"
@@ -451,8 +428,6 @@ def _project_layer_commands(
         },
         "cerbos": {"BASE_IMAGE": pinned["cerbos"]},
     }
-    if target == "railway":
-        arguments["postgres"] = {"BASE_IMAGE": pinned["postgres"]}
     if (
         project.syncs
         or has_connection_actions(project.root)
@@ -484,13 +459,6 @@ def _project_layer_commands(
         [
             "docker",
             "build",
-            *(["--target", target] if service == "anfra" else []),
-            # The Railway data-source build runs the protected jobs CLI.
-            *(
-                ["--ulimit=core=1:1"]
-                if service == "anfra" and target == "railway"
-                else []
-            ),
             "--file",
             str(workspace.stack_files / "project" / f"{service}.Dockerfile"),
             *(
@@ -562,7 +530,6 @@ def build_images(
     workspace: Workspace,
     executor: Executor,
     *,
-    target: str = "compose",
     platform: str | None = None,
     core_cache: Path | None = None,
     committed: bool = False,
@@ -572,24 +539,6 @@ def build_images(
     committed refuses a project whose files differ from the commit the images are
     stamped with. mb dev up leaves it out: it runs the files as they are."""
     project = workspace.project
-    if target == "railway":
-        if not warehouse_railway_target(project.stack.warehouse.type):
-            raise refuse(
-                codes.BUILD_TARGET_REQUIRES_POSTGRES,
-                "Railway requires warehouse.type: postgres",
-                field="warehouse.type",
-                value=project.stack.warehouse.type,
-                suggestion="Set warehouse.type: postgres; the DuckDB hand-off needs "
-                "a volume Railway cannot share",
-            )
-        if project.stack.secrets_provider != "env":
-            raise refuse(
-                codes.BUILD_TARGET_REQUIRES_ENV,
-                "Railway requires secrets.provider: env",
-                field="secrets.provider",
-                value=project.stack.secrets_provider,
-                suggestion="Set secrets.provider: env and supply Railway variables",
-            )
     check_review_owner(project.root)
     require_sample_project(workspace.project.root)
     require_core_images(workspace, executor)
@@ -605,7 +554,6 @@ def build_images(
         commit,
         core,
         pinned,
-        target=target,
         answered=answered_questions(executor, project.root),
     )
     if committed:
@@ -648,4 +596,4 @@ def build_images(
         if platform is not None:
             argv[2:2] = ["--platform", platform]
     build_layers(executor, project_commands, project.root)
-    return project_images(project.stack.name, commit, target=target)
+    return project_images(project.stack.name, commit)

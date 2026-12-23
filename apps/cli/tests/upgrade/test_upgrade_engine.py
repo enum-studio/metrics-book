@@ -74,7 +74,7 @@ def test_migrations_run_in_order_without_git_in_copy(
         ("0.2.0", "0.1.0", "0.1.0", 1, "mb_version_mismatch", "0.1.0"),
         ("0.1.0", "0.1.0", "0.2.0", 1, "downgrade", "0.1.0"),
         ("0.1.0", "0.2.0", "0.2.0", 1, "downgrade", "0.1.0"),
-        ("0.2.0", "0.2.0", "0.1.0", 5, "format_ahead", 5),
+        ("0.2.0", "0.2.0", "0.1.0", 6, "format_ahead", 6),
         ("0.2.0", "0.2.0", "0.1.0", 1, "changelog_missing", "0.2.0"),
     ],
 )
@@ -92,7 +92,7 @@ def test_plan_refusals(
     path.write_text(
         path.read_text()
         .replace(f"core: {CORE}", f"core: {core}")
-        .replace("format: 4", f"format: {format_number}")
+        .replace("format: 5", f"format: {format_number}")
     )
     commit(root)
     with pytest.raises(RefusalError) as caught:

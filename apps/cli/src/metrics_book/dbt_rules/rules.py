@@ -4,8 +4,8 @@ They hold the project's own models only, a template's copied in among them: a
 template's models are the project's. A package from the hub has models called `fct_`
 and `int_` that carry none of our tests.
 
-Contracts need no comparison with the catalog's types: dbt-duckdb and dbt-postgres
-both enforce a mart's contract as the model builds (docs/design/ecommerce_marts.md).
+Contracts need no comparison with the catalog's types: dbt-duckdb
+enforces a mart's contract as the model builds (docs/design/ecommerce_marts.md).
 """
 
 import re

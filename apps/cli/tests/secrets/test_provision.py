@@ -40,16 +40,6 @@ GENERATED = {
     ("jobs", "SYNC_MASKING_KEY"),
     ("jobs", "PIPELINES_PSEUDONYMIZE_KEY"),
 }
-# What a postgres warehouse needs and a duckdb one does not.
-WAREHOUSE_LOGINS = {
-    ("jobs", "WAREHOUSE_DATABASE_URL"),
-    ("jobs", "WAREHOUSE_PUBLISHER_DATABASE_URL"),
-    ("jobs", "WAREHOUSE_READER_DATABASE_URL"),
-    ("jobs", "WAREHOUSE_DIAGNOSTICS_DATABASE_URL"),
-    ("jobs", "BENCHMARK_WAREHOUSE_DATABASE_URL"),
-    ("serve_init", "WAREHOUSE_READER_DATABASE_URL"),
-    ("anfra", "PGPASSWORD"),
-}
 # Read before the fixtures move HOME, which the Docker CLI finds its context under.
 DOCKER_CONFIG = os.environ.get("DOCKER_CONFIG", str(Path.home() / ".docker"))
 
@@ -91,7 +81,7 @@ def test_each_login_is_a_core_secret_of_its_container(tmp_path: Path) -> None:
     "host,allowed",
     [
         ("postgres", None),
-        ("postgres.railway.internal", "postgres.railway.internal"),
+        ("postgres.example.internal", "postgres.example.internal"),
         ("::1", "::1"),
     ],
 )
@@ -239,7 +229,7 @@ def test_provision_refuses_an_invalid_operator_database_host_list(
 def test_sops_sets_each_login_and_makes_every_generated_name(
     project: Path, keys_dir: Path, tree: Path, mb: Mb
 ) -> None:
-    (project / "stack.yml").write_text(stack_yml("sops", warehouse="postgres"))
+    (project / "stack.yml").write_text(stack_yml("sops"))
     host = tree / "host.env"
 
     result = mb("provision", "--host-env", str(host), "--json")
@@ -265,7 +255,7 @@ def test_sops_sets_each_login_and_makes_every_generated_name(
 def test_sops_keeps_every_login_the_provider_already_holds(
     project: Path, keys_dir: Path, tree: Path, mb: Mb
 ) -> None:
-    (project / "stack.yml").write_text(stack_yml("sops", warehouse="postgres"))
+    (project / "stack.yml").write_text(stack_yml("sops"))
     assert mb("provision", "--host-env", str(tree / "first.env")).exit_code == 0
     login = ROLE_URLS[0]
     provider = provider_for(load_project(project))
@@ -298,8 +288,7 @@ def test_env_writes_qualified_names_and_shares_a_value_already_there(
 
     assert result.exit_code == 0, result.stdout
     document = json.loads(result.stdout)
-    skipped = {(each["container"], each["name"]) for each in document["skipped"]}
-    assert skipped == WAREHOUSE_LOGINS
+    assert document["skipped"] == []
     assert document["provider_set"] == []
     assert document["kept"] == ["VICTORIAMETRICS_PASSWORD"]
     values = host_lines(host)
@@ -311,11 +300,7 @@ def test_env_writes_qualified_names_and_shares_a_value_already_there(
         "DATABASE_ALLOWED_HOSTS",
         *HOST_NAMES,
         *(host_name(c, name) for c, name in GENERATED),
-        *(
-            host_name(each.container, each.name)
-            for each in ROLE_URLS
-            if (each.container, each.name) not in WAREHOUSE_LOGINS
-        ),
+        *(host_name(each.container, each.name) for each in ROLE_URLS),
     }
     assert {"API_DATABASE_URL", "JOBS_DATABASE_URL", "API_AUTH_SECRET"} <= names
     # Compose already passes a native container's names from the host by name.
@@ -364,7 +349,7 @@ def test_a_usage_refusal_after_writes_stays_a_usage_refusal() -> None:
 def test_dry_run_lists_names_paths_and_modes_and_writes_nothing(
     mode: int | None, project: Path, tree: Path, mb: Mb
 ) -> None:
-    (project / "stack.yml").write_text(stack_yml("env", warehouse="postgres"))
+    (project / "stack.yml").write_text(stack_yml("env"))
     host, override = tree / "host.env", tree / "override.yml"
     if mode is not None:
         host.write_text("")
@@ -438,7 +423,7 @@ def test_each_login_reaches_a_server_made_from_the_host_file(
     repo_root: Path,
 ) -> None:
     monkeypatch.setenv("DOCKER_CONFIG", DOCKER_CONFIG)
-    (project / "stack.yml").write_text(stack_yml("env", warehouse="postgres"))
+    (project / "stack.yml").write_text(stack_yml("env"))
     host, override = tree / "host.env", tree / "override.yml"
     result = mb(
         *("provision", "--host-env", str(host), "--compose-override", str(override)),
@@ -447,7 +432,7 @@ def test_each_login_reaches_a_server_made_from_the_host_file(
     assert result.exit_code == 0, result.stdout
     names = set(host_lines(host))
     services = yaml.safe_load(override.read_text())["services"]
-    assert set(services) == {"api", "jobs", "serve_init", "anfra"}
+    assert set(services) == {"api", "jobs"}
     assert services["api"]["environment"]["DATABASE_URL"] == (
         "${API_DATABASE_URL:?mb secrets provision writes this}"
     )
@@ -488,13 +473,9 @@ def test_each_login_reaches_a_server_made_from_the_host_file(
         # roles away, and there postgres has RESTORE_ADMIN_PASSWORD, not this one.
         for each in (each for each in ROLE_URLS if each.server == "postgres"):
             value = values[host_name(each.container, each.name)]
-            login = {"conninfo": value}
-            if each.form == "password":
-                login = {"host": "127.0.0.1", "user": each.role, "password": value}
-                login["dbname"] = each.database
             # The error is not shown: its frames would carry the login's password.
             try:
-                with psycopg.connect(**login, port=port, connect_timeout=10) as db:
+                with psycopg.connect(value, port=port, connect_timeout=10) as db:
                     user = db.execute("select current_user").fetchone()
             except psycopg.OperationalError:
                 user = None
@@ -508,7 +489,7 @@ def test_each_login_reaches_a_server_made_from_the_host_file(
 def test_a_provider_refusal_after_one_set_names_every_file_written(
     project: Path, keys_dir: Path, tree: Path, mb: Mb, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (project / "stack.yml").write_text(stack_yml("sops", warehouse="postgres"))
+    (project / "stack.yml").write_text(stack_yml("sops"))
     host = tree / "host.env"
     real = SopsProvider.set
     calls: list[str] = []

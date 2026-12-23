@@ -62,7 +62,6 @@ rules:
         - "/stack/runner/src/metrics_book_runner/descendants.py" # Capability-free per-uid reaper through lane_command.
         - "/stack/runner/src/metrics_book_runner/sync_monitoring.py" # Bounded observation child through sync_command.
         - "/stack/runner/src/metrics_book_runner/sync_worker.py" # Sync lane supervisor of its own children.
-        - "/stack/runner/src/metrics_book_runner/warehouse_gateway.py" # The allowlist egress gateway itself.
     pattern-either:
       - patterns:
           - pattern-either:

@@ -5,7 +5,7 @@ from anfra_check_support import write_root
 
 from metrics_book.anfra_check.__main__ import main
 from metrics_book.anfra_check.check import check_root, config_findings
-from metrics_book.checks.registry import checks_for
+from metrics_book.checks.registry import checks_for, invocations
 
 
 @pytest.mark.parametrize(
@@ -50,3 +50,23 @@ def test_invalid_repo_config_is_a_finding(tmp_path: Path, config: str) -> None:
     path.parent.mkdir()
     path.write_text(config)
     assert len(config_findings(root)) == 1
+
+
+def test_a_golden_query_calls_for_the_anfra_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DuckDB serves every project, so the check is told no dialect.
+    path = write_root(tmp_path) / "golden_queries/sales.yml"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("[]\n")
+    monkeypatch.chdir(tmp_path)
+
+    (planned,) = [
+        invocation
+        for check in checks_for([path], all=False)
+        for invocation in invocations(check, [path])
+        if invocation.name == "anfra_validate"
+    ]
+
+    assert planned.argv[-2:] == ("--", str(path))
+    assert "--dialect" not in planned.argv

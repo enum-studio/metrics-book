@@ -124,10 +124,7 @@ def is_stack_input(path: Path) -> bool:
         STACK_TESTS.is_dir()
         and len(parts) > 1
         and parts[0] == "stack"
-        and (
-            parts[1] not in STACK_FOLDERS_TESTED_ELSEWHERE
-            or path == Path("stack/runner/src/metrics_book_runner/warehouse_gateway.py")
-        )
+        and parts[1] not in STACK_FOLDERS_TESTED_ELSEWHERE
     )
 
 

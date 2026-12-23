@@ -1,5 +1,0 @@
-*
-!.metrics_book/stack/postgres/init
-**/.git
-**/.env*
-**/*.key

@@ -1,14 +1,6 @@
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from warehouse_gateway_support import docker as execute_docker
-
-
-@pytest.fixture(name="docker")
-def docker_command(docker_engine: None) -> Callable[..., str]:
-    return execute_docker
-
 
 HERE = Path(__file__).parent
 
