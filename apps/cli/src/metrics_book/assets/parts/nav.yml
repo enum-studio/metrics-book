@@ -132,7 +132,8 @@ script:
     is shown, and mb shell preview says why.
   loop: >-
     Never loop without an end. Chrome keeps the page alive; in Safari the whole
-    tab freezes. The next load then draws ours, until the script changes.
+    tab freezes. The next load then draws ours and the one after tries again;
+    after two such starts in a row ours stands for a day.
   keys: >-
     The keys /, [, Cmd or Ctrl+K and Escape pressed in the frame reach the host.
     After mb.go the focus goes to the new screen. Give what you press a real
