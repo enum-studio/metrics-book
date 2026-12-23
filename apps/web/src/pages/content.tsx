@@ -50,6 +50,7 @@ import { BlockBoundary } from "./blocks/block-boundary";
 import { ReportRenderer } from "./blocks/deferred";
 import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardRow } from "./blocks/kpi-tiles";
+import { liveRefs } from "./blocks/table/live-data";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { guidePeriodWords, wholeWords } from "./blocks/guide/value";
@@ -172,7 +173,8 @@ function sectionRows(section: PlacedSection, dashboard: boolean) {
         name === "kpi_tiles" &&
         widthOf(inputs) === "full" &&
         definition.draw === undefined
-          ? metricRefs(definition.metrics).length
+          ? metricRefs(definition.metrics).length +
+            liveRefs(definition.live).length
           : 0;
       const entry = { name, inputs, index };
       const previous = rows.at(-1);

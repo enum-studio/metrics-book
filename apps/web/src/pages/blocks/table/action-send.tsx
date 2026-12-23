@@ -1,4 +1,5 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { api, read } from "../../../api/client";
 import type { operations } from "../../../api/schema";
 
@@ -37,6 +38,14 @@ export const actionSendQuery = (id: string) =>
   });
 export function ActionSendStatus({ sendId }: { sendId: string }) {
   const send = useQuery(actionSendQuery(sendId));
+  const client = useQueryClient();
+  const ended =
+    send.data !== undefined &&
+    !["pending", "sending"].includes(send.data.status);
+  // What an app says live may have changed with the send (D17).
+  useEffect(() => {
+    if (ended) void client.invalidateQueries({ queryKey: ["live"] });
+  }, [ended, client]);
   if (send.error)
     return (
       <p role="alert" className="text-worse">

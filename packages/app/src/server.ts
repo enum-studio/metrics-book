@@ -9,6 +9,12 @@
  * Call both on every request that reads or changes something. A button the page
  * hides protects nothing.
  *
+ *   const { provides } = metricsBook({ stack, origin });
+ *   return provides(request, "on_order", ({ keys }) => onOrder(keys));
+ *
+ * answers a part under `provides`, which a page of the project asks for from
+ * the person's browser.
+ *
  *   const figures = numbers({ stack, app: "purchasing", key });
  *   await figures.for(who).read("stock", { keys: ["A-1"] }); // the person's
  */
@@ -45,6 +51,17 @@ export type Person = {
   /** One id for this opening of the app, for the app's own log. */
   visit: string;
 };
+
+/** One cell of a part: null, or a value of the column's declared type. */
+export type PartValue = string | number | boolean | null;
+
+/** A part's answer: by the row's key, then by column name. */
+export type PartRows = Readonly<
+  Record<string, Readonly<Record<string, PartValue>>>
+>;
+
+/** What a page asks of a part: who is looking, and the keys of its rows. */
+export type PartAsk = { person: Person; keys: readonly string[] };
 
 /** What a refused call answers, as JSON. */
 export type Refusal = {
@@ -130,6 +147,44 @@ function bearer({ headers }: WithHeaders): string {
 const texts = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((each) => typeof each === "string");
 
+/** The keys of one request, and the longest body they may come in. */
+const MAX_KEYS = 200;
+const MAX_ASK_BYTES = 256 * 1024;
+
+/** The body as text, or nothing when it is longer than the limit. */
+async function boundedBody(request: Request): Promise<string | undefined> {
+  if (request.body === null) return "";
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > MAX_ASK_BYTES) {
+      await reader.cancel();
+      return undefined;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
+/** The keys a page asks about, or nothing for any other body. */
+function askedKeys(text: string): string[] | undefined {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof body !== "object" || body === null) return undefined;
+  const { contract, keys } = body as { contract?: unknown; keys?: unknown };
+  return contract === CONTRACT && texts(keys) && keys.length <= MAX_KEYS
+    ? keys
+    : undefined;
+}
+
 /** The claims a person is made of. Each is required: one that is missing refuses. */
 function readPerson(claims: JWTPayload): Person {
   const { sub, email, name, permissions, attributes, visit } = claims;
@@ -173,7 +228,17 @@ export function metricsBook({
   origin: string;
   /** Where the public keys are, when a test serves its own. */
   keys?: string;
-}): { person: (request: WithHeaders) => Promise<Person> } {
+}): {
+  person: (request: WithHeaders) => Promise<Person>;
+  /** Who is looking at a page that shows a part: its token alone, `part:<name>`. */
+  part: (request: WithHeaders, name: string) => Promise<Person>;
+  /** Answers a whole request for a part: the preflight, the token and the keys. */
+  provides: (
+    request: Request,
+    name: string,
+    answer: (ask: PartAsk) => PartRows | Promise<PartRows>,
+  ) => Promise<Response>;
+} {
   const issuer = exactOrigin("stack", stack);
   const audience = exactOrigin("origin", origin);
   const address = new URL(keys);
@@ -190,51 +255,109 @@ export function metricsBook({
         ? Promise.reject(quiet)
         : fetch(url, options),
   });
+  /** The person of a token for exactly this use. */
+  const verify = async (request: WithHeaders, use: string) => {
+    const token = bearer(request);
+    const { payload, protectedHeader } = await jwtVerify(token, keySet, {
+      algorithms: ["EdDSA"],
+      issuer,
+      audience,
+      clockTolerance: LEEWAY_SECONDS,
+      requiredClaims: ["iat", "exp", "jti"],
+    }).catch((cause: unknown) => {
+      // An error of the token has a code of its own. The plain one is the
+      // key address answering something else than keys.
+      if (
+        cause instanceof errors.JOSEError &&
+        cause.code !== errors.JOSEError.code &&
+        cause.code !== errors.JWKSTimeout.code &&
+        cause.code !== errors.JWKSInvalid.code
+      )
+        throw invalid(cause.message, cause);
+      // Only a read that failed starts the quiet, not one the quiet refused:
+      // a flood of bad tokens could keep it going after the keys are back.
+      if (cause !== quiet && performance.now() >= quietUntil)
+        quietUntil = performance.now() + QUIET_MS;
+      throw new Refused(
+        503,
+        {
+          error: "keys_unavailable",
+          message:
+            "The keys of Metrics Book could not be read, so nobody can be let in. Try again.",
+        },
+        cause,
+      );
+    });
+    if (protectedHeader.typ !== TOKEN_TYPE)
+      throw invalid(`its type is not ${TOKEN_TYPE}`);
+    if (typeof protectedHeader.kid !== "string")
+      throw invalid("it names no key");
+    // One audience, written as a string: a token for two apps is no app's.
+    if (payload.aud !== audience) throw invalid("it is for another app");
+    if (payload.use !== use) throw invalid(`its "use" is not ${use}`);
+    if (payload.contract !== CONTRACT)
+      throw invalid(`its contract is not ${CONTRACT}`);
+    return { who: readPerson(payload), token };
+  };
+  const part = async (request: WithHeaders, name: string) =>
+    (await verify(request, `part:${name}`)).who;
+  // The page's browser asks from Metrics Book's origin and no other, with no
+  // cookie: no Access-Control-Allow-Credentials, ever.
+  const shared = {
+    "Access-Control-Allow-Origin": issuer,
+    "Cache-Control": "no-store",
+    Vary: "Origin",
+  };
+  const refuse = (status: number, message: string) =>
+    Response.json(
+      { error: "invalid_request", message },
+      { status, headers: shared },
+    );
   return {
     async person(request) {
-      const token = bearer(request);
-      const { payload, protectedHeader } = await jwtVerify(token, keySet, {
-        algorithms: ["EdDSA"],
-        issuer,
-        audience,
-        clockTolerance: LEEWAY_SECONDS,
-        requiredClaims: ["iat", "exp", "jti"],
-      }).catch((cause: unknown) => {
-        // An error of the token has a code of its own. The plain one is the
-        // key address answering something else than keys.
-        if (
-          cause instanceof errors.JOSEError &&
-          cause.code !== errors.JOSEError.code &&
-          cause.code !== errors.JWKSTimeout.code &&
-          cause.code !== errors.JWKSInvalid.code
-        )
-          throw invalid(cause.message, cause);
-        // Only a read that failed starts the quiet, not one the quiet refused:
-        // a flood of bad tokens could keep it going after the keys are back.
-        if (cause !== quiet && performance.now() >= quietUntil)
-          quietUntil = performance.now() + QUIET_MS;
-        throw new Refused(
-          503,
-          {
-            error: "keys_unavailable",
-            message:
-              "The keys of Metrics Book could not be read, so nobody can be let in. Try again.",
-          },
-          cause,
-        );
-      });
-      if (protectedHeader.typ !== TOKEN_TYPE)
-        throw invalid(`its type is not ${TOKEN_TYPE}`);
-      if (typeof protectedHeader.kid !== "string")
-        throw invalid("it names no key");
-      // One audience, written as a string: a token for two apps is no app's.
-      if (payload.aud !== audience) throw invalid("it is for another app");
-      if (payload.use !== "app") throw invalid('its "use" is not app');
-      if (payload.contract !== CONTRACT)
-        throw invalid(`its contract is not ${CONTRACT}`);
-      const who = readPerson(payload);
+      const { who, token } = await verify(request, "app");
       tokens.set(who, token);
       return who;
+    },
+    part,
+    async provides(request, name, answer) {
+      if (request.method === "OPTIONS")
+        return new Response(null, {
+          status: 204,
+          headers: {
+            ...shared,
+            "Access-Control-Allow-Methods": "POST",
+            "Access-Control-Allow-Headers": "authorization, content-type",
+            "Access-Control-Max-Age": "600",
+          },
+        });
+      if (request.method !== "POST")
+        return refuse(405, "Ask a part with POST.");
+      try {
+        const person = await part(request, name);
+        const text = await boundedBody(request);
+        if (text === undefined) return refuse(413, "The request is too large.");
+        const keys = askedKeys(text);
+        if (keys === undefined)
+          return refuse(
+            400,
+            `Send {"contract": "${CONTRACT}", "keys": [...]} with at most ${String(MAX_KEYS)} text keys.`,
+          );
+        const found = await answer({ person, keys });
+        // Only what was asked leaves, whatever the app looked up.
+        const rows = Object.fromEntries(
+          keys.flatMap((key) =>
+            Object.hasOwn(found, key) ? [[key, found[key]]] : [],
+          ),
+        );
+        return Response.json({ rows }, { headers: shared });
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        return Response.json(error.body, {
+          status: error.status,
+          headers: shared,
+        });
+      }
     },
   };
 }

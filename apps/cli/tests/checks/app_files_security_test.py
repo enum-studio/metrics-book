@@ -480,6 +480,13 @@ def set_at(*path: str, value: object) -> dict[str, Any]:
             for section, name in (("opens", "new_order"), ("views", "timeline"))
         ),
         (
+            set_at("provides", "on_order", "by", value="products.supplier_email"),
+            codes.APPS_MASKED_FILTER,
+            "provides.on_order.by",
+            "products.supplier_email",
+            "unmask: [pii]",
+        ),
+        (
             set_at("reads", "stock", "rows", value="products.supplier_email"),
             codes.APPS_MASKED_FILTER,
             "reads.stock.rows",

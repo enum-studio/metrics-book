@@ -12,10 +12,12 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Works now | Checked, but not run yet |
 |---|---|
 | The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
-| A token that says who the person is, what they may do and the `attributes` you list | Live columns and views on a page (`provides`, `views`) |
-| Governed numbers under `reads`, for the app's page and its server | Tables the app gives back (`feeds`), and `work` |
-| The record types under `records` | Opening the app from a page (`opens`), and pausing an app |
+| A token that says who the person is, what they may do and the `attributes` you list | Tables the app gives back (`feeds`), and `work` |
+| Governed numbers under `reads`, for the app's page and its server | Opening the app from a page (`opens`), and pausing an app |
+| The record types under `records` | |
 | Opening the pages under `links`, for a person who may see them | |
+| [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`) | |
+| [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`) | |
 
 `mb apps show` marks the second column.
 
@@ -152,6 +154,77 @@ The answer is the person's. Both are needed: the key alone answers with the serv
 
 A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. A read of two datasets runs two queries and counts twice. Every query of a read also counts against the person's query rate. The app's server sends at most 1200 calls a minute, for all people together, and one person's loop stops at their own limit first. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
 
+## Put live columns on a page
+
+A page of the project can show a few of the app's facts beside its numbers, such as what is on order now. The app declares them under `provides`:
+
+```yaml
+provides:
+  on_order:
+    path: /metrics-book/provides/on_order
+    by: products.product_sku          # the field the rows are matched on
+    permission: see_orders            # who may see them
+    columns:
+      units: {type: integer, label: On order, unit: units}
+```
+
+A page's table takes a column after its own. Its `rows` is the part's `by`:
+
+```yaml
+- table:
+    rows: products.product_sku
+    columns:
+      - {metric: stock_on_hand}
+      - {from: purchasing.on_order, column: units}
+```
+
+The page draws its numbers first and never waits for the app. The person's browser then asks the app for the rows on the screen, at most 200 keys in a request, with a token for that one part. A key that is masked or missing is never sent. An app that does not answer in 10 seconds, or answers something else than the file declares, shows "isn't answering" in its column, with Try again. A live column has no sort, filter or total, and it is not in a CSV, a PDF, a message or an assistant's answer. Load the data with a pipeline for those, until feeds are served. A table with `draw` gets the values in the drawing's data. A table with a list of `rows` takes none.
+
+A tile takes a column too, after the block's own metrics:
+
+```yaml
+- kpi_tiles:
+    metrics:
+      - {metric: sales}
+      - {from: purchasing.ad_spend, column: today}
+```
+
+A part without `by` is one figure on any page: the browser sends `"keys": [""]` and the app answers `{"rows": {"": {"today": 1250}}}`. A part with `by` stands on the entity page of that field and is asked with the open entity's key.
+
+The app answers its path with `provides` of `@metrics-book/app/server`, which handles the browser's preflight, the headers that let your Metrics Book's origin alone read the answer, and the token:
+
+```ts
+const { provides } = metricsBook({ stack, origin });
+
+if (new URL(request.url).pathname === "/metrics-book/provides/on_order")
+  return provides(request, "on_order", async ({ person, keys }) => ({
+    "A-1": { units: 3 },
+  }));
+```
+
+A server in another language does the same. It answers `OPTIONS` with `Access-Control-Allow-Origin` set to your Metrics Book's origin, `Access-Control-Allow-Methods: POST`, `Access-Control-Allow-Headers: authorization, content-type`, `Access-Control-Max-Age: 600` and `Vary: Origin`, and never `Access-Control-Allow-Credentials`. The `POST` carries `Authorization: Bearer <token>` and `{"contract": "trial-1", "keys": ["A-1"]}`. It checks the token as below, but for `use`, which is `part:on_order` and nothing else, and answers `{"rows": {"A-1": {"units": 3}}}` in 512 KiB at most, with the same `Allow-Origin` and `Vary`.
+
+## Put a view on a page
+
+A view is a piece of the app's own screen that a page of the project holds as a block, such as the timeline of one product's orders on that product's page:
+
+```yaml
+views:
+  order_timeline:
+    path: /views/timeline?sku={key}
+    entity: products.product_sku      # {key} is this entity's key
+    permission: see_orders            # who may see it
+    takes: [period, category]         # period, or a dimension filter of the page
+```
+
+```yaml
+- app: {view: purchasing.order_timeline, height: 400}
+```
+
+`height` is what the block opens at, from 120 to 800, and the app's page may then ask for 60 to 800. A page holds three views at most. A view with `entity` stands on that entity's page. The address carries the key, and for each name in `takes` the reader's choice: `period_from` and `period_to`, or `<filter>=<value>` once for each chosen value.
+
+The view's page gets a token for that view alone, with `use` set to `part:order_timeline` and the view's one permission. It may ask for its height, show a notice and open the pages under `links`. It reads no numbers and no records: open the app for those. A tagged entity or filter needs its tag under `unmask`, and then the person's own right decides. A reader without the permission sees one line in the block's place. A PDF, a scheduled message and `get_page` say that the view is not in them. `mb apps verify` checks that each view's page names your Metrics Book in `frame-ancestors`.
+
 ## Check who is asking, on every request
 
 The page runs in someone's browser, so nothing it says can be trusted. The server checks the token and then the permission, on every request that reads or changes something:
@@ -285,11 +358,12 @@ The app serves `/.well-known/metrics-book.json`, without a token:
 mb apps verify purchasing --stack https://metrics.example.com
 ```
 
-It calls the app from your machine, holds no secret and changes nothing. It checks three things:
+It calls the app from your machine, holds no secret and changes nothing. It checks four things:
 
 - The manifest names the same permissions, operations and feeds as `apps/purchasing.yml`.
 - The page names your Metrics Book in `frame-ancestors`, and no other site.
 - `protected` answers 401 without a token, and to four tokens it must refuse: one signed with another key, one not signed, one for another app and an expired one.
+- Each part under `provides` answers a browser's preflight for your Metrics Book alone, with no credentials, and 401 to a `POST` with no token or a wrong one.
 
 Your Metrics Book signs none of the four, so a pass proves that the app checks the signature. Test the audience and the time of a well signed token with `vectors.json`, as the starter does. An app has one minute for all of its answers.
 

@@ -10,6 +10,7 @@ import { assignedTexts, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { AppStatement, AppToken } from "../auth/app-token.js";
 import { invalidName } from "./audit-name.js";
+import { keysMayLeave, viewMayLeave } from "./part-keys.js";
 import {
   APP_TOKEN_LIMIT,
   createRateLimiter,
@@ -269,14 +270,59 @@ export function shellAppEntry(
   ];
 }
 
+/** What the shell says of the page it asks a token for. */
+type Shown = {
+  person: string;
+  origin: string;
+  visit: string;
+  /** A live part: the token then holds that part's permission alone. */
+  part?: string | undefined;
+};
+
+/**
+ * What a token's `part` names: a part under `provides` or a view, which never
+ * share a name (mb check).
+ */
+function partOf({ provides = {}, views = {} }: ProjectApp, part: string) {
+  if (Object.hasOwn(provides, part)) return { provided: provides[part] };
+  if (Object.hasOwn(views, part)) return { view: views[part] };
+  return undefined;
+}
+
+/**
+ * The permissions the token names: all the person holds in the app, or, for
+ * one live part, that part's alone, which they must hold.
+ */
+function granted({ app, held }: OpenedApp, part: string | undefined): string[] {
+  if (part === undefined) return held;
+  const found = partOf(app, part);
+  const declared = found?.provided ?? found?.view;
+  if (declared === undefined) throw notFound("app_part_not_found");
+  if (!held.includes(declared.permission))
+    throw new ServiceError(
+      403,
+      "forbidden",
+      "You lack the permission this part of the app asks for.",
+      undefined,
+      {
+        field: "part",
+        rule: "A token for a part is signed for who holds its permission.",
+        suggestion: "Ask for the permission, or leave the part out.",
+      },
+    );
+  return [declared.permission];
+}
+
 export type AppsDeps = {
   /** At this deployment's origins (access/app-origins.ts). */
   apps: readonly ProjectApp[];
   authorizer: Authorizer;
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
-  /** Reads the person's own name and address, with a deadline. */
-  pool: Pick<Pool, "query">;
+  /** shell.yml's filters: a view's `takes` names their dimensions. */
+  filters?: PageCatalog["shell"]["filters"];
+  /** Reads the person's own name and address, and a key column's tags. */
+  pool: Pick<Pool, "query" | "connect">;
   /** Signs with the token issuer's key (auth/app-token.ts). */
   sign: (statement: AppStatement) => Promise<AppToken>;
   /** Counts the tokens a person asks for (appTokenLimiter). */
@@ -301,6 +347,7 @@ export function createApps({
   pool,
   sign,
   limiter,
+  filters = [],
 }: AppsDeps) {
   const byName = new Map(apps.map((app) => [app.name, app]));
 
@@ -314,6 +361,7 @@ export function createApps({
     name: string,
     visit: string,
     held: readonly string[],
+    part: string | undefined,
   ) =>
     audit.record({
       principal,
@@ -322,7 +370,7 @@ export function createApps({
       resource: { kind: "app", id: name },
       decision: "allow",
       status: "ok",
-      reason: JSON.stringify({ visit, permissions: held }),
+      reason: JSON.stringify({ visit, part, permissions: held }),
     });
 
   /**
@@ -355,11 +403,7 @@ export function createApps({
     );
   }
 
-  async function issue(
-    principal: Principal,
-    name: string,
-    shown: { person: string; origin: string; visit: string },
-  ) {
+  async function issue(principal: Principal, name: string, shown: Shown) {
     if (!ownBrowserSession(principal))
       throw new ServiceError(
         403,
@@ -377,6 +421,43 @@ export function createApps({
     if (opened === undefined) throw notFound("app_not_found");
     const { app } = opened;
     if (shown.origin !== app.origin) throw changed("origin");
+    const permissions = granted(opened, shown.part);
+    // Asked again at each token: a tab left open holds rows, not the right.
+    const found =
+      shown.part === undefined ? undefined : partOf(app, shown.part);
+    const deps = { pool, authorizer };
+    if (
+      found?.view !== undefined &&
+      !(await viewMayLeave(deps, principal, found.view, filters))
+    )
+      throw new ServiceError(
+        403,
+        "forbidden",
+        "What names this view's page may not leave Metrics Book.",
+        undefined,
+        {
+          field: "part",
+          rule: "A view whose `entity` or a filter it takes is tagged is signed for only when its `unmask` lists each tag and you see them in the clear.",
+          suggestion:
+            "List the tag under the view's unmask in apps/<name>.yml, or take the filter out of its takes.",
+        },
+      );
+    if (
+      found?.provided !== undefined &&
+      !(await keysMayLeave(deps, principal, found.provided))
+    )
+      throw new ServiceError(
+        403,
+        "forbidden",
+        "What names this part's rows may not leave Metrics Book.",
+        undefined,
+        {
+          field: "part",
+          rule: "A part whose `by` column is tagged is signed for only when its `unmask` lists each tag and you see them in the clear.",
+          suggestion:
+            "List the tag under the part's unmask in apps/<name>.yml, or match the part on a column without it.",
+        },
+      );
     const { rows } = await pool
       .query<{ email: string; name: string }>(
         'select email, name from "user" where id = $1',
@@ -393,13 +474,14 @@ export function createApps({
       sub: principal.id,
       email: person.email,
       name: person.name,
-      permissions: opened.held,
+      permissions,
       attributes: attributesFor(app, principal),
       visit: shown.visit,
+      ...(shown.part !== undefined && { part: shown.part }),
     }).catch((cause: unknown) => {
       throw unavailable(cause);
     });
-    return { ...signed, permissions: opened.held };
+    return { ...signed, permissions };
   }
 
   return {
@@ -408,10 +490,17 @@ export function createApps({
       principal: Principal,
       requestId: string,
       name: string,
-      shown: { person: string; origin: string; visit: string },
+      shown: Shown,
     ) {
       // A name the project does not declare could be anything (audit-name.ts).
       const recorded = byName.has(name) ? name : invalidName(name);
+      const app = byName.get(name);
+      const part =
+        shown.part === undefined
+          ? undefined
+          : app !== undefined && partOf(app, shown.part) !== undefined
+            ? shown.part
+            : invalidName(shown.part);
       try {
         if (ownBrowserSession(principal))
           await admit(principal, requestId, recorded);
@@ -426,7 +515,10 @@ export function createApps({
               resource: { kind: "app", id: recorded },
               decision: "deny",
               status: refused.code,
-              reason: refused.code,
+              reason:
+                part === undefined
+                  ? refused.code
+                  : JSON.stringify({ part, code: refused.code }),
             });
             throw refused;
           },
@@ -437,6 +529,7 @@ export function createApps({
           name,
           shown.visit,
           answer.permissions,
+          part,
         );
         return answer;
       } catch (cause) {

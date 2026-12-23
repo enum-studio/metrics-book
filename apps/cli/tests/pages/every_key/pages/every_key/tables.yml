@@ -54,6 +54,12 @@ sections:
           screen: collapsed
           totals: true
           exports: [present]
+      # A column an app's own server answers, after the table's own.
+      - table:
+          rows: dim_products_base__products.product
+          columns:
+            - total_net_sales_excl_vat
+            - { from: purchasing.on_order, column: units }
       # A column that opens the page of what it names, by its key and by itself.
       - table:
           rows: fct_orders_base__orders.order

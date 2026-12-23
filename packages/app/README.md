@@ -37,6 +37,24 @@ A refusal is JSON with one shape: `{"error", "message", "permission"}`, the last
 | `missing_permission` | 403 | The person does not hold `permission` |
 | `keys_unavailable` | 503 | The public keys of Metrics Book cannot be read. Nobody is let in, and the keys are asked for again after 5 seconds |
 
+### Columns on a page of the project
+
+A part under `provides` in the app's file is a few live columns that a table of a page shows beside its numbers. The person's browser asks your app for them, from your Metrics Book's origin, with a token for that one part. `provides` answers the whole request: the browser's preflight, the headers, the token, at most 200 keys. A part without `by` is one figure for a tile: `keys` is `[""]`, and the answer is `{"": {today: 1250}}` under `rows`.
+
+```ts
+const { provides } = metricsBook({ stack, origin });
+
+if (new URL(request.url).pathname === "/metrics-book/provides/on_order")
+  return provides(request, "on_order", async ({ person, keys }) => {
+    const orders = await openOrders(person.attributes, keys);
+    return Object.fromEntries(
+      orders.map((order) => [order.sku, { units: order.units }]),
+    );
+  });
+```
+
+Return rows by key, each column of the type the file declares: `text` and `decimal` as strings, `integer` and `bool` as they are, `date` as `"2027-01-08"`, `timestamp` as `"2027-01-08T10:42:00Z"`, or `null`. A key you were not asked about is dropped. The token's `use` is `part:on_order`: `person` refuses it, and `part(request, "on_order")`, which `provides` calls, refuses every other. `part` throws `Refused` as `person` does.
+
 ### Numbers on the server
 
 The app's file declares what it may read, under `reads`. Its server asks with the API key of the app's service account, and gets the answer a table in Metrics Book would have.
@@ -81,6 +99,7 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.title(text)`, `mb.path(path)` | The title and the address in Metrics Book, as the person moves |
 | `mb.unsaved(true)` | Metrics Book asks before the person leaves |
 | `mb.notice(text)` | A short message under the app's name |
+| `mb.height(px)` | In a view on a page only: how high its block is, a whole number from 60 to 800 |
 | `mb.open(key, page)` | Opens a page listed under `links`, on the person's own press. `null` for a page without a key |
 | `mb.read(name, ask)` | A read listed under `reads`, with this person's rows and masks. `ask` takes `keys`, `filters` and `period` |
 | `mb.records(type, keys)` | Reads a record type listed under `records` |
@@ -105,6 +124,16 @@ A refused call throws `CallRefused` with a `message` and a stable `code`:
 | `failed`, `unavailable`, `unreachable`, `connection_failed`, `internal_server_error`, `unknown` | It went wrong. Try again |
 
 Metrics Book hands out up to five tokens at once and then one a second. Calls made at the same moment share one, so load a screen with one call or with several together, not one after the other.
+
+### A view on a page of the project
+
+A view under `views` in the app's file is a piece of your screen as a block of a page. It is a path of your app, framed like a screen, with less to ask for. Its token is for that one view: `use` is `part:<view>`, so its server route calls `part(request, "<view>")`, and `person` refuses it. `mb.can` answers for the view's own permission alone. `mb.notice`, `mb.open` and `mb.height` work, `mb.title`, `mb.path` and `mb.unsaved` do nothing, and `mb.read`, `mb.records` and actions refuse with `not_available`.
+
+```ts
+await mb.ready;
+draw(await (await mb.fetch("/view-data/order_timeline")).json());
+await mb.height(Math.ceil(document.body.getBoundingClientRect().height));
+```
 
 ## In another language
 

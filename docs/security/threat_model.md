@@ -14802,6 +14802,73 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   middleware lets a route add only origins the project declares, to exactly our own
   policy (`shellPolicy` in `apps/api/src/http/security-headers.ts`). With Cerbos down, the
   page opens and frames no app.
+- **Live columns on a page.** A table, or a `kpi_tiles` block for one figure, takes
+  `{from: <app>.<part>, column: <name>}`, and the
+  person's browser asks that app; the api still calls nobody. The page's answer names a
+  part's address in `live_parts` only to a person's own browser session, for an app Cerbos
+  lets them open and a part whose permission they hold. Everyone else, a file and an
+  assistant included, gets the app's name in `live_left_out` and no address
+  (`apps/api/src/services/live-columns.ts`). `mb build` takes these columns out of
+  `columns`, so no query, sort, total or CSV holds one, and Markdown says they are not in
+  the file.
+- **The token for one part.** `POST /api/v1/apps/{name}/token` with `part` signs `use:
+  part:<name>` and that part's permission alone, under the same checks and the same count,
+  and the audit row names the part. A person without the permission gets 403. `/api/v1`
+  refuses the token like every app token, and the reads an app declares take only `use:
+  app`, so a part's backend cannot ask for numbers with it.
+- **What leaves.** A table sends the values of the part's `by` column in the rows on the
+  screen, a drawing those of the first 200 rows it is given, and a tile the open entity's
+  key or, for a part without `by`, one empty key. They go to the app's origin with the
+  person's token, and nothing else from the row goes with them. `mb check` refuses a
+  `by` with a policy tag the part does not list under `unmask`. A run can tag a column
+  after the build, so the api asks the catalog again before it names a part and before it
+  signs its token (`apps/api/src/services/part-keys.ts`): every tag the column carries then
+  is listed and is one the person sees in the clear, and a column the lineage step flags
+  never leaves. The web app sends no masked key and no row's empty key. A token already
+  held lasts its 60 seconds, so a new tag or a right taken away counts from the next one. What the app answers is data:
+  it is drawn as text and stored in no query cache. The call is the one browser `fetch`
+  outside the guards (`apps/web/src/pages/blocks/table/live-ask.ts`): that origin alone, no
+  redirect, no cookie, no referrer, ten seconds and a bounded answer.
+- **What a tile sends.** A part with `by` stands only on the entity page of that dimension
+  (`mb check`) and sends the open entity's key, held as a table's keys are. That key is
+  the one in the page's address, which the person or whoever gave them the link chose, so
+  the app decides from the token who sees what of it. A part without `by` sends the one
+  empty key `""`, which names nothing, so no tag is checked. A table gets no address of
+  such a part, since it would send its rows' keys with no column to check them by.
+- **A drawing holds the app's answer.** A table with `draw` hands its script the live
+  values beside the metrics. The script gets no token and no address of the app, and the
+  report frame's `connect-src` stays closed. What it holds it can draw, as markup too
+  if it is written so, which runs the markup of whoever can write that text in the app;
+  put into the rows of `mb.csv` or into the values of a declared action; and send out
+  through the channels of the B1 row on report frames, together with everything else it
+  reads. The controls are the review of the script and writing values with
+  `textContent`.
+- **Views on a page.** An `app` block frames a piece of an app's screen. The page's answer
+  names its address in `live_views` under the rules of `live_parts`: a person's own browser
+  session, an app Cerbos lets them open, the view's permission, and nobody else. The token
+  with `part` set to the view signs that one permission, so the frame's page reads no
+  number (`/api/v1` and the app's declared reads refuse it) and the web app answers it no
+  `read`, `records` or action.
+- **What a view sends.** Its frame's address holds the open entity's key in place of
+  `{key}`, and the period and the chosen values of the filters in its `takes`. `mb check`
+  refuses a tagged `entity` or filter dimension the view's `unmask` does not list. The api
+  asks the catalog again before it names a view and before it signs its token
+  (`viewMayLeave`): each of those dimensions is held as a part's `by` is, and a taken name
+  that is no dimension filter never leaves. The web app asks for the view's token before
+  the frame gets an address, so a tab left open sends nothing once the right is gone. The
+  address reaches the app's server and its logs.
+- **What a view's key is.** `{key}` is the key in the page's address, which the person or
+  whoever gave them the link chose. It is not checked against the rows they may read: the
+  app decides from the token who sees what of it, as for an app screen's own address.
+- **What the policy lets out.** The same signed-in page names those origins in
+  `connect-src`, so its script may send to them. A visitor, a signed-out answer and a view
+  as someone name none, and the navigation frame's and report frames' policies are
+  unchanged.
+- **A view cannot act for the person.** It opens a listed page only while the focus is in
+  its frame and the last press on our own page is older than a browser counts one, so a
+  click on our page does not let it move them. A keyboard's Tab is not counted as a press, so a keyboard user can open a link in a view they tabbed into; in turn a view that takes the focus by script just after a Tab on our page can open a listed page. Its height changes seldom. Its sandbox is the one of an app's screen (D11), so
+  a view that is taken over can open a dialog or start a download as the person scrolls to
+  it.
 - **Windows.** The web app's screens send `Cross-Origin-Opener-Policy: same-origin`, so a
   window an app opens has no hold on ours. Sign-in, consent, the device page and
   `/api/auth` do not send it: a client may open them in a window and wait for its answer
@@ -14821,6 +14888,12 @@ Residual risks:
   app's own page is told these words too, so it can say what to ask for. The answer
   never says which roles hold them, and names only the pages the person may open.
 - There is one audit row per token, not per visit, until the table of visits exists.
+- An app that is taken over learns which rows each person with its permission looks at, by
+  their keys, and can answer anything in its columns. It learns no number of the page.
+- A view's app also learns which entity a person opens and what they filter by, when it
+  takes them, and draws whatever it likes inside its own block, under the app's name.
+- `connect-src` lets a script on our own page send to an app the person may open. It is our
+  script; a flaw that let another run there would have those origins to send to.
 - We cannot see whether an app checks its tokens well. `mb apps verify` finds one that does
   not check the signature. It cannot find one that ignores the audience of a well signed
   token, since it holds none.

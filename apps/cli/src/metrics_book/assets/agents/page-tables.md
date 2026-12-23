@@ -276,3 +276,11 @@ period still narrows a table with dated metrics to the shell's default period.
 whose rows ignore the period a page lists says so too, or `Rows from all dates`
 when a column of another dataset still follows it. A page where nothing follows
 the period offers no period or comparison filter.
+
+A table's `columns` and a `kpi_tiles` block's `metrics` may end with
+`{from: <app>.<part>, column: <name>}`: a value an app's own server answers live
+(`provides` in `apps/<app>.yml`, `mb help mixing`). A table's part is answered by
+its `rows`. In a tile, a part with `by` stands on the entity page of that
+dimension and a part without `by` on any page. The block keeps a metric of its
+own. No sort, total, comparison or file holds a live value. A table with a list
+of `rows`, drawn tiles, a chart and a header take none yet.
