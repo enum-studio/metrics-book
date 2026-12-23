@@ -751,7 +751,10 @@ How a metric switches its joins, each read as anfra 0.28.0 compiles it
   direction the dataset's own holds.
 - Of two `with_relationships`, one inside the other or one after the other in a
   pipe, the inner or earlier one wins.
-- A pipe applies to the arguments of the pipes before it, `select` included.
+- A pipe applies to the arguments of the pipes before it, `select` included, and
+  to all of a sum or a ratio before it. After a comparison, `and` or `or` anfra
+  applies it to the right side alone; there a switch or an exclusion leaves the
+  metric undecided.
 - One call that names a join twice, a join written the other way round or with
   the other sign, one the dataset does not have, and a switch handed to another
   function, as in `eval(orders.amount, with_relationships('order_day'))`, leave

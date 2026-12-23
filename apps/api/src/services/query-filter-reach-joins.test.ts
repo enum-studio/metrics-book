@@ -133,6 +133,12 @@ const decided: Case[] = [
     DAY,
     false,
   ],
+  [
+    "both sides of a sum",
+    `${N_RETURNS} + ${N_ORDERS} | ${DAY_OFF}`,
+    DAY,
+    false,
+  ],
   ["one side of a sum", `(${N_ORDERS} | ${DAY_OFF}) + ${N_ORDERS}`, DAY, true],
   [
     "another day, one way",
@@ -181,6 +187,13 @@ it.each(decided)(
 );
 
 const undecided: Case[] = [
+  // The pipe applies to the returns alone, so the orders keep their day.
+  [
+    "a switch after a comparison",
+    `case(when: ${N_ORDERS} > ${N_RETURNS} | ${DAY_OFF}, then: 1, else: 0)`,
+    DAY,
+    true,
+  ],
   [
     "a filter past a range join",
     `${N_ORDERS} | ${by(`${ORDER_DAY}, false`, "'open_on', true")}`,

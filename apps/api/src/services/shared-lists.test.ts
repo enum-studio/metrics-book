@@ -157,6 +157,34 @@ it("names a measure whose own parts count one thing two ways", () => {
   ).toBe("mixed");
 });
 
+it("leaves a measure the filter cannot reach beside one it can", () => {
+  // Measured on anfra 0.28.0 and 0.29.0: rent stays 330, sales to date 2,100.
+  const apart = {
+    ...joins,
+    value: joins.value?.filter(({ from }) => from.model !== "rents"),
+  };
+  const both = asked(["rent", "sales_to_date"], "shops.shop == 'A'");
+  expect(queryLists(definition(), apart, both, [])).toBeUndefined();
+  expect(queryLists(definition(), joins, both, [])?.kind).toBe("apart");
+});
+
+it("does not read a switch after a comparison as one on both sides", () => {
+  // The pipe applies to spend alone.
+  const shown = definition({
+    ...shop.metrics,
+    compared:
+      "case(when: sales > spend | with_relationships(relationship(orders.day > dates.day, false)), then: 1, else: 0)",
+  });
+  expect(
+    queryLists(
+      shown,
+      joins,
+      asked(["compared", "rent"], "shops.shop == 'A'"),
+      [],
+    ),
+  ).toStrictEqual({ kind: "unread", measures: ["compared"] });
+});
+
 it("counts a structured filter and a row rule like a filter in the text", () => {
   const aql =
     "explore { measures { sales_to_date, rent } filters { dates.is_past } }";
