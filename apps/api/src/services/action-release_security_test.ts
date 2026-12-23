@@ -437,10 +437,19 @@ const decisions = async (action = "release") =>
       [action],
     )
   ).rows;
-const requester = (change: string, id: string) =>
+const requester = (
+  change: { roles?: string[]; attributes?: Record<string, unknown> },
+  id: string,
+) =>
   migrator.query(
-    `update access_assignment a set ${change},revision=revision+1 from "user" u, action_send s where s.id=$1 and u.id=s.requested_by and a.email=u.email`,
-    [id],
+    'update access_assignment a set roles=coalesce($2::text[],a.roles),attributes=coalesce($3::jsonb,a.attributes),revision=revision+1 from "user" u, action_send s where s.id=$1 and u.id=s.requested_by and a.email=u.email',
+    [
+      id,
+      change.roles ?? null,
+      change.attributes === undefined
+        ? null
+        : JSON.stringify(change.attributes),
+    ],
   );
 
 beforeAll(async () => {
@@ -962,10 +971,10 @@ describe("a send that waits", () => {
     ],
     ["the row is hidden or gone", () => (rows = [])],
     ["the column is masked now", () => (masked = ["status"])],
-    ["the role is gone", (id) => requester("roles='{viewer}'", id)],
+    ["the role is gone", (id) => requester({ roles: ["viewer"] }, id)],
     [
       "the market is gone",
-      (id) => requester(`attributes='{"markets":["SE"]}'`, id),
+      (id) => requester({ attributes: { markets: ["SE"] } }, id),
     ],
     [
       "the person is suspended",
@@ -1186,7 +1195,7 @@ describe("a send that waits", () => {
     const lost = await make();
     expect(await take(lost)).toBeNull();
     expect(await next()).toBeUndefined();
-    await requester(`attributes='{"markets":["SE"]}'`, lost);
+    await requester({ attributes: { markets: ["SE"] } }, lost);
     expect(await serve().releases.drain()).toEqual(["refused"]);
     const kept = await make();
     expect(await next()).toBeUndefined();
@@ -1226,10 +1235,10 @@ it("an action without a policy leaves unasked, while the person keeps what they 
   expect(read).not.toHaveBeenCalled();
   expect(await next()).toBe(id);
   // One market more takes nothing away.
-  await requester(`attributes='{"markets":["DK","SE","NO"]}'`, id);
+  await requester({ attributes: { markets: ["DK", "SE", "NO"] } }, id);
   expect(await take(id)).toBe(id);
   const lost = await plain();
-  await requester(`attributes='{"markets":["DK"]}'`, lost);
+  await requester({ attributes: { markets: ["DK"] } }, lost);
   expect(await take(lost)).toBeNull();
   expect(await state(lost)).toEqual({
     status: "failed",
@@ -1291,14 +1300,14 @@ describe("a limit that belongs to the person", () => {
       return id;
     };
     const lowered = await queue();
-    await requester(`attributes='{"refund_limit":500}'`, lowered);
+    await requester({ attributes: { refund_limit: 500 } }, lowered);
     expect(await serve().releases.drain()).toEqual(["refused"]);
     expect(await state(lowered)).toEqual({
       status: "failed",
       reason: "access_changed",
     });
     const raised = await queue();
-    await requester(`attributes='{"refund_limit":2000}'`, raised);
+    await requester({ attributes: { refund_limit: 2000 } }, raised);
     expect(await serve().releases.drain()).toEqual(["released"]);
     expect(await take(raised)).toBe(raised);
   });
@@ -1319,7 +1328,7 @@ describe("a limit that belongs to the person", () => {
         press_id: randomUUID(),
       }),
     );
-    await requester(`attributes='${JSON.stringify(now)}'`, id);
+    await requester({ attributes: now }, id);
     expect(await take(id)).toBe(goes ? id : null);
     expect(await state(id)).toEqual(
       goes
@@ -1336,7 +1345,7 @@ describe("a limit that belongs to the person", () => {
         press_id: randomUUID(),
       }),
     );
-    await requester(`attributes='{"markets":1000}'`, id);
+    await requester({ attributes: { markets: 1000 } }, id);
     expect(await take(id)).toBeNull();
   });
 
@@ -1355,26 +1364,26 @@ describe("a limit that belongs to the person", () => {
 });
 
 it("lets the api neither skip the flag nor lower it with a repeat", async () => {
-  const arguments20 =
-    "'refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],$3,null";
+  // The same twenty arguments, as older apis send them and with what follows.
+  const older =
+    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],$3,null)";
+  const unitless =
+    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],$3,null,true)";
+  const whole =
+    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],$3,null,$4::boolean,'{}') as id";
   const given = [randomUUID(), "a".repeat(64), randomUUID()];
-  await expect(
-    pool.query(`select public.action_send_enqueue(${arguments20})`, given),
-  ).rejects.toMatchObject({ code: "42501" });
+  await expect(pool.query(older, given)).rejects.toMatchObject({
+    code: "42501",
+  });
   // Nor may it leave out what the numbers count.
-  await expect(
-    pool.query(`select public.action_send_enqueue(${arguments20},true)`, given),
-  ).rejects.toMatchObject({ code: "42501" });
-  const flags = async (flag: string) =>
-    (
-      await pool.query<{ id: string }>(
-        `select public.action_send_enqueue(${arguments20},${flag},'{}') as id`,
-        given,
-      )
-    ).rows[0]?.id;
+  await expect(pool.query(unitless, given)).rejects.toMatchObject({
+    code: "42501",
+  });
+  const flags = async (flag: boolean | null) =>
+    (await pool.query<{ id: string }>(whole, [...given, flag])).rows[0]?.id;
   // Only a clear no leaves without a release.
-  const id = await flags("null");
-  expect(await flags("false")).toBe(id);
+  const id = await flags(null);
+  expect(await flags(false)).toBe(id);
   const { rows: held } = await migrator.query(
     "select needs_release from action_send where id=$1",
     [id],

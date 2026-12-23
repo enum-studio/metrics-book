@@ -20,7 +20,7 @@ from metrics_book.project.connection_operations import (
     connection_problems,
     load_connection_operation,
 )
-from metrics_book.project.connection_sign_in import TokenRequest
+from metrics_book.project.connection_sign_in import LEAST_RSA_BITS, TokenRequest
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.writes import check_writes
@@ -149,7 +149,10 @@ def test_only_the_declared_kind_of_key_signs_and_none_is_quoted(
             request(operation, {KEY: value})
         assert str(raised.value) == "connection_secret_key"
         assert raised.value.__context__ is None
-    weak = pem(rsa.generate_private_key(public_exponent=65537, key_size=1024))
+    # One bit short of the least that signs.
+    weak = pem(
+        rsa.generate_private_key(public_exponent=65537, key_size=LEAST_RSA_BITS - 1)
+    )
     with pytest.raises(ValueError, match="connection_secret_key"):
         request(load(declared, jwt(algorithm="RS256")), {KEY: weak})
 
