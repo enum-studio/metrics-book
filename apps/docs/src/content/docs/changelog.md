@@ -23,6 +23,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A tile whose metric has no date stays on a partner's, store's or client's page and says "No value". It used to be listed under "Doesn't apply here"
 - Ending all sessions of a person with more than a hundred old ones now ends every live one. It used to look at a hundred only
 
+- Data sources says where each source stands:
+  - A source marked `frozen:` reads "One-time copy, 30 Jun 2024". The day comes from the new `copied_on: 2024-06-30` in its `pipeline.yml`.
+  - A source the project declares and that never loaded a row was missing. It is now listed as "Not loaded yet", for people who may read load history.
+  - A source whose loads pass and read nothing reads "No new rows since 8 Dec 2026" after 36 hours. One that asked for changes and got none stays up to date: its resource yields the empty page it got.
+  - The headline counts only sources that load.
+- A data source can have a name readers know: `name` in `pipelines/<name>/catalog.json`, at most 60 characters. `mb check` refuses a name two sources share (`pipelines.catalog_invalid`). Without one the folder's name shows, as before.
+- `mb source list` gives the new states `copy` and `quiet`, and the fields `one_time_copy` and `no_new_rows_since`. Upgrade `mb` together with the deployment: an older version refuses them.
+
 ## 0.5.36 (2026-12-23)
 
 Project format 4. To upgrade: `mb upgrade 0.5.36`.

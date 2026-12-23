@@ -11996,6 +11996,7 @@ export interface operations {
                 grace_seconds: number | null;
                 last_success_at: string | null;
                 loading_since: string | null;
+                no_new_rows_since?: string;
                 /** @enum {string} */
                 state:
                   | "fresh"
@@ -12003,7 +12004,9 @@ export interface operations {
                   | "loading"
                   | "never"
                   | "unscheduled"
-                  | "failed";
+                  | "failed"
+                  | "copy"
+                  | "quiet";
               };
               history?: {
                 resource: string;
@@ -12017,6 +12020,9 @@ export interface operations {
               id: string;
               label: string | null;
               name: string;
+              one_time_copy?: {
+                copied_on: string | null;
+              };
               owner?: string | null;
               recent_runs?: {
                 duration_ms: number | null;

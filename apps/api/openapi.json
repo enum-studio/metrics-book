@@ -21386,6 +21386,9 @@
                               "loading_since": {
                                 "type": ["string", "null"]
                               },
+                              "no_new_rows_since": {
+                                "type": "string"
+                              },
                               "state": {
                                 "enum": [
                                   "fresh",
@@ -21393,7 +21396,9 @@
                                   "loading",
                                   "never",
                                   "unscheduled",
-                                  "failed"
+                                  "failed",
+                                  "copy",
+                                  "quiet"
                                 ],
                                 "type": "string"
                               }
@@ -21462,6 +21467,16 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "one_time_copy": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "copied_on": {
+                                "type": ["string", "null"]
+                              }
+                            },
+                            "required": ["copied_on"],
+                            "type": "object"
                           },
                           "owner": {
                             "type": ["string", "null"]
