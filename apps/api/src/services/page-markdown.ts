@@ -153,6 +153,7 @@ import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
+import { notInTheFile } from "./live-columns.js";
 import { MAP_CREDITS } from "./map-tiles.js";
 import { unappliedFigures } from "./page-unapplied.js";
 import { ServiceError } from "./service-error.js";
@@ -3521,12 +3522,20 @@ export function createPageMarkdown(deps: Deps) {
     if ("error" in top) throw top.error;
     const notes = await unappliedNotes();
     /** A block's text with what does not reach its figures said under it. */
-    const noted = (rendered: Rendered, at: string): Rendered => {
-      const said = notes.get(at);
+    const noted = (
+      rendered: Rendered,
+      at: string,
+      { table }: CatalogBlock,
+    ): Rendered => {
+      // No file holds what an app answers for the rows on a screen.
+      const said = [
+        ...(notes.get(at) ?? []),
+        ...notInTheFile(table?.live ?? [], page, cell),
+      ];
       return rendered === null ||
         rendered.block === undefined ||
         rendered.text === "" ||
-        said === undefined
+        said.length === 0
         ? rendered
         : { ...rendered, text: `${rendered.text}\n\n_${said.join(" ")}_` };
     };
@@ -3538,11 +3547,11 @@ export function createPageMarkdown(deps: Deps) {
         const outcome = settled?.[at]?.[index];
         const place = `${String(at)}.${String(index)}`;
         if (outcome === undefined)
-          keep(noted(await readBlock(block), place), blocks);
+          keep(noted(await readBlock(block), place, block), blocks);
         else {
           const result = await outcome;
           if ("error" in result) throw result.error;
-          keep(noted(result.rendered, place), blocks);
+          keep(noted(result.rendered, place, block), blocks);
         }
       }
       if (blocks.length)

@@ -269,6 +269,40 @@ export function shellAppEntry(
   ];
 }
 
+/** What the shell says of the page it asks a token for. */
+type Shown = {
+  person: string;
+  origin: string;
+  visit: string;
+  /** A live part: the token then holds that part's permission alone. */
+  part?: string | undefined;
+};
+
+/**
+ * The permissions the token names: all the person holds in the app, or, for
+ * one live part, that part's alone, which they must hold.
+ */
+function granted({ app, held }: OpenedApp, part: string | undefined): string[] {
+  if (part === undefined) return held;
+  const declared = Object.hasOwn(app.provides ?? {}, part)
+    ? app.provides?.[part]
+    : undefined;
+  if (declared === undefined) throw notFound("app_part_not_found");
+  if (!held.includes(declared.permission))
+    throw new ServiceError(
+      403,
+      "forbidden",
+      "You lack the permission this part of the app asks for.",
+      undefined,
+      {
+        field: "part",
+        rule: "A token for a part is signed for who holds its permission.",
+        suggestion: "Ask for the permission, or leave the part out.",
+      },
+    );
+  return [declared.permission];
+}
+
 export type AppsDeps = {
   /** At this deployment's origins (access/app-origins.ts). */
   apps: readonly ProjectApp[];
@@ -314,6 +348,7 @@ export function createApps({
     name: string,
     visit: string,
     held: readonly string[],
+    part: string | undefined,
   ) =>
     audit.record({
       principal,
@@ -322,7 +357,7 @@ export function createApps({
       resource: { kind: "app", id: name },
       decision: "allow",
       status: "ok",
-      reason: JSON.stringify({ visit, permissions: held }),
+      reason: JSON.stringify({ visit, part, permissions: held }),
     });
 
   /**
@@ -355,11 +390,7 @@ export function createApps({
     );
   }
 
-  async function issue(
-    principal: Principal,
-    name: string,
-    shown: { person: string; origin: string; visit: string },
-  ) {
+  async function issue(principal: Principal, name: string, shown: Shown) {
     if (!ownBrowserSession(principal))
       throw new ServiceError(
         403,
@@ -377,6 +408,7 @@ export function createApps({
     if (opened === undefined) throw notFound("app_not_found");
     const { app } = opened;
     if (shown.origin !== app.origin) throw changed("origin");
+    const permissions = granted(opened, shown.part);
     const { rows } = await pool
       .query<{ email: string; name: string }>(
         'select email, name from "user" where id = $1',
@@ -393,13 +425,14 @@ export function createApps({
       sub: principal.id,
       email: person.email,
       name: person.name,
-      permissions: opened.held,
+      permissions,
       attributes: attributesFor(app, principal),
       visit: shown.visit,
+      ...(shown.part !== undefined && { part: shown.part }),
     }).catch((cause: unknown) => {
       throw unavailable(cause);
     });
-    return { ...signed, permissions: opened.held };
+    return { ...signed, permissions };
   }
 
   return {
@@ -408,10 +441,16 @@ export function createApps({
       principal: Principal,
       requestId: string,
       name: string,
-      shown: { person: string; origin: string; visit: string },
+      shown: Shown,
     ) {
       // A name the project does not declare could be anything (audit-name.ts).
       const recorded = byName.has(name) ? name : invalidName(name);
+      const part =
+        shown.part === undefined
+          ? undefined
+          : Object.hasOwn(byName.get(name)?.provides ?? {}, shown.part)
+            ? shown.part
+            : invalidName(shown.part);
       try {
         if (ownBrowserSession(principal))
           await admit(principal, requestId, recorded);
@@ -426,7 +465,10 @@ export function createApps({
               resource: { kind: "app", id: recorded },
               decision: "deny",
               status: refused.code,
-              reason: refused.code,
+              reason:
+                part === undefined
+                  ? refused.code
+                  : JSON.stringify({ part, code: refused.code }),
             });
             throw refused;
           },
@@ -437,6 +479,7 @@ export function createApps({
           name,
           shown.visit,
           answer.permissions,
+          part,
         );
         return answer;
       } catch (cause) {
