@@ -50,6 +50,11 @@ _DAY = re.compile(r"\d{4}-\d{2}-\d{2}(T.*)?")
 _INSTANT = re.compile(
     r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?"
 )
+# The column types whose values a test's row is held to.
+_ROW_TYPES = ("number", "truefalse", "text", "date", "datetime")
+# A budget's amount, as checkBudgetValue takes it (budget-input.ts).
+_DECIMAL = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+_BUDGET_DIGITS = 38
 
 
 @dataclass(frozen=True)
@@ -167,11 +172,11 @@ class _Project:
             if field.kind == "dimension" and model in (field.owner, field.model)
         }
 
-    def metrics(self, attach: Mapping[str, Any] | None) -> set[str]:
+    def metrics(self, attach: Mapping[str, Any]) -> set[str]:
         """The names a press may give as its metric, each without its dataset: those
         the type attaches to, or any metric of a dataset (recordDatasets in
         records.ts)."""
-        listed = None if attach is None else attach.get("metrics")
+        listed = attach.get("metrics")
         if isinstance(listed, list):
             return {
                 str(each["metric"] if isinstance(each, dict) else each)
@@ -337,6 +342,21 @@ def _test_faults(
     declared = [field["name"] for field in action["fields"]]
     yield from unknown_fields(name, declared, test)
     yield from _start_faults(project, action, test)
+    written = project.record_types(action).get("written", {})
+    for field in action["fields"]:
+        if (key := field["name"]) not in test.get("fields", {}):
+            continue
+        value = test["fields"][key]
+        budget = written.get("name") == "budget"
+        if (form := _field_misfit(field["type"], value, budget)) is not None:
+            yield Refusal(
+                codes.ACTIONS_TEST_INVALID,
+                f"{where}.fields.{key}",
+                str(value),
+                f"{key} is a {field['type']} field, and a press with another kind of "
+                "value is refused whatever the policy says",
+                f"Write {key}: {form}",
+            )
     columns = project.columns(action)
     row = {key for key in test.get("row", {}) if key != "key"}
     missing = set(test.get("missing", ()))
@@ -344,13 +364,23 @@ def _test_faults(
         rule = f"A test's row has key and the columns of {project.entity(action)}"
         yield unknown_name(f"{where}.row", column, {*columns, "key"}, rule)
     for column in sorted(row & columns.keys()):
-        value = test["row"][column]
-        if (form := _misfit(columns[column], value)) is not None:
+        value, kind = test["row"][column], columns[column]
+        if kind is None or kind not in _ROW_TYPES:
             yield Refusal(
                 codes.ACTIONS_TEST_INVALID,
                 f"{where}.row.{column}",
                 str(value),
-                f"{column} is {columns[column]} on the model, and the api hands the "
+                f"A value in row is held to its column's type on the model, one of "
+                f"{', '.join(_ROW_TYPES)}, and {column} has none of them",
+                f"Give {column} one of those types on the model, or remove it from "
+                "row.",
+            )
+        elif (form := _misfit(kind, value)) is not None:
+            yield Refusal(
+                codes.ACTIONS_TEST_INVALID,
+                f"{where}.row.{column}",
+                str(value),
+                f"{column} is {kind} on the model, and the api hands the "
                 "policy a value of that type",
                 f"Write {column}: {form}",
             )
@@ -406,7 +436,8 @@ def _start_faults(
     else:
         from_row = attach is None
     key = key_of(test)
-    if (key is None) == from_row:
+    # The route takes no empty key.
+    if key == "" or (key is None) == from_row:
         yield Refusal(
             codes.ACTIONS_TEST_INVALID,
             f"{where}.row.key",
@@ -415,7 +446,15 @@ def _start_faults(
             'row: {key: "1001"}' if from_row else "Remove row.key.",
         )
     metric = test.get("metric")
-    if metric is None and attach is None:
+    if attach is None:
+        if metric is not None:
+            yield Refusal(
+                codes.ACTIONS_TEST_INVALID,
+                f"{where}.metric",
+                str(metric),
+                f"{name} writes on no metric, and the route takes none",
+                "Remove metric.",
+            )
         return
     known = project.metrics(attach)
     if metric is None:
@@ -431,10 +470,37 @@ def _start_faults(
         yield unknown_name(f"{where}.metric", metric, known, rule)
 
 
-def _misfit(kind: str | None, value: Any) -> str | None:
+def _field_misfit(kind: str, value: object, budget: bool) -> str | None:
+    """How to write a field's value, where this one does not fit the field's type, as
+    Postgres holds it (record_fields_problem). A budget's number is exact decimal
+    text, never a JSON number. None where it fits."""
+    if kind == "number" and budget:
+        if (
+            isinstance(value, str)
+            and _DECIMAL.fullmatch(value)
+            and sum(map(str.isdigit, value)) <= _BUDGET_DIGITS
+        ):
+            return None
+        return (
+            f'"120000.25", a budget as exact decimal text in quotes, at most '
+            f"{_BUDGET_DIGITS} digits."
+        )
+    if kind == "number":
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            return None
+        return "500, a number without quotes."
+    if kind == "date":
+        day = isinstance(value, str) and len(value) == 10 and _DAY.fullmatch(value)
+        if day and _reads_as(date, day[0]):
+            return None
+        return '"2026-01-31", a date in quotes.'
+    return _misfit("truefalse" if kind == "bool" else "text", value)
+
+
+def _misfit(kind: str, value: Any) -> str | None:
     """How to write a row's value, where this one is not what the api would hand the
-    policy for a column of this type (columnValue in action-row-scope.ts). None where
-    it is, or where the model gives no type."""
+    policy for a column of this type, one of _ROW_TYPES (columnValue in
+    action-row-scope.ts). None where it is."""
     text = value if isinstance(value, str) else None
     if kind == "number":
         if isinstance(value, bool) or not isinstance(value, int | float):
@@ -453,11 +519,9 @@ def _misfit(kind: str | None, value: Any) -> str | None:
         if text is not None and _DAY.fullmatch(text) and _reads_as(date, text[:10]):
             return None
         return '"2026-01-31", a date in quotes.'
-    if kind == "datetime":
-        if text is not None and _INSTANT.fullmatch(text) and _reads_as(datetime, text):
-            return None
-        return '"2026-01-31T13:45:00Z", a time as the warehouse answers it.'
-    return None
+    if text is not None and _INSTANT.fullmatch(text) and _reads_as(datetime, text):
+        return None
+    return '"2026-01-31T13:45:00Z", a time as the warehouse answers it.'
 
 
 def _reads_as(kind: type[date], text: str) -> bool:
@@ -494,7 +558,10 @@ def _written(
                 "kind": person.get("kind", "person"),
                 "roles": person["roles"],
                 "assigned": assigned,
-                "email": person.get("email"),
+                # The api sends no address of a service account.
+                "email": None
+                if person.get("kind") == "service_account"
+                else person.get("email"),
             },
             "via": test.get("via", "browser"),
             "datasets": project.datasets_of(action, metric),
@@ -772,8 +839,8 @@ def _verdict(each: Scenario, answer: Mapping[str, Any]) -> Refusal | None:
             f"{each.where}.expect.outcome",
             "allowed",
             "The test expects a field to be refused, and the decision allows it. A "
-            "number outside min and max, a value of another type and an option not "
-            "listed are refused by Postgres, after the decision",
+            "number outside min and max and an option not listed are refused by "
+            "Postgres, after the decision",
             "Remove the test: no test here shows that refusal. Do not change the "
             "policy for it.",
         )

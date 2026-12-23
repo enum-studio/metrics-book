@@ -22,6 +22,7 @@ from metrics_book.action_scenarios import (
     verdicts,
 )
 from metrics_book.output.refusal import RefusalError
+from metrics_book.project.action_policies import refusal_proves
 from metrics_book.project.action_tests import run_action_tests
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.writes import check_writes
@@ -32,6 +33,9 @@ ACTION = "refund_order"
 TESTS = f"tests/actions/{ACTION}.yml"
 PEOPLE = "tests/people.yml"
 POLICY = f"access/policies/actions/{ACTION}.yaml"
+ORDERS = (
+    "semantic/models/templates/ecommerce/orders_base/fct_orders_base__orders.model.aml"
+)
 
 
 @pytest.fixture
@@ -349,6 +353,32 @@ def test_a_date_arrives_as_its_day_and_a_time_as_written(example: Path) -> None:
             "scenarios.unknown_name",
             ".metric",
         ),
+        # The route refuses an empty key as it does a missing one.
+        (
+            ACTION,
+            {"row": {"key": "", "financial_status": "paid"}},
+            "actions.test_invalid",
+            ".row.key",
+        ),
+        (
+            "add_annotation",
+            {"metric": "total_net_sales_excl_vat", "row": {"key": ""}},
+            "actions.test_invalid",
+            ".row.key",
+        ),
+        # A send to a connection and a record of a row take no metric.
+        (
+            ACTION,
+            {"row": {"key": "1001"}, "metric": "total_net_sales_excl_vat"},
+            "actions.test_invalid",
+            ".metric",
+        ),
+        (
+            "add_order_note",
+            {"row": {"key": "1001"}, "metric": "total_net_sales_excl_vat"},
+            "actions.test_invalid",
+            ".metric",
+        ),
         # The route refuses a metric named with its dataset.
         (
             "add_annotation",
@@ -526,3 +556,142 @@ def test_the_body_of_an_action_without_a_handler_is_the_cores(example: Path) -> 
     with pytest.raises(RefusalError) as raised:
         run_action_tests(example, ACTION)
     assert raised.value.refusals[0].code == "actions.test_invalid"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("amount", "abc"),
+        ("amount", "1000"),
+        ("amount", True),
+        ("note", 5),
+        ("shipped_on", "2026-02-30"),
+        ("shipped_on", "2026-01-31T13:45:00Z"),
+        ("urgent", "true"),
+        ("reason", 1),
+    ],
+)
+def test_a_field_value_of_another_type_than_its_field_is_refused(
+    example: Path, field: str, value: object
+) -> None:
+    more: list[dict[str, Any]] = [
+        {"name": "note", "type": "text", "max": 80},
+        {"name": "shipped_on", "type": "date"},
+        {"name": "urgent", "type": "bool"},
+        {"name": "reason", "type": "choice", "options": ["damaged", "late"]},
+    ]
+    change(example, f"actions/{ACTION}.yml", lambda d: d["fields"].extend(more))
+    change(example, TESTS, lambda d: d[1]["fields"].update({field: value}))
+    [(code, given, suggestion)] = faults(example)
+    assert (code, given) == ("actions.test_invalid", str(value))
+    assert str(suggestion).startswith(f"Write {field}: ")
+
+
+@pytest.mark.parametrize(
+    ("value", "fits"),
+    [
+        ("120000.25", True),
+        (120000, False),
+        ("abc", False),
+        ("1e3", False),
+        ("1" * 39, False),
+    ],
+)
+def test_a_budget_amount_in_a_test_is_exact_decimal_text(
+    example: Path, value: object, fits: bool
+) -> None:
+    case = {
+        "name": "a budget",
+        "who": "vera",
+        "metric": "total_net_sales_excl_vat",
+        "fields": {"value": value},
+        "expect": {"outcome": "refused", "by": "role"},
+    }
+    write(example, "tests/actions/set_budget.yml", [case])
+    cases, found, _ = scenarios(example, ["set_budget"])
+    assert [each.refusal.field.rpartition(".")[2] for each in found] == (
+        [] if fits else ["value"]
+    )
+    assert len(cases) == int(fits)
+
+
+@pytest.mark.parametrize("typed", ["", "    type: 'money'\n"])
+def test_a_row_value_of_a_column_without_a_known_type_is_refused(
+    example: Path, typed: str
+) -> None:
+    before = "    label: 'Financial status'\n    type: 'text'\n"
+    text = (example / ORDERS).read_text()
+    assert before in text
+    after = before.replace("    type: 'text'\n", typed)
+    (example / ORDERS).write_text(text.replace(before, after))
+    _, found, _ = scenarios(example, [ACTION])
+    assert found
+    assert {
+        (each.refusal.code, each.refusal.field.rpartition(".")[2]) for each in found
+    } == {("actions.test_invalid", "financial_status")}
+
+
+def test_a_service_account_is_asked_without_an_address(example: Path) -> None:
+    account = {"kind": "service_account", "email": "anna@example.com"}
+    change(example, PEOPLE, lambda d: d["anna"].update(account))
+    cases, _, _ = scenarios(example, [ACTION])
+    assert cases[0].case["person"]["kind"] == "service_account"
+    assert cases[0].case["person"]["email"] is None
+
+
+def proves(root: Path, person: dict[str, Any]) -> bool:
+    refused = {"expect": {"outcome": "refused", "by": "policy"}}
+    return refusal_proves(root, root / POLICY, person, refused)
+
+
+def ruled(root: Path, old: str, new: str) -> None:
+    text = (root / POLICY).read_text()
+    assert old in text
+    (root / POLICY).write_text(text.replace(old, new))
+
+
+@pytest.mark.parametrize(
+    ("kind", "proven"), [("person", True), ("service_account", False)]
+)
+def test_a_refusal_of_a_service_account_has_no_address_to_read(
+    example: Path, kind: str, proven: bool
+) -> None:
+    ruled(example, "R.attr.fields.amount <= 1000.0", 'P.attr.email != ""')
+    person = {
+        "kind": kind,
+        "roles": ["support"],
+        "assigned": {"markets": ["DK"]},
+        "email": "anna@example.com",
+    }
+    assert proves(example, person) is proven
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "R.attr.fields.amount <= P.attr.ceiling",
+        "R.attr.fields.amount < P.attr.ceiling",
+        "P.attr.ceiling >= R.attr.fields.amount",
+        "P.attr.ceiling > R.attr.fields.amount",
+        "request.principal.attr . ceiling >= 500.0",
+    ],
+)
+def test_a_list_compared_by_order_is_no_refused_side(example: Path, rule: str) -> None:
+    ruled(example, "R.attr.fields.amount <= 1000.0", rule)
+
+    def person(ceiling: object) -> dict[str, Any]:
+        assigned = {"markets": ["DK"], "ceiling": ceiling}
+        return {"roles": ["support"], "assigned": assigned}
+
+    assert proves(example, person(500))
+    assert not proves(example, person(["500"]))
+
+
+@pytest.mark.parametrize("value", [2**53, -(2**53)])
+def test_an_assigned_number_beyond_what_the_api_holds_is_refused(
+    example: Path, value: int
+) -> None:
+    change(example, PEOPLE, lambda d: d["anna"].update(assigned={"markets": value}))
+    with pytest.raises(RefusalError) as raised:
+        scenarios(example, [ACTION])
+    assert "anna.assigned.markets" in raised.value.refusals[0].field

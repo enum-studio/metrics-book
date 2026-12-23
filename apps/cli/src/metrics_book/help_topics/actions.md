@@ -420,7 +420,8 @@ names `operation` and `path` there: the core writes its body. A test without `wh
 the request.
 
 A column of the row arrives as the api hands it to the policy, so `mb check` refuses a value
-of another type (`actions.test_invalid`):
+of another type, and any value for a column whose model gives it none of these types
+(`actions.test_invalid`):
 
 | The column is | Write | It arrives as |
 |---|---|---|
@@ -430,19 +431,25 @@ of another type (`actions.test_invalid`):
 | `date` | `ordered_on: "2026-01-31"` | its day. A longer text is cut to its first ten characters |
 | `datetime`, a timestamp | `created_at: "2026-01-31T13:45:00Z"` | that text, unchanged. Write it as the warehouse answers it: with `Z` for a column with a time zone, without for one that has none |
 
-A test gives what the route asks for before it decides: `row.key` where the action starts
-from a row and none where it starts from nothing, and `metric` for a budget or an annotation,
-which have no row. `.nan` and `.inf` are refused. A person's value that a `within` reads is a
+A test gives what the route asks for before it decides: `row.key`, not empty, where the
+action starts from a row and none where it starts from nothing, and `metric` for a budget or
+an annotation, which have no row. An action that starts from a row or sends to a connection
+takes no `metric`. `.nan` and `.inf` are refused. A person's value that a `within` reads is a
 list, such as `markets: [DK]`.
 
+A value under `fields` fits the field's type: a number without quotes, `true` or `false`, a
+date as `"2026-01-31"`, and text for `text` and `choice`. A budget's amount is the exception:
+it is exact decimal text, such as `value: "120000.25"`, as the api takes it.
+
 For an action on a connection `by: field` is a field that is missing, not declared or a text
-under its `min`. Postgres refuses a number outside `min` and `max`, a value of another type and an
-option that is not listed, after the decision, so no test here shows those. Remove such a test;
-do not change the policy for it.
+under its `min`. Postgres refuses a number outside `min` and `max` and an option that is not
+listed, after the decision, so no test here shows those. Remove such a test; do not change the
+policy for it.
 
 A test counts as the policy's refused side only with `by: policy`, no `missing`, and a person
 who has every assigned value and address the policy reads. A value that is not there refuses
-whatever the rule says.
+whatever the rule says, and so does a list that the policy compares with `<`, `>`, `<=` or
+`>=`. A service account has no address.
 
 **What you need not write.** From the first test that ends `done` for each set of roles,
 `mb check` makes more, and

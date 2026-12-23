@@ -26,8 +26,11 @@
         "description": "Their assigned values: a list of text, or one number.",
         "type": "object",
         "additionalProperties": {
+          "errorMessage": "an assigned value is a list of text, like [DK, SE], or one number up to 9007199254740991 either way, like 1000",
           "type": ["array", "number"],
-          "items": { "type": "string" }
+          "items": { "type": "string" },
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         }
       },
       "email": {

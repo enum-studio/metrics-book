@@ -181,7 +181,9 @@ def _answers(
     said: str, cases: Sequence[Mapping[str, Any]]
 ) -> dict[str, dict[str, Any]]:
     try:
-        answers = [json.loads(line) for line in said.splitlines() if line.strip()]
+        # JSON leaves U+2028 and U+0085 inside a string as they are, and
+        # splitlines would cut an answer at them.
+        answers = [json.loads(line) for line in said.split("\n") if line.strip()]
         found = {str(each["id"]): each for each in answers}
     except (ValueError, TypeError, KeyError):
         found = {}

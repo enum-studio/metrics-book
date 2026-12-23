@@ -68,6 +68,8 @@ EVERYONE_LINES = (
     f"{{expr: '{EVERYONE_RULE[1]}'}}]}}}}}}}}"
 )
 _HELD_FIRST = re.compile(rf"{_HELD}\s*([<>])=?\s*{_ASKED}")
+# An assigned value compared by its order with anything, on either side.
+_ORDERED = re.compile(rf"{_HELD}\s*[<>]|[<>]=?\s*{_HELD}(?![\w.(\[])")
 # A column against text, where each text stands as its number in quotes. A value that
 # something is done to, by a call or a +, is not the column or the text itself.
 _COLUMN = r"(?<![\w.+])(?:R|request\.resource)\.attr\.row\.(\w+)(?![\w.(\[]|\s*\+)"
@@ -526,10 +528,9 @@ def named_rules(path: Path) -> list[NamedRule]:
     return found
 
 
-def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, str]]:
-    """What the rules for these roles read: ("fields", "row", "totals" or "assigned",
-    name), and ("person", "id"). A rule for other roles alone is never evaluated, so a
-    value only it reads is not one the answer waits for."""
+def _asked_of(root: Path, path: Path, roles: Iterable[str]) -> list[str]:
+    """The expressions of the rules for these roles. A rule for other roles alone is
+    never evaluated."""
     held = set(roles)
     policy = _mapping((_policy(path) or {}).get("resourcePolicy"))
     rules = [
@@ -541,16 +542,20 @@ def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, 
         )
     ]
     policy = {**policy, "rules": rules}
-    expressions = [
+    return [
         *cel_expressions({"resourcePolicy": policy}),
         *cel_expressions(_imported(root, policy), True),
     ]
+
+
+def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, str]]:
+    """What the rules for these roles read: ("fields", "row", "totals" or "assigned",
+    name), and ("person", "id"). A value only a rule for other roles reads is not one
+    the answer waits for."""
+    expressions = _asked_of(root, path, roles)
     found, _ = _reads(expressions)
     for expression in expressions:
-        code = _TEXT.sub(
-            lambda each: " " if each[0].startswith("//") else '""', expression
-        )
-        for each in _PRINCIPAL.finditer(re.sub(r"\s*\.\s*", ".", code)):
+        for each in _PRINCIPAL.finditer(_close_dots(_without_text(expression))):
             found.add(("person", "id") if each[1] is None else ("assigned", each[1]))
     return found
 
@@ -559,14 +564,26 @@ def refusal_proves(
     root: Path, path: Path, person: Mapping[str, Any], test: Mapping[str, Any]
 ) -> bool:
     """Whether a test refused by the policy says something of its rule. Cerbos also
-    refuses where a value the rule reads is not there, whatever the rule says."""
+    refuses, whatever the rule says, where a value the rule reads is not there, or is
+    a list the rule compares by order."""
     if _mapping(test.get("expect")).get("by") != "policy" or test.get("missing"):
         return False
     held = _mapping(person.get("assigned"))
-    for kind, name in values_read(root, path, map(str, _items(person.get("roles")))):
+    roles = [str(each) for each in _items(person.get("roles"))]
+    # The api sends no address of a service account.
+    email = None if person.get("kind") == "service_account" else person.get("email")
+    ordered = {
+        name
+        for expression in _asked_of(root, path, roles)
+        for found in _ORDERED.finditer(_close_dots(_without_text(expression)))
+        for name in found.groups()
+        if name
+    }
+    for kind, name in values_read(root, path, roles):
         if kind != "assigned" or name in CORE_ATTRIBUTES - {"email"}:
             continue
-        if (person.get(name) if name == "email" else held.get(name)) is None:
+        value = email if name == "email" else held.get(name)
+        if value is None or (name in ordered and isinstance(value, list)):
             return False
     return True
 

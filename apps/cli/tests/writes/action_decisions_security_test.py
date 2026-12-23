@@ -147,6 +147,13 @@ def test_without_an_answer_to_every_case_nothing_is_proven(
         assert [each[1] for each in docker.commands[-2:]] == ["rm", "rm"]
 
 
+@pytest.mark.parametrize("mark", ["\u2028", "\u0085"])
+def test_a_separator_inside_an_answer_does_not_cut_it(mark: str) -> None:
+    answer = {"id": "1", "allowed": False, "message": f"No.{mark}"}
+    said = json.dumps(answer, ensure_ascii=False) + "\n"
+    assert action_decisions._answers(said, [{"id": "1"}]) == {"1": answer}
+
+
 def test_a_policy_that_nothing_asked_about_is_not_proven(
     example: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
