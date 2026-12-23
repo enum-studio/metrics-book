@@ -94,6 +94,8 @@ const shellAnswer = z.object({
       kind: z.enum(["period", "compare", "currency", "dimension"]),
       dimension: z.string().optional(),
       default: z.json().optional(),
+      /** A reader picks one value of this dimension filter at a time. */
+      pick: z.literal("one").optional(),
       /** False where the filter's list is never narrowed by the other chosen filters. */
       narrowed: z.boolean().optional(),
       /** The filter this one is under: it never narrows that one, nor anything above it. */

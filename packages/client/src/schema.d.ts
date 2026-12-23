@@ -4349,6 +4349,7 @@ export interface components {
         | "pages.export_too_many"
         | "pages.choice_not_offered"
         | "pages.filter_needed"
+        | "pages.filter_takes_one"
         | "pages.filters_too_long"
         | "pages.grain_not_offered"
         | "pages.open_not_offered"
@@ -24973,6 +24974,8 @@ export interface operations {
               /** @enum {string} */
               needed?: "one" | "several";
               /** @constant */
+              pick?: "one";
+              /** @constant */
               show?: "always";
               under?: string;
             }[];
@@ -29940,6 +29943,8 @@ export interface operations {
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
               narrowed?: boolean;
+              /** @constant */
+              pick?: "one";
               under?: string;
             }[];
             groups: {

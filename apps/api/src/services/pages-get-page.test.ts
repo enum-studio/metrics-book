@@ -145,7 +145,10 @@ function service(
     header,
     valueNames,
     entities,
+    pickOne,
   }: {
+    /** The shell filter that says `pick: one`. */
+    pickOne?: string;
     filters?: string[];
     header?: object;
     valueNames?: PageCatalog["value_names"];
@@ -188,11 +191,15 @@ function service(
   const pages = {
     shell: {
       groups: [],
-      filters: [...FILTERS, ...CALENDAR].map((filter) =>
-        customerDefault !== undefined && filter.name === "customer"
-          ? { ...filter, default: customerDefault }
-          : filter,
-      ),
+      filters: [...FILTERS, ...CALENDAR]
+        .map((filter) =>
+          customerDefault !== undefined && filter.name === "customer"
+            ? { ...filter, default: customerDefault }
+            : filter,
+        )
+        .map((filter) =>
+          filter.name === pickOne ? { ...filter, pick: "one" } : filter,
+        ),
       exports: [],
       csv: true,
     },
@@ -960,6 +967,24 @@ it("says which of a page's filters are shown or needed, and where a needed one's
   expect(opening.neededFiltersOf("customers", queryable)).toEqual([]);
   expect(pageService.neededFiltersOf("overview", queryable)).toEqual([]);
   expect(pageService.neededFiltersOf("missing", queryable)).toEqual([]);
+});
+
+it("names a page's filters that take one value, for a list of pages", () => {
+  const [market] = FILTERS;
+  const queryable = new Set(["sales"]);
+  const picking = () =>
+    service(new Set(), new Set(), [], [], [], undefined, undefined, undefined, {
+      pickOne: "market",
+    }).pageService;
+  expect(picking().pickOneFiltersOf("customers", queryable)).toEqual([
+    { ...market, show: "always", pick: "one" },
+  ]);
+  // A page that does not list the filter has none to take a value.
+  expect(picking().pickOneFiltersOf("overview", queryable)).toEqual([]);
+  expect(picking().pickOneFiltersOf("missing", queryable)).toEqual([]);
+  expect(
+    service().pageService.pickOneFiltersOf("customers", queryable),
+  ).toEqual([]);
 });
 
 it("says what a page is for to its reader, and to no print or preview of it", async () => {

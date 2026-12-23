@@ -304,6 +304,21 @@ A dimension filter can open on one value: `{name: country, dimension: customers.
 
 One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. Details keeps the screen plain and is no access control: a query on the metric names both to anyone who may run it. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
 
+### A filter that takes one value
+
+A reader can tick several values of a dimension filter. Where the numbers only make sense for one at a time, say so on the filter in `shell.yml`:
+
+```yaml
+filters:
+  - { name: team, dimension: dim_partner_status_today.team, pick: one }
+```
+
+A reader then picks one value, another replaces it, and choosing the chosen one takes it off. No value is allowed and means all. It is not `needed: one`, which is a Page's option and holds the Page until something is chosen. The two can be used together.
+
+A read, an export or a `get_page` call with several values is refused with `pages.filter_takes_one`. A link or a saved view with several values shows the choice in the Page's place, with the named values first and **Clear this filter** to take them all off. Nothing picks the first value for the reader. `mb page list --json` and `get_page` without a path list each Page's `pick_one_filters`.
+
+`mb check` refuses `pick` on a period, comparison or currency, a list as the filter's `default`, a Page that says `needed: several` for the filter, and a tile's link whose `where` keeps several values of it (`pages.filter_conflict`).
+
 ### Figures a filter does not reach
 
 A metric that counts a model with no join to a filter's model is not narrowed by that filter. Its figure is still the total of everything. In a table, a pivot or a map whose rows do not reach a metric, every row repeats that total.

@@ -49,3 +49,33 @@ it("refuses several values where the page takes one, and lets a chosen one throu
     refusal({ ...customer, needed: "several" }, { customer: ["a", "b"] }),
   ).toBeNull();
 });
+
+it("refuses several values of a pick: one filter rather than take the first", () => {
+  const team: PageFilterDefinition = {
+    name: "team",
+    kind: "dimension",
+    dimension: "partners.team",
+    pick: "one",
+  };
+  expect(refusal(team, { team: ["North", "South"] })).toMatchObject({
+    status: 400,
+    code: "pages.filter_takes_one",
+    message: "The filter team takes one value, and 2 were given.",
+    field: "filters.team",
+    value: 2,
+    rule: "The project lets a reader pick one value of team (partners.team) at a time.",
+    suggestion: 'Pass filters: {"team": ["<value>"]}, or {"team": []} for all.',
+  });
+  expect(refusal(team, {})).toBeNull();
+  expect(refusal(team, { team: "North" })).toBeNull();
+  // Left out, a filter reads its default: only an empty list is all.
+  const opening = { ...team, default: "North" };
+  expect(refusal(opening, { team: ["North", "South"] })).toMatchObject({
+    suggestion: 'Pass filters: {"team": ["<value>"]}, or {"team": []} for all.',
+  });
+  expect(refusal(opening, { team: [] })).toBeNull();
+  // With no value, a page that also needs it says what is needed.
+  expect(refusal({ ...team, needed: "one" }, {})).toMatchObject({
+    code: "pages.filter_needed",
+  });
+});
