@@ -13381,14 +13381,20 @@ in `services/pages.ts` and `services/page-figures.ts`. A block's title and
 questions name what it shows, so they could tell a reader of a metric they may
 not know exists.
 
-- **Only the reader's own view is searched.** Cerbos decides `view` on each page
+- **Only the reader's own view is searched.** Guides, entity pages and pages
+  with `search: false` are not searched. Cerbos decides `view` on each page
   first (`visiblePages`), the view of each page is cut as `get_page` cuts it, and
   only those blocks are handed to the statement. A block on a refused page, or
-  one left out, changes no hit, rank, count or `truncated`. Entity pages, guides
-  and pages with `search: false` are not searched.
+  one left out, changes no hit, rank, count or `truncated`.
 - **A trimmed block goes without its title and questions.** A table that loses a
   column or a split, a map that loses its heat layer and a tile row that loses a
-  limited figure are served without them, in the page answer as in search.
+  limited figure or what a tile applies to are served without them, in the page
+  answer as in search.
+- **What cannot be decided is left out.** When the policy tags cannot be read
+  or Cerbos cannot decide them, search answers without any limited figure or the
+  words of its block, logs a warning and records `figures_undecided` as the
+  audit row's reason. The row keeps the masking decision, on a search that
+  fails too.
 - **Words follow their own rules.** A field's value names and other words
   (`also_called`) are read only where the page may send them (`readableValueNames`).
   A metric's or field's label or alias that names something the reader may not

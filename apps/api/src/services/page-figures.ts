@@ -143,7 +143,8 @@ const appliesOf = (entry: unknown): Applies | undefined =>
 
 /**
  * The tiles without what they apply to where `kept` says no. The tile itself
- * stays, as one that could not be decided does.
+ * stays, as one that could not be decided does. The block loses its title and
+ * questions with it, as they may name the field that is left out.
  */
 export const withoutApplies = (
   pages: readonly Sections[],
@@ -159,7 +160,7 @@ export const withoutApplies = (
           return rule !== undefined && !kept(rule);
         };
         if (!tiles?.metrics?.some(drops)) return block;
-        return {
+        return withoutWords({
           ...block,
           kpi_tiles: {
             ...tiles,
@@ -170,7 +171,7 @@ export const withoutApplies = (
               return plain;
             }),
           },
-        };
+        });
       }),
     })),
   );

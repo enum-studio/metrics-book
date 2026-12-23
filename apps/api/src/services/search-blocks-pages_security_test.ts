@@ -1,5 +1,13 @@
 import pg from "pg";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import {
   person,
@@ -7,9 +15,10 @@ import {
   type Fixture,
 } from "../../test/catalog-fixture.js";
 import { asks, blockPage } from "../../test/search-block-pages.js";
-import { createAuthorizer } from "../access/authorize.js";
-import type { CatalogPage } from "../access/page-catalog.js";
+import { type Authorizer, createAuthorizer } from "../access/authorize.js";
+import type { CatalogPage, PageCatalog } from "../access/page-catalog.js";
 import { createAuditLog } from "../audit/audit-log.js";
+import type { Logger } from "../log.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createSearchService } from "./search.js";
 
@@ -49,20 +58,32 @@ const block = (dataset: string, title: string, question: string) => ({
     metrics: [{ dataset, metric: "net_sales" }],
   },
 });
-const searching = (pages: CatalogPage[]) =>
+const searching = (
+  pages: CatalogPage[],
+  {
+    authorizer = createAuthorizer(cerbosUrl()),
+    connect = () => fixture.pool.connect(),
+    value_names,
+    logger,
+  }: {
+    authorizer?: Authorizer;
+    connect?: Fixture["pool"]["connect"];
+    value_names?: PageCatalog["value_names"];
+    logger?: Logger;
+  } = {},
+) =>
   createSearchService({
-    pool: {
-      connect: () => fixture.pool.connect(),
-      query: api.query.bind(api),
-    },
-    authorizer: createAuthorizer(cerbosUrl()),
+    pool: { connect, query: api.query.bind(api) },
+    authorizer,
     catalog: fixture.datasetCatalog,
     reports: { names: () => [], attributes: () => Promise.resolve(null) },
     pages: {
       shell: { groups: [], filters: [], exports: [], csv: true },
       pages,
       record_types: [],
+      ...(value_names && { value_names }),
     },
+    ...(logger && { logger }),
     audit: createAuditLog(auditPool, api),
     limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
     embedder: null,
@@ -127,5 +148,248 @@ describe("blocks of pages the caller may not open", () => {
     const answer = await searching([page]).search(reader(["viewer"]), input);
     expect(answer.anchors.map(({ name }) => name)).toEqual(["Sales by week"]);
     expect(JSON.stringify(answer)).not.toMatch(/zephyr/iu);
+  });
+});
+
+/** Cerbos as it is, with these answers put in place of two of its decisions. */
+const deciding = ({
+  unmask = false,
+  noQuery = [],
+}: {
+  unmask?: boolean | "down";
+  noQuery?: string[];
+}): Authorizer => {
+  const real = createAuthorizer(cerbosUrl());
+  return {
+    hasAdminPermission: real.hasAdminPermission,
+    async authorize(who, action, resources, options) {
+      if (resources.some(({ kind }) => kind === "policy_tag")) {
+        if (unmask === "down") throw new Error("cerbos unreachable");
+        return resources.map(() => unmask);
+      }
+      const answers = await real.authorize(who, action, resources, options);
+      if (action !== "query") return answers;
+      return answers.map(
+        (yes, at) => yes && !noQuery.includes(resources[at]?.id ?? ""),
+      );
+    },
+  };
+};
+
+/** The pool of the search, failing the one statement that holds `text`. */
+const failing = (text: string) => async () => {
+  const client = await fixture.pool.connect();
+  return {
+    query: (statement: string, values?: unknown[]) =>
+      statement.includes(text)
+        ? Promise.reject(new Error("canceling statement"))
+        : client.query(statement, values),
+    release: () => {
+      client.release();
+    },
+  } as typeof client;
+};
+
+const netSales = () => ({
+  dataset: fixture.sales,
+  metric: `${fixture.prefix}_net_sales`,
+});
+const channel = () => `${fixture.prefix}_sales_m.channel`;
+const audited = async (id: string) =>
+  (
+    await migrator.query<{
+      decision: string;
+      reason: string | null;
+      after: unknown;
+    }>(
+      "select decision, reason, after from audit_event where principal_id = $1",
+      [id],
+    )
+  ).rows;
+const found = async (
+  service: ReturnType<typeof searching>,
+  who: ReturnType<typeof reader>,
+  query: string,
+) =>
+  (await service.search(who, { query, kinds: ["block"] })).anchors.map(
+    ({ name }) => name,
+  );
+
+describe("what a block is found by", () => {
+  it("leaves out an alias or label that names something hidden", async () => {
+    const hidden = `${fixture.prefix}_margin`;
+    await fixture.db.query(
+      "update catalog_node set label = $2, attrs = attrs || $3::jsonb where id = $1",
+      [
+        fixture.id.netSales,
+        `Snark ${hidden}`,
+        JSON.stringify({ aliases: ["quux takings", `vorpal ${hidden}`] }),
+      ],
+    );
+    const service = searching([
+      blockPage("sales/takings", "Takings", [
+        { blocks: [{ trend: { title: "By day", metrics: [netSales()] } }] },
+      ]),
+    ]);
+    const viewer = reader(["viewer"]);
+    const admin = reader(["admin"]);
+    for (const word of ["vorpal", "snark"]) {
+      expect(await found(service, admin, word)).toEqual(["By day"]);
+      expect(await found(service, viewer, word)).toEqual([]);
+    }
+    expect(await found(service, viewer, "quux")).toEqual(["By day"]);
+  });
+
+  it("reads other words for a value only from a dataset the caller may query", async () => {
+    const page = blockPage("sales/channels", "Channels", [
+      {
+        blocks: [
+          {
+            trend: {
+              title: "Takings by day",
+              metrics: [netSales()],
+              split: channel(),
+            },
+          },
+          {
+            table: {
+              title: "Takings by channel",
+              rows: channel(),
+              columns: [netSales()],
+              dataset: fixture.sales,
+            },
+          },
+        ],
+      },
+    ]);
+    const value_names = [
+      {
+        field: channel(),
+        datasets: [fixture.sales],
+        names: { web: "Webshop" },
+        also_called: { web: ["Zorbshop"] },
+      },
+    ];
+    const open = searching([page], { value_names });
+    expect((await found(open, reader(["viewer"]), "zorbshop")).sort()).toEqual([
+      "Takings by channel",
+      "Takings by day",
+    ]);
+    // Describing the dataset is not enough, for the words or for its rows.
+    const closed = searching([page], {
+      value_names,
+      authorizer: deciding({ noQuery: [fixture.sales] }),
+    });
+    const viewer = reader(["viewer"]);
+    expect(await found(closed, viewer, "zorbshop")).toEqual([]);
+    expect(await found(closed, viewer, "takings")).toEqual(["Takings by day"]);
+  });
+});
+
+describe("a figure limited to a field the caller sees masked", () => {
+  const tagged = async () => {
+    const tag = fixture.prefix;
+    await fixture.db.query(
+      `insert into catalog_node (id, kind, layer, name, description, attrs)
+       values ('policy_tag:' || $1, 'policy_tag', 'semantic', $1, 'Identifies a person.',
+         jsonb_build_object('name', $1::text, 'description', 'Identifies a person.',
+           'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+           'not_examples', '[]'::jsonb, 'owner', null, 'mask', 'sha256',
+           'aggregates', 'allowed'))`,
+      [tag],
+    );
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('policy_tags', jsonb_build_array($2::text)) where id = $1",
+      [fixture.id.channel, tag],
+    );
+    return blockPage("sales/split", "Split", [
+      {
+        blocks: [
+          {
+            kpi_tiles: {
+              title: "Zorb split",
+              about: asks("How much comes through zorb?"),
+              metrics: [
+                netSales(),
+                {
+                  ...netSales(),
+                  label: "Only one",
+                  where: [
+                    { field: channel(), label: "Channel", values: ["web"] },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+  };
+  const masked = () => ({ unmasked: [], masked: [fixture.prefix] });
+
+  it("takes the block's words with it, and the audit says what was masked", async () => {
+    const page = await tagged();
+    const seeing = reader(["viewer"]);
+    const open = searching([page], {
+      authorizer: deciding({ unmask: true }),
+    });
+    expect(await found(open, seeing, "zorb")).toEqual(["Zorb split"]);
+    expect(await audited(seeing.id)).toEqual([
+      {
+        decision: "allow",
+        reason: null,
+        after: { unmasked: [fixture.prefix], masked: [] },
+      },
+    ]);
+
+    const viewer = reader(["viewer"]);
+    const closed = searching([page], { authorizer: deciding({}) });
+    expect(await found(closed, viewer, "zorb")).toEqual([]);
+    expect(await audited(viewer.id)).toEqual([
+      { decision: "allow", reason: null, after: masked() },
+    ]);
+  });
+
+  it.each([
+    [
+      "Cerbos cannot decide the tag",
+      () => ({ authorizer: deciding({ unmask: "down" as const }) }),
+    ],
+    [
+      "the tags cannot be read",
+      () => ({ connect: failing("where masking is not null") }),
+    ],
+  ])("is left out, logged and audited when %s", async (_, broken) => {
+    const page = await tagged();
+    const warn = vi.fn();
+    const logger = { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() };
+    const service = searching([page], {
+      authorizer: deciding({ unmask: true }),
+      ...broken(),
+      logger,
+    });
+    const viewer = reader(["viewer"]);
+    expect(await found(service, viewer, "zorb")).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      "limited figures left out of search",
+      expect.anything(),
+    );
+    expect(await audited(viewer.id)).toEqual([
+      { decision: "allow", reason: "figures_undecided", after: null },
+    ]);
+  });
+
+  it("says what was masked on the audit row of a search that then fails", async () => {
+    const service = searching([await tagged()], {
+      authorizer: deciding({}),
+      connect: failing("as block(n int"),
+    });
+    const viewer = reader(["viewer"]);
+    await expect(found(service, viewer, "zorb")).rejects.toMatchObject({
+      code: "unavailable",
+    });
+    expect(await audited(viewer.id)).toEqual([
+      { decision: "deny", reason: "unavailable", after: masked() },
+    ]);
   });
 });

@@ -280,6 +280,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
     let answer: SearchAnswer;
     let reason: string | undefined;
     let masking: MaskingAudit | undefined;
+    let undecided = false;
     try {
       const allowed = await visibleDatasets(authorizer, catalog, principal);
       const resolvedReports =
@@ -388,7 +389,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
       let seen: SeenBlock[] = [];
       if (pages !== undefined && wants("block")) {
         const view = await readerBlocks(
-          { pool, authorizer, catalog },
+          { pool, authorizer, catalog, logger: deps.logger },
           principal,
           {
             visible: openPages,
@@ -399,6 +400,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
         );
         seen = view.blocks;
         masking = view.masking;
+        undecided = view.undecided === true;
       }
       const kinds = [
         ...new Set(
@@ -627,10 +629,17 @@ export function createSearchService(deps: SearchDeps): SearchService {
       }
     } catch (cause) {
       const error = cause instanceof ServiceError ? cause : unavailable(cause);
-      await record("deny", error.code, error.code);
+      await record("deny", error.code, error.code, undefined, masking);
       throw error;
     }
-    await record("allow", answer.mode, reason, answer.anchors.length, masking);
+    await record(
+      "allow",
+      answer.mode,
+      [reason, undecided && "figures_undecided"].filter(Boolean).join(",") ||
+        undefined,
+      answer.anchors.length,
+      masking,
+    );
     // A verified answer that matched is a hit: the reader found something.
     if (answer.anchors.length === 0 && (answer.answers ?? []).length === 0)
       await recordMiss(pool, input.query, principal, deps.logger);
