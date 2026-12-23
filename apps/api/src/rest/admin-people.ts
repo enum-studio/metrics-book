@@ -335,7 +335,7 @@ export function accessManagementRoutes(
         response: passwordLinkResult,
         body: passwordLinkBody,
         scope: ACCESS_WRITE_SCOPE,
-        description: `${description} Issues a one-time set-password link for a person who signs in with a password: it lives 24 hours, works once, revokes the address's earlier links, and when used ends the person's sessions. The link is in this answer alone; the database keeps its digest and the audit names the admin and the address.`,
+        description: `${description} Issues a one-time set-password link for a person who signs in with a password: it lives 24 hours, works once, ends when the sign-in that made it is revoked, revokes the address's earlier links, and when used ends the person's sessions. The link is in this answer alone; the database keeps its digest and the audit names the admin and the address.`,
       },
     ),
   );

@@ -41,7 +41,7 @@ async function enqueue(client: pg.PoolClient, action: string, caller = "test") {
   await client.query("set local role api_rw");
   const result = await client.query<{ id: string }>(
     `select public.action_send_enqueue($1,'crm','create_task','42','{}','person',$4,
-       array['admin'],'browser',null,null,$2,'shop','[]',$3,'shop.order','shop.order_id',array['shop']) as id`,
+       array['admin'],'browser',null,null,$2,'shop','[]',$3,'shop.order','shop.order_id',array['shop'],now(),'{}',null) as id`,
     [action, randomUUID(), OPERATION, caller],
   );
   await client.query("reset role");

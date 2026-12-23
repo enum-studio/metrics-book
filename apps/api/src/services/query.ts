@@ -62,6 +62,7 @@ import {
   readsBeyondArguments,
 } from "../semantic/masked-plan.js";
 import { codeInValue } from "../semantic/aql-text.js";
+import { withOneValueConditions } from "../semantic/one-value-filter.js";
 import {
   rowScopedExpression,
   type RowScopedExpression,
@@ -4703,6 +4704,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
               ],
             };
           }
+          // What anfra is sent, and what its SQL and answer are kept under.
+          // Every check below reads `input`, the filters as they were asked.
+          const sentInput = verifyPlan
+            ? input
+            : withOneValueConditions(
+                input,
+                (field) => catalog.textField?.(field) === true,
+              );
           // A lone surrogate cannot be encoded for the link, and anfra would
           // have run the query before that was found out.
           if (!aql.isWellFormed())
@@ -4934,7 +4943,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   : {
                       dataset,
                       aql,
-                      input,
+                      input: sentInput,
                       semanticSourceDigest:
                         catalog.semanticSourceDigest ?? null,
                       runs: inForce.stamp,
@@ -4961,7 +4970,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               const sqlDigest = compileDigest(catalog, dataset) ?? null;
               const compileNow = () =>
                 engine
-                  .compile({ dataset, aql, input, signal: deadline })
+                  .compile({ dataset, aql, input: sentInput, signal: deadline })
                   .catch(withhold);
               const compile = async () =>
                 compiledHere(
@@ -5002,7 +5011,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // replays without a compile; a window of hours never does. The
               // compile ahead (compile-ahead.ts) reads them the same way.
               const { anyDay: fixedDates, oneDay: dayDates } =
-                compiledSqlHorizon(catalog, aql, input);
+                compiledSqlHorizon(catalog, aql, sentInput);
               // SQL that holds through this UTC day only is keyed with it,
               // and is neither read nor kept close to midnight.
               const sqlDay = compiledSqlDay(
@@ -5239,7 +5248,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               const rowsRequest: Parameters<typeof engine.queryRows>[1] = {
                 dataset,
                 aql,
-                input,
+                input: sentInput,
                 limit: rowLimit,
                 signal: deadline,
                 ...(place !== undefined && { place }),
@@ -5306,7 +5315,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 if (
                   run === undefined ||
                   run.sql !== proved.sql ||
-                  !run.compiledFor({ dataset, aql, input }) ||
+                  !run.compiledFor({ dataset, aql, input: sentInput }) ||
                   // A reader with row rules: only what this process compiled.
                   ((rowScope !== null || rules.length > 0) &&
                     run.origin !== "compiled") ||
@@ -5401,7 +5410,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   ? {
                       dataset,
                       aql,
-                      input,
+                      input: sentInput,
                       semanticSourceDigest: sqlDigest,
                       utcDay: compiledRequest.utcDay,
                     }
@@ -5577,7 +5586,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 compiledSql.recheck?.({
                   key: proved.key,
                   sql: proved.sql,
-                  request: { dataset, aql, input },
+                  request: { dataset, aql, input: sentInput },
                   ...(sqlDay !== undefined && { day: sqlDay }),
                   ...(sharedCompile && { shared: sharedCompile }),
                   settled: settleAnswer({
