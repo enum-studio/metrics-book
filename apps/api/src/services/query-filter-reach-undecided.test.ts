@@ -684,7 +684,7 @@ describe("a list that a condition outside it narrows", () => {
     definition: string,
     direction: "one_way" | "two_way",
     open: UncataloguedJoinState[] = [],
-    beside: string[] = [],
+    asked: { filters?: string[]; breakdowns?: string[] } = {},
   ) =>
     filterCheck(
       shown({
@@ -699,7 +699,7 @@ describe("a list that a condition outside it narrows", () => {
       ],
       dimensions,
       open,
-      beside,
+      asked,
     ).reaches("m", "orders.channel");
 
   it.each([
@@ -722,10 +722,26 @@ describe("a list that a condition outside it narrows", () => {
 
   it("counts the query's other filters as such a condition", () => {
     // Compiled on anfra 0.28.0: the second filter makes the first one count.
-    const both = ["orders.channel", "rates.rate"];
+    const both = { filters: ["orders.channel", "rates.rate"] };
     expect(reaches("daily", "two_way", [], both)).toBeUndefined();
     expect(reaches("daily", "one_way", [], both)).toBe(false);
     expect(reaches("returns.cost", "two_way", [], both)).toBe(false);
+  });
+
+  it("counts a breakdown on another model as part of the list", () => {
+    // anfra lists the pairs of a month and a rate from the orders, whichever
+    // way the joins lead.
+    const by = (...breakdowns: string[]) => ({
+      filters: ["orders.channel"],
+      breakdowns,
+    });
+    for (const direction of ["one_way", "two_way"] as const) {
+      expect(reaches("daily", direction, [], by("rates.rate"))).toBeUndefined();
+      expect(reaches("daily", direction, [], by("dates.month"))).toBe(false);
+      expect(reaches("returns.cost", direction, [], by("rates.rate"))).toBe(
+        false,
+      );
+    }
   });
 
   it("is decided without a condition, and without a list", () => {
@@ -753,7 +769,7 @@ describe("the work of one check", () => {
     { name: "open_on", models: ["rates", "dates"], active: false },
   ];
   const check = (budget: WorkBudget) =>
-    filterCheck(definition, relationships, dimensions, off, [], budget);
+    filterCheck(definition, relationships, dimensions, off, {}, budget);
 
   it("tells nothing past its limit, and never that a filter does nothing", () => {
     const whole = new Counted(1_000_000);

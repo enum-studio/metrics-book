@@ -412,7 +412,9 @@ export interface QueryService {
    * Which of these fields, `model.field`, do not reach which of these metrics:
    * what `filter_not_applied` says of a query (`filterReaches`), for a page's
    * figures, whose own queries put a metric under `where` and cannot be
-   * checked. A field that only picks days (`picksDays`) does not reach either. A pair it cannot decide is left out. `named` is false for a field
+   * checked. A field that only picks days (`picksDays`) does not reach either.
+   * `splitBy` are those of the fields that split figures into rows. A pair it
+   * cannot decide is left out. `named` is false for a field
    * this reader sees masked, and for every field when that cannot be decided:
    * the caller then says that something is missed and not what. `hidden` is
    * AML's flag on the metric. The caller has already decided which metrics the
@@ -424,6 +426,7 @@ export interface QueryService {
     metrics: readonly string[],
     fields: readonly string[],
     signal: AbortSignal,
+    splitBy?: readonly string[],
   ): Promise<
     { metric: string; field: string; named: boolean; hidden: boolean }[]
   >;
@@ -2452,20 +2455,22 @@ export function queryLists(
  * Which filters reach which metrics of one query or page, from the definitions
  * anfra showed and the relationships the catalog holds. All its answers draw on
  * one budget; once that is spent, every answer left is that nobody can tell.
- * `beside` are the fields all of it is narrowed by, as a condition around each
- * metric would.
+ * `asked` holds the fields all of it is narrowed by, as a condition around each
+ * metric would, and those it is broken down by, which anfra lists together with
+ * the rows a metric lists.
  */
 export function filterCheck(
   definition: ShowDataset,
   relationships: JoinState[],
   dimensions: ReadonlyMap<string, boolean | null>,
   uncatalogued: UncataloguedJoinState[] = [],
-  beside: readonly string[] = [],
+  asked: { filters?: readonly string[]; breakdowns?: readonly string[] } = {},
   budget = new WorkBudget(FILTERS_WORK),
 ) {
-  const narrowing = new Set(
-    beside.map((field) => field.slice(0, field.indexOf("."))),
-  );
+  const modelsOf = (fields: readonly string[] = []) =>
+    new Set(fields.map((field) => field.slice(0, field.indexOf("."))));
+  const narrowing = modelsOf(asked.filters);
+  const broken = modelsOf(asked.breakdowns);
   let spent = false;
   /** What `work` finds, or `otherwise` where the budget does not cover it. */
   const within = <T>(work: () => T, otherwise: T): T => {
@@ -2502,6 +2507,7 @@ export function filterCheck(
         excluded,
         acrossModels:
           listed.size > 1 ||
+          (listed.size > 0 && [...broken].some((each) => !listed.has(each))) ||
           narrowsList(listed, new Set([...compared, ...narrowing]), [
             { relationships, uncatalogued },
             ...leaves.values(),
@@ -2600,10 +2606,20 @@ export function filterCheck(
     compared: ReadonlySet<string>,
     states: readonly Joins[],
   ) => {
+    // Many leaves are read under the same joins: each state counts once.
+    const distinct = new Map<unknown, Map<unknown, Joins>>();
+    for (const joins of states) {
+      budget.spend(1);
+      const known =
+        distinct.get(joins.relationships) ?? new Map<unknown, Joins>();
+      distinct.set(joins.relationships, known.set(joins.uncatalogued, joins));
+    }
+    const each = [...distinct.values()].flatMap((known) => [...known.values()]);
+    budget.spend(listed.size * compared.size * each.length);
     for (const list of listed)
       for (const from of compared) {
         if (from === list) continue;
-        for (const joins of states)
+        for (const joins of each)
           if (
             !reachable(from, oneWay(joins.relationships)).has(list) &&
             reachable(from, openBothWays(joins)).has(list)
@@ -3204,7 +3220,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
         relationships.value,
         relationships.fields ?? new Map(),
         relationships.uncatalogued,
-        [...fields, ...narrowedBy(undefined, catalog.rowRules?.(dataset))],
+        {
+          filters: [
+            ...plan.filters,
+            ...narrowedBy(undefined, catalog.rowRules?.(dataset)),
+          ],
+          breakdowns: [...plan.breakdowns],
+        },
       );
     const answers = new Map<string, Map<string, boolean | undefined>>();
     const decided = (metric: string, field: string) => {
@@ -3854,7 +3876,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
         }
       };
     },
-    async fieldsMissed(principal, dataset, metrics, fields, signal) {
+    async fieldsMissed(
+      principal,
+      dataset,
+      metrics,
+      fields,
+      signal,
+      splitBy = [],
+    ) {
       if (metrics.length === 0 || fields.length === 0) return [];
       const relationships = datasetJoins.read(dataset);
       const [{ definition }] = await Promise.all([
@@ -3874,7 +3903,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
         joins,
         dimensions,
         relationships.uncatalogued,
-        [...fields, ...narrowedBy(undefined, catalog.rowRules?.(dataset))],
+        {
+          filters: [
+            ...fields,
+            ...narrowedBy(undefined, catalog.rowRules?.(dataset)),
+          ],
+          breakdowns: splitBy,
+        },
       );
       const reaches = new Map(
         metrics.map((metric) => [

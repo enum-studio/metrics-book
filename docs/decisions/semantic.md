@@ -735,13 +735,14 @@ those one condition compares, as in `where(dates.month == 'a' and orders.channel
 == 'b')`, those a `group` or `unique` names, those beside an aggregate in a
 condition, and those any function names that the rule does not know, such as a
 window function. So a function anfra adds later is a list until the rule learns
-it. Plain conditions side by side, `where(a, b)`, are none. A list over one model
-counts as well where a condition on another comes to it back across a join, from
-many rows to one: in `daily | where(countries.code == 'DK')`, with a two-way join
-from targets to dates, anfra lists the days from any rows that connect dates and
-countries. The query's other filters, its breakdowns and the dataset's row rules
-count as such conditions. A one-to-one join carries a filter both ways, whatever direction is
-written.
+it. Plain conditions side by side, `where(a, b)`, are none. A list over one
+model counts as well where a condition on another comes to it back across a
+join, from many rows to one: in `daily | where(countries.code == 'DK')`, with a
+two-way join from targets to dates, anfra lists the days from any rows that
+connect dates and countries. The query's other filters and the dataset's row
+rules count as such conditions. A breakdown on a model outside the list belongs
+to it: anfra lists the pairs of a month and a country together. A one-to-one
+join carries a filter both ways, whatever direction is written.
 
 The rule never sees the query's literal, so it needs no special case for another
 value or an `or`. It executes no SQL, compares no numbers and reads no

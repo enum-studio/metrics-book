@@ -30,7 +30,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
   `measure_counts_two_ways`, and a goal on one shows as unavailable. **What to do:** ask any answer that held two such metrics under a
   filter again.
 - An answer now says when a filter has no effect on a metric that switches its joins with `relationship(...)`. Before, it said only that this was not checked. In a dataset with a join over a range it says so once the catalog job has run on this version.
-- An answer no longer says that a filter has no effect on a metric when it has one. That happened where one condition of the metric compares fields of two models, such as `where(dates.month == 'a' and orders.channel == 'b')`, and where it groups by fields of two. The number was right. The answer now says that this was not checked.
+- An answer no longer says that a filter has no effect on a metric when it has one. That happened where one condition of the metric compares fields of two models, such as `where(dates.month == 'a' and orders.channel == 'b')`, and where it groups by fields of two. It also happened where a metric lists rows by one model, such as an average per month, and the query adds a filter or a breakdown on another. The number was right. The answer now says that this was not checked.
 - The check for filters without an effect reads each definition once, not once for every column and filter, and its work has a limit. A query with 100 columns and 300 filters could hold the api for about half a second. Beyond the limit the answer says that this was not checked.
 - In a project with policy tags, a restart that stops the run serving a saved target no longer keeps
   that target back. The run that starts again by itself used to refuse with

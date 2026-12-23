@@ -2069,6 +2069,39 @@ it("claims no missed filter where metrics with other joins share a query", async
   }
 }, 300_000);
 
+it("claims no missed filter where a metric lists rows beside a breakdown", async () => {
+  // The metric finds the latest month first. anfra finds it together with the
+  // breakdown's values, through whatever connects them.
+  const fixture = queryFixture();
+  const dataset = "ecommerce_customers";
+  const ACTIVE = "number_of_active_customers";
+  const CHANNEL = "fct_orders_base__orders.sales_channel";
+  const COUNTRY = "fct_orders_base__orders.shipping_country_code";
+  try {
+    const queries = service(fixture.engine);
+    const { warnings } = await completedQuery(queries, {
+      dataset,
+      aql: `explore { dimensions { ${COUNTRY} } measures { ${ACTIVE} } filters { ${CHANNEL} == 'web' } }`,
+    });
+    const codes = warnings.map(({ code }) => code);
+    expect(codes).toContain("warnings_not_checked");
+    expect(codes).not.toContain("filter_not_applied");
+    const page = (splitBy?: string[]) =>
+      queries.fieldsMissed?.(
+        person(["admin"]),
+        dataset,
+        [ACTIVE],
+        [CHANNEL, COUNTRY],
+        AbortSignal.timeout(30_000),
+        splitBy,
+      );
+    expect((await page())?.map(({ field }) => field)).toContain(CHANNEL);
+    expect(await page([COUNTRY])).toEqual([]);
+  } finally {
+    fixture.close();
+  }
+}, 300_000);
+
 it("reads relationships again once a later catalog sync passes", async () => {
   // A read taken before the post-deploy catalog job holds only for its sync.
   const fixture = queryFixture();

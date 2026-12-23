@@ -3323,8 +3323,8 @@ export function createPageMarkdown(deps: Deps) {
           date: async (ref) => (await metric(ref)).values?.date ?? null,
           withheld: async (ref) =>
             withholding?.withheld(ref.dataset, ref.metric),
-          missed: (dataset, metrics, fields) =>
-            fieldsMissed(principal, dataset, metrics, fields, signal),
+          missed: (dataset, metrics, fields, splitBy) =>
+            fieldsMissed(principal, dataset, metrics, fields, signal, splitBy),
         },
       ).catch(() => []);
       for (const { block, kind, field, filter, ...ref } of missed) {
