@@ -24,13 +24,16 @@ import {
   type Unapplied,
 } from "./page-read";
 import type { PageViewer } from "./viewer";
+import { SHARED_CLEARED_KEY, SHARED_FILTERS_KEY } from "./shared-filters";
 import { STANDARD_LAYOUT } from "./test-layouts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
-  // Filter values shared between pages live in localStorage: each test starts with none.
+  // The filter values pages share, in this tab and as the last made: each test starts with none.
   localStorage.clear();
+  sessionStorage.removeItem(SHARED_FILTERS_KEY);
+  sessionStorage.removeItem(SHARED_CLEARED_KEY);
 });
 
 export const TODAY = "2026-11-24";

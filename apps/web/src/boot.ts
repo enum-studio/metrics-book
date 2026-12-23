@@ -27,6 +27,7 @@
  */
 const EARLY_READS_KEY = "mb-early-reads";
 const SHARED_FILTERS_KEY = "mb-shared-filters";
+const SHARED_CLEARED_KEY = "mb-shared-cleared";
 const KEPT_KEY = "mb-kept-answers";
 const EARLY_READ_GLOBAL = "__mbEarlyRead";
 const EARLY_READ_FOR_MS = 7 * 24 * 60 * 60 * 1000;
@@ -35,6 +36,19 @@ const PAGES = "/pages/";
 const INLINE_ID = "mb-page";
 // The build's list of a page screen's code (vite.config.ts, pageCode).
 const CODE_ID = "mb-page-code";
+
+/**
+ * The shared filters the app will read here (`sharedText`): the tab's own, unless
+ * they were cleared since, or the last made in any.
+ */
+const sharedText = () => {
+  const own =
+    sessionStorage.getItem(SHARED_CLEARED_KEY) ===
+    localStorage.getItem(SHARED_CLEARED_KEY)
+      ? sessionStorage.getItem(SHARED_FILTERS_KEY)
+      : null;
+  return (own ?? localStorage.getItem(SHARED_FILTERS_KEY)) || null;
+};
 
 /** The page the address names, or undefined where no read URL can. */
 function openPath(): string | undefined {
@@ -95,7 +109,7 @@ function replay(path: string): boolean {
     typeof body !== "string" ||
     typeof at !== "number" ||
     Date.now() - at > EARLY_READ_FOR_MS ||
-    shared !== localStorage.getItem(SHARED_FILTERS_KEY)
+    shared !== sharedText()
   )
     return false;
   // A kept answer is drawn without a read, or asked again once it is checked.
@@ -135,9 +149,7 @@ function carried(path: string) {
   const filters: unknown = Reflect.get(answer, "filters");
   if (!Array.isArray(filters)) return;
   // A stored shared value of one of the page's filters joins the app's body.
-  const stored: unknown = JSON.parse(
-    localStorage.getItem(SHARED_FILTERS_KEY) ?? "null",
-  );
+  const stored: unknown = JSON.parse(sharedText() ?? "null");
   const values: unknown =
     typeof stored === "object" && stored !== null
       ? Reflect.get(stored, "values")

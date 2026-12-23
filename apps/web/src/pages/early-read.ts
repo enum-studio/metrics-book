@@ -1,11 +1,11 @@
 import { defaultParseSearch } from "@tanstack/react-router";
 import type { FilterSearch } from "./filters";
-import { SHARED_FILTERS_KEY } from "./shared-filters";
+import { sharedText } from "./shared-filters";
 
 /**
  * A page's read can start from the HTML, before this app's script arrives
  * (`src/boot.ts`). Each read the open page sends is recorded here by its
- * address, with its body and the shared filters this browser held when the
+ * address, with its body and the shared filters its tab held when the
  * body was built. On a later load of the same address, with the same shared
  * filters and no kept answer, the boot script sends that body again at once,
  * to the read URL it builds from the address itself, and the page takes the
@@ -71,14 +71,8 @@ const localStore = (): Storage | undefined => {
   }
 };
 
-/** The shared filters as stored now, to be recorded with a body built now. */
-export function sharedNow(storage: Storage | undefined = localStore()) {
-  try {
-    return storage?.getItem(SHARED_FILTERS_KEY) ?? null;
-  } catch {
-    return null;
-  }
-}
+/** The shared filters this tab holds now, to be recorded with a body built now. */
+export const sharedNow = () => sharedText();
 
 /** Set once the tab leaves its account: nothing is recorded after that. */
 let forgotten = false;

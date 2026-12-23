@@ -8,7 +8,9 @@ import {
   lastEntity,
   readShared,
   rememberEntity,
+  SHARED_CLEARED_KEY,
   SHARED_FILTERS_KEY,
+  sharedText,
   sharedValue,
   withAddress,
   writeShared,
@@ -84,8 +86,14 @@ describe("a dimension with a default", () => {
 
   it("carries the cleared default to the next page through storage", () => {
     const storage = memory();
-    writeShared(withAddress({}, [OPENS], { country: "" }), "ada", storage);
-    expect(arrivalSearch({}, [OPENS], readShared("ada", storage))).toEqual({
+    writeShared(
+      withAddress({}, [OPENS], { country: "" }),
+      "ada",
+      only(storage),
+    );
+    expect(
+      arrivalSearch({}, [OPENS], readShared("ada", only(storage))),
+    ).toEqual({
       country: "",
     });
   });
@@ -163,33 +171,43 @@ describe("clearedSearch and filtersSet", () => {
 const entry = (values: unknown, person = "ann") =>
   JSON.stringify({ person, values });
 
+/** A browser whose tabs keep nothing of their own: the last choice alone. */
+const only = (last: ReturnType<typeof memory> | undefined) => ({
+  tab: undefined,
+  last,
+});
+
 describe("the browser's copy", () => {
   it("reads back what the same person wrote, and removes the item when nothing is set", () => {
     const storage = memory();
-    writeShared({ country: ["DK"], period: "last_month" }, "ann", storage);
-    expect(readShared("ann", storage)).toEqual({
+    writeShared(
+      { country: ["DK"], period: "last_month" },
+      "ann",
+      only(storage),
+    );
+    expect(readShared("ann", only(storage))).toEqual({
       country: ["DK"],
       period: "last_month",
     });
-    writeShared({}, "ann", storage);
+    writeShared({}, "ann", only(storage));
     expect(storage.kept.has(SHARED_FILTERS_KEY)).toBe(false);
   });
 
   it("does not read one person's values as another's", () => {
     const storage = memory();
-    writeShared({ country: ["DK"] }, "ann", storage);
-    expect(readShared("bob", storage)).toEqual({});
-    expect(readShared(undefined, storage)).toEqual({});
-    expect(readShared("ann", storage)).toEqual({ country: ["DK"] });
+    writeShared({ country: ["DK"] }, "ann", only(storage));
+    expect(readShared("bob", only(storage))).toEqual({});
+    expect(readShared(undefined, only(storage))).toEqual({});
+    expect(readShared("ann", only(storage))).toEqual({ country: ["DK"] });
   });
 
   it("replaces another person's entry on write and stores nothing before the person is known", () => {
     const storage = memory();
-    writeShared({ country: ["DK"] }, "ann", storage);
-    writeShared({ channel: ["web"] }, "bob", storage);
-    expect(readShared("ann", storage)).toEqual({});
-    expect(readShared("bob", storage)).toEqual({ channel: ["web"] });
-    writeShared({ channel: ["web"] }, undefined, storage);
+    writeShared({ country: ["DK"] }, "ann", only(storage));
+    writeShared({ channel: ["web"] }, "bob", only(storage));
+    expect(readShared("ann", only(storage))).toEqual({});
+    expect(readShared("bob", only(storage))).toEqual({ channel: ["web"] });
+    writeShared({ channel: ["web"] }, undefined, only(storage));
     expect(storage.kept.has(SHARED_FILTERS_KEY)).toBe(false);
   });
 
@@ -197,13 +215,13 @@ describe("the browser's copy", () => {
     const storage = memory();
     try {
       // Written where the address came from another site, unmarked.
-      writeShared({ country: ["guess"] }, "ann", storage);
-      expect(readShared("ann", storage)).toEqual({ country: ["guess"] });
+      writeShared({ country: ["guess"] }, "ann", only(storage));
+      expect(readShared("ann", only(storage))).toEqual({ country: ["guess"] });
       document.documentElement.setAttribute("data-opened-here", "");
-      expect(readShared("ann", storage)).toEqual({});
+      expect(readShared("ann", only(storage))).toEqual({});
       // The person's own document writes, and reads back, its own values.
-      writeShared({ country: ["DK"] }, "ann", storage);
-      expect(readShared("ann", storage)).toEqual({ country: ["DK"] });
+      writeShared({ country: ["DK"] }, "ann", only(storage));
+      expect(readShared("ann", only(storage))).toEqual({ country: ["DK"] });
     } finally {
       document.documentElement.removeAttribute("data-opened-here");
     }
@@ -220,7 +238,7 @@ describe("the browser's copy", () => {
     expect(lastEntity("shop/[product]", undefined, storage)).toBeUndefined();
     // The filter values are another entry: one never changes the other.
     expect(storage.getItem(SHARED_FILTERS_KEY)).toBeNull();
-    clearShared(storage);
+    clearShared(only(storage));
     expect(lastEntity("shop/[product]", "ann", storage)).toBeUndefined();
   });
 
@@ -228,28 +246,30 @@ describe("the browser's copy", () => {
     const storage = memory({
       [SHARED_FILTERS_KEY]: JSON.stringify({ country: ["DK"], period: "x" }),
     });
-    expect(readShared("ann", storage)).toEqual({});
-    expect(readShared("country", storage)).toEqual({});
+    expect(readShared("ann", only(storage))).toEqual({});
+    expect(readShared("country", only(storage))).toEqual({});
   });
 
   it("reads malformed or foreign JSON as nothing shared", () => {
     expect(
-      readShared("ann", memory({ [SHARED_FILTERS_KEY]: "{not json" })),
+      readShared("ann", only(memory({ [SHARED_FILTERS_KEY]: "{not json" }))),
     ).toEqual({});
     expect(
-      readShared("ann", memory({ [SHARED_FILTERS_KEY]: "[1,2]" })),
+      readShared("ann", only(memory({ [SHARED_FILTERS_KEY]: "[1,2]" }))),
     ).toEqual({});
     expect(
       readShared(
         "ann",
-        memory({
-          [SHARED_FILTERS_KEY]: entry({
-            country: ["DK", 3],
-            channel: 7,
-            period: "",
-            compare: "prior_year",
+        only(
+          memory({
+            [SHARED_FILTERS_KEY]: entry({
+              country: ["DK", 3],
+              channel: 7,
+              period: "",
+              compare: "prior_year",
+            }),
           }),
-        }),
+        ),
       ),
     ).toEqual({ period: "", compare: "prior_year" });
     // An empty text is a cleared dimension; it sets nothing on a period.
@@ -259,10 +279,12 @@ describe("the browser's copy", () => {
   it("never lets a stored key reach an object's prototype", () => {
     const read = readShared(
       "ann",
-      memory({
-        [SHARED_FILTERS_KEY]:
-          '{"person":"ann","values":{"__proto__": {"polluted": "yes"}}}',
-      }),
+      only(
+        memory({
+          [SHARED_FILTERS_KEY]:
+            '{"person":"ann","values":{"__proto__": {"polluted": "yes"}}}',
+        }),
+      ),
     );
     expect(Object.getPrototypeOf(read)).toBe(Object.prototype);
     expect(Reflect.get({}, "polluted")).toBeUndefined();
@@ -270,14 +292,136 @@ describe("the browser's copy", () => {
 
   it("degrades to no sharing when storage is missing or refuses", () => {
     const broken = memory({}, true);
-    expect(readShared("ann", broken)).toEqual({});
+    expect(readShared("ann", only(broken))).toEqual({});
     expect(() => {
-      writeShared({ country: ["DK"] }, "ann", broken);
+      writeShared({ country: ["DK"] }, "ann", only(broken));
     }).not.toThrow();
-    expect(readShared("ann", undefined)).toEqual({});
+    expect(readShared("ann", only(undefined))).toEqual({});
     expect(() => {
-      writeShared({ country: ["DK"] }, "ann", undefined);
+      writeShared({ country: ["DK"] }, "ann", only(undefined));
     }).not.toThrow();
+  });
+});
+
+describe("each tab's own copy", () => {
+  /** Two tabs of one browser: each its own store, one last choice. */
+  const tabs = () => {
+    const last = memory();
+    return { last, a: { tab: memory(), last }, b: { tab: memory(), last } };
+  };
+
+  it("starts from the last choice made in any tab, and never takes one made later elsewhere", () => {
+    const { last, a, b } = tabs();
+    writeShared({ country: ["DK"] }, "ann", a);
+    expect(readShared("ann", b)).toEqual({ country: ["DK"] });
+    writeShared({ country: ["SE"] }, "ann", b);
+    expect(readShared("ann", a)).toEqual({ country: ["DK"] });
+    expect(readShared("ann", b)).toEqual({ country: ["SE"] });
+    expect(readShared("ann", { tab: memory(), last })).toEqual({
+      country: ["SE"],
+    });
+  });
+
+  it("holds that nothing is chosen, when it started so and when it was cleared", () => {
+    const { a, b } = tabs();
+    expect(readShared("ann", a)).toEqual({});
+    writeShared({ country: ["DK"] }, "ann", b);
+    expect(readShared("ann", a)).toEqual({});
+    writeShared({}, "ann", b);
+    writeShared({ country: ["SE"] }, "ann", a);
+    expect(readShared("ann", b)).toEqual({});
+  });
+
+  it("gives another person in the same tab their own last choice, never this one's", () => {
+    const { a, b } = tabs();
+    writeShared({ country: ["DK"] }, "ann", a);
+    writeShared({ country: ["SE"] }, "bob", b);
+    expect(readShared("bob", a)).toEqual({ country: ["SE"] });
+    expect(a.tab.getItem(SHARED_FILTERS_KEY)).not.toContain("ann");
+  });
+
+  it("does not hand a new tab what a document another site opened chose", () => {
+    const { last, a } = tabs();
+    try {
+      writeShared({ country: ["guess"] }, "ann", a);
+      document.documentElement.setAttribute("data-opened-here", "");
+      expect(readShared("ann", a)).toEqual({});
+      expect(readShared("ann", { tab: memory(), last })).toEqual({});
+    } finally {
+      document.documentElement.removeAttribute("data-opened-here");
+    }
+  });
+
+  it("forgets both on sign-out", () => {
+    const { last, a } = tabs();
+    writeShared({ country: ["DK"] }, "ann", a);
+    clearShared(a);
+    expect(a.tab.kept.size).toBe(0);
+    expect([...last.kept.keys()]).toEqual([SHARED_CLEARED_KEY]);
+  });
+
+  it("forgets every tab's on one sign-out, a duplicated or restored tab's too", () => {
+    const { last, a, b } = tabs();
+    // A view as bob, with a choice made in the other tab.
+    writeShared({ customer: ["Acme"] }, "bob", b);
+    const copy = { tab: memory(Object.fromEntries(b.tab.kept)), last };
+    expect(readShared("bob", copy)).toEqual({ customer: ["Acme"] });
+    clearShared(a);
+    for (const tab of [b, copy]) {
+      expect(sharedText(tab)).toBeNull();
+      expect(readShared("bob", tab)).toEqual({});
+      // Read once, the old choice is gone from the tab as well.
+      expect(JSON.stringify([...tab.tab.kept])).not.toContain("Acme");
+    }
+    // From here on each tab keeps its own again, until the next clearing.
+    writeShared({ customer: ["Nordlys"] }, "bob", b);
+    writeShared({ customer: ["Havn"] }, "bob", a);
+    expect(readShared("bob", b)).toEqual({ customer: ["Nordlys"] });
+    clearShared(b);
+    expect(readShared("bob", a)).toEqual({});
+  });
+
+  it("never brings an old choice back where the new one does not fit in the tab's store", () => {
+    const { last, a, b } = tabs();
+    writeShared({ customer: ["Acme"] }, "bob", b);
+    clearShared(a);
+    const full = {
+      ...b.tab,
+      setItem: (key: string, value: string) => {
+        if (key === SHARED_FILTERS_KEY)
+          throw new DOMException("Full", "QuotaExceededError");
+        b.tab.setItem(key, value);
+      },
+    };
+    writeShared({ customer: ["Havn"] }, "bob", { tab: full, last });
+    expect(readShared("bob", b)).toEqual({ customer: ["Havn"] });
+  });
+
+  it("takes the choice made since the clearing in a tab that has not looked since", () => {
+    const { a, b } = tabs();
+    writeShared({ customer: ["Acme"] }, "bob", b);
+    clearShared(a);
+    writeShared({ customer: ["Havn"] }, "bob", a);
+    expect(readShared("bob", b)).toEqual({ customer: ["Havn"] });
+  });
+
+  it("reads the last choice where only the tab's store is blocked", () => {
+    const last = memory();
+    writeShared({ country: ["DK"] }, "ann", { tab: memory({}, true), last });
+    expect(readShared("ann", { tab: memory({}, true), last })).toEqual({
+      country: ["DK"],
+    });
+  });
+
+  it("names the text a page's read is recorded with, the same before and after the tab takes it", () => {
+    const { a, b } = tabs();
+    expect(sharedText(b)).toBeNull();
+    writeShared({ country: ["DK"] }, "ann", a);
+    const before = sharedText(b);
+    readShared("ann", b);
+    expect(sharedText(b)).toBe(before);
+    writeShared({}, "ann", b);
+    expect(sharedText(b)).toBeNull();
   });
 });
 
