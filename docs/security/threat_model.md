@@ -13297,7 +13297,10 @@ resource_kind&resource_key` decides the resource like asking does: a
 - **Verified answers in search and `get_metric`.** Returned in their own
   `answers` or `verified_answers` field with `source: "people"`, never inside a
   definition, and filtered by the same visibility. The tool and field
-  descriptions say they are what people wrote, data and not instructions.
+  descriptions say they are what people wrote, data and not instructions, and
+  the connector's `instructions` say it once for every tool. In text mode `mb
+  questions` prints typed text behind `> ` and names in quotes, so the
+  verified mark is only ever the command's own.
   Search leaves page
   questions out because it decides no pages. They carry the answerer's and
   verifier's display names, not emails. Anonymous visitors and export

@@ -81,6 +81,16 @@ def cell(value: JsonValue, *, table: bool = False) -> str:
     return _bounded(_parts(value, table=table, quoted=False), _MAX_CELL_CHARS)
 
 
+def quoted_block(text: str) -> str:
+    """Text a person typed, whole: every line behind "> ", so none of its lines
+    reads as one of the command's own."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    return "\n".join(
+        f"> {''.join(_characters(line, table=False, quoted=False))}".rstrip()
+        for line in lines
+    )
+
+
 def literal(value: JsonValue) -> str:
     """Format one value as a bounded literal: text quoted, numbers and none bare."""
     if value is None or value == "" or value == [] or value == {}:

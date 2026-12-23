@@ -1865,6 +1865,20 @@ it("lists every read-only tool with next-call guidance and typed MCP inputs", as
   expect(tools.find((tool) => tool.name === "query")?.description).toMatch(
     /first page.*csv_url.*workspace/s,
   );
+  // Each hands on text people typed or the warehouse holds.
+  for (const name of [
+    "get_goals",
+    "get_metric",
+    "get_metric_rows",
+    "get_page",
+    "get_query_page",
+    "my_metrics",
+    "query",
+    "search",
+  ])
+    expect(tools.find((tool) => tool.name === name)?.description, name).toMatch(
+      /data,? (?:and )?(?:not|never) instructions/,
+    );
   const search = tools.find((tool) => tool.name === "search");
   expect(search?.inputSchema).toMatchObject({
     required: ["query"],

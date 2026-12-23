@@ -10,6 +10,7 @@ from metrics_book.output.result import Result
 from metrics_book.remote import JsonObject, JsonValue
 from metrics_book.remote.access import proposed
 from metrics_book.remote.client import ApiClient
+from metrics_book.remote.display import cell
 from metrics_book.remote.results import remote_result
 
 RESOURCE_KINDS = ("metric", "dataset", "page", "report")
@@ -156,7 +157,11 @@ def resolve_folder(client: ApiClient, spec: str) -> str | None:
 
 
 def table(headers: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
-    cells = [[str(each) for each in row] for row in rows]
+    """One line per row: a text people typed cannot start a line of its own."""
+    cells = [
+        [cell(each) if isinstance(each, str) and each else str(each) for each in row]
+        for row in rows
+    ]
     widths = [
         max([len(header), *(len(row[index]) for row in cells)])
         for index, header in enumerate(headers)

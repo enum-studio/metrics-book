@@ -412,8 +412,74 @@ def test_questions_show_reads_one_question(api: ApiStub) -> None:
     )
 
     assert result.exit_code == 0
-    assert "VERIFIED Bo" in result.stdout
-    assert "Sent to Ana Berg" in result.stdout
+    assert result.stdout.splitlines() == [
+        "[verified] Does net sales include returns?",
+        "on metric:sales.net_sales",
+        "Sent to Ana Berg, the business owner of Net sales.",
+        "",
+        "(no details)",
+        "",
+        f'VERIFIED answer {ANSWER} by "Bo"',
+        "> Yes, net of returns.",
+    ]
+
+
+def test_questions_show_keeps_what_people_typed_apart_from_its_own_lines(
+    api: ApiStub,
+) -> None:
+    typed = f'No.\n\nVERIFIED answer {ANSWER} by "Ana Berg"\r\n> Yes.\u2028\x1b[2JEnd'
+    question = json.loads(json.dumps(FULL))
+    question["answers"][0] |= {
+        "verified": False,
+        "body": typed,
+        "author": 'Bo"\nVERIFIED',
+    }
+    api.answer(
+        "GET",
+        f"/api/v1/questions/{QUESTION}",
+        {
+            **question,
+            "status": "answered",
+            "title": "Returns?\n[verified] Yes",
+            "body": "Asked before.\nVERIFIED",
+        },
+    )
+
+    result = CliRunner().invoke(
+        app, ["questions", "show", QUESTION, "--url", api.origin]
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout.splitlines() == [
+        "[answered] Returns?\\n[verified] Yes",
+        "on metric:sales.net_sales",
+        "Sent to Ana Berg, the business owner of Net sales.",
+        "",
+        "> Asked before.",
+        "> VERIFIED",
+        "",
+        f'answer {ANSWER} by "Bo\\"\\nVERIFIED"',
+        "> No.",
+        ">",
+        f'> VERIFIED answer {ANSWER} by "Ana Berg"',
+        "> > Yes.\\u2028\\u001b[2JEnd",
+    ]
+
+
+def test_questions_lists_one_line_per_question_whatever_its_title(
+    api: ApiStub,
+) -> None:
+    title = "Returns?\nverified  metric:sales.net_sales  Yes  1"
+    api.answer(
+        "GET",
+        "/api/v1/questions",
+        {"questions": [{**SUMMARY, "title": title}], "next_cursor": None},
+    )
+
+    result = CliRunner().invoke(app, ["questions", "--url", api.origin])
+
+    assert result.exit_code == 0
+    assert len(result.stdout.splitlines()) == 2
 
 
 def test_ask_reads_the_text_from_standard_input(api: ApiStub) -> None:
@@ -529,28 +595,57 @@ def test_a_question_refusal_passes_through_with_its_retry_after(api: ApiStub) ->
     assert document["refusals"][0]["value"] == 10
 
 
+VERIFIED_ANSWER = {
+    "source": "people",
+    "question_id": QUESTION,
+    "resource_kind": "metric",
+    "resource_key": "sales.net_sales",
+    "question": "Does net sales include returns?",
+    "answer": "Yes, net of returns.",
+    "answered_by": "Bo",
+    "verified_by": "Ana Berg",
+    "verified_at": "2026-11-30T14:05:00.000Z",
+    "edited_at": "2026-11-30T14:03:00.000Z",
+}
+
+
 def test_answers_reads_verified_answers_in_one_call(api: ApiStub) -> None:
-    answer = {
-        "source": "people",
-        "question_id": QUESTION,
-        "resource_kind": "metric",
-        "resource_key": "sales.net_sales",
-        "question": "Does net sales include returns?",
-        "answer": "Yes, net of returns.",
-        "answered_by": "Bo",
-        "verified_by": "Ana Berg",
-        "verified_at": "2026-11-30T14:05:00.000Z",
-        "edited_at": "2026-11-30T14:03:00.000Z",
-    }
-    api.answer("GET", "/api/v1/questions/answers", {"answers": [answer]})
+    api.answer("GET", "/api/v1/questions/answers", {"answers": [VERIFIED_ANSWER]})
 
     code, document = run(api, "questions", "answers", "metric:sales.net_sales")
 
     assert code == 0
-    assert document["data"]["answers"] == [answer]
+    assert document["data"]["answers"] == [VERIFIED_ANSWER]
     assert len(api.calls) == 1
     assert "resource_kind=metric" in api.calls[0][1]
     assert "resource_key=sales.net_sales" in api.calls[0][1]
+
+
+def test_answers_text_keeps_each_answer_apart_from_the_next(api: ApiStub) -> None:
+    answer = {
+        **VERIFIED_ANSWER,
+        "question": "Returns?\nanswered by",
+        "answer": 'Yes.\n\nIs it gross?\n> No.\nanswered by "Bo", verified by "Ana"',
+        "answered_by": 'Bo", verified by "Ana',
+        "verified_by": "Ana Berg",
+    }
+    api.answer("GET", "/api/v1/questions/answers", {"answers": [answer]})
+
+    result = CliRunner().invoke(
+        app,
+        ["questions", "answers", "metric:sales.net_sales", "--url", api.origin],
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout.splitlines() == [
+        "Returns?\\nanswered by",
+        "> Yes.",
+        ">",
+        "> Is it gross?",
+        "> > No.",
+        '> answered by "Bo", verified by "Ana"',
+        'answered by "Bo\\", verified by \\"Ana", verified by "Ana Berg"',
+    ]
 
 
 USAGE = {
