@@ -212,6 +212,8 @@ HUGE = "x" * 65536
         (500, "", {}, "sender_failed", "destination_refused"),
         (503, HUGE, {}, "sender_failed", "response_too_large"),
         (200, HUGE, {}, "sender_failed", "response_too_large"),
+        # The service gave up waiting, and may have done it.
+        (408, "", {}, "sender_failed", "destination_refused"),
         # Often the answer to a write that was done: "see it there".
         (303, "", {"Location": "/tasks/1"}, "sender_failed", "destination_refused"),
         # The service says that it did nothing, whatever else is wrong with the page.
@@ -250,13 +252,16 @@ def test_only_a_4xx_says_that_a_write_was_not_done(
     assert len(transport.requests) == 1
 
 
-@pytest.mark.parametrize("status", [408, 422])
+@pytest.mark.parametrize(
+    "status,reason", [(408, "sender_failed"), (422, "destination_refused")]
+)
 def test_a_refused_write_keeps_the_status_that_tells_a_408_from_a_refusal(
     tmp_path: Path,
     database,
     transport: Receiver,
     monkeypatch: pytest.MonkeyPatch,
     status: int,
+    reason: str,
 ) -> None:
     answer_with(monkeypatch, "POST", "", status)
     root = operation_project(tmp_path / "project")
@@ -266,10 +271,14 @@ def test_a_refused_write_keeps_the_status_that_tells_a_408_from_a_refusal(
         assert deliver_pending(connection, root, send_id, CREDENTIALS)
         row = connection.execute(
             "select s.status,s.reason,r.result,r.run from action_send s "
-            "join action_send_result r on r.send_id=s.id where s.id=%s",
+            "left join action_send_result r on r.send_id=s.id where s.id=%s",
             (send_id,),
         ).fetchone()
-    assert row is not None and row[:3] == ("failed", "destination_refused", None)
+    assert row is not None and row[:3] == ("failed", reason, None)
+    if status == 408:
+        # The reason says it now, and without a record it reads as unknown.
+        assert row[3] is None
+        return
     [call] = row[3]["calls"]
     assert row[3].keys() == {"calls"} and isinstance(call.pop("ms"), int)
     assert call == {

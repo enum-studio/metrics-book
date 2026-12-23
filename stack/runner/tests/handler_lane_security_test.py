@@ -574,6 +574,81 @@ def test_the_sender_judges_a_200_and_keeps_nothing_of_it(
     assert "Ida" not in json.dumps(run)
 
 
+WRITE = "call('create', path={'list': 1}, json={}, expect=[409])\n"
+BREAKS = "raise ValueError"
+FAILS = "return action.fail('No.')"
+
+
+@pytest.mark.parametrize(
+    "body,given,row,holds",
+    [
+        # Nothing was written, for sure.
+        (f"call('find')\n{BREAKS}", [(200, b"")], "handler_failed", False),
+        (f"{WRITE}{BREAKS}", [(422, b"")], "handler_failed", False),
+        (f"{WRITE}{FAILS}", [(422, b"")], "destination_refused", False),
+        # One the handler expected is a refusal as well.
+        (WRITE * 2 + BREAKS, [(409, b""), (422, b"")], "handler_failed", False),
+        (f"{WRITE}call('remove')", [(422, b"")], "request_refused", False),
+        (
+            f"{WRITE}{BREAKS}",
+            [(200, b'{"errors": ["No"]}')],
+            "handler_failed",
+            False,
+        ),
+        # A part was done.
+        (WRITE * 2 + BREAKS, [(201, b"{}"), (422, b"")], "sender_failed", True),
+        (WRITE * 2 + FAILS, [(409, b""), (201, b"{}")], "sender_failed", True),
+        # Nobody can tell.
+        (f"{WRITE}{BREAKS}", [(408, b"")], "sender_failed", True),
+        (f"{WRITE}{FAILS}", [(408, b"")], "sender_failed", True),
+        (f"call('find')\n{FAILS}", [(408, b"")], "sender_failed", True),
+        (WRITE * 2 + BREAKS, [(422, b""), (503, b"")], "sender_failed", True),
+        (WRITE * 2 + BREAKS, [(422, b""), None], "sender_failed", True),
+        (f"{WRITE}{BREAKS}", [(200, b"<html>")], "sender_failed", True),
+        # The handler says that all is well, so it stands as done.
+        (f"{WRITE}return action.done()", [(422, b"")], None, True),
+    ],
+)
+def test_what_a_send_held_of_a_total_comes_back_only_on_proof(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
+    given: list[tuple[int, bytes] | None],
+    row: str | None,
+    holds: bool,
+) -> None:
+    root = crm(tmp_path, body)
+    redeclare(root, allow=[FIND, {**CREATE, "refused_at": ["errors"]}, REMOVE])
+    answers(monkeypatch, *given)
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, load_declared_action(root, HANDLER).digest)
+        total = f"held_{send_id.replace('-', '')}"
+        connection.execute(
+            "insert into action_total(action,total,unit,amount,one_person,requested_by,"
+            "requested_by_kind,press_id,reserved_at,expires_at,settled_at,send_id) "
+            "select action,%s,'EUR',800,true,requested_by,requested_by_kind,"
+            "gen_random_uuid(),now(),now()+interval '5 minutes',now(),id "
+            "from action_send where id=%s",
+            (total, send_id),
+        )
+        with handler_process() as channel:
+            assert deliver_pending(
+                connection, root, send_id, CREDENTIALS, channel=channel
+            )
+        ended = connection.execute(
+            "select status,reason from action_send where id=%s", (send_id,)
+        ).fetchone()
+        used = connection.execute(
+            "select public.action_total_used(action,%s,'EUR',requested_by_kind,"
+            "requested_by,true,86400) from action_send where id=%s",
+            (total, send_id),
+        ).fetchone()
+    assert ended == ("done" if row is None else "failed", row)
+    assert used is not None and int(used[0]) == (800 if holds else 0)
+
+
 @pytest.mark.parametrize("lost", ["answer", "sender"])
 def test_a_write_is_on_the_record_before_it_is_sent(
     tmp_path: Path,

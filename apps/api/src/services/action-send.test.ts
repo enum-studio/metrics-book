@@ -132,12 +132,14 @@ it.each([
   ["failed", "destination_unavailable", one, undefined, "none"],
   ["failed", "handler_failed", handler, undefined, "none"],
   ["failed", "handler_failed", handler, [old(404)], "none"],
+  ["failed", "handler_failed", handler, [write(422)], "none"],
+  ["failed", "request_refused", handler, [named(409), inside], "none"],
   ["failed", "destination_refused", handler, [read(404)], "none"],
   ["failed", "destination_refused", handler, [write(422)], "none"],
   ["failed", "destination_refused", one, [write(null, false)], "none"],
   ["failed", "destination_refused", one, [inside], "none"],
   ["failed", "destination_refused", handler, [named(409), inside], "none"],
-  // The sender calls a 408 refused as well, and it may have been done.
+  // An older sender called a 408 refused as well, and it may have been done.
   ["failed", "destination_refused", one, [write(408)], "unknown"],
   ["failed", "destination_refused", handler, [write(408)], "unknown"],
   ["failed", "destination_refused", handler, [old(408)], "unknown"],
@@ -203,6 +205,11 @@ it.each([
     "destination_refused",
     [write(null, false)],
     "It stopped before anything was changed.",
+  ],
+  [
+    "handler_failed",
+    [write(422)],
+    "The action's code failed. Nothing was changed.",
   ],
   ["destination_unavailable", [], "It stopped before anything was changed."],
   [

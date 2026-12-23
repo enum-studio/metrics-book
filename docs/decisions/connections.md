@@ -123,12 +123,13 @@ file, checked and written to the page catalog, and the sender holds an action to
   each be a new type, and an answer may gain keys. No handler of today changes for them.
 - **A handler says `does` and `uses`.** One operation's method cannot tell what several
   calls do.
-- **Done, failed or unknown.** A run that made a call which writes, and did not reach its
-  own `done` or `fail`, is unknown. So is one that ends with `fail` after such a call was
-  answered with anything but a 4xx: the handler reads that answer and may still end with
-  `done`, but nobody can say that the service did nothing. An update's `GET` counts as such
-  a call only where its answer was neither a 2xx nor a 4xx. A run that broke before any
-  call that writes reads as failed (`handler_failed`). In today's columns unknown is
+- **Done, failed or unknown.** A run that does not reach its own `done` is failed only where
+  its record proves that nothing was written: no call that writes was made, or the service
+  refused every one, with a 4xx other than 408 or by a refusal inside a 2xx. Then what it held
+  of a total is given back. Any other is unknown and holds it: the handler reads the answer and
+  may still end with `done`, but nobody can say that the service did nothing. An update's `GET`
+  counts as a call that writes only where its answer was neither a 2xx nor such a refusal. A run
+  whose own code broke with nothing written has the reason `handler_failed`. In today's columns unknown is
   `failed` with `sender_failed`, whose words say to check the destination.
 - **A secret is looked for in what an answer spells, too.** The sender reads off backslash,
   HTML and percent escapes a layer at a time before it asks, and keeps nothing of a text
@@ -402,10 +403,10 @@ and that send says to check the destination. The specs' 15 seconds
 for each need that limit raised first.
 
 **A lost answer is not "could not be reached", and only a 4xx is a refusal.** Once the
-request is being written, a timeout, a broken connection, a 5xx, a redirect, or an answer
+request is being written, a timeout, a broken connection, a 408, a 5xx, a redirect, or an answer
 that does not read or is too large says "check the destination before trying again". A
 service may answer each of them after it did the work. So does a 2xx whose result cannot
-be read or kept. A 4xx says that the service refused, and stays "the destination refused".
+be read or kept. Any other 4xx says that the service refused, and stays "the destination refused".
 Before the request is written, nothing was sent, and the person may simply try again. The
 one exception is an action with `does: read`: it changes nothing, so a lost answer is
 "could not be reached". The action decides that, never the method or `reads: true`, because

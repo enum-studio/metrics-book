@@ -13122,11 +13122,11 @@ consumes authority and records failure without network access, so an obsolete
 queue entry cannot starve later actions. Peer text never enters result records.
 A failed or timed-out child is reaped before its consumed send is marked failed;
 no automatic resend occurs after an uncertain destination response. Once the child
-has begun to write the request, a timeout, a broken connection, a 5xx, a redirect, an
+has begun to write the request, a timeout, a broken connection, a 408, a 5xx, a redirect, an
 answer it cannot read or finds too large, or a failure while it reads the result of a 2xx is
-recorded as `sender_failed`, which tells the person to check the destination first. Only a
-4xx is `destination_refused`. A 408 is one too, but its `effect` is `unknown`, since the
-service may have done it.
+recorded as `sender_failed`, which tells the person to check the destination first and keeps
+what the send holds of a running total. Any other 4xx, and a refusal inside a 2xx where the
+connection says one stands, is `destination_refused`, which gives it back.
 `destination_unavailable` means that nothing was sent; a failed token request is one. For
 an action with `does: read` it also covers a lost answer, since a repeat changes nothing.
 The action's file decides that, never the method: an update may call a GET.
@@ -13212,13 +13212,17 @@ What stands between the two, each on its own:
 - **An end in every case.** Time, calls and sizes come from the action's `limits`. When the
   child is done or the time is up, the lane stops every process of both users and checks
   that none is left. A run that hangs, floods the pipe, prints or dies is a failure. One
-  that had made a call which writes is `unknown`: the person is told to check the service,
-  and nothing is sent again. So is one whose call got no answer, unless its action has
-  `does: read`, one that says it failed after a write that was not refused with a 4xx, and
-  anything nobody foresaw after its first call. Nothing sends a person to look where no
-  call that writes was made and the handler's own code broke (`handler_failed`). In an
-  action that does more than read, a `GET` counts as a write where its answer is neither
-  a 2xx nor a 4xx. One that changes something and answers 2xx is not seen.
+  that had made a call which writes is `unknown`, unless the service refused every such
+  call: the person is told to check the service, and nothing is sent again. So is one whose
+  call got no answer, unless its action has `does: read`, and anything nobody foresaw after
+  its first call. In an action that does more than read, a `GET` counts as a write where its
+  answer is neither a 2xx nor a refusal. One that changes something and answers 2xx is not seen.
+- **What a send held of a total is given back only on proof.** The database gives it back for a
+  `failed` send with any reason but `sender_failed`. After a call left, the child writes such a
+  reason only where the record shows that no call that writes was started or that each was
+  refused, by a 4xx other than 408 or inside a 2xx. A 408, a part that was done, an answer
+  that is lost or unclear, and a child that died hold it. So does a run that ended with `done`.
+  A handler cannot give an amount back by its word: `action.fail` is weighed by the same record.
 - **What was done is never understated.** The trusted host notes each call before it
   leaves, with whether the connection declares it a read; the handler has no say. A sender
   that is killed stores no record, which reads as the effect `unknown`. `none` needs a

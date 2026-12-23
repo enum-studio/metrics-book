@@ -581,15 +581,20 @@ handler's choice, so read it as you would any code that writes.
 
 **How it can end for the person.** Done, failed, or unknown. Unknown means that the service
 may have something and nobody can say how the action stands, so the person is told to look
-there first. That is so where a call which writes was made and the handler did not reach its
-own end, and after a call without an answer, unless the action has `does: read`. After
-`action.fail` it reads as failed only where every call that writes was refused with a 4xx,
-or none was made. After any other write it reads as unknown, with your sentence: after a 5xx,
-look with a read and end with `action.done` if it is there. Nothing is ever sent again by
-itself. Check with a read before a write, so a second try does no harm.
+there first. A run that ends without `action.done`, with `action.fail` or because it broke
+off, reads as failed only where that is sure: no call that writes was made, or every one was
+refused, with a 4xx other than 408 or inside a 200 (`refused_at`). After any other write, and
+after a call without an answer unless the action has `does: read`, it reads as unknown, with your
+sentence: after a 5xx, look with a read and end with `action.done` if it is there. Nothing is
+ever sent again by itself. Check with a read before a write, so a second try does no harm.
 
-In an action that does more than read, a `GET` answered with neither a 2xx nor a 4xx
-counts as a call that may have written.
+**What it held is given back only when it failed.** An amount in a running total (`totals`)
+comes back where nothing was done, so also after a run that broke off once every write was
+refused. After `unknown` it still counts, and after `action.done` as well, whatever the
+service refused: say `action.fail` where nothing came of it.
+
+In an action that does more than read, a `GET` answered with neither a 2xx nor such a
+refusal counts as a call that may have written.
 
 **`limits`** are the action's own, each with bounds:
 

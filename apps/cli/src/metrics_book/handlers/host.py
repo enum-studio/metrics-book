@@ -133,7 +133,7 @@ class HandlerEnding:
     calls: tuple[CallRecord, ...] = ()
 
 
-def _is_refusal(status: object) -> bool:
+def is_refusal(status: object) -> bool:
     """A status that says the service did nothing. A 408 does not: it may have done it
     and answered too late."""
     return type(status) is int and 400 <= status < 500 and status != 408
@@ -151,7 +151,7 @@ def handler_call(declared: DeclaredAction, message: Mapping[str, Any]) -> Handle
     }:
         raise CallRefusedError("call_shape")
     expect = message.get("expect", [])
-    if not isinstance(expect, list) or not all(map(_is_refusal, expect)):
+    if not isinstance(expect, list) or not all(map(is_refusal, expect)):
         raise CallRefusedError("call_expect")
     name, path, query = (message[key] for key in ("operation", "path", "query"))
     content, text = message["content"], message["body"]
@@ -270,13 +270,13 @@ def run_handler(
     calls: list[CallRecord] = []
     # How many went out, the ones a sender made again included.
     spent = 0
+    # A call left, and no answer proves that the service did nothing with it. A failed
+    # run gives back what it held of a total, so without that proof it is unknown.
     wrote = False
-    # A call that writes was not refused: only a 4xx says that nothing was done.
-    took = False
 
     def ended(cause: Cause, reason: Reason, **more: Any) -> HandlerEnding:
         # Only a handler that ended itself can say how a written thing stands. Where
-        # it wrote nothing, a failure of its own code is not one to go and look for.
+        # it wrote nothing, or every write was refused, there is nothing to look for.
         if wrote:
             return HandlerEnding(
                 "unknown", cause, "sender_failed", calls=tuple(calls), **more
@@ -333,27 +333,22 @@ def run_handler(
                     if 200 <= status < 300:
                         said = call.operation.verdict(reply.body)
                     # A GET of an action that changes something may change it too.
-                    # Only a 2xx or a 4xx answer to one says that it did not.
-                    if not call.operation.reads or not (
+                    # Only a 2xx or a refusal says that it did not.
+                    wrote = wrote or not (
                         declared.reads_only
-                        or 200 <= reply.status < 300
-                        or 400 <= reply.status < 500
-                    ):
-                        wrote = True
-                        took = took or not (
-                            400 <= reply.status < 500 or said == "refused"
-                        )
+                        or is_refusal(status)
+                        or said == "refused"
+                        or (call.operation.reads and said is not None)
+                    )
                 except CallUnansweredError as error:
                     # The action says whether a lost call can have changed anything,
                     # as for one without a handler: an update may call such a GET.
                     wrote = wrote or (error.began and not declared.reads_only)
-                    took = took or (error.began and not declared.reads_only)
                     unanswered = error.reason
                     left = error.began
                 except Exception:
                     # Nobody can say how far it came.
                     wrote = wrote or not declared.reads_only
-                    took = took or not declared.reads_only
                 finally:
                     spent += 1
                     calls[-1] = CallRecord(
@@ -394,9 +389,9 @@ def run_handler(
                 if not isinstance(text, str):
                     raise ProtocolError
                 return HandlerEnding(
-                    "unknown" if took else "failed",
+                    "unknown" if wrote else "failed",
                     "handler_said_so",
-                    "sender_failed" if took else "destination_refused",
+                    "sender_failed" if wrote else "destination_refused",
                     # Cleaned whole, so a cut cannot leave the start of a secret.
                     message=_sentence(text, clean),
                     calls=tuple(calls),

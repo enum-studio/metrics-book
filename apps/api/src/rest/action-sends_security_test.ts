@@ -556,7 +556,8 @@ it("never says that nothing was done where a write may have gone through", async
     ["sender_failed", [recorded(422)], "unknown"],
     ["sender_failed", [recorded(null, false)], "unknown"],
     ["sender_failed", [{ ...recorded(200), unclear: true }], "unknown"],
-    // These may say it.
+    // These may say it, and each gives back what the send held.
+    ["handler_failed", [recorded(422)], "none"],
     ["destination_refused", [recorded(422)], "none"],
     ["destination_refused", [{ ...recorded(200), refused: true }], "none"],
   ] as const) {

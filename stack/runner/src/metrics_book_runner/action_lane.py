@@ -12,7 +12,7 @@ from typing import Any
 
 import psycopg
 
-from metrics_book.handlers.host import CallRecord, HandlerEnding
+from metrics_book.handlers.host import CallRecord, HandlerEnding, is_refusal
 from metrics_book.handlers.protocol import Channel
 from metrics_book.project import ProjectError
 from metrics_book.project.action_kinds import (
@@ -188,11 +188,11 @@ def deliver_pending(
             )
             reason = _FAILURES[sent.reason]
             if reason is not None and sent.began and not declared.reads_only:
-                # The service had the request, and only a 4xx says that it did
-                # nothing. After a 5xx, a redirect or an answer that is lost, too
+                # The service had the request, and only a refusal says that it did
+                # nothing. After a 408, a 5xx, a redirect or an answer that is lost, too
                 # large or not readable, a repeat could write twice. The action says
                 # whether it only reads. A GET does not: an update may call one.
-                refused = sent.status is not None and 400 <= sent.status < 500
+                refused = is_refusal(sent.status)
                 reason = "destination_refused" if refused else "sender_failed"
             said: Verdict = "taken"
             if reason is None:
@@ -203,8 +203,8 @@ def deliver_pending(
             elif said == "unclear":
                 reason = "answer_refused" if declared.reads_only else "sender_failed"
             if reason == "destination_refused":
-                # The reason alone does not tell a 422 from a 408, which may have been
-                # done, or from an address that was refused before anything was sent.
+                # The reason alone does not tell what the service refused from an
+                # address that was refused before anything was sent.
                 refusal = CallRecord(
                     f"{name}.{operation}",
                     sent.status,

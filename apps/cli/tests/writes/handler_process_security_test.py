@@ -589,6 +589,8 @@ def test_what_nobody_foresaw_after_a_call_reads_as_look_first(
     "status,ends,reason",
     [
         (422, "failed", "destination_refused"),
+        # It may have been done all the same.
+        (408, "unknown", "sender_failed"),
         (201, "unknown", "sender_failed"),
         (302, "unknown", "sender_failed"),
     ],
@@ -603,7 +605,13 @@ def test_after_a_write_only_a_refusal_reads_as_failed(
 
 @pytest.mark.parametrize(
     "status,ends",
-    [(200, "failed"), (404, "failed"), (302, "unknown"), (503, "unknown")],
+    [
+        (200, "failed"),
+        (404, "failed"),
+        (302, "unknown"),
+        (408, "unknown"),
+        (503, "unknown"),
+    ],
 )
 def test_an_updates_get_that_was_not_answered_2xx_or_4xx_may_have_written(
     declared: Path, status: int, ends: str
@@ -611,6 +619,27 @@ def test_an_updates_get_that_was_not_answered_2xx_or_4xx_may_have_written(
     handler_action(declared, "call('find')\nraise ValueError")
     ended = held(declared, lambda *_: Reply(status, "{}"))
     assert ended.status == ends
+
+
+@pytest.mark.parametrize(
+    "statuses,ends",
+    [
+        ((422,), ("failed", "handler_failed")),
+        ((409, 422), ("failed", "handler_failed")),
+        ((422, 201), ("unknown", "sender_failed")),
+        ((201, 422), ("unknown", "sender_failed")),
+        ((422, 408), ("unknown", "sender_failed")),
+        ((422, 500), ("unknown", "sender_failed")),
+    ],
+)
+def test_a_run_that_breaks_off_failed_only_where_every_write_was_refused(
+    declared: Path, statuses: tuple[int, ...], ends: tuple[str, str]
+) -> None:
+    asked = "call('create_task', expect=[409])\n" * len(statuses)
+    handler_action(declared, f"{asked}raise ValueError")
+    waiting = list(statuses)
+    ended = held(declared, lambda *_: Reply(waiting.pop(0), "{}"))
+    assert (ended.status, ended.reason) == ends
 
 
 @pytest.mark.parametrize("key,passes", [("action.entity_key", True), ("'1002'", False)])

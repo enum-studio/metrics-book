@@ -151,7 +151,7 @@ const ADVICE: Record<Reason, string> = {
   token_refused: "The service refused the connection's sign-in.",
   token_changes:
     "The service gives a new refresh token at each use, which a connection cannot keep yet.",
-  handler_failed: "The action's code failed before it made a call that writes.",
+  handler_failed: "The action's code failed. Nothing was changed.",
 };
 
 export const sendRun = z.object({
@@ -235,8 +235,8 @@ export function sendEffect(
   const record = recordedCalls.safeParse(run);
   if (!record.success) {
     if (status === "done") return null;
-    // The sender gives this one reason to a 408 as well. Every other reason of a
-    // failed send says that no write was made.
+    // An older send has this one reason for a 408 as well. Every other
+    // reason of a failed send says that nothing was written.
     return status === "failed" && (reads || reason !== "destination_refused")
       ? "none"
       : "unknown";

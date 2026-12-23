@@ -17,8 +17,7 @@ const reasons: Record<NonNullable<Send["reason"]>, string> = {
     "It was done, but the destination's answer could not be read.",
   token_refused: "The destination refused the sign-in.",
   token_changes: "The destination's sign-in answered with something else.",
-  handler_failed:
-    "The action's own code stopped before it made a call that writes.",
+  handler_failed: "The action's own code stopped. Nothing was changed.",
   sender_failed:
     "It may have gone through. Check the service before doing it again.",
 };
