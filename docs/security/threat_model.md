@@ -1043,6 +1043,13 @@ file and grants no read or write operation.
   `q=0`. `*/*` and `text/htmlx` do not count. Every other request without one
   gets 401. A screen sends such a browser there too when its cookie is dead
   (signed out, expired, forged) and it sends no `Authorization` header.
+  So a link someone shares keeps its filters through sign-in. Where a session
+  ends under an open screen, the SPA goes to sign-in itself
+  (`apps/web/src/api/session-ended.ts`), with the path alone: the filters in
+  that address are the person's who left, and someone else may sign in. The path
+  stays, so the address of an entity page still names its entity, and a
+  reload or the browser's Back opens the old address with its filters. The api
+  decides what the new person may see at either.
   The one address that is not carried as written is Access and its old People
   address with a search (`q`), which can hold an email: the API redirects to
   the tab and list alone, to the screen or to sign-in's `return`, with
