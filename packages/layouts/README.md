@@ -8,7 +8,7 @@ fill`. The CLI ships a copy of each in `metrics_book/assets/layouts/`, which
 
 `mb build` resolves the page's layout into the page catalog as
 `layout_definition`, and the api serves it with the page. The web app holds no
-copy of these files, but it does not yet draw all that answer says (below).
+copy of these files: it draws what that answer says.
 
 ## What the web app draws
 
@@ -16,36 +16,51 @@ It draws the arrangement of the window's width (`phone` below 640, `tablet`
 below 1024, else `desktop`; an export, Present and a preview take the
 desktop's, and of it only where the parts stand).
 
-- The row of `title`, `tabs` and `filters` decides where each stands. `actions`
-  stand with the filters or else with the title, and `views` and `freshness`
-  stay with the filters. A title's row of class `mb-bar`, or one that holds the
-  filters, is one slim bar, and the `mb-bar` rows after it are its lines. Tabs
-  in a row of their own right under the title's are the header's second line.
-  Tabs in the title's row stand beside it: in the fill layout's bar from 640 of
-  the bar's own width, under the standard page's title from a 1024 window.
-  Below that, and on paper, they take a line of their own.
+- Every part is drawn in the row and the group that name it, in the order
+  written there. `start` stands left, `end` right, and `middle` between them
+  where all of it fits, else on a line of its own. A row with nothing to show
+  takes no line.
+- The row `filters` stands in is the filters' bar, unless the title stands
+  there too: every other part of that row is in the bar. The reset button stays
+  with the chips, and freshness that closes a `middle` group ends the bar.
+- The title's row is the page's header. One of class `mb-bar`, or one that holds
+  the filters, is one slim bar, and the `mb-bar` rows after it are its lines. A
+  row of tabs alone right under the title's is the header's second line. Tabs in
+  the title's row stand beside it: in the fill layout's bar from 640 of the
+  bar's own width, under the standard page's title from a 1024 window. Below
+  that, and on paper, they take a line of their own.
 - A row's name is `data-mb-row` on what it draws, and its classes are on it
-  too. `sticky` and `scroll` are read of the row `filters` stands in: it stays
-  in view as the page scrolls, and `sideways` keeps it on one line. A slim
-  bar's page does not scroll, so `sticky` changes nothing there.
+  too. `sticky` is read of the row `filters` stands in: it stays in view as the
+  page scrolls. A slim bar's page does not scroll, so `sticky` changes nothing
+  there. `scroll: sideways` keeps the filters' bar, or a row that is no header,
+  on one line.
+- A part is drawn once. A block is never drawn again when a part moves.
 - `top_bar` with `actions.save` puts Save in the shell's top bar below 1024.
   Without it, Save stays in its row.
 - `body.scroll`, `below` and every option of every part.
 
+While someone is in a text box (text, number, email or URL) of the filters, the
+page's buttons, the saved views or the questions, or it still holds what they
+typed there, the web app keeps the arrangement it has. A popover, sheet or open
+menu of theirs holds it too while it has the focus. Search, date and select
+fields and tick boxes do not, and the currency only while it is in use, since
+the address keeps it.
+
+## Public hooks
+
+- `data-mb-page` is on the page and `data-mb-row` on each row, with the name its
+  layout gives it.
+- `data-mb-part` is on each part's box: `title`, `tabs`, `filters`, `views`,
+  `freshness`, `actions`, `questions` and `sections`. The filters' box is their
+  bar, so what the layout puts in that row stands inside it.
+- `data-mb-sealed` is on each element the spec seals (L3): a masked value, a
+  withheld figure and its words, a failed or refused block's notice, the
+  freshness, the filter line of a file, a figure's `where` words, a table's
+  `All dates` note, and dialogs and sheets. The filter chips are not sealed.
+
 ## What does nothing yet
 
-These do nothing yet:
-
-- `top.groups`: whether a part is in `start`, `middle` or `end`, and the order
-  inside them.
-- `top.views`: the row `views` stands in.
-- `top.freshness`: the row `freshness` stands in.
-
-While someone is in a text box (text, number, email or URL) of the filters, the
-page's buttons or the questions, or it still holds what they typed there, the web
-app keeps the arrangement it has. A popover, sheet or open menu of theirs holds
-it too while it has the focus. Search, date and select fields and tick boxes do not, and the
-currency only while it is in use, since the address keeps it.
+Nothing: every key of a layout changes what a page draws.
 
 ## A file
 
@@ -135,4 +150,5 @@ uv run python apps/cli/scripts/sync_assets.py && pnpm exec prettier --write pack
   640 they share the title's line where they fit beside it and the buttons, and
   else take the next one.
 - On an entity page with `title.facts: line`, the default, the tabs take a line
-  of their own, whatever row the layout gives them.
+  of their own under the header, whatever row of the header the layout gives
+  them.

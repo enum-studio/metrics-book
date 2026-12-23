@@ -570,8 +570,8 @@ tokens. `mb help styles` lists them at the core version the project pins:
 |---|---|---|
 | Tokens | `--mb-space-4`, `--mb-sunken` | the kit (`packages/kit`) |
 | Kit classes and their part classes | `.mb-kpi`, `.mb-kpi-value`, `.mb-table`, `.mb-section-title` | the kit, from `components.yml` |
-| Parts | `[data-part="title"]`, `"tabs"`, `"filters"`, `"views"`, `"freshness"`, `"actions"`, `"questions"`, `"sections"` | the layout contract (`packages/layouts`) |
-| Rows and columns, by the names the layout gives them | `[data-row="controls"]`, `[data-column="summary"]` | the project's own layout file |
+| Parts | `[data-mb-part="title"]`, `"tabs"`, `"filters"`, `"views"`, `"freshness"`, `"actions"`, `"questions"`, `"sections"` | the layout contract (`packages/layouts`) |
+| Rows and columns, by the names the layout gives them | `[data-mb-row="controls"]`, `[data-mb-column="summary"]` | the project's own layout file |
 | Blocks and widths | `[data-block="trend"]`, `[data-width="half"]` | the page schema |
 
 Nothing else of the core's markup is a contract: its own class names
@@ -685,7 +685,7 @@ data, as now.
   stylesheet at its next request and swaps the one `<link>` without a reload, as
   it refreshes the menu. The url carries the digest as a query, so no cache holds
   the old file. Another client may load it and
-  set the same `data-mb-page`, `data-part`, `data-row`, `data-column`,
+  set the same `data-mb-page`, `data-mb-part`, `data-mb-row`, `data-mb-column`,
   `data-block` and `data-width` attributes, or ignore it; a page reads the same
   without it.
 - **Previews, PDF and PowerPoint** are drawn by the renderer from the web app, so
@@ -1091,9 +1091,8 @@ sections:
 
 Each slice is its own commit on `feature/apps`, and each changes nothing a
 reader sees until the slice that says so. Slice 1 is built. Slice 2 is built in
-part: the rows' `start`, `middle` and `end`, a row for `views` or `freshness`,
-`mb-bar` in the kit, the public hooks and seals and the measured top band are
-not. **The order from here is: the rest of 2, then 3, 5 and 4.**
+part: `mb-bar` in the kit and the measured top band are not. **The order from
+here is: the rest of 2, then 3, 5 and 4.**
 
 1. **The core's layouts as data.** `standard` and `fill` as files in a new
    `packages/layouts`, as #761 left the pages, copied into the CLI's assets with a
@@ -1108,7 +1107,7 @@ not. **The order from here is: the rest of 2, then 3, 5 and 4.**
    stack. Security review: the page API.
 2. **The rows drawn per width.** One hook reads the window's width and the page
    draws that width's rows, each part in a slot with the public hooks
-   (`data-mb-page`, `data-part`, `data-row`, `data-column`) and the seals. The fill
+   (`data-mb-page`, `data-mb-part`, `data-mb-row`, `data-mb-column`) and the seals. The fill
    bar's look moves into the kit as `mb-bar`, and its rule that the middle stands
    between the start and the end when it fits, else on its own line, becomes the
    rule of every row. A fill layout's top band is measured (L2). Proof:
@@ -1138,11 +1137,9 @@ not. **The order from here is: the rest of 2, then 3, 5 and 4.**
 
 ### Notes for the later slices
 
-- **`data-part` and `data-row` are taken.** Tables, their rows and the profit
-  and loss block already use both attributes for their own styling
-  (`apps/web/src/shell/data-table.tsx`, `data-parts.css`, `styles.css`). Pick
-  other public hooks, or rename those, before the stylesheet makes the hooks a
-  contract. The rows use `data-mb-row`.
+- **The public hooks carry `mb`:** `data-mb-page`, `data-mb-part`,
+  `data-mb-row` and `data-mb-sealed`, since tables already use `data-part` and
+  `data-row`.
 - **The body's columns go with slice 3.** It adds `in`, `class` and
   `two_thirds` to the page schema, and the web app has to draw them.
 - **Slice 4 needs slice 3's `class`**, and a security review.

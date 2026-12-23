@@ -403,7 +403,7 @@ function TabRow({
   )
     return null;
   return (
-    <div ref={row} className="views-bar" data-views>
+    <div ref={row} className="views-bar" data-views data-mb-part="views">
       <div className="views-line">
         {(tabs.length > 0 || failed) && (
           <div className="views" role="group" aria-label="Saved views">

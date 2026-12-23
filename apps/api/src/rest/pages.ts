@@ -460,7 +460,6 @@ const pageAnswer = z.object({
    * the rows above the body, where the body scrolls, what stands below it
    * and each part's options. The web app draws the arrangement of the
    * window's width; an export, Present and a preview take the desktop's.
-   * These keys do nothing yet: top.groups, top.views and top.freshness.
    */
   layout_definition: layoutDefinition,
   /** Computed by mb build for a guide. */

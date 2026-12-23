@@ -599,6 +599,7 @@ function TileView({
       {limited && about !== undefined && (
         <span
           data-figure-about
+          data-mb-sealed=""
           data-behind-hint={drawn ? "" : undefined}
           className="text-meta text-ink-secondary wrap-anywhere"
         >

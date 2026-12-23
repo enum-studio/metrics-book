@@ -132,6 +132,7 @@ function LockedState({ error }: { error: ApiError }) {
     <section
       data-refusal
       data-locked
+      data-mb-sealed=""
       className="max-w-(--measure) min-w-0 py-2 text-meta text-ink-muted"
     >
       <p>{LOCKED_TEXT}</p>
@@ -162,6 +163,7 @@ export function RefusalState({ error }: { error: ApiError }) {
     <section
       role="alert"
       data-refusal
+      data-mb-sealed=""
       className="flex max-w-(--measure) flex-col items-start gap-1 py-6"
     >
       <h2 className="section-title">This is not available to you</h2>
@@ -226,6 +228,7 @@ export function ErrorState({
   return (
     <section
       role="alert"
+      data-mb-sealed=""
       className="flex max-w-(--measure) flex-col items-start gap-2 py-6"
     >
       <h2 className="section-title">

@@ -12,7 +12,11 @@ export function QuestionsPart({
   label: string;
 }) {
   return (
-    <div {...movable} className={guide ? "guide-reading mt-12" : "mt-8"}>
+    <div
+      {...movable}
+      data-mb-part="questions"
+      className={guide ? "guide-reading mt-12" : "mt-8"}
+    >
       <div className={guide ? "guide-main" : "contents"}>
         <QuestionsSection kind="page" target={path} label={label} />
       </div>

@@ -120,6 +120,7 @@ export function PagePreview({
       >
         <PreviewProse.Provider value={names}>
           <main
+            data-mb-page=""
             className={`preview-sheet min-h-screen bg-surface text-ink ${
               // A block's picture has its margin in its own frame (print.css).
               parameters.block === undefined ? "p-6" : ""

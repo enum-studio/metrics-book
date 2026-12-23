@@ -1,0 +1,141 @@
+/* A row of a layout that the core's own stylesheets do not draw
+   (page-top.tsx): each group is a box of its own. Start stands left and end
+   right, and the middle between them where all of it fits, else on a line of
+   its own. Floats say that without a width to guess, as the fill layout's bar
+   does (fill-page.css). Every rule is under a group box or a row that has them,
+   so none reaches the core's two layouts. */
+/* The attribute twice, so the boxes' flow wins over the header's own flex and
+   phone grid whichever stylesheet loads last. */
+[data-mb-grouped][data-mb-grouped] {
+  display: flow-root;
+}
+
+.page-row {
+  margin-block-end: var(--space-3);
+}
+
+/* A row with nothing to show takes no line. */
+.page-row[data-mb-grouped]:not(:has(a, button, input)) {
+  display: none;
+}
+
+[data-mb-group] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+[data-mb-group]:not(:has(a, button, input, h1)) {
+  display: none;
+}
+
+[data-mb-group="start"] {
+  float: inline-start;
+  margin-inline-end: var(--space-4);
+}
+
+[data-mb-group="end"] {
+  float: inline-end;
+  justify-content: flex-end;
+}
+
+[data-mb-group="middle"] {
+  inline-size: max-content;
+}
+
+/* The header's own lines start under the groups, not beside them. */
+[data-mb-grouped] > :not([data-mb-group]) {
+  clear: both;
+}
+
+/* As tall as a title, so a middle that does not fit goes under start and end,
+   not into the room a shorter end leaves. */
+.page-head > [data-mb-group="start"],
+.page-head > [data-mb-group="end"] {
+  min-block-size: calc(var(--space-8) + var(--space-3));
+}
+
+.fill-bar > .page-row {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  margin-block: 0;
+}
+
+[data-scroll="sideways"][data-mb-grouped] > [data-mb-group] {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
+[data-mb-group] > .page-head-title {
+  display: block;
+  flex: 0 1 auto;
+}
+
+[data-mb-group] > .tabs,
+.page-filters .tabs {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+  background: none;
+}
+
+[data-mb-group] > .page-controls {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+[data-mb-group] > .page-controls > .page-filters {
+  position: static;
+  margin: 0;
+  padding-block: 0;
+  border: 0;
+  background: none;
+}
+
+[data-mb-group] > .page-controls > [data-filter-sentinel] {
+  position: absolute;
+}
+
+[data-mb-group] > .page-actions > .resource-meta {
+  margin: 0;
+}
+
+/* Among a row's buttons Add to your space is one of them, as in the bar. */
+:is([data-mb-group] > .page-actions, .fill-bar .filter-actions) > .space-add {
+  position: static;
+  inline-size: var(--space-8);
+  block-size: var(--space-8);
+  opacity: 1;
+  box-shadow: var(--shadow-none);
+  pointer-events: auto;
+}
+
+@media (pointer: coarse), (width < 640px) {
+  :is([data-mb-group] > .page-actions, .fill-bar .filter-actions) > .space-add {
+    inline-size: var(--tap);
+    block-size: var(--tap);
+  }
+}
+
+/* In the chips' own bar the middle group is one box of its line. */
+.page-filters > [data-mb-group="middle"] {
+  float: none;
+  inline-size: auto;
+}
+
+/* Saved views ahead of the chips take their own width: the chips follow them. */
+.page-filters > .views-bar:has(~ .chip) {
+  flex: 0 1 auto;
+}
+
+/* Chips that end a line of a slim bar need all of it to end it. */
+.fill-bar > .page-controls:has([data-mb-push]) {
+  inline-size: auto;
+}
+
+.fill-bar > .page-controls:has([data-mb-push]) > .page-filters {
+  flex: 1;
+}

@@ -54,6 +54,7 @@ export function ActionsPart({
   return (
     <div
       {...movable}
+      data-mb-part="actions"
       data-labels={options?.labels === "auto" ? undefined : options?.labels}
       data-counts={options?.counts}
       className={

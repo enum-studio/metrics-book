@@ -201,6 +201,7 @@ function Presentation({
       ref={frame}
       tabIndex={-1}
       data-present
+      data-mb-page=""
       className="fixed inset-0 z-50 flex flex-col overflow-auto bg-surface p-6 text-ink"
     >
       <div className="min-h-0 flex-1 overflow-auto">
@@ -215,6 +216,7 @@ function Presentation({
         </Presenting>
       </div>
       <nav
+        data-mb-sealed=""
         aria-label="Presentation controls"
         className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"
       >

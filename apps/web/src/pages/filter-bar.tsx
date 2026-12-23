@@ -781,8 +781,13 @@ function useStuck(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
       timer = setTimeout(() => {
+        // The layout may stand other rows between the bar and the title's.
         const heading = aboveHeading
-          ? element.closest(".page-controls")?.nextElementSibling
+          ? element
+              .closest(".page-controls")
+              ?.parentElement?.querySelector(
+                ":scope > [data-dashboard-heading]",
+              )
           : null;
         stop = watchStuck(mark, element, setStuck, heading, setHeadingPast);
       });
@@ -1061,7 +1066,9 @@ function FilterChips({
  * `clear` adds Clear filters after them while a filter is set, `views` the
  * reader's saved views, `trailing` ends the bar with the page's freshness, and
  * `actions` are the page's own buttons (Save, usage, alert, export), which a
- * dashboard keeps on the filters' row, at its end.
+ * dashboard keeps on the filters' row, at its end. A layout that puts other
+ * parts in the bar's row has them in these places, and in `before` the chips
+ * and in the row's `middle` (layout/page-top.tsx).
  */
 export function FilterBar({
   filters,
@@ -1076,6 +1083,10 @@ export function FilterBar({
   views,
   trailing,
   actions,
+  before,
+  middle,
+  framed = false,
+  atEnd = false,
   stick,
 }: {
   filters: readonly ShellFilter[];
@@ -1101,6 +1112,14 @@ export function FilterBar({
   trailing?: ReactNode;
   /** The page's buttons, at the bar's end: its own row would repeat the heading. */
   actions?: ReactNode;
+  /** What the layout puts before the chips. */
+  before?: ReactNode;
+  /** The layout's middle group of the bar's row, which wraps as one. */
+  middle?: ReactNode;
+  /** More than saved views stands in the bar, so it is drawn with no chips too. */
+  framed?: boolean;
+  /** The layout ends the row with the chips. */
+  atEnd?: boolean;
   /** The layout's row: `never` leaves the bar in the page, `always` holds it on a phone too. */
   stick?: "never" | "always";
 }) {
@@ -1118,6 +1137,7 @@ export function FilterBar({
   if (
     compact &&
     shown.length === 0 &&
+    !framed &&
     trailing === undefined &&
     actions === undefined
   )
@@ -1133,6 +1153,7 @@ export function FilterBar({
       <div ref={sentinel} data-filter-sentinel aria-hidden="true" />
       <fieldset
         ref={bar}
+        data-mb-part="filters"
         data-dashboard-filters={aboveHeading ? "" : undefined}
         data-stuck={stuck ? "" : undefined}
         data-material-layer={stuck ? "bar" : undefined}
@@ -1144,6 +1165,8 @@ export function FilterBar({
             {entity === "" || entity === undefined ? page.title : entity}
           </span>
         )}
+        {before}
+        {atEnd && <span className="ms-auto" data-mb-push="" />}
         <ChosenContext
           value={chosenFilters(shown, values.dimensions, shell.data?.filters)}
         >
@@ -1157,6 +1180,7 @@ export function FilterBar({
         </ChosenContext>
         {!aboveHeading && reset}
         {views}
+        {middle !== undefined && <div data-mb-group="middle">{middle}</div>}
         {(trailing !== undefined ||
           actions !== undefined ||
           (aboveHeading && clear !== undefined)) && (

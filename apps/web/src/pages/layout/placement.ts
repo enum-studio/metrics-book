@@ -4,17 +4,21 @@ import type { Page } from "../data";
 export type LayoutDefinition = Page["layout_definition"];
 export type LayoutWidth = keyof LayoutDefinition["widths"];
 type Arrangement = LayoutDefinition["widths"]["desktop"];
-type Part = keyof Arrangement["parts"];
 type Parts = Arrangement["parts"];
+type Row = Arrangement["top"][number];
 
-/** One of the three pieces at the top of a page: the title's header, and what may stand outside it. */
-export type Piece = "filters" | "head" | "tabs";
+/** A part a row can hold. */
+export type Part = Row["start"][number];
+export const GROUPS = ["start", "middle", "end"] as const;
+export type Group = (typeof GROUPS)[number];
 
-/** What a layout says of the row a piece stands in. */
-export type PieceRow = {
+/** One row of the top of a page, as its layout writes it. */
+export type PlacedRow = Record<Group, readonly Part[]> & {
   name: string;
   /** The row's own classes; `mb-bar` is read as the bar itself. */
   classes: string | undefined;
+  /** It is of class `mb-bar`. */
+  bar: boolean;
   /** It stays in view as the page scrolls. */
   sticky: boolean;
   /** It scrolls sideways in place of wrapping. */
@@ -30,88 +34,101 @@ export type PieceRow = {
 export type Placement = {
   /** The one block fills the window and scrolls inside itself. */
   fills: boolean;
-  /** The pieces in the order their rows stand. */
-  order: Piece[];
+  /** The rows in the order they stand, with every part in one. */
+  rows: readonly PlacedRow[];
+  /** The title's row. */
+  head: PlacedRow;
+  /** The rows the title's header takes with it, right after `head`. */
+  lines: readonly PlacedRow[];
   /** The header is one slim bar. */
   bar: boolean;
   /** The filters stand in a row above the title's. */
   filtersFirst: boolean;
-  /** The filters are inside the title's header. */
-  filtersInHead: boolean;
-  /** The page's buttons end the filters' own row. */
-  actionsWithFilters: boolean;
-  /** The tabs in the title's row, on a line of the header under it, or apart. */
-  tabs: "beside" | "under" | "apart";
   /** The questions stand under the sections, else they open in a sheet. */
   questionsBelow: boolean;
   parts: Parts;
-  /** The row of each piece the layout places. */
-  rows: Partial<Record<Piece, PieceRow>>;
   /** Save stands in the shell's top bar, which it does below 1024 only. */
   saveInTopBar: boolean;
 };
 
-type Row = Arrangement["top"][number];
+export const partsOf = (row: PlacedRow): readonly Part[] =>
+  GROUPS.flatMap((group) => row[group]);
 
-const held = ({ start, middle, end }: Row) => [...start, ...middle, ...end];
-const isBar = (row: Row | undefined) => row?.class.includes("mb-bar") === true;
+/** The row a part stands in, and its group there. */
+export const rowOf = (rows: readonly PlacedRow[], part: Part) =>
+  rows.find((row) => partsOf(row).includes(part));
+
+const placedRow = (row: Row): PlacedRow => ({
+  name: row.row,
+  classes: row.class.filter((each) => each !== "mb-bar").join(" ") || undefined,
+  bar: row.class.includes("mb-bar"),
+  sticky: row.sticky,
+  sideways: row.scroll === "sideways",
+  start: row.start,
+  middle: row.middle,
+  end: row.end,
+});
+
+const alone = (name: string, part: Part): PlacedRow => ({
+  name,
+  classes: undefined,
+  bar: false,
+  sticky: false,
+  sideways: false,
+  start: [part],
+  middle: [],
+  end: [],
+});
+
+/**
+ * The layout's rows with every part in one. A layout may leave a part out of
+ * every row: the title then leads the page, the tabs and then the filters come
+ * last, the saved views and the freshness stand with the filters and the
+ * buttons end the title's row.
+ */
+function completed(top: readonly Row[]): PlacedRow[] {
+  const rows = top.map(placedRow);
+  if (!rowOf(rows, "title")) rows.unshift(alone("title", "title"));
+  if (!rowOf(rows, "tabs")) rows.push(alone("tabs", "tabs"));
+  if (!rowOf(rows, "filters")) rows.push(alone("filters", "filters"));
+  const join = (part: Part, to: Part, group: Group) => {
+    if (rowOf(rows, part)) return;
+    const at = rows.findIndex((row) => partsOf(row).includes(to));
+    const row = rows[at];
+    if (row !== undefined)
+      rows[at] = { ...row, [group]: [...row[group], part] };
+  };
+  join("views", "filters", "start");
+  join("freshness", "filters", "end");
+  join("actions", "title", "end");
+  return rows;
+}
 
 export function placement(
   definition: LayoutDefinition,
   width: LayoutWidth = "desktop",
 ): Placement {
   const { top, body, below, parts, top_bar } = definition.widths[width];
-  const rowOf = (part: Part) =>
-    top.findIndex((row) => held(row).includes(part));
-  const title = rowOf("title");
-  const filters = rowOf("filters");
-  const tabs = rowOf("tabs");
-  const bar = isBar(top[title]) || filters === title;
+  const rows = completed(top);
+  const title = rows.findIndex((row) => partsOf(row).includes("title"));
+  const filters = rows.findIndex((row) => partsOf(row).includes("filters"));
+  const head = rows[title] ?? alone("title", "title");
+  const bar = head.bar || filters === title;
   let last = title;
-  if (bar) while (isBar(top[last + 1])) last += 1;
+  if (bar) while (rows[last + 1]?.bar === true) last += 1;
   else {
-    const under = top[title + 1];
-    if (under !== undefined && held(under).join() === "tabs") last += 1;
+    const under = rows[title + 1];
+    if (under !== undefined && partsOf(under).join() === "tabs") last += 1;
   }
-  const inHead = (row: number) => row >= title && row <= last;
-  // Rows as they stand; in one row the header leads and the filters end.
-  // Tabs or filters that no row holds come last, never above the title.
-  const after = (row: number) => (row === -1 ? top.length : row);
-  const order: [Piece, number][] = [
-    ["head", title],
-    ["tabs", after(tabs)],
-    ["filters", after(filters)],
-  ];
-  const row = (index: number): PieceRow | undefined => {
-    const found = top[index];
-    if (found === undefined) return undefined;
-    return {
-      name: found.row,
-      classes:
-        found.class.filter((each) => each !== "mb-bar").join(" ") || undefined,
-      sticky: found.sticky,
-      sideways: found.scroll === "sideways",
-    };
-  };
   return {
-    rows: { head: row(title), filters: row(filters), tabs: row(tabs) },
-    saveInTopBar: top_bar.includes("actions.save"),
     fills: body.scroll === "block",
-    order: order.sort(([, a], [, b]) => a - b).map(([piece]) => piece),
+    rows,
+    head,
+    lines: rows.slice(title + 1, last + 1),
     bar,
-    filtersFirst: filters !== -1 && filters < title,
-    filtersInHead: filters !== -1 && inHead(filters),
-    actionsWithFilters:
-      filters !== -1 && !inHead(filters) && rowOf("actions") === filters,
-    tabs:
-      tabs === -1
-        ? "apart"
-        : tabs === title
-          ? "beside"
-          : inHead(tabs)
-            ? "under"
-            : "apart",
+    filtersFirst: filters < title,
     questionsBelow: below.includes("questions"),
     parts,
+    saveInTopBar: top_bar.includes("actions.save"),
   };
 }

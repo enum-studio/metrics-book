@@ -210,6 +210,8 @@ export function FreshnessPill({
         ref={anchor}
         type="button"
         className="fresh"
+        data-mb-part="freshness"
+        data-mb-sealed=""
         data-fresh={late ? "behind" : summary.partial ? "partial" : "fresh"}
         data-size={size === "chip" && !late ? "chip" : undefined}
         aria-haspopup="dialog"
@@ -261,6 +263,7 @@ export function FreshnessPill({
             id={tipId}
             role="tooltip"
             className="pop fresh-tip"
+            data-mb-sealed=""
             data-fresh={late ? "behind" : "fresh"}
           >
             {said}

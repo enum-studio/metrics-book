@@ -7,7 +7,6 @@ import {
 } from "@metrics-book/charts/block-view";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Fragment,
   createContext,
   useContext,
   useEffect,
@@ -58,6 +57,7 @@ import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
 import { EntityApplies, PictureEntity } from "./page-head";
+import { PageTop, type TopParts } from "./layout/page-top";
 import { placement } from "./layout/placement";
 import { BlockReachScope } from "./reach";
 import { useLayoutWidth } from "./layout/width";
@@ -234,7 +234,10 @@ function PictureHeader({
         <p className="font-semibold text-ink">{title}</p>
       )}
       {(words.length > 0 || entity !== undefined) && (
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-meta text-ink-secondary">
+        <p
+          data-mb-sealed=""
+          className="flex flex-wrap gap-x-4 gap-y-1 text-meta text-ink-secondary"
+        >
           {entity !== undefined && <span data-picture-entity>{entity}</span>}
           {/* A short phrase, such as a period, stays whole on one line. The
               gap parts them: a sign between two could end a line alone. */}
@@ -599,6 +602,7 @@ function PageBody({
   actions: headerActions,
   controls,
   tabs,
+  top,
   waiting,
   exportFormat,
   only,
@@ -625,6 +629,11 @@ function PageBody({
   controls?: ReactNode;
   /** The family's tabs: the header then names the family, the lede stays the page's own. */
   tabs?: ReactNode;
+  /**
+   * A dashboard's parts on screen, drawn where its layout's rows put them, in
+   * place of `actions`, `controls` and `tabs`.
+   */
+  top?: TopParts | undefined;
   /** Drawn in place of the sections while a filter the page needs is open. */
   waiting?: ReactNode;
   exportFormat?: ExportFormat;
@@ -641,7 +650,7 @@ function PageBody({
     filter;
   const dashboard =
     page.kind === "dashboard" &&
-    controls !== undefined &&
+    top !== undefined &&
     exportFormat === undefined;
   // A guide is read top to bottom like an article: one column, no folding.
   const guide = page.kind === "guide";
@@ -778,7 +787,6 @@ function PageBody({
     previewIdentity === undefined;
   const placed = placement(page.layout_definition, live ? width : "desktop");
   const fill = dashboard && placed.fills;
-  const bar = dashboard && placed.bar;
   // On screen the (?) beside the title opens with the subtitle. Paper, a slide
   // and a picture have nothing to open, so there it keeps its line.
   const folded = dashboard && print === null && previewIdentity === undefined;
@@ -834,23 +842,11 @@ function PageBody({
               <PictureEntity page={page} filters={filters} />
             ),
         };
-  // A page with sub pages: its tabs are part of the title's header where the
-  // layout puts them there. An entity's header carries its facts on a line of
-  // their own, so its tabs stand apart, unless the facts stand inline.
-  const tabsInHead =
-    tabs !== undefined &&
-    dashboard &&
-    !guide &&
-    placed.tabs !== "apart" &&
-    (parameter === null || placed.parts.title.facts === "inline");
-  const filtersInHead = dashboard && placed.filtersInHead;
-  // Only a dashboard's rows move; a guide keeps its own order.
-  const order = dashboard
-    ? placed.order
-    : (["head", "tabs", "filters"] as const);
-  // What the layout says of the title and its row, on the page on screen.
-  const headRow = dashboard && live ? placed.rows.head : undefined;
+  // What the layout says of the title, on the page on screen.
   const headTitle = dashboard && live ? placed.parts.title : undefined;
+  // A page with sub pages names their family in its header.
+  const tabbed =
+    top === undefined ? tabs !== undefined : top.tabs !== undefined;
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -877,7 +873,7 @@ function PageBody({
       filters={filters}
       theme={theme}
       entity={entity}
-      tabbed={tabs !== undefined}
+      tabbed={tabbed}
       folded={folded}
       subtitleLine={headTitle?.subtitle === "line"}
       exportFormat={exportFormat}
@@ -908,57 +904,51 @@ function PageBody({
                     guide ? "guide-main" : fill ? "fill-page" : "contents"
                   }
                 >
-                  <span hidden data-export-filters>
+                  <span hidden data-export-filters data-mb-sealed="">
                     {filterWords.join("; ")}
                   </span>
-                  {order.map((piece) => (
-                    <Fragment key={piece}>
-                      {piece === "filters" && !filtersInHead && controls}
-                      {piece === "tabs" && !tabsInHead && tabs}
-                      {piece === "head" && (
-                        <header
-                          data-dashboard-heading={
-                            dashboard && !bar ? "" : undefined
+                  {dashboard ? (
+                    <PageTop
+                      placed={placed}
+                      parts={top}
+                      title={title}
+                      // An entity's header carries its facts on a line of
+                      // their own, so its tabs stand under it, unless the
+                      // facts stand inline.
+                      apart={
+                        parameter !== null &&
+                        placed.parts.title.facts !== "inline"
+                      }
+                      live={live}
+                    />
+                  ) : (
+                    // Only a dashboard's rows move; a guide keeps its own order.
+                    <>
+                      <header
+                        className={
+                          controls === undefined
+                            ? "mb-(--density-gap)"
+                            : guide
+                              ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                              : "page-head"
+                        }
+                      >
+                        <div
+                          className={
+                            guide
+                              ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                              : "page-head-title"
                           }
-                          data-tabs-beside={
-                            tabsInHead && !bar && placed.tabs === "beside"
-                              ? ""
-                              : undefined
-                          }
-                          className={[
-                            bar
-                              ? "fill-bar"
-                              : controls === undefined
-                                ? "mb-(--density-gap)"
-                                : guide
-                                  ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
-                                  : "page-head",
-                            headRow?.classes,
-                          ]
-                            .filter(Boolean)
-                            .join(" ")}
-                          data-mb-row={headRow?.name}
-                          data-title-size={headTitle?.size}
-                          data-crumb={headTitle?.crumb}
+                          data-mb-part="title"
                         >
-                          <div
-                            className={
-                              bar
-                                ? "fill-title"
-                                : guide
-                                  ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
-                                  : "page-head-title"
-                            }
-                          >
-                            {title}
-                          </div>
-                          {headerActions}
-                          {tabsInHead && tabs}
-                          {filtersInHead && controls}
-                        </header>
-                      )}
-                    </Fragment>
-                  ))}
+                          {title}
+                        </div>
+                        {headerActions}
+                      </header>
+                      {tabs}
+                      {controls}
+                    </>
+                  )}
                   {waiting}
                   {waiting === undefined && selectedSections.length === 0 && (
                     <EmptyState title="This page has no sections">
@@ -975,6 +965,7 @@ function PageBody({
                     >
                       <PageFailureNotices>
                         <div
+                          data-mb-part="sections"
                           className={
                             guide
                               ? "block-stack prose flex flex-col"
@@ -1005,7 +996,8 @@ function PageBody({
                                   guide={guide}
                                   interactive={
                                     !guide &&
-                                    controls !== undefined &&
+                                    (top !== undefined ||
+                                      controls !== undefined) &&
                                     exportFormat === undefined
                                   }
                                 >
