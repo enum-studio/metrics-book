@@ -60,6 +60,9 @@ export function navFramePolicy(origin: URL, brand: Brand): string {
   ].join("; ");
 }
 
+/** What every navigation frame loads: the host writes the drawing into it. */
+export const NAV_FRAME_DOCUMENT = "<!doctype html><title>Navigation</title>";
+
 export function navFrameRoutes(auth: Auth, brand: Brand) {
   const routes = new Hono();
   const policy = navFramePolicy(auth.baseUrl, brand);
@@ -74,7 +77,7 @@ export function navFrameRoutes(auth: Auth, brand: Brand) {
       if (person === null) return c.json({ error: "unauthorized" }, 401);
       if (person === "removed") return c.json({ error: "forbidden" }, 403);
     }
-    return c.html("<!doctype html><title>Navigation</title>", 200, {
+    return c.html(NAV_FRAME_DOCUMENT, 200, {
       "Content-Security-Policy": policy,
       "X-Frame-Options": "SAMEORIGIN",
     });

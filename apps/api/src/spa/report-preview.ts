@@ -4,6 +4,7 @@ import { Hono, type Context } from "hono";
 import { decodeJwt } from "jose";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { ROLE_CLAIM } from "../auth/service-accounts.js";
+import { NAV_FRAME_DOCUMENT } from "./nav-frame.js";
 import type { Spa } from "./spa.js";
 
 export function loadReportPreview(folder: string, entry = "preview.html"): Spa {
@@ -47,6 +48,8 @@ export function reportPreviewHostRoutes(
   spa: Spa,
   framePolicy: string,
   pageSpa?: Spa,
+  /** The app's own build and the navigation frame's policy, for mb shell preview. */
+  app?: { spa: Spa; navPolicy: string },
 ) {
   const routes = new Hono();
   const credential = async (c: Context) => {
@@ -77,6 +80,9 @@ export function reportPreviewHostRoutes(
   for (const [path, build] of [
     ["/report-preview", spa],
     ["/page-preview", pageSpa],
+    // The app as people load it, static files alone, so mb shell preview draws
+    // its front page. The screens and their assets take a person's session only.
+    ["/app-preview", app?.spa],
   ] as const) {
     routes.get(path, async (c) => {
       const refused = await credential(c);
@@ -115,6 +121,15 @@ export function reportPreviewHostRoutes(
     if (refused) return refused;
     return c.html("<!doctype html><title>Report</title>", 200, {
       "Content-Security-Policy": framePolicy,
+      "X-Frame-Options": "SAMEORIGIN",
+    });
+  });
+  // The same constant document as GET /nav-frame, under the same policy.
+  routes.get("/app-preview/nav-frame", async (c) => {
+    const refused = await credential(c);
+    if (refused) return refused;
+    return c.html(NAV_FRAME_DOCUMENT, 200, {
+      ...(app !== undefined && { "Content-Security-Policy": app.navPolicy }),
       "X-Frame-Options": "SAMEORIGIN",
     });
   });
