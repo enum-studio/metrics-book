@@ -26,7 +26,7 @@ import type { OwnNav } from "../nav-contract/choice";
 import type { NavBrand, NavEntry, NavObject } from "../nav-contract/types";
 import { routeOf } from "../nav-host";
 import type { NavHost } from "../nav-templates/host";
-import type { Theme } from "../theme";
+import { useShownTheme, type Theme } from "../theme";
 import {
   type FrameContent,
   type IconShape,
@@ -41,6 +41,8 @@ import { noteStart } from "./hang";
 const DRAWS_WITHIN_MS = 2000;
 /** How long the frame may take to reach the script: its fonts load first. */
 const STARTS_WITHIN_MS = 10_000;
+// A frame, fonts or brand pictures that never arrive would leave the space empty.
+const LOADS_WITHIN_MS = 20_000;
 const TICK_MS = 100;
 
 /** Icons every script may draw beside those the object names. */
@@ -179,6 +181,8 @@ export function NavFrame({
 }) {
   const navigate = useNavigate();
   const theme = useThemeChoice();
+  // The person's own light or dark: mb.dark also says so for a dark navigation.
+  const shown = useShownTheme();
   const { brandError, look, fonts } = useFrameLook();
   const images = useQuery(imagesQuery(nav.brand)).data;
   const outer = useRef<HTMLIFrameElement>(null);
@@ -239,7 +243,7 @@ export function NavFrame({
         void navigate({ to: "/settings" });
         return;
       case "theme":
-        theme.choose(mb.dark ? "light" : "dark");
+        theme.choose(shown === "dark" ? "light" : "dark");
         return;
       case "fold":
         mb.fold(asked.id, asked.open);
@@ -291,6 +295,16 @@ export function NavFrame({
 
   const ready = fonts !== undefined && images !== undefined;
   const script = own.code.text;
+  const waiting = loads === 0 || !ready;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => {
+      now.current.onFail();
+    }, LOADS_WITHIN_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [waiting]);
   useEffect(() => {
     if (loads === 0 || !ready || look instanceof Error) return;
     const frame = outer.current;

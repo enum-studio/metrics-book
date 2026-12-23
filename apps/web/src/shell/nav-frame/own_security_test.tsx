@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { shellQuery, type Shell } from "../../pages/data";
 import { close, openAt, SHELL } from "../../pages/test-open";
 import { useDialogs } from "../dialog-test";
+import type { NavEntry, NavObject } from "../nav-contract/types";
+import type { NavHost } from "../nav-templates/host";
 import { meQuery } from "../theme";
 import { viewingQuery } from "../viewing";
 import { OWN, ownParts } from "./fixture";
@@ -15,13 +17,26 @@ import { forgetJudgement, hungBefore, noteStart } from "./hang";
  * (docs/specs/2026-12-23-parts-and-templates.md, D4).
  */
 
-const frames = vi.hoisted(() => ({ made: 0, loaded: 0 }));
+const frames = vi.hoisted(() => ({
+  made: 0,
+  loaded: 0,
+  given: undefined as undefined | { nav: NavObject; mb: NavHost },
+}));
 vi.mock("./frame", async () => {
   const { useState } = await import("react");
   frames.loaded += 1;
   return {
-    NavFrame: ({ onFail }: { onFail: () => void }) => {
+    NavFrame: ({
+      nav,
+      mb,
+      onFail,
+    }: {
+      nav: NavObject;
+      mb: NavHost;
+      onFail: () => void;
+    }) => {
       const [number] = useState(() => (frames.made += 1));
+      frames.given = { nav, mb };
       return (
         <button type="button" data-drawing={number} onClick={onFail}>
           Drawing
@@ -232,4 +247,61 @@ it("reads another tab's start as a hang only once it is old", () => {
   expect(hungBefore("script")).toBe(true);
   forgetJudgement();
   expect(hungBefore("another")).toBe(false);
+});
+
+it("folds a section of Guides, as every group the drawing is told is open", async () => {
+  await openAt("/", (client) => {
+    client.setQueryData(shellQuery.queryKey, {
+      ...shellWith(ownParts()),
+      guides: [
+        {
+          key: "start",
+          title: "Get started",
+          pages: [
+            {
+              path: "help/find-your-way",
+              title: "Find your way",
+              subtitle: "Where things are.",
+              screens: [],
+              reading_minutes: 2,
+              core: true,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const section = () => {
+    const find = (entries: readonly NavEntry[]): NavEntry | undefined =>
+      entries.reduce<NavEntry | undefined>(
+        (found, entry) =>
+          found ??
+          (entry.id === "guides:start" ? entry : find(entry.entries ?? [])),
+        undefined,
+      );
+    return find(frames.given?.nav.entries ?? []);
+  };
+  await expect.poll(() => section()?.open).toBe(true);
+  await change(() => {
+    frames.given?.mb.fold("guides:start", false);
+  });
+  await expect.poll(() => section()?.open).toBe(false);
+});
+
+it("draws ours when the shell cannot be read for a remembered drawing", async () => {
+  localStorage.setItem("mb-nav-template", "own:side:256");
+  await openAt("/", (client) => {
+    client.removeQueries({ queryKey: shellQuery.queryKey });
+    client
+      .getQueryCache()
+      .build(client, { queryKey: shellQuery.queryKey })
+      .setState({ status: "error", error: new Error("The shell is down.") });
+  });
+  await expect
+    .poll(() =>
+      document.querySelector(
+        "aside[aria-label=Navigation] [data-settings-link]",
+      ),
+    )
+    .not.toBeNull();
 });

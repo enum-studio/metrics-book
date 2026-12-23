@@ -228,6 +228,13 @@ def test_copy_records_its_source_and_check_notes_when_ours_changed(
 
     behind = [p for p in problems(page_project) if p.code == "shell.template_behind"]
     assert [p.severity for p in behind] == ["warning"]
+    # What the note says to run shows ours against theirs, and writes nothing.
+    theirs = path.read_bytes()
+    code, out = run("shell", "template", "copy", "side", "--dry-run", "--json")
+    assert code == 0
+    assert json.loads(out)["changed"] == []
+    assert f"-{COPY_HEAD}{'0' * 64}" in json.loads(out)["diff"]
+    assert path.read_bytes() == theirs
     # A note never stops a build.
     page_catalog_json(page_project)
 

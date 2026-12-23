@@ -187,6 +187,32 @@ it.each([
   60_000,
 );
 
+it("refuses a stylesheet of a package the brand does not pin", async () => {
+  await withNavFrame(
+    "document.body.append('Drawn');",
+    CONTENT,
+    async ({ drawing }) => {
+      const blocked = await drawing.evaluate(
+        () =>
+          new Promise<string>((done) => {
+            document.addEventListener(
+              "securitypolicyviolation",
+              (event) => {
+                done(event.blockedURI);
+              },
+              { once: true },
+            );
+            const link = document.createElement("link");
+            link.rel = "stylesheet";
+            link.href = "https://cdn.jsdelivr.net/npm/other@1.0.0/index.css";
+            document.head.append(link);
+          }),
+      );
+      expect(blocked).toContain("cdn.jsdelivr.net");
+    },
+  );
+});
+
 it("says when it has drawn, and not before", async () => {
   await withNavFrame(
     `document.body.append(document.createElement("div")); window.draw = () => { document.body.append("Drawn"); };`,

@@ -28,7 +28,12 @@ from metrics_book.project.parts import (
     own_template,
     screen_choices,
 )
-from metrics_book.project.scripts import SCRIPT_NAME, shell_scripts
+from metrics_book.project.scripts import (
+    SCRIPT_NAME,
+    oversize,
+    script_text,
+    shell_scripts,
+)
 from metrics_book.project.ui import LINK_KINDS, SECTIONS, ui_problems
 from metrics_book.semantic_rules.shell_scripts import COPY_HEAD, shipped_side_sha256
 
@@ -540,7 +545,8 @@ def _write_script(
     root = _root()
     file = f"shell/{name}.js"
     path = root / file
-    if os.path.lexists(path):
+    there = os.path.lexists(path)
+    if there and not dry_run:
         raise refuse(
             codes.SHELL_TEMPLATE_EXISTS,
             "A script of yours is never overwritten",
@@ -550,9 +556,17 @@ def _write_script(
         )
     if not dry_run:
         safe_write(root, path, content)
+    # A dry run over a script of theirs shows what ours would change in it. A
+    # link is never followed.
+    old: list[str] = []
+    if there and file in shell_scripts(root) and oversize(path) is None:
+        old = (script_text(path) or "").splitlines(True)
     diff = "".join(
         difflib.unified_diff(
-            [], content.decode().splitlines(True), fromfile="/dev/null", tofile=file
+            old,
+            content.decode().splitlines(True),
+            fromfile=file if old else "/dev/null",
+            tofile="ours" if old else file,
         )
     )
     add = f"parts:\n  nav:\n    template: {file}\n"
@@ -613,6 +627,7 @@ def template_copy(
     A copy stops getting our fixes, so try settings first. Its first line records
     what it was copied from, and mb check says when ours has changed since
     (shell.template_behind). Never overwrites a file and does not edit shell.yml.
+    With --dry-run over your copy, it prints what ours would change in it.
 
     Example: mb shell template copy side --dry-run --json
     """

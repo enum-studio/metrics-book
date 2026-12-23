@@ -65,7 +65,7 @@ import {
   useDarkRail,
   useNavigation,
 } from "./nav-host";
-import { navChoice, ownSize } from "./nav-contract/choice";
+import { navChoice, ownSize, type OwnNav } from "./nav-contract/choice";
 import { brandOf } from "./nav-contract/nav-object";
 import { BrandLink } from "./nav-templates/brand";
 import { CONTROL, ICON_ONLY, ITEM } from "./nav-templates/classes";
@@ -696,9 +696,26 @@ export function SideNav({ brand }: { brand: Brand }) {
 const TEMPLATE_KEY = "mb-nav-template";
 const TopNav = lazy(() => import("./nav-top"));
 // A project's own drawing, with the frame it runs in: only for one that has it.
-const OwnNavigation = lazy(() => import("./nav-frame/own"));
+// Code that does not load gives ours back, as a drawing that fails does.
+const OwnNavigation = lazy(() =>
+  import("./nav-frame/own").catch(() => ({
+    default: ({ brand, own }: { brand: Brand; own: OwnNav }) =>
+      own.place === "top" ? (
+        <TopNav brand={brand} />
+      ) : (
+        <SideNav brand={brand} />
+      ),
+  })),
+);
 const OwnMenu = lazy(() =>
-  import("./nav-frame/own").then(({ OwnMenu }) => ({ default: OwnMenu })),
+  import("./nav-frame/own").then(
+    ({ OwnMenu }) => ({ default: OwnMenu }),
+    () => ({
+      default: (props: { brand: Brand; own: OwnNav; edge: ReactNode }) => (
+        <NavContent brand={props.brand} compact={false} edge={props.edge} />
+      ),
+    }),
+  ),
 );
 
 /**
@@ -706,7 +723,7 @@ const OwnMenu = lazy(() =>
  * the next load holds the right space before the shell has answered.
  */
 export function DeskNav({ brand }: { brand: Brand }) {
-  const shell = useQuery(shellQuery).data;
+  const { data: shell, isError } = useQuery(shellQuery);
   const { template, own } = navChoice(shell);
   const kept =
     own === undefined ? template : `own:${own.place}:${String(own.size)}`;
@@ -722,7 +739,8 @@ export function DeskNav({ brand }: { brand: Brand }) {
       </Suspense>
     );
   const remembered = shell === undefined ? rememberedSpace() : undefined;
-  if (remembered?.size !== undefined)
+  // A shell that cannot be read leaves no script to draw with: ours then.
+  if (remembered?.size !== undefined && !isError)
     return <OwnSpace place={remembered.place} size={remembered.size} />;
   if ((remembered?.place ?? template) === "side")
     return <SideNav brand={brand} />;

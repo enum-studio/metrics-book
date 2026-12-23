@@ -189,7 +189,8 @@ as the section's front screen; who may not open it gets ours. `mb shell parts`
 lists what is chosen and what else can be, `mb help parts nav` the settings
 and rules. `mb check` refuses another name or choice (`shell.part_unknown`,
 `shell.setting_unknown`, `shell.part_choice`) and warns when fewer people may
-open a screen than see the section (`shell.screen_audience`).
+open a screen than see the section (`shell.screen_audience`) or when what it
+needs is off (`shell.screen_off`).
 
 Set how long the web app shows an answer it already read, after a reload or
 a return to the page, without asking the API again: `cache: {fresh_seconds:

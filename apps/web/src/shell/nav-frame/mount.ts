@@ -111,10 +111,12 @@ export function actOf(nav: NavObject, request: unknown): NavAct | undefined {
         : { do: "go", entry, tab: request.tab === true };
     }
     case "tool": {
+      // The list decides, also for a tool the object carries.
+      const name = FRAME_TOOLS.find((each) => each === request.id);
+      if (name === undefined) return undefined;
       // Ours to open in any navigation, so the object does not list them.
-      if (request.id === "settings") return { do: "settings" };
-      if (request.id === "theme") return { do: "theme" };
-      const tool = nav.tools.find(({ id }) => id === request.id);
+      if (name === "settings" || name === "theme") return { do: name };
+      const tool = nav.tools.find(({ id }) => id === name);
       return tool === undefined
         ? undefined
         : { do: "tool", tool, at: finite(request.at) ? request.at : 0 };
@@ -458,23 +460,35 @@ ${HEARD_PRESSES}
       context.sdk.theme.subscribe(apply);
     }};`;
 
+/** The stylesheet of one fontsource package at one version, as a brand pins it. */
+const PINNED_FONT =
+  /^(https:\/\/cdn\.jsdelivr\.net\/npm\/@fontsource(?:-variable)?\/[a-z0-9]+(?:-[a-z0-9]+)*@\d+\.\d+\.\d+\/)index\.css$/;
+
 /*
- * The policy of GET /nav-frame, written into the document too: the SDK's own
- * lets a script load libraries from a CDN, which this frame never may. A browser
- * holds a document to every policy it has.
+ * The policy of GET /nav-frame (apps/api/src/spa/nav-frame.ts), written into the
+ * document too: the SDK's own lets a script load libraries from a CDN, which this
+ * frame never may. A browser holds a document to every policy it has. No outside
+ * host, unless the brand pins a font: then that package's folder, slash and all.
  */
-const POLICY = [
-  "default-src 'none'",
-  "script-src 'unsafe-inline'",
-  "style-src https://cdn.jsdelivr.net 'unsafe-inline'",
-  "font-src https://cdn.jsdelivr.net data:",
-  "img-src data:",
-  "connect-src 'none'",
-  "frame-src 'none'",
-  "object-src 'none'",
-  "form-action 'none'",
-  "base-uri 'none'",
-].join("; ");
+function policy(look: FrameLook): string {
+  const pinned = [
+    ...new Set(
+      look.fonts.flatMap(({ href }) => PINNED_FONT.exec(href)?.[1] ?? []),
+    ),
+  ];
+  return [
+    "default-src 'none'",
+    "script-src 'unsafe-inline'",
+    ["style-src", "'unsafe-inline'", ...pinned].join(" "),
+    ["font-src", "data:", ...pinned].join(" "),
+    "img-src data:",
+    "connect-src 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join("; ");
+}
 
 /** The frame's document: the project's look, the kit and the script. */
 export function navDocument(script: string, look: FrameLook): string {
@@ -482,7 +496,7 @@ export function navDocument(script: string, look: FrameLook): string {
   // script runs in the frame's global scope, as a block's does. It runs a turn
   // after the frame has said it starts, so that word is out before a script
   // that never returns.
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>html,body{margin:0;height:100%;background:transparent;color:var(--mb-ink-secondary);font:400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text,system-ui,sans-serif)}</style>${frameHead(look)}</head><body><script>(() => {document.dispatchEvent(new Event("mb:start")); setTimeout(() => {const drawing = document.createElement('script'); drawing.textContent = ${json(script)}; document.body.append(drawing);});})()</script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy(look)}"><style>html,body{margin:0;height:100%;background:transparent;color:var(--mb-ink-secondary);font:400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text,system-ui,sans-serif)}</style>${frameHead(look)}</head><body><script>(() => {document.dispatchEvent(new Event("mb:start")); setTimeout(() => {const drawing = document.createElement('script'); drawing.textContent = ${json(script)}; document.body.append(drawing);});})()</script></body></html>`;
 }
 
 /** The SDK takes no host without a plugin of this name. This one answers nothing. */

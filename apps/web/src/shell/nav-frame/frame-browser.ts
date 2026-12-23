@@ -13,9 +13,9 @@ import type { FrameContent } from "./mount";
  * `__ORIGIN__` in the script is the server's, which notes what reaches it.
  */
 
-/** The policy GET /nav-frame answers with (apps/api/src/spa). */
+/** What GET /nav-frame answers for a brand that pins no font (apps/api/src/spa). */
 export const NAV_FRAME_POLICY =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src https://cdn.jsdelivr.net 'unsafe-inline'; font-src https://cdn.jsdelivr.net data:; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 
 export async function withNavFrame(
   script: string,

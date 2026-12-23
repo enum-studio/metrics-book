@@ -33,6 +33,8 @@ settings:
       top: { min: 40, max: 120, default: 56 }
     says: The width of a side drawing or the height of a top one, in px
 templates: [side, top, none]
+# Every name mb.tool takes. A tool only opens or shows something.
+tools: [search, alerts, help, new_section, settings, theme]
 own_template: shell/<name>.js
 outside: [viewing_bar, account, sample_notice, host_panels]
 rules:
@@ -109,7 +111,10 @@ script:
   press: >-
     mb.go, mb.tool, mb.fold, mb.compact and mb.team act only after a fresh press
     inside the frame, one act for one press, and only on an id, tool or team that
-    is in the object last sent. So call them from a click or key handler.
+    is in the object last sent (settings and theme are tools every object has
+    without listing them). So call them from a click or key handler. Offer a
+    choice such as the teams as buttons: a <select> held open may outlast its
+    press.
   fallback: >-
     Ours comes back when the script throws (any uncaught error or rejected
     promise, at any time) or has drawn nothing 2 seconds after it started: our
@@ -131,7 +136,9 @@ runtime:
       The navigation object below, plus settings {place, size, hide, order}.
       nav.place is side, top or menu, and nav.compact is true or false. An entry
       the person may not open is not in it. Draw label, title and count words as
-      given.
+      given, and a group's or page's entries only while its open is true. Nothing
+      you draw reaches past the frame, so a top drawing has no room for a menu
+      below itself.
   - call: mb.onNav(draw)
     says: >-
       Calls draw(Anfra.nav) now and again on every change, width and height
@@ -147,11 +154,16 @@ runtime:
   - call: mb.fold(id, open)
     says: Folds or unfolds a group, remembered for the person.
   - call: mb.compact(bool)
-    says: Narrows the navigation to icons, or back, remembered for the person.
+    says: >-
+      Narrows the navigation to icons, or back, remembered for the person. Only
+      with nav.place side.
   - call: mb.team(id)
     says: Chooses a team by the id in nav.teams, or "" for none.
   - call: mb.icon(name)
-    says: An SVG element for an icon name the object carries, hidden from screen readers.
+    says: >-
+      An SVG element, hidden from screen readers, for an icon name the object
+      carries, or chevron-down, chevron-right, chevrons-left, chevrons-right,
+      minus or users-round. Another name gives an empty one.
   - call: data-mb-entry="<id>"
     says: >-
       Set it on any element to make it a link to that entry: its address, its place
@@ -170,8 +182,10 @@ checks:
       or import, also not in a comment after code.
   - code: shell.template_literal
     says: >-
-      No colour, size, space, radius, shadow, font, weight or motion typed by
-      hand: use var(--mb-...).
+      No colour typed by hand, and no font size, space, radius, shadow, font,
+      weight or motion in a style property or attribute: use var(--mb-...). The
+      check does not read every way of writing CSS, so use the tokens there
+      too.
   - code: shell.template_class
     says: An mb- class is one of the kit's. Your own class names have no mb- prefix.
   - code: shell.template_behind

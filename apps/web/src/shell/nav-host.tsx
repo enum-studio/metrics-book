@@ -21,6 +21,7 @@ import {
 } from "react";
 import { isAppEntry } from "../apps/contract";
 import { metricQuery } from "../catalog/values/queries";
+import { guidesOf } from "../guides/types";
 import { inboxCountQuery } from "../inbox/data";
 import { badgeQuery, type Badge, type Shell } from "../pages/data";
 import {
@@ -298,6 +299,10 @@ export function useNavigation(
       `space:${viewer}:${id}`,
     ]),
     ["core:loose", `space:${viewer}:loose`],
+    ...guidesOf(shell).map(({ key }): [string, string] => [
+      `guides:${key}`,
+      `guides:${viewer}:${key}`,
+    ]),
   ];
   const stored = useRailPreferences(preferences.map(([, name]) => name));
   const open = Object.fromEntries([

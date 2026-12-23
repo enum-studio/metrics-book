@@ -17,8 +17,8 @@ this is built.
 
 Status: written for the maintainer's review, and changed after a general and a security
 review. P1, P2 and P3 are built on `feature/apps`. Of P4 a project's own drawing, its
-frame, its checks and `mb shell template` are built. `mb shell preview`, the tests of
-D8 and the browser measurements of D4 are not.
+frame, its checks and `mb shell template` are built, and D4 holds its measurements.
+`mb shell preview` and the tests of D8 are not built.
 
 ## The design on one page
 
@@ -231,7 +231,8 @@ and `size` always filled in. A project without a script gets the answer it got b
   puts ours of the same place, `side` or `top`, in its place and the person goes on
   working, until the script, person, access or view changes. The timer does not run
   while the page or the frame is hidden. Drawn means the body holds something with a
-  size. An administrator then reads one line: the project's navigation did not start,
+  size. Ours also stands when the frame, the fonts or the brand's pictures have not
+  arrived in 20 seconds. An administrator then reads one line: the project's navigation did not start,
   ours is shown, and `mb shell preview` says why. Everyone else just sees ours.
 - **An endless loop can freeze the tab.** In Chrome the frame runs apart and the page
   goes on; in Safari's engine the whole page freezes, timers and all. So the host notes
@@ -251,7 +252,8 @@ and `size` always filled in. A project without a script gets the answer it got b
   package's folder at its version, such as
   `https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.1.0/`. The CDN publishes
   what each package is asked for, so naming its host would let a script write to a
-  package of its author's.
+  package of its author's. The document the script runs in names the same outside
+  folders in a policy of its own.
 - **What can still leave.** The frame knows the names and counts of private apps. The
   file is reviewed with the project, and the threat model names what follows.
   Measured on 23 December 2026 in Chrome 159 and in Safari's engine on macOS 27, each
@@ -394,7 +396,8 @@ network calls.
 | `mb shell preview` | the pictures and the tests of D8. Not built yet |
 | `mb help parts nav` | the contract, settings and rules |
 
-Neither `template` command overwrites a file or edits `shell.yml`: both print the line
+With `--dry-run` over a copy that is there, `copy side` prints what ours would change
+in it. Neither `template` command overwrites a file or edits `shell.yml`: both print the line
 to add, and both take `--dry-run` and `--json`. Settings come before a copy: a copy
 stops getting our fixes, and the help says so.
 
@@ -406,14 +409,15 @@ stops getting our fixes, and the help says so.
 | `shell.part_choice` | a choice the part does not have, such as `nav: {off: true}` | refused, with the choices |
 | `shell.template_missing` | no such file, a link, over 262144 bytes, or not UTF-8 | refused |
 | `shell.template_unsafe` | `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `RTCPeerConnection`, `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie` or `import` in it, comments that start a line apart | refused |
-| `shell.template_literal`, `shell.template_class` | a typed colour or size; an `mb-` class we lack | refused, with the token or class |
+| `shell.template_literal`, `shell.template_class` | a typed colour, or a typed size in a style property or attribute; an `mb-` class we lack | refused, with the token or class |
 | `shell.template_behind` | the first line of a copy names another hash than our shipped drawing has | noted |
 | `codeowners.coverage` | `shell/` has a script and no owner | warned |
 
-These read `shell/*.js` alone, never `blocks/`, so no existing project starts failing.
-They help the maker. The frame and its policy are the boundary.
 | `shell.screen_audience` | fewer people may open the replacement than see the section | warned |
 | `shell.screen_off` | the section, or the pages or apps the screen needs, is off | warned |
+
+The `shell.template_*` checks read `shell/*.js` alone, never `blocks/`. They help the
+maker. The frame and its policy are the boundary.
 
 ## Security
 
