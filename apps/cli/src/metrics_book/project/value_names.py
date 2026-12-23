@@ -25,6 +25,23 @@ _ACRONYM = re.compile(
 )
 
 
+def split_names(
+    entries: Mapping[str, Any],
+) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """One field's `value_names` as the names a person reads and the other words
+    people use for some of the values, each by stored value. An entry is a name,
+    or {name, also_called}."""
+    names: dict[str, str] = {}
+    also_called: dict[str, list[str]] = {}
+    for value, entry in entries.items():
+        if isinstance(entry, str):
+            names[value] = entry
+            continue
+        names[value] = entry["name"]
+        also_called[value] = list(entry["also_called"])
+    return names, also_called
+
+
 def value_name(value: str, field: str, names: ValueNames) -> str:
     """The project's own name for the value, else Yes or No for true or false,
     else a code in title case, else the value as it is, as an id and a masked

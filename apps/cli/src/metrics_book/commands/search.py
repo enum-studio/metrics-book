@@ -18,6 +18,7 @@ KINDS = (
     "report",
     "page",
     "entity",
+    "block",
     "model",
     "column",
     "source",

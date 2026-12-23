@@ -33,7 +33,7 @@
       }
     },
     "value_names": {
-      "description": "What a person reads for a field's stored values, as model.field: {value: Name}. Names are plain text of up to 40 characters. A value left out that is a code, such as gift_card, reads Gift Card on its own, and true and false read Yes and No. Filters, queries, links and CSV keep the stored value. Everyone who may query the field gets the whole list, also a value with no rows yet.",
+      "description": "What a person reads for a field's stored values, as model.field: {value: Name}. Names are plain text of up to 40 characters. Where people call a value something else, write {name: Meta Ads, also_called: [Facebook]} instead of the name: search finds it by those words too, and nothing draws them. A value left out that is a code, such as gift_card, reads Gift Card on its own, and true and false read Yes and No. Filters, queries, links and CSV keep the stored value. Everyone who may query the field gets the whole list, also a value with no rows yet.",
       "type": "object",
       "propertyNames": {
         "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
@@ -44,10 +44,24 @@
         "maxProperties": 200,
         "propertyNames": { "minLength": 1 },
         "additionalProperties": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40,
-          "pattern": "^[^\\s\\x00-\\x1f\\x7f]([^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f])?$"
+          "anyOf": [
+            { "$ref": "#/$defs/value_word" },
+            {
+              "type": "object",
+              "required": ["name", "also_called"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "$ref": "#/$defs/value_word" },
+                "also_called": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 10,
+                  "uniqueItems": true,
+                  "items": { "$ref": "#/$defs/value_word" }
+                }
+              }
+            }
+          ]
         }
       }
     },
@@ -133,6 +147,12 @@
     }
   },
   "$defs": {
+    "value_word": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^[^\\s\\x00-\\x1f\\x7f]([^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f])?$"
+    },
     "rows": {
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/name" },

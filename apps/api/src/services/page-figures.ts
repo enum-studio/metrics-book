@@ -14,6 +14,7 @@ import {
   type MaskingAudit,
 } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
+import { withoutWords } from "./block-about.js";
 import type { ReadPool } from "./catalog.js";
 import type { Queryable } from "./freshness.js";
 import { readRunsInForce } from "./lineage-flags.js";
@@ -502,11 +503,14 @@ const readableSections = (
         return [block];
       // Dropping just the hidden term would reveal its contribution in the residual.
       if (block.waterfall) return [];
-      const kept = Object.fromEntries(
-        Object.entries(block).map(([kind, inputs]) => [
-          kind,
-          withoutHidden(inputs, shown),
-        ]),
+      // It loses a figure here, so also the words written for all of them.
+      const kept = withoutWords(
+        Object.fromEntries(
+          Object.entries(block).map(([kind, inputs]) => [
+            kind,
+            withoutHidden(inputs, shown),
+          ]),
+        ),
       );
       return Object.values(kept).some(
         ({ metrics, columns }) =>
