@@ -65,7 +65,7 @@ def test_list_names_each_app_and_who_opens_it(root: Path) -> None:
     assert row["name"] == "purchasing"
     assert row["screens"] == ["orders"]
     assert row["opened_by"] == ["buyer", "viewer"]
-    assert row["served"] is False
+    assert row["served"] is True
     assert row["file"] == "apps/purchasing.yml"
 
 
@@ -77,7 +77,19 @@ def test_list_without_apps_says_where_one_is_declared(root: Path) -> None:
     assert "apps/<name>.yml" in text
 
 
-def test_show_says_who_can_do_what_and_that_nothing_is_served(root: Path) -> None:
+@pytest.mark.parametrize("off", ["apps", "pages"])
+def test_an_app_is_not_served_while_its_section_is_off(root: Path, off: str) -> None:
+    ui = {"ui": {"sections": {"off": [off]}}}
+    (root / "shell.yml").write_text(yaml.safe_dump(ui))
+
+    assert [row["served"] for row in run("list")["apps"]] == [False]
+    assert run("show", "purchasing")["served"] is False
+    text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
+    assert "In the sidebar (off in shell.yml): not listed in shell.yml" in text
+    assert "turns apps off" in CliRunner().invoke(app, ["apps", "list"]).stdout
+
+
+def test_show_says_who_can_do_what_and_what_is_not_served(root: Path) -> None:
     (root / "shell.yml").write_text(
         yaml.safe_dump(
             {
@@ -95,8 +107,8 @@ def test_show_says_who_can_do_what_and_that_nothing_is_served(root: Path) -> Non
     )
 
     document = run("show", "purchasing")
-    assert document["not_served"] == ["screens", "reads"]
-    assert document["served"] is False
+    assert document["not_served"] == ["reads"]
+    assert document["served"] is True
     assert document["sidebar"] == [{"group": "Supply", "screen": "orders"}]
     assert document["app"]["permissions"]["configure"]["roles"] == []
 
@@ -107,6 +119,8 @@ def test_show_says_who_can_do_what_and_that_nothing_is_served(root: Path) -> Non
     )
     assert "Change the settings: nobody  [configure]" in text
     assert "Governed numbers it may read (not served yet):" in text
+    assert "Screens:" in text
+    assert "In the sidebar: Supply (orders)" in text
 
 
 def test_show_refuses_an_unknown_app_with_the_nearest(root: Path) -> None:

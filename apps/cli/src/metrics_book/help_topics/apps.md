@@ -2,8 +2,9 @@
 
 An app is a tool with its own page and backend, declared in `apps/<name>.yml`.
 The project says which screens it has, what a person can do there and which roles
-may. This version checks and compiles the file. It opens no app yet: every
-contract below is "not served yet" in `mb apps show`.
+may. An app opens in the web app, in a frame on its own origin. `mb apps show`
+marks each contract below that this version checks and does not run as "not
+served yet".
 
 `access/apps.yml` is something else: the project's own frontends that sign
 people in with OAuth. A file under `semantic/apps/` is an HTML app with no backend.
@@ -72,8 +73,19 @@ instead. A text column named like personal data (`email`, `phone`, `address`,
 A dimension with a policy tag is no key or filter without `unmask: [<tag>]`.
 
 `shell.yml` lists an app in a group, as it lists a page. `{app: purchasing}` is
-every screen the reader may open, and `{app: purchasing, screen: orders}` is one.
-The sidebar leaves both out until apps are served.
+the first screen the reader may open, and `{app: purchasing, screen: orders}` is one.
+The sidebar shows them to people who hold the permission, and to nobody else.
+`mb shell sections off apps` turns all apps off. Without `pages` there are none either.
+
+What works now: the screens; `mb.token()`, with the person's name, address,
+permissions and the listed `attributes`; `mb.records` for the listed `records`;
+`mb.open` for the listed `links` that the person may see; and `mb.can`, `mb.title`,
+`mb.path`, `mb.unsaved` and `mb.notice`. Not yet: `opens`, `operations`, `actions`,
+`reads`, `provides`, `views`, `feeds`, `work`, and pausing an app.
+
+The app's page says hello before its `load` event ends: it posts
+`{type: "mb.hello", contract: "trial-1"}` to its parent window and gets one port
+back. Its server names Metrics Book in `frame-ancestors`.
 
 Cerbos decides with three policies: `app` (`open`), `app_permission` (`hold`) and
 `app_service` (`set_work`, `list_people`, `read`). A project from before them

@@ -20,8 +20,10 @@ this is built.
 Status: written for the maintainer's review, and changed after a general and a
 security review of the design. Built so far: the project side of step B1 without pausing,
 which is the file, its checks, policies and catalog, and `mb apps list` and `show`
-([decisions](../decisions/apps.md)), and the api's half of B2: the token, the apps in
-`/shell`, the page's policy, `APP_ORIGINS` and the cookie's name.
+([decisions](../decisions/apps.md)); and of B2 the token, the frame and the bridge with
+`can`, `title`, `path`, `unsaved`, `notice`, `open` for pages, `records` and `token`. An app
+opens in the web app. Not built of B2: `/brand/app.css`, the development address and the
+table of visits.
 
 ## The design on one page
 

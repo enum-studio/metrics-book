@@ -35,7 +35,7 @@
                 {
                   "type": "object",
                   "additionalProperties": false,
-                  "description": "An app declared in apps/<name>.yml: every screen the reader may open, or the one screen it names.",
+                  "description": "An app declared in apps/<name>.yml: the first of its screens the reader may open, or the one it names.",
                   "properties": {
                     "app": {
                       "type": "string",

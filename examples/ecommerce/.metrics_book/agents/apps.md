@@ -5,9 +5,12 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
 
 `mb help apps` has every key, with an example. What is easy to get wrong:
 
-- This version checks and compiles `apps/<name>.yml` and opens no app. Do not
-  tell a person that an app works because `mb check` passes. `mb apps show <name>`
-  marks each contract "not served yet".
+- This version opens an app's screens in the sidebar, gives its page a token, the
+  listed record types and the listed pages. It checks every other contract and does not
+  run it: `mb apps show <name>` marks those "not served yet". Do not tell a person that
+  an app works because `mb check` passes: nothing here asks the app itself.
+- The app's page says hello to the shell before its `load` event ends, and its answers
+  name Metrics Book in `frame-ancestors`. Otherwise the shell says it isn't answering.
 - `apps/<name>.yml` is an app with its own backend. `access/apps.yml` is a
   frontend that signs people in with OAuth. `semantic/apps/` holds HTML apps.
 - A line in `permissions` gives a role a right. Name the roles and what each one

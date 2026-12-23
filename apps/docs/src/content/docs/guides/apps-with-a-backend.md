@@ -5,7 +5,19 @@ description: Declare a tool that has its own backend, who may use it and what ea
 
 A company also needs tools to act on its numbers, such as one to order stock or approve an invoice. You declare such a tool in one file, `apps/<name>.yml`. The file says which screens the app has, what a person can do there and which roles may.
 
-This version checks the file, compiles it and shows it with `mb apps`. It does not open an app yet: nothing appears in the sidebar, and no token or number reaches the app.
+An app you list in `shell.yml` stands in the sidebar for the people who may use it, and opens in a frame on its own origin. Its backend can ask who the person is and what they may do there.
+
+## What works in this version
+
+| Works now | Checked, but not run yet |
+|---|---|
+| The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
+| A token that says who the person is, what they may do and the `attributes` you list | Governed numbers for the app (`reads`) |
+| The record types under `records` | Live columns and views on a page (`provides`, `views`) |
+| Opening the pages under `links`, for a person who may see them | Tables the app gives back (`feeds`), and `work` |
+| | Opening the app from a page (`opens`), and pausing an app |
+
+`mb apps show` marks the second column.
 
 ## Declare an app
 
@@ -42,6 +54,26 @@ A permission is something a person can do, in words a manager would use.
 
 A person who holds none of an app's permissions cannot open it. [Access policies](/docs/guides/access-policies/) decide this in Cerbos, with the policies `app.yaml`, `app_permission.yaml` and `app_service.yaml`.
 
+## Show it in the sidebar
+
+```yaml
+# shell.yml
+groups:
+  - name: Supply
+    pages:
+      - {app: purchasing, screen: orders}
+```
+
+`{app: purchasing}` without a screen opens the first screen the person may use. To turn every app off, run `mb shell sections off apps`. With the `pages` section off there are no apps either.
+
+## Make the app's page ready
+
+- Its server allows the frame: `Content-Security-Policy: frame-ancestors https://metrics.example.com`, with the address of your Metrics Book.
+- Its page sends `{type: "mb.hello", contract: "trial-1"}` to its parent window before the page's `load` event ends, and gets one message port back. A page that says nothing for 10 seconds is shown as not answering.
+- It asks for a token over that port each time it calls its backend. A token lives one minute. The backend checks it with the keys at `/api/auth/jwks`: type `mb-app+jwt`, your Metrics Book address as the issuer and the app's own origin as the audience.
+
+One person's apps may ask for 120 tokens a minute. The operator can change that with [`MB_APP_TOKENS_PER_MINUTE`](/docs/deploy/vm/#app-token-allowance).
+
 ## Give a staging stack its own app
 
 The file names the production origin. Another deployment, such as staging, names its own in `APP_ORIGINS`, beside `PUBLIC_BASE_URL`:
@@ -59,7 +91,7 @@ mb apps list
 mb apps show purchasing
 ```
 
-`mb apps show` lists each permission with its roles, then each part of the file. It marks what this version does not serve yet.
+`mb apps show` lists each permission with its roles, then each part of the file. It marks what this version does not run yet.
 
 ## Add it to an existing project
 

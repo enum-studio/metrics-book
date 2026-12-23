@@ -17,12 +17,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Added**
 
 - A connection signs in to more services: with a key in the address (`query`), an id and a secret traded for a token (`client_credentials`), a token signed with a private key (`jwt`) or a refresh token that stays the same (`refresh_token`). It may name up to eight secrets. `mb connections test` shows the requests a connection would send, from made-up secrets, and sends nothing. `mb help connections` explains every setting
-- A project can declare an app with its own backend in `apps/<name>.yml`: its screens, what a person can do there and which roles may. `mb check` and `mb build` refuse a wrong file, `mb apps list` and `mb apps show` read it, and `mb help apps` explains every key. An app opens in the navigation, in a frame on its own origin, for the people one of its permissions names. [Apps with their own backend](/docs/guides/apps-with-a-backend/)
+- A project can declare an app with its own backend in `apps/<name>.yml`: its screens, what a person can do there and which roles may. `mb check` and `mb build` refuse a wrong file, `mb apps list` and `mb apps show` read it, and `mb help apps` explains every key. An app opens in the navigation, in a frame on its own origin, for the people one of its permissions names. `mb shell sections off apps` turns them all off. [Apps with their own backend](/docs/guides/apps-with-a-backend/)
 - A deployment can give an app another origin than its file with `APP_ORIGINS`, such as one for staging. The api refuses to start on an app at its own host, on two apps with one origin and on a name the project does not declare
 
 **Security**
 
-- Over https the session cookie is now `__Host-better-auth.session_token`, which no other host of your domain can set. It was `__Secure-better-auth.session_token`
+- Over https the session cookie is now `__Host-better-auth.session_token`, which no other host of your domain can set. It was `__Secure-better-auth.session_token`. A cookie whose name is not plain ASCII is dropped before anything reads it, so none can pass for ours
 - The web app's screens send `Cross-Origin-Opener-Policy: same-origin`, so a window that another site or an app opened has no hold on them. Sign-in and consent stay as they were, for clients that open them in a window
 
 **Changed**

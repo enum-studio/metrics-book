@@ -14240,8 +14240,12 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **Who decides.** Cerbos: `open` on the `app` and `hold` on each `app_permission`, on
   each token. A person who holds no permission may not open the app. Cerbos or the audit
   log failing gives 503 and no token.
+- **How often.** A person's apps get 120 tokens a minute together
+  (`MB_APP_TOKENS_PER_MINUTE`), counted before Cerbos is asked. The first refusal of a
+  minute is recorded and the rest are not.
 - **What a refusal says.** An app the person may not open answers with the bytes, the one
-  Cerbos question and the one audit row of a name that does not exist. A token asked for
+  Cerbos question, about every app of the project, and the one audit row of a name that does
+  not exist. A token asked for
   another person's page is refused before the app is looked at, so it says nothing of
   the app either.
 - **What it holds.** The person's id, address and name, the permissions they hold, and only
@@ -14273,9 +14277,9 @@ Residual risks:
 - An app that is taken over can do in its own backend what the people who open it may do
   there, and reads their name, address and asked-for values. Removing its file ends its
   tokens at the next deploy. Pausing one at once is not built yet.
-- A person who may open an app reads in the shell's answer the names of the actions, record
-  types and pages its file lists, and the words of its permissions, also of those they do
-  not hold. It never says which roles hold them.
+- A person who may open an app reads in the shell's answer the names of the actions and record
+  types its file lists, and the words of its permissions, also of those they do not hold. It
+  never says which roles hold them, and names only the pages the person may open.
 - There is one audit row per token, not per visit, until the table of visits exists.
 
 Tests: `rest/apps_security_test.ts`, `access/app-origins_security_test.ts`,

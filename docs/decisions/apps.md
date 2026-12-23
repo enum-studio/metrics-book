@@ -7,7 +7,9 @@ design. This page holds the decisions of the parts that are built.
 
 Built so far: the file, its checks, its policies, the compiled catalog, and
 `mb apps list` and `show`. In the api: the token, the apps in `/shell`, the page's
-`frame-src` and `APP_ORIGINS`.
+`frame-src` and `APP_ORIGINS`. In the web app: the frame, the bridge and the entries in
+the navigation. An app opens. What it accepts, reads, feeds and tells people of its work is
+checked and not run.
 
 ## Decision
 
@@ -60,8 +62,21 @@ Built so far: the file, its checks, its policies, the compiled catalog, and
   operator sets it, and it passes the rules of the file.
 - **One audit row per token, for now.** One per visit needs the table `app_visit`, and a
   migration. `recordVisit` in `apps/api/src/services/apps.ts` is where it will be asked.
-- **`/apps/*` belongs to the section `pages`.** A section of its own changes the shell's
-  schema, the CLI and the web app together, and has not been needed.
+- **`/apps/*` is the section `apps`, and goes off with `pages` too.** Its entries stand in
+  the groups of pages. A project that turned its pages off before there were apps would
+  otherwise get a screen from an upgrade. Off means no entry, no card, 404 and no token.
+- **A name nobody may open costs what an unknown one does.** Each token asks Cerbos about
+  every app of the project, so a long answer says nothing. Stops being right when a project
+  has so many apps that the question is slow.
+- **Tokens have a limit a person, 120 a minute over all apps.** The operator sets
+  `MB_APP_TOKENS_PER_MINUTE`. It is counted under the id `app_token:<person>` in the bucket
+  of the queries, as downloads are, because a bucket of its own needs a migration.
+- **The document loads again once when its policy blocks an app.** The menu follows an
+  access change at once and the policy cannot. The tab remembers the origin and version it
+  did that for, and never forgets them, so an app cannot make it go round.
+- **A page says hello before its `load` event ends.** The shell cannot tell a late hello
+  from the next page's early one. Where the browser reports a closed port, a late page
+  loses its port when it goes.
 
 ## Left for a later step
 
@@ -71,7 +86,7 @@ now would be a refusal with no way out.
 
 ## When this stops being right
 
-- When the first app opens in the web app: `mb apps show` must stop saying "not served
-  yet".
+- When a contract is run: `SERVED` in `commands/apps.py` gains it, or `mb apps show` keeps
+  saying "not served yet".
 - When a permission takes a `policy:` of its own, the schema gains the key.
 - When `contract: 1` is released, `CONTRACTS` in `project/app_files.py` gains it.

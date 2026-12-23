@@ -20,11 +20,13 @@ from metrics_book.project.app_files import (
     load_app_files,
 )
 from metrics_book.project.pages import load_shell
+from metrics_book.project.ui import default_ui
 
 app = typer.Typer(
     help=(
         "List the project's apps with their own backend, and show who can do what "
-        "in one. This version checks and compiles the files and opens no app yet."
+        "in one. An app opens in the web app's sidebar. Actions, governed reads, "
+        "live values, feeds and work are checked and not served yet."
     )
 )
 CODES = (
@@ -35,8 +37,8 @@ CODES = (
     codes.FILESYSTEM,
 )
 NOT_SERVED = "not served yet"
-# Every contract of the file but its permissions, and what each one is. None of
-# them runs in this version; a step that serves one takes it out of this list.
+OFF = "off in shell.yml"
+# Every contract of the file but its permissions, and what each one is.
 CONTRACTS = {
     "screens": "Screens",
     "opens": "Opened from a page or another app",
@@ -50,6 +52,8 @@ CONTRACTS = {
     "feeds": "Feeds the warehouse",
     "work": "Work it tells people about",
 }
+# The contracts this version runs. A step that serves another one adds it here.
+SERVED = ("screens", "records", "links")
 
 
 def _root() -> Path:
@@ -73,7 +77,7 @@ def _apps(root: Path) -> tuple[AppFile, ...]:
 
 
 def _places(root: Path, name: str) -> list[dict[str, object]]:
-    """Where shell.yml lists the app: the group, and the screen or None for all."""
+    """Where shell.yml lists the app: the group, and the screen, None for its first."""
     try:
         groups = load_shell(root).get("groups", [])
     except ProjectError as error:
@@ -84,6 +88,15 @@ def _places(root: Path, name: str) -> list[dict[str, object]]:
         for entry in group["pages"]
         if isinstance(entry, dict) and entry.get("app") == name != GOALS
     ]
+
+
+def _served(root: Path) -> bool:
+    """Whether the web app opens apps; ui in shell.yml can turn that off."""
+    try:
+        ui = default_ui(load_shell(root).get("ui"))
+    except ProjectError as error:
+        raise project_unusable(error, field="shell.yml") from error
+    return bool(ui["enabled"]) and not {"apps", "pages"} & {*ui["sections"]["off"]}
 
 
 def _permission_line(name: str, permission: dict[str, Any]) -> str:
@@ -98,7 +111,7 @@ def _permission_line(name: str, permission: dict[str, Any]) -> str:
 
 
 def _contract_lines(key: str, entries: Any) -> list[str]:
-    lines = [f"{CONTRACTS[key]} ({NOT_SERVED}):"]
+    lines = [CONTRACTS[key] + ("" if key in SERVED else f" ({NOT_SERVED})") + ":"]
     if isinstance(entries, list):
         return [*lines, *(f"  {name}" for name in entries)]
     for name, entry in entries.items():
@@ -117,9 +130,10 @@ def _contract_lines(key: str, entries: Any) -> list[str]:
     return lines
 
 
-def _text(shown: dict[str, Any], places: list[dict[str, object]]) -> str:
+def _text(shown: dict[str, Any], places: list[dict[str, object]], opens: bool) -> str:
     listed = ", ".join(
-        f"{place['group']} ({place['screen'] or 'every screen'})" for place in places
+        f"{place['group']} ({place['screen'] or 'its first screen'})"
+        for place in places
     )
     lines = [
         f"{shown['label']}  {shown['name']}",
@@ -138,7 +152,8 @@ def _text(shown: dict[str, Any], places: list[dict[str, object]]) -> str:
             if shown.get("attributes")
             else []
         ),
-        f"In the sidebar ({NOT_SERVED}): {listed or 'not listed in shell.yml'}",
+        f"In the sidebar{'' if opens else f' ({OFF})'}: "
+        f"{listed or 'not listed in shell.yml'}",
         "",
         "Who can do what:",
         *(
@@ -162,6 +177,7 @@ def list_apps(json_output: JsonOption = False) -> None:
     Example: mb apps list --json
     """
     root = _root()
+    opens = _served(root)
     rows: list[dict[str, object]] = []
     lines: list[str] = []
     for each in _apps(root):
@@ -179,7 +195,7 @@ def list_apps(json_output: JsonOption = False) -> None:
                 "contract": shown["contract"],
                 "screens": list(shown["screens"]),
                 "opened_by": roles,
-                "served": False,
+                "served": opens,
                 "file": f"{FOLDER}/{each.name}.yml",
             }
         )
@@ -192,7 +208,12 @@ def list_apps(json_output: JsonOption = False) -> None:
         "apps list",
         Result(details={"apps": rows}),
         json_output=json_output,
-        text=f"{text}\n\nApps are {NOT_SERVED}: mb check and mb build read them."
+        text=text
+        + (
+            ""
+            if opens
+            else "\n\nThe web app opens none of them: ui in shell.yml turns apps off."
+        )
         if rows
         else f"No apps. Declare one in {FOLDER}/<name>.yml; see mb help apps.",
     )
@@ -203,7 +224,8 @@ def list_apps(json_output: JsonOption = False) -> None:
 def show(name: str, json_output: JsonOption = False) -> None:
     """Show who can do what in an app, and what it reads, feeds and accepts.
 
-    `not_served` lists the contracts this version checks and does not run.
+    `served` says whether the web app opens apps, which ui in shell.yml can turn
+    off. `not_served` lists the contracts this version checks and does not run.
 
     Example: mb apps show purchasing --json
     """
@@ -222,17 +244,20 @@ def show(name: str, json_output: JsonOption = False) -> None:
         )
     shown = compiled_app(apps[name])
     places = _places(root, name)
+    opens = _served(root)
     emit(
         "apps show",
         Result(
             details={
                 "app": shown,
                 "sidebar": places,
-                "served": False,
-                "not_served": [key for key in CONTRACTS if shown.get(key)],
+                "served": opens,
+                "not_served": [
+                    key for key in CONTRACTS if key not in SERVED and shown.get(key)
+                ],
                 "file": f"{FOLDER}/{name}.yml",
             }
         ),
         json_output=json_output,
-        text=_text(shown, places),
+        text=_text(shown, places, opens),
     )
