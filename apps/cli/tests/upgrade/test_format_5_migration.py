@@ -27,8 +27,10 @@ from metrics_book.upgrade.format_5 import (
     OLD_DATABASE,
     OVERLAY,
     ROWS_LOST,
+    SECRETS_IN_ENV,
     SECRETS_IN_INFISICAL,
     SECRETS_LEFT,
+    SECRETS_UNREAD,
     SQL_RULE,
     describe,
     migrate,
@@ -279,7 +281,7 @@ def test_each_stored_name_that_would_stop_the_build_is_listed_with_its_command(
     assert {each.value for each in refused.value.refusals} == {name for _, name in left}
 
 
-def test_every_secret_name_format_5_dropped_is_known_to_the_migration() -> None:
+def test_no_secret_name_the_migration_calls_old_is_still_declared() -> None:
     declared = {
         (container, secret.name)
         for secret in read_entries(CORE_MANIFEST, core=True)
@@ -306,16 +308,37 @@ def test_an_infisical_project_is_told_to_clear_its_folders(root: Path) -> None:
     ]
 
 
-def test_a_file_sops_did_not_write_is_left_to_the_check(root: Path) -> None:
+def test_an_env_project_is_told_to_provision_again_before_it_deletes(
+    root: Path,
+) -> None:
     with_warehouse(root, POSTGRES)
-    with_provider(root, "sops")
-    (root / "secrets").mkdir(exist_ok=True)
-    (root / "secrets/jobs.enc.yaml").write_text("WAREHOUSE_DATABASE_URL: plain\n")
+    with_provider(root, "env")
 
     report = migrate(root)
 
     assert report is not None
     assert report["secrets_left"] == []
+    assert report["notices"] == [ROWS_LOST, SECRETS_IN_ENV, DELIVERY, OLD_DATABASE]
+
+
+@pytest.mark.parametrize(
+    "content", [b"WAREHOUSE_DATABASE_URL: synthetic\n", b"A: synthetic\xff\n"]
+)
+def test_a_secrets_file_it_cannot_read_is_named_and_never_quoted(
+    root: Path, content: bytes
+) -> None:
+    with_warehouse(root, POSTGRES)
+    with_provider(root, "sops")
+    (root / "secrets").mkdir(exist_ok=True)
+    (root / "secrets/jobs.enc.yaml").write_bytes(content)
+    stored(root, "anfra", "PGPASSWORD")
+
+    report = migrate(root)
+
+    assert report is not None
+    assert [left["name"] for left in report["secrets_left"]] == ["PGPASSWORD"]
+    assert SECRETS_UNREAD + "secrets/jobs.enc.yaml" in report["notices"]
+    assert "synthetic" not in json.dumps(report)
 
 
 @pytest.mark.parametrize("number", [1, 2, 3, 4])

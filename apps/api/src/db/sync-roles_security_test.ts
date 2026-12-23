@@ -313,15 +313,25 @@ it("an old volume's export reader loses its login and password at the next start
        from pg_authid where rolname = $1`,
       [EXPORT_READER],
     );
-  // The password is this run's random hex, so it needs no quoting.
-  await admin.query(`alter role ${EXPORT_READER} login password '${password}'`);
+  const lock = "hashtextextended('metrics_book.provision.sync_roles',0)";
   try {
-    // The login works: only the missing CONNECT stops it.
-    await expect(
-      connect(syncUrl(EXPORT_READER, "metrics_book"), (client) =>
-        client.query("select 1"),
-      ),
-    ).rejects.toMatchObject({ code: "42501" });
+    // The server's healthcheck replays the script too; it waits until the login
+    // has been seen to work.
+    await admin.query(`select pg_advisory_lock(${lock})`);
+    try {
+      // The password is this run's random hex, so it needs no quoting.
+      await admin.query(
+        `alter role ${EXPORT_READER} login password '${password}'`,
+      );
+      // The login works: only the missing CONNECT stops it.
+      await expect(
+        connect(syncUrl(EXPORT_READER, "metrics_book"), (client) =>
+          client.query("select 1"),
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await admin.query(`select pg_advisory_unlock(${lock})`);
+    }
     provision();
     expect((await roles()).rows).toEqual([
       { rolcanlogin: false, has_password: false },

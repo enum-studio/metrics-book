@@ -56,17 +56,17 @@ A deployment that sets `MB_DELIVERY_ROLES=sync_postgres` does not start. A perso
 
 ### Every project
 
-**Before the build, a person removes the secret names this version no longer has.** `mb check` and `mb build` refuse a stored name the version does not know, and anfra does not start with one. `mb upgrade` reads names only, never a value, and removes none itself.
+**A person removes the secret names this version no longer has.** When to do it depends on the project's secrets provider. `mb upgrade` reads names only, never a value, and removes none itself.
 
-- With `sops`, `secrets_left` lists each name with its container and the exact command. Run each one, then commit the changed files with the upgrade:
+- With `sops`, remove them before the build: `mb check` and `mb build` refuse a stored name the version does not know, and anfra does not start with one. `secrets_left` lists each name with its container and the exact command. A notice names each secrets file it could not read. Run each command, then commit the changed files with the upgrade:
 
   ```bash
   mb secrets remove WAREHOUSE_DATABASE_URL --container jobs
   ```
 
   The commit before the upgrade still holds the old encrypted files. That is your copy for going back.
-- With Infisical, copy the old names somewhere safe, then delete them from the folders `/jobs`, `/serve_init` and `/anfra`. `mb secrets check` names each one that is left.
-- With `env`, remove them from the platform's environment.
+- With Infisical, remove them just before you deploy the new version, and not sooner: the version you run needs them if it restarts. Copy their values somewhere safe, then delete them from the folders `/jobs`, `/serve_init` and `/anfra`. The new version does not start with one left in `/serve_init` or `/anfra`.
+- With `env`, remove them when you deploy. First run the new version's `mb secrets provision` with the `--host-env` and `--compose-override` paths you used before, and with `--enable-delivery` if you use it. It writes the override without the old names. Then delete their lines from the host file. In the other order Compose refuses to start, because the old override still asks for them. In the host file each name starts with its container, as in `JOBS_WAREHOUSE_DATABASE_URL`, `SERVE_INIT_WAREHOUSE_READER_DATABASE_URL` and `ANFRA_PGPASSWORD`. If you set the variables on a platform and use no override, delete them there.
 
 | Container | Names |
 |---|---|

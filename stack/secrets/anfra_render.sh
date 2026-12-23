@@ -3,7 +3,7 @@ set +x
 set -euo pipefail
 
 # anfra reads the marts from files, so it needs no warehouse or cloud login. One left
-# in its environment, in any letter case or as a sidecar override, stops here.
+# in its environment, in any letter case or as a sidecar override, is removed here.
 shopt -s nocasematch
 while IFS= read -r name; do
   case "$name" in

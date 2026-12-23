@@ -105,7 +105,7 @@ We chose each part because it does its job best in a stack an agent runs from fi
 - **[Hono](https://hono.dev)** (MIT), **[Better Auth](https://better-auth.com)** (MIT) and **[Cerbos](https://www.cerbos.dev)** (Apache-2.0) are the API, sign-in for people and agents, and access per dataset.
 - **[Astro](https://astro.build)** and **[Starlight](https://starlight.astro.build)** (MIT) build the website and the docs.
 
-DuckDB is the default warehouse, and Postgres is supported: the warehouse end-to-end tests run on both. BigQuery and Snowflake are early access: built, and not yet run against a real account. The full list, with the reasons in more detail, is on [Built on open source](https://metricsbook.io/docs/project/built-on-open-source/), and [Why these tools](https://metricsbook.io/docs/project/why-these-tools/) compares each one with its open-source alternatives.
+DuckDB serves every project, and Postgres is the app database. BigQuery and Snowflake are planned as places to build: the warehouse transforms, and DuckDB still serves. The full list, with the reasons in more detail, is on [Built on open source](https://metricsbook.io/docs/project/built-on-open-source/), and [Why these tools](https://metricsbook.io/docs/project/why-these-tools/) compares each one with its open-source alternatives.
 
 ## Run the whole stack on one server
 
@@ -137,7 +137,7 @@ DuckDB is the default warehouse, and Postgres is supported: the warehouse end-to
                  cadvisor, postgres_exporter, gatus
 ```
 
-Every process is a container in `stack/compose.yml`. Only `api` is reachable from outside. The drawing shows the default `duckdb` warehouse; the warehouse is a choice in config.
+Every process is a container in `stack/compose.yml`. Only `api` is reachable from outside. DuckDB serves the marts in every project.
 
 It fits a company with up to tens of terabytes of data. With petabytes, or hundreds of thousands of users, build it another way. [Why agent-first BI](https://metricsbook.io/docs/why/) says when it fits and when it does not.
 

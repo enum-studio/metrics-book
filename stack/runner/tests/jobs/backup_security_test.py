@@ -328,13 +328,17 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
                 "select count(*) from pg_roles where rolname='access_owner'"
             ).fetchone() == (0,)
             # As a postgres project's volume had it: an operator gave the export
-            # reader its login.
+            # reader and the publisher their logins.
             connection.execute(
                 "create role warehouse_export_reader login noinherit "
                 "password 'old_volume_test'"
             )
             connection.execute(
-                "grant connect on database warehouse to warehouse_export_reader"
+                "create role warehouse_publisher login password 'old_volume_test'"
+            )
+            connection.execute(
+                "grant connect on database warehouse "
+                "to warehouse_export_reader, warehouse_publisher"
             )
         prepared = application(old, "prepare")
         assert prepared.returncode == 0, prepared.stderr
@@ -453,6 +457,7 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
 
         retired = {
             "warehouse": "warehouse",
+            "warehouse_publisher": "warehouse",
             "warehouse_reader": "warehouse",
             "warehouse_diagnostics": "warehouse",
             "benchmark_owner": "warehouse_benchmark",

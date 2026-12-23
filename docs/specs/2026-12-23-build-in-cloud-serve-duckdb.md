@@ -475,13 +475,15 @@ everything. The upgrade note says two things first: rows that no source still ho
 lost unless they are exported before the upgrade, and the old warehouse database is left
 in place for a person to drop.
 
-**The old secret names go before the build, by a person's hand.** `mb check` and
-`mb build` refuse a stored name the manifest does not have, and anfra does not start with
-one, so they cannot wait until the new version serves. `mb upgrade` removes none. Under
-`sops` it reads the names, never a value, and lists each with its container and its
-`mb secrets remove` command. The commit before the upgrade keeps the encrypted files for
-going back. The databases, their roles and the cloud accounts go later, once the new
-version serves. The empty `warehouse` and `warehouse_benchmark` databases exist on a
+**The old secret names go by a person's hand, before the new version starts.** `mb upgrade`
+removes none. Under `sops` they go before the build: `mb check` and `mb build` refuse a
+stored name the manifest does not have. `mb upgrade` reads the names, never a value, and
+lists each with its container and its `mb secrets remove` command. The commit before the
+upgrade keeps the encrypted files for going back. Under Infisical they go just before the
+deploy, because the old version needs them if it restarts and the new anfra does not start
+with one. Under `env`, `mb secrets provision` runs again first: the old Compose override
+still asks for each name. The databases, their roles and the cloud accounts go later, once
+the new version serves. The empty `warehouse` and `warehouse_benchmark` databases exist on a
 `duckdb` deployment too, so that step is every project's.
 
 ### D16. Moving from a cloud warehouse to DuckDB alone

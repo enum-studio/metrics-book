@@ -17,11 +17,11 @@ It never guesses. On a `postgres` project it lists, for the agent:
   Postgres has. It reads the SQL as text, so `mb check` has the last word.
 
 Under sops it also lists each stored secret name this version no longer has, with
-the command a person runs to remove it. It reads names, never a value, and removes
-none itself.
+the command a person runs to remove it, and each secrets file it cannot read. It
+reads names, never a value, and removes none itself.
 
 It converts no data. What is lost or left for a person to do is in the report's
-`notices`, the loss first, then what to do before the build.
+`notices`, the loss first, then what to do with the old secrets.
 """
 
 import os
@@ -65,10 +65,20 @@ SECRETS_LEFT = (
     "start with one. The commit before this upgrade keeps the encrypted files, for "
     "going back"
 )
+SECRETS_UNREAD = (
+    "these secrets files could not be read, so an old name in one is not listed: "
+)
 SECRETS_IN_INFISICAL = (
-    "before the build a person removes the old warehouse names from the folders "
-    "/jobs, /serve_init and /anfra in Infisical, and keeps a copy for going back: "
-    "mb secrets check names each one, and anfra does not start with one"
+    "just before the deploy, and not sooner, a person removes the old warehouse names "
+    "from the folders /jobs, /serve_init and /anfra in Infisical, and keeps a copy "
+    "for going back: the version you run needs them if it restarts, and this version "
+    "does not start with one in /serve_init or /anfra"
+)
+SECRETS_IN_ENV = (
+    "at the deploy a person runs mb secrets provision again with the same options, "
+    "which writes the Compose override without the old warehouse names, and only then "
+    "deletes their lines from the host file (Upgrading to format 5, Every project): "
+    "in the other order Compose refuses to start"
 )
 DELIVERY = (
     "a deployment that sets MB_DELIVERY_ROLES=sync_postgres does not start: a person "
@@ -136,7 +146,7 @@ def migrate(root: Path) -> dict[str, object] | None:
     postgres = kind == "postgres"
     models = list(_models(root)) if postgres else []
     provider = _provider(after)
-    secrets = _secrets_left(root) if provider == "sops" else []
+    secrets, unread = _secrets_left(root) if provider == "sops" else ([], [])
     notices: list[str] = []
     if postgres:
         notices.append(ROWS_LOST)
@@ -144,8 +154,12 @@ def migrate(root: Path) -> dict[str, object] | None:
         notices.append(CLOUD_NOT_READY)
     if secrets:
         notices.append(SECRETS_LEFT)
-    elif provider == "infisical" and kind != "duckdb":
+    if unread:
+        notices.append(SECRETS_UNREAD + ", ".join(unread))
+    if kind != "duckdb" and provider == "infisical":
         notices.append(SECRETS_IN_INFISICAL)
+    elif kind != "duckdb" and provider == "env":
+        notices.append(SECRETS_IN_ENV)
     if postgres:
         notices.append(DELIVERY)
     elif after != before:
@@ -264,17 +278,20 @@ def _provider(text: str) -> object:
     return secrets.get("provider") if isinstance(secrets, dict) else None
 
 
-def _secrets_left(root: Path) -> list[dict[str, str]]:
-    """Each stored name this version no longer has. sops leaves names in the clear,
-    so no key is needed and no value is read."""
+def _secrets_left(root: Path) -> tuple[list[dict[str, str]], list[str]]:
+    """Each stored name this version no longer has, and each file it cannot read.
+    sops leaves names in the clear, so no key is needed and no value is read."""
     provider = SopsProvider(root, Path(os.devnull))
-    left = []
+    left: list[dict[str, str]] = []
+    unread = []
     for container, gone in GONE_SECRETS.items():
-        ensure_inside(root, provider.file(container))
+        path = provider.file(container)
+        ensure_inside(root, path)
         try:
             stored = provider.names(container)
-        except (SecretsError, RefusalError):
-            # mb check refuses a file sops did not write, and names it.
+        except (SecretsError, RefusalError, UnicodeError):
+            # The error can quote the file, so only its path is told.
+            unread.append(path.relative_to(root).as_posix())
             continue
         left += [
             {
@@ -285,7 +302,7 @@ def _secrets_left(root: Path) -> list[dict[str, str]]:
             for name in gone
             if name in stored
         ]
-    return left
+    return left, unread
 
 
 def _settings_removed(before: str, after: str) -> list[str]:

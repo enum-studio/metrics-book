@@ -528,6 +528,26 @@ def test_database_defaults_cannot_fail_the_healthcheck_replay(database, setting,
     probe = compose["services"]["postgres"]["healthcheck"]["test"]
     assert probe[0] == "CMD-SHELL"
     name = Identifier(setting)
+
+    def operator(sql: str) -> str:
+        # Read-write by itself, so only the replay meets the hostile default.
+        return docker(
+            "exec",
+            "--env=PGOPTIONS=-c statement_timeout=0 -c lock_timeout=0 "
+            "-c idle_in_transaction_session_timeout=0 -c transaction_timeout=0 "
+            "-c idle_session_timeout=0 -c default_transaction_read_only=off",
+            database.container,
+            "psql",
+            "--username=postgres",
+            "--dbname=metrics_book",
+            "--no-psqlrc",
+            "--quiet",
+            "--tuples-only",
+            "--no-align",
+            "--set=ON_ERROR_STOP=1",
+            f"--command={sql}",
+        ).strip()
+
     with psycopg.connect(database.url("migrator"), autocommit=True) as owner:
         owner.execute(
             SQL("alter database metrics_book set {} = {}").format(name, Literal(value))
@@ -535,6 +555,17 @@ def test_database_defaults_cannot_fail_the_healthcheck_replay(database, setting,
         try:
             # Each idle gap of psql's is a chance for the 1ms limit to fire.
             for _ in range(3):
+                # An old volume's login gives the replay something to write: with
+                # nothing to do, it would pass under a read-only default too.
+                operator("alter role warehouse_export_reader login")
                 docker("exec", database.container, "sh", "-c", probe[1])
+                assert (
+                    operator(
+                        "select rolcanlogin from pg_roles "
+                        "where rolname = 'warehouse_export_reader'"
+                    )
+                    == "f"
+                )
         finally:
+            operator("alter role warehouse_export_reader nologin")
             owner.execute(SQL("alter database metrics_book reset {}").format(name))

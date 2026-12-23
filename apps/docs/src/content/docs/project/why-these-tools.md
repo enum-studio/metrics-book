@@ -66,7 +66,7 @@ Sources, read 3 December 2026:
 
 ## The warehouse: DuckDB
 
-DuckDB is the best default warehouse for one server, because there is no warehouse server at all.
+DuckDB is the best warehouse for one server, because there is no warehouse server at all.
 
 | Tool | Licence | What an agent edits | Where it wins | How it runs |
 | --- | --- | --- | --- | --- |
