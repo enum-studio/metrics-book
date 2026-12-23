@@ -156,8 +156,12 @@ class SyncEnvironmentPolicy:
 
 
 def action_environment(
-    project: Project, connection: str, source: Mapping[str, str]
+    project: Project,
+    connection: str,
+    source: Mapping[str, str],
+    others: Sequence[str] = (),
 ) -> dict[str, str]:
+    """`others`: the further connections of an action whose handler uses several."""
     from metrics_book.project.writes import connection_names, connection_secret
 
     declared = {
@@ -165,20 +169,18 @@ def action_environment(
         for secret in load_manifest(project.root).applying_to(project.stack).secrets
         if "jobs" in secret.used_by
     }
-    secrets = {
-        name
-        for name in connection_names(project.root)
-        if connection_secret(connection, name)
-    }
+    names = connection_names(project.root)
     required = {"SYNC_GRANT_DATABASE_URL"}
     if not required <= declared or not required <= source.keys():
         raise ValueError("action_environment_declarations_required")
     # A removed/changed connection still consumes its pending grant and fails
     # closed. That child needs no destination credential to record the refusal.
-    if secrets and secrets <= declared and secrets <= source.keys():
-        required.update(secrets)
-    names = required | (set(BASE_STEP_ENVIRONMENT) - {"HOME"} - declared)
-    return {name: source[name] for name in names if name in source}
+    for each in (connection, *others):
+        secrets = {name for name in names if connection_secret(each, name)}
+        if secrets and secrets <= declared and secrets <= source.keys():
+            required.update(secrets)
+    given = required | (set(BASE_STEP_ENVIRONMENT) - {"HOME"} - declared)
+    return {name: source[name] for name in given if name in source}
 
 
 def notification_environment(

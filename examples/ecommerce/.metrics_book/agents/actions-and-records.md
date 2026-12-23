@@ -49,9 +49,13 @@ An action on a connection says what it does with `does`: `create`, `read`, `upda
 uses only a `GET`, or a `POST` with `reads: true` in the connection
 (`actions.read_writes`). A `create`, or a `read` without an `entity`, starts from no row, so a
 field says `within: <assigned value>` or the action says `unscoped: <why>`
-(`actions.unscoped`). `uses` lists every operation it may call, and `result` declares the
-table it gives back. `mb help actions` has each with an example. Creates, reads, results
-and `within` are checked and not run yet.
+(`actions.unscoped`). `uses` lists every operation it may call, and `result` declares
+what it gives back. An action that takes several calls names a handler,
+`target: {connection: shop, handler: add_product}`: `handlers/add_product.py` with
+`def run(action, call)`. It has no network, file, environment or secret, and imports only
+modules that compute. Write `tests/actions/<name>.yml` with made-up answers and run
+`mb actions test <name>`, which sends nothing. `mb help actions` has each with an example.
+Creates, reads, results, `within` and handlers are checked and not run yet.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.

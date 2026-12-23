@@ -47,8 +47,9 @@ result:
 roles: [buyer]
 ```
 
-**Creates, reads, results and `within` are checked and built, and not run yet.** The api
-answers such an action as one that does not exist. Updates and deletes run.
+**Creates, reads, results, `within` and handlers are checked and built, and not run yet.**
+The api answers such an action as one that does not exist. Updates and deletes with one
+operation run.
 
 ## Who may do it to what
 
@@ -77,9 +78,109 @@ A `read` may use only operations that read: a `GET`, or a `POST` with `reads: tr
 the connection, as a GraphQL query needs. `mb check` refuses another
 (`actions.read_writes`), and the sender does too.
 
+## Several calls: a handler
+
+Where one call is not enough, the target names a handler in place of an operation. It is a
+short Python file, `handlers/<name>.py`, that chooses the calls, their order and their
+bodies. It then says `does` and `uses`, since no operation can tell.
+
+```yaml
+# actions/add_product.yml
+label: Add product
+does: create
+unscoped: Every buyer adds products to the one shop.
+fields:
+  - {name: title, type: text, max: 200, required: true}
+target: {connection: shop, handler: add_product}
+uses: [find_product, create_product]
+result:
+  - {name: product, type: url}
+roles: [buyer]
+```
+
+```python
+# handlers/add_product.py
+def run(action, call):
+    title = action.fields["title"]
+    found = call("shop.find_product", query={"title": title})
+    if found.json["products"]:
+        return action.fail("The shop has a product with that title.")
+    made = call("shop.create_product", json={"title": title})
+    if not made.ok:
+        return action.fail("The shop did not take the product.")
+    return action.done(product=made.json["url"])
+```
+
+| The handler has | What it is |
+|---|---|
+| `action.fields` | what the person typed |
+| `action.entity_key` | the row's key, `None` for an action that starts from no row |
+| `action.person` | `id`, `email` and `roles` of who asked; `email` may be `None` |
+| `action.id` | this run's own id, for a service that takes an idempotency key |
+| `call(operation, path=, query=, json= or form=)` | one operation under `uses`. `path` fills every `{name}` of its path |
+| `.status`, `.ok`, `.json`, `.text` | the answer. A 4xx or 5xx is an answer too, so ask `.ok` |
+| `return action.done(name=value)` | the end, with the values `result` declares |
+| `return action.fail("...")` | the end, with a sentence for the person |
+
+**Several services:** `target: {connections: [shop, books], handler: add_product}`, at most
+four. Each operation is then written as `connection.operation`.
+
+**It computes and calls, and nothing else.** It has no network, file, environment,
+process or secret. It imports only modules that compute, such as `json`, `datetime`, `re`,
+`decimal` and `hashlib` (`actions.handler_import` lists them). Secrets and tokens are taken
+out of every answer before the handler reads it. It prints nothing: a `print` fails it.
+
+**How it can end for the person.** Done, failed, or unknown. Unknown means that a call which
+writes was made and the handler did not reach its own end, so the person is told to look at
+the service first. Nothing is ever sent again by itself. Check with a read before a
+write, so a second try does no harm.
+
+**`limits`** are the action's own, each with bounds:
+
+| `limits` | Left out | At most |
+|---|---|---|
+| `timeout_seconds` | 600 | 3600 |
+| `calls` | 100 | 1000 |
+| `call_seconds` | 15 | 120 |
+| `request_bytes` | 32768 | 1048576 |
+
+Syncs and other sends wait while a handler runs, so keep it short. An answer is at most
+1 MiB. Longer work belongs in a job.
+
+**A test is required** (`actions.handler_untested`). It gives the answers and says what
+must be sent and come back. `mb actions test add_product` runs it, sends nothing and reads
+no secret. `mb check` does not run it.
+
+```yaml
+# tests/actions/add_product.yml
+- name: a new product
+  fields: {title: Red mug}
+  responses:
+    - {operation: shop.find_product, json: {products: []}}
+    - {operation: shop.create_product, status: 201, json: {url: "https://shop.example.com/p1"}}
+  expect:
+    requests:
+      - {operation: shop.create_product, json: {title: Red mug}}
+    result: {product: "https://shop.example.com/p1"}
+- name: the title is taken
+  fields: {title: Red mug}
+  responses:
+    - {operation: shop.find_product, json: {products: [{id: p1}]}}
+  expect: {fail: The shop has a product with that title.}
+```
+
+`responses` are in the order the handler calls. `requests` may leave out a call that only
+reads, and names every one that writes. `entity_key` and `person: {id, email, roles}`
+are given beside `fields`.
+
 ## What comes back
 
-`result` declares one table. A column has a `name`, a `type` (`text`, `integer`,
+A handler gives back up to 20 named values: `text` (with `max`), `number`, `bool`, `date`,
+`url` and `table`. A `url` is `https` on the origin of a service the action uses. A
+`number` comes out as exact text. A value left out is empty, and one that is not declared
+or has another type refuses the whole result.
+
+Without a handler `result` declares one table, read from the answer. A column has a `name`, a `type` (`text`, `integer`,
 `decimal`, `bool`, `date` or `timestamp`) and, where it holds something a policy tag
 covers, `policy_tags`, as declared in `access/policy_tags.yml`.
 

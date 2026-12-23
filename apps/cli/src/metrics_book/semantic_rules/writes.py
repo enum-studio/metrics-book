@@ -12,10 +12,18 @@ from typing import Any
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.project import ProjectError
+from metrics_book.project.action_handlers import (
+    handler_path,
+    handler_problems,
+    load_handler,
+    tests_path,
+)
 from metrics_book.project.action_kinds import (
+    ActionLimits,
+    action_connections,
+    action_deletes,
     action_does,
     action_uses,
-    deletes_at_the_service,
     starts_from_nothing,
 )
 from metrics_book.project.connection_operations import (
@@ -825,14 +833,14 @@ def check_writes(
             )
 
     def check_uses(
-        d: WriteDefinition, does: str | None, operations: dict[str, Any]
+        d: WriteDefinition, does: str | None, operations: dict[str, dict[str, Any]]
     ) -> None:
-        """Every operation the action may call is on its connection and, for a
-        read, reads."""
+        """Every operation the action may call is on a connection of its own and,
+        for a read, reads."""
         target = d.document["target"]
-        own = (target["connection"], target["operation"])
+        own = action_connections(d.document)
         uses = action_uses(d.document)
-        if own not in uses:
+        if "operation" in target and (own[0], target["operation"]) not in uses:
             refuse(
                 d,
                 "unknown_operation",
@@ -863,18 +871,93 @@ def check_writes(
                     f"to it in connections/{connection}.yml. Otherwise say what the "
                     "action does: create, update or delete.",
                 )
-            if connection != target["connection"]:
+            if connection not in own:
                 refuse(
                     d,
                     "unknown_operation",
                     field,
                     f"{connection}.{operation}",
                     f"An action uses operations of its own connection, "
-                    f"{target['connection']}",
-                    f"Remove {connection}.{operation} from uses.",
+                    f"{', '.join(own)}",
+                    f"Remove {connection}.{operation} from uses."
+                    if "handler" not in target
+                    else f"Remove {connection}.{operation} from uses, or add "
+                    f"{connection} to connections in target.",
                 )
             elif listed:
-                unknown(d, field, operation, operations, "operation")
+                unknown(d, field, operation, operations[connection], "operation")
+        for connection in own if "handler" in target else ():
+            if connection in connections and connection not in {c for c, _ in uses}:
+                refuse(
+                    d,
+                    "unknown_connection",
+                    "target.connections",
+                    connection,
+                    "A handler's connection has an operation under uses",
+                    f"Add an operation of {connection} to uses, or remove it here.",
+                )
+
+    def check_handler(d: WriteDefinition) -> None:
+        """The handler's file, read and not run: `mb actions test` runs it."""
+        name = d.document["target"]["handler"]
+        limits = ActionLimits.of(d.document)
+        # A token may take seven seconds before the first call.
+        if limits.timeout_seconds < limits.call_seconds + 5:
+            refuse(
+                d,
+                "invalid",
+                "limits.timeout_seconds",
+                limits.timeout_seconds,
+                "A run has time for one call and 5 seconds more",
+                f"timeout_seconds: {limits.call_seconds + 5}",
+            )
+        path = handler_path(name)
+        if not (root.parent / path).is_file():
+            refuse(
+                d,
+                "handler_missing",
+                "target.handler",
+                name,
+                f"{path} is a file",
+                f"Write {path} with def run(action, call), or correct the name.",
+            )
+            return
+        try:
+            handler = load_handler(root.parent, name)
+        except ProjectError as error:
+            refuse(
+                d,
+                "handler_invalid",
+                "target.handler",
+                name,
+                str(error),
+                f"Replace {path} with a regular UTF-8 file of at most 256 KiB.",
+            )
+            return
+        for each in handler_problems(
+            handler, action_connections(d.document), action_uses(d.document)
+        ):
+            found.append(
+                Problem(
+                    root.parent / path,
+                    each.line,
+                    each.rule,
+                    f"actions.{each.code}",
+                    path,
+                    each.value,
+                    each.rule,
+                    each.suggestion,
+                )
+            )
+        if not (root.parent / tests_path(d.name)).is_file():
+            refuse(
+                d,
+                "handler_untested",
+                "target.handler",
+                name,
+                "An action with a handler has a test",
+                f"Write {tests_path(d.name)}, and run mb actions test {d.name}.",
+            )
 
     def check_scope(d: WriteDefinition, does: str | None) -> None:
         """What a create or a read reaches is narrowed, or the file says why not."""
@@ -934,8 +1017,18 @@ def check_writes(
                 )
 
     def check_result(d: WriteDefinition) -> None:
+        given = [result["name"] for result in d.document.get("result", [])]
+        for name in sorted({n for n in given if given.count(n) > 1}):
+            refuse(
+                d,
+                "field_duplicate",
+                "result",
+                name,
+                "Names are unique within a result",
+                f"Keep one result named {name}.",
+            )
         for result in d.document.get("result", []):
-            names = [column["name"] for column in result["columns"]]
+            names = [column["name"] for column in result.get("columns", [])]
             for name in sorted({n for n in names if names.count(n) > 1}):
                 refuse(
                     d,
@@ -945,7 +1038,7 @@ def check_writes(
                     "Column names are unique within a table",
                     f"Keep one column named {name}.",
                 )
-            for column in result["columns"]:
+            for column in result.get("columns", []):
                 for tag in column.get("policy_tags", []):
                     # Unknown when the file cannot be read; its own check says so.
                     if tags is not None:
@@ -1077,21 +1170,37 @@ def check_writes(
                         suggestion,
                     )
         else:
-            if unknown(
-                d, "target.connection", target["connection"], connections, "connection"
-            ):
+            handled = "handler" in target
+            field = (
+                "target.connections"
+                if "connections" in target
+                else ("target.connection")
+            )
+            # Each one that is unknown is named, before the rest is looked at.
+            absent = [
+                unknown(d, field, connection, connections, "connection")
+                for connection in action_connections(doc)
+            ]
+            if any(absent):
                 continue
-            connection = connections[target["connection"]]
-            operations = {e["operation"]: e for e in connection.document["allow"]}
-            if unknown(
-                d, "target.operation", target["operation"], operations, "operation"
-            ):
-                continue
-            operation = operations[target["operation"]]
+            operations = {
+                name: {e["operation"]: e for e in connections[name].document["allow"]}
+                for name in action_connections(doc)
+            }
+            connection = connections[action_connections(doc)[0]]
+            operation = None
+            if not handled:
+                own = operations[connection.name]
+                if unknown(
+                    d, "target.operation", target["operation"], own, "operation"
+                ):
+                    continue
+                operation = own[target["operation"]]
             does = action_does(doc, operation)
-            if (does == "delete" or deletes_at_the_service(operation)) and doc.get(
-                "confirm"
-            ) is not True:
+            if (
+                action_deletes(doc, {n: c.document for n, c in connections.items()})
+                and doc.get("confirm") is not True
+            ):
                 refuse(
                     d,
                     "delete_unconfirmed" if "confirm" in doc else "confirm_required",
@@ -1103,6 +1212,8 @@ def check_writes(
             check_uses(d, does, operations)
             check_scope(d, does)
             check_result(d)
+            if handled:
+                check_handler(d)
             declared = {f["name"] for f in doc["fields"]}
             if "entity_key" in declared:
                 refuse(
@@ -1117,7 +1228,9 @@ def check_writes(
             action_fields = declared | (
                 set() if starts_from_nothing(doc) else {"entity_key"}
             )
-            for name in re.findall(r"\{([^{}]+)\}", operation.get("path", "")):
+            # A handler fills every path itself.
+            path = operation.get("path", "") if operation is not None else ""
+            for name in re.findall(r"\{([^{}]+)\}", path):
                 if name not in action_fields:
                     refuse(
                         connection,

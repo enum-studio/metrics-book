@@ -1,0 +1,143 @@
+"""Make the calls a handler asks for, in the sender, which holds the secrets.
+
+The handler runs as another user behind a pipe (`identity.start_handler`). It learns a
+status and a text, with every credential of the run taken out. This process learns
+nothing it obeys: each call goes through the deployed files again, right before it.
+"""
+
+import asyncio
+import time
+from collections.abc import Mapping
+from dataclasses import replace
+from typing import Any
+
+from metrics_book.handlers.host import (
+    CallUnansweredError,
+    HandlerCall,
+    HandlerEnding,
+    Reason,
+    Reply,
+    run_handler,
+)
+from metrics_book.handlers.protocol import Channel
+from metrics_book.project.action_kinds import DeclaredAction
+from metrics_book.project.action_result import read_values
+from metrics_book.secrets.redact import redactor
+from metrics_book_runner.answer_text import without_credentials
+from metrics_book_runner.credential_forms import answer_forms
+from metrics_book_runner.sync_sender import SyncSender
+
+# A service's answer to one call, as JSON or text.
+ANSWER_BYTES = 1024 * 1024
+
+_REASONS: dict[str, Reason] = {
+    "invalid": "request_refused",
+    "address": "destination_refused",
+    "network": "destination_unavailable",
+    "timeout": "destination_unavailable",
+    "too_large": "response_too_large",
+    "redirect": "destination_refused",
+    "token_refused": "destination_refused",
+    "token_changes": "request_refused",
+}
+
+
+class _Known:
+    """Every credential the run has sent, in each form an answer may hold it."""
+
+    def __init__(self) -> None:
+        self._values: set[str] = set()
+        self.forms: list[str] = []
+
+    def add(self, values: tuple[str, ...]) -> None:
+        for value in values:
+            if value not in self._values:
+                self._values.add(value)
+                self.forms += answer_forms(value)
+
+
+def deliver_handler(
+    channel: Channel,
+    declared: DeclaredAction,
+    *,
+    send_id: str,
+    action: Mapping[str, Any],
+    credentials: Mapping[str, str],
+) -> HandlerEnding:
+    """Raises KeyError or ValueError before anything is sent, where a connection's
+    secret is missing: a run must not find that out between two calls."""
+    deadline = time.monotonic() + declared.limits.timeout_seconds
+    operations = [declared.operation(*pair) for pair in declared.uses]
+    secrets = {
+        each.connection: {name: credentials[name] for name in each.secret_names}
+        for each in operations
+    }
+    if not all(value for held in secrets.values() for value in held.values()):
+        raise ValueError("action_credential_missing")
+    known = _Known()
+    for held in secrets.values():
+        known.add(tuple(held.values()))
+    tokens: dict[str, str] = {}
+    made = 0
+
+    def once(call: HandlerCall, until: float) -> Reply:
+        nonlocal made
+        made += 1
+        answers: list[tuple[bytes, tuple[str, ...]]] = []
+        sent = asyncio.run(
+            SyncSender(call.operation, call.operation.origin).send(
+                "",
+                call.body,
+                "",
+                fields=call.path,
+                secrets=secrets[call.operation.connection],
+                # Its own for each call: a service that knows a request by this id
+                # would take a second one for the first, sent again.
+                send_id=f"{send_id}-{made}",
+                deadline=until,
+                answered=lambda *answer: answers.append(answer),
+                query=call.query,
+                content_type=call.content_type,
+                send_seconds=declared.limits.call_seconds,
+                request_bytes=declared.limits.request_bytes,
+                response_bytes=ANSWER_BYTES,
+                any_status=True,
+                tokens=tokens,
+            )
+        )
+        if sent.reason != "ok" or sent.status is None:
+            raise CallUnansweredError(
+                _REASONS.get(sent.reason, "sender_failed"), began=sent.began
+            )
+        [(body, carried)] = answers
+        known.add(carried)
+        return Reply(sent.status, without_credentials(body, redactor(known.forms)))
+
+    def send(call: HandlerCall, until: float) -> Reply:
+        connection = call.operation.connection
+        held = connection in tokens
+        reply = once(call, until)
+        if reply.status == 401:
+            tokens.pop(connection, None)
+        # A token kept from an earlier call may have run out. Only a call that reads
+        # is made again; for one that writes, the handler decides.
+        if reply.status == 401 and held and call.operation.reads:
+            return once(call, until)
+        return reply
+
+    ending = run_handler(
+        channel,
+        declared,
+        action,
+        send=send,
+        finish=lambda values: read_values(
+            declared.result,
+            values,
+            {each.origin for each in operations},
+            known.forms,
+        ),
+        deadline=deadline,
+    )
+    if ending.message is None:
+        return ending
+    return replace(ending, message=redactor(known.forms)(ending.message))

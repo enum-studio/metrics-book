@@ -26,18 +26,18 @@ from sync_sender_security_test import (
     transport,
 )
 
+from metrics_book.project import action_result
 from metrics_book.project.action_kinds import (
     ActionCallRefusedError,
     load_declared_action,
 )
-from metrics_book.project.connection_operations import load_connection_operation
-from metrics_book_runner import action_result
-from metrics_book_runner.action_lane import deliver_pending
-from metrics_book_runner.action_result import (
+from metrics_book.project.action_result import (
     ResultRefusedError,
     ResultTooLargeError,
     read_result,
 )
+from metrics_book.project.connection_operations import load_connection_operation
+from metrics_book_runner.action_lane import deliver_pending
 from metrics_book_runner.credential_forms import credential_forms
 
 __all__ = ["dial", "https", "transport"]
@@ -459,10 +459,10 @@ def test_what_was_made_of_the_secrets_counts_as_one(tmp_path: Path) -> None:
         "CONNECTION__CRM__USER": "robot",
         "CONNECTION__CRM__PASSWORD": "synthetic",
     }
-    target, headers = operation.request(
+    _, headers = operation.request(
         secrets, b"", fields={"note": "a"}, send_id="send-1", timestamp=1700000000
     )
-    carried = operation.sent_credentials(secrets, target, headers, "minted-token")
+    carried = operation.sent_credentials(secrets, headers, "minted-token")
     pair = dict(headers)["Authorization"].removeprefix("Basic ")
     assert set(carried) == {"robot", "synthetic", "minted-token", pair}
 

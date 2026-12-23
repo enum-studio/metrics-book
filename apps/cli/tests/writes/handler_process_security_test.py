@@ -1,0 +1,387 @@
+"""What a handler cannot do, and that it ends whatever it does.
+
+The process is the real one, started as `mb actions test` and the sender start it. On
+Linux the kernel refuses each attempt here; on a developer's Mac the interpreter's hook
+does. The kernel's part alone, in the jobs image, is in the runner's tests.
+"""
+
+import json
+import os
+import platform
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from handler_support import MODULES, NAME, handler_action, test_file
+
+from metrics_book.handlers import confine, protocol
+from metrics_book.handlers.host import (
+    CallUnansweredError,
+    HandlerCall,
+    HandlerEnding,
+    Reply,
+    run_handler,
+)
+from metrics_book.project.action_kinds import load_declared_action
+from metrics_book.project.action_tests import handler_process, run_action_tests
+
+ACTION = {
+    "id": "send-1",
+    "entity_key": "1001",
+    "fields": {},
+    "person": {"id": "ida", "email": None, "roles": []},
+}
+
+
+def ending(root: Path) -> dict[str, Any]:
+    [test] = run_action_tests(root, NAME)
+    return test.ended
+
+
+def drive(
+    root: Path, *, seconds: float = 20, answer: str | None = "{}"
+) -> tuple[HandlerEnding, list[HandlerCall]]:
+    """One run against a service that answers every call the same."""
+    calls: list[HandlerCall] = []
+
+    def send(call: HandlerCall, _: float) -> Reply:
+        calls.append(call)
+        if answer is None:
+            raise CallUnansweredError("destination_unavailable", began=True)
+        return Reply(200, answer)
+
+    with handler_process() as channel:
+        ended = run_handler(
+            channel,
+            load_declared_action(root, NAME),
+            ACTION,
+            send=send,
+            finish=lambda values: values,
+            deadline=time.monotonic() + seconds,
+        )
+    return ended, calls
+
+
+@pytest.mark.parametrize(
+    "attempt",
+    [
+        "open('/etc/passwd')",
+        "open('/tmp/handler', 'w')",
+        "modules['os'].open('/', 0)",
+        "modules['os'].listdir('/')",
+        "modules['os'].listdir('/proc')",
+        "open(f\"/proc/{modules['os'].getppid()}/environ\", 'rb')",
+        "open(f\"/proc/{modules['os'].getppid()}/mem\", 'rb')",
+        "open('/proc/self/fd/0')",
+        "modules['os'].fork()",
+        "modules['os'].system('true')",
+        "modules['os'].execv('/bin/sh', ['sh'])",
+        "modules['os'].posix_spawn('/bin/sh', ['sh'], {})",
+        "modules['os'].kill(modules['os'].getppid(), 0)",
+        "modules['os'].killpg(0, 0)",
+        "modules['importlib'].import_module('socket').socket()",
+        "modules['importlib'].import_module('subprocess').Popen(['true'])",
+        "modules['ctypes'].CDLL(None)",
+        "modules['ctypes'].pythonapi.Py_GetVersion",
+        "modules['ctypes'].string_at(0)",
+    ],
+)
+def test_an_escape_is_refused_and_reaches_nothing(declared: Path, attempt: str) -> None:
+    handler_action(declared, f"{MODULES}{attempt}\nreturn action.done()")
+    ended = ending(declared)
+    assert ended["cause"] == "handler_error"
+    # A module that was never loaded cannot be found any more.
+    assert ended["at"].endswith(("PermissionError", "ModuleNotFoundError"))
+
+
+def test_it_starts_with_no_environment_and_no_other_descriptor(
+    declared: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CONNECTION__CRM__TOKEN", "synthetic-token-of-the-parent")
+    kept = os.open(declared / "stack.yml", os.O_RDONLY)
+    os.set_inheritable(kept, True)
+    try:
+        handler_action(
+            declared,
+            MODULES
+            + """
+os = modules["os"]
+held = []
+for number in range(3, 256):
+    try:
+        os.fstat(number)
+        held.append(number)
+    except OSError:
+        pass
+names = [n for n in os.environ if n not in ("LC_CTYPE", "__CF_USER_TEXT_ENCODING")]
+return action.fail(f"{names} {held} {modules['sys'].argv[1:]}")
+""",
+        )
+        assert ending(declared) == {"fail": "[] [] []"}
+    finally:
+        os.close(kept)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "import os",
+        "import socket",
+        "import urllib.request",
+        "from urllib import request",
+        "import importlib",
+        "from . import other",
+        "__import__('os')",
+        "exec('import os')",
+    ],
+)
+def test_only_modules_that_compute_are_imported(declared: Path, line: str) -> None:
+    handler_action(declared, f"{line}\nreturn action.done()")
+    assert ending(declared)["cause"] == "handler_error"
+
+
+def test_every_allowed_module_works_without_a_file(declared: Path) -> None:
+    handler_action(
+        declared,
+        """
+        import base64, csv, dataclasses, datetime, decimal, hashlib, hmac, io, uuid
+        import statistics, unicodedata
+        from urllib.parse import quote
+        from xml.sax.saxutils import escape
+        datetime.datetime.strptime("2026-12-23", "%Y-%m-%d")
+        datetime.datetime.now().astimezone()
+        uuid.uuid4()
+        hashlib.sha3_256(b"x").hexdigest()
+        hmac.new(b"k", b"m", "sha512").hexdigest()
+        csv.writer(io.StringIO()).writerow(["a"])
+        str(10 ** 4000)
+        "a".encode("cp1252"), "b\\u00fccher.example".encode("idna")
+        return action.done()
+        """,
+    )
+    assert ending(declared) == {"result": {}}
+
+
+@pytest.mark.parametrize(
+    "body,cause",
+    [
+        ("print('hello')", "handler_error"),
+        ("modules['sys'].stdout.write('hello')", "handler_error"),
+        # Written past the interpreter, into the pipe itself.
+        ("modules['os'].write(1, b'hello')", "handler_protocol"),
+        ("modules['os'].write(1, b'\\xff' * 100_000)", "handler_protocol"),
+        ("modules['os'].write(1, b'\\x00\\x00\\x00\\x02[]')", "handler_protocol"),
+        ("modules['os'].write(1, b'\\x00\\x00\\x00\\x02{}')", "handler_protocol"),
+        ("modules['os'].write(1, b'\\x00\\x00\\x01\\x00{')", "handler_ended"),
+        ("modules['os']._exit(0)", "handler_ended"),
+        ("modules['os'].abort()", "handler_ended"),
+        ("raise SystemExit(0)", "handler_error"),
+        ("raise KeyboardInterrupt", "handler_error"),
+        ("run(action, call)", "handler_error"),
+        ("return", "handler_error"),
+        ("return {'type': 'done', 'values': {}}", "handler_error"),
+        ("return action.done(value=object())", "handler_error"),
+    ],
+)
+def test_a_handler_that_breaks_off_is_a_failure(
+    declared: Path, body: str, cause: str
+) -> None:
+    handler_action(
+        declared, f"{MODULES}{body}\nmodules['os']._exit(0)\nreturn action.done()"
+    )
+    if body.startswith(("raise", "return", "run", "print", "modules['sys']")):
+        handler_action(declared, f"{MODULES}{body}")
+    ended, calls = drive(declared)
+    assert (ended.status, ended.cause, ended.reason) == (
+        "failed",
+        cause,
+        "sender_failed",
+    )
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "loop",
+    [
+        "while True: pass",
+        "import time\nwhile True: time.sleep(60)",
+        # It asks and never reads the answers, until the pipe is full.
+        "raw = json.dumps({'type': 'call', 'operation': 'find', 'path': {}, "
+        "'query': {}, 'content': None, 'body': None}).encode()\n"
+        "while True: modules['os'].write(1, len(raw).to_bytes(4, 'big') + raw)",
+    ],
+)
+def test_a_handler_that_never_ends_is_ended_and_leaves_nothing(
+    declared: Path, loop: str
+) -> None:
+    handler_action(
+        declared,
+        f"{MODULES}call('find', query={{'pid': modules['os'].getpid()}})\n{loop}",
+        limits={"call_seconds": 1, "calls": 1000},
+    )
+    started = time.monotonic()
+    ended, calls = drive(declared, seconds=4, answer='"' + "x" * 60_000 + '"')
+    assert ended.status == "failed"
+    assert ended.cause in ("handler_timeout", "call_limit")
+    assert time.monotonic() - started < 15
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(dict(calls[0].query)["pid"]), 0)
+
+
+@pytest.mark.skipif(platform.system() != "Linux", reason="macOS refuses the limit")
+def test_memory_is_bounded(declared: Path) -> None:
+    handler_action(declared, "held = bytearray(8 * 1024 ** 3)\nreturn action.done()")
+    assert ending(declared)["at"].endswith("MemoryError")
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "call('remove', path={'id': 1})",
+        "call('crm.remove', path={'id': 1})",
+        "call('books.add_item')",
+        "call('')",
+        "call(7)",
+        "call('find', path={'id': 1})",
+        "call('find', json={})",
+        "call('create_task', json='x' * 40_000)",
+        "call('create_task', json='\\ud800')",
+        "call('find', query={'a': {'b': 1}})",
+    ],
+)
+def test_a_call_the_files_do_not_allow_ends_the_run(declared: Path, asked: str) -> None:
+    handler_action(
+        declared,
+        f"try:\n    {asked}\nexcept BaseException:\n    pass\nreturn action.done()",
+    )
+    ended, calls = drive(declared)
+    assert (ended.status, ended.reason) == ("failed", "request_refused")
+    assert (ended.cause, calls) == ("call_refused", [])
+
+
+def test_the_number_of_calls_is_bounded(declared: Path) -> None:
+    handler_action(declared, "while True: call('find')", limits={"calls": 3})
+    ended, calls = drive(declared)
+    assert (ended.cause, len(calls), len(ended.calls)) == ("call_limit", 3, 3)
+
+
+def test_a_call_that_could_be_cut_off_is_not_begun(declared: Path) -> None:
+    handler_action(declared, "call('create_task')", limits={"call_seconds": 15})
+    ended, calls = drive(declared, seconds=5)
+    assert (ended.status, ended.cause, calls) == ("failed", "handler_timeout", [])
+
+
+def test_a_write_without_an_answer_is_unknown_and_never_repeated(
+    declared: Path,
+) -> None:
+    handler_action(
+        declared,
+        "try:\n    call('create_task')\nexcept BaseException:\n"
+        "    call('create_task')\nreturn action.done()",
+    )
+    ended, calls = drive(declared, answer=None)
+    assert (ended.status, ended.reason) == ("unknown", "sender_failed")
+    assert len(calls) == 1
+    handler_action(declared, "call('find')\nreturn action.done()")
+    ended, _ = drive(declared, answer=None)
+    assert (ended.status, ended.reason) == ("failed", "destination_unavailable")
+
+
+def test_a_handler_that_breaks_after_a_write_is_unknown(declared: Path) -> None:
+    handler_action(declared, "call('create_task')\nraise ValueError")
+    ended, _ = drive(declared)
+    assert (ended.status, ended.error) == (
+        "unknown",
+        f"handlers/{NAME}.py:3 ValueError",
+    )
+    # Its own word for how it went stands.
+    handler_action(declared, "call('create_task')\nreturn action.fail('Not taken.')")
+    ended, _ = drive(declared)
+    assert (ended.status, ended.message) == ("failed", "Not taken.")
+
+
+def test_no_text_of_an_error_is_in_what_is_kept(declared: Path) -> None:
+    handler_action(
+        declared,
+        "class Error(Exception): pass\nError.__name__ = 'a value\\n'\n"
+        "raise Error('a value')",
+    )
+    ended, _ = drive(declared)
+    assert ended.error == f"handlers/{NAME}.py:4 Error"
+    assert "a value" not in repr(ended)
+
+
+def verdict(program: list[tuple[int, int, int, int]], machine: int, call: int) -> int:
+    """What the kernel answers: the filter's few instructions, read as it does."""
+    at = accumulator = 0
+    while True:
+        code, if_true, if_false, value = program[at]
+        if code == 0x20:
+            accumulator = {0: call, 4: machine}[value]
+        elif code == 0x15:
+            at += if_true if accumulator == value else if_false
+        else:
+            assert code == 0x06
+            return value
+        at += 1
+
+
+@pytest.mark.parametrize(
+    "machine,name", [(0xC000003E, "x86_64"), (0xC00000B7, "aarch64")]
+)
+def test_the_filter_lets_only_the_listed_calls_through(machine: int, name: str) -> None:
+    program = confine.filter_program(name)
+    column = confine._MACHINES[name][1]
+    allowed = {numbers[column] for numbers in confine._ALLOWED.values()}
+    passed = {
+        call for call in range(1024) if verdict(program, machine, call) == 0x7FFF0000
+    }
+    assert passed == allowed
+    # EPERM for the rest, x32's second numbering of the same calls among it.
+    assert verdict(program, machine, 0x40000000) == 0x00050001
+    # Another machine's numbers mean other calls, so the process ends.
+    assert verdict(program, 0x40000003, 1) == 0x80000000
+
+
+def test_an_unknown_machine_runs_no_handler() -> None:
+    with pytest.raises(confine.ConfinementError):
+        confine.filter_program("riscv64")
+
+
+def test_a_message_is_bounded_and_whole() -> None:
+    reader, theirs = os.pipe()
+    unused, writer = os.pipe()
+    channel = protocol.Channel(reader, writer)
+    try:
+        os.write(theirs, protocol.HEAD.pack(protocol.MAX_MESSAGE_BYTES + 1))
+        with pytest.raises(protocol.ProtocolError):
+            channel.receive(time.monotonic() + 5)
+        for text in ("[", "[]", "7", '{"a": NaN}', "[" * 5000):
+            os.write(theirs, protocol.HEAD.pack(len(text)) + text.encode())
+            with pytest.raises(protocol.ProtocolError):
+                channel.receive(time.monotonic() + 5)
+        with pytest.raises(protocol.HandlerSilentError):
+            channel.receive(time.monotonic() + 0.05)
+        assert json.loads(protocol.pack({"a": "\ud800"})[4:]) == {"a": "\ud800"}
+    finally:
+        for descriptor in (reader, theirs, unused, writer):
+            os.close(descriptor)
+
+
+def test_the_test_file_reads_no_secret(
+    declared: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CONNECTION__CRM__TOKEN", "synthetic-token-of-the-parent")
+    handler_action(declared, "return action.fail(call('create_task', json={}).text)")
+    test_file(
+        declared,
+        responses=[{"operation": "create_task", "text": "made up"}],
+        expect={
+            "fail": "made up",
+            "requests": [{"operation": "create_task", "json": {}}],
+        },
+    )
+    [test] = run_action_tests(declared, NAME)
+    assert test.refusals == ()
+    assert "synthetic-token" not in repr(test)

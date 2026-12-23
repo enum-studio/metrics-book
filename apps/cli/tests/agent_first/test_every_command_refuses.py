@@ -48,6 +48,7 @@ REFUSALS = [
     ("blocks list --unknown", 2, "usage"),
     ("actions list", 2, NOT_A_PROJECT),
     ("actions status", 2, "usage"),
+    ("actions test create_task", 2, NOT_A_PROJECT),
     ("page export missing", 2, "usage"),
     ("actions run missing", 2, "usage"),
     ("alerts test missing", 2, "usage"),

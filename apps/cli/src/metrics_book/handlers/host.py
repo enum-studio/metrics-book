@@ -1,0 +1,293 @@
+"""Serve one handler: check each call it asks for, and say how the action ended.
+
+`run_handler` trusts nothing that comes over the pipe. It makes no call itself: the
+sender and `mb actions test` each give it a `send`. Whatever the handler does, it ends
+within the action's own time and calls, in one of three ways: done, failed, or unknown
+when a call that writes was made and nobody can say how the action stands.
+"""
+
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from metrics_book.handlers.protocol import (
+    Channel,
+    HandlerGoneError,
+    HandlerSilentError,
+    ProtocolError,
+)
+from metrics_book.project.action_kinds import (
+    ActionCallRefusedError,
+    DeclaredAction,
+)
+from metrics_book.project.action_result import ResultRefusedError, ResultTooLargeError
+from metrics_book.project.connection_operations import ConnectionOperation
+
+MAX_MESSAGE_CHARACTERS = 500
+_CONTENT_TYPES = {
+    "json": "application/json",
+    "form": "application/x-www-form-urlencoded",
+}
+
+# The reasons the database knows (action_send_reason_check).
+Reason = Literal[
+    "request_refused",
+    "destination_refused",
+    "destination_unavailable",
+    "response_too_large",
+    "sender_failed",
+]
+Cause = Literal[
+    "handler_said_so",
+    "handler_error",
+    "handler_ended",
+    "handler_timeout",
+    "handler_protocol",
+    "handler_unconfined",
+    "call_refused",
+    "call_limit",
+    "call_unanswered",
+    "result_refused",
+]
+
+
+class CallRefusedError(ValueError):
+    """The handler asked for something no call may be. Nothing was sent."""
+
+
+class CallUnansweredError(Exception):
+    """A call that has no answer. `began`: it may have reached the service."""
+
+    def __init__(self, reason: Reason, *, began: bool) -> None:
+        super().__init__(reason)
+        self.reason: Reason = reason
+        self.began = began
+
+
+@dataclass(frozen=True)
+class HandlerCall:
+    """One call as the handler asked for it, checked against the deployed files."""
+
+    operation: ConnectionOperation
+    path: dict[str, Any]
+    query: tuple[tuple[str, str], ...]
+    content: str | None
+    body: bytes = field(repr=False)
+
+    @property
+    def name(self) -> str:
+        return f"{self.operation.connection}.{self.operation.operation}"
+
+    @property
+    def content_type(self) -> str:
+        return _CONTENT_TYPES[self.content or "json"]
+
+
+@dataclass(frozen=True)
+class Reply:
+    status: int
+    body: str | None = field(repr=False)
+
+
+@dataclass(frozen=True)
+class CallRecord:
+    """What is kept of a call: never its address, its body or its answer."""
+
+    operation: str
+    status: int | None
+    ms: int
+
+
+@dataclass(frozen=True)
+class HandlerEnding:
+    status: Literal["done", "failed", "unknown"]
+    cause: Cause | None = None
+    reason: Reason | None = None
+    # A sentence of the handler's own, for the person.
+    message: str | None = None
+    result: Mapping[str, Any] | None = None
+    # Where the handler's code stopped, for whoever wrote it.
+    error: str | None = None
+    # The text of that error. It may hold a value, so only a test shows it.
+    detail: str | None = field(default=None, repr=False)
+    calls: tuple[CallRecord, ...] = ()
+
+
+def handler_call(declared: DeclaredAction, message: Mapping[str, Any]) -> HandlerCall:
+    """The call, or a refusal. `DeclaredAction.operation` decides which may be made."""
+    if message.keys() != {"type", "operation", "path", "query", "content", "body"}:
+        raise CallRefusedError("call_shape")
+    name, path, query = (message[key] for key in ("operation", "path", "query"))
+    content, text = message["content"], message["body"]
+    if (
+        not isinstance(name, str)
+        or not isinstance(path, dict)
+        or not isinstance(query, dict)
+        or content not in (None, *_CONTENT_TYPES)
+        or isinstance(text, str) != (content is not None)
+    ):
+        raise CallRefusedError("call_shape")
+    connection, dot, operation = name.partition(".")
+    if not dot:
+        if len(declared.connections) != 1:
+            raise CallRefusedError("call_connection_unnamed")
+        connection, operation = declared.connections[0], name
+    found = declared.operation(connection, operation)
+    if path.keys() != found.path_fields():
+        raise CallRefusedError("call_path")
+    # Refuses what could walk to another path, as it does for a typed field.
+    found.target(path)
+    pairs = []
+    for key, value in query.items():
+        for each in value if isinstance(value, list) else [value]:
+            if not isinstance(each, (str, int, float)):
+                raise CallRefusedError("call_query")
+            text_of = str(each).lower() if isinstance(each, bool) else str(each)
+            pairs.append((key, text_of))
+    try:
+        body = (text or "").encode()
+    except UnicodeEncodeError:
+        raise CallRefusedError("call_body") from None
+    if content is not None and found.method in ("GET", "DELETE"):
+        raise CallRefusedError("call_body")
+    if len(body) > declared.limits.request_bytes:
+        raise CallRefusedError("call_size")
+    return HandlerCall(found, path, tuple(pairs), content, body)
+
+
+def run_handler(
+    channel: Channel,
+    declared: DeclaredAction,
+    action: Mapping[str, Any],
+    *,
+    send: Callable[[HandlerCall, float], Reply],
+    finish: Callable[[Any], Mapping[str, Any]],
+    deadline: float,
+) -> HandlerEnding:
+    """`send` makes one call before the deadline it is given. `finish` holds what the
+    handler gives back to the declared result."""
+    handler = declared.handler
+    if handler is None:
+        raise ValueError("action_handler_missing")
+    calls: list[CallRecord] = []
+    wrote = False
+
+    def ended(cause: Cause, reason: Reason, **more: Any) -> HandlerEnding:
+        # Only a handler that ended itself can say how a written thing stands.
+        return HandlerEnding(
+            "unknown" if wrote else "failed",
+            cause,
+            "sender_failed" if wrote else reason,
+            calls=tuple(calls),
+            **more,
+        )
+
+    try:
+        channel.send(
+            {
+                "type": "start",
+                "source": handler.source,
+                "name": handler.name,
+                "action": action,
+            },
+            deadline,
+        )
+        while True:
+            message = channel.receive(deadline)
+            kind = message.get("type")
+            if kind == "call":
+                if len(calls) >= declared.limits.calls:
+                    return ended("call_limit", "request_refused")
+                try:
+                    call = handler_call(declared, message)
+                except (ActionCallRefusedError, CallRefusedError, ValueError) as error:
+                    # A name of a rule. A file that no longer reads names itself.
+                    return ended(
+                        "call_refused", "request_refused", detail=str(error)[:500]
+                    )
+                if time.monotonic() + declared.limits.call_seconds > deadline:
+                    # It could be cut off, and then nobody would know its outcome.
+                    return ended("handler_timeout", "destination_unavailable")
+                started = time.monotonic()
+                status: int | None = None
+                unanswered: Reason = "sender_failed"
+                try:
+                    reply = send(call, deadline)
+                    status = reply.status
+                    wrote = wrote or not call.operation.reads
+                except CallUnansweredError as error:
+                    wrote = wrote or (error.began and not call.operation.reads)
+                    unanswered = error.reason
+                except Exception:
+                    # Nobody can say how far it came.
+                    wrote = wrote or not call.operation.reads
+                finally:
+                    calls.append(
+                        CallRecord(
+                            call.name,
+                            status,
+                            round((time.monotonic() - started) * 1000),
+                        )
+                    )
+                if status is None:
+                    return ended("call_unanswered", unanswered)
+                channel.send(
+                    {"type": "answer", "status": reply.status, "body": reply.body},
+                    deadline,
+                )
+            elif kind == "done" and message.keys() == {"type", "values"}:
+                try:
+                    result = finish(message["values"])
+                except ResultTooLargeError as error:
+                    return ended(
+                        "result_refused", "response_too_large", detail=str(error)
+                    )
+                except ValueError as error:
+                    # The names of a rule, apart from what Python says of a value.
+                    detail = str(error) if isinstance(error, ResultRefusedError) else ""
+                    return ended("result_refused", "sender_failed", detail=detail)
+                return HandlerEnding("done", result=result, calls=tuple(calls))
+            elif kind == "fail" and message.keys() == {"type", "message"}:
+                text = message["message"]
+                if not isinstance(text, str):
+                    raise ProtocolError
+                return HandlerEnding(
+                    "failed",
+                    "handler_said_so",
+                    "sender_failed" if wrote else "destination_refused",
+                    message=_sentence(text),
+                    calls=tuple(calls),
+                )
+            elif kind == "error":
+                return ended(
+                    "handler_error",
+                    "sender_failed",
+                    error=_where(handler.name, message),
+                    detail=str(message.get("message"))[:500],
+                )
+            elif kind == "unconfined":
+                return ended("handler_unconfined", "sender_failed")
+            else:
+                raise ProtocolError
+    except HandlerSilentError:
+        return ended("handler_timeout", "sender_failed")
+    except HandlerGoneError:
+        return ended("handler_ended", "sender_failed")
+    except ProtocolError:
+        return ended("handler_protocol", "sender_failed")
+
+
+def _sentence(text: str) -> str:
+    """The handler's words as Postgres keeps text: no NUL and no half character."""
+    whole = text.replace("\0", "").encode("utf-8", "replace").decode()
+    return whole[:MAX_MESSAGE_CHARACTERS]
+
+
+def _where(name: str, message: Mapping[str, Any]) -> str:
+    kind, line = message.get("error"), message.get("line")
+    # It becomes a line for the author: a name and a number, and nothing else.
+    if not (isinstance(kind, str) and kind.isidentifier() and kind.isascii()):
+        kind = "Error"
+    at = f":{line}" if type(line) is int and 0 < line < 1_000_000 else ""
+    return f"handlers/{name}.py{at} {kind[:80]}"

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from time import monotonic, sleep
 from typing import Annotated, Any
 
@@ -8,9 +9,10 @@ from metrics_book.commands import project_unusable
 from metrics_book.commands.access import answer
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
-from metrics_book.output.result import Result, refusing
+from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import ProjectError, load_project, validate
 from metrics_book.project.action_kinds import action_facts
+from metrics_book.project.action_tests import run_action_tests
 from metrics_book.project.writes import SCHEMAS, read_writes
 from metrics_book.remote import JsonObject
 from metrics_book.remote.client import remote_client
@@ -29,7 +31,8 @@ def list_actions(json_output: JsonOption = False) -> None:
     An action on a connection has `does` (create, read, update or delete),
     `starts_from` (row or nothing) and `uses`, every operation it may call, worked
     out where the file leaves them out. An action on a record has none of them:
-    each request creates, changes or hides. `mb help actions` explains the file.
+    each request creates, changes or hides. One with a handler also has `limits`,
+    written out. `mb help actions` explains the file.
 
     Example: mb actions list --json
     """
@@ -51,6 +54,72 @@ def list_actions(json_output: JsonOption = False) -> None:
     except ProjectError as error:
         raise project_unusable(error) from error
     answer("actions list", Result(details={"actions": actions}), json_output)
+
+
+TEST_CODES = (
+    codes.ACTIONS_TEST_FAILED,
+    codes.ACTIONS_TEST_INVALID,
+    codes.ACTIONS_TEST_MISSING,
+    codes.ACTIONS_UNKNOWN,
+    *codes.SHARED,
+)
+
+
+@app.command("test")
+@refusing("actions test", TEST_CODES)
+def test_action(
+    name: Annotated[str, typer.Argument(help="The action: the file stem in actions/.")],
+    project: Annotated[
+        Path | None,
+        typer.Option(
+            "--project", help="A folder in the project. Default: the working directory."
+        ),
+    ] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Run an action's handler against the answers in its test.
+
+    Reads tests/actions/NAME.yml, runs handlers/<handler>.py in a process of its own
+    and answers each call from the file. It compares the calls and the ending with
+    `expect`. It sends nothing and reads no secret. `mb help actions` has the format.
+
+    Example: mb actions test create_product --json
+
+    Refusal codes: actions.test_missing, actions.test_invalid, actions.test_failed,
+    actions.unknown.
+    """
+    try:
+        tests = run_action_tests(load_project(project).root, name)
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    emit(
+        "actions test",
+        Result(
+            refusals=tuple(refusal for test in tests for refusal in test.refusals),
+            details={
+                "action": name,
+                "tests": [
+                    {
+                        "name": test.name,
+                        "passed": not test.refusals,
+                        "requests": list(test.requests),
+                        "ended": test.ended,
+                    }
+                    for test in tests
+                ],
+            },
+        ),
+        json_output=json_output,
+        text="\n".join(
+            f"passed  {test.name}\n"
+            + json.dumps(
+                {"requests": test.requests, "ended": test.ended},
+                indent=2,
+                ensure_ascii=False,
+            )
+            for test in tests
+        ),
+    )
 
 
 def fields_from_options(field: list[str], json_field: list[str]) -> JsonObject:

@@ -404,8 +404,11 @@ project that skips its checks, its rule is: in each `actions/*.yml` whose target
 a DELETE, set `confirm: true`. Its words: "actions/<name>.yml deletes at <connection>, so it
 now asks the person first."
 
+An action with a handler calls several operations, so it has one reason for the whole run
+and a record of each call ([Calling outside APIs from an action](connections.md)).
+
 This stops being right when an operation that reads can use another method than GET or
-POST, or when one action calls several operations: each call then needs its own reason.
+POST.
 
 ## Policy tags: a sync sends a tagged column masked unless it unmasks the tag
 

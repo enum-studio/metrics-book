@@ -9,11 +9,11 @@ import hashlib
 import hmac
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 
 from metrics_book.project import ProjectError, validate
 from metrics_book.project.connection_sign_in import (
@@ -390,6 +390,10 @@ class ConnectionOperation:
     # Outside the digest: the sender asks the deployed file at each call.
     reads: bool
 
+    def path_fields(self) -> set[str]:
+        """The names a caller fills in the path."""
+        return set(_FIELD.findall(self.path))
+
     def target(self, fields: dict[str, object]) -> str:
         def substitute(match: re.Match[str]) -> str:
             value = fields.get(match[1])
@@ -420,11 +424,48 @@ class ConnectionOperation:
         send_id: str,
         timestamp: int,
         token: str | None = None,
+        query: Sequence[tuple[str, str]] = (),
     ) -> tuple[str, list[tuple[str, str]]]:
         """The request target and the headers that carry the credentials.
 
-        `token` is what `read_token` took from the answer to `token_request`.
+        `token` is what `read_token` took from the answer to `token_request`. `query`
+        is what a handler adds to the address.
         """
+        target, headers = self._request(
+            secrets,
+            body,
+            fields=fields,
+            send_id=send_id,
+            timestamp=timestamp,
+            token=token,
+        )
+        return self._with_query(target, query), headers
+
+    def _with_query(self, target: str, query: Sequence[tuple[str, str]]) -> str:
+        if not query:
+            return target
+        # The names the secret address or the key already uses are not the handler's.
+        taken = {
+            name.lower()
+            for name, _ in parse_qsl(urlsplit(target).query, keep_blank_values=True)
+        }
+        if any(not name or name.lower() in taken for name, _ in query):
+            raise ValueError("connection_query_name")
+        added = urlencode(query, quote_via=quote, safe="")
+        if len(added) > 8192:
+            raise ValueError("connection_query_bound")
+        return f"{target}{'&' if '?' in target else '?'}{added}"
+
+    def _request(
+        self,
+        secrets: Mapping[str, str],
+        body: bytes,
+        *,
+        fields: dict[str, object],
+        send_id: str,
+        timestamp: int,
+        token: str | None,
+    ) -> tuple[str, list[tuple[str, str]]]:
         declared = json.loads(self.scheme)
         auth = declared["auth"]
         headers: list[tuple[str, str]] = []
@@ -496,7 +537,6 @@ class ConnectionOperation:
     def sent_credentials(
         self,
         secrets: Mapping[str, str],
-        target: str,
         headers: Iterable[tuple[str, str]],
         token: str | None,
     ) -> tuple[str, ...]:
@@ -513,7 +553,10 @@ class ConnectionOperation:
             value.removeprefix(made[name]) for name, value in headers if name in made
         ]
         if "url" in auth:
-            found.append(target)
+            # As the secret has it: a handler's own query would hide it here.
+            found.append(
+                _url_target(self.origin, one_line_secret(secrets, auth["url"]))
+            )
         return tuple(found)
 
     def read_token(self, secrets: Mapping[str, str], answer: bytes) -> str:
@@ -569,6 +612,6 @@ def load_connection_operation(
 def has_connection_actions(root: Path) -> bool:
     for definition in read_writes(root, "actions"):
         validate(str(definition.path), definition.document, "action")
-        if "connection" in definition.document["target"]:
+        if {"connection", "connections"} & definition.document["target"].keys():
             return True
     return False

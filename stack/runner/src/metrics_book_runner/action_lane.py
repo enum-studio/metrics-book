@@ -12,19 +12,22 @@ from typing import Any
 
 import psycopg
 
+from metrics_book.handlers.host import HandlerEnding
+from metrics_book.handlers.protocol import Channel
 from metrics_book.project import ProjectError
 from metrics_book.project.action_kinds import (
     ActionCallRefusedError,
     DeclaredAction,
     load_declared_action,
 )
-from metrics_book.project.connection_operations import ConnectionOperation
-from metrics_book_runner.action_result import (
+from metrics_book.project.action_result import (
     ResultRefusedError,
     ResultTooLargeError,
     read_result,
 )
-from metrics_book_runner.credential_forms import credential_forms
+from metrics_book.project.connection_operations import ConnectionOperation
+from metrics_book_runner.credential_forms import answer_forms
+from metrics_book_runner.handler_lane import deliver_handler
 from metrics_book_runner.records import Connection
 from metrics_book_runner.sync_sender import SyncSender
 
@@ -42,7 +45,8 @@ _FAILURES: dict[str, str | None] = {
     "token_refused": "destination_refused",
     "token_changes": "request_refused",
 }
-# sync_worker.run_action kills this process so long after starting it.
+# sync_worker.run_action kills this process so long after starting it, or so long
+# after the time an action with a handler may take.
 _CHILD_SECONDS = 15
 # Kept back for what the clock below misses, starting Python and loading this
 # module, and for writing down the outcome.
@@ -67,20 +71,26 @@ def deliver_pending(
     credentials: Mapping[str, str],
     *,
     deadline: float | None = None,
+    channel: Channel | None = None,
 ) -> bool:
+    """`channel` is the pipe to the handler's process, for an action that has one."""
     if not connection.autocommit:
         raise ValueError("action_requires_autocommit")
     row = connection.execute(
         "select connection,operation,body_digest,body,entity_key,fields,"
-        "operation_digest,action "
-        "from public.action_send_pending where id=%s",
+        "operation_digest,action,requested_by,"
+        # A column the api's half adds. NULL while the view has none.
+        "to_jsonb(pending)->'person' "
+        "from public.action_send_pending as pending where id=%s",
         (send_id,),
     ).fetchone()
     if row is None:
         return False
-    name, operation, digest, body, entity_key, fields, operation_digest, action = row
+    name, operation, digest, body, entity_key, fields, *rest = row
+    operation_digest, action, requested_by, person = rest
     if not all(
-        isinstance(value, str) for value in (name, operation, digest, body, action)
+        isinstance(value, str)
+        for value in (name, operation, digest, body, action, requested_by)
     ):
         raise ValueError("action_send_row")
     # NULL is how the api says that the person started from no row.
@@ -90,14 +100,24 @@ def deliver_pending(
         raise ValueError("action_send_fields")
     declared: DeclaredAction | None = None
     descriptor: ConnectionOperation | None = None
+    # What the deployed files bind the send to: the operation, or the handler.
+    bound: str | None = None
     allowed = True
     try:
         declared = load_declared_action(root, action)
-        descriptor = declared.operation(name, operation)
+        if declared.handler is None:
+            descriptor = declared.operation(name, operation)
+            bound = descriptor.digest
+        else:
+            allowed = (name, operation) == (
+                declared.connections[0],
+                declared.handler.name,
+            )
+            bound = declared.digest
     except ActionCallRefusedError:
         allowed = False
-    except (ValueError, ProjectError):
-        descriptor = None
+    except (ValueError, OSError, ProjectError):
+        bound = None
     taken = connection.execute(
         "select (public.action_send_take(%s,%s,%s,%s,%s)).id",
         (
@@ -112,21 +132,33 @@ def deliver_pending(
         return False
     reason: str | None = "sender_failed"
     result: dict[str, list[dict[str, Any]]] | None = None
+    ending: HandlerEnding | None = None
     try:
         raw = body.encode("utf-8")
         if not allowed:
             reason = "request_refused"
-        elif (
-            declared is None
-            or descriptor is None
-            or descriptor.digest != operation_digest
-        ):
+        elif declared is None or bound is None or bound != operation_digest:
             reason = "connection_changed"
         elif declared.from_nothing == bool(entity_key):
             # A row where the action takes none, or none where it needs one.
             reason = "request_refused"
         elif hashlib.sha256(raw).hexdigest() != digest or len(raw) > 32768:
             reason = "request_refused"
+        elif descriptor is None:
+            if channel is None:
+                raise RuntimeError("action_handler_process")
+            ending = deliver_handler(
+                channel,
+                declared,
+                send_id=send_id,
+                action={
+                    "id": send_id,
+                    "entity_key": entity_key,
+                    "fields": fields,
+                    "person": _person(requested_by, person),
+                },
+                credentials=credentials,
+            )
         else:
             secrets = {name: credentials[name] for name in descriptor.secret_names}
             if not all(secrets.values()):
@@ -161,7 +193,7 @@ def deliver_pending(
                     result = read_result(
                         declared.result[0],
                         answer,
-                        [form for value in carried for form in credential_forms(value)],
+                        [form for value in carried for form in answer_forms(value)],
                     )
                 except ResultTooLargeError:
                     reason = "response_too_large"
@@ -172,7 +204,22 @@ def deliver_pending(
     except Exception:
         # Neither driver errors nor reflected peer data are safe run evidence.
         reason = "sender_failed"
-    if result is None:
+    if ending is not None:
+        # The api runs no action with a handler before it has this function. Without
+        # it the send ends as failed, and says to check the destination.
+        connection.execute(
+            "select public.action_send_finish(%s,%s,%s,%s::jsonb,%s::jsonb)",
+            (
+                send_id,
+                "done" if ending.status == "done" else "failed",
+                ending.reason,
+                None
+                if ending.result is None
+                else json.dumps(ending.result, ensure_ascii=False),
+                json.dumps(run_record(ending), ensure_ascii=False),
+            ),
+        )
+    elif result is None:
         connection.execute(
             "select public.action_send_finish(%s,%s,%s)",
             (send_id, "done" if reason is None else "failed", reason),
@@ -187,6 +234,31 @@ def deliver_pending(
     return True
 
 
+def _person(requested_by: str, person: object) -> dict[str, Any]:
+    """Who asked, for the handler. Without the api's own word it is the id alone."""
+    known = person if isinstance(person, dict) else {}
+    email, roles = known.get("email"), known.get("roles")
+    return {
+        "id": requested_by,
+        "email": email if isinstance(email, str) else None,
+        "roles": [role for role in roles if isinstance(role, str)]
+        if isinstance(roles, list)
+        else [],
+    }
+
+
+def run_record(ending: HandlerEnding) -> dict[str, Any]:
+    """How a handler's run ended, for the person and whoever wrote it. It holds no
+    address, body or answer, and no text of an error, which could hold a value."""
+    return {
+        "status": ending.status,
+        "cause": ending.cause,
+        "message": ending.message,
+        "error": ending.error,
+        "calls": [vars(call) for call in ending.calls],
+    }
+
+
 def main() -> None:
     deadline = time.monotonic() + _CHILD_SECONDS - _MARGIN_SECONDS
     credentials = {
@@ -199,10 +271,15 @@ def main() -> None:
         if len(raw) > 16384:
             raise ValueError("action_request_bound")
         request = json.loads(raw)
-        if not isinstance(request, dict) or set(request) != {"root", "send_id"}:
+        if not isinstance(request, dict):
             raise ValueError("action_request_shape")
-        if not all(isinstance(value, str) for value in request.values()):
+        # The two ends of the pipe to the handler, which the worker started.
+        pipe = request.pop("handler", None)
+        if set(request) != {"root", "send_id"} or not all(
+            isinstance(value, str) for value in request.values()
+        ):
             raise ValueError("action_request_shape")
+        channel = None if pipe is None else Channel(*map(int, pipe))
         with psycopg.connect(
             credentials["SYNC_GRANT_DATABASE_URL"],
             autocommit=True,
@@ -215,6 +292,7 @@ def main() -> None:
                 request["send_id"],
                 credentials,
                 deadline=deadline,
+                **({} if channel is None else {"channel": channel}),
             )
     except Exception:
         sys.stderr.write("action_send_failed\n")

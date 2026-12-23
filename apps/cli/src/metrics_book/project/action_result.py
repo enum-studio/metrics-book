@@ -1,4 +1,4 @@
-"""What a service answered, held to the table the action's file declares.
+"""What an action gives back, held to the result its file declares.
 
 Pure: it opens nothing and knows no secret by itself. Only declared columns leave,
 each in its declared type, with the values of the run's credentials taken out. An
@@ -7,12 +7,13 @@ answer that does not fit is refused whole: a cut list would read as the full one
 
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, NoReturn
+from urllib.parse import urlsplit
 
-from metrics_book.secrets import redact
+from metrics_book.secrets.redact import redactor
 
 MAX_ROWS = 1000
 # Of the result as it is kept, in UTF-8.
@@ -84,11 +85,14 @@ def _cell(kind: str, value: object) -> Any:
     raise ResultRefusedError("result_type")
 
 
-def _without_secrets(kind: str, value: Any, secrets: tuple[str, ...]) -> Any:
+type Redact = Callable[[str], str]
+
+
+def _without_secrets(kind: str, value: Any, clean: Redact) -> Any:
     if value is None or isinstance(value, bool):
         return value
     text = str(value)
-    cleaned = redact(text, secrets)
+    cleaned = clean(text)
     if cleaned == text:
         return value
     # Only text can say that something was taken out.
@@ -113,12 +117,15 @@ def read_result(
         raise ResultRefusedError("result_not_json") from None
     name = declared["name"]
     rows = document.get(name) if isinstance(document, dict) else document
+    return _bounded({name: _table(declared, rows, redactor(secrets))})
+
+
+def _table(declared: Mapping[str, Any], rows: object, clean: Redact) -> list[Any]:
     if not isinstance(rows, list):
         raise ResultRefusedError("result_not_a_table")
     if len(rows) > MAX_ROWS:
         raise ResultTooLargeError("result_rows")
     columns = {column["name"]: column["type"] for column in declared["columns"]}
-    known = tuple(secrets)
     read: list[dict[str, Any]] = []
     for row in rows:
         if not isinstance(row, dict):
@@ -127,11 +134,73 @@ def read_result(
             raise ResultRefusedError("result_column_undeclared")
         read.append(
             {
-                column: _without_secrets(kind, _cell(kind, row.get(column)), known)
+                column: _without_secrets(kind, _cell(kind, row.get(column)), clean)
                 for column, kind in columns.items()
             }
         )
-    result = {name: read}
+    return read
+
+
+def _bounded(result: dict[str, Any]) -> dict[str, Any]:
     if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_RESULT_BYTES:
         raise ResultTooLargeError("result_bytes")
     return result
+
+
+def read_values(
+    declared: Sequence[Mapping[str, Any]],
+    values: object,
+    origins: Iterable[str],
+    secrets: Iterable[str],
+) -> dict[str, Any]:
+    """What a handler gives back, by name: every declared value, null where it gave
+    none, and nothing it did not declare. A `url` is on a service the action uses."""
+    if not isinstance(values, dict):
+        raise ResultRefusedError("result_not_values")
+    try:
+        # Read again from its text, so a number is as exact here as in a table.
+        given: dict[str, Any] = json.loads(
+            json.dumps(values), parse_float=Decimal, parse_constant=_not_a_number
+        )
+    except (ValueError, RecursionError):
+        raise ResultRefusedError("result_not_json") from None
+    if not given.keys() <= {each["name"] for each in declared}:
+        raise ResultRefusedError("result_value_undeclared")
+    clean, hosts = redactor(secrets), {urlsplit(origin).netloc for origin in origins}
+    read: dict[str, Any] = {}
+    for each in declared:
+        name, kind = each["name"], each["type"]
+        value = given.get(name)
+        if kind == "table":
+            read[name] = _table(each, [] if value is None else value, clean)
+            continue
+        value = _without_secrets(
+            kind,
+            _cell(_CELL_KINDS.get(kind, kind), value),
+            clean,
+        )
+        if kind == "text" and value is not None and len(value) > each["max"]:
+            raise ResultRefusedError("result_text_length")
+        if kind == "url" and value is not None:
+            _own_address(value, hosts)
+        read[name] = value
+    return _bounded(read)
+
+
+# A value of a handler takes the names an action's fields have.
+_CELL_KINDS = {"number": "decimal", "url": "text"}
+
+
+def _own_address(value: str, hosts: set[str]) -> None:
+    if len(value) > 2000 or not value.isascii() or not value.isprintable():
+        raise ResultRefusedError("result_url")
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        raise ResultRefusedError("result_url") from None
+    if (
+        parts.scheme != "https"
+        or parts.netloc not in hosts
+        or any(sign in value for sign in ' "<>\\^`{|}')
+    ):
+        raise ResultRefusedError("result_url")

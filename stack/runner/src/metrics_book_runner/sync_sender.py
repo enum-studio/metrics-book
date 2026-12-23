@@ -55,6 +55,9 @@ Reason = Literal[
 # first and refuse the second; it never cuts a send off.
 _TOKEN_SECONDS = 7
 _SEND_SECONDS = 5
+# What one request and its answer hold, unless a handler's action says otherwise.
+_REQUEST_BYTES = 32768
+_RESPONSE_BYTES = 65536
 
 
 @dataclass(frozen=True)
@@ -214,8 +217,11 @@ async def _exchange(
     target: str,
     headers: Sequence[tuple[str, str]],
     body: bytes,
+    response_bytes: int = _RESPONSE_BYTES,
+    any_status: bool = False,
 ) -> None:
-    """One request to a vetted address of host, and its bounded 2xx answer."""
+    """One request to a vetted address of host, and its bounded 2xx answer, or its
+    answer of any status that is no redirect."""
     addresses = await _resolve(host)
     if not addresses or not all(map(is_public_address, addresses)):
         raise _RefusedError("address")
@@ -272,14 +278,16 @@ async def _exchange(
                     decoder = zlib.decompressobj(31 if encodings == [b"gzip"] else 15)
             elif isinstance(event, h11.Data):
                 encoded += len(event.data)
-                if encoded > 131072:
+                if encoded > 2 * response_bytes:
                     raise _RefusedError("too_large")
                 chunk = (
                     bytes(event.data)
                     if decoder is None
-                    else decoder.decompress(event.data, 65537 - answer.received)
+                    else decoder.decompress(
+                        event.data, response_bytes + 1 - answer.received
+                    )
                 )
-                if answer.received + len(chunk) > 65536:
+                if answer.received + len(chunk) > response_bytes:
                     raise _RefusedError("too_large")
                 decoded.extend(chunk)
                 answer.received += len(chunk)
@@ -293,7 +301,7 @@ async def _exchange(
                 break
             else:
                 raise _RefusedError("network")
-        if answer.status is None or not 200 <= answer.status < 300:
+        if answer.status is None or not (any_status or 200 <= answer.status < 300):
             raise _RefusedError("http")
         answer.body = bytes(decoded)
     finally:
@@ -392,17 +400,29 @@ class SyncSender:
         send_id: str = "",
         deadline: float | None = None,
         answered: Callable[[bytes, tuple[str, ...]], None] | None = None,
+        query: Sequence[tuple[str, str]] = (),
+        content_type: str = "application/json",
+        send_seconds: float = _SEND_SECONDS,
+        request_bytes: int = _REQUEST_BYTES,
+        response_bytes: int = _RESPONSE_BYTES,
+        any_status: bool = False,
+        tokens: dict[str, str] | None = None,
     ) -> SendResult:
         """`deadline` is when time.monotonic() ends the caller: nothing begins that
         could still run then. `answered` is for an action that declares a result: it
-        takes a successful body and the credentials that body could repeat."""
+        takes a successful body and the credentials that body could repeat.
+
+        The rest is for one call of a handler, on a declared connection operation:
+        `any_status` reads a 4xx or 5xx as an answer, and `tokens` keeps each
+        connection's token for the calls of one run. No call can change the method,
+        the host or a header."""
         started = time.monotonic()
 
         def before_send() -> float:
             """Seconds a token may take and leave the send its own."""
             if deadline is None:
                 return _TOKEN_SECONDS
-            left = deadline - time.monotonic() - _SEND_SECONDS
+            left = deadline - time.monotonic() - send_seconds
             if left <= 0:
                 raise _RefusedError("timeout")
             return min(left, _TOKEN_SECONDS)
@@ -414,15 +434,20 @@ class SyncSender:
             token: str | None = None
             carried: tuple[str, ...] = ()
             if isinstance(self._descriptor, ConnectionOperation) and secrets:
-                if len(body) > 32768:
+                if len(body) > request_bytes:
                     raise _RefusedError("too_large")
-                async with asyncio.timeout(before_send()):
-                    token = await self._token(
-                        self._descriptor, secrets, send_id, timestamp
-                    )
+                kept = tokens if tokens is not None else {}
+                token = kept.get(self._descriptor.connection)
+                if token is None:
+                    async with asyncio.timeout(before_send()):
+                        token = await self._token(
+                            self._descriptor, secrets, send_id, timestamp
+                        )
+                    if token is not None:
+                        kept[self._descriptor.connection] = token
             before_send()
-            async with asyncio.timeout(_SEND_SECONDS):
-                if len(body) > 32768:
+            async with asyncio.timeout(send_seconds):
+                if len(body) > request_bytes:
                     raise _RefusedError("too_large")
                 if not isinstance(self._descriptor, ConnectionOperation) and (
                     key in ("", ".", "..")
@@ -447,9 +472,10 @@ class SyncSender:
                                 send_id=send_id,
                                 timestamp=timestamp,
                                 token=token,
+                                query=query,
                             )
                             carried = self._descriptor.sent_credentials(
-                                secrets, target, authentication, token
+                                secrets, authentication, token
                             )
                     except (ValueError, KeyError):
                         raise _RefusedError("invalid") from None
@@ -470,7 +496,7 @@ class SyncSender:
                         "Content-Type",
                         self._descriptor.content_type
                         if isinstance(self._descriptor, NotificationOperation)
-                        else "application/json",
+                        else content_type,
                     ),
                     ("Content-Length", str(len(body))),
                 ]
@@ -483,6 +509,8 @@ class SyncSender:
                     target,
                     [*authentication, *framing],
                     body,
+                    response_bytes,
+                    any_status,
                 )
                 if acknowledge is not None:
                     await _thread_call(lambda: acknowledge(answer.body), "callback")

@@ -15,7 +15,7 @@ from metrics_book.layouts import resolve_layout
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
-from metrics_book.project.action_kinds import compiled_kind
+from metrics_book.project.action_kinds import compiled_handler, compiled_kind
 from metrics_book.project.app_files import (
     app_file_problems,
     compiled_app,
@@ -804,6 +804,7 @@ def page_catalog_json(project_root: Path) -> str:
             # before actions had kinds.
             compiled.pop("does", None)
             compiled |= compiled_kind(document, connections)
+            compiled |= compiled_handler(project_root, definition.name, document)
         if (
             definition.folder == "records"
             and compiled["edit"] == "owner"

@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import html
 import json
 import re
 from collections import deque
@@ -66,4 +67,27 @@ def credential_forms(value: str) -> list[str]:
                 for i in range(0, len(form), width)
                 if len(form[i : i + width]) >= 4
             )
+    return values
+
+
+def answer_forms(value: str) -> list[str]:
+    """`credential_forms`, and how an answer may hold the value inside other text:
+    in hex, escaped for HTML, or somewhere in a longer base64 text."""
+    raw = value.encode()
+    values = [
+        *credential_forms(value),
+        html.escape(value),
+        raw.hex(),
+        raw.hex().upper(),
+    ]
+    if len(raw) < 8:
+        # The sure part of so short a value is a few letters, which any text has.
+        return values
+    for before in range(3):
+        # Three bytes are four letters. The first and last letter of the value also
+        # hold bits of its neighbours, so only the letters between are sure.
+        first = -(-before * 8 // 6)
+        last = (before + len(raw)) * 8 // 6
+        for encode in (base64.b64encode, base64.urlsafe_b64encode):
+            values.append(encode(b"\0" * before + raw).decode()[first:last])
     return values

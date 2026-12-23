@@ -245,9 +245,18 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_limits` | current |
 | `actions.field_unknown` | current |
 | `actions.field_wider` | current |
+| `actions.handler_call_undeclared` | current |
+| `actions.handler_import` | current |
+| `actions.handler_invalid` | current |
+| `actions.handler_missing` | current |
+| `actions.handler_untested` | current |
 | `actions.invalid` | current |
 | `actions.owners_not_owned` | current |
 | `actions.read_writes` | current |
+| `actions.test_failed` | current |
+| `actions.test_invalid` | current |
+| `actions.test_missing` | current |
+| `actions.unknown` | current |
 | `actions.unknown_connection` | current |
 | `actions.unknown_dimension` | current |
 | `actions.unknown_operation` | current |
@@ -1313,6 +1322,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `actions.handler_missing`, `actions.handler_invalid`,
+  `actions.handler_import`, `actions.handler_call_undeclared` and
+  `actions.handler_untested` added for an action with a handler. `actions.unknown`,
+  `actions.test_missing`, `actions.test_invalid` and `actions.test_failed` come from
+  `mb actions test`.
 - 2026-12-23: `actions.unscoped`, `actions.read_writes`, `actions.within_unknown` and
   `actions.unknown_policy_tag` added for an action that says what it does.
   `actions.delete_unconfirmed` is a delete with `confirm: false`, which had

@@ -13,6 +13,8 @@ from metrics_book.checks.anfra import AML_SUFFIX
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.project import STACK_FILE
+from metrics_book.project.action_handlers import FOLDER as HANDLERS
+from metrics_book.project.action_handlers import TESTS
 from metrics_book.project.metric_values import FILE as METRIC_VALUES_FILE
 from metrics_book.project.policy_tags import POLICY_TAGS_FILE
 from metrics_book.project.slack_channels import an_alert_names_a_channel
@@ -45,6 +47,9 @@ def is_semantic_input(path: Path) -> bool:
         return path.suffix == ".yml"
     if root is None:
         return False
+    if path.parent in (root.parent / HANDLERS, root.parent / TESTS):
+        # An action names its handler, and needs a test.
+        return path.suffix in (".py", ".yml")
     if path == root.parent / STACK_FILE:
         return an_alert_names_a_channel(root.parent)
     if path.is_relative_to(root.parent / "blocks"):

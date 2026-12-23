@@ -4,9 +4,10 @@ An action should be able to use an ordinary API: send once, send and check the
 job later, or fetch a file for a row.
 
 **Built:** credentials and signing in for a token (below), `GET`, `DELETE` and
-`{entity_key}` in a path, and what an action does (below). **Not built:** handlers,
-several connections, results a person can see and saved records. Without a handler an
-action sends one fixed JSON body and learns only whether it was accepted.
+`{entity_key}` in a path, what an action does, and handlers with several connections, up
+to and in the sender (below). **Not built:** the api's half of handlers, so none runs yet;
+`again` and `action.state`; files; and saved records. Without a handler an action sends
+one fixed JSON body and learns only whether it was accepted.
 
 **The connection says what may be called. A handler says how.** A handler is a
 short Python file, written for the action by whoever builds it. It chooses the
@@ -32,6 +33,8 @@ label: Get shipping label
 entity: orders.order_id
 fields: []
 target: {connection: carrier, handler: shipping_label}
+does: update
+uses: [create_label, job, label_file]
 result:
   - {name: tracking_number, type: text, max: 100}
   - {name: label, type: file}
@@ -83,27 +86,67 @@ exist. That is the safe side of a rule nothing asks yet.
   service gets. The sender refuses a create that names a row and an update that names
   none.
 
+## A handler as it is built
+
+23 December 2026. `mb help actions` is the reference. What follows is why.
+
+- **A process of its own, as uid 1004.** The worker starts it beside the sender with an
+  empty environment and one pipe to the sender. It loads the modules a handler may use,
+  gives up every right and only then gets the source, as text. So it needs no file, and
+  has none.
+- **The kernel takes the rights away.** A seccomp filter lets through 29 calls: to compute,
+  to read and write what is open, to wait and to end. It is a list of what is allowed, so
+  a call that is new or forgotten is refused. A process without privileges may install one,
+  so the container keeps the settings it had. User namespaces would need a wider container,
+  and Landlock would add nothing where no file can be opened.
+- **On a developer's Mac only the interpreter refuses.** `mb actions test` runs the same
+  process there, and an audit hook refuses the same things. That shows an author what will
+  happen. It does not hold against code that means harm, and an author's own code runs on
+  that machine anyway.
+- **The pipe carries small typed messages** (`metrics_book.handlers.protocol`). The host
+  refuses a type it does not know and ends the run. `again`, a saved record or a file will
+  each be a new type, and an answer may gain keys. No handler of today changes for them.
+- **A handler says `does` and `uses`.** One operation's method cannot tell what several
+  calls do.
+- **Done, failed or unknown.** A run that made a call which writes, and did not reach its
+  own `done` or `fail`, is unknown. In today's columns that is `failed` with
+  `sender_failed`, whose words say to check the destination.
+- **A call without an answer ends the run.** The handler cannot catch it and go on, or a
+  careless `except` would send the same thing twice.
+- **A token is fetched once for a run.** After a 401 to one that was kept from an earlier
+  call, a call that reads is made once more with a new token. One that writes is not.
+- **Each call has an id of its own,** the send's id and the call's number, where a header
+  says `{send_id}`. A service that knows requests by that id would otherwise take the second
+  call for the first one, sent again.
+- **`limits` in the action's file** replace fixed numbers. The action's owner sets them,
+  within bounds. They are part of what a queued send is bound to.
+- **No time zones but UTC and the container's.** `zoneinfo` reads a file for each zone.
+
+This stops being right when a handler needs a library: that library would have to be loaded
+before the filter, and reviewed as part of the wall. It also stops when runs get long: one
+lane serves syncs, sends and handlers in turn, so a long run holds the others up.
+
 ## What a handler gets
 
-- `action.entity_key`, `action.fields`, `action.state`, `action.id` (usable as
-  an idempotency key).
+- `action.entity_key`, `action.fields`, `action.person` (id, email and roles) and
+  `action.id` (usable as an idempotency key). Later `action.state`, with `again`.
 - `call(operation, path=, query=, json= or form=)`: one declared operation. It
   returns the status, the JSON or the bytes. A 4xx or 5xx is an answer the
   handler reads, not a failure.
-- `action.done(...)`, `action.fail(message)` and `action.again(seconds=, ...)`.
+- `action.done(...)`, `action.fail(message)` and, not built, `action.again(seconds=, ...)`.
 
 `again` holds no process while it waits and survives a restart. An action ends
-within a declared `timeout`, 10 minutes by default and at most an hour, and
-after at most 100 calls. Longer work belongs in a scheduled job. Nothing is
+within its declared `limits`, 10 minutes by default and at most an hour, and
+after 100 calls by default. Longer work belongs in a scheduled job. Nothing is
 retried by the core: a run that dies midway fails the action, because a POST
 may already have landed. A handler may call again when it knows that is safe.
 
 ## What comes back
 
-`result` declares typed values: `text`, `number`, `bool`, `date`, `url` and
-`file`. Only declared values leave the handler, and the database checks them as
-it checks input. A `url` must be on the connection's origin or one listed in
-its `link_origins`. A file is PDF, PNG, plain text or CSV, at most 5 MiB, and
+`result` declares typed values: `text`, `number`, `bool`, `date`, `url`, `table` and
+`file`, the last not built. Only declared values leave the handler, and the database checks them as
+it checks input. A `url` must be on a connection's origin. `link_origins`, for others,
+is not built. A file is PDF, PNG, plain text or CSV, at most 5 MiB, and
 is downloaded, never rendered. Results live 24 hours, stay out of backups and
 are read only by the person who asked, while they may still run the action on
 that row.
@@ -190,17 +233,18 @@ answers before passing them on.
 - The API and the browser still never hold a secret, and the API makes no
   connection request.
 - Each call is recorded: operation, status and time, not bodies.
-- Per call: 15 seconds, 32 KiB out, 1 MiB of JSON or a 5 MiB file back.
-- A handler is reviewed code, like a pipeline. It has no credential, but the
-  jobs container has a network, so it could send what it reads elsewhere. The
-  review of `handlers/` is what stops that.
+- Per call: 15 seconds and 32 KiB out unless `limits` says otherwise, and 1 MiB back.
+- A handler is reviewed code, like a pipeline, but it holds no credential and has no
+  network, so it cannot send what it reads elsewhere. It can still put it into a call its
+  action allows, to a service its action uses. The review of `handlers/` and of `uses`
+  is what stops that.
 - **This moves a boundary:** data from a destination now reaches the app
   database and the person, through the declared result only.
 
 ## Testing an action
 
-Whoever writes an action writes its tests, in git beside it, and `mb check`
-runs them. A test gives the input and the destination's answers, and says what
+Whoever writes an action writes its tests, in git beside it. `mb check` asks for the
+file of an action with a handler, and does not run it, as with a connection's test. A test gives the input and the destination's answers, and says what
 must be sent and what must come back:
 
 ```yaml
@@ -218,11 +262,11 @@ must be sent and what must come back:
     result: {tracking_number: AB1}
 ```
 
-`call` is answered from the file: a test sends nothing, reads no secret and
-does not wait on `again`. A request the connection would not allow, or a
+`call` is answered from the file: a test sends nothing and reads no secret. `requests` may
+leave out a call that reads, and must name every one that writes. A request the connection would not allow, or a
 result outside `result`, fails the test as it would fail for real. An action
-with a handler and no test fails `mb check`. An action with `operation:` may
-have tests too: they pin the path and body it would send.
+with a handler and no test fails `mb check`. For an action with `operation:`,
+`mb connections test` shows the request.
 
 `mb actions test NAME` runs one action's tests and prints every request. A
 test proves the handler against the answers its author wrote, not that the
@@ -247,7 +291,7 @@ steps, continuing after a failure and the row's own columns.
 
 ## Built in steps
 
-1. Credentials, handlers, the sender and action tests.
+1. Credentials, handlers, the sender and action tests. Built, apart from the api's half.
 2. Results, files and saved records.
 3. The screens and `mb.sent`.
 4. An actions lane of their own, so a person waiting for a label is not queued

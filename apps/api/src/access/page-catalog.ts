@@ -1119,6 +1119,19 @@ export const projectApp = z
     "An entry names a permission the app does not have",
   );
 const snakeName = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/u);
+const resultName = z.strictObject({ name: snakeName });
+const resultTable = resultName.extend({
+  type: z.literal("table"),
+  columns: z
+    .array(
+      z.strictObject({
+        name: snakeName,
+        type: appColumnType,
+        policy_tags: z.array(snakeName).min(1).optional(),
+      }),
+    )
+    .min(1),
+});
 /**
  * An action as mb build writes it. An absent key means what an action did before
  * it had a kind: it updates the row it starts from, calls the operation in
@@ -1139,30 +1152,48 @@ const declaredAction = action.extend({
   uses: z.array(name).min(1).optional(),
   /** Why no row rule and no `within` narrows it. */
   unscoped: name.optional(),
+  /** One table, or the values and tables a handler gives back. */
   result: z
     .array(
-      z.strictObject({
-        name: snakeName,
-        type: z.literal("table"),
-        columns: z
-          .array(
-            z.strictObject({
-              name: snakeName,
-              type: appColumnType,
-              policy_tags: z.array(snakeName).min(1).optional(),
-            }),
-          )
-          .min(1),
-      }),
+      z.discriminatedUnion("type", [
+        resultTable,
+        resultName.extend({
+          type: z.literal("text"),
+          max: z.number().int().min(1),
+        }),
+        resultName.extend({ type: z.enum(["number", "bool", "date", "url"]) }),
+      ]),
     )
-    .length(1)
+    .min(1)
+    .optional(),
+  target: z.union([
+    ...action.shape.target.options,
+    z.strictObject({ connection: name, handler: snakeName }),
+    z.strictObject({
+      connections: z.array(name).min(1).max(4),
+      handler: snakeName,
+    }),
+  ]),
+  /** What a run of the handler may take, written out by the build. */
+  limits: z
+    .strictObject({
+      timeout_seconds: z.number().int(),
+      calls: z.number().int(),
+      call_seconds: z.number().int(),
+      request_bytes: z.number().int(),
+    })
+    .optional(),
+  /** What a queued run of the handler is bound to, in place of the operation's. */
+  handler_digest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/u)
     .optional(),
 });
 
 /**
  * The action as the services run it, or none for one they cannot run yet: a
- * create, a read, one with a result, and one with a `within` that nothing here
- * would check. Such an action answers as one that does not exist.
+ * create, a read, one with a handler, one with a result, and one with a `within`
+ * that nothing here would check. Such an action answers as one that does not exist.
  */
 function served(entry: z.infer<typeof declaredAction>): CatalogAction[] {
   if (entry.does === "create" || entry.does === "read") return [];

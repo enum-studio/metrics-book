@@ -199,6 +199,12 @@ it("serves the actions it can run, and holds back one it cannot check yet", () =
   };
   try {
     const nothing = { starts_from: "nothing" };
+    const limits = {
+      timeout_seconds: 600,
+      calls: 100,
+      call_seconds: 15,
+      request_bytes: 32768,
+    };
     const served = load(
       [
         { name: "plain", ...base },
@@ -222,6 +228,28 @@ it("serves the actions it can run, and holds back one it cannot check yet", () =
         },
         { name: "answers", ...base, result },
         {
+          name: "handled",
+          ...base,
+          target: { connection: "shop", handler: "hide_product" },
+          uses: ["shop.hide"],
+          confirm: true,
+          limits,
+          handler_digest: "a".repeat(64),
+        },
+        {
+          name: "handled_by_two",
+          ...base,
+          target: { connections: ["shop", "books"], handler: "hide_product" },
+          uses: ["shop.hide", "books.note"],
+          limits,
+          handler_digest: "a".repeat(64),
+          result: [
+            ...result,
+            { name: "link", type: "url" },
+            { name: "note", type: "text", max: 100 },
+          ],
+        },
+        {
           name: "narrowed",
           ...base,
           fields: [{ ...base.fields[0], within: "markets" }],
@@ -242,6 +270,11 @@ it("serves the actions it can run, and holds back one it cannot check yet", () =
       { ...base, starts_from: "a row" },
       { ...base, policy: "refund" },
       { ...base, result: [{ ...result[0], type: "file" }] },
+      { ...base, handler_digest: "changed" },
+      {
+        ...base,
+        target: { ...base.target, handler: "hide_product" },
+      },
     ])
       expect(() => load([{ name: "wrong", ...wrong }])).toThrow(
         "rebuild the api image",

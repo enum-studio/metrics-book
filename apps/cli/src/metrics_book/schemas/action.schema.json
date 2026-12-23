@@ -2,6 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
+  "$defs": {
+    "handler": {
+      "description": "The file in handlers/ that makes the calls, without .py.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+      "patternErrorMessage": "a handler is named in snake_case, like create_product for handlers/create_product.py"
+    }
+  },
   "properties": {
     "labels": {
       "description": "The project's labels on this resource, each declared in labels.yml. Labels organize; they never decide access.",
@@ -106,8 +114,68 @@
             "operation": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
           },
           "required": ["connection", "operation"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "connection": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+            "handler": { "$ref": "#/$defs/handler" }
+          },
+          "required": ["connection", "handler"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "connections": {
+              "description": "The services a handler calls, at most four. It names each operation as connection.operation.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+            },
+            "handler": { "$ref": "#/$defs/handler" }
+          },
+          "required": ["connections", "handler"]
         }
       ]
+    },
+    "limits": {
+      "description": "How long and how much one run of the handler may take.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "timeout_seconds": {
+          "description": "The whole run. Other sends and syncs wait for it.",
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 3600,
+          "default": 600
+        },
+        "calls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 100
+        },
+        "call_seconds": {
+          "description": "One call. None begins when less than this is left of the run.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 15
+        },
+        "request_bytes": {
+          "description": "The body of one call.",
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 1048576,
+          "default": 32768
+        }
+      }
     },
     "uses": {
       "description": "The operations of the connection this action may call, as operation or connection.operation. Left out, the one in target.",
@@ -134,13 +202,21 @@
       "description": "What comes back from the service. Only what is declared here leaves the sender.",
       "type": "array",
       "minItems": 1,
-      "maxItems": 1,
+      "maxItems": 20,
       "items": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
-          "type": { "const": "table" },
+          "type": {
+            "enum": ["table", "text", "number", "bool", "date", "url"]
+          },
+          "max": {
+            "description": "The most characters of a text.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
           "columns": {
             "type": "array",
             "minItems": 1,
@@ -178,7 +254,27 @@
             }
           }
         },
-        "required": ["name", "type", "columns"]
+        "required": ["name", "type"],
+        "allOf": [
+          {
+            "if": { "properties": { "type": { "const": "table" } } },
+            "then": { "required": ["columns"] },
+            "else": {
+              "errorMessage": "columns belongs to a result of type table",
+              "suggestion": "Remove columns, or use type: table.",
+              "not": { "required": ["columns"] }
+            }
+          },
+          {
+            "if": { "properties": { "type": { "const": "text" } } },
+            "then": { "required": ["max"] },
+            "else": {
+              "errorMessage": "max belongs to a result of type text",
+              "suggestion": "Remove max.",
+              "not": { "required": ["max"] }
+            }
+          }
+        ]
       }
     },
     "roles": {
@@ -212,6 +308,40 @@
             "errorMessage": "unscoped belongs to an action with does: create or read, since any other starts from a row",
             "suggestion": "Remove unscoped.",
             "not": { "required": ["unscoped"] }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": { "target": { "required": ["handler"] } },
+        "required": ["target"]
+      },
+      "then": {
+        "allOf": [
+          {
+            "errorMessage": "an action with a handler says does and uses: what it does, and every operation the handler may call",
+            "suggestion": "Add does: create, read, update or delete, and uses: [<connection>.<operation>].",
+            "required": ["does", "uses"]
+          }
+        ]
+      },
+      "else": {
+        "allOf": [
+          {
+            "errorMessage": "limits belongs to an action with a handler",
+            "suggestion": "Remove limits.",
+            "not": { "required": ["limits"] }
+          },
+          {
+            "properties": {
+              "result": {
+                "errorMessage": "without a handler the result is one table, read from the answer",
+                "suggestion": "Declare one result of type table, or write a handler that gives back the rest.",
+                "maxItems": 1,
+                "items": { "properties": { "type": { "const": "table" } } }
+              }
+            }
           }
         ]
       }

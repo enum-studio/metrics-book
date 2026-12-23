@@ -106,7 +106,7 @@ rules:
               - pattern: metrics_book_runner.identity.$NAME
           - metavariable-regex:
               metavariable: $NAME
-              regex: "^(?:start_child|run_child|launch_child|start_with_credentials|start_sync)$"
+              regex: "^(?:start_child|run_child|launch_child|start_with_credentials|start_sync|start_handler)$"
       - pattern: getattr(metrics_book_runner.identity, ...)
       - pattern: vars(metrics_book_runner.identity)
       - pattern: metrics_book_runner.identity.__dict__

@@ -1,6 +1,6 @@
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from urllib.parse import quote, quote_plus
 
 MINIMUM_LENGTH = 4
@@ -20,6 +20,10 @@ def written_forms(value: str) -> set[str]:
 
 
 def redact(text: str, values: Iterable[str]) -> str:
+    return redactor(values)(text)
+
+
+def redactor(values: Iterable[str]) -> Callable[[str], str]:
     """Replaces every occurrence of each value of four or more characters.
 
     Shorter values are left alone: replacing every "on" or "42" would wreck a
@@ -38,10 +42,19 @@ def redact(text: str, values: Iterable[str]) -> str:
         reverse=True,
     )
     if not forms:
+        return str
+    return lambda text: _replaced(text, forms)
+
+
+def _replaced(text: str, forms: list[str]) -> str:
+    # Most texts hold none, and asking for each is much faster than one pattern
+    # with every form of every value.
+    held = [form for form in forms if form in text]
+    if not held:
         return text
     # A lookahead matches at every position, so overlapping matches are all found;
     # longest first, each position's match is the longest form starting there.
-    pattern = re.compile("(?=(" + "|".join(re.escape(form) for form in forms) + "))")
+    pattern = re.compile("(?=(" + "|".join(re.escape(form) for form in held) + "))")
     spans: list[tuple[int, int]] = []
     for match in pattern.finditer(text):
         start, end = match.start(), match.end(1)

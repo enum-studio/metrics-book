@@ -23,8 +23,8 @@ It widens D5 and D6 of [Apps and their contracts](2026-12-23-apps-and-their-cont
 this is built.
 
 Status: written for the maintainer's review. Nothing here is built, apart from what the text
-calls built. Of A2 the action file, its checks, the catalog and the sender's half are built;
-handlers, and the api's half, are not
+calls built. Of A1 and A2 the action file, handlers with several connections, the checks,
+the catalog and the sender's half are built. The api's half is not, so no handler runs yet
 ([Calling outside APIs from an action](../decisions/connections.md)).
 
 ## What is fixed, and what is the maker's

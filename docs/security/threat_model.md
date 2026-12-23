@@ -7071,8 +7071,8 @@ replace or forge its pending dlt package. Failure refuses sync startup.
 
 Contain cleanup within each lane. Targeted descendant cleanup may fall back
 to a core reaper running as that lane's uid with all capabilities empty:
-1000 and 1002 for build, 1003 for sync. Only this unprivileged reaper may call
-`kill(-1)` inside the jobs PID namespace, and only after the own-namespace
+1000 and 1002 for build, 1003 for sync, and 1004 when an action's handler ran.
+Only this unprivileged reaper may call `kill(-1)` inside the jobs PID namespace, and only after the own-namespace
 guard proves every process there shares the jobs container's cgroup. Kernel signal permissions exclude the other lane and supervisors.
 A privileged uid-1001 process may not broadcast for lane cleanup. The shared
 supervisor keeps the other lane alive and restarts a failed lane only after
@@ -12699,7 +12699,7 @@ deadline and 32 KiB request/64 KiB response bounds.
 The trusted sync supervisor scans the action queue and listens on `action_send`.
 It serializes action children with sync children under the existing lane lock.
 The child runs core-only imports as non-dumpable uid 1003, receives the grant
-consumer login and just the selected connection's credentials through the
+consumer login and just the credentials of the action's own connections through the
 protected pipe, and removes them from its environment before work. Sync children, build
 steps and the report renderer receive no connection credential. The destination
 sees the exact canonical body whose digest the API granted. Consuming the grant
@@ -12742,6 +12742,60 @@ the reason names no value. The database cannot keep a result yet, and the api se
 create, read, result or `within` until it checks them, so none of this reaches a person
 today. What remains: `reads: true` over a call that writes is a reviewed file's mistake.
 Proofs: `action_kinds_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`.
+
+**The boundary moved on 23 December 2026: project code runs beside the action child.**
+An action's handler (`handlers/<name>.py`) chooses several calls. It runs in a process of
+its own, and the child, which holds the secrets, makes every call. No handler runs until
+the api's half exists: the api does not serve such an action.
+
+What stands between the two, each on its own:
+
+- **Another user.** The handler is uid 1004, with no capability, no other group and
+  no-new-privileges. The child is uid 1003 and not dumpable. So the handler cannot read the
+  child's memory, environment or descriptors, or signal it. The stores and the private
+  sync state give that uid nothing.
+- **A seccomp filter,** which `metrics_book.handlers.confine` installs before the source is
+  compiled. It lets through 29 calls that compute, use what is open, wait and end. Every
+  other one answers EPERM: a socket, a file, a process, a thread, a signal, `/proc`, another
+  process's memory, a new filter. The process then tries a socket and a file. It ends
+  without running the handler if either works, or on a machine it has no filter for.
+- **Nothing to find.** Its environment is empty. Its only descriptors are the two ends of its
+  pipe and `/dev/null`. It has 512 MiB of memory, and the kernel ends it before the worker
+  when the container runs out.
+- **The child obeys nothing it is told.** A message has a bounded length and one of a few
+  shapes; anything else ends the run. Each call names an operation, and
+  `DeclaredAction.operation` reads the deployed files again for it. The handler gives path
+  values, a query and a body. It never gives a host, method or header, and its query cannot
+  repeat a name the connection's own address or key uses.
+- **Answers are cleaned first.** Every secret of the run's connections, every token and what
+  was made of them are taken out before the handler reads a byte: plain, URL-encoded,
+  JSON-escaped in any way, HTML-escaped, in hex, in base64, and inside longer base64. No
+  answer header is passed on. What the handler gives back is cleaned again.
+- **An end in every case.** Time, calls and sizes come from the action's `limits`. When the
+  child is done or the time is up, the lane stops every process of both users and checks
+  that none is left. A run that hangs, floods the pipe, prints or dies is a failure. One
+  that had made a call which writes is `unknown`: the person is told to check the service,
+  and nothing is sent again.
+
+What it does not hold against:
+
+- **A handler that means harm can misuse what its action allows.** It can put anything it
+  reads into any call under `uses`, to up to four services, and can name another row's key.
+  Review of `handlers/`, `actions/` and `connections/` is what stops that.
+- **A service that hands a secret back in a form not listed above,** such as reversed,
+  encrypted or cut in two, gives it to the handler. The handler can only pass it on to the
+  action's own services or into a declared result.
+- **A flaw in the kernel** behind one of the 29 calls, as for every process here.
+- **Time and memory.** A handler can use its whole time and 512 MiB. The lane serves one run
+  at a time, so syncs and other sends wait for it, at most for its `timeout_seconds` and a
+  few seconds more.
+- **A developer's own machine.** `mb actions test` starts the same process with an empty
+  environment. On macOS there is no filter, only the interpreter's audit hook, which hostile
+  code can get around. It then runs as the person who started it.
+
+Proofs: `handler_image_security_test.py` and `handler_lane_security_test.py` in
+`stack/runner/tests`; `handler_process_security_test.py` and
+`handler_checks_security_test.py` in `apps/cli/tests/writes`.
 
 **The boundary moved on 23 December 2026: the action child may make one request
 before its send, to the token address its connection declares.**

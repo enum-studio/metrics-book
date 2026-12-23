@@ -266,6 +266,9 @@ RUN groupadd --gid 1000 jobs \
   && groupadd --gid 1003 sync_worker \
   && useradd --uid 1003 --gid 1003 --no-create-home --home-dir /nonexistent \
     --shell /usr/sbin/nologin sync_worker \
+  && groupadd --gid 1004 action_handler \
+  && useradd --uid 1004 --gid 1004 --no-create-home --home-dir /nonexistent \
+    --shell /usr/sbin/nologin action_handler \
   && mkdir -p /data/build /data/marts /data/anfra_config /data/backups /project \
   && chown 1000:1000 /data/build && chown 1001:1000 /data/marts \
   && chmod 2770 /data/build && chmod 2750 /data/marts \
