@@ -10,6 +10,7 @@ import {
   readAnfraUrl,
   readAlertPreviewMultiple,
   readAppTokensPerMinute,
+  readRecordReadsPerMinute,
   readAnonymousReadBudget,
   readCerbosUrl,
   readDatabaseUrl,
@@ -101,6 +102,19 @@ describe("loadConfig", () => {
       expect(() =>
         readAppTokensPerMinute({ MB_APP_TOKENS_PER_MINUTE: value }),
       ).toThrow("MB_APP_TOKENS_PER_MINUTE must be an integer from 10 to 1200");
+  });
+
+  it("reads how many record reads a person's browser may make, within bounds", () => {
+    expect(readRecordReadsPerMinute({})).toBe(600);
+    expect(readRecordReadsPerMinute({ MB_RECORD_READS_PER_MINUTE: "60" })).toBe(
+      60,
+    );
+    for (const value of ["", "0", "59", "-60", "60.5", "6001"])
+      expect(() =>
+        readRecordReadsPerMinute({ MB_RECORD_READS_PER_MINUTE: value }),
+      ).toThrow(
+        "MB_RECORD_READS_PER_MINUTE must be an integer from 60 to 6000",
+      );
   });
 
   it("defaults the anonymous disk to root and accepts another location", () => {
@@ -226,6 +240,7 @@ describe("loadConfig", () => {
       },
       alertPreviewMultiple: 8,
       appTokensPerMinute: 120,
+      recordReadsPerMinute: 600,
       anonymousDiskPath: "/",
       docsDir: undefined,
       databaseUrl: VALID.DATABASE_URL,

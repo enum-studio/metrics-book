@@ -8,6 +8,7 @@ import typer
 from metrics_book.commands import JsonOption, project_unusable
 from metrics_book.dev import DevError, stack
 from metrics_book.dev import clean as clean_module
+from metrics_book.dev.app_origins import local_app_origins
 from metrics_book.dev.images import CoreImageError
 from metrics_book.dev.process import Executor, SubprocessExecutor
 from metrics_book.dev.workspace import Workspace, locate
@@ -127,6 +128,18 @@ def up(
             ),
         ),
     ] = False,
+    app_at: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--app",
+            metavar="NAME=ORIGIN",
+            help=(
+                "Where you run an app of apps/ on this machine, such as "
+                "purchasing=http://purchasing.localhost:5174. Repeat it for each "
+                "app, and at each mb dev up: it is for this start alone."
+            ),
+        ),
+    ] = None,
     wait_timeout: Annotated[
         int,
         typer.Option(
@@ -169,6 +182,11 @@ def up(
     build.core_image_unavailable means a core image is neither local nor available
     from the registry. Use --core <path> to build from a core checkout.
 
+    --app opens an app with its own backend from this machine. The file in apps/
+    keeps its https origin, and a deployed stack has no such option. The origin is
+    http://<name>.localhost:<port>: a browser sends an app at localhost itself the
+    sign-in cookie of the stack, on any port. mb dev up does not start the app.
+
     --with-monitoring requires dev admin access and a monitoring service account
     declared in access/. Configure Alertmanager's test receiver before
     starting it: public settings in stack.yml monitoring:, receiver credentials
@@ -179,7 +197,12 @@ def up(
     """
     workspace = workspace_here(core)
     try:
-        started = stack.up(workspace, executor, with_monitoring=with_monitoring)
+        started = stack.up(
+            workspace,
+            executor,
+            with_monitoring=with_monitoring,
+            app_origins=local_app_origins(workspace.project.root, app_at or ()),
+        )
         sample_data = (
             stack.run_job(
                 workspace,
@@ -206,12 +229,17 @@ def up(
                 sample_data_watch="mb dev logs jobs",
                 **({"sample_data": sample_data} if wait else {}),
                 previews=started.previews,
+                apps=dict(started.app_origins),
             ),
         ),
         json_output=json_output,
         text=(
             f"The stack {started.identity.project_name} is up.\n"
             f"Preview: {started.url}\nConnector: {started.connector_url}"
+            + "".join(
+                f"\nApp {name}: start it at {origin}, for {started.url}"
+                for name, origin in started.app_origins
+            )
             + (
                 f"\nReport previews are off ({started.previews['code']}). "
                 f"{started.previews['suggestion']}"

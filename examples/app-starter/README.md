@@ -40,7 +40,7 @@ npm install
 METRICS_BOOK_URL=http://localhost:8787 APP_ORIGIN=http://app-starter.localhost:5174 npm run dev
 ```
 
-Open `http://localhost:8787`, sign in and choose Orders in the sidebar. The app's address on its own shows no data, since only Metrics Book can say who you are.
+Open `http://localhost:8787`, sign in and choose App starter in the sidebar. The app's address on its own shows no data, since only Metrics Book can say who you are.
 
 After a change to `src/page.ts`, run `npm run build` and reload. The server restarts by itself.
 

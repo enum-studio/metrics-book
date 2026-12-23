@@ -6,6 +6,11 @@ may. An app opens in the web app, in a frame on its own origin. `mb apps show`
 marks each contract below that this version checks and does not run as "not
 served yet".
 
+`mb apps new purchasing --starter ../purchasing` writes the file below and a
+working app beside the project: a server that checks the person, a page with one
+screen, and tests. Change that into the app you need. Its README says how to run it
+and where each new route, permission and screen goes.
+
 `access/apps.yml` is something else: the project's own frontends that sign
 people in with OAuth. A file under `semantic/apps/` is an HTML app with no backend.
 
@@ -83,9 +88,66 @@ permissions and the listed `attributes`; `mb.records` for the listed `records`;
 `mb.path`, `mb.unsaved` and `mb.notice`. Not yet: `opens`, `operations`, `actions`,
 `reads`, `provides`, `views`, `feeds`, `work`, and pausing an app.
 
-The app's page says hello before its `load` event ends: it posts
-`{type: "mb.hello", contract: "trial-1"}` to its parent window and gets one port
-back. Its server names Metrics Book in `frame-ancestors`.
+## Build the app
+
+The package `@metrics-book/app` holds both halves, in TypeScript.
+
+On the server, on every request that reads or changes something:
+
+```ts
+import { metricsBook, need, Refused } from "@metrics-book/app/server";
+// Once, at start. origin is the one in apps/<name>.yml, or in APP_ORIGINS.
+const { person } = metricsBook({ stack: "https://metrics.example.com", origin: "https://purchasing.example.com" });
+const who = await person(request); // 401 or 503 when it throws Refused
+need(who, "edit_orders");          // 403
+```
+
+`who` has `id`, `email`, `name`, `permissions`, `attributes` and `visit`. Answer a
+`Refused` with `error.response()`, or with its `status` and `body`. The permission is
+checked here and not in the page: `mb.can` only hides a button.
+
+On the page, at the top of its first module script and before any `await`:
+
+```ts
+import { connect } from "@metrics-book/app/browser";
+const mb = connect({ stack: "https://metrics.example.com" });
+const { theme, language, path } = await mb.ready;
+const answer = await mb.fetch("/api/orders"); // with a fresh token, own origin only
+```
+
+`mb.on("theme" | "path" | "permissions", listener)` says what changes later. The page
+must say hello before its `load` event ends, and `connect` does. Without the package
+it posts `{type: "mb.hello", contract: "trial-1"}` to its parent window and gets one
+port back.
+
+Three more things the app needs:
+
+- `Content-Security-Policy: frame-ancestors <the address of Metrics Book>` on its page,
+  and nothing wider.
+- `/.well-known/metrics-book.json`, public: `contract`, the `permissions`,
+  `operations` and `feeds` its code knows, and `protected`, one GET address that
+  needs a token.
+- A card for each row below 1024 pixels, not a table. `/brand/palette.css` and
+  `/brand/look.css` of Metrics Book hold the project's look, as `--mb-` names.
+
+A server in another language checks the token itself: EdDSA alone, the header type
+`mb-app+jwt`, the key by `kid` from `<Metrics Book>/api/auth/jwks`, `iss` your Metrics
+Book, `aud` the app's origin, `use` `app`, `contract` `trial-1`, and `exp` with at most
+30 seconds of leeway. `@metrics-book/app/vectors.json` has tokens to accept and to
+refuse, to test that with. The guide at
+[Apps with their own backend](https://metricsbook.io/docs/guides/apps-with-a-backend/)
+has the check in Python.
+
+## Run and check it
+
+- `mb dev up --app purchasing=http://purchasing.localhost:5174` opens the app from
+  this machine in the development stack. Start the app yourself, with the stack's
+  address and that origin. The option is for that start alone.
+- `mb apps verify purchasing --stack https://metrics.example.com` asks a running app
+  for its manifest, its `frame-ancestors` and a 401 to no token and to four wrong ones.
+  Add `--url http://purchasing.localhost:5174` for the one on this machine. A pass
+  shows that the app checks the signature. The audience and the time of a well signed
+  token are proven by the app's own tests on `vectors.json`.
 
 Cerbos decides with three policies: `app` (`open`), `app_permission` (`hold`) and
 `app_service` (`set_work`, `list_people`, `read`). A project from before them

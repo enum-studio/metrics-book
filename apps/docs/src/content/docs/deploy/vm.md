@@ -396,6 +396,13 @@ their apps: default 120, from 10 to 1200. The operator owns it. Set it on the ap
 service in your Compose override and recreate the api; a value outside the bounds
 refuses startup. A request over it is refused with `rate_limited` and `Retry-After`.
 
+## Record read allowance
+
+A page reads records once for each chart that shows notes, and an app reads them with
+`mb.records`. `MB_RECORD_READS_PER_MINUTE` says how many such reads one person's browser
+may make in a minute, over all pages and apps: default 600, from 60 to 6000. Set it the
+same way. It does not count what `mb`, a service account or an assistant reads.
+
 ## Public sample demo
 
 Follow the [public demo runbook](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/public-demo.md).

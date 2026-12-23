@@ -1,11 +1,14 @@
-# Who may open this app and what each role can do there. mb help apps explains
-# every key. A change here is reviewed: it can give a role a right.
+# Who may open this app, and what each role can do there. mb help apps explains
+# every key. A line here can give a role a right, so each change is reviewed.
 label: App starter
 description: Follow the orders that are on their way.
-owner: owner@example.com
+owner: owner@example.com # who answers for the app
 contract: trial-1
+# Where the app runs: https, a host of its own and the default port.
 origin: https://app-starter.example.com
 
+# What a person can do there, in words a manager would use. Only the roles listed
+# hold it: name admin where admins should.
 permissions:
   see_orders:
     label: See orders
@@ -13,8 +16,14 @@ permissions:
   edit_orders:
     label: Mark orders as received
     roles: [admin]
-    writes: true
+    writes: true # it changes something
 
+# The entries of the sidebar. Each needs one of the permissions above.
 screens:
   orders:
     { label: Orders, path: /orders, icon: package, permission: see_orders }
+
+# What else the app may ask for. Take the # away and name what your project has.
+# attributes: [markets]            # row values the server gets about the person
+# records: [product_note]          # record types the page may read
+# links: ["products/[product]"]    # pages of the project the page may open

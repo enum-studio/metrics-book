@@ -104,6 +104,7 @@ NOT_SECRETS = {
     "SPA_DIR": "the folder the api serves the SPA from, set in the image",
     "MB_ALERT_PREVIEW_QUERY_MULTIPLE": "how many query limits alert previews may read",
     "MB_APP_TOKENS_PER_MINUTE": "how many tokens a person's apps may ask for",
+    "MB_RECORD_READS_PER_MINUTE": "how many record reads a person's browser may make",
     "ANONYMOUS_DISK_PATH": "the filesystem sampled by anonymous admission",
     "DOCS_DIR": "the folder the api serves bundled documentation from",
     "ANFRA_URL": "anfra's address on the internal query network",

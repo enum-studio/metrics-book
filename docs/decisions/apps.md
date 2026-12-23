@@ -5,8 +5,8 @@ person can do there and which roles may. The
 [dated spec](../specs/2026-12-23-apps-and-their-contracts.md) records the whole
 design. This page holds the decisions of the parts that are built.
 
-Built so far: the file, its checks, its policies, the compiled catalog, and
-`mb apps list` and `show`. In the api: the token, the apps in `/shell`, the page's
+Built so far: the file, its checks, its policies, the compiled catalog, `@metrics-book/app`,
+the starter, and `mb apps list`, `show`, `new` and `verify`. In the api: the token, the apps in `/shell`, the page's
 `frame-src` and `APP_ORIGINS`. In the web app: the frame, the bridge and the entries in
 the navigation. An app opens. What it accepts, reads, feeds and tells people of its work is
 checked and not run.
@@ -77,7 +77,29 @@ checked and not run.
   from the next page's early one. Where the browser reports a closed port, a late page
   loses its port when it goes.
 
+- **The package is two entries and one file.** `person` and `need` for the server, `connect`
+  for the page, and `vectors.json`. It uses `jose`, the library that signs our tokens. A call
+  the shell does not answer yet refuses in the page with `not_available` and is typed so.
+- **The vectors need no clock.** A good one lives until 2100, so a check in any language runs
+  them as they are. A check that also limits a token's whole life would refuse them. The
+  keys that signed them were thrown away. A token is stored in three parts, because secret
+  scanners take a whole one for a leaked credential.
+- **The app's manifest names one `protected` address.** `mb apps verify` needs a route to
+  ask, and a route of the app's own is a better proof than one made for the question.
+- **`mb apps verify` proves the signature check alone.** It holds no key of ours, so each of
+  its tokens is wrongly signed. The rest is proven by the app's tests on the vectors.
+- **`mb apps new` writes the file, and the app only with `--starter DIR`.** An app usually
+  lives in a repository of its own. The wheel carries the files of `examples/app-starter` by
+  name (`assets/public_documents.py`), and no copy of them is in the source.
+- **`mb dev up --app` is not remembered.** Each start says it again, so a stack never opens
+  an app from a machine by surprise.
+- **Record reads have a limit a person, 600 a minute.** The web app's own pages share it: one
+  chart with notes is one read. It is counted as the tokens are.
+
 ## Left for a later step
+
+`mb apps try` and `preview`, and an app that trades the token for a session of its own.
+`@metrics-book/app` is not on npm until a release publishes it.
 
 An operation's signing key, `CONNECTION__<APP>__SIGNING_KEY`, is not asked for yet.
 `secrets.yml` takes a `CONNECTION__` name only from a connection, so asking for it
@@ -88,4 +110,5 @@ now would be a refusal with no way out.
 - When a contract is run: `SERVED` in `commands/apps.py` gains it, or `mb apps show` keeps
   saying "not served yet".
 - When a permission takes a `policy:` of its own, the schema gains the key.
-- When `contract: 1` is released, `CONTRACTS` in `project/app_files.py` gains it.
+- When `contract: 1` is released, `CONTRACTS` in `project/app_files.py` gains it, and
+  `CONTRACT` in both entries of `packages/app`.

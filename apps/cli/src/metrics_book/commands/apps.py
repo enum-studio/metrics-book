@@ -1,13 +1,15 @@
 """mb apps: the project's apps with their own backend, as apps/<name>.yml
-declares them. It reads the checkout; nothing is asked of an app or a deployment."""
+declares them. list, show and new read and write the checkout alone. verify asks
+a running app (metrics_book.app_backends.verify)."""
 
 import difflib
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import typer
 
-from metrics_book.commands import JsonOption, project_unusable
+from metrics_book.app_backends.starter import new_app, write_app
+from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
@@ -24,9 +26,10 @@ from metrics_book.project.ui import default_ui
 
 app = typer.Typer(
     help=(
-        "List the project's apps with their own backend, and show who can do what "
-        "in one. An app opens in the web app's sidebar. Actions, governed reads, "
-        "live values, feeds and work are checked and not served yet."
+        "Declare an app with its own backend, start one from a working example, "
+        "show who can do what in it, and check a running one. An app opens in the "
+        "web app's sidebar. Actions, governed reads, live values, feeds and work "
+        "are checked and not served yet."
     )
 )
 CODES = (
@@ -219,6 +222,22 @@ def list_apps(json_output: JsonOption = False) -> None:
     )
 
 
+def _named(root: Path, name: str) -> AppFile:
+    apps = {each.name: each for each in _apps(root)}
+    if name in apps:
+        return apps[name]
+    near = difflib.get_close_matches(name, sorted(apps), n=1, cutoff=0)
+    raise refuse(
+        codes.APPS_NOT_FOUND,
+        f"{FOLDER}/ declares no app called {name}",
+        field="name",
+        value=name,
+        suggestion=f"Use {near[0]}, or run mb apps list."
+        if near
+        else f"Declare it with mb apps new {name}; see mb help apps.",
+    )
+
+
 @app.command()
 @refusing("apps show", CODES)
 def show(name: str, json_output: JsonOption = False) -> None:
@@ -230,19 +249,7 @@ def show(name: str, json_output: JsonOption = False) -> None:
     Example: mb apps show purchasing --json
     """
     root = _root()
-    apps = {each.name: each for each in _apps(root)}
-    if name not in apps:
-        near = difflib.get_close_matches(name, sorted(apps), n=1, cutoff=0)
-        raise refuse(
-            codes.APPS_NOT_FOUND,
-            f"{FOLDER}/ declares no app called {name}",
-            field="name",
-            value=name,
-            suggestion=f"Use {near[0]}, or run mb apps list."
-            if near
-            else f"Declare it in {FOLDER}/{name}.yml; see mb help apps.",
-        )
-    shown = compiled_app(apps[name])
+    shown = compiled_app(_named(root, name))
     places = _places(root, name)
     opens = _served(root)
     emit(
@@ -260,4 +267,175 @@ def show(name: str, json_output: JsonOption = False) -> None:
         ),
         json_output=json_output,
         text=_text(shown, places, opens),
+    )
+
+
+@app.command()
+@refusing(
+    "apps new",
+    (
+        *CODES,
+        codes.APPS_EXISTS,
+        codes.APPS_NAME_TAKEN,
+        codes.APPS_ORIGIN_INVALID,
+        codes.APPS_ORIGIN_NOT_BARE,
+        codes.APPS_ORIGIN_NOT_HTTPS,
+        codes.APPS_ORIGIN_SHARED,
+        codes.APPS_STARTER_FOLDER,
+    ),
+)
+def new(
+    name: str,
+    starter: Annotated[
+        Path | None,
+        typer.Option(
+            "--starter",
+            help=(
+                "Also copy a working app to this new or empty folder: a server that "
+                "checks the person, one screen and its tests, in TypeScript."
+            ),
+        ),
+    ] = None,
+    origin: Annotated[
+        str | None,
+        typer.Option(
+            help="Where the app will run, such as https://purchasing.example.com."
+        ),
+    ] = None,
+    owner: Annotated[
+        str | None,
+        typer.Option(help="The email address of who answers for the app."),
+    ] = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Declare an app with its own backend in apps/NAME.yml, and start its code.
+
+    The file holds a screen and two permissions to change into your own, with
+    each key explained. Without --origin and --owner it holds example values.
+    --starter writes the app itself to a folder of its own, usually beside the
+    project and in a repository of its own. All of it is written, or nothing.
+
+    `next` in the answer lists what is left to do, in order: the app's owner in
+    CODEOWNERS, its place in shell.yml, and how to run it.
+
+    Example: mb apps new purchasing --starter ../purchasing --json
+    """
+    root = _root()
+    made = new_app(name, origin=origin, owner=owner)
+    changed, diff = write_app(root, made, starter, dry_run=dry_run)
+    steps = [
+        "Give the folder an owner in .github/CODEOWNERS, in a change of its own that "
+        "is merged first: "
+        + " and ".join(" ".join(line.split()) for line in made.owner_lines),
+        f"Set label, owner, origin and the roles in {FOLDER}/{name}.yml",
+        f"List it in a group of shell.yml: - {{app: {name}}}",
+        "Run mb check",
+        *(
+            []
+            if starter is None
+            else [f"Follow {starter / 'README.md'} to run it beside mb dev up"]
+        ),
+    ]
+    emit(
+        "apps new",
+        Result(
+            changed=() if dry_run else changed,
+            details={
+                "app": name,
+                "file": f"{FOLDER}/{name}.yml",
+                "starter": None if starter is None else str(starter),
+                "dry_run": dry_run,
+                "diff": diff,
+                "next": steps,
+            },
+        ),
+        json_output=json_output,
+        text=diff
+        if dry_run
+        else "\n".join(
+            [
+                *(f"wrote {each}" for each in changed),
+                "",
+                "Next:",
+                *(f"{number}. {step}" for number, step in enumerate(steps, 1)),
+            ]
+        ),
+    )
+
+
+@app.command()
+@refusing(
+    "apps verify",
+    (
+        *CODES,
+        codes.APPS_FRAME_ANCESTORS,
+        codes.APPS_MANIFEST_DIFFERS,
+        codes.APPS_MANIFEST_INVALID,
+        codes.APPS_NOT_ANSWERING,
+        codes.APPS_ORIGIN_INVALID,
+        codes.APPS_TOKEN_ACCEPTED,
+        codes.REMOTE_NETWORK,
+    ),
+)
+def verify(
+    name: str,
+    url: Annotated[
+        str | None,
+        typer.Option(
+            help=(
+                "Where the app runs, when that is not the origin in its file: a "
+                "staging address, or http://NAME.localhost:PORT on this machine."
+            )
+        ),
+    ] = None,
+    stack: Annotated[
+        str | None,
+        typer.Option(
+            help=(
+                "The address of the Metrics Book the app opens in. With it, "
+                "frame-ancestors must name that address."
+            )
+        ),
+    ] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Check a running app against its file, changing nothing and holding no secret.
+
+    It calls the app from this machine, with GET alone, and checks:
+
+    1. /.well-known/metrics-book.json names the contract, permissions, operations
+    and feeds of apps/NAME.yml, no more and no fewer.
+    2. The first screen names your Metrics Book in frame-ancestors, exactly.
+    3. The address the manifest calls `protected` answers 401 without a token, to
+    one signed with another key, to an unsigned one, to one for another app and to
+    an expired one.
+
+    None of these tokens is signed by your Metrics Book, so a pass shows that the
+    app checks the signature. That it also checks the audience and the time of a
+    well signed token is proven by the app's own tests, on the vectors.json of
+    @metrics-book/app.
+
+    Example: mb apps verify purchasing --stack https://metrics.example.com --json
+    """
+    from metrics_book.app_backends.verify import checked_origin, verify_app
+
+    declared = _named(_root(), name)
+    origin = (
+        checked_origin("origin", str(declared.document["origin"]))
+        if url is None
+        else checked_origin("--url", url)
+    )
+    checks = verify_app(
+        declared, origin, None if stack is None else checked_origin("--stack", stack)
+    )
+    emit(
+        "apps verify",
+        Result(
+            checks=tuple(checks),
+            refusals=tuple(check.refusal() for check in checks if not check.passed),
+            details={"app": name, "origin": origin, "stack": stack},
+        ),
+        json_output=json_output,
+        text="\n".join(f"pass  {check.field}: {check.rule}" for check in checks),
     )

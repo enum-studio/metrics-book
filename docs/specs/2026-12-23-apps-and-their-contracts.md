@@ -296,7 +296,8 @@ reasons it goes wrong:
   wrong key, `alg: none`, a missing claim. A backend in another language runs the
   same file. The docs show Python in full.
 - **A manifest.** The app serves `/.well-known/metrics-book.json` with the contract
-  version and the permissions, operations and feeds it knows. `mb apps verify`
+  version, the permissions, operations and feeds it knows, and one `protected` address
+  that needs a token. `mb apps verify`
   compares it with git, so a permission the app checks and nobody was given, or
   one the project gives and the app ignores, is found before a person finds it.
 - **Rows are the backend's to filter.** The token carries the attributes the file

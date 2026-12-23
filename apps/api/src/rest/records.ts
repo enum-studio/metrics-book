@@ -8,6 +8,7 @@ import {
   FIND_PAGE_DEFAULT,
   FIND_PAGE_MAX,
   FIND_WHERE_MAX,
+  type RecordAdmission,
   type RecordService,
 } from "../services/records.js";
 import {
@@ -113,6 +114,8 @@ export function recordRoutes(
   authenticate: Authenticate,
   resource: Resource,
   records: RecordService,
+  /** Counts a browser session's reads; main.ts always gives one. */
+  admit: RecordAdmission = () => Promise.resolve(),
 ) {
   const routes = new Hono<RestEnv>();
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
@@ -132,6 +135,7 @@ export function recordRoutes(
     (c) =>
       answer(c, async () => {
         const { type, id } = c.req.valid("param");
+        await admit(c.get("principal"), c.get("requestId"), type);
         return c.json(
           await records.history(
             c.get("principal"),
@@ -159,6 +163,7 @@ export function recordRoutes(
     (c) =>
       answer(c, async () => {
         const { type } = c.req.valid("param");
+        await admit(c.get("principal"), c.get("requestId"), type);
         const { metric, from, to, key, page_size, cursor, ...rest } =
           c.req.valid("query");
         if ((from === undefined) !== (to === undefined))
@@ -224,6 +229,7 @@ export function recordRoutes(
     (c) =>
       answer(c, async () => {
         const { type } = c.req.valid("param");
+        await admit(c.get("principal"), c.get("requestId"), type);
         const { keys, keys_json, metric, from, to, include_narrower, ...rest } =
           c.req.valid("query");
         const principal = c.get("principal");

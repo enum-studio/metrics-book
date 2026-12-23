@@ -6,9 +6,31 @@ from pathlib import Path
 
 OPENAPI = "remote/openapi.json"
 CHANGELOG = "assets/changelog.md"
+APP_STARTER = "assets/app_starter"
+# Each file by name, so a wheel built where the example ran takes no .env,
+# dist/ or node_modules/ with it. mb apps new copies these.
+APP_STARTER_FILES = (
+    ".gitignore",
+    "README.md",
+    "package.json",
+    "project/CODEOWNERS",
+    "project/apps/app_starter.yml",
+    "src/app.test.ts",
+    "src/app.ts",
+    "src/config.ts",
+    "src/index.html",
+    "src/page.ts",
+    "src/server.ts",
+    "src/style.css",
+    "tsconfig.json",
+)
 PUBLIC_DOCUMENTS = {
     OPENAPI: "apps/api/openapi.json",
     CHANGELOG: "apps/docs/src/content/docs/changelog.md",
+    **{
+        f"{APP_STARTER}/{name}": f"examples/app-starter/{name}"
+        for name in APP_STARTER_FILES
+    },
 }
 
 

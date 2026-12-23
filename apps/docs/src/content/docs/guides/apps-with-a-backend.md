@@ -19,6 +19,17 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 
 `mb apps show` marks the second column.
 
+## Start from a working app
+
+```bash
+mb apps new purchasing --starter ../purchasing \
+  --origin https://purchasing.example.com --owner supply@example.com
+```
+
+This writes `apps/purchasing.yml`, with each key explained, and a small working app to a folder of its own. The app has one screen, one button that needs a permission, a server that checks the person on every request, and tests. It is written in TypeScript and runs on Node 24. The answer lists what is left to do. `--dry-run` shows every file and writes none. Without `--starter` you get the file alone, for an app you have already.
+
+The [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter) uses the package `@metrics-book/app`. It has the check for your server and the calls for your page.
+
 ## Declare an app
 
 ```yaml
@@ -68,11 +79,174 @@ groups:
 
 ## Make the app's page ready
 
-- Its server allows the frame: `Content-Security-Policy: frame-ancestors https://metrics.example.com`, with the address of your Metrics Book.
-- Its page sends `{type: "mb.hello", contract: "trial-1"}` to its parent window before the page's `load` event ends, and gets one message port back. A page that says nothing for 10 seconds is shown as not answering.
-- It asks for a token over that port each time it calls its backend. A token lives one minute. The backend checks it with the keys at `/api/auth/jwks`: type `mb-app+jwt`, your Metrics Book address as the issuer and the app's own origin as the audience.
+Metrics Book opens the app's page in a frame. The page needs three things:
 
-One person's apps may ask for 120 tokens a minute. The operator can change that with [`MB_APP_TOKENS_PER_MINUTE`](/docs/deploy/vm/#app-token-allowance).
+- **Its server allows the frame:** `Content-Security-Policy: frame-ancestors https://metrics.example.com`, with the address of your Metrics Book and nothing wider.
+- **It says hello before its `load` event ends.** `connect` does, when you call it at the top of the page's first module script. A page that says nothing for 10 seconds is shown as not answering.
+- **It sends the person's token with each call to its own server.** `mb.fetch` does.
+
+```ts
+import { connect } from "@metrics-book/app/browser";
+
+const mb = connect({ stack: "https://metrics.example.com" });
+
+const { theme, language, path } = await mb.ready;
+const answer = await mb.fetch("/api/orders");
+if (await mb.can("edit_orders")) drawButton();
+```
+
+`mb.can` decides whether to draw a button. It protects nothing: the server decides again at the click. The [package's page](https://github.com/enum-studio/metrics-book/tree/main/packages/app) lists every call.
+
+One person's apps may ask for 120 tokens a minute, and their browser may read records 600 times a minute. The operator can change both, with [`MB_APP_TOKENS_PER_MINUTE`](/docs/deploy/vm/#app-token-allowance) and [`MB_RECORD_READS_PER_MINUTE`](/docs/deploy/vm/#record-read-allowance).
+
+## Check who is asking, on every request
+
+The page runs in someone's browser, so nothing it says can be trusted. The server checks the token and then the permission, on every request that reads or changes something:
+
+```ts
+import { metricsBook, need, Refused } from "@metrics-book/app/server";
+
+const { person } = metricsBook({
+  stack: "https://metrics.example.com",
+  origin: "https://purchasing.example.com",
+});
+
+export async function handle(request: Request): Promise<Response> {
+  try {
+    const who = await person(request);
+    need(who, "edit_orders");
+    return Response.json(await saveOrder(request, who.id));
+  } catch (error) {
+    if (error instanceof Refused) return error.response();
+    throw error;
+  }
+}
+```
+
+A refusal is 401 for the token, 403 for a permission and 503 when the public keys cannot be read. Store `who.id` as the person's key: an address and a name can change.
+
+A token lives one minute, and the check allows 30 seconds for clocks that differ. So a role you take away stops working in the app within 90 seconds.
+
+### In Python
+
+The same check, with [PyJWT](https://pyjwt.readthedocs.io/) 2.15.1 or later (`pip install "pyjwt[crypto]"`):
+
+```python
+import jwt
+
+STACK = "https://metrics.example.com"  # your Metrics Book
+APP = "https://purchasing.example.com"  # `origin` in apps/purchasing.yml
+
+# Keeps the public keys for ten minutes. A token that names an unknown key makes
+# it read them again, at most every 30 seconds.
+KEYS = jwt.PyJWKClient(f"{STACK}/api/auth/jwks", lifespan=600, timeout=5)
+CLAIMS = ["iss", "aud", "contract", "use", "sub", "email", "name"]
+CLAIMS += ["permissions", "attributes", "visit", "iat", "exp", "jti"]
+
+
+class Refused(Exception):
+    """Answer it with `status`, and `body` as JSON."""
+
+    def __init__(self, status, error, message, **more):
+        super().__init__(message)
+        self.status = status
+        self.body = {"error": error, "message": message, **more}
+
+
+def person(authorization, keys=KEYS):
+    """The claims of the person who asks, from the Authorization header."""
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise Refused(401, "invalid_token", "Send Authorization: Bearer <token>.")
+    try:
+        header = jwt.get_unverified_header(token)
+        if header.get("typ") != "mb-app+jwt" or "kid" not in header:
+            raise jwt.InvalidTokenError("it is not an app's token")
+        claims = jwt.decode(
+            token,
+            keys.get_signing_key(header["kid"]),
+            algorithms=["EdDSA"],  # never the token's own word for it
+            issuer=STACK,
+            audience=APP,
+            leeway=30,
+            options={"require": CLAIMS, "strict_aud": True},
+        )
+        if claims["use"] != "app" or claims["contract"] != "trial-1":
+            raise jwt.InvalidTokenError("it is not for this contract")
+        if not isinstance(claims["permissions"], list):
+            raise jwt.InvalidTokenError("its permissions are not a list")
+    except jwt.PyJWKClientConnectionError as error:
+        raise Refused(503, "keys_unavailable", "Try again in a moment.") from error
+    except jwt.PyJWTError as error:
+        message = f"The token was refused: {error}."
+        raise Refused(401, "invalid_token", message) from error
+    return claims
+
+
+def need(claims, permission):
+    if permission not in claims["permissions"]:
+        message = f"You can't do this. Ask an administrator for: {permission}."
+        raise Refused(403, "missing_permission", message, permission=permission)
+```
+
+### In any other language
+
+[`vectors.json`](https://github.com/enum-studio/metrics-book/blob/main/packages/app/vectors.json) in `@metrics-book/app` holds public test keys and tokens, one for each way a token can be wrong. A token is its three `parts` joined with a dot. Give your check the file's `keys`, `stack` and `origin`, and test that it accepts exactly those marked `valid`. The file needs no clock set. The Python above and the package both pass it.
+
+## Say what the app knows
+
+The app serves `/.well-known/metrics-book.json`, without a token:
+
+```json
+{
+  "contract": "trial-1",
+  "permissions": ["see_orders", "edit_orders"],
+  "operations": [],
+  "feeds": [],
+  "protected": "/api/orders"
+}
+```
+
+`protected` is one address of the app that answers GET and needs a token. The next command uses it.
+
+## Check a running app
+
+```bash
+mb apps verify purchasing --stack https://metrics.example.com
+```
+
+It calls the app from your machine, holds no secret and changes nothing. It checks three things:
+
+- The manifest names the same permissions, operations and feeds as `apps/purchasing.yml`.
+- The page names your Metrics Book in `frame-ancestors`, and no one wider.
+- `protected` answers 401 without a token, and to four tokens it must refuse: one signed with another key, one not signed, one for another app and an expired one.
+
+Your Metrics Book signs none of the four, so a pass proves that the app checks the signature. Test the audience and the time of a well signed token with `vectors.json`, as the starter does.
+
+`--url` checks another address than the file's, such as a staging one or `http://purchasing.localhost:5174`.
+
+## Run an app on your machine
+
+```bash
+MB_DEV_PORT=8787 mb dev up --app purchasing=http://purchasing.localhost:5174
+```
+
+`--app` tells the development stack where you run the app. The file keeps its `https` origin. Give the option each time you run `mb dev up`: it is not remembered. The host is `<name>.localhost` and not `localhost`, because a browser sends the sign-in cookie of `localhost` to every port of it.
+
+In the starter's folder:
+
+```bash
+npm install
+METRICS_BOOK_URL=http://localhost:8787 APP_ORIGIN=http://purchasing.localhost:5174 npm run dev
+```
+
+Then open `http://localhost:8787`, sign in and choose the app in the sidebar.
+
+## Use your project's look
+
+Link `/brand/palette.css` and `/brand/look.css` from your Metrics Book, and use their `--mb-` names, as the starter's `style.css` does. Set `data-theme` on the page's root element to the theme you are told, and the class `dark` when it is dark. When the project changes its colours, the app follows. A font your project ships does not load in an app yet: the next font of the list shows.
+
+The frame is as wide as the space beside the sidebar. Below 1024 pixels, show a card for each row and not a table.
 
 ## Give a staging stack its own app
 

@@ -8,7 +8,14 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
 - This version opens an app's screens in the sidebar, gives its page a token, the
   listed record types and the listed pages. It checks every other contract and does not
   run it: `mb apps show <name>` marks those "not served yet". Do not tell a person that
-  an app works because `mb check` passes: nothing here asks the app itself.
+  an app works because `mb check` passes: only `mb apps verify <name>` asks the app.
+- Start a new app with `mb apps new <name> --starter <folder>` and change what it
+  writes. It has the token check, the page's hello, `frame-ancestors` and the tests.
+- The app's server checks the token and the permission on every request, with `person`
+  and `need` of `@metrics-book/app/server`. Hiding a button with `mb.can` protects
+  nothing. Never read a token's claims without checking its signature.
+- A person's token goes to the app's own server and nowhere else: not to another
+  service, a log or an error report.
 - The app's page says hello to the shell before its `load` event ends, and its answers
   name Metrics Book in `frame-ancestors`. Otherwise the shell says it isn't answering.
 - `apps/<name>.yml` is an app with its own backend. `access/apps.yml` is a

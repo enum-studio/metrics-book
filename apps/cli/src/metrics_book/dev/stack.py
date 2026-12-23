@@ -92,6 +92,7 @@ class Stack:
     sample_data_request_id: str | None = None
     preview_refusal: DevError | None = None
     changed: tuple[str, ...] = ()
+    app_origins: tuple[tuple[str, str], ...] = ()
 
     @property
     def previews(self) -> dict[str, object]:
@@ -138,6 +139,15 @@ class Stack:
             "MB_DEV_PREVIEW_ENV_FILE": str(PREVIEW_ENV_FILE)
             if self.with_previews
             else "/dev/null",
+            **(
+                {
+                    "APP_ORIGINS": ",".join(
+                        f"{name}={origin}" for name, origin in self.app_origins
+                    )
+                }
+                if self.app_origins
+                else {}
+            ),
             **(
                 {
                     "MB_DEV_VICTORIAMETRICS_URL": "http://victoriametrics:8428",
@@ -502,7 +512,11 @@ def retire_old_cerbos(stack: Stack, executor: Executor) -> tuple[str, ...]:
 
 
 def up(
-    workspace: Workspace, executor: Executor, *, with_monitoring: bool = False
+    workspace: Workspace,
+    executor: Executor,
+    *,
+    with_monitoring: bool = False,
+    app_origins: tuple[tuple[str, str], ...] = (),
 ) -> Stack:
     """Builds the images, then starts the stack and waits until it is healthy."""
     root = workspace.project.root
@@ -537,6 +551,7 @@ def up(
             docker=docker,
             receiver=receiver,
             changed=changed,
+            app_origins=app_origins,
         )
     except (DevError, RefusalError) as error:
         error.changed = changed + error.changed
@@ -551,11 +566,15 @@ def _up(
     docker: dict[str, str],
     receiver: tuple[Path, ...],
     changed: tuple[str, ...],
+    app_origins: tuple[tuple[str, str], ...],
 ) -> Stack:
     root = workspace.project.root
     require_engine(executor, root)
     write_sizing(executor, root)
-    stack = open_stack(workspace, build_images(workspace, executor))
+    stack = replace(
+        open_stack(workspace, build_images(workspace, executor)),
+        app_origins=app_origins,
+    )
     retired: tuple[str, ...] = ()
     try:
         retired = retire_old_cerbos(stack, executor)

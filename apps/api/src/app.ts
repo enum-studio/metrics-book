@@ -226,7 +226,7 @@ import {
 import type { CatalogService } from "./services/catalog.js";
 import type { createSearchService } from "./services/search.js";
 import type { createPageService } from "./services/pages.js";
-import type { RecordService } from "./services/records.js";
+import type { RecordAdmission, RecordService } from "./services/records.js";
 import type { createReportService } from "./services/reports.js";
 import { VERSION } from "./version.js";
 import { signedInPage } from "./auth/signed-in-page.js";
@@ -308,6 +308,8 @@ export type AppDeps = {
   pageRead?: PageRead;
   openedPages?: OpenedPages;
   recordService?: RecordService;
+  /** Counts what a person's own browser reads of records; main.ts builds it. */
+  recordAdmission?: RecordAdmission;
   actionService?: ActionService;
   /** The project's apps with a backend of their own; main.ts builds it when apps/ has one. */
   apps?: Apps;
@@ -1265,7 +1267,12 @@ export function createApp(
   if (deps.recordService !== undefined)
     app.route(
       "/api/v1",
-      recordRoutes(authenticate, resources.api, deps.recordService),
+      recordRoutes(
+        authenticate,
+        resources.api,
+        deps.recordService,
+        deps.recordAdmission,
+      ),
     );
   if (previews !== undefined)
     app.route(

@@ -34,7 +34,12 @@ import { type AuditLog, createAuditLog } from "../audit/audit-log.js";
 import { deployRecordTypes } from "../db/migrate.js";
 import type { Principal } from "../access/principal.js";
 import { createRecordStore, recordProblem } from "../services/record-store.js";
-import { createRecordService, metricNotesOf } from "../services/records.js";
+import {
+  createRecordAdmission,
+  createRecordService,
+  metricNotesOf,
+  recordReadLimiter,
+} from "../services/records.js";
 import { createActionService } from "../services/actions.js";
 import type {
   CatalogAction,
@@ -2754,4 +2759,101 @@ it("lists no entity keys a policy tag masks for the reader, and lists them for o
       .parse(await clear.json())
       .records.some((each) => each.key === key),
   ).toBe(true);
+});
+
+it("counts the record reads of a person's own browser, and of nobody else", async () => {
+  const built = build([]);
+  const seen: Parameters<AuditLog["record"]>[0][] = [];
+  const log: AuditLog = {
+    ...audit,
+    record: (event) => {
+      seen.push(event);
+      return audit.record(event);
+    },
+  };
+  const app = createApp({
+    pool,
+    auth: built.auth,
+    logger,
+    gitSha: "test",
+    recordService: createRecordService({
+      store,
+      authorizer: real,
+      catalog: open,
+      recordTypes: RECORD_TYPES,
+      pool,
+      audit: log,
+    }),
+    recordAdmission: createRecordAdmission({
+      limiter: recordReadLimiter(pool, 3),
+      audit: log,
+      types: RECORD_TYPES,
+    }),
+    apiKeys: apiKeyRuntime(pool),
+  });
+  const [person, other] = [
+    await signIn(built, ["account_manager"]),
+    await signIn(built, ["account_manager"]),
+  ];
+  // A window that turns in between starts the count again.
+  const left = 60_000 - (Date.now() % 60_000);
+  if (left < 10_000)
+    await new Promise((resolve) => setTimeout(resolve, left + 100));
+  // Every read of the routes takes one, whatever it finds.
+  const paths = [
+    `/records/partner_note?keys=${key}`,
+    "/records/partner_note/find",
+    `/records/partner_note/${noteId}/history`,
+  ];
+  for (const path of paths)
+    expect((await get(app, path, person)).status).not.toBe(429);
+  for (const path of [...paths, "/records/no_such_type?keys=a"]) {
+    const refused = await get(app, path, person);
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await refused.json()).toMatchObject({ error: "rate_limited" });
+  }
+  // A loop leaves one row.
+  expect(seen.filter(({ status }) => status === "rate_limited")).toMatchObject([
+    {
+      decision: "deny",
+      resource: { kind: "record_read", id: "record:partner_note" },
+    },
+  ]);
+  for (const path of paths)
+    expect((await get(app, path, other)).status).not.toBe(429);
+});
+
+it("lets no browser read while its count cannot be taken, and counts no other caller", async () => {
+  const taken: string[] = [];
+  const admit = createRecordAdmission({
+    limiter: {
+      take: ({ id }) => {
+        taken.push(id);
+        return Promise.reject(new Error("the counter is down"));
+      },
+    },
+    audit,
+    types: RECORD_TYPES,
+  });
+  const person: Principal = {
+    kind: "person",
+    id: "person-1",
+    roles: ["viewer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "session-1" },
+  };
+  await expect(
+    admit(person, randomUUID(), "partner_note"),
+  ).rejects.toMatchObject({ status: 503 });
+  expect(taken).toEqual(["records:person-1"]);
+  await admit({ ...person, via: "cli" }, randomUUID(), "partner_note");
+  await admit(
+    { ...person, kind: "service_account" },
+    randomUUID(),
+    "partner_note",
+  );
+  expect(taken).toHaveLength(1);
 });

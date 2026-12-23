@@ -19,8 +19,15 @@ import {
   type DatasetCatalog,
   notFound,
   type QueryService,
+  readsInBrowser,
   ServiceError,
 } from "./query.js";
+import {
+  createRateLimiter,
+  RECORD_READ_LIMIT,
+  type RateLimiter,
+} from "./rate-limit.js";
+import { unavailable } from "./service-error.js";
 import { narrowFields, narrowMasking } from "./narrow-masking.js";
 import {
   catalogTagPolicies,
@@ -1189,6 +1196,66 @@ export function createRecordService({
 }
 
 export type RecordService = ReturnType<typeof createRecordService>;
+
+/** The limiter of the records routes; `perMinute` is MB_RECORD_READS_PER_MINUTE. */
+export const recordReadLimiter = (
+  pool: Pool,
+  perMinute: number = RECORD_READ_LIMIT.default,
+) => createRateLimiter(pool, { limit: perMinute, windowSeconds: 60 });
+
+/**
+ * Lets a read of the records routes begin, or refuses it. It counts a person's
+ * own browser session alone: an app in front of them reads through that session
+ * with mb.records, from a page nobody here reviewed. The count has a name of its
+ * own in the ordinary bucket, as an app's tokens have (apps.ts), so it spends
+ * none of their queries. Only a window's first refusal is recorded.
+ */
+export const createRecordAdmission =
+  ({
+    limiter,
+    audit,
+    types,
+  }: {
+    limiter: Pick<RateLimiter, "take">;
+    audit: AuditLog;
+    types: readonly Pick<CatalogRecordType, "name">[];
+  }) =>
+  async (principal: Principal, requestId: string, type: string) => {
+    // An export draws a page it has claimed, under limits of its own.
+    if (!readsInBrowser(principal) || principal.page_export !== undefined)
+      return;
+    try {
+      const taken = await limiter.take(
+        { ...principal, id: `records:${principal.id}` },
+        true,
+      );
+      if (taken.allowed) return;
+      if (taken.first === true)
+        await audit.record({
+          principal,
+          requestId,
+          action: "view",
+          resource: {
+            kind: "record_read",
+            id: types.some(({ name }) => name === type)
+              ? `record:${type}`
+              : invalidName(type),
+          },
+          decision: "deny",
+          status: "rate_limited",
+          reason: "rate_limited",
+        });
+      throw new ServiceError(
+        429,
+        "rate_limited",
+        `Too many record reads this minute. Retry after ${String(taken.retryAfter)} s.`,
+        taken.retryAfter,
+      );
+    } catch (cause) {
+      throw cause instanceof ServiceError ? cause : unavailable(cause);
+    }
+  };
+export type RecordAdmission = ReturnType<typeof createRecordAdmission>;
 
 /**
  * get_metric's notes: the newest on the metric whatever their date, for a

@@ -154,7 +154,11 @@ import { appTokenLimiter, createApps, servedApps } from "./services/apps.js";
 import { createPageService } from "./services/pages.js";
 import { createRecordStore } from "./services/record-store.js";
 import { createActionService } from "./services/actions.js";
-import { createRecordService } from "./services/records.js";
+import {
+  createRecordAdmission,
+  createRecordService,
+  recordReadLimiter,
+} from "./services/records.js";
 import { createReportService } from "./services/reports.js";
 import { openPages } from "./services/visibility.js";
 import {
@@ -1075,6 +1079,11 @@ const app = createApp({
     }),
   }),
   recordService,
+  recordAdmission: createRecordAdmission({
+    limiter: recordReadLimiter(limiterPool, config.recordReadsPerMinute),
+    audit,
+    types: pages.record_types,
+  }),
   pagePreviews: createReportPreviews(
     {
       ...services,

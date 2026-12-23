@@ -2,6 +2,7 @@ import { ANONYMOUS_ANSWER_BYTES } from "./http/anonymous-refusals.js";
 import {
   ALERT_PREVIEW_MULTIPLE,
   APP_TOKEN_LIMIT,
+  RECORD_READ_LIMIT,
 } from "./services/rate-limit.js";
 import { readDatabaseUrl } from "./database-url.js";
 import { loadAnonymous, type AnonymousAccess } from "./access/anonymous.js";
@@ -36,6 +37,8 @@ export type Config = {
   alertPreviewMultiple: number;
   /** MB_APP_TOKENS_PER_MINUTE: the tokens a person's apps may ask for in a minute. */
   appTokensPerMinute: number;
+  /** MB_RECORD_READS_PER_MINUTE: the record reads a person's browser may make in a minute. */
+  recordReadsPerMinute: number;
   databaseUrl: string;
   victoriaMetricsUrl: URL | null;
   /** MB_EXTERNAL_CHECK_URL, baked from stack.yml: shown by the doctor, never fetched. */
@@ -96,6 +99,7 @@ export function loadConfig(
     anonymousReadBudget: readAnonymousReadBudget(environment),
     alertPreviewMultiple: readAlertPreviewMultiple(environment),
     appTokensPerMinute: readAppTokensPerMinute(environment),
+    recordReadsPerMinute: readRecordReadsPerMinute(environment),
     anonymousDiskPath: readAnonymousDiskPath(environment, publicBaseUrl),
     databaseUrl: readDatabaseUrl(environment, "DATABASE_URL"),
     victoriaMetricsUrl: readVictoriaMetricsUrl(environment),
@@ -556,21 +560,31 @@ export function readAlertPreviewMultiple(environment: Environment): number {
     );
   return Number(value);
 }
-/** How many tokens a person's apps may ask for in a minute (services/rate-limit.ts, APP_TOKEN_LIMIT). */
-export function readAppTokensPerMinute(environment: Environment): number {
-  const value = environment.MB_APP_TOKENS_PER_MINUTE;
-  if (value === undefined) return APP_TOKEN_LIMIT.default;
-  const { min, max } = APP_TOKEN_LIMIT;
+/** An allowance a minute, within the bounds services/rate-limit.ts gives it. */
+function readPerMinute(
+  environment: Environment,
+  name: string,
+  limit: { default: number; min: number; max: number },
+): number {
+  const value = environment[name];
+  if (value === undefined) return limit.default;
+  const { min, max } = limit;
   if (
     !/^[1-9][0-9]*$/u.test(value) ||
     Number(value) < min ||
     Number(value) > max
   )
     throw new Error(
-      `MB_APP_TOKENS_PER_MINUTE must be an integer from ${String(min)} to ${String(max)}`,
+      `${name} must be an integer from ${String(min)} to ${String(max)}`,
     );
   return Number(value);
 }
+/** How many tokens a person's apps may ask for in a minute. */
+export const readAppTokensPerMinute = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_TOKENS_PER_MINUTE", APP_TOKEN_LIMIT);
+/** How many record reads a person's own browser may make in a minute. */
+export const readRecordReadsPerMinute = (environment: Environment) =>
+  readPerMinute(environment, "MB_RECORD_READS_PER_MINUTE", RECORD_READ_LIMIT);
 export const HTTP_TIMEOUTS = {
   headersTimeout: 5_000,
   requestTimeout: 10_000,

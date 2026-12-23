@@ -14243,6 +14243,24 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **How often.** A person's apps get 120 tokens a minute together
   (`MB_APP_TOKENS_PER_MINUTE`), counted before Cerbos is asked. The first refusal of a
   minute is recorded and the rest are not.
+- **Record reads.** `mb.records` reads through the person's own session, as the page around
+  the app does. The routes under `/api/v1/records` count a browser session's reads under
+  `records:<person>`, 600 a minute (`MB_RECORD_READS_PER_MINUTE`,
+  `createRecordAdmission` in `apps/api/src/services/records.ts`). When the count cannot be
+  taken, the read is refused.
+- **The app's own check.** `@metrics-book/app` is what most app servers trust to say who
+  asks. It takes EdDSA alone, the exact type, issuer and audience, and every claim. A key it
+  does not know makes it read the keys again at most every 30 seconds. While the keys cannot
+  be read it lets nobody in. `packages/app/vectors.json` holds public keys and tokens and no
+  private key.
+- **The app's page.** The package says hello to one exact origin and takes a port only from
+  that origin and its parent window, so another site that frames the app gets nothing. It
+  sends the token to the page's own origin alone and follows no redirect with it.
+- **`mb apps verify`** calls an app from the machine of who runs it, with nothing secret
+  (`docs/security/agents.md`, rule 4). What the app answers chooses no address: `protected`
+  is a plain path on the same origin.
+- **`mb dev up --app`** gives the development stack an app at `http://<name>.localhost`. It
+  refuses `localhost` itself, and the api checks again at start.
 - **What a refusal says.** An app the person may not open answers with the bytes, the one
   Cerbos question, about every app of the project, and the one audit row of a name that does
   not exist. A token asked for
@@ -14281,8 +14299,14 @@ Residual risks:
   types its file lists, and the words of its permissions, also of those they do not hold. It
   never says which roles hold them, and names only the pages the person may open.
 - There is one audit row per token, not per visit, until the table of visits exists.
+- We cannot see whether an app checks its tokens well. `mb apps verify` finds one that does
+  not check the signature. It cannot find one that ignores the audience of a well signed
+  token, since it holds none.
 
-Tests: `rest/apps_security_test.ts`, `access/app-origins_security_test.ts`,
+Tests: `vectors_security_test.ts` and `browser_security_test.ts` (`packages/app`),
+`apps_verify_security_test.py`, `guide_python_security_test.py` and
+`app_origins_security_test.py` (CLI), `rest/records_security_test.ts`,
+`rest/apps_security_test.ts`, `access/app-origins_security_test.ts`,
 `http/cookie-header_security_test.ts`, `auth/sign-in_security_test.ts`,
 `auth/auth_security_test.ts`, `auth/impersonation_security_test.ts`,
 `http/public-paths_security_test.ts` and `spa/spa_security_test.ts` (api).

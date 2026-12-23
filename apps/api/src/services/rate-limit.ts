@@ -63,6 +63,14 @@ export const PREFETCH_BELOW = 120;
  * MB_APP_TOKENS_PER_MINUTE.
  */
 export const APP_TOKEN_LIMIT = { default: 120, min: 10, max: 1200 } as const;
+/**
+ * Record reads a person's own browser may make in a minute (services/records.ts,
+ * createRecordAdmission): the screens' notes and tables and what the apps in
+ * front of the person read with mb.records, all together. A page reads once for
+ * each chart that shows notes, so the default is ten a second. The operator
+ * sets it with MB_RECORD_READS_PER_MINUTE.
+ */
+export const RECORD_READ_LIMIT = { default: 600, min: 60, max: 6000 } as const;
 /** Visits a person may record in a minute: every resource page they open. */
 export const RECENT_VISIT_RATE_LIMIT: RateLimit = {
   limit: 120,
