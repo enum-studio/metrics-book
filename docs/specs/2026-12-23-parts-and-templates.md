@@ -5,7 +5,7 @@ two there is little. Someone who likes everything except the side navigation can
 it from `shell.yml`, colour it with brand settings, and nothing more. To move it to
 the top they must rebuild every screen we have.
 
-[Drawn blocks](2026-12-20-drawn-blocks-keep-their-block.md) solved this for charts and
+[Drawn blocks](2026-12-20-drawn-blocks-keep-their-block.md) answer this for charts and
 tables: the block is a contract, the drawing is a template, and a project picks one,
 tunes it or writes its own. This spec does the same for the frame around the pages,
 and says where our best practices live so that they hold whoever draws.
@@ -14,7 +14,8 @@ It belongs with [Apps and their contracts](2026-12-23-apps-and-their-contracts.m
 because an app in the navigation makes the navigation matter more. Both land on
 `feature/apps`.
 
-Status: written for the maintainer's review. Nothing here is built.
+Status: written for the maintainer's review, and changed after a general and a security
+review. Nothing here is built.
 
 ## The design on one page
 
@@ -30,7 +31,8 @@ touching the others:
 | **Draw it** | `template: <its own script>` | the data, access, behaviour, words and tests |
 | **Put a screen of its own there** | `screen: {page: ...}`, an HTML app or an app | the navigation, access and address around it |
 
-Replacing the whole frontend stays possible, and D8 makes it a full one.
+Replacing the whole frontend stays possible, to read. What it takes to let such a
+frontend write is at the end, for a spec of its own.
 
 **The border.** Look, layout and motion are free. Five things are not, in any choice:
 
@@ -51,13 +53,13 @@ kept by tests that run on a project's template as they run on ours.
 | Part | Off | Settings | Other template | Own drawing |
 |---|---|---|---|---|
 | Colours, fonts, corners, density | | yes, `brand:` | palettes | no, by [decision](../decisions/brand.md) |
-| Marks in a block | yes | yes | yes | yes, in a sandboxed frame |
+| Marks in a block | yes | yes | `template:` is designed, not built | yes, `draw:`, in a sandboxed frame |
 | Where a page's parts stand | | a page's `layout:` | `standard`, `fill` | project layouts and `styles.css` are [designed](2026-12-18-page-layouts.md), not built |
 | A section, such as Goals | yes, `ui.sections.off` | | | no |
 | The front screen of a section, such as Home | with its section | Home's metrics | | no |
 | **Side navigation** | no | groups, order, icons, badges | no | **no** |
 | **Top bar on a phone** | no | no | no | **no** |
-| The whole frontend | yes, `ui.enabled` | | | yes, but it can only read (D8) |
+| The whole frontend | yes, `ui.enabled` | | | yes, but it can only read |
 
 The bold rows are the gap this spec closes first. The rest gets the same words, so a
 project learns the choice once.
@@ -71,27 +73,24 @@ project learns the choice once.
 ```yaml
 parts:
   nav:
-    template: side            # ours: side, top. Or the project's own shell/<name>.js
+    template: side            # ours: side, top, none. Or the project's own shell/<name>.js
     settings:
-      resources: false        # no list of metrics, terms and models
+      hide: [resources, help] # also: search, alerts, teams, space
       order: [search, home, groups]
-  bar: {settings: {title: section}}
   home: {screen: {page: sales/overview}}
   goals: {screen: {app: planning, screen: targets}}
 ```
 
 | Part | What it is | Choices |
 |---|---|---|
-| `nav` | the navigation beside or above the screen, and in the phone's menu | all but `off` and `screen` |
-| `bar` | the bar over the screen below 1024 | settings |
-| `search`, `alerts`, `help`, `teams` | their buttons and menus in the navigation | off |
-| `home`, `catalog`, `goals`, `questions`, `reports` | the front screen of the section | off with the section, `screen` |
+| `nav` | the navigation beside or above the screen, and in the phone's menu | settings, template, own drawing |
+| `home`, `catalog`, `goals`, `questions`, `reports` | the front screen of the section | `screen` |
 
-- **`nav` cannot be off.** Without it nobody can leave a screen. A project with one
-  page uses `template: none`, a core template that draws the logo and the account
-  menu alone.
-- **`ui.sections.off` keeps its meaning.** A section that is off is not served. A
-  part that is off is a button nobody sees, and its screen still opens by address.
+- **`hide` takes a button or list out of the navigation.** Its screen still opens by
+  address and from links. `ui.sections.off` keeps its meaning: a section that is off is
+  not served at all, and is not in the navigation either.
+- **The navigation cannot be off.** Without it nobody can leave a screen. A project with
+  one page uses `template: none`: the logo and the account button, no list.
 - **Blocks and page layouts keep their own keys,** `template:` and `layout:`, since a
   page file chooses them. The words mean the same everywhere.
 - A part we have not named cannot be replaced. The way to get one is a part with a
@@ -99,36 +98,54 @@ parts:
 
 ### D2. The navigation is a contract first
 
-Our navigation is put together in the browser today, from the shell, the brand, the
-person, the catalog tree and one query for each badge. A drawing cannot repeat that.
-So the api answers it whole, in `GET /api/v1/shell/nav`, decided for the person:
+Our navigation is put together in the browser today, from the shell's answer, the
+person, the open entity, the catalog and one query for each badge. A drawing cannot
+repeat that. So the host makes one object, from `GET /api/v1/shell` and what it knows,
+and every navigation draws that:
 
 ```json
 {
   "contract": 1,
   "brand": {"name": "Example Shop", "logo": "/brand/logo.svg", "mark": "/brand/mark.svg"},
+  "teams": [{"id": "supply", "label": "Supply"}], "team": "supply",
   "entries": [
-    {"id": "home", "kind": "home", "label": "Home", "icon": "house"},
-    {"id": "supply", "kind": "group", "label": "Supply", "entries": [
-      {"id": "products/stock", "kind": "page", "label": "Stock", "icon": "box",
-       "count": {"value": 12, "short": "12", "full": "12", "says": "products low on stock"}},
+    {"id": "home", "kind": "home", "label": "Home", "icon": "house", "href": "/"},
+    {"id": "group:supply", "kind": "group", "label": "Supply", "open": true, "entries": [
+      {"id": "page:products/stock", "kind": "page", "label": "Stock", "icon": "box",
+       "href": "/pages/products/stock", "current": "page",
+       "count": {"value": 12, "short": "12", "full": "12", "says": "products low on stock"},
+       "entries": [{"id": "page:products/stock/late", "kind": "tab", "label": "Late",
+                    "href": "/pages/products/stock/late"}]},
       {"id": "app:purchasing/orders", "kind": "app", "label": "Purchase orders",
+       "href": "/apps/purchasing/orders",
        "count": {"value": 3, "short": "3", "full": "3", "says": "orders to approve"}}
     ]}
   ],
-  "tools": ["search", "alerts", "help", "account"]
+  "tools": ["search", "alerts", "help"]
 }
 ```
 
-- An entry the person may not open is not in the answer. A template cannot show what
-  it was never told, and cannot forget to hide it.
-- `label`, `count` and `says` come ready. A template writes no words of its own for
-  them, so a count is never a bare number to a screen reader.
-- Counts may arrive after the entries, so the navigation never waits for a query.
-- `id` is the name of an entry. Which one is current, and which groups are open, is
-  the host's to say, as it holds the address and what the person chose last time.
-- The route joins the published contract, so an own frontend, a phone app or an
-  assistant reads the same navigation.
+- **An entry the person may not open is not in it.** A template cannot show what it was
+  never told, and cannot forget to hide it.
+- **`entries` holds everything that is a place:** pages with their sub pages and an open
+  entity's tabs, guides, the person's own space, resources and apps. `current` is `page`
+  for the open one and `parent` for what holds it. A chosen team filters the groups
+  before the template sees them.
+- **`label`, `count` and `says` come ready.** A template writes no words of its own for
+  them, so a count is never a bare number to a screen reader. The host fills counts
+  after the entries, through the same governed queries as today, since a badge follows
+  the page's period and filters.
+- **Host panels are not entries.** The settings menu, the catalog's trees and a section's
+  list belong to the screen that is open. The core draws them: under the entries in
+  `side`, as today, and as a column beside the screen for every other navigation.
+- **Two things stand outside every template:** the account button, which holds the theme
+  and signing out, and the sample data notice. The host draws them below a navigation at
+  the side and at the end of one at the top.
+
+`GET /api/v1/shell` gains the app entries the companion spec adds. They are in it only
+for a person's own browser session. A declared frontend, an assistant, a visitor on an
+open demo and an administrator viewing as someone get no app entry and no count of
+one, since a name and a number already tell that a private app exists.
 
 ### D3. Our own navigation is a template on that contract
 
@@ -137,65 +154,79 @@ lint and a test hold that border, as for a block's template. Our navigation then
 proves the contract every day: if it needs something the contract lacks, the
 contract gets it, and every project's drawing has it too.
 
-The first pull request moves today's navigation onto the contract with no visible
-change and deletes the old one.
+Moving ours is a pull request of its own, with no visible change, that deletes the old
+one. The apps spec does not wait for it.
 
-### D4. A project's own drawing runs where a drawn block runs
+### D4. A project's own drawing runs in a frame
 
-`shell/<name>.js` runs in a sandboxed frame without `allow-same-origin`, with the
-drawn block's runtime: kit, theme tokens, fonts, `mb.tip` and light and dark. A script
+`shell/<name>.js` runs in a sandboxed frame with `allow-scripts` alone, as a drawn block
+does, with its runtime: kit, theme tokens, fonts, hover box, and light and dark. A script
 in our own page would run with the person's session, and that rule does not change.
 
 | The script gets | The script may ask |
 |---|---|
-| `Anfra.nav`: the contract of D2, `current`, `open`, `place` (`side`, `top` or `menu`), `compact`, `settings` | `mb.go(id)`: open an entry |
-| `mb.onNav(draw)`: called again when any of it changes | `mb.tool("search")`: open search, alerts, help or the account menu |
-| `width` and `height` | `mb.fold(id, open)`, `mb.compact(true)`: remembered for the person |
+| `Anfra.nav`: the object of D2, with `place` (`side`, `top` or `menu`), `compact` and `settings` | `mb.go(id)`: open an entry |
+| `mb.onNav(draw)`: called again when any of it changes | `mb.tool("search")`: open search, alerts or help |
+| `width` and `height` | `mb.fold(id, open)`, `mb.compact(true)`, `mb.team(id)`: remembered for the person |
 
-- **It asks by `id`, never by address.** The host opens an entry only if it is in the
-  answer it sent.
-- **Menus are the host's.** Search, alerts, the account and theme open over the
-  screen, drawn by the core, since a frame cannot draw outside itself.
-- **A real link stays a real link.** The runtime gives an element marked
-  `data-mb-entry` its role, its place in the Tab order, Enter, a middle click for a new
-  tab, and `aria-current`. The script draws it.
+- **It asks by `id`.** The host opens an entry only if it is in the object it sent, and
+  only after a fresh press inside that frame.
+- **The runtime makes the links.** The script marks an element with
+  `data-mb-entry="<id>"`, and the runtime gives it the address, its place in the Tab
+  order, Enter, `aria-current`, and a new tab on a middle or a modified click, which the
+  host opens. The script draws it.
+- **Keys and focus cross the border.** The runtime passes `/`, `[`, the command menu's
+  keys and Escape to the host. After `mb.go` the focus goes to the new screen, as today.
+  The names beside a narrow column of icons are drawn by the host, since a frame
+  cannot draw outside itself. So are search, alerts, help and the account menu.
+- **What a drawing loses.** The browser's find in page and its own menu on a link may
+  not work in the frame as in our page. Step P4 measures both in three browsers, and
+  the help says what it found.
 - **Its place is the layout's.** `side` is 56 to 480 px wide, `top` 40 to 120 px high.
   Below 1024 the host's bar has the menu button, and the same script draws `menu`.
 - **It cannot take the app down.** When a script throws, or has drawn nothing after 2
-  seconds, the host puts our `side` in its place, says so in the console and in
-  `mb ops`, and the person goes on working.
+  seconds, the host puts our `side` in its place and the person goes on working. Whether
+  an endless loop in the frame can freeze our page depends on the browser. P4 tests it.
+- **It is made again** when the person, their access, viewing as someone or the
+  declaration changes, so nothing of one person's navigation is left for the next.
+- **Its own document, with a tighter policy than a report's:** no script from a CDN, no
+  `unsafe-eval`, no data call and no record call. A browser has one way out of such a
+  frame that no policy closes, a WebRTC lookup, which [the reports
+  decision](../decisions/reports.md) measured. The file is reviewed with the project,
+  and the threat model names it.
 - **Speed.** The host keeps the space from the first paint, so nothing moves. A drawing
-  has the drawn block's budgets, and the frame lives as long as the tab.
+  has the drawn block's budgets, and the frame stays while the person moves around.
 
 ### D5. A front screen can be the project's
 
 `screen:` puts a page, an HTML app or an app's screen where a section's front screen
-is. `/` can then be the project's own page, with the navigation, access and address as
-they were.
+is. `/` can then be
+the project's own page, with the navigation, access and address as they were.
 
 - It replaces the front screen alone. `/catalog` can be a page of the project's and a
   metric still opens on our metric screen.
+- A team's home stays ours. Choosing a team opens its key numbers and curated list on our
+  home screen, whatever `/` shows without one.
 - A person who may not open the replacement gets our screen, and `mb check` warns when
   its audience is smaller than everyone who sees the section.
 - Search, alerts, saved items and settings are not on the list. They show what is the
-  person's own, and no page or app has a contract for that yet. They can be turned
-  off, and an own frontend can draw them (D8).
+  person's own, and no page or app has a contract for that yet. They can be hidden or
+  turned off.
 
-### D6. One stylesheet contract, with layers
+### D6. One set of names in CSS, and a clear order
 
-A page, a report, a drawn block, an HTML app, a navigation drawing, an app with a
-backend and an own frontend all borrow the same names:
+A page, a report, a drawn block, an HTML app, a navigation drawing and an app with a
+backend all borrow the same names: tokens (`--mb-*`) and kit classes (`.mb-*`). A maker
+writes their own under names without `mb-`.
 
-| Layer, lowest first | Holds | Who writes it |
-|---|---|---|
-| `mb.tokens` | `--mb-*`: colour, type, space, corners, in light and dark | the core and the project's `brand:` |
-| `mb.kit` | `.mb-*`: table, card, button, field, label, heading, legend | the core |
-| the maker's own CSS | anything | the maker, under names without `mb-` |
+| Where | How the maker's CSS meets the kit |
+|---|---|
+| An app or frontend on its own origin | `/brand/app.css` holds the tokens and the kit in cascade layers, `mb.tokens` and `mb.kit`. CSS outside a layer beats one inside, so the maker's always wins, with no `!important` |
+| A drawn block, a navigation, a report | as built today: the kit stands first in the frame and the maker's CSS after it. Putting it in layers would change how existing reports look, so it waits for a format change with an upgrade step |
+| A page in the project | `styles.css`, scoped and guarded, as [designed](2026-12-18-page-layouts.md) (L3), not built |
 
-- **The maker's CSS always wins over the kit,** since a layer is weaker than CSS outside
-  it. Nobody needs `!important` or a longer selector to change a button.
 - **The kit never styles a bare element.** It draws only what carries its class, so
-  linking it into an existing app breaks nothing there.
+  linking it into an existing app breaks nothing there. The kit's test gains this.
 - **A class or token is never renamed or removed inside a contract.** This is the rule
   the apps spec has for calls and claims, now for names in CSS.
 - **Where we check, and how hard:**
@@ -203,14 +234,13 @@ backend and an own frontend all borrow the same names:
   | Where | A colour or size typed by hand | A class starting with `mb-` that we lack |
   |---|---|---|
   | A block, a navigation or a report in the project | refused, with the token | refused, with the nearest |
-  | An app or a frontend of its own | reported by `mb apps verify` and `preview`, never refused | reported, with the nearest |
+  | An app of its own | reported by `mb apps preview`, never refused | reported, with the nearest |
 
   An app's look is its maker's. We say what will not follow the project's colours, and
   leave it there.
-- `/brand/app.css` is that file for a page on another origin. Its fonts must answer
-  such an origin too: today `/brand/fonts/*` allows only the sandboxed frame's `null`
-  origin, so an app would fall back to another font without a word. The fonts are
-  public, so they answer `*`.
+- **Fonts must answer another origin.** Today `/brand/fonts/*` allows only the sandboxed
+  frame's `null` origin, so an app would fall back to another font without a word. The
+  fonts are public, so they answer `*`.
 
 ### D7. Each part keeps its rules in one file
 
@@ -225,9 +255,9 @@ Each part gets one such file, `packages/parts/<part>.yml`:
 part: nav
 contract: 1
 gives: nav.schema.json
-settings: {resources: {type: boolean, default: true, says: List metrics, terms and models}}
+settings: {hide: {type: list, says: Buttons and lists to leave out}}
 templates: [side, top, none]
-sealed: [viewing_bar, account]
+outside: [viewing_bar, account, sample_notice, host_panels]
 rules:
   - id: nav.every_entry_reachable
     says: Every entry can be reached and opened with the keyboard.
@@ -239,10 +269,9 @@ rules:
     checked_by: preview
 ```
 
-From that one file come the types a script is written against, `mb help parts nav`, the
-page in the docs, the refusals of `mb check`, the tests of D9 and the starter that
-`mb shell template new` writes. A test refuses a rule with no check, and a check on a
-part with no rule. Where a rule can be built in, it is: the runtime of D4 gives an
+`nav.yml` is the first, and `mb help parts nav`, the refusals of `mb check` and the tests
+of D8 read it. A test refuses a rule with no check, and a check on a part with no rule.
+The docs page and other parts follow once this one has shown the form is right. Where a rule can be built in, it is: the runtime of D4 gives an
 entry its keyboard, so a maker cannot forget it.
 
 So the answer to "where does a best practice go" is always one of three, in this order:
@@ -254,41 +283,7 @@ So the answer to "where does a best practice go" is always one of three, in this
 
 `components.yml` and the block contracts move to this form when they are next changed.
 
-### D8. An own frontend becomes a whole one
-
-A frontend declared in `access/apps.yml` can read everything its person may read and
-write nothing. It cannot run an action, leave a note or open one of the project's
-apps. With apps in the picture that is too little: replacing our frontend would mean
-losing them. Three additions, each listed in the file and denied when left out:
-
-```yaml
-apps:
-  - name: portal
-    redirect_uris: [https://portal.example.com/auth/callback]
-    origins: [https://portal.example.com]
-    scopes: [metrics:read, offline_access, records:write, actions:ask, apps:open]
-    records: [product_note]
-    actions: [approve_order]
-```
-
-- **Records.** It may write the record types it lists, as the person, with the same
-  checks, history and audit row as our screen.
-- **Actions.** It asks and does not run. `POST /api/v1/actions/{name}/requests` stores
-  the exact key and values and answers an address on the stack, `/confirm/{id}`. The
-  person sees what will be sent and presses, in their own session, and returns to the
-  frontend, which follows the send. This is the path an assistant's request takes in
-  the apps spec (D14). `/confirm` is always served, as `/consent` is.
-- **Apps.** `@metrics-book/host` is the frame, the handshake and the bridge our own
-  shell uses, with no look of its own. A frontend mounts an app with it and draws the
-  states itself. An app's file names the frontends it lets in, `hosts: [portal]`. The
-  token of D3 there is then given to that frontend for that person, names the
-  frontend in a `host` claim, and the app adds its origin to `frame-ancestors`. An
-  action such an app asks for goes through `/confirm` too.
-
-Search, the navigation of D2, goals and pages are read as today. Alerts, saved items
-and follows stay with the person's own session until someone needs them elsewhere.
-
-### D9. A template passes the tests ours pass
+### D8. A template passes the tests ours pass
 
 `mb shell preview` draws the project's navigation with the project's own entries at 1920,
 1280, 768 and 375, in light and dark, and runs the part's rules in a real browser:
@@ -304,14 +299,14 @@ runs on the same server as page previews. `mb check` tests what can be read with
 browser: the setting's names and types, the file, its size, colours, classes and
 network calls.
 
-### D10. Making one is a small job
+### D9. Making one is a small job
 
 | Command | What it does |
 |---|---|
 | `mb shell parts` | each part, what the project chose, and what else it could choose |
 | `mb shell template new tabs` | writes `shell/tabs.js`: a working navigation of about 40 lines on the contract |
 | `mb shell template copy side` | a copy of ours to change, which records its source; `mb check` says when ours has changed since |
-| `mb shell preview` | the pictures and the tests of D9 |
+| `mb shell preview` | the pictures and the tests of D8 |
 | `mb help parts nav` | the contract, settings and rules |
 
 Settings come before a copy: a copy stops getting our fixes, and the help says so.
@@ -326,22 +321,19 @@ Settings come before a copy: a copy stops getting our fixes, and the help says s
 | `shell.template_literal`, `shell.template_class` | a typed colour or size; an `mb-` class we lack | refused, with the token or class |
 | `shell.template_behind` | ours changed since the copy | noted, with the difference |
 | `shell.screen_audience` | fewer people may open the replacement than see the section | warned |
-| `apps.host_unknown` | `hosts:` names no declared frontend | refused, with the nearest |
-| `access.app_write_unlisted` | a write scope with no list beside it, or a list without its scope | refused |
 
 ## Security
 
 | Threat | Answer |
 |---|---|
-| A navigation script sends the person elsewhere | it opens entries by id, from the answer it was given; the frame may not navigate the window, open a window or reach the network |
-| It shows a false entry, such as "Sign in again" | it can draw any text, as a page's text can. It has no field the host reads, sign-in never happens in the app, and the file is reviewed with the project |
-| It hides that an administrator is viewing as someone | that bar is above the frame, outside its reach |
-| It hides the way to sign out | the account menu must be reachable (D9), and the browser's address `/settings` always works |
-| An own frontend is taken over | it can write the record types and open the apps it lists, as people who visit it. It cannot run an action without the press on our page, or read an administrator's screens |
-| A person is tricked into pressing Confirm | `/confirm` cannot be framed, names the frontend that asked, shows every value, and works only in the session of the person who asked |
+| A navigation script sends the person elsewhere | it opens entries by id, from the object it was given, after a press. The frame may not move our window or open one |
+| It shows a false entry, such as "Sign in again", with a field | it can draw anything in its own area, as a drawn block can. A typed value could leave by the lookup named in D4. Sign-in never happens in the app, and the file is reviewed with the project and has an owner |
+| It hides that an administrator is viewing as someone, that the data is sample data, or the way to sign out | all three are drawn by the host, outside the frame |
+| One person's navigation stays for the next | the frame is made again on every change of person, access or view |
+| The navigation tells that a private app exists | app entries only in the person's own browser session (D2) |
 
-`shell/` joins the folders with an owner in `CODEOWNERS`. D8 moves trust boundary B1 and
-gets its own security review.
+`shell/` joins the folders with an owner in `CODEOWNERS`. P1 and P4 get a security review,
+and the threat model gains the navigation frame.
 
 ## Delivery
 
@@ -349,14 +341,13 @@ On `feature/apps`, beside the steps of the apps spec.
 
 | Step | Needs | What | Proof |
 |---|---|---|---|
-| **P1** | | The nav contract and route, `packages/parts/nav.yml`, our navigation as the template `side` | pictures before and after are the same; the lint refuses another import; an entry a person may not open is absent |
-| **P2** | P1 | `parts:` with off, settings, the templates `top` and `none`, `screen:` for front screens; `mb shell parts` | one case per refusal; four sizes, light and dark |
-| **P3** | P1 | A project's own drawing in its frame; `new`, `copy`, `preview` and the tests of D9 | a drawing with each fault is caught; a crash gives ours; the sandbox's security tests |
-| **P4** | the apps spec's B2 | `@metrics-book/host`, `hosts:`, and records and actions for own frontends | an unlisted app, record or action is refused; `/confirm` under another person's session is refused; the example frontend runs all three |
+| **P1** | | The navigation object, app entries in `/shell`, `packages/parts/nav.yml` | an entry a person may not open is absent; a frontend's token, a demo visitor and viewing as someone get no app entry |
+| **P2** | P1 | Our navigation as the template `side` | pictures before and after are the same; the lint refuses another import |
+| **P3** | P2 | `parts:` with settings, `top` and `none`, `screen:` for front screens; `mb shell parts` | one case per refusal; four sizes, light and dark; a team's home |
+| **P4** | P2, and the drawn blocks' `mb.tip` | A project's own drawing in its frame; `new`, `copy`, `preview` and the tests of D8 | a drawing with each fault is caught; a crash gives ours; no opening without a press; a change of person; an endless loop, find and link menus in Chrome, Firefox and Safari |
 
-P1 comes before the apps spec's B2, which puts apps in the navigation: one of them has
-to build on the other, and the contract is the better ground. `/brand/app.css` is
-built there, in the layers of D6.
+The apps spec's B2 needs P1 alone, and adds its entries there. `/brand/app.css` is built
+in B2, in the layers of D6.
 
 ## Acceptance
 
@@ -367,9 +358,29 @@ built there, in the layers of D6.
 3. A new kind of entry added to the core later appears in that drawing without a change
    to its script.
 4. A project's own page is the home screen, and nothing else about home changed.
-5. The example frontend, with our web app off, shows a page, saves a note, asks for an
-   action and opens an app.
-6. A project without `parts:` looks and works as before.
+5. A project without `parts:` looks and works as before.
+
+## Later: an own frontend that can write
+
+A frontend declared in `access/apps.yml` reads what its person may read and writes
+nothing, by [decision](2026-12-09-headless-contract.md) (D9). So a project that replaces
+our whole frontend loses actions, records and the framed apps. Changing that moves a
+security boundary, so it gets a spec and a review of its own. What the review of a first
+draft here found that spec must settle:
+
+- **Asking, not running.** The frontend asks for an action, and the person presses on a
+  page of ours that cannot be framed, in their own session. That page must also stand
+  against a press meant for another window.
+- **Lists, and consent to them.** It names each record type, action and app. Consent
+  covers those names, not a scope alone, so a longer list asks again.
+- **No path around the page.** Records and actions share one route today, so the kind of
+  target decides, not the address.
+- **Hosting apps.** A frontend that hosts an app can act in it as its people, also when
+  none of them is there, for as long as its grant lives. So an app says which frontend,
+  and which permissions there, and never a `sensitive` one by default.
+
+Until then a project gets its own look by drawing the navigation, replacing front screens
+and adding apps, inside our shell, where all of it works.
 
 ## Decisions for the maintainer
 
@@ -378,5 +389,5 @@ Each has a recommendation, and the spec is written as if it were taken.
 1. **A project's navigation runs in a sandboxed frame,** not in our page. In our page it
    would be simpler to write and could do anything the person can. Recommended:
    the frame, as for blocks.
-2. **Own frontends may write the records they list and ask for actions** (D8). Until now
-   they only read. Recommended, and last, so it can wait.
+2. **A fully own frontend that can also write comes later,** in its own spec. Recommended,
+   because parts and apps give most of the freedom without moving that boundary.

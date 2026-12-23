@@ -12,8 +12,7 @@ that something waits for them. It also finishes multi-step actions, which were
 designed in [Calling outside APIs from an action](../decisions/connections.md)
 and never built.
 
-The frame around the pages, how a project draws its own navigation and what an own
-frontend can do are in [Every part of the screen has a contract and a
+The frame around the pages, and how a project draws its own navigation, are in [Every part of the screen has a contract and a
 template](2026-12-23-parts-and-templates.md). Both land on the same branch.
 
 Status: written for the maintainer's review, and changed after a general and a
@@ -34,6 +33,7 @@ One file, `apps/<name>.yml`, holds an app's contracts:
 | **Permissions** | what a person can do there, in words, and which roles hold it | who may open it, a signed statement of it to the backend, a place in Access, the preview of what a change gives, an audit row |
 | **Actions** | the writes that must be checked and recorded | the check at the click and again before sending, the confirm dialog, the audit row, one signed delivery, a status |
 | **Reads** | the metrics it shows | governed answers in the drawn blocks' data contract, with the person's row rules and masks |
+| **Live parts** | columns and views it lends to a page | the match by key, the frame, the app's name beside it, and a page that stands without it |
 | **Feeds** | the tables it gives back | the load, typed columns, descriptions, policy tags, freshness and lineage |
 | **Work** | what can wait for a person | the count in the nav, the inbox entry, email or Slack as each person chose, and its removal when done |
 | **Look** | nothing | the project's tokens, fonts and kit classes, in light and dark |
@@ -120,6 +120,18 @@ reads:
     metrics: [stock_on_hand, average_daily_units_sold]
     filters: [products.category]
 
+# What a page of the project may show live from this app (D17).
+provides:
+  on_order:
+    path: /metrics-book/provides/on_order
+    by: products.product_sku
+    permission: see_orders
+    columns:
+      units: {type: integer, label: On order, unit: units}
+      expected: {type: date, label: Expected}
+views:
+  order_timeline: {path: "/views/timeline?sku={key}", entity: products.product_sku, permission: see_orders}
+
 feeds:
   purchase_orders:
     path: /metrics-book/feeds/purchase_orders
@@ -188,6 +200,8 @@ without knowing its roles.
 - **`writes: true`** marks a permission that changes something, and
   **`sensitive: true`** one that shows what most colleagues should not see.
   Access shows both words, and the change preview names them first.
+- **A finer rule is a Cerbos policy of the project's own,** named with `policy:`
+  ([what an action can do](2026-12-23-what-an-action-can-do.md), R2).
 - **Teams and single people** need nothing new. Roles already come from teams,
   sign-in rules and direct assignments, and Access shows where each came from.
 
@@ -228,8 +242,7 @@ decides through Cerbos and signs:
   the shell is showing. The api refuses when either has changed, so a tab left open
   cannot hand a new person's token to the last person's frame, or a token to an
   origin the project has left.
-- **Only a person's own browser session gets one,** until step P4 of the parts spec
-  adds the frontends an app lists. A service account, an
+- **Only a person's own browser session gets one.** A service account, an
   assistant, a visitor on an open demo and an administrator viewing as someone
   else get no token. The last three are refused on every `/api/v1/apps/` route; the
   app's own service account has the read, work and people routes alone. While viewing as someone the
@@ -323,22 +336,10 @@ decided there: a handler in Python, `GET`, typed results and files, saved
 records, action tests, and two processes so that the handler never holds a
 secret. This spec adds what trying real integrations showed was missing.
 
-- **A token exchanged for each run.** Shopify has allowed no new admin-made apps with
-  a permanent token since January 2026. A server trades a client id and secret for a
-  token that lasts a day. So `auth` gains one form:
-
-  ```yaml
-  auth:
-    client_credentials:
-      path: /admin/oauth/access_token      # on the connection's origin
-      client_id: CONNECTION__SHOP__CLIENT_ID
-      client_secret: CONNECTION__SHOP__CLIENT_SECRET
-      header: X-Shopify-Access-Token       # Authorization: Bearer when left out
-  ```
-
-  The sender makes the exchange, follows no redirect, keeps the token in memory for
-  that run, removes it from every answer and never stores it. The path cannot also be
-  an operation the handler may call.
+- **Any service can be signed in to.** Shopify has allowed no new admin-made apps with a
+  permanent token since January 2026, and many services never had one. [What an action can
+  do](2026-12-23-what-an-action-can-do.md) gives the common methods a
+  name, leaves the rest to a short script, and lets one action use several services.
 - **Named steps.** An action lists `steps: [Create the product, Add the pictures,
   Publish]` and the handler says which one it is on. The person sees where it is,
   and a failure says what was already done. The names come from git, so nothing
@@ -363,8 +364,8 @@ secret. This spec adds what trying real integrations showed was missing.
   of their own that no backup holds. Row columns go when the send ends, the rest
   after 24 hours.
 
-Still out: refresh tokens, client certificates, AWS signing and sending files. A
-handler can pass on a picture's public address. Uploading one is an app's job.
+A handler can pass on a picture's public address, or a file that came from another call.
+A file the person picks themselves is an app's job.
 
 ## The data contract
 
@@ -467,6 +468,66 @@ in step.
 
 Only the account named in the app's file may call this and the work routes, and an account serves one app. These
 routes and the token's have request limits of their own.
+
+## Pages that need both
+
+### D17. A page can combine the semantic layer and an outside backend
+
+A buyer looks at stock and sales, which are metrics, beside what is on order right now,
+which only the purchasing system knows. One screen should hold both, whichever side it
+starts from:
+
+| Start from | Outside data or numbers come in as | Use it when |
+|---|---|---|
+| An app's screen | `mb.read` (D7): governed numbers in the app's own page | the work is the app's, and numbers help |
+| A page of the project | **columns** in a table, a tile or a drawing | the numbers lead, and a few live facts belong beside them |
+| A page of the project | **a view**: a piece of the app's own screen as a block | the app's part has its own form or drawing |
+| Either | a feed (D8): the app's data as a dataset | it needs history, filters, totals or alerts, and one run behind is fine |
+
+```yaml
+# pages/purchasing/reorder.yml, in a section's blocks
+- table:
+    rows: products.product_sku
+    columns:
+      - {metric: stock_on_hand}
+      - {metric: average_daily_units_sold}
+      - {from: purchasing.on_order, column: units}
+      - {from: purchasing.on_order, column: expected}
+- app: {view: purchasing.order_timeline, height: 400}
+```
+
+- **How columns arrive.** The table is read first, as today. The page then asks the app's
+  backend for the keys it shows, at most 200 at a time, with the token of D3, and puts the
+  answer beside each row. The numbers never wait for the app. The browser asks, so the api
+  still calls nobody.
+- **Matched by the row's key,** which `by` names. `mb check` refuses a column on a table whose
+  rows are something else.
+- **A drawing gets both in one object.** With `draw:`, the outside columns stand in the block's
+  data beside the metrics, with the same text, names and units, and a mark that says where
+  they came from. A script fetches nothing itself.
+- **The two are never mistaken for each other.** An outside column carries the app's name and
+  "live". It has no metric card, no total and no comparison, since nobody has defined those.
+  To get them, give it back as a feed.
+- **A view is the app's page in a block,** in the frame of D11 with the bridge of D12. It gets
+  the open entity's key, and the page's period and filters when it lists them in `takes`.
+  It asks for its own height up to a limit, and loads when the person scrolls near it. A
+  page holds at most three.
+- **Each side keeps its own access.** The metrics follow the person's rows and masks. The app
+  decides on the token. Who lacks the app's permission sees the page without that part, and
+  one line that says what is left out. A key that is masked for the person is not sent.
+- **One side failing leaves the other.** "Purchasing isn't answering" stands in its column or
+  block after 10 seconds, with Try again.
+- **Files, Present and assistants.** A PDF, a CSV, a scheduled message and `get_page` hold the
+  governed part and say what is missing. A live answer has no place in a file that is read
+  next week. Present shows it, since a person is there.
+- **A service with no app of ours,** such as the shop itself, fills the same columns from a
+  `read` action ([what an action can do](2026-12-23-what-an-action-can-do.md), C1), when the
+  person presses Look up. It goes through the queue, so it takes seconds and not
+  milliseconds.
+
+The page's `connect-src` gains the origins of the apps that this person may open, as its
+`frame-src` does in D11. An answer is held to the declared columns and types, and its text is
+drawn as text.
 
 ## The frame
 
@@ -633,6 +694,7 @@ refusal has a code, the value, the rule and a suggestion.
 | `apps.masked_filter` | a read has a tagged column as key, filter or sort without `unmask` | refused |
 | `apps.feed_untagged_personal` | a column that reads like personal data has no tag | refused |
 | `apps.feed_type_changed` | a feed column changes type against the branch's base | refused, with how to add a new one |
+| `apps.provides_key` | a table takes a column by another key than its rows | refused, with the rows it needs |
 | `apps.contract_newer` | the app needs a contract this core lacks | refused |
 
 `mb verify` lists, for a pull request that touches `apps/`, which roles gain and
@@ -700,6 +762,8 @@ It needs a security review for each phase, and a section in
 | An app imitates our sign-in or our dialog | no full screen, no moving the window, the app's name always in view, and sign-in never happens in a frame |
 | A forged, moved or repeated operation | a signature over the operation, the audience, the body, the id and the time, and a store of handled ids |
 | An assistant is talked into an action | `assistants: true`, a scope, and always the person's own press on the exact values |
+| A page sends keys to an app | only to a declared origin, for a person who holds its permission, the keys on the screen, masked ones left out |
+| An app puts a false number beside a true one | the column names the app, has no metric card and enters no total |
 | A feed sends something unexpected | declared columns and types only, a guarded session, text never drawn as markup |
 
 New outbound paths: none from the api. The jobs lane reads feeds through the guarded
@@ -724,14 +788,17 @@ Two tracks run side by side. Each step's bridge calls are the ones it can prove.
 
 | Step | Needs | What | Mostly in | Proof |
 |---|---|---|---|---|
-| **A1** | | Handlers that finish in one run, `GET`, `client_credentials`, action tests | `stack/runner` sender and action lane, `project/connection_operations.py`, `mb actions test` | the two-process security tests; a handler run against a fake API that answers 200 with an error; the token never reaches a handler, a log or an answer, in any encoding |
+| **A1** | | Handlers that finish in one run, `GET`, action tests, and the actions spec's first part | `stack/runner` sender and action lane, `project/connection_operations.py`, `mb actions test` | the two-process security tests; a handler run against a fake API that answers 200 with an error; the token never reaches a handler, a log or an answer, in any encoding |
 | **A2** | A1 | Waiting with `again`, results, files, steps, continue, the chain id, saved records, the row's columns | a migration, `services/actions.ts` | database constraint tests; masks on `reads`; continue takes a new grant and is refused after a call with no answer; nothing of it in a backup |
 | **A3** | A2 | The screens and `mb.sent`; an actions lane of its own | `apps/web` table drawer and HTML app bridge, `sync_worker.py` | web tests; an action is not queued behind a sync |
+| **A4** | A1 | The rest of the actions spec's sign-in: own scripts, certificates, accounts allowed in a browser | the sender, `mb connections`, a migration | in that spec |
+| **A5** | A1 | Fine rights: values and row columns to Cerbos, and a policy for one action | `services/actions.ts`, `access/`, `mb actions can` | in the actions spec |
 | **B1** | | `apps/`, its checks, owners and policies; permissions in Access; the rule on `sensitive` ones | `schemas`, `checks`, `upgrade`, `access-roles.ts` | one case per refusal; an older project denies and does not fail; a `sensitive` right gained through a role, a team or a sign-in rule |
 | **B2** | B1, P1 of the parts spec | The token, the frame, the bridge with `can`, `title`, `path`, `unsaved`, `notice`, `open`, `records` and `token`; `__Host-`; `/brand/app.css`; the development address | `auth`, `spa`, `http`, `apps/web/src/apps` | token vectors; an undeclared origin, a changed person, a moved frame and viewing as someone get nothing; no cookie of ours reaches the app, on another port either; a deployed stack refuses `--app`; a popup cannot move the shell in Chrome, Firefox and Safari |
 | **B3** | B2 | `@metrics-book/app`, the starter with a screen and a permission, `mb apps new`, `list`, `show`, `try`, `verify`, `preview` | `packages/app`, `examples/app-starter`, `commands/apps.py` | the starter passes `verify`; pictures at four sizes, light and dark |
 | **7** | A3, B3 | Operations and `mb.action`, with their own path to queue, take and follow a send; the starter gains one | a migration, both tracks | a forged, moved or repeated operation is refused, also after a restart; a role or attribute changed between click and send stops it |
 | **8** | B3 | Reads, `mb.read`, and lineage to the app | page planner, catalog | the same answer as a drawn table; masked unless declared; limits hold |
+| **8b** | 8 | Pages with both: `provides` in tables, tiles and drawings, and `views` as blocks | page schema and blocks, the frame | the page draws while the app hangs; a wrong type or key; a masked key is not sent; what a PDF, a CSV and `get_page` say |
 | **9** | B3 | Feeds; the starter gains one | `jobs/load.py` with dlt and a guarded session | a changed type keeps the last good load; a redirect, a private address and an address that changed after the check are refused; no answer in a log or a dlt table |
 | **10** | B3 | Work, people, counts in the navigation | a migration, inbox and delivery services | someone who left sees nothing and is sent nothing; the limits hold across delete and set; one app's account is refused on another |
 | **11** | 7, 10 | Assistants | `apps/api/src/mcp` | nothing runs without the flag, the scope and the press; two presses run it once |
@@ -747,30 +814,25 @@ Every step except A3 and B3 gets a security review.
    `sensitive` permission that an administrator does not see by being one.
 2. A person opens an app from the navigation and works in it without signing in
    again, at 1920, 1280, 768 and 375, in light and dark.
-3. Taking a role away ends what it gave in the app within 90 seconds, or within 5
+3. A project's page shows a metric and a live column from an app in one table, and a view of
+   the app under it. With the app stopped, the metrics are all there.
+4. Taking a role away ends what it gave in the app within 90 seconds, or within 5
    minutes in an app with a session of its own. A click after it is refused, and a
    send still waiting is stopped.
-4. An agent that reads only `mb help apps` and the starter adds a screen, a
+5. An agent that reads only `mb help apps` and the starter adds a screen, a
    permission, an operation and a feed to it, and `mb check` and `mb apps try`
    pass.
-5. A working app that already has its own sign-in moves in without losing it.
-6. A project with no `apps/` folder behaves as before.
+6. A working app that already has its own sign-in moves in without losing it.
+7. A project with no `apps/` folder behaves as before.
 
-## Later: credentials that rotate
+## Later: our own signing key
 
-This spec needs only short-lived tokens that are made again for each run and never
-stored (D6). Three related things wait for a spec of their own:
-
-- **Refresh tokens.** Some services give a token of an hour and a refresh token that
-  changes each time it is used. It has to be stored, encrypted, and replaced in one
-  step even when two runs meet. Rule 7 allows two stored credentials today, so this
-  is a third exception to decide on. Pipelines need it as much as actions do.
-- **Our own signing key.** The token issuer has one key, and the plan for a second,
-  with a period when both work, is owed ([auth](../decisions/auth.md)). Apps check
-  tokens with that key, so it should come before many apps exist. The SDK reads
-  the published key set and asks again on an unknown key id, so no app changes.
-- **Secrets that are due.** Service account keys have a maximum age. Connection and
-  source secrets have none, and nothing says when one was last changed.
+The token issuer has one key, and the plan for a second, with a period when both work, is
+owed ([auth](../decisions/auth.md)). Apps check tokens with that key, so it should come
+before many apps exist. The SDK reads the published key set and asks again on an unknown
+key id, so no app changes. Refresh tokens and other credentials that change are in [the
+actions spec](2026-12-23-what-an-action-can-do.md) (S4), and `rotate_days` in `secrets.yml`
+already says when a secret is due.
 
 ## Decisions for the maintainer
 
