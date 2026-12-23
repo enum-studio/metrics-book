@@ -441,8 +441,9 @@ it("refuses a change from a session that has ended, whatever the caller says", a
       { decision: "deny", reason: "ask_in_search.admin_required" },
     ]);
   } finally {
+    // A session lasts 24 hours at most from when it was made.
     await owner.query(
-      "update session set expires_at=now()+interval '1 day' where id='ask-admin-session'",
+      "update session set expires_at=created_at+interval '1 day' where id='ask-admin-session'",
     );
   }
 });

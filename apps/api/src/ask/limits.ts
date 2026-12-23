@@ -215,11 +215,21 @@ export function createAskLimits({
     return null;
   }
 
+  /**
+   * An admin viewing as someone else is refused, with nothing recorded here:
+   * the view-as guard refuses and audits these routes before a request gets
+   * this far, and the audit of a view takes no action of theirs.
+   */
+  function refuseView(principal: Principal) {
+    if (principal.impersonation) throw forbidden();
+  }
+
   async function permit(
     principal: Principal,
     requestId: string,
     action: "get_ask_limits" | "set_ask_limits",
   ) {
+    refuseView(principal);
     const write = action === "set_ask_limits";
     const session = ownSignIn(principal);
     try {
@@ -389,6 +399,7 @@ export function createAskLimits({
   return {
     /** A person's own month: what they spent, their limit and when it starts again. */
     async ownUse(principal: Principal, requestId: string) {
+      refuseView(principal);
       try {
         if (ownSignIn(principal) === null) throw forbidden();
         requireOAuthGrant(principal, forbidden, {

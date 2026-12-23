@@ -153,6 +153,43 @@ it("audits a person who may not read or change the limits", async () => {
   );
 });
 
+it("refuses an admin viewing as someone else, and audits it", async () => {
+  const admin = await signIn(on, ["admin"]);
+  const viewer = await signIn(on, ["viewer"]);
+  const target = await body(
+    await from(on.app, `${API}/me`, { headers: { cookie: viewer } }),
+  );
+  const entered = await from(on.app, "/api/auth/impersonation/start", {
+    method: "POST",
+    headers: {
+      cookie: admin,
+      origin: BASE,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ person_id: target.id }),
+  });
+  expect(entered.status).toBe(200);
+  const viewing = entered.headers
+    .getSetCookie()
+    .map((each) => each.split(";")[0])
+    .join("; ");
+  for (const route of ROUTES) {
+    const response = await call(on.app, route, {
+      cookie: viewing,
+      origin: BASE,
+    });
+    expect(response.status).toBe(403);
+    expect((await body(response)).code).toBe("access.impersonation_read_only");
+  }
+  const { rows } = await migrator.query(
+    `select decision, count(*)::int as times from audit_event
+     where principal_id=$1 and status='access.impersonation_read_only'
+     group by decision`,
+    [target.id],
+  );
+  expect(rows).toEqual([{ decision: "deny", times: ROUTES.length }]);
+});
+
 it("opens nothing of access:write with limits:write, and no limit with access:write", async () => {
   await on.sync();
   const cookie = await signIn(on, ["admin"]);
