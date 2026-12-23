@@ -66,3 +66,11 @@ it("keeps the press of a lost save until an answer to it comes", async () => {
   // Answered, so the same save after it is a press of its own.
   expect(rest[2]).not.toBe(first);
 });
+
+it("leaves the advice of a record write that may be saved as it is", async () => {
+  const sentence =
+    "We cannot tell whether this was saved. Look at the row before you send it again.";
+  wire.answers.push(new ApiError(500, "actions.outcome_unknown", sentence));
+  const error: unknown = await save().catch((reason: unknown) => reason);
+  expect(error).toMatchObject({ message: sentence });
+});

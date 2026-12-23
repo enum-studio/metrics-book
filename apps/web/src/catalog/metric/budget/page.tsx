@@ -1408,7 +1408,7 @@ export function BudgetView({
       if (viewNow.current !== view) {
         if (!dryRun)
           setFailure(
-            `The targets you were saving when you left their view are not saved. ${error instanceof ApiError ? refusalText(error) : error instanceof Error ? error.message : String(error)}`,
+            `The targets you were saving when you left their view ${error instanceof ApiError && error.kind === "actions.outcome_unknown" ? "may have been saved" : "are not saved"}. ${error instanceof ApiError ? refusalText(error) : error instanceof Error ? error.message : String(error)}`,
           );
         return;
       }

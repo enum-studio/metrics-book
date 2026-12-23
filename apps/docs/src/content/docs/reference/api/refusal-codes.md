@@ -38,6 +38,7 @@ An ambiguous name lists only visible candidates.
 | `actions.connection_not_yet` | 501 | Run an action that writes records until connections are sent. |
 | `actions.field_required` | 400 | Send a value for every field the action requires. |
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
+| `actions.outcome_unknown` | 500 | The record write may have been saved. Look at the row and its history before you send it again. |
 | `actions.outside_within` | 403 | Send one of your own values, which `rule` lists. When you have none, ask whoever manages access for one. |
 | `actions.press_id_required` | 400 | Send `press_id`, a new UUID for each press, and the same one when you repeat it. |
 | `actions.press_reused` | 409 | Look at the send of the first press, then use a new `press_id` for another. |

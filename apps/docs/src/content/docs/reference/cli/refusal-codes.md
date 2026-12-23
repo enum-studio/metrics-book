@@ -50,6 +50,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_required` | current |
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
+| `actions.outcome_unknown` | current |
 | `actions.outside_within` | current |
 | `actions.refused` | current |
 | `actions.press_id_required` | current |
@@ -1404,6 +1405,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `actions.handler_untested` added for an action with a handler. `actions.unknown`,
   `actions.test_missing`, `actions.test_invalid` and `actions.test_failed` come from
   `mb actions test`.
+- 2026-12-23: `actions.outcome_unknown` added: nobody can tell whether a record write was
+  saved. It had `remote.refused`.
 - 2026-12-23: `actions.press_id_required`, `actions.press_reused`,
   `actions.outside_within` and `actions.unconfirmed` added for a send through the API.
 - 2026-12-23: `actions.test_not_run` added, a warning: `mb check` runs a handler's test

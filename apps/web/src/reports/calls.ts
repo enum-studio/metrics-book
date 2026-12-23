@@ -111,6 +111,11 @@ async function post(
     lost.delete(saved);
     return answer;
   } catch (error) {
+    // A record write, which has no press: sent again, it may be saved twice.
+    if (error instanceof ApiError && error.kind === "actions.outcome_unknown") {
+      lost.delete(saved);
+      throw error;
+    }
     // A refusal of a repeat says nothing of the first try: a press that was
     // once lost is kept until an answer to it comes. A new one that the api
     // refused queued nothing.

@@ -241,6 +241,28 @@ const endingOf = (error: unknown, dryRun: boolean) =>
         reason: dryRun ? "unavailable" : unfinished(error),
       };
 
+/**
+ * What the caller of a record write gets for its error. Where the audit says
+ * `outcome_unknown` the write may be there, and a record has no press_id, so the
+ * answer never says to send it again.
+ */
+const recordAnswer = (error: unknown, dryRun: boolean): unknown =>
+  endingOf(error, dryRun).reason === "outcome_unknown"
+    ? new ServiceError(
+        500,
+        "actions.outcome_unknown",
+        "We cannot tell whether this was saved. Look at the row before you send it again.",
+        undefined,
+        {
+          field: "request",
+          rule: "a write whose answer was lost may have been saved",
+          suggestion:
+            "Read the records and their history to see what was saved.",
+          cause: error,
+        },
+      )
+    : error;
+
 type SendBody = z.infer<typeof sendBody>;
 /** One press as it was sent, on a connection or on a record. */
 type Body = SendBody | z.infer<typeof singleActionBody>;
@@ -1177,7 +1199,7 @@ export function createActionService({
               ...endingOf(error, dryRun),
             }),
           );
-          throw error;
+          throw recordAnswer(error, dryRun);
         }
       }
       const checked = await prepare(principal, requestId, name, raw, dryRun);
@@ -1413,7 +1435,9 @@ export function createActionService({
               ...(prepared.submitted && { submitted: prepared.submitted }),
             }),
           );
-        throw error;
+        // Before the answer is made: the audit is about the error itself.
+        await refusedAfter(principal, requestId, name, dryRun, accepted, error);
+        throw recordAnswer(error, dryRun);
       }
       return dryRun
         ? { status: "dry_run", record: null }

@@ -6,7 +6,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../../../api/client";
+import { api, ApiError } from "../../../api/client";
 import { brandQuery, parseBrand } from "../../../shell/brand";
 import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
 import { useDialogs } from "../../../shell/dialog-test";
@@ -2962,6 +2962,28 @@ describe("a month's days", () => {
     });
     expect(container.textContent).toContain("are not saved.");
     expect(container.textContent).toContain("The server did not answer.");
+  });
+
+  it("never says a save is lost after the view changed when it may be there", async () => {
+    seed(2027, []);
+    await show({ year: 2027 });
+    const post = vi.spyOn(api, "POST").mockResolvedValue(answer(1));
+    await type("Target Jan 2027", "100");
+    await click("Review changes");
+    let fail: (error: Error) => void = () => undefined;
+    post.mockReturnValue(
+      new Promise((_, reject) => {
+        fail = reject;
+      }) as ReturnType<typeof api.POST>,
+    );
+    await click("Save 1 target");
+    await show({ year: 2027, grain: "quarter" });
+    await act(async () => {
+      fail(new ApiError(500, "actions.outcome_unknown", "Look at the row."));
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("may have been saved.");
+    expect(container.textContent).not.toContain("are not saved.");
   });
 
   it("says when a saved target waits for the next good run", async () => {

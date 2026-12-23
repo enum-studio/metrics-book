@@ -596,6 +596,9 @@ def run(
 
 def name_the_press(error: RefusalError, press: str) -> None:
     """Where the send may have happened, say how to ask again without a second."""
+    # A record write, which has no press: the api's own advice is to look first.
+    if error.details.get("api_error") == codes.ACTIONS_OUTCOME_UNKNOWN:
+        return
     status = error.details.get("http_status")
     # No answer to a request that left, a server's error, or a success that
     # could not be read. What never left this machine keeps its own advice.

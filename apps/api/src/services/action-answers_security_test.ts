@@ -435,6 +435,19 @@ const UNAVAILABLE = no(
     suggestion: "Retry in a few seconds.",
   },
 );
+/** What a record write that may be there answers: look first, never "try again". */
+const MAYBE_SAVED = no(
+  "actions.outcome_unknown",
+  "We cannot tell whether this was saved. Look at the row before you send it again.",
+  {
+    field: "request",
+    rule: "a write whose answer was lost may have been saved",
+    suggestion: "Read the records and their history to see what was saved.",
+  },
+);
+/** Postgres says that the statement failed, so it was rolled back. */
+const failed = () =>
+  Promise.reject(Object.assign(new Error("down"), { severity: "ERROR" }));
 const REQUIRED = no(
   "actions.field_required",
   "amount: required by void_deal.",
@@ -1680,7 +1693,11 @@ describe("a single budget", () => {
     for (const dry of [false, true]) {
       const verb = dry ? "dry_run" : "run";
       const made = await set(batches.item("300"), OWNER, dry, lost);
-      expect(made.status).toBe(500);
+      expect([made.status, made.answer]).toEqual([
+        500,
+        // A dry run keeps nothing, so nothing is unknown.
+        dry ? { error: "internal" } : MAYBE_SAVED,
+      ]);
       expect(made.audit).toEqual([
         accepted(verb, "set_budget", PLANNED, "orders"),
         denied(
@@ -1710,8 +1727,27 @@ describe("a single budget", () => {
     );
     expect(await set(batches.item("300"), OWNER, false, on)).toEqual({
       status: 500,
-      answer: { error: "internal" },
+      answer: MAYBE_SAVED,
       audit: [accepted("run", "set_budget", PLANNED, "orders")],
+    });
+  });
+
+  it("ends as not saved, and never as unknown, where Postgres itself failed the write", async () => {
+    const on = appOf(
+      budgetActions(undefined, { ...batches.store, createRecord: failed }),
+    );
+    expect(await set(batches.item("300"), OWNER, false, on)).toEqual({
+      status: 500,
+      answer: { error: "internal" },
+      audit: [
+        accepted("run", "set_budget", PLANNED, "orders"),
+        denied(
+          "run",
+          "set_budget",
+          { status: 500, answer: { error: "unavailable" } },
+          "orders",
+        ),
+      ],
     });
   });
 
@@ -1976,9 +2012,30 @@ describe("a batch", () => {
     );
     expect(made).toEqual({
       status: 500,
-      answer: { error: "internal" },
+      answer: MAYBE_SAVED,
       audit: [yes(), yes()],
     });
+  });
+
+  it("ends as not saved, and never as unknown, where Postgres itself failed the write", async () => {
+    const made = await two(
+      appOf(
+        budgetActions(undefined, { ...batches.store, setBudgetBatch: failed }),
+      ),
+    );
+    expect([made.status, made.answer]).toEqual([500, { error: "internal" }]);
+    const down = { status: 500, answer: { error: "unavailable" } };
+    expect(made.audit).toEqual([
+      yes(),
+      yes(),
+      denied("run", "set_budget", down, "orders"),
+      denied("run", "set_budget", down, "orders"),
+      denied("run", "set_budget", {
+        ...down,
+        dataset: null,
+        resource: invalidName("set_budget"),
+      }),
+    ]);
   });
 
   // Last, since its budgets stay.
@@ -1992,7 +2049,7 @@ describe("a batch", () => {
       { actions: batches.actions, record_types: batches.types },
     );
     const made = await two(appOf(budgetActions(undefined, store)));
-    expect([made.status, made.answer]).toEqual([500, { error: "internal" }]);
+    expect([made.status, made.answer]).toEqual([500, MAYBE_SAVED]);
     const unknown = {
       status: 500,
       answer: { error: "unavailable" },

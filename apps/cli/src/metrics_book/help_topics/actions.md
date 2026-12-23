@@ -472,6 +472,9 @@ and `repeated: true`. The same press with other values is refused (`actions.pres
 while the first is still held in a total and nothing was sent: wait for it, or use a new press.
 So after a lost reply, run it again with `--press-id`, never as a new press.
 
+An action on a record has no press. Where the api cannot tell whether the write was saved, it
+answers `actions.outcome_unknown`: look at the row before you send it again.
+
 `mb actions status <send_id> --wait` says where it is: `pending`, `sending`, `done`, `failed`
 with a `reason` and what to do (`advice`), or `unknown`. Unknown means it may have gone
 through: check the service before doing it again.

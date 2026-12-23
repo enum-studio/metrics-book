@@ -384,6 +384,47 @@ def test_a_lost_answer_says_how_to_ask_again_without_a_second_send(
     assert (suggestion == "Look again.") is not repeatable
 
 
+def test_a_record_write_that_may_be_saved_keeps_the_advice_to_look_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from metrics_book.remote.results import remote_refusal
+
+    error = remote_refusal(
+        500,
+        {
+            "error": "actions.outcome_unknown",
+            "message": "We cannot tell whether this was saved.",
+            "field": "request",
+            "value": None,
+            "rule": "a write whose answer was lost may have been saved",
+            "suggestion": "Read the records and their history to see what was saved.",
+        },
+    )
+
+    class Lost:
+        def call(self, operation_id: str, **request: object) -> object:
+            raise error
+
+    from metrics_book.commands import actions
+
+    monkeypatch.setattr(actions, "remote_client", lambda url: Lost())
+    # --entity-key alone does not say whether the action sends or writes a record.
+    result = CliRunner().invoke(
+        app, ["actions", "run", "add_note", "--entity-key", "p1", "--json"]
+    )
+    document = json.loads(result.stdout)
+    assert document["refusals"] == [
+        {
+            "code": "actions.outcome_unknown",
+            "field": "request",
+            "value": None,
+            "rule": "a write whose answer was lost may have been saved",
+            "suggestion": "Read the records and their history to see what was saved.",
+        }
+    ]
+    assert "press_id" not in document
+
+
 LIMITS = {
     "action": "refund",
     "allowed": True,
