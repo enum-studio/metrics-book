@@ -239,6 +239,8 @@ roles and values of that moment, and releases the send for 30 seconds or ends it
   and asks for at most five releases at a time, since one lane sends and a release is short.
   A turn gives the api three seconds to answer for an older send before a younger one
   leaves. Without that, an older send would lose each release to a long handler or sync.
+  Where the api takes longer than that, the younger send still leaves first, and under a
+  steady queue of slow handlers the older one can run out its grant unsent.
 - **Every other action** keeps the check in the database: not suspended, and still every role
   and assigned value of the press.
 
