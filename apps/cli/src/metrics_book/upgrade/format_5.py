@@ -72,7 +72,8 @@ SECRETS_IN_INFISICAL = (
     "just before the deploy, and not sooner, a person removes the old warehouse names "
     "from the folders /jobs, /serve_init and /anfra in Infisical, and keeps a copy "
     "for going back: the version you run needs them if it restarts, and this version "
-    "does not start with one in /serve_init or /anfra"
+    "does not start with one in /serve_init or /anfra. Then mb secrets check of this "
+    "version names any that is left, in /jobs too"
 )
 SECRETS_IN_ENV = (
     "at the deploy a person runs mb secrets provision again with the same options, "
@@ -83,6 +84,11 @@ SECRETS_IN_ENV = (
 DELIVERY = (
     "a deployment that sets MB_DELIVERY_ROLES=sync_postgres does not start: a person "
     "runs mb secrets provision --enable-delivery again, which writes sync"
+)
+DELIVERY_BY_HAND = (
+    "a deployment that sets MB_DELIVERY_ROLES=sync_postgres does not start: a person "
+    "sets it to sync by hand, and takes WAREHOUSE_EXPORT_READER_PASSWORD out of the "
+    "Compose override before its line leaves the host file"
 )
 CLOUD_NOT_READY = (
     "building in this warehouse and serving from DuckDB is not ready in this version: "
@@ -161,7 +167,8 @@ def migrate(root: Path) -> dict[str, object] | None:
     elif kind != "duckdb" and provider == "env":
         notices.append(SECRETS_IN_ENV)
     if postgres:
-        notices.append(DELIVERY)
+        # mb secrets provision refuses infisical, whose setup is a person's.
+        notices.append(DELIVERY_BY_HAND if provider == "infisical" else DELIVERY)
     elif after != before:
         notices.append(CLOUD_LEFT)
     notices.append(OLD_DATABASE)
@@ -289,7 +296,7 @@ def _secrets_left(root: Path) -> tuple[list[dict[str, str]], list[str]]:
         ensure_inside(root, path)
         try:
             stored = provider.names(container)
-        except (SecretsError, RefusalError, UnicodeError):
+        except (SecretsError, RefusalError):
             # The error can quote the file, so only its path is told.
             unread.append(path.relative_to(root).as_posix())
             continue

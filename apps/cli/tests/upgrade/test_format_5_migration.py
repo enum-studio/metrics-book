@@ -23,6 +23,7 @@ from metrics_book.upgrade.format_5 import (
     CLOUD_LEFT,
     CLOUD_NOT_READY,
     DELIVERY,
+    DELIVERY_BY_HAND,
     GONE_SECRETS,
     OLD_DATABASE,
     OVERLAY,
@@ -303,7 +304,7 @@ def test_an_infisical_project_is_told_to_clear_its_folders(root: Path) -> None:
     assert report["notices"] == [
         ROWS_LOST,
         SECRETS_IN_INFISICAL,
-        DELIVERY,
+        DELIVERY_BY_HAND,
         OLD_DATABASE,
     ]
 
@@ -339,6 +340,10 @@ def test_a_secrets_file_it_cannot_read_is_named_and_never_quoted(
     assert [left["name"] for left in report["secrets_left"]] == ["PGPASSWORD"]
     assert SECRETS_UNREAD + "secrets/jobs.enc.yaml" in report["notices"]
     assert "synthetic" not in json.dumps(report)
+    # The next check refuses the file by its path, and quotes it no more than this.
+    with pytest.raises(RefusalError, match=r"jobs\.enc\.yaml") as refused:
+        check_stored_names(load_project(root))
+    assert "synthetic" not in str(refused.value)
 
 
 @pytest.mark.parametrize("number", [1, 2, 3, 4])

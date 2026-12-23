@@ -3823,7 +3823,7 @@ Tests: `apps/api/src/ops/chain-routes_security_test.ts`,
 
 ### B3: the api and anfra (`query`)
 
-anfra reads the marts from files. It holds no warehouse or cloud login and has
+anfra reads the marts from files. It is given no warehouse or cloud login and has
 no route out.
 `data_sources.yml` is a template: since 0.25.0 anfra replaces `${NAME}` in any
 value with its own environment variable, or one from `.env` at the repo's root,
@@ -3845,10 +3845,10 @@ the digest-pinned image, into `/opt/anfra-rust`. anfra-node loads only a library
 its own user owns, so uid 1000 owns the folder (0500) and the file (0400).
 Compose's read-only root is what keeps that user from changing them. `/tmp`
 stays noexec.
-anfra's entrypoint, `anfra_render.sh`, unsets the Google, Snowflake, AWS, SF,
-Azure and `PG*` environment families, including sidecar overrides, in every
-letter case. It unsets every `WAREHOUSE_*` name too. Removing them limits accidental ambient credentials
-and future client defaults. Unrelated anfra controls and proxy overrides remain.
+`anfra_render.sh`, the last script of anfra's entrypoint, unsets the Google,
+Snowflake, AWS, SF, Azure and `PG*` environment families, including sidecar
+overrides, in every letter case. It unsets every `WAREHOUSE_*` name too. Removing
+them limits accidental ambient credentials and future client defaults. Unrelated anfra controls and proxy overrides remain.
 This scrub covers shell identifiers. Bash 5 retains inherited non-identifiers
 such as `AWS_KEY.ID`; Bash 3.2 refuses startup when unset encounters one.
 We accept that difference because the pinned clients read fixed shell-identifier
@@ -4942,7 +4942,7 @@ This is the first store of warehouse rows in the api's memory.
   `EXTRACT` and `date_trunc` already did, so this keeps nothing new that
   depends on session state. Without the exception, no answer with a week in
   it was ever kept. DuckDB reads no spelled clock value. `semantic_source_clock_security_test.py` runs every
-  spelling through each function on both warehouses, and
+  spelling through each function on Postgres and DuckDB, and
   `masked-plan-functions_security_test.ts` runs the same spellings through
   the replay plan check.
 - **A text value is held across days only on a field declared text.** The
@@ -5772,7 +5772,7 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   what typed AQL compiles to (`row-scoped-aql_security_test.ts`,
   `masked-plan-functions_security_test.ts`, which also compiles every
   template metric and AQL built-in on DuckDB and requires each plan to pass,
-  and `query-caller-sql_security_test.ts`, DuckDB and Postgres). The
+  and `query-caller-sql_security_test.ts`, on DuckDB). The
   natives a definition names are a bounded allowance (security recheck,
   2026-12-06): a native on `READS_BEYOND_ARGUMENTS` in
   `apps/api/src/semantic/masked-plan.ts` (readers such as `read_*`,
@@ -5781,7 +5781,7 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   and the session such as `getvariable`, `current_setting`, `set_config`;
   the catalog such as `pg_*`, `duckdb_*`, `pragma_*`, `has_*_privilege`,
   `to_reg*`; sequences; large objects `lo_*`; and the `xml*` functions,
-  read from both warehouses' function catalogs) is refused in the plan even
+  read from the Postgres and DuckDB function catalogs) is refused in the plan even
   when a definition names it, with a suggestion to read it in a dbt model
   (`query-governed-natives_security_test.ts`). The definitions behind the
   allowance are read again after each passed catalog sync, so a redeploy
@@ -6139,8 +6139,9 @@ steps retain the entity used at execution; ops authorizes keys on that recorded
 entity and exposes only counts, authorized keys, not-checked reasons and codes.
 A last-passed run read resolves and audits its run id after ops authorization.
 
-Crossing: run records, the job queue and the catalog. Postgres holds the app
-database only; it is never a warehouse.
+Crossing: run records, the job queue and the catalog. Postgres serves
+the app database only. An upgraded volume can still hold the removed warehouse's
+databases (below).
 
 `jobs_rw` can select `record_published`, a security-barrier view owned by
 the migrator. It receives no privilege on `record_type`, `record` or
@@ -6924,8 +6925,8 @@ databases and five logins, with working passwords. The upgrade guide lists them
 (`apps/docs/src/content/docs/guides/upgrading.md`). `pg_hba.conf` names none of
 those logins, so it refuses every connection as one, over the network and the
 local socket. That file is the only thing that keeps them out until a person
-drops them with the SQL in the guide (`backup_security_test.py`, on a volume from
-Phase 8).
+drops them with the SQL in the guide. `backup_security_test.py` proves the refusal
+over TCP, on a volume from Phase 8; the socket rule is read from the file.
 
 The [approved reverse ETL design](../specs/2026-11-10-reverse-etl.md) requires
 core-only sync children as uid/gid 1003, all capabilities and supplementary
@@ -7136,11 +7137,13 @@ All served files must fit `warehouse.settings.export_max_bytes`, 512 GiB by
 default. Free space must cover their logical size plus 1 GiB, because a sparse
 source becomes real blocks in its copy. Each refusal carries a stable code, its
 field, the measured value, the rule and a suggestion.
-Every `WarehouseRefusal` message includes `repr(value)` capped at 256 characters.
-The structured `value` stays intact, so it must never hold backend text,
-credentials or row values.
 These size, space, owner and live-builder refusals also apply without syncs:
 every served mart needs the same protection from later build steps.
+
+Every `WarehouseRefusal` message includes `repr(value)` capped at 256 characters.
+The structured `value` stays intact, so it must never hold backend text,
+credentials or row values. The table writer's child is the exception: part of its
+reply can reach `value`, so a compromised child chooses that text.
 
 The staging folder is 0700 until every mart in it is sealed. When the run also
 gets a table file, the folder then opens to group 1000 for reading, because the
@@ -7293,10 +7296,6 @@ trusted bootstrap restores supervisor root controls before activation. Private
 benchmark stores receive no export ACL.
 
 #### Current serving controls
-
-A reviewed drop entry never drops marts, marts__* schemas, serving catalogs or
-marts Parquet. Prune uses one transaction per reviewed drop entry in the
-selected warehouse where the warehouse is transactional.
 
 The planned Snowflake connector's network retry budget is twice `statement_timeout_seconds`.
 Both the statement and queued statement session timeouts use
@@ -7453,8 +7452,9 @@ guard in Phase 7.
   write this volume on a current image. `api` mounts neither volume.
   The image's root-owned `/repo/.anfra/data_sources.yml` is a link to the file
   the worker switches here; anfra reads it on every request.
-  Before any child, anfra's entrypoint removes the families B3 lists, with their
-  `ANFRA_*_ENV_` sidecar overrides. No name in them needs to pass through, since
+  Before it starts anfra and its sidecars, `anfra_render.sh` removes the families
+  B3 lists, with their `ANFRA_*_ENV_` sidecar overrides. `with_secrets.sh`, and
+  the sops it runs, start before that. No name in them needs to pass through, since
   anfra opens files and logs in nowhere. This blocks environment-directed default
   credentials and metadata endpoints (`anfra_render_security_test.py`). It is
   defense in depth: `core.yml` gives anfra no secret, and its one network has no
@@ -7964,8 +7964,11 @@ A project's own `jobs/<name>.py` is a different class: it runs inside the worker
   estimates and no real timings or runtime join filters. The runner disables compressed
   materialization before filesystem lockdown so column minima from statistics do
   not enter the plan. Compiled SQL literals still require the privileged poll path.
-- Only reviewed, merged code supplies the SQL that is planned; API callers select
-  saved targets, not SQL.
+- A model plan uses the compiled SQL of reviewed, merged code. A query plan uses
+  the SQL anfra compiled for an earlier request, which can hold that caller's AQL
+  and literals. The person who asks for a plan names a saved target and sends no
+  SQL. A query plan has no function allowlist: the check for a single SELECT and
+  the filesystem boundary are its controls.
 - DuckDB query planning permits `read_csv`, `read_parquet` and `glob` inside the
   marts directory. The filesystem boundary refuses paths outside it. The reviewed
   probes produced no row values or added files, but planning can inspect allowed
@@ -10075,7 +10078,7 @@ the separate names-only `/etc/metrics-book/<project>.local.override.yml`,
 loaded last; provisioning never rewrites it. Dokploy keeps both overrides in
 persistent File Mounts under `../files/`, outside its disposable checkout.
 The host file and generated override refuse placement inside the project and
-final symlinks. The six bootstrap password names in `stack/compose.yml` reach
+final symlinks. The seven bootstrap password names in `stack/compose.yml` reach
 `postgres` alone. Client services receive only their own declared logins and
 secrets, never the whole host file through a shared `env_file`.
 Dokploy can replace a checkout without losing them. Results contain names and
@@ -10388,7 +10391,7 @@ every way of naming a hidden object.
 | B3: a query's link row and decision row in one statement | a page, goal or other aggregate read links each query to itself with a `link_query` row, written with the query's decision row in one multi-row insert; the insert starts once the query is decided, runs while the query reads its masking and runs in force, and is committed before anfra is called | both rows or neither: an audit failure refuses the query with 503 before anfra, as before, and leaves no lone link row; rows, values and their order are those of two inserts, except that both share one `at`, and the link row is now written after the rate limit and Cerbos rather than before them (`audit-log_security_test.ts`); a query refused before its decision (an anonymous admission refusal) writes its link row alone; an impersonated read writes the two rows one by one through `impersonation_record`, as before, so its link row can stand alone when the second write fails, and anfra is still not called; `impersonation_record` accepts `link_query` among its read actions since migration 0132; before it refused the row, so an impersonated metric values read, then the one linked read the impersonation guard let through, answered 503. The guard lets a page's read and a goals read through as well now (`auth/impersonation-guard.ts`), each of their queries decided as the person viewed and recorded with both people; every write action is still refused, and an ended impersonation records nothing, so impersonation stays read only (`page-read_security_test.ts`, which proves the service path of an impersonated page read, `admin-audit_security_test.ts`); every later row of the query, a refusal included, waits for the insert, so rows keep their order, and a failed insert refuses the query with 503 before anfra, also when another error stopped the query first (`audit-log_security_test.ts`, `goals_security_test.ts`, which also holds the insert open and proves anfra waits for it) |
 | B3: a Postgres call that stalls                                                                                         | the audit write and the rate-limit count sit in the request's path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | B4: an old Postgres volume keeps the removed warehouse's databases, logins and passwords | an upgrade never drops data by itself; a person runs the SQL in the upgrade guide | `pg_hba.conf` names none of the logins, so each is refused on every address and the local socket; a hand edit that lets one in reopens it |
-| B7: an old cloud reader account stays valid after the upgrade | the core cannot delete an account in the project's cloud | the upgrade guide tells a person to delete it; no container receives its key any more |
+| B7: an old cloud reader account stays valid after the upgrade | the core cannot delete an account in the project's cloud | the upgrade guide tells a person to delete the account and the old secret names, and this version declares no reader key. Under the env provider, an override from before the upgrade still puts the key in the container config of `jobs` and `anfra` until a person provisions again. Under Infisical, the `jobs` entrypoint reads a key left in `/jobs` and does not pass it on |
 | Better Auth is a young OAuth server                                                                                     | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | B1: a declared app's own site is compromised                                                                            | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, Access, usage report) and the stack's operations, until the grant ends                                                                                                                                                                                                                                                                                                                                                                                                                                          | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, the app's own sign-out ends it at the revocation endpoint, and removing the app from `access/apps.yml` ends every grant at the next deploy; a token with `profile` adds only the person's own `/me`, and the person's own lists and every personal write stay with their own browser session or the CLI; a reviewed pull request is the only way to declare an app or an origin |
 | B1: password sign-in turned off leaves its sessions                                                                     | removing `password` from `sign_in.providers` hides the form and the link page only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | password people's sessions and OAuth grants last until they expire; the operator removes their assignments to end them at once (`docs/decisions/password_sign_in.md`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |

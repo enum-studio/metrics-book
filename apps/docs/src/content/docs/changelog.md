@@ -22,7 +22,7 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 2. Run `mb upgrade` and read its notices. On a Postgres project it sets `type: duckdb` and lists the marts and SQL to rewrite. On a cloud project it keeps the type and removes `reader_service_account`, `extra_outbound_hosts`, `reader_user` and `reader_role`. On every project it deletes `compose.warehouse_gateway.yml`.
 3. Remove the secret names this version no longer has: before the build with `sops`, at the deploy with Infisical or `env`. With `sops`, `mb upgrade` lists each one with its `mb secrets remove` command, and `mb check` and `mb build` refuse a name that is left. [Every project](/docs/guides/upgrading/#every-project) has the order for each provider.
 4. Take `compose.warehouse_gateway.yml` out of `COMPOSE_FILE` and any `-f` list.
-5. A deployment with `MB_DELIVERY_ROLES=sync_postgres` runs `mb secrets provision --enable-delivery` again.
+5. A deployment with `MB_DELIVERY_ROLES=sync_postgres` runs `mb secrets provision --enable-delivery` again. With Infisical a person changes it to `sync` by hand.
 6. After the new version serves, drop the databases `warehouse` and `warehouse_benchmark` and their roles. Every deployment has them, on DuckDB too.
 7. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
 

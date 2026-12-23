@@ -557,15 +557,18 @@ def test_database_defaults_cannot_fail_the_healthcheck_replay(database, setting,
             for _ in range(3):
                 # An old volume's login gives the replay something to write: with
                 # nothing to do, it would pass under a read-only default too.
-                operator("alter role warehouse_export_reader login")
+                operator(
+                    "alter role warehouse_export_reader "
+                    "login password 'old_volume_test'"
+                )
                 docker("exec", database.container, "sh", "-c", probe[1])
                 assert (
                     operator(
-                        "select rolcanlogin from pg_roles "
+                        "select rolcanlogin or rolpassword is not null from pg_authid "
                         "where rolname = 'warehouse_export_reader'"
                     )
                     == "f"
                 )
         finally:
-            operator("alter role warehouse_export_reader nologin")
+            operator("alter role warehouse_export_reader nologin password null")
             owner.execute(SQL("alter database metrics_book reset {}").format(name))

@@ -433,6 +433,8 @@ def read_yaml(path: Path) -> object:
         return parse_yaml(str(path), path.read_text(newline=""))
     except ProjectError as error:
         refusal = str(error)
+    except UnicodeError:
+        refusal = f"{path} is not UTF-8 text."
     raise SecretsError(refusal)
 
 

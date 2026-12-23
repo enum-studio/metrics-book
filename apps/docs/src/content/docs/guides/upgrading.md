@@ -46,7 +46,7 @@ Format 5 makes DuckDB serve every project. It removes the Postgres warehouse, se
 - `materializations_left`: a mart whose materialization the DuckLake cannot hold.
 - `sql_left`: a function, operator, type or Jinja branch in a model's SQL that only Postgres has, a Jinja `if` or `{{ ... }}` that names `postgres` among them. It reads the SQL as text, so `mb check` has the last word.
 
-A deployment that sets `MB_DELIVERY_ROLES=sync_postgres` does not start. A person runs `mb secrets provision --enable-delivery` again, which writes `sync`.
+A deployment that sets `MB_DELIVERY_ROLES=sync_postgres` does not start. With `sops` or `env`, a person runs `mb secrets provision --enable-delivery` again, which writes `sync`. With Infisical, whose delivery setup is manual, a person sets it to `sync` by hand and takes `WAREHOUSE_EXPORT_READER_PASSWORD` out of the Compose override before deleting its line from the host file.
 
 ### A project on BigQuery or Snowflake
 
@@ -65,8 +65,8 @@ A deployment that sets `MB_DELIVERY_ROLES=sync_postgres` does not start. A perso
   ```
 
   The commit before the upgrade still holds the old encrypted files. That is your copy for going back.
-- With Infisical, remove them just before you deploy the new version, and not sooner: the version you run needs them if it restarts. Copy their values somewhere safe, then delete them from the folders `/jobs`, `/serve_init` and `/anfra`. The new version does not start with one left in `/serve_init` or `/anfra`.
-- With `env`, remove them when you deploy. First run the new version's `mb secrets provision` with the `--host-env` and `--compose-override` paths you used before, and with `--enable-delivery` if you use it. It writes the override without the old names. Then delete their lines from the host file. In the other order Compose refuses to start, because the old override still asks for them. In the host file each name starts with its container, as in `JOBS_WAREHOUSE_DATABASE_URL`, `SERVE_INIT_WAREHOUSE_READER_DATABASE_URL` and `ANFRA_PGPASSWORD`. If you set the variables on a platform and use no override, delete them there.
+- With Infisical, remove them just before you deploy the new version, and not sooner: the version you run needs them if it restarts. Copy their values somewhere safe, then delete them from the folders `/jobs`, `/serve_init` and `/anfra`. The new version does not start with one left in `/serve_init` or `/anfra`. One left in `/jobs` stops nothing, so then run the new version's `mb secrets check`: it names any that is left, in `/jobs` too.
+- With `env`, remove them when you deploy. First run the new version's `mb secrets provision` with the same options you used before: the `--host-env` and `--compose-override` paths, `--postgres-host` if your Postgres has another name, and `--enable-delivery` if you use it. It writes the override without the old names. On Dokploy, copy that override to its File Mount before you go on. Then delete their lines from the host file. In the other order Compose refuses to start, because the old override still asks for them. In the host file each name starts with its container, as in `JOBS_WAREHOUSE_DATABASE_URL`, `SERVE_INIT_WAREHOUSE_READER_DATABASE_URL` and `ANFRA_PGPASSWORD`. If you set the variables on a platform and use no override, delete them there.
 
 | Container | Names |
 |---|---|

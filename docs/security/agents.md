@@ -324,7 +324,7 @@ still need person review. `mb verify-baseline` writes its local baseline;
 files. The reviewer compares the reported SHA and PR-body digest with the merge
 and saved pull request body. Agents never run `mb secrets provision` or
 `mb host-metrics` against production; a person installs and provisions the host.
-The operator gives the six Postgres bootstrap password names to `postgres`
+The operator gives the seven Postgres bootstrap password names to `postgres`
 alone, and keeps extra service mappings in a second external names-only
 override that provisioning never rewrites. The host collector uses
 `/var/lib/metrics-book/textfiles/<project>`, with the actual Compose project name.
