@@ -137,7 +137,17 @@ const frontScreen = z.union([
 const shellPartsAnswer = z.object({
   nav: z
     .object({
-      template: z.enum(["side", "top", "none"]),
+      /** side, top or none, or the project's own script, shell/<name>.js. */
+      template: z.union([
+        z.enum(["side", "top", "none"]),
+        z.string().regex(/^shell\/[a-z][a-z0-9_]*\.js$/u),
+      ]),
+      /** Where the host stands an own script. Only with one, as are size and code. */
+      place: z.enum(["side", "top"]).optional(),
+      /** The width of a side script or the height of a top one, in px. */
+      size: z.number().int().optional(),
+      /** The script's text, to run in the frame GET /nav-frame answers, and its SHA-256. */
+      code: z.object({ text: z.string(), sha256: z.string() }).optional(),
       /** Buttons and lists the navigation leaves out; mb help parts nav lists them. */
       hide: z.array(z.string()),
       /** The order of its lists. */

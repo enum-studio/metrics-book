@@ -8,6 +8,7 @@
 /alerts/ {{owner}}
 /apps/ {{owner}}
 /handlers/ {{owner}}
+/shell/ {{owner}}
 /actions/ {{owner}}
 /connections/ {{owner}}
 /conventions.yml {{owner}}

@@ -7,11 +7,13 @@ packages/parts/nav.yml, copied into the package by sync_assets.py. A screen of
 an app is checked against apps/ by metrics_book.project.app_files. The api
 shows each screen only to a person who may open it."""
 
+import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from difflib import get_close_matches
 from functools import cache
+from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 import yaml
@@ -19,6 +21,7 @@ import yaml
 from metrics_book.assets import ASSETS
 from metrics_book.output import codes
 from metrics_book.project.pages import page_parameter
+from metrics_book.project.scripts import SCRIPT_NAME, script_text
 
 NAV: Final = "nav"
 # The sections whose front screen a project may replace, in navigation order.
@@ -29,13 +32,17 @@ DEFAULT_TEMPLATE: Final = "side"
 # channel and domain rules mean by open (checks/cerbos.py, dataset_catalog.py).
 EVERYONE_ROLE: Final = "viewer"
 
-# What refuses a build; shell.screen_audience only warns.
+# What refuses a build; shell.screen_audience and shell.screen_off only warn.
 PART_ERROR_CODES: Final = (
     codes.SHELL_PART_UNKNOWN,
     codes.SHELL_SETTING_UNKNOWN,
     codes.SHELL_PART_CHOICE,
+    codes.SHELL_TEMPLATE_MISSING,
+    codes.SHELL_TEMPLATE_UNSAFE,
+    codes.SHELL_TEMPLATE_LITERAL,
+    codes.SHELL_TEMPLATE_CLASS,
 )
-_OWN_TEMPLATE: Final = re.compile(r"shell/[^/]+\.js")
+OWN_TEMPLATE: Final = re.compile(rf"shell/{SCRIPT_NAME}")
 
 
 class PartProblem(NamedTuple):
@@ -53,13 +60,31 @@ def nav_definition() -> dict[str, Any]:
     return dict(yaml.safe_load((ASSETS / "parts/nav.yml").read_text()))
 
 
+def own_template(template: object) -> bool:
+    """Whether a template names a script of the project's own."""
+    return isinstance(template, str) and OWN_TEMPLATE.fullmatch(template) is not None
+
+
+def _setting_line(name: str, each: Mapping[str, Any]) -> str:
+    if bounds := each.get("bounds"):
+        values = "; ".join(
+            f"with place {place} {b['min']} to {b['max']}, default {b['default']}"
+            for place, b in bounds.items()
+        )
+    else:
+        values = ", ".join(each["of"])
+    only = " A drawing of your own only." if each.get("own_only") else ""
+    return f"- {name} ({each['type']}): {each['says']}. Values: {values}.{only}"
+
+
 def nav_help() -> str:
     """mb help parts nav, written from nav.yml and nav.schema.json."""
     definition = nav_definition()
+    script = definition["script"]
     schema = json.loads((ASSETS / "parts" / definition["gives"]).read_text())
+    defs = schema["$defs"]
     settings = "\n".join(
-        f"- {name} ({each['type']}): {each['says']}. Values: {', '.join(each['of'])}"
-        for name, each in definition["settings"].items()
+        _setting_line(name, each) for name, each in definition["settings"].items()
     )
     rules = "\n".join(
         f"- {rule['id']}: {rule['says']} Why: {rule['why']} "
@@ -71,8 +96,28 @@ def nav_help() -> str:
         f"- {label}: {_fields(shape)}"
         for label, shape in (
             ("object", schema),
-            *((name, schema["$defs"][name]) for name in ("entry", "tool", "count")),
+            *(
+                (name, defs[name])
+                for name in ("brand", "team", "entry", "tool", "count", "uncounted")
+            ),
         )
+    )
+    values = "\n".join(
+        f"- {label}: {', '.join(enum)}"
+        for label, enum in (
+            ("entry.kind", defs["entry"]["properties"]["kind"]["enum"]),
+            ("entry.current", defs["entry"]["properties"]["current"]["enum"]),
+            ("tool.id", defs["tool"]["properties"]["id"]["enum"]),
+        )
+    )
+    runtime = "\n".join(
+        f"- {each['call']}: {each['says']}" for each in definition["runtime"]
+    )
+    checks = "\n".join(
+        f"- {each['code']}: {each['says']}" for each in definition["checks"]
+    )
+    example = "\n".join(
+        f"    {line}".rstrip() for line in definition["example"].splitlines()
     )
     return f"""In shell.yml. Without parts.nav the navigation is ours.
 
@@ -83,9 +128,9 @@ def nav_help() -> str:
           hide: [resources, help]
           order: [search, home, groups]
 
-Templates: {", ".join(definition["templates"])}. none shows the logo and the
-account button with no list. A template of the project's own is not built yet.
-The navigation cannot be off.
+Templates: {", ".join(definition["templates"])}, or a drawing of your own,
+{definition["own_template"]}. none shows the logo and the account button with no
+list. The navigation cannot be off.
 
 ## Settings
 
@@ -96,12 +141,51 @@ address and from links. A section that is off (ui.sections.off) is not served an
 is not in the navigation either.
 
 Drawn by the host whatever the template: {", ".join(definition["outside"])}.
+{script["outside"]}
+
+## A drawing of your own
+
+{script["says"]} At most {script["max_bytes"]} bytes, UTF-8.
+
+    mb shell template new tabs     # writes shell/tabs.js, a working start
+    mb shell template copy side    # writes shell/side.js, a copy of ours
+    mb shell parts                 # what the project chose
+    mb check
+
+    parts:
+      nav:
+        template: shell/tabs.js
+        settings:
+          place: top
+          size: 64
+
+{script["copy"]}
+
+## The runtime in the frame
+
+{runtime}
+
+{script["press"]}
+
+{script["fallback"]}
+
+{script["loop"]}
+
+{script["keys"]}
+
+{example}
+
+## Checks on shell/*.js
+
+{checks}
 
 ## The contract, {definition["contract"]}
 
 What every navigation draws. A field marked ? can be left out.
 
 {shapes}
+
+{values}
 
 ## Rules
 
@@ -123,9 +207,11 @@ def screen_choices(part: str) -> str:
 
 
 def _nav_choices() -> str:
+    definition = nav_definition()
     return (
-        f"template ({', '.join(nav_definition()['templates'])}) and settings "
-        f"({', '.join(nav_definition()['settings'])})"
+        f"template ({', '.join(definition['templates'])}, "
+        f"{definition['own_template']}) and settings "
+        f"({', '.join(definition['settings'])})"
     )
 
 
@@ -155,10 +241,14 @@ def page_screen(part: object) -> str | None:
 
 
 def part_problems(
-    shell: Mapping[str, Any], pages: Mapping[str, Mapping[str, Any] | None]
+    shell: Mapping[str, Any],
+    pages: Mapping[str, Mapping[str, Any] | None],
+    scripts: Collection[str] = (),
 ) -> list[PartProblem]:
     """Every way the `parts` block cannot work, apps apart. `pages` holds the
-    project's pages by path, with None for one whose file does not read."""
+    project's pages by path, with None for one whose file does not read, and
+    `scripts` its shell/*.js files. What is wrong inside a script is
+    semantic_rules/shell_scripts.py."""
     found: list[PartProblem] = []
     for name, part in shell.get("parts", {}).items():
         where = ("parts", name)
@@ -173,13 +263,14 @@ def part_problems(
                 )
             )
         elif name == NAV:
-            found += _nav_problems(part)
+            found += _nav_problems(part, scripts)
         else:
             found += _screen_problems(name, part, pages)
+            found += _screen_off(name, part, shell)
     return found
 
 
-def _nav_problems(part: object) -> list[PartProblem]:
+def _nav_problems(part: object, scripts: Collection[str]) -> list[PartProblem]:
     where: tuple[str | int, ...] = ("parts", NAV)
     definition = nav_definition()
     templates: list[str] = definition["templates"]
@@ -207,23 +298,43 @@ def _nav_problems(part: object) -> list[PartProblem]:
         if key not in ("template", "settings")
     ]
     template = part.get("template", DEFAULT_TEMPLATE)
-    if template not in templates:
-        own = isinstance(template, str) and _OWN_TEMPLATE.fullmatch(template)
+    own = own_template(template)
+    if own:
+        if template not in scripts:
+            near = get_close_matches(str(template), list(scripts), 1, 0)
+            name = str(template).removeprefix("shell/").removesuffix(".js")
+            found.append(
+                PartProblem(
+                    (*where, "template"),
+                    codes.SHELL_TEMPLATE_MISSING,
+                    str(template),
+                    "A drawing of your own is a file in shell/, not a link",
+                    near[0] if near else f"Run mb shell template new {name}",
+                )
+            )
+    elif template not in templates:
+        script = isinstance(template, str) and template.startswith("shell/")
         found.append(
             PartProblem(
                 (*where, "template"),
                 codes.SHELL_PART_CHOICE,
                 _shown(template),
-                ("A navigation of the project's own is not built yet: " if own else "")
-                + f"nav.template is one of: {', '.join(templates)}",
-                f"Use {', '.join(templates[:-1])} or {templates[-1]}"
-                if own
+                f"nav.template is one of: {', '.join(templates)}, or a script of "
+                "your own, " + definition["own_template"],
+                "Name the file shell/<name>.js: lower case letters, digits and "
+                "underscores, a letter first"
+                if script
                 else _nearest(_shown(template), templates),
             )
         )
-    known = definition["settings"]
-    for setting, values in part.get("settings", {}).items():
-        at = (*where, "settings", setting)
+    return found + _setting_problems(part.get("settings", {}), own)
+
+
+def _setting_problems(settings: Mapping[str, Any], own: bool) -> list[PartProblem]:
+    known = nav_definition()["settings"]
+    found: list[PartProblem] = []
+    for setting, values in settings.items():
+        at: tuple[str | int, ...] = ("parts", NAV, "settings", setting)
         if setting not in known:
             found.append(
                 PartProblem(
@@ -235,18 +346,57 @@ def _nav_problems(part: object) -> list[PartProblem]:
                 )
             )
             continue
-        allowed: list[str] = known[setting]["of"]
-        found += [
-            PartProblem(
-                (*at, i),
-                codes.SHELL_SETTING_UNKNOWN,
-                value,
-                f"nav.settings.{setting} lists: {', '.join(allowed)}",
-                _nearest(value, allowed),
+        each = known[setting]
+        if each.get("own_only") and not own:
+            found.append(
+                PartProblem(
+                    at,
+                    codes.SHELL_PART_CHOICE,
+                    setting,
+                    f"nav.settings.{setting} is for a drawing of your own, "
+                    "template: shell/<name>.js",
+                    f"Remove {setting}",
+                )
             )
-            for i, value in enumerate(values)
-            if value not in allowed
-        ]
+        elif each["type"] == "choice":
+            if values not in each["of"]:
+                found.append(
+                    PartProblem(
+                        at,
+                        codes.SHELL_PART_CHOICE,
+                        _shown(values),
+                        f"nav.settings.{setting} is one of: {', '.join(each['of'])}",
+                        _nearest(_shown(values), each["of"]),
+                    )
+                )
+        elif each["type"] == "px":
+            place = settings.get("place", known["place"]["default"])
+            if bounds := each["bounds"].get(str(place)):
+                low, high = bounds["min"], bounds["max"]
+                if not low <= values <= high:
+                    found.append(
+                        PartProblem(
+                            at,
+                            codes.SHELL_PART_CHOICE,
+                            str(values),
+                            f"nav.settings.{setting} is {low} to {high} px with "
+                            f"place {place}",
+                            str(min(max(values, low), high)),
+                        )
+                    )
+        else:
+            allowed: list[str] = each["of"]
+            found += [
+                PartProblem(
+                    (*at, i),
+                    codes.SHELL_SETTING_UNKNOWN,
+                    value,
+                    f"nav.settings.{setting} lists: {', '.join(allowed)}",
+                    _nearest(value, allowed),
+                )
+                for i, value in enumerate(values)
+                if value not in allowed
+            ]
     return found
 
 
@@ -337,9 +487,37 @@ def _screen_problems(
     return found
 
 
-def compiled_parts(parts: Mapping[str, Any]) -> dict[str, Any]:
+def _screen_off(name: str, part: object, shell: Mapping[str, Any]) -> list[PartProblem]:
+    """A front screen nobody gets, because what it needs is turned off."""
+    if not isinstance(part, Mapping) or "screen" not in part:
+        return []
+    kind = "pages" if page_screen(part) is not None else "apps"
+    off = shell.get("ui", {}).get("sections", {}).get("off", [])
+    return [
+        PartProblem(
+            ("parts", name, "screen"),
+            codes.SHELL_SCREEN_OFF,
+            section,
+            f"The {section} section is off, so this front screen is never shown",
+            f"Run mb shell sections on {section}, or remove parts.{name}",
+            "warning",
+        )
+        for section in dict.fromkeys((name, kind))
+        if section in off
+    ]
+
+
+def nav_place_and_size(settings: Mapping[str, Any]) -> tuple[str, int]:
+    """Where a drawing of the project's own stands and how large, defaults filled."""
+    known = nav_definition()["settings"]
+    place = settings.get("place", known["place"]["default"])
+    return place, settings.get("size", known["size"]["bounds"][place]["default"])
+
+
+def compiled_parts(parts: Mapping[str, Any], root: Path) -> dict[str, Any]:
     """The checked block as the page catalog carries it: the navigation with its
-    defaults filled, and the front screens. Empty when the project chose nothing."""
+    defaults filled and its own script's text, and the front screens. Empty when the
+    project chose nothing."""
     compiled: dict[str, Any] = {}
     if nav := parts.get(NAV):
         settings = nav.get("settings", {})
@@ -348,6 +526,18 @@ def compiled_parts(parts: Mapping[str, Any]) -> dict[str, Any]:
             "hide": list(settings.get("hide", [])),
             "order": list(settings.get("order", [])),
         }
+        if own_template(compiled[NAV]["template"]):
+            place, size = nav_place_and_size(settings)
+            # Checked above: a regular file, small enough and UTF-8.
+            text = script_text(root / compiled[NAV]["template"]) or ""
+            compiled[NAV] |= {
+                "place": place,
+                "size": size,
+                "code": {
+                    "text": text,
+                    "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                },
+            }
     screens = {
         name: dict(screen)
         for name in FRONT_SCREENS

@@ -58316,6 +58316,19 @@
                         "nav": {
                           "additionalProperties": false,
                           "properties": {
+                            "code": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "sha256": {
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["text", "sha256"],
+                              "type": "object"
+                            },
                             "hide": {
                               "items": {
                                 "type": "string"
@@ -58328,9 +58341,26 @@
                               },
                               "type": "array"
                             },
-                            "template": {
-                              "enum": ["side", "top", "none"],
+                            "place": {
+                              "enum": ["side", "top"],
                               "type": "string"
+                            },
+                            "size": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "template": {
+                              "anyOf": [
+                                {
+                                  "enum": ["side", "top", "none"],
+                                  "type": "string"
+                                },
+                                {
+                                  "pattern": "^shell\\/[a-z][a-z0-9_]*\\.js$",
+                                  "type": "string"
+                                }
+                              ]
                             }
                           },
                           "required": ["template", "hide", "order"],

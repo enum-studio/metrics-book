@@ -65,7 +65,7 @@ import {
   useDarkRail,
   useNavigation,
 } from "./nav-host";
-import { navChoice } from "./nav-contract/choice";
+import { navChoice, ownSize, type OwnNav } from "./nav-contract/choice";
 import { brandOf } from "./nav-contract/nav-object";
 import { BrandLink } from "./nav-templates/brand";
 import { CONTROL, ICON_ONLY, ITEM } from "./nav-templates/classes";
@@ -100,7 +100,7 @@ function useStoredWidth() {
   }, []);
 }
 
-const SIDE_COLUMN =
+export const SIDE_COLUMN =
   "navigation-sidebar look-rail sticky top-(--viewing-bar) hidden h-[calc(100dvh-var(--viewing-bar))] shrink-0 bg-page lg:block";
 const sideWidth = (collapsed: boolean) =>
   collapsed ? "w-13" : "w-(--nav-width)";
@@ -504,8 +504,26 @@ export function Account({
   );
 }
 
+/** Below a column, and at the foot of the drawer: the account and the sample data notice. */
+export function AccountFoot({
+  compact,
+  ...props
+}: {
+  compact: boolean;
+  brand: Brand;
+  inSettings: boolean;
+  desktop: boolean;
+}) {
+  return (
+    <div className="shrink-0 border-t border-border px-2 pt-2 pb-[calc(var(--space-2)+var(--safe-bottom))]">
+      <Account compact={compact} {...props} />
+      <DemoNotice placement={compact ? "compact" : "rail"} />
+    </div>
+  );
+}
+
 /** The whole column's contents: from laptop width beside the page, on a tablet or phone in the drawer. */
-function NavContent({
+export function NavContent({
   brand,
   compact,
   edge,
@@ -543,15 +561,12 @@ function NavContent({
           }
         />
       </ShowTabs>
-      <div className="shrink-0 border-t border-border px-2 pt-2 pb-[calc(var(--space-2)+var(--safe-bottom))]">
-        <Account
-          compact={compact}
-          brand={brand}
-          inSettings={inSettings}
-          desktop={desktop}
-        />
-        <DemoNotice placement={compact ? "compact" : "rail"} />
-      </div>
+      <AccountFoot
+        compact={compact}
+        brand={brand}
+        inSettings={inSettings}
+        desktop={desktop}
+      />
     </div>
   );
 }
@@ -632,7 +647,7 @@ export function useNavChoice() {
   return navChoice(useQuery(shellQuery).data);
 }
 
-/** Whether there is a column to collapse: not with `top` or `none`. */
+/** Whether there is a column to collapse: not with a navigation over the screen. */
 export function useHasSidebar() {
   return useNavChoice().template === "side";
 }
@@ -680,21 +695,56 @@ export function SideNav({ brand }: { brand: Brand }) {
 
 const TEMPLATE_KEY = "mb-nav-template";
 const TopNav = lazy(() => import("./nav-top"));
+// A project's own drawing, with the frame it runs in: only for one that has it.
+// Code that does not load gives ours back, as a drawing that fails does.
+const OwnNavigation = lazy(() =>
+  import("./nav-frame/own").catch(() => ({
+    default: ({ brand, own }: { brand: Brand; own: OwnNav }) =>
+      own.place === "top" ? (
+        <TopNav brand={brand} />
+      ) : (
+        <SideNav brand={brand} />
+      ),
+  })),
+);
+const OwnMenu = lazy(() =>
+  import("./nav-frame/own").then(
+    ({ OwnMenu }) => ({ default: OwnMenu }),
+    () => ({
+      default: (props: { brand: Brand; own: OwnNav; edge: ReactNode }) => (
+        <NavContent brand={props.brand} compact={false} edge={props.edge} />
+      ),
+    }),
+  ),
+);
 
 /**
  * The navigation from 1024 px, as the project chose it. The choice is kept, so
  * the next load holds the right space before the shell has answered.
  */
 export function DeskNav({ brand }: { brand: Brand }) {
-  const shell = useQuery(shellQuery).data;
-  const template =
-    shell === undefined ? rememberedTemplate() : navChoice(shell).template;
+  const { data: shell, errorUpdatedAt } = useQuery(shellQuery);
+  const { template, own } = navChoice(shell);
+  const kept =
+    own === undefined ? template : `own:${own.place}:${String(own.size)}`;
   useEffect(() => {
     if (shell === undefined) return;
-    if (template === "side") localStorage.removeItem(TEMPLATE_KEY);
-    else localStorage.setItem(TEMPLATE_KEY, template);
-  }, [shell, template]);
-  if (template === "side") return <SideNav brand={brand} />;
+    if (kept === "side") localStorage.removeItem(TEMPLATE_KEY);
+    else localStorage.setItem(TEMPLATE_KEY, kept);
+  }, [shell, kept]);
+  if (own !== undefined)
+    return (
+      <Suspense fallback={<OwnSpace place={own.place} size={own.size} />}>
+        <OwnNavigation brand={brand} own={own} />
+      </Suspense>
+    );
+  const remembered = shell === undefined ? rememberedSpace() : undefined;
+  // A shell that cannot be read leaves no script to draw with: ours then. Asked
+  // by errorUpdatedAt, which the refetch of a newly mounted reader keeps.
+  if (remembered?.size !== undefined && errorUpdatedAt === 0)
+    return <OwnSpace place={remembered.place} size={remembered.size} />;
+  if ((remembered?.place ?? template) === "side")
+    return <SideNav brand={brand} />;
   return (
     <Suspense fallback={<TopSpace />}>
       <TopNav brand={brand} />
@@ -702,7 +752,45 @@ export function DeskNav({ brand }: { brand: Brand }) {
   );
 }
 
-const rememberedTemplate = () => localStorage.getItem(TEMPLATE_KEY) ?? "side";
+/** The space the last navigation took; a size only for a project's own drawing. */
+function rememberedSpace(): { place: "side" | "top"; size?: number } {
+  const kept = localStorage.getItem(TEMPLATE_KEY);
+  const own = /^own:(side|top):(\d+)$/u.exec(kept ?? "");
+  if (own === null) return { place: kept === null ? "side" : "top" };
+  const place = own[1] === "top" ? "top" : "side";
+  return { place, size: ownSize(place, Number(own[2])) };
+}
+
+/** A narrow column of a project's own drawing is as wide as ours. */
+const NARROW = 52;
+export const ownWidth = (collapsed: boolean, size: number) =>
+  collapsed ? NARROW : size;
+
+/** The space of a project's own drawing, while its code loads. */
+export function OwnSpace({
+  place,
+  size,
+}: {
+  place: "side" | "top";
+  size: number;
+}) {
+  const darkRail = useDarkRail();
+  const [collapsed] = useSideCollapsed();
+  const dark = darkRail ? "dark" : "";
+  return place === "top" ? (
+    <div
+      aria-hidden="true"
+      className={`navigation-sidebar top-nav look-rail box-content hidden lg:block ${dark}`}
+      style={{ height: size }}
+    />
+  ) : (
+    <div
+      aria-hidden="true"
+      className={`${SIDE_COLUMN} box-content ${dark}`}
+      style={{ width: ownWidth(collapsed, size) }}
+    />
+  );
+}
 
 function TopSpace() {
   const darkRail = useDarkRail();
@@ -723,6 +811,7 @@ export function NavigationSpace() {
   const darkRail = useDarkRail();
   const [collapsed] = useSideCollapsed();
   useStoredWidth();
+  const { place, size } = rememberedSpace();
   return (
     <>
       <div
@@ -731,7 +820,9 @@ export function NavigationSpace() {
       >
         <span className={`${ITEM} ${ICON_ONLY}`} />
       </div>
-      {rememberedTemplate() === "side" ? (
+      {size !== undefined ? (
+        <OwnSpace place={place} size={size} />
+      ) : place === "side" ? (
         <div
           aria-hidden="true"
           className={`${SIDE_COLUMN} ${sideWidth(collapsed)} ${darkRail ? "dark" : ""}`}
@@ -837,6 +928,18 @@ export function PhoneBar({ brand }: { brand: Brand }) {
     if (open) drawer.current?.showModal();
     else if (drawer.current?.open) drawer.current.close();
   }, [open]);
+  const closeButton = (
+    <button
+      type="button"
+      aria-label="Close the navigation"
+      className={`${ITEM} ${ICON_ONLY} shrink-0 cursor-pointer`}
+      onClick={() => {
+        setOpen(false);
+      }}
+    >
+      <X size={18} strokeWidth={1.75} aria-hidden="true" />
+    </button>
+  );
   return (
     <>
       <header
@@ -894,24 +997,25 @@ export function PhoneBar({ brand }: { brand: Brand }) {
             if (event.target === event.currentTarget) setOpen(false);
           }}
         >
-          {open && (
-            <NavContent
-              brand={brand}
-              compact={false}
-              edge={
-                <button
-                  type="button"
-                  aria-label="Close the navigation"
-                  className={`${ITEM} ${ICON_ONLY} shrink-0 cursor-pointer`}
-                  onClick={() => {
+          {open &&
+            (choice.own === undefined ? (
+              <NavContent brand={brand} compact={false} edge={closeButton} />
+            ) : (
+              <Suspense
+                fallback={
+                  <div className="flex justify-end p-2">{closeButton}</div>
+                }
+              >
+                <OwnMenu
+                  brand={brand}
+                  own={choice.own}
+                  edge={closeButton}
+                  onClose={() => {
                     setOpen(false);
                   }}
-                >
-                  <X size={18} strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              }
-            />
-          )}
+                />
+              </Suspense>
+            ))}
         </dialog>
       </header>
       {isSettingsPath(path) && <PhoneSettingsNav />}

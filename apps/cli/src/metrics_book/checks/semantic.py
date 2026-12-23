@@ -57,6 +57,8 @@ def is_semantic_input(path: Path) -> bool:
         return an_alert_names_a_channel(root.parent)
     if path.is_relative_to(root.parent / "blocks"):
         return True
+    if path.is_relative_to(root.parent / "shell"):
+        return path.suffix == ".js"
     if path == root.parent / "shell.yml" or path.is_relative_to(root.parent / "pages"):
         return path.suffix == ".yml"
     if path.is_relative_to(terms_folder_of(root)):

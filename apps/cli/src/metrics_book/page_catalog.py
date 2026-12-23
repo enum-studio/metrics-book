@@ -156,6 +156,8 @@ def page_catalog_json(project_root: Path) -> str:
         for p in check_pages(semantic, blocks, conventions=conventions)
         if p.code.startswith("blocks.")
         or (p.code == codes.PAGES_UNKNOWN_METRIC and ".waterfall." in p.field)
+        # A front screen that names no page would be left out without a word.
+        or (p.code == codes.PAGES_UNKNOWN_PAGE and p.field.startswith("parts."))
         or p.code
         in (
             codes.PAGES_TABLE_BREAKDOWN_DATASET,
@@ -463,7 +465,7 @@ def page_catalog_json(project_root: Path) -> str:
     }
     # The ui block holds URL templates; resolve would read its keys as metrics.
     ui = default_ui(shell.pop("ui", None))
-    parts = compiled_parts(shell.pop("parts", {}))
+    parts = compiled_parts(shell.pop("parts", {}), project_root)
     # The guides key is read here and the catalog carries the tree it makes:
     # the core's guides are listed from the wheel, never copied into a project.
     guide_pages = guide_tree.resolve(shell.pop("guides", None))

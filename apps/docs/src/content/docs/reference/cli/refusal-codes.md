@@ -802,9 +802,17 @@ and add a line under Changes. Do not delete the row.
 | `shell.part_choice` | current |
 | `shell.part_unknown` | current |
 | `shell.screen_audience` | current |
+| `shell.screen_off` | current |
 | `shell.section_unknown` | current |
 | `shell.sections_without_ui` | current |
 | `shell.setting_unknown` | current |
+| `shell.template_behind` | current |
+| `shell.template_class` | current |
+| `shell.template_exists` | current |
+| `shell.template_literal` | current |
+| `shell.template_missing` | current |
+| `shell.template_name` | current |
+| `shell.template_unsafe` | current |
 | `shell.unknown_default` | current |
 | `sign_in_line_control_character` | current |
 | `sign_in_line_length` | current |

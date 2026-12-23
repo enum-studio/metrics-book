@@ -69,6 +69,7 @@ def semantic_root_of(path: Path) -> Path | None:
             TERMS_FOLDER,
             "pages",
             "blocks",
+            "shell",
             "goals",
             "handlers",
             *WRITE_FOLDERS,

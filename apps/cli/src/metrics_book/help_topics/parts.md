@@ -17,8 +17,9 @@ part left out is ours, so a project without `parts:` looks and works as before.
 | home, catalog, goals, questions, reports | the front screen of the section | screen |
 
 `template:` picks side (the default), top (a bar over the screen, with a menu for
-each group; on a phone it is the same menu as side) or none (the logo and the
-account button alone). `hide` takes a button or a list out of the navigation,
+each group; on a phone it is the same menu as side), none (the logo and the
+account button alone) or a script of your own, shell/<name>.js, which takes the
+settings place and size (`mb shell template new <name>`). `hide` takes a button or a list out of the navigation,
 whose screen still opens by address. `order` puts lists first.
 
 `screen:` puts a page under pages/, or a screen of an app under apps/, where the
@@ -29,11 +30,14 @@ open the replacement gets our screen. A screen of an app is shown only in a
 person's own browser session.
 
 `mb shell parts` lists what the project chose and what else it could choose.
-`mb help parts nav` gives the navigation's settings, contract and rules.
+`mb help parts nav` gives the navigation's settings, contract and rules, and all a
+script of your own needs.
 
 `mb check` refuses a part the core lacks (shell.part_unknown), a setting or value
 it lacks (shell.setting_unknown) and a choice a part does not have
 (shell.part_choice), each with what would pass. It warns when fewer people may
 open a replacement than see the section (shell.screen_audience): a page whose
 audience, or whose parent page's audience, is not everyone and does not list
-viewer, or an app screen whose permission viewer does not hold.
+viewer, or an app screen whose permission viewer does not hold. It warns too
+when the section, or the pages or apps the screen needs, is off
+(shell.screen_off), since nobody then gets the screen.
