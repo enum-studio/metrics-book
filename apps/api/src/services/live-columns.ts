@@ -163,9 +163,17 @@ export async function liveColumns(
       if (await check()) return true;
       tagged.push(from);
     } catch (error) {
+      // A 503 wraps what failed: its code or name, never its own message.
+      const cause = error instanceof Error ? error.cause : undefined;
       logger?.warn("what names a live part is not checked", {
         from,
         error: error instanceof Error ? error.message : "failed",
+        cause:
+          cause instanceof Error
+            ? "code" in cause
+              ? String(cause.code)
+              : cause.name
+            : undefined,
       });
       unchecked.push(from);
     }

@@ -348,6 +348,14 @@ it("says so when what names its rows could not be checked", async () => {
   expect(said()).not.toContain("lack its permission");
 });
 
+it("keeps no page answer for a reload while a check of it failed", () => {
+  const keep = pageQuery("shop/orders").meta?.["keep"] as (
+    page: unknown,
+  ) => boolean;
+  expect(keep({ live_unchecked: ["purchasing.on_order"] })).toBe(false);
+  expect(keep({})).toBe(true);
+});
+
 it("asks again with the token it holds until it is about to end", async () => {
   const app = answered({ rows: { "A-1": { units: 3 } } });
   const { token } = await show({
