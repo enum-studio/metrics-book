@@ -2977,6 +2977,7 @@ export interface components {
         id: string;
       };
       sign_in_url?: string;
+      warnings?: string[];
     };
     AccessRoles: {
       datasets: number;

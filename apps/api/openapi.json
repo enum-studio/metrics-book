@@ -358,6 +358,12 @@
           },
           "sign_in_url": {
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": ["applied", "actor", "affected_count", "changes", "diff"],
