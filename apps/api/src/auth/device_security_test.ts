@@ -749,17 +749,14 @@ it.each([
   "gives no code when the provider would read another %s than the checks",
   async (name, hidden) => {
     const shown = { client_id: CLI_CLIENT_ID, scope: SCOPE, resource: API };
-    for (const { type, body } of twoReadings(shown, name, hidden)) {
+    for (const { type, body, refusal } of twoReadings(shown, name, hidden)) {
       const refused = await send("/api/auth/device/code", {
         method: "POST",
         headers: { "content-type": type },
         body,
       });
-      expect(refused.status).toBe(400);
-      expect(await json(refused)).toMatchObject({
-        error: "invalid_request",
-        error_description: `${name} must read the same in the body and its content type.`,
-      });
+      expect(refused.status).toBe(refusal.status);
+      expect(await json(refused)).toMatchObject(refusal.body);
     }
   },
 );
@@ -781,18 +778,41 @@ it.each([
       device_code: "no-such-code",
     };
     // This endpoint takes no plain JSON.
-    for (const { type, body } of twoReadings(shown, name, hidden).slice(0, 2)) {
+    for (const { type, body, refusal } of twoReadings(
+      shown,
+      name,
+      hidden,
+    ).slice(0, 2)) {
       const refused = await send("/api/auth/oauth2/token", {
         method: "POST",
         headers: { "content-type": type },
         body,
       });
-      expect(refused.status).toBe(400);
-      expect(await json(refused)).toMatchObject({
-        error: "invalid_request",
-        error_description: `${name} must read the same in the body and its content type.`,
-      });
+      expect(refused.status).toBe(refusal.status);
+      expect(await json(refused)).toMatchObject(refusal.body);
     }
+  },
+);
+
+it.each([
+  "application/x-www-form-urlencoded; charset=utf-8",
+  "application/x-www-form-urlencoded;charset=UTF-8",
+])(
+  "reads a token request sent as %s, as many clients send it",
+  async (type) => {
+    const refused = await send("/api/auth/oauth2/token", {
+      method: "POST",
+      headers: { "content-type": type },
+      body: new URLSearchParams({
+        client_id: CLI_CLIENT_ID,
+        resource: API,
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+        device_code: "no-such-code",
+      }).toString(),
+    });
+    // The provider looked the code up: the type did not turn the form away.
+    expect(refused.status).toBe(400);
+    expect(await json(refused)).toMatchObject({ error: "invalid_grant" });
   },
 );
 

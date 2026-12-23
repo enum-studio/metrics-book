@@ -1065,7 +1065,7 @@ mb alerts preview net_sales_down --json
 
 ### `mb alerts recipients`
 
-List active people for shared alerts. Example: mb alerts recipients --json
+List active people for shared alerts, by name.
 
 **Usage**
 
