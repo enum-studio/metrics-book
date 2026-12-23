@@ -279,7 +279,6 @@ it("keeps a few pages, all of them under the storage limit", () => {
   expect(Object.keys(stored().views)).not.toContain("/pages/huge");
 });
 
-// Last: it leaves the module keeping nothing until the page goes away.
 // Above the sign-out below: after it this module keeps nothing more.
 it("keeps no value an app answered", () => {
   kept(
@@ -299,6 +298,7 @@ it("keeps no value an app answered", () => {
     expect(stored).not.toContain(gone);
 });
 
+// Last: it leaves the module keeping nothing until the page goes away.
 it("goes with the kept answers at sign-out, and stays gone", () => {
   kept("<p>Kept</p>");
   document.body.insertAdjacentHTML(
