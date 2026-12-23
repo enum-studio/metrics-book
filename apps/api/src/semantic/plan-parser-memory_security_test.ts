@@ -81,9 +81,11 @@ it(
 // The plan wall reads every plan up to PLAN_MAX_BYTES (256 KiB), not only
 // masked ones (security review L3, 6 December 2026). The parser's
 // WebAssembly memory grows with the first parses of such a plan and then
-// holds: on Node 24 it settled 130 to 210 MiB over the process's start, and
-// the JS heap stayed flat. Forty more parses must add nothing lasting, and
-// no background compile may follow them.
+// holds: on Node 24 it settled 160 to 225 MiB over the process's start, and
+// the JS heap stayed flat. The last step of that growth, 20 to 40 MiB, came
+// anywhere in the first 120 parses, so the probe warms up for that many.
+// Forty more parses must add nothing lasting, and no background compile may
+// follow them.
 const WIDE_PROBE = `
 import { PLAN_MAX_BYTES, planFunctionOffList } from "./src/semantic/masked-plan.ts";
 const columns = [];
@@ -95,7 +97,7 @@ for (let i = 0; ; i++) {
   plan = next;
 }
 const start = process.memoryUsage().rss;
-for (let i = 0; i < 40; i++)
+for (let i = 0; i < 120; i++)
   if ((await planFunctionOffList(plan)) !== undefined) throw new Error("refused");
 gc();
 const warm = process.memoryUsage().rss;
