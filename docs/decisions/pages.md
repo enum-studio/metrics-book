@@ -1094,6 +1094,12 @@ field with a policy tag (`mb check`). A primary key's value that holds a digit,
 also in a dimension with the key's own definition, and any value of a field named
 as an id, stay as stored, because people copy them.
 
+**The other words people use for a value stand beside its name**, as
+`{name: Meta Ads, also_called: [Facebook]}`, once, and travel with the names
+under the same rule. Search reads them, so "facebook" finds Meta. No screen,
+export or message draws them. They are not a metric's "Also called", which
+names the number, not a value of a field.
+
 A figure limited by `where` says its filter behind the tile's (?), since a line
 on the tile made every limited tile taller than the ones beside it. Paper and
 exports have no (?), so there the tile keeps the line.

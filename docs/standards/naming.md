@@ -268,7 +268,10 @@ metric average_order_value_excl_vat {
 - **Definition**: what the number is, in one or two sentences.
   Other names people use go in **Also called** as a comma-separated list. Where
   two metrics could claim a name, write one that says which: "orders plan
-  variance", not "plan variance".
+  variance", not "plan variance". Another word for a stored value, such as
+  Facebook for Meta, goes beside its name in `value_names` of
+  `semantic/metric_values.yml`, `{name: Meta Ads, also_called: [Facebook]}`,
+  never in a metric's description or a page.
 - **Short name**: what people say out loud, such as "Visits" for "Total confirmed
   visits". Add it when the label is too long for a tile. The label keeps saying
   exactly what the number is.

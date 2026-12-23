@@ -11,7 +11,8 @@ export type ValueTone = "bad" | "watch" | "fine";
 
 /**
  * What the api sends about those dimensions, by `model.field`: the project's
- * own names by stored value, the order of its values (`value_order`), what
+ * own names by stored value and the other words people use for them, the order
+ * of its values (`value_order`), what
  * they mean where they are states (`value_tones`) and whether the field is a
  * primary key.
  */
@@ -21,6 +22,8 @@ export type ValueNames = Readonly<
     {
       readonly key?: true;
       readonly names?: Readonly<Record<string, string>>;
+      /** Other words people use for a value, by stored value: searched, never drawn. */
+      readonly also_called?: Readonly<Record<string, readonly string[]>>;
       readonly order?: string[];
       readonly tones?: Readonly<Record<string, ValueTone>>;
       /** What each stored value means, in one or two sentences, by stored value. */

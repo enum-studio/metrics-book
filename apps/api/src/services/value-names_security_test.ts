@@ -103,6 +103,27 @@ it("asks who may query, not who may describe, before the shell carries a name", 
   });
 });
 
+it("sends a field's other words only where its names would be sent", () => {
+  const also_called = { gift_card: ["Voucher"] };
+  const worded = {
+    value_names: [
+      {
+        field: "products.category",
+        datasets: ["sales"],
+        names,
+        also_called,
+      },
+    ],
+  };
+  expect(readableValueNames(worded, rules(), new Set(["sales"]))).toEqual({
+    "products.category": { names, also_called },
+  });
+  expect(readableValueNames(worded, rules(), new Set(["stock"]))).toEqual({});
+  expect(
+    readableValueNames(worded, rules("sales"), new Set(["sales"])),
+  ).toEqual({});
+});
+
 it("sends a field's descriptions only where its names would be sent", () => {
   const descriptions = { gift_card: "A card that buys anything in the shop." };
   const described = {

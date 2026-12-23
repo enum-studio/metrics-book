@@ -893,6 +893,7 @@ const namedField = z.strictObject({
   datasets: z.array(name),
   key: z.literal(true).optional(),
   names: z.record(z.string(), z.string()).optional(),
+  also_called: z.record(z.string(), z.array(z.string())).optional(),
   order: z.array(z.string()).optional(),
   tones: z.record(z.string(), z.enum(["bad", "watch", "fine"])).optional(),
   descriptions: z.record(z.string(), z.string()).optional(),

@@ -25288,6 +25288,9 @@ export interface operations {
             title: string;
             value_names?: {
               [key: string]: {
+                also_called?: {
+                  [key: string]: string[];
+                };
                 descriptions?: {
                   [key: string]: string;
                 };
@@ -30026,6 +30029,9 @@ export interface operations {
             };
             value_names?: {
               [key: string]: {
+                also_called?: {
+                  [key: string]: string[];
+                };
                 descriptions?: {
                   [key: string]: string;
                 };

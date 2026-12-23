@@ -37,6 +37,7 @@ from metrics_book.project.row_columns import chosen_rows, metric_rows
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import UI_CODES, default_ui
+from metrics_book.project.value_names import split_names
 from metrics_book.project.writes import load_writes
 from metrics_book.quality.templates import Documentation
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
@@ -963,13 +964,18 @@ def named_fields(
                 if name in written
                 else sorted(datasets_holding(blocks, name)),
                 **({"key": True} if key else {}),
-                **({"names": own[name]} if name in own else {}),
+                **(_names_and_words(own[name]) if name in own else {}),
                 **({"order": orders[name]} if name in orders else {}),
                 **({"tones": tones[name]} if name in tones else {}),
                 **({"descriptions": described[name]} if name in described else {}),
             }
         )
     return named
+
+
+def _names_and_words(entries: dict[str, Any]) -> dict[str, Any]:
+    names, also_called = split_names(entries)
+    return {"names": names, **({"also_called": also_called} if also_called else {})}
 
 
 def add_owner_roles(
