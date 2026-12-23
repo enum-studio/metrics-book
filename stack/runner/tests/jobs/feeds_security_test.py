@@ -30,6 +30,7 @@ from feed_support import (
 )
 from jobs_support import Runs, steps
 from runner_support import wait_until
+from testkit.postgres import Database
 
 from metrics_book.app_backends.feed_models import feed_files, write_feed
 from metrics_book.project import Project
@@ -342,6 +343,37 @@ def test_a_load_that_fails_repeats_no_row_and_is_done_again(
     app.requests.clear()
     assert run(fed).status == "passed"
     assert app.requests[0][0] == "/feeds/orders?after=1"
+    assert [key for key, _ in suppliers(warehouse, tmp_path)] == ["1", "2"]
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_paused_app_is_not_called_and_keeps_its_last_good_load(
+    fed: Project,
+    app: FeedApp,
+    warehouse: Warehouse,
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+    database: Database,
+) -> None:
+    orders = Orders()
+    app.answer = orders
+    orders.save(order("1"))
+    assert run(fed).status == "passed"
+    orders.save(order("2"))
+    app.requests.clear()
+    with psycopg.connect(database.url("migrator"), autocommit=True) as owner:
+        owner.execute("insert into paused(name,paused_by) values('purchasing','x')")
+        try:
+            outcome = run(fed)
+        finally:
+            owner.execute("delete from paused")
+    assert outcome.status == "passed", outcome.error
+    assert app.requests == []
+    assert steps(outcome.run_id) == []
+    assert "purchasing: feeds skipped: the app is paused" in "".join(capfd.readouterr())
+    assert suppliers(warehouse, tmp_path) == [("1", "Acme")]
+    # What changed meanwhile comes with the next run.
+    assert run(fed).status == "passed"
     assert [key for key, _ in suppliers(warehouse, tmp_path)] == ["1", "2"]
 
 

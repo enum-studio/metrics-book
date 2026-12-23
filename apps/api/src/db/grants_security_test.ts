@@ -3331,6 +3331,13 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["sync_grant_consumer"],
   ],
   [
+    "action_send_pause",
+    ["uuid", "text[]"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw", "sync_grant_consumer"],
+  ],
+  [
     "action_send_pressed",
     ["text", "text", "uuid", "text", "text", "jsonb"],
     true,
@@ -3811,6 +3818,15 @@ it.each([
   ["action_send_result", [["backup_reader", ["MAINTAIN"]]]],
   ["action_total", [["backup_reader", ["SELECT"]]]],
   ["app_work", [["backup_reader", ["SELECT"]]]],
+  [
+    "paused",
+    [
+      ["access_owner", ["DELETE", "INSERT", "SELECT"]],
+      ["api_rw", ["SELECT"]],
+      ["backup_reader", ["SELECT"]],
+      ["jobs_rw", ["SELECT"]],
+    ],
+  ],
   ["delivery_configuration", [["backup_reader", ["SELECT"]]]],
   [
     "action_send_pending",

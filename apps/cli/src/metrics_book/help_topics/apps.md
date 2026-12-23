@@ -378,6 +378,21 @@ refuse, to test that with. The guide at
 [Apps with their own backend](https://metricsbook.io/docs/guides/apps-with-a-backend/)
 has the check in Python.
 
+## Stop it at once
+
+`mb access pause app purchasing` stops the app for everyone without a deployment, and
+`mb access resume app purchasing` starts it again. Both are access changes: a person's
+`access:write` login, and an agent runs them only when a person tells it to.
+`mb access pauses` lists what is paused, by whom and since when.
+
+While an app is paused it opens for nobody and its columns and views on our pages show
+nothing. Its server gets 409 `apps.paused` from the work, people and read routes, its work is
+not listed, counted or sent, and its feeds keep the last load. Nothing is deleted: open work
+is listed again when the app is resumed. A message that was due meanwhile is not sent later.
+A token given before the pause works for the rest of its minute, and what the app does in
+sessions of its own goes on. The metrics its service account may query as any account are not
+stopped: revoke its key for that.
+
 ## Run and check it
 
 - `mb dev up --app purchasing=http://purchasing.localhost:5174` opens the app from

@@ -254,6 +254,25 @@
           }
         ]
       },
+      "AccessPauses": {
+        "additionalProperties": false,
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/Pausable"
+            },
+            "type": "array"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/Pausable"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["apps", "connections"],
+        "type": "object"
+      },
       "AccessResult": {
         "additionalProperties": false,
         "properties": {
@@ -4724,6 +4743,39 @@
         "required": ["email"],
         "type": "object"
       },
+      "Pausable": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "at": {
+                    "type": "string"
+                  },
+                  "by": {
+                    "type": "string"
+                  }
+                },
+                "required": ["by", "at"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["name", "label", "paused"],
+        "type": "object"
+      },
       "PersonActionRights": {
         "additionalProperties": false,
         "properties": {
@@ -5327,6 +5379,7 @@
               "actions.press_reused",
               "actions.outcome_unknown",
               "actions.outside_within",
+              "actions.paused",
               "actions.refused",
               "actions.unconfirmed",
               "sync.unavailable",
@@ -5381,6 +5434,7 @@
               "demo_auth_limited",
               "demo_disk_low",
               "access.target_unavailable",
+              "access.pause_not_found",
               "curation.target_unavailable",
               "saved.target_unavailable",
               "saved.folder_unavailable",
@@ -5405,6 +5459,7 @@
               "app_read_not_found",
               "app_part_not_found",
               "ambiguous_name",
+              "apps.paused",
               "app_changed",
               "app_token_refused",
               "app_work_limit",
@@ -7076,7 +7131,7 @@
         "type": "http"
       },
       "cliToken": {
-        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. If you are an admin, also read who has access, with their email addresses, roles and what they can do, what is left of their limits on actions, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, and the limits on the data warehouse. If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
+        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. If you are an admin, also read who has access, with their email addresses, roles and what they can do, what is left of their limits on actions, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, and the limits on the data warehouse. If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. Pause an app or a connection for everyone, and resume it. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
         "scheme": "bearer",
         "type": "http"
       },
@@ -7702,7 +7757,8 @@
                                   "answer_refused",
                                   "token_refused",
                                   "token_changes",
-                                  "handler_failed"
+                                  "handler_failed",
+                                  "paused"
                                 ],
                                 "type": "string"
                               },
@@ -7999,7 +8055,8 @@
                             "answer_refused",
                             "token_refused",
                             "token_changes",
-                            "handler_failed"
+                            "handler_failed",
+                            "paused"
                           ],
                           "type": "string"
                         },
@@ -10479,6 +10536,489 @@
           }
         ],
         "summary": "Issue a one-time password link",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/access/pauses": {
+      "get": {
+        "description": "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it and when, or null.",
+        "operationId": "list_access_pauses",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessPauses"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List what can be paused, and what is",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/access/pauses/{kind}/{name}": {
+      "delete": {
+        "description": "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. What a pause ended stays ended, and an app's open work is listed again. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.",
+        "operationId": "resume_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": ["app", "connection"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pausable"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read", "access:write"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Resume an app or a connection",
+        "tags": ["Administration"]
+      },
+      "put": {
+        "description": "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.",
+        "operationId": "pause_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": ["app", "connection"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pausable"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read", "access:write"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Pause an app or a connection",
         "tags": ["Administration"]
       }
     },
@@ -60431,6 +60971,10 @@
                             },
                             "type": "array"
                           },
+                          "paused": {
+                            "const": true,
+                            "type": "boolean"
+                          },
                           "permissions": {
                             "items": {
                               "type": "string"
@@ -60639,6 +61183,10 @@
                                     },
                                     "path": {
                                       "type": "string"
+                                    },
+                                    "paused": {
+                                      "const": true,
+                                      "type": "boolean"
                                     },
                                     "screen": {
                                       "type": ["string", "null"]

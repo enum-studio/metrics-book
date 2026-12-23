@@ -1,4 +1,5 @@
 import json
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -14,11 +15,15 @@ from metrics_book.remote.access import (
     explain_person,
     issue_password_link,
     list_action_rights,
+    list_pauses,
     list_roles,
+    paused_text,
+    pauses_text,
     person_actions,
     person_actions_text,
     person_text,
     read_access,
+    set_paused,
     test_address,
 )
 from metrics_book.remote.options import DryRunOption, JsonOption, UrlOption
@@ -69,6 +74,19 @@ CursorOption = Annotated[
     str | None, typer.Option("--cursor", help="Cursor from the previous page.")
 ]
 ACCESS_CODES = (*codes.REMOTE_CODES, *codes.ACCESS_CODES)
+
+
+class Pausable(StrEnum):
+    """What a person can pause."""
+
+    app = "app"
+    connection = "connection"
+
+
+KindArgument = Annotated[Pausable, typer.Argument(help="app or connection.")]
+NameArgument = Annotated[
+    str, typer.Argument(help="Its file's name, as mb access pauses lists it.")
+]
 
 
 def answer(name: str, result: Result, json_output: bool) -> None:
@@ -535,6 +553,84 @@ def password_link(
         diff = result.details.get("diff")
         text = diff if isinstance(diff, str) else json.dumps(result.details, indent=2)
     emit("access password-link", result, json_output=json_output, text=text)
+
+
+@app.command("pauses")
+@refusing("access pauses", ACCESS_CODES)
+def pauses(url: UrlOption = None, json_output: JsonOption = False) -> None:
+    """List the project's apps and connections, and which are paused by whom.
+
+    Example: mb access pauses --json
+    """
+    result = list_pauses(url=url)
+    data = result.details["data"]
+    assert isinstance(data, dict)
+    emit("access pauses", result, json_output=json_output, text=pauses_text(data))
+
+
+def _set_paused(
+    command: str,
+    kind: Pausable,
+    name: str,
+    hold: bool,
+    url: str | None,
+    dry_run: bool,
+    json_output: bool,
+) -> None:
+    result = set_paused(kind.value, name, hold=hold, url=url, dry_run=dry_run)
+    data = result.details.get("data")
+    emit(
+        command,
+        result,
+        json_output=json_output,
+        text=paused_text(kind.value, data)
+        if isinstance(data, dict)
+        else str(result.details["diff"]),
+    )
+
+
+@app.command("pause")
+@refusing("access pause", ACCESS_CODES)
+def pause(
+    kind: KindArgument,
+    name: NameArgument,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Stop an app or a connection at once, for everyone. Repeats are safe.
+
+    Needs an admin and the person's explicit access:write grant (mb login
+    --scopes access:write). A paused app opens for nobody, its server is refused,
+    what waits in it is not shown or told, and its feeds keep their last rows. A
+    paused connection takes no new action, and what waits for it ends as failed
+    with the reason paused: nothing was sent. What is being sent already goes on.
+    It changes no file, a deploy keeps it and so does a restore. Agents run this
+    only when a person tells them to.
+
+    Example: mb access pause connection shop --dry-run --json
+    """
+    _set_paused("access pause", kind, name, True, url, dry_run, json_output)
+
+
+@app.command("resume")
+@refusing("access resume", ACCESS_CODES)
+def resume(
+    kind: KindArgument,
+    name: NameArgument,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Let a paused app or connection work again. Repeats are safe.
+
+    Needs the same grant as mb access pause. An app's open work is listed again. A
+    send that the pause ended stays ended: press the action again. Agents run this
+    only when a person tells them to.
+
+    Example: mb access resume app purchasing --dry-run --json
+    """
+    _set_paused("access resume", kind, name, False, url, dry_run, json_output)
 
 
 @app.command("bootstrap")

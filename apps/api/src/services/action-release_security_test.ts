@@ -2205,3 +2205,207 @@ describe("the limits shown", () => {
     },
   );
 });
+
+describe("a paused connection", () => {
+  const erp = {
+    name: "erp",
+    kind: "http" as const,
+    origin: "https://erp.example.test",
+    secret_names: ["CONNECTION__ERP__TOKEN"],
+    allow: [{ operation: "book", method: "POST" as const, path: "/books" }],
+  };
+  const both: CatalogAction = {
+    ...deal,
+    name: "both_deal",
+    uses: ["crm.refund", "erp.book"],
+    fields: [note],
+    target: { connections: ["crm", "erp"], handler: "both_deal" },
+    limits: {
+      timeout_seconds: 60,
+      calls: 10,
+      call_seconds: 10,
+      request_bytes: 32768,
+    },
+    handler_digest: "b".repeat(64),
+  };
+  const wide = () =>
+    serve(authorizer, [...actions, both], [...connections, erp]);
+  let target: ReturnType<typeof createApp>;
+  beforeAll(() => {
+    target = createApp({
+      pool,
+      auth: built.auth,
+      logger,
+      gitSha: "test",
+      actionService: wide().service,
+    });
+  });
+  const pause = (name: string) =>
+    migrator.query("insert into paused(name,paused_by) values($1,'operator')", [
+      name,
+    ]);
+  const resume = () => migrator.query("delete from paused");
+  afterEach(resume);
+  const press = (
+    cookie: string,
+    name: string,
+    payload: unknown = {
+      entity_key: "d1",
+      fields: {},
+      press_id: randomUUID(),
+    },
+    suffix = "",
+  ) =>
+    from(target, `/api/v1/actions/${name}${suffix}`, {
+      method: "POST",
+      headers: { origin: BASE, cookie, "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  const PAUSED = {
+    error: "actions.paused",
+    field: "connection",
+    suggestion: expect.any(String) as string,
+  };
+
+  it.each([
+    ["crm", "plain_deal", true],
+    ["crm", "both_deal", true],
+    // Any of the connections a handler may call, not only its first.
+    ["erp", "both_deal", true],
+    ["erp", "plain_deal", false],
+  ])("%s holds a press of %s: %s", async (name, action, holds) => {
+    const cookie = await person();
+    await pause(name);
+    const answers = [
+      await press(cookie, action),
+      await press(cookie, action, undefined, "?dry_run=true"),
+      await from(target, `/api/v1/actions/${action}`, { headers: { cookie } }),
+    ];
+    if (!holds) {
+      expect(answers.map(({ status }) => status)).toEqual([202, 200, 200]);
+      return;
+    }
+    for (const answer of answers) {
+      expect(answer.status).toBe(409);
+      expect(await body(answer)).toMatchObject({ ...PAUSED, value: name });
+    }
+    expect(await count()).toBe(0);
+    for (const verb of ["run", "dry_run", "limits"])
+      expect(await decisions(verb)).toMatchObject([
+        { decision: "deny", status: "actions.paused" },
+      ]);
+    await resume();
+    expect((await press(cookie, action)).status).toBe(202);
+  });
+
+  it("is not told to who may not run the action, or not on this row", async () => {
+    const cookie = await person();
+    const viewer = await person(["DK"], ["viewer"]);
+    await pause("crm");
+    const missing = await body(await press(cookie, "absent"));
+    expect(await body(await press(viewer, "plain_deal"))).toEqual(missing);
+    rows = [];
+    expect(await body(await press(cookie, "plain_deal"))).toEqual(missing);
+  });
+
+  it("does not make a press that was accepted read as refused", async () => {
+    const cookie = await person();
+    const again = { entity_key: "d1", fields: {}, press_id: randomUUID() };
+    const id = await queued(await press(cookie, "plain_deal", again));
+    await pause("crm");
+    expect(await body(await press(cookie, "plain_deal", again))).toMatchObject({
+      send_id: id,
+      repeated: true,
+    });
+  });
+
+  it("ends what is queued at the take, before the grant is spent, and says nothing was sent", async () => {
+    const cookie = await person();
+    const id = await queued(await press(cookie, "plain_deal"));
+    const sending = await queued(await press(cookie, "plain_deal"));
+    expect(await take(sending)).toBe(sending);
+    await pause("crm");
+    // Handed over by a sender that looked at nothing.
+    expect(await take(id)).toBeNull();
+    expect(await state(id)).toEqual({ status: "failed", reason: "paused" });
+    const { rows: grants } = await migrator.query(
+      "select consumed_at from action_send_grant where send_id=$1",
+      [id],
+    );
+    expect(grants).toEqual([{ consumed_at: null }]);
+    expect(
+      await body(
+        await from(target, `/api/v1/actions/sends/${id}`, {
+          headers: { cookie },
+        }),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      reason: "paused",
+      effect: "none",
+      advice: expect.stringContaining("Nothing was sent") as string,
+    });
+    // One that is on its way is left alone, and one that ended does not come back.
+    expect(await state(sending)).toMatchObject({ status: "sending" });
+    await resume();
+    expect(await take(id)).toBeNull();
+    expect(await state(id)).toMatchObject({ status: "failed" });
+  });
+
+  it("ends one that waits for its release as paused, also for a later connection of a handler", async () => {
+    const id = await waiting(await person());
+    await pause("crm");
+    expect(await wide().releases.drain()).toEqual(["refused"]);
+    expect(await state(id)).toEqual({ status: "failed", reason: "paused" });
+    expect(await decisions()).toMatchObject([
+      { decision: "deny", status: "paused", reason: "paused" },
+    ]);
+    await resume();
+    const handled = await queued(await press(await person(), "both_deal"));
+    await migrator.query(
+      "update action_send set needs_release=true where id=$1",
+      [handled],
+    );
+    expect(await next()).toBeUndefined();
+    await pause("erp");
+    expect(await wide().releases.drain()).toEqual(["refused"]);
+    expect(await state(handled)).toEqual({
+      status: "failed",
+      reason: "paused",
+    });
+  });
+
+  it("gives back what the send held of a total", async () => {
+    const cookie = await person();
+    rows = [{ deal: "d1", currency: "EUR" }];
+    const spend = () => press(cookie, "spend_deal", refund(800));
+    const id = await queued(await spend());
+    expect((await spend()).status).toBe(403);
+    expect(await next()).toBeUndefined();
+    await pause("crm");
+    expect(await take(id)).toBeNull();
+    expect(await state(id)).toEqual({ status: "failed", reason: "paused" });
+    await resume();
+    expect((await spend()).status).toBe(202);
+  });
+
+  it("is what alone lets the database end a send as paused", async () => {
+    const id = await queued(await press(await person(), "both_deal"));
+    const end = async (by: pg.Pool | pg.Client, names: string[] | null) =>
+      (
+        await by.query<{ held: boolean }>(
+          "select public.action_send_pause($1,$2) as held",
+          [id, names],
+        )
+      ).rows[0]?.held;
+    for (const names of [["crm", "erp"], [], null])
+      expect(await end(pool, names)).toBe(false);
+    expect(await state(id)).toEqual({ status: "pending", reason: null });
+    await pause("erp");
+    // The send's own connection is crm, so the names say what else it calls.
+    expect(await end(consumer, ["crm"])).toBe(false);
+    expect(await end(consumer, ["crm", "erp"])).toBe(true);
+    expect(await end(consumer, ["crm", "erp"])).toBe(false);
+    expect(await state(id)).toEqual({ status: "failed", reason: "paused" });
+  });
+});

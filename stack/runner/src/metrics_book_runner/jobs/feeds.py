@@ -159,6 +159,14 @@ def run(context: JobContext) -> None:
                     file=sys.stderr,
                 )
                 continue
+            # Asked before each app, since one can be paused while another is read.
+            if records.is_paused(context.connection, app.name):
+                print(
+                    f"mbr: {app.name}: feeds skipped: the app is paused; "
+                    "the last good tables stay",
+                    file=sys.stderr,
+                )
+                continue
             run_app(current, app, deployed.origin)
     if current.failed:
         raise FeedsFailed(

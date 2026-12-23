@@ -38,6 +38,7 @@ import {
   unavailable,
 } from "./query.js";
 import type { QueryService } from "./query.js";
+import { pausedAction } from "./pauses.js";
 import { ACTION_RATE_LIMIT, type RateLimiter } from "./rate-limit.js";
 import { refuseQualifiedMetric } from "./records.js";
 import {
@@ -833,6 +834,11 @@ export function createActionService({
       if (by === "role" || by === "field") throw await refuse(refused, reason);
       return refuseOrRepeat(undefined, refused, reason);
     }
+    // After every no, so only who could have run it learns that it is paused.
+    const paused = await onRecord(() =>
+      pausedAction(pool, connections, action),
+    );
+    if (paused !== null) return refuseOrRepeat(undefined, paused, paused.code);
     const { datasets } = made;
     const given = made.typed;
     const counts: Counting = {
@@ -1032,6 +1038,9 @@ export function createActionService({
       );
     if (!attached && target.metric !== undefined)
       throw await refuse(limitsTarget(action, "metric", false));
+    // As a press of it is answered.
+    const paused = await pausedAction(pool, connections, action);
+    if (paused !== null) throw await refuse(paused);
     // A press of a target whose value is withheld from them answers so too.
     if (declared !== undefined && holdsTargets(declared))
       try {

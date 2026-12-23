@@ -46,6 +46,7 @@ import {
 import { invalidName } from "./audit-name.js";
 import type { CatalogService } from "./catalog.js";
 import { count, unrecorded } from "./counted.js";
+import { refusePausedApp } from "./pauses.js";
 import { pageAsks } from "./page-asks.js";
 import { catalogLookups } from "./page-read.js";
 import type { DatasetCatalog, QueryAnswer, QueryService } from "./query.js";
@@ -75,6 +76,8 @@ export type AppReadsDeps = {
   /** At this deployment's origins (access/app-origins.ts). */
   apps: readonly ProjectApp[];
   authorizer: Authorizer;
+  /** Says whether the app is paused. */
+  pool: Pick<Pool, "query">;
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
   catalog: {
@@ -762,6 +765,7 @@ export function createAppReads(deps: AppReadsDeps) {
         });
         subject = found.reader;
         account = found.account;
+        await refusePausedApp(deps.pool, found.app);
         const read = declared(found, readName);
         // A count of its own, a person and an app, by query: an app that is
         // taken over gets no more of one person than this. A read runs a query

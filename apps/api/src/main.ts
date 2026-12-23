@@ -998,6 +998,7 @@ const app = createApp({
       catalog: catalogService,
       datasets: catalog,
       queries,
+      pool: limiterPool,
       pages,
       brand,
       verify: appTokenVerifier(config.publicBaseUrl, signingKeys),
@@ -1251,6 +1252,7 @@ const app = createApp({
     authorizer,
     baseUrl: config.publicBaseUrl,
     password: config.signInProviders.password === true,
+    pausable: { apps: pages.apps ?? [], connections: pages.connections },
   }),
   metricOwners,
   adminPeople: createAdminPeople({

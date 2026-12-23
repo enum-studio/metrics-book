@@ -86,6 +86,8 @@ const shellAppScreen = z.object({
   label: z.string(),
   icon: z.string().nullable(),
   path: appPath,
+  /** Only while the app is paused: it gives nobody a token. */
+  paused: z.literal(true).optional(),
 });
 /** An app with its own backend that this person may open, and what the shell lets it ask for. */
 const shellProjectApp = z.object({
@@ -106,6 +108,8 @@ const shellProjectApp = z.object({
   ),
   /** The permissions the person holds, by name. */
   permissions: z.array(z.string()),
+  /** Only while a person has paused it: it gives nobody a token. */
+  paused: z.literal(true).optional(),
   /** The reads of the app's file whose permission the person holds, by name. */
   reads: z.array(z.string()),
   /** Every permission of the app, by name, in words. */

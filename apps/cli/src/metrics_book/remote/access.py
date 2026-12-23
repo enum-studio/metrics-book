@@ -483,3 +483,48 @@ def issue_password_link(email: str, *, url: str | None, dry_run: bool) -> Result
         }
     )
     return result
+
+
+def list_pauses(*, url: str | None) -> Result:
+    """The apps and connections a person can pause, and what is paused."""
+    reply = remote_client(url).call("list_access_pauses")
+    return remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+
+
+def set_paused(
+    kind: str, name: str, *, hold: bool, url: str | None, dry_run: bool
+) -> Result:
+    """Pause or resume one name. One that is already so answers the same."""
+    if dry_run:
+        return proposed({"kind": "pause" if hold else "resume", kind: name})
+    reply = remote_client(url).call(
+        "pause_access" if hold else "resume_access",
+        path_parameters={"kind": kind, "name": name},
+    )
+    return remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+
+
+def pauses_text(data: JsonObject) -> str:
+    """Each app, then each connection, with who paused it and when."""
+    lines = []
+    for kind, rows in (
+        ("app", _rows(data, "apps")),
+        ("connection", _rows(data, "connections")),
+    ):
+        lines += [f"{kind} {row['name']}: {_paused(row)}" for row in rows]
+    return "\n".join(lines) or "The project has no apps and no connections."
+
+
+def _paused(row: JsonObject) -> str:
+    held = row["paused"]
+    if not isinstance(held, dict):
+        return "not paused"
+    return f"paused by {held['by']} at {held['at']}"
+
+
+def paused_text(kind: str, data: JsonObject) -> str:
+    return f"{kind} {data['name']}: {_paused(data)}"

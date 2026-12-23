@@ -13,6 +13,7 @@ import {
   passwordLinkBody,
   passwordLinkResult,
 } from "../services/password-links.js";
+import { pausableResult, pausesResult } from "../services/pauses.js";
 import { z } from "zod";
 import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
 import { connectionList, revokedConnection } from "../admin/shapes.js";
@@ -35,6 +36,9 @@ callers(
   "own_sign_in",
   "change_access",
   "issue_password_link",
+  "list_access_pauses",
+  "pause_access",
+  "resume_access",
   "list_access_assignments",
   "list_access_invitations",
   "list_people",
@@ -371,6 +375,82 @@ export function accessManagementRoutes(
       },
     ),
   );
+  routes.get(
+    "/admin/access/pauses",
+    describeAdmin(
+      "list_access_pauses",
+      "List what can be paused, and what is",
+      200,
+      async (c) => {
+        c.header("cache-control", "no-store");
+        const principal = await authenticate(c, resource);
+        return (
+          credentialRefusal(c, principal) ??
+          answer(c, async () =>
+            c.json(await services.pauses(principal, c.get("requestId"))),
+          )
+        );
+      },
+      {
+        response: pausesResult,
+        description: `${description} Every app and connection of the project's files, with who paused it and when, or null.`,
+      },
+    ),
+  );
+  for (const [method, operation, doc, hold] of [
+    ["put", "pause_access", "Pause an app or a connection", true],
+    ["delete", "resume_access", "Resume an app or a connection", false],
+  ] as const)
+    routes[method](
+      "/admin/access/pauses/:kind/:name",
+      describeAdmin(
+        operation,
+        doc,
+        200,
+        async (c) => {
+          c.header("cache-control", "no-store");
+          const principal = await authenticate(c, resource);
+          return (
+            credentialRefusal(c, principal) ??
+            crossSite(c) ??
+            answer(c, async () =>
+              c.json(
+                await services.setPaused(
+                  principal,
+                  c.get("requestId"),
+                  c.req.param("kind") ?? "",
+                  c.req.param("name") ?? "",
+                  hold,
+                ),
+              ),
+            )
+          );
+        },
+        {
+          response: pausableResult,
+          scope: ACCESS_WRITE_SCOPE,
+          description: `${description} ${
+            hold
+              ? "It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on."
+              : "What a pause ended stays ended, and an app's open work is listed again."
+          } One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.`,
+          parameters: [
+            {
+              in: "path",
+              name: "kind",
+              required: true,
+              schema: { type: "string", enum: ["app", "connection"] },
+            },
+            {
+              in: "path",
+              name: "name",
+              required: true,
+              schema: { type: "string" },
+            },
+          ],
+        },
+      ),
+    );
   for (const [path, invitations, doc] of [
     ["assignments", false, "List role assignments"],
     ["invitations", true, "List open access invitations"],

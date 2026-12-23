@@ -3501,7 +3501,7 @@ export const actionSend = pgTable(
     ),
     check(
       "action_send_reason_check",
-      sql`${t.reason} is null or ${t.reason} in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed')`,
+      sql`${t.reason} is null or ${t.reason} in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed','paused')`,
     ),
     check(
       "action_send_times_check",
@@ -3752,6 +3752,32 @@ export const appWork = pgTable(
     index("app_work_ended_idx")
       .on(t.endedAt)
       .where(sql`${t.endedAt} is not null`),
+  ],
+);
+
+/**
+ * An app or a connection that a person paused at once, in Access or with `mb`
+ * (docs/specs/2026-12-23-apps-and-their-contracts.md, D2). Both share one namespace, so
+ * the name alone says what is held. Git still says what exists: a name that is gone from
+ * the project holds nothing. Only access_pause writes it.
+ */
+export const paused = pgTable(
+  "paused",
+  {
+    name: text("name").primaryKey(),
+    /** The person's id. No foreign key: what they paused stays paused without them. */
+    pausedBy: text("paused_by").notNull(),
+    pausedAt: timestamp("paused_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    check("paused_name_check", sql`${t.name} ~ '^[a-z][a-z0-9_]{0,62}$'`),
+    check(
+      "paused_by_check",
+      sql`length(${t.pausedBy}) >= 1 and length(${t.pausedBy}) <= 256`,
+    ),
+    check("paused_at_check", sql`isfinite(${t.pausedAt})`),
   ],
 );
 

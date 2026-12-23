@@ -156,6 +156,10 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
       opens: ["issue_password_link"],
     },
     {
+      text: "Pause an app or a connection for everyone, and resume it",
+      opens: ["pause_access", "resume_access"],
+    },
+    {
       text: "Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it",
       opens: [
         "add_service_account_key",

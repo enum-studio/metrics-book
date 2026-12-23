@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 import { roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import {
@@ -868,4 +876,67 @@ it("writes a key into the address so that it stays in the app's path", () => {
     expect(link("order", id), id).toBeNull();
   expect(link("order")).toBeNull();
   expect(link("constructor", "1")).toBeNull();
+});
+
+describe("a paused app", () => {
+  const pause = (name: string) =>
+    migrator.query("insert into paused(name,paused_by) values($1,'operator')", [
+      name,
+    ]);
+  const resume = () =>
+    migrator.query("delete from paused where name in ('purchasing','payroll')");
+  afterEach(resume);
+
+  it("shows and counts nothing that waits, keeps it, and lists it again after", async () => {
+    const buyer = await person(["buyer", "payroll"]);
+    await ok(await set("PO-1"));
+    await ok(
+      await set(
+        "slip",
+        {
+          for: { permission: "see_pay" },
+          title: "A slip",
+          open: { name: "slip", key: "1" },
+        },
+        byKey(otherKey),
+        at("slip", "slip_to_check", "payroll"),
+      ),
+    );
+    await pause("purchasing");
+    // The other app's work stays.
+    expect(await mine(buyer)).toMatchObject({
+      items: [{ app: "payroll" }],
+      counts: [{ app: "payroll", count: 1 }],
+    });
+    await resume();
+    expect((await mine(buyer)).counts).toHaveLength(2);
+  });
+
+  it("is refused through its account at every route, and changes nothing", async () => {
+    await ok(await set("PO-1"));
+    await pause("purchasing");
+    events.length = 0;
+    for (const response of [
+      await set("PO-2"),
+      await end("PO-1"),
+      await people(),
+    ])
+      expect(await refused(response)).toEqual([409, "apps.paused", "name"]);
+    expect(events.map(({ decision, status }) => [decision, status])).toEqual(
+      Array.from({ length: 3 }, () => ["deny", "apps.paused"]),
+    );
+    // Another app's account learns nothing of it.
+    for (const response of [
+      await set("PO-3", EVERY_BUYER, byKey(otherKey)),
+      await people("edit_orders", byKey(otherKey)),
+    ])
+      expect((await refused(response)).slice(0, 2)).toEqual([
+        404,
+        "app_not_found",
+      ]);
+    const { rows } = await migrator.query(
+      "select key,ended_at from app_work where app='purchasing'",
+    );
+    expect(rows).toEqual([{ key: "PO-1", ended_at: null }]);
+  });
 });

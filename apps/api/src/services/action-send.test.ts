@@ -155,6 +155,7 @@ it.each([
   // Failed.
   ["failed", "grant_expired", one, undefined, "none"],
   ["failed", "access_changed", handler, undefined, "none"],
+  ["failed", "paused", handler, undefined, "none"],
   ["failed", "destination_unavailable", one, [write(null, false)], "none"],
   // It was refused before a call was made.
   ["failed", "request_refused", one, [], "none"],

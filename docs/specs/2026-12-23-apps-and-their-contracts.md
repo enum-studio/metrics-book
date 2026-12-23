@@ -18,9 +18,10 @@ template](2026-12-23-parts-and-templates.md). Both land on the same branch.
 this is built.
 
 Status: written for the maintainer's review, and changed after a general and a
-security review of the design. Built so far: the project side of step B1 without pausing,
+security review of the design. Built so far: the project side of step B1,
 which is the file, its checks, policies and catalog, and `mb apps list` and `show`
-([decisions](../decisions/apps.md)); and of B2 the token, the frame and the bridge with
+([decisions](../decisions/apps.md)); pausing an app or a connection (D2) in the api, `mb`, the
+sender and the feeds job, not yet in Access; and of B2 the token, the frame and the bridge with
 `can`, `title`, `path`, `unsaved`, `notice`, `open` for pages, `records` and `token`. An app
 opens in the web app. Not built of B2: `/brand/app.css` and the table of visits. Of B3:
 `@metrics-book/app`, the starter with a server and no database, `mb apps new` and `verify`,
@@ -226,9 +227,21 @@ without knowing its roles.
 **Pausing.** A person who manages access can pause an app or a connection at once, in
 Access or with `mb` under an `access:write` login, with an audit row. Resuming is the same
 kind of change, and an agent does neither unless a person tells it to (rule 14). The table
-`paused` holds it, and the token route, live parts, work, feeds and the sender all read
-it. It is in the backups, so a restore does not start a paused app again. Git still says
-what exists: pausing changes no definition.
+`paused` holds it by name, since apps and connections share one set of names, and the token
+route, live parts, work, reads, feeds and the sender all read it. It is in the backups, so a
+restore does not start a paused app again. Git still says what exists: pausing changes no
+definition.
+
+- **A paused app** gives nobody a token (`apps.paused`), which stops its live parts and views
+  too. Who may not open it still gets the answer of an unknown app. The navigation says
+  `paused: true`. Its service account is refused at the work, people and read routes, its work
+  is neither listed, counted nor mailed, and the feeds job does not call it and keeps the last
+  good load. Nothing is deleted.
+- **A paused connection** takes no new press, dry run or release (`actions.paused`), also where
+  it is only one of several a handler may call. A send that was queued ends as failed with the
+  reason `paused` when the database is asked to hand it over, so a sender that does not look
+  cannot send it, and what it held of a running total is given back. One already on its way is
+  not stopped.
 
 Cerbos decides. Three resource kinds join the shipped policies: `app` (`open`),
 `app_permission` (`hold`) and `app_service` (`set_work`,

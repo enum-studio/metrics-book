@@ -9,6 +9,7 @@ import type { Principal } from "../access/principal.js";
 import { connectionEnded } from "../auth/revocation.js";
 import { ServiceError, notFound, unavailable } from "./query.js";
 import { passwordLinkIssuer } from "./password-links.js";
+import { createPauses, type Pausables } from "./pauses.js";
 
 const fields = grantShape.shape;
 export const accessChange = z
@@ -364,7 +365,9 @@ export function createPersonAccess(deps: {
       | "metric_read"
       | "metric_follows"
       | "person_title"
-      | "password_link",
+      | "password_link"
+      | "pauses"
+      | "pause",
     prepare: (person: Principal) => Input | Promise<Input>,
     work: (
       client: PoolClient,
@@ -386,6 +389,7 @@ export function createPersonAccess(deps: {
     const write = [
       "change",
       "password_link",
+      "pause",
       "curation_change",
       "metric_owner",
       "metric_follow",
@@ -611,10 +615,13 @@ export function createAccessManagement(
   deps: Parameters<typeof createPersonAccess>[0] & {
     /** Whether stack.yml declares password sign-in. */
     password?: boolean;
+    /** What the project declares that can be paused. */
+    pausable?: Pausables;
   },
 ) {
   const run = createPersonAccess(deps);
   return {
+    ...createPauses(run, deps.pausable ?? { apps: [], connections: [] }),
     passwordLink: passwordLinkIssuer(run, {
       baseUrl: deps.baseUrl,
       password: deps.password === true,

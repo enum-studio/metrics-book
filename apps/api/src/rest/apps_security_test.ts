@@ -1843,3 +1843,75 @@ describe("what a view's address holds, tagged by a run since the build", () => {
     });
   });
 });
+
+describe("a paused app", () => {
+  const pause = (name: string) =>
+    migrator.query(
+      "insert into paused(name,paused_by) values($1,'operator') on conflict do nothing",
+      [name],
+    );
+  const resume = () =>
+    migrator.query("delete from paused where name in ('purchasing','payroll')");
+  afterEach(resume);
+
+  it("signs for nobody, and answers who may not open it as an app that is not there", async () => {
+    await pause("purchasing");
+    await pause("payroll");
+    events.length = 0;
+    const refused = await ask(buyer);
+    expect(refused.status).toBe(409);
+    expect(await body(refused)).toMatchObject({
+      error: "apps.paused",
+      field: "name",
+    });
+    expect(events).toEqual([
+      expect.objectContaining({ decision: "deny", status: "apps.paused" }),
+    ]);
+    // Also where the page names another origin or a part that is not there.
+    for (const over of [{ origin: payroll.origin }, { part: "absent" }])
+      expect((await body(await ask(buyer, over))).error).toBe("apps.paused");
+    // A pause says nothing to who could not open it before.
+    const missing = await ask(outsider, { name: "absent" });
+    for (const [who, name] of [
+      [outsider, "purchasing"],
+      [outsider, "payroll"],
+      [buyer, "payroll"],
+    ] as const) {
+      const hidden = await ask(who, { name });
+      expect(hidden.status).toBe(missing.status);
+      expect((await body(hidden)).error).toBe("app_not_found");
+    }
+    await resume();
+    expect((await ask(buyer)).status).toBe(200);
+  });
+
+  it("signs for nobody while the database cannot say whether it is paused", async () => {
+    const target = withApps(apps, {
+      pool: {
+        query: () => Promise.reject(new Error("down")),
+        connect: () => Promise.reject(new Error("down")),
+      } as unknown as typeof pool,
+    });
+    expect((await ask(buyer, {}, target.app)).status).toBe(503);
+  });
+
+  it("is marked in the navigation and among the apps, and its frame is another version", async () => {
+    const before = await shell(buyer.cookie);
+    expect(before.text).not.toContain('"paused"');
+    await pause("purchasing");
+    await pause("payroll");
+    const { answer, text } = await shell(buyer.cookie);
+    expect(answer.apps).toEqual([
+      expect.objectContaining({ name: "purchasing", paused: true }),
+    ]);
+    expect(answer.apps?.[0]?.version).not.toBe(
+      before.answer.apps?.[0]?.version,
+    );
+    expect(answer.groups[0]?.pages).toHaveLength(2);
+    for (const entry of answer.groups[0]?.pages ?? [])
+      expect(entry).toMatchObject({ app: "purchasing", paused: true });
+    // Nobody is told of the pause of an app they may not open.
+    expect(text).not.toContain("payroll");
+    expect((await shell(outsider.cookie)).text).not.toContain('"paused"');
+  });
+});

@@ -56,6 +56,8 @@ BACKUP_IN = frozenset(
         # What counts against a limit. Restored without it, a limit starts from zero.
         "action_total",
         "app_work",
+        # Without it a restore starts what a person paused.
+        "paused",
         "alert_check",
         "alert_follow_up",
         "notification",

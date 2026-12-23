@@ -1182,6 +1182,10 @@ export async function startCliStack(
               authorizer,
               baseUrl: new URL(baseUrl),
               password: options.password === true,
+              pausable: {
+                apps: [{ name: "purchasing", label: "Purchasing" }],
+                connections: [],
+              },
             }),
             adminPeople: createAdminPeople({
               accessRoles: noAccessRoles,

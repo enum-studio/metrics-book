@@ -144,6 +144,22 @@ accepts is checked and not run.
 - **A metric's page names the apps that read it,** to who the shell shows an app: a person's
   own browser session. An agent reads the files in git.
 
+## Pausing
+
+- **By name alone.** `paused` has one row a name, because `mb check` keeps an app and a
+  connection from sharing one. The database cannot know which names git declares, so the api
+  refuses an unknown one and the table refuses a name no file can have.
+- **Only `access_pause` writes it,** with the audit row in the same transaction. The roles that
+  read it can only read. Pausing what is paused writes nothing, an audit row neither.
+- **It is asked at each use and kept nowhere,** so it holds from the next request on. A token
+  given before lives out its minute. Without an answer from Postgres nothing is signed.
+- **The frame's address stays in the page's policy.** The web app decides to show the pause, and
+  a frame without a token shows nothing of ours.
+- **Its service account keeps its other rights.** A pause stops the app's own routes. The metrics
+  it may query as any service account are stopped by revoking its key.
+- **`mb connections test`, `mb actions can` and `mb apps verify` still run.** A person runs them
+  from the project's files, and they do not ask the stack.
+
 ## Left for a later step
 
 `mb apps try` and `preview`, and an app that trades the token for a session of its own.
