@@ -213,24 +213,39 @@ would leave what those rows may hold unrecorded, and a later run could flag colu
 that hold nothing. It therefore also judges a passed build whose copy or lake step
 failed.
 
-### D5. The copy is incremental: a run reads what changed
+### D5. The copy is incremental where the mart has a date
 
-No mart is read in full on every run because of how it is built. For each mart the step
-finds the smallest part that changed, reads that part, and leaves the rest of the
-restored lake as it is:
+The rule a project has to know is short: **a mart that is `incremental` and partitioned by
+a date is copied by its changed partitions. Every other mart is copied whole.**
 
-| Mart in this run | How the change is found | What is read |
-|---|---|---|
-| `incremental`, partitioned by a date or time column | three free metadata readings, below | the changed partitions |
-| `incremental` with a `unique_key`, not partitioned | BigQuery's `CHANGES` function, from D3's copy job to the end of the tests | the changed rows |
-| a full `table`, partitioned by a date or time column | a fingerprint per partition | the partitions whose fingerprint changed |
-| a full `table`, not partitioned | one fingerprint | nothing if it is the same, else all of it |
-| any mart under 256 MiB whose rows may have changed | not asked | all of it |
-| new, built in full, or with other columns, types or partitioning than the served lake's | nothing to compare with | all of it |
-| partitioned by an integer range or by ingestion time | treated as not partitioned | as its row above |
+| Mart in this run | What is read |
+|---|---|
+| `incremental`, partitioned by a date or time column, same columns as served | the partitions that changed |
+| everything else: a full `table`, no date partition, new, built in full, or other columns, types or partitioning than the served lake's | all of it |
 
-**The three readings** are a row count per partition, with BigQuery's modified time and
-logical bytes where it has them:
+`mb check` warns about a mart over 1 GiB that is copied whole, and names the two config keys
+that change it.
+
+**Which date.** The partition column is the row's own date, such as the order date or
+`created_at`. It says where a row lives. It does not have to say when the row changed,
+because BigQuery keeps that per partition. Filtering on a date column instead was
+considered:
+
+- `created_at` finds new rows and misses every later change to an old one;
+- `updated_at` finds changes and misses deleted rows, and a model has to carry it through
+  every join, where a change in a joined table does not move it;
+- unless the table is partitioned or clustered by that column, BigQuery scans every row to
+  answer the filter.
+
+A partition's record in BigQuery covers new, changed and deleted rows, whatever the model
+does. The price is that one changed row reads its whole partition again. If a project's
+changes spread thinly over many partitions, an `updated_at` column with a `unique_key`, or
+BigQuery's
+[`CHANGES`](https://docs.cloud.google.com/bigquery/docs/change-history) function, would read
+less. That waits for a project that needs it.
+
+**How a changed partition is found.** Three readings are compared, each a row count per
+partition, with BigQuery's modified time and logical bytes where it has them:
 
 1. the restored lake, which is what is served;
 2. BigQuery's table right after D3's copy job, from `INFORMATION_SCHEMA.PARTITIONS`;
@@ -240,22 +255,8 @@ A partition is read when 2 and 3 differ in any value, which means this run wrote
 when 1 and 2 differ in rows, which means the lake and BigQuery had drifted apart. A mart
 with `partition_expiration_days` does that. All three values are compared because Google
 says of the modified time that ["Modifications that involve record deletions might not be
-reflected"](https://docs.cloud.google.com/bigquery/docs/information-schema-partitions).
-
-**Changed rows.** Google describes
-[`CHANGES`](https://docs.cloud.google.com/bigquery/docs/change-history) as a way to keep a
-copy outside BigQuery. D3 turns `enable_change_history` on for the copied table before
-dbt runs. In the lake, every key that `CHANGES` returns is deleted, and the last row of
-each key that still exists is inserted. It does not work across multi-statement
-transactions or for more than a day; then, and for a mart without a `unique_key`, the
-mart counts as not partitioned and is compared by fingerprint.
-
-**Fingerprints.** One query per mart returns, per partition, the row count and a hash of
-all rows that does not depend on their order. Each run writes its own into
-`marts__<run>._mb_copied`, so the next run compares with the served run's, and the record
-is dropped with the dataset it describes. The query scans the table once, which costs
-the same as reading it (D7), and saves the transfer, the time and the rewrite of the
-lake.
+reflected"](https://docs.cloud.google.com/bigquery/docs/information-schema-partitions). No
+state is kept between runs.
 
 For a changed partition, the lake's rows in its range are deleted and the partition's
 rows inserted. For one that is gone, they are deleted. Rows with no date (`__NULL__`)
@@ -349,7 +350,7 @@ A stack that runs inside Google Cloud, in the dataset's location, pays for no tr
 any route.
 
 **Not with dlt.** The marts spec expected dlt here. Version 1.31.0 cannot replace one
-partition or apply changed rows by D5's comparison, and its DuckLake destination adds
+partition by D5's comparison, and its DuckLake destination adds
 dlt's own tables to the marts' lake. dlt still loads every source.
 
 ### D8. A limit on what one run copies
@@ -361,7 +362,7 @@ with `copy.over_limit`, naming the largest marts and their bytes. The default is
 the default: at the quota above, 50 GiB of query results take at least 7 minutes in a
 multi-region and 14 in a region.
 
-The bytes that fingerprints and copy queries scan are billed like dbt's own.
+The bytes that copy queries scan are billed like dbt's own.
 `max_bytes_billed_per_query` bounds each of them, and the project's daily limit counts
 them (D4).
 
@@ -574,7 +575,6 @@ clustering.
 - Login, dlt load, dbt build and the copy, from end to end.
 - That D5's comparison sees each of dbt's strategies (`merge`, `insert_overwrite`,
   `microbatch`), a delete alone, and nothing on an untouched partition.
-- That `CHANGES` works on a table made by a copy job, right after dbt's merge.
 - D7's prices, on a bill, and its four routes compared.
 - The roles in D11, and no more than them.
 
@@ -593,7 +593,7 @@ Each phase is reviewed on the feature branch before the next one starts.
 2. **Build there, serve here**, for BigQuery: D2, D3, D4, D6, D7, D8, D9 and D11, with
    whole-mart copies. At the end a chain on a fake or emulated BigQuery loads, builds,
    copies, publishes, answers through anfra and rolls back.
-3. **Incremental copies**, D5: changed partitions, then fingerprints, then changed rows.
+3. **Incremental copies**, D5.
 4. **Building part of a project**, D10.
 5. **The real account.** `stack/e2e_real` is rewritten for this setup. A maintainer runs
    it. It needs a disposable BigQuery project with billing on, a service account with
@@ -605,7 +605,7 @@ Each phase is reviewed on the feature branch before the next one starts.
 8. **The merge.** One pull request to `main`, when a maintainer says so.
 
 The parts of phase 5 that need no code come first, as soon as an account exists: D7's four
-routes, and what copy jobs, `INFORMATION_SCHEMA.PARTITIONS` and `CHANGES` do. Phase 2 is
+routes, and what copy jobs and `INFORMATION_SCHEMA.PARTITIONS` do. Phase 2 is
 built on what they show.
 
 Snowflake's half is not in this branch.
@@ -642,8 +642,6 @@ On real Postgres, a real DuckLake and real dbt where dbt runs:
 - D16: a project with a pipeline, an incremental mart and a rollback moves from BigQuery to
   DuckDB. Its pages answer throughout, no source row is loaded twice, and `--compare` finds
   a mart that was changed on purpose.
-- An unchanged full table is not copied again, and a changed row in a mart without
-  partitions is copied alone.
 - A chain with an incremental mart, twice: the second run adds to the first, and copies
   only what changed.
 - After a failed test, a failed copy and a rollback, the next run starts from the served
@@ -667,8 +665,8 @@ On real Postgres, a real DuckLake and real dbt where dbt runs:
 
 - A project's marts no longer fit the server's disk, or a night's changes no longer
   copy in time. Then read an open table format in place, or grow the serving side.
-- dlt copies tables between destinations by partition or by changed rows. Then the step can
-  go.
+- dlt copies tables between destinations by partition. Then the step can go.
+- A project changes a few rows in many partitions each night. Then D5 reads changed rows.
 - Google starts to charge for the transfer of query results. Then the bucket is the
   default.
 - BigQuery lifts the limit on clone chains. Then D3 clones and stores less.
