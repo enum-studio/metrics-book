@@ -66,7 +66,15 @@ without an `entity`. So such an action says one of two things:
 The core holds what may be typed, and the service must apply the value: a service that
 ignores the market it is sent lists every market. So a `within` counts only where its value
 is sent. A `GET` and a `DELETE` send no body, so there the field stands in the
-operation's path, as in `path: /markets/{market}/products`.
+operation's path, as in `path: /markets/{market}/products`. A `read` with an `entity` sends
+its row in the same way: `{entity_key}` in the path of a `GET`, or a `within`. This is asked
+of every operation under `uses`.
+
+A handler builds its own requests, so the sender asks at each call instead. In a create or a
+read without `unscoped`, each call carries every value typed in a field with `within`, or
+the row's key: whole, in its path, query or body, under any name. A field's own name holds
+that value and no other. A call without it ends the run (`call_scope` in `mb actions test`).
+Where one of the calls needs none, such as a list of categories, say `unscoped`.
 
 `mb check` refuses one with neither (`actions.unscoped`). Where the rows of a create's
 `entity` are narrowed by several values, each needs its `within`.
@@ -156,7 +164,8 @@ Syncs and other sends wait while a handler runs, so keep it short. An answer is 
 
 **A test is required** (`actions.handler_untested`). It gives the answers and says what
 must be sent and come back. `mb actions test add_product` runs it, sends nothing and reads
-no secret. `mb check` does not run it.
+no secret. `mb check` runs it too when the action, its handler or a connection it calls
+changed.
 
 ```yaml
 # tests/actions/add_product.yml

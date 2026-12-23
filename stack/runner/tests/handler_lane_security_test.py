@@ -317,6 +317,24 @@ def test_a_read_whose_handler_calls_a_write_sends_nothing(
     assert transport.requests == []
 
 
+def test_a_read_whose_handler_asks_about_another_row_sends_nothing(
+    tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for asked, status in (("'other'", "failed"), ("action.entity_key", "done")):
+        root = crm(
+            tmp_path / status,
+            f"call('find', query={{'id': {asked}}})\nreturn action.done()",
+            does="read",
+            uses=["find"],
+        )
+        answers(monkeypatch, (200, b""))
+        row, _, run = ran(keeping, root)
+        assert row[0] == status
+        assert run is not None
+        assert run["cause"] == (None if status == "done" else "call_refused")
+    assert [target for _, target, *_ in transport.requests] == ["/tasks?id=entity"]
+
+
 def test_a_fifth_connection_sends_nothing(
     tmp_path: Path, keeping, transport: Receiver
 ) -> None:
@@ -516,7 +534,11 @@ def test_a_lost_answer_is_unreachable_for_a_handler_that_only_reads(
     tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = crm(
-        tmp_path, "call('find')\nreturn action.done()", does="read", uses=["find"]
+        tmp_path,
+        "call('find')\nreturn action.done()",
+        does="read",
+        uses=["find"],
+        unscoped="The tasks are the same for everyone.",
     )
     answers(monkeypatch, None)
     row, _, run = ran(keeping, root)
@@ -578,6 +600,7 @@ def test_an_answer_over_the_limit_ends_the_run(
         "return action.done(size=len(call('find').text))",
         does="read",
         uses=["find"],
+        unscoped="The tasks are the same for everyone.",
         result=[{"name": "size", "type": "number"}],
     )
     answers(monkeypatch, (200, b"x" * (limit + 1)))
@@ -688,6 +711,7 @@ def test_a_401_to_a_new_token_is_not_asked_again(
         "return action.fail(str(call('search', json={}).status))",
         does="read",
         uses=["search"],
+        unscoped="The tasks are the same for everyone.",
     )
     service.answers = Turns(401)
     assert ran(keeping, root, SIGN_IN)[0][0] == "failed"

@@ -28,6 +28,7 @@ from metrics_book.project.writes import WriteDefinition, read_writes
 from metrics_book.semantic_rules.terms import read_document
 from metrics_book.semantic_rules.writes import connection_findings, schema_findings
 
+TESTS = "tests/connections"
 _JWT = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]+")
 _MISSING = object()
 
@@ -51,7 +52,7 @@ class ConnectionTest:
 
 def run_connection_tests(root: Path, name: str) -> tuple[ConnectionTest, ...]:
     definition = _connection(root, name)
-    relative = f"tests/connections/{name}.yml"
+    relative = f"{TESTS}/{name}.yml"
     path = safe_input(root, relative, optional=True)
     if not path.is_file():
         raise refuse(

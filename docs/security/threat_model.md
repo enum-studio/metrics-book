@@ -12743,14 +12743,25 @@ The child also refuses a create that names a row and an update that names none. 
 action that declares a `result` gets the body of a 2xx answer inside the child only:
 `action_result.py` keeps the declared columns in their types, at most 1,000 rows of an
 answer of at most 64 KiB (1 MiB once every empty cell is written out; a handler's result
-is at most 1 MiB too), and takes out the run's secrets, its token, the header values made from them, the token in a secret URL, a
+is at most 1 MiB too), and takes out the run's secrets, its token, the header values made from them, the token in a secret URL (below), a
 signing key without its `whsec_` and their base64 and URL-encoded forms. An answer that breaks a rule is refused whole, and
 the reason names no value. The database cannot keep a result yet, and the api serves no
 create, read, result or `within` until it checks them, so none of this reaches a person
 today. What remains: a read over a call that changes something, `reads: true` on a POST or
 a GET that is not one, is a reviewed file's mistake. So is a service that ignores the
-value of a `within`: the core holds only what may be typed.
+value of a `within`: the core holds only what may be typed. A handler's call that carries
+neither the typed value nor the row's key is refused in the child
+(`handlers/host.py`, `check_scope`), but one that carries it and another market under a name
+of its own is not.
 Proofs: `action_kinds_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`.
+
+Nobody says which part of a secret URL is its token, so `_address_tokens` in
+`connection_operations.py` works it out: a value whose name ends in token, key, sig,
+signature, secret or password, or is `code`, always; and any other part of 6 characters with a
+letter and a digit, of 8 with a digit, or of 16. Parts are cut at `/ & ; .` and judged as they
+read decoded. A day, a time, a sentence and a number under 12 digits stay, or a result would
+lose its own values. What remains: a token of up to 15 letters without a digit, or of up to
+11 digits, under a name that does not say so. The whole address is taken out in every case.
 
 **The boundary moved on 23 December 2026: project code runs beside the action child.**
 An action's handler (`handlers/<name>.py`) chooses several calls. It runs in a process of
@@ -12799,7 +12810,8 @@ What it does not hold against:
 - **Time and memory.** A handler can use its whole time and 512 MiB. The lane serves one run
   at a time, so syncs and other sends wait for it, at most for its `timeout_seconds` and a
   few seconds more.
-- **A developer's own machine.** `mb actions test` starts the same process with an empty
+- **A developer's own machine.** `mb actions test`, and `mb check` for a change that touches
+  the handler, starts the same process with an empty
   environment. On macOS there is no filter, only the interpreter's audit hook, which hostile
   code can get around. It then runs as the person who started it.
 

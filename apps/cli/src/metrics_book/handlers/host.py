@@ -6,10 +6,12 @@ within the action's own time and calls, in one of three ways: done, failed, or u
 when something may have been written and nobody can say how the action stands.
 """
 
+import json
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from urllib.parse import parse_qs
 
 from metrics_book.handlers.protocol import (
     Channel,
@@ -155,6 +157,58 @@ def handler_call(declared: DeclaredAction, message: Mapping[str, Any]) -> Handle
     return HandlerCall(found, path, tuple(pairs), content, body)
 
 
+def _carried(name: str, value: Any) -> Iterator[tuple[str, str]]:
+    """Each value of a call with the name it stands under, however deep."""
+    if isinstance(value, dict):
+        for key, each in value.items():
+            yield from _carried(str(key), each)
+    elif isinstance(value, list):
+        for each in value:
+            yield from _carried(name, each)
+    elif value is not None:
+        yield name, str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def check_scope(
+    declared: DeclaredAction, action: Mapping[str, Any], call: HandlerCall
+) -> None:
+    """Refuse a call of a create or a read that leaves out what narrows it.
+
+    A handler builds its requests itself, so no check of the files can tell. Each call
+    carries every value typed in a field with `within`, or the key of the action's row,
+    under any name. Where it uses the field's own name, it holds that value and no
+    other. What the service makes of it, and what a handler hides, this cannot know.
+    """
+    if declared.scope is None:
+        return
+    try:
+        body = (
+            json.loads(call.body)
+            if call.content == "json"
+            else parse_qs(call.body.decode(), keep_blank_values=True)
+        )
+        pairs = [*_carried("", call.path), *call.query, *_carried("", body)]
+    except (ValueError, RecursionError):
+        raise CallRefusedError("call_body") from None
+    sent = {value for _, value in pairs}
+    typed = {
+        "entity_key": action["entity_key"],
+        **{
+            name: action["fields"].get(name) for each in declared.scope for name in each
+        },
+    }
+    held = {
+        name: str(value) for name, value in typed.items() if value not in (None, "")
+    }
+    if any(name in held and value != held[name] for name, value in pairs):
+        raise CallRefusedError("call_scope")
+    within = bool(declared.scope) and all(
+        any(held.get(name) in sent for name in each) for each in declared.scope
+    )
+    if not within and held.get("entity_key") not in sent:
+        raise CallRefusedError("call_scope")
+
+
 def run_handler(
     channel: Channel,
     declared: DeclaredAction,
@@ -203,6 +257,7 @@ def run_handler(
                     return ended("call_limit", "request_refused")
                 try:
                     call = handler_call(declared, message)
+                    check_scope(declared, action, call)
                 except Exception as error:
                     # A name of a rule. A file that no longer reads names itself. An
                     # earlier call may have written, so nothing may leave here.

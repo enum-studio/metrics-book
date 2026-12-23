@@ -372,21 +372,74 @@ def _url_target(origin: str, value: str) -> str:
     return (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
 
 
+# A name in an address that says its value is the secret, such as access_token.
+_SECRET_NAME = re.compile(
+    r"(?:token|key|sig|signature|secret|password|passwd|pwd)$|^code$", re.IGNORECASE
+)
+_CLOCK = r"[0-9]{2}:?[0-9]{2}(?::?[0-9]{2}(?:\.[0-9]+)?)?"
+# A day, a time, both, or a short number. None is a token, and a result has many.
+_ORDINARY_VALUE = re.compile(
+    rf"[0-9]{{1,11}}|{_CLOCK}|[0-9]{{4}}-?[0-9]{{2}}-?[0-9]{{2}}"
+    rf"(?:[T ]{_CLOCK}(?:Z|[+-][0-9]{{2}}:?[0-9]{{2}})?)?"
+)
+
+
+def _is_words(text: str) -> bool:
+    """A sentence, such as `a new order came`: only short words, and more than one."""
+    words = [word.strip(",.!?:'\"()") for word in text.split()]
+    return len(words) > 1 and all(
+        not word
+        or word.isdecimal()
+        or (
+            word.isalpha() and len(word) < 16 and (word[1:].islower() or word.isupper())
+        )
+        for word in words
+        if len(word) != 1
+    )
+
+
+def _is_token(written: str) -> bool:
+    """Whether a part of a secret address looks like its token. Judged as it reads
+    once decoded: `%20` puts no digit in it."""
+    if any(map(_is_words, (unquote(written), unquote_plus(written)))):
+        return False
+    part = unquote(written)
+    if _ORDINARY_VALUE.fullmatch(part):
+        return False
+    digit = any(map(str.isdecimal, part))
+    return (
+        len(part) >= 16
+        or (len(part) >= 8 and digit)
+        or (len(part) >= 6 and digit and any(map(str.isalpha, part)))
+    )
+
+
 def _address_tokens(target: str) -> list[str]:
-    """The parts of a secret URL that can be its token, as written and decoded.
-    A plain word of the path, such as `services`, is none."""
+    """What of a secret URL an answer may show without the rest: the parts that can
+    be its token, as written and decoded, and the address without its last slash. A
+    plain word of the path, such as `services`, is none."""
     path, _, query = target.partition("?")
-    parts = path.split("/")
-    parts += [each.partition("=")[2] or each for each in query.split("&")]
-    # Some services write a public id before the token: /bot123:<token>.
-    parts += [part.rpartition(":")[2] for part in parts]
-    tokens = [
-        form
-        for part in parts
-        if len(part) >= 16 or (len(part) >= 8 and re.search(r"[0-9]", part))
-        for form in (part, unquote(part), unquote_plus(part))
-    ]
-    return list(dict.fromkeys(tokens))
+    found = []
+    if path.endswith("/") and path != "/":
+        found.append(path[:-1] + (f"?{query}" if query else ""))
+    tokens: list[str] = []
+    for written in (*path.split("/"), *query.split("&")):
+        for piece in (written, *written.split(";")):
+            name, named, value = piece.partition("=")
+            # The = at the end of a base64 text names nothing.
+            if not named or not value.strip("="):
+                value = piece
+            elif _SECRET_NAME.search(unquote_plus(name)):
+                # Its name says what it is, so it need not look like it.
+                tokens.append(value)
+            for text in (value, unquote(value), unquote_plus(value)):
+                parts = [text, text.rstrip("="), *re.split(r"[.;\s]", text)]
+                # Some services write a public id before the token: /bot123:<token>.
+                parts += [part.rpartition(":")[2] for part in parts]
+                tokens += filter(_is_token, parts)
+    for token in tokens:
+        found += (token, unquote(token), unquote_plus(token))
+    return list(dict.fromkeys(found))
 
 
 @dataclass(frozen=True)

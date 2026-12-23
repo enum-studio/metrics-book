@@ -67,6 +67,24 @@ def action_uses(document: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
     return tuple(dict.fromkeys(pairs))
 
 
+def action_scope(document: Mapping[str, Any]) -> tuple[tuple[str, ...], ...] | None:
+    """What each call of a create or a read has to carry, or None where its file asks
+    for nothing: the fields that hold a person's own values, one group for each
+    `within`. Without any, a read carries the key of the row it starts from."""
+    does = document.get("does")
+    if does not in ("create", "read") or "unscoped" in document:
+        return None
+    groups: dict[str, list[str]] = {}
+    for each in document["fields"]:
+        if "within" in each:
+            groups.setdefault(each["within"], []).append(each["name"])
+    if does == "create" and "entity" in document and not groups:
+        # Only the project's row rules can tell that this one needs a value, and
+        # `mb check` asks them.
+        return None
+    return tuple(map(tuple, groups.values()))
+
+
 def _declared_operation(
     connections: Mapping[str, Mapping[str, Any]], connection: str, operation: str
 ) -> Mapping[str, Any] | None:
@@ -174,6 +192,7 @@ def handler_digest(
         [".".join(pair) for pair in action_uses(document)],
         list(operations),
         document.get("result"),
+        action_scope(document),
         vars(ActionLimits.of(document)),
     ]
     text = json.dumps(
@@ -198,6 +217,7 @@ class DeclaredAction:
     result: tuple[Mapping[str, Any], ...]
     connections: tuple[str, ...]
     limits: ActionLimits = ActionLimits()
+    scope: tuple[tuple[str, ...], ...] | None = None
     # Both set for an action with a handler, and only there.
     handler: Handler | None = None
     digest: str = ""
@@ -236,6 +256,7 @@ def load_declared_action(root: Path, name: str) -> DeclaredAction:
         tuple(document.get("result", ())),
         connections,
         ActionLimits.of(document),
+        action_scope(document),
     )
     if "handler" not in document["target"]:
         return declared

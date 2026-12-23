@@ -83,7 +83,15 @@ exist. That is the safe side of a rule nothing asks yet.
   lets a `read` use a `GET` that changes something.
 - **`within` holds what is typed, and the service must apply it.** It counts for
   `actions.unscoped` only where the value is sent: in the path of a `GET` or a `DELETE`,
-  in the path or the body of any other.
+  in the path or the body of any other. A `read` of a row needs the row's key sent in the
+  same way, or a `within`. Both are asked of every operation under `uses`.
+- **A handler builds its own requests,** so no file can tell what they carry. The sender
+  asks at each call of a create or a read without `unscoped`: every value typed in a field
+  with `within`, or the row's key, is in the call, whole and under any name, and what stands
+  under the field's own name is that value. Another call is refused and ends the run. It
+  cannot tell whether the service applies the value, nor stop a handler that adds another
+  market under a name of its own. Review does. An update or a delete is not asked: it has
+  its row, and often looks things up by other keys.
 - **A result is refused whole** when a column is not declared, a value has another type or
   there are more than 1,000 rows, or the answer is over the sender's 64 KiB. A cut list would read as the full one.
 - **No row is `entity_key: null`,** in the pending row, in the digest and in the body the
@@ -255,8 +263,8 @@ answers before passing them on.
 
 ## Testing an action
 
-Whoever writes an action writes its tests, in git beside it. `mb check` asks for the
-file of an action with a handler, and does not run it, as with a connection's test. A test gives the input and the destination's answers, and says what
+Whoever writes an action writes its tests, in git beside it, and `mb check`
+runs them. A test gives the input and the destination's answers, and says what
 must be sent and what must come back:
 
 ```yaml
@@ -280,8 +288,10 @@ result outside `result`, fails the test as it would fail for real. An action
 with a handler and no test fails `mb check`. For an action with `operation:`,
 `mb connections test` shows the request.
 
-`mb actions test NAME` runs one action's tests and prints every request. A
-test proves the handler against the answers its author wrote, not that the
+`mb actions test NAME` runs one action's tests and prints every request. `mb check` runs
+the same function, and that of `mb connections test`, for what a change touches: a
+connection's own test, and the test of each action whose handler, file or connection
+changed (`outbound_tests`). A test proves the handler against the answers its author wrote, not that the
 destination really answers that way.
 
 ## Later: the row's own columns

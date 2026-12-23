@@ -640,6 +640,36 @@ def test_a_signing_key_leaves_no_cell_without_its_label() -> None:
             ["ab%2Bcd%3D12345678", "ab+cd=12345678"],
             ["run", "1.0"],
         ),
+        # Six characters are enough where a letter and a digit are among them.
+        ("/hooks/ab12cd/", ["ab12cd", "/hooks/ab12cd"], ["hooks", "ab12"]),
+        ("/run/?a=b1c2d3", ["b1c2d3", "/run?a=b1c2d3"], ["run"]),
+        # Its name says that it is one, whatever it looks like.
+        (
+            "/run?access_token=qwerty&code=wxyz&sig=1234&user=somebody",
+            ["qwerty", "wxyz", "1234"],
+            ["somebody", "access_token"],
+        ),
+        (
+            "/run;key=abcd;v=2/head.pay1oad.s1gnature",
+            ["abcd", "pay1oad", "s1gnature", "head.pay1oad.s1gnature"],
+            ["head", "run"],
+        ),
+        ("/bot12%3AAb1cde/go", ["bot12%3AAb1cde", "bot12:Ab1cde", "Ab1cde"], ["bot12"]),
+        ("/run?ab+cd1234efgh5678", ["ab+cd1234efgh5678", "cd1234efgh5678"], ["run"]),
+        ("/run/123456789012", ["123456789012"], ["12345678901"]),
+        # Judged as it reads decoded, where %20 is no digit and a day is a day.
+        (
+            "/new/order?text=a%20new%20order%20came&more=a+new+order+came"
+            "&sv=2026-01-01&se=2026-01-01T10%3A30%3A00Z&day=20260101&n=1234567",
+            [],
+            [
+                "a new order came",
+                "2026-01-01",
+                "2026-01-01T10:30:00Z",
+                "20260101",
+                "1234567",
+            ],
+        ),
     ],
 )
 def test_the_token_in_a_secret_url_leaves_no_cell(
@@ -660,7 +690,7 @@ def test_the_token_in_a_secret_url_leaves_no_cell(
     )
     carried = operation.sent_credentials(secrets, headers, None)
     rows = read([{"id": f"<{token}>"} for token in tokens], carried)
-    assert {row["id"] for row in rows} == {"<[redacted]>"}
+    assert {row["id"] for row in rows} <= {"<[redacted]>"}
     # The plain words around it are no secret.
     assert [row["id"] for row in read([{"id": w} for w in words], carried)] == words
 

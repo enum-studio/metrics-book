@@ -960,7 +960,9 @@ def check_writes(
             )
 
     def check_scope(
-        d: WriteDefinition, does: str | None, operation: dict[str, Any] | None
+        d: WriteDefinition,
+        does: str | None,
+        operations: dict[str, dict[str, dict[str, Any]]],
     ) -> None:
         """What a create or a read reaches is narrowed, or the file says why not."""
         doc = d.document
@@ -983,16 +985,51 @@ def check_writes(
                 )
         if does not in ("create", "read") or "unscoped" in doc:
             return
-        # A GET and a DELETE carry no body, so only what is in their path is sent.
-        # A value the service never gets narrows nothing there.
-        # A handler has no operation of its own: it chooses what each call carries.
-        method = "POST" if operation is None else operation["method"]
-        path = "" if operation is None else operation.get("path", "")
+        entity = doc.get("entity")
+        ruled: set[str] = set()
+        if does == "create" and entity in dimensions:
+            field = dimensions[entity]
+            owner = field.model or field.owner
+            ruled = {
+                attribute
+                for b in datasets.values()
+                if b.name == field.owner or owner in b.models
+                for _, attribute in b.row_rules
+            }
+        if "handler" in doc["target"]:
+            # It builds each request itself, so the sender asks of each call what is
+            # asked of an operation here (`metrics_book.handlers.host.check_scope`).
+            reached: list[dict[str, Any] | None] = [None]
+        else:
+            # One that is not there is named by check_uses.
+            reached = [
+                entry
+                for connection, name in action_uses(doc)
+                if (entry := operations.get(connection, {}).get(name)) is not None
+            ]
+        for operation in reached:
+            check_reach(d, does, operation, within, ruled)
+
+    def check_reach(
+        d: WriteDefinition,
+        does: str,
+        operation: dict[str, Any] | None,
+        within: dict[str, str],
+        ruled: set[str],
+    ) -> None:
+        """One operation, or a handler's calls as far as the file can tell."""
+        doc = d.document
+        entity = doc.get("entity")
+        method = operation["method"] if operation else ""
+        path = operation.get("path", "") if operation else ""
+
+        def is_sent(name: str) -> bool:
+            # A GET and a DELETE carry no body, so only what is in their path is sent.
+            # A value the service never gets narrows nothing there.
+            return method not in ("GET", "DELETE") or f"{{{name}}}" in path
+
         sent = {
-            f["within"]
-            for f in doc["fields"]
-            if "within" in f
-            and (method not in ("GET", "DELETE") or f"{{{f['name']}}}" in path)
+            f["within"] for f in doc["fields"] if "within" in f and is_sent(f["name"])
         }
 
         def narrow(attribute: str, otherwise: str) -> str:
@@ -1005,7 +1042,6 @@ def check_writes(
                 "unscoped: <why everyone with the role may>."
             )
 
-        entity = doc.get("entity")
         if entity is None:
             if not sent:
                 attribute = min(within or assigned, default="<assigned value>")
@@ -1022,29 +1058,32 @@ def check_writes(
                         "unscoped: <why everyone with the role may>.",
                     ),
                 )
-        elif does == "create" and entity in dimensions:
-            field = dimensions[entity]
-            owner = field.model or field.owner
-            ruled = {
-                attribute
-                for b in datasets.values()
-                if b.name == field.owner or owner in b.models
-                for _, attribute in b.row_rules
-            }
-            for attribute in sorted(ruled - sent):
-                refuse(
-                    d,
-                    "unscoped",
-                    "entity",
-                    entity,
-                    f"The rows of {entity} are narrowed by {attribute}, and a new "
-                    "one has no row to check yet",
-                    narrow(
-                        attribute,
-                        f"Add within: {attribute} to the field that holds it, or "
-                        "unscoped: <why everyone with the role may>.",
-                    ),
-                )
+        elif does == "read" and operation and not sent and not is_sent("entity_key"):
+            refuse(
+                d,
+                "unscoped",
+                "entity",
+                entity,
+                f"{method} sends no body, so {operation['operation']} never gets the "
+                "key of the row the person may see, and can answer about any other",
+                f"Put {{entity_key}} in the path of {operation['operation']}, or a "
+                "field with within, or say "
+                "unscoped: <why everyone with the role may>.",
+            )
+        for attribute in sorted(ruled - sent):
+            refuse(
+                d,
+                "unscoped",
+                "entity",
+                entity,
+                f"The rows of {entity} are narrowed by {attribute}, and a new "
+                "one has no row to check yet",
+                narrow(
+                    attribute,
+                    f"Add within: {attribute} to the field that holds it, or "
+                    "unscoped: <why everyone with the role may>.",
+                ),
+            )
 
     def check_result(d: WriteDefinition) -> None:
         given = [result["name"] for result in d.document.get("result", [])]
@@ -1240,7 +1279,7 @@ def check_writes(
                     "confirm: true",
                 )
             check_uses(d, does, operations)
-            check_scope(d, does, operation)
+            check_scope(d, does, operations)
             check_result(d)
             if handled:
                 check_handler(d)

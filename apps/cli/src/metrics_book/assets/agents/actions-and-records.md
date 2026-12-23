@@ -50,13 +50,14 @@ uses only a `GET`, or a `POST` with `reads: true` in the connection
 (`actions.read_writes`). A `create`, or a `read` without an `entity`, starts from no row, so a
 field says `within: <assigned value>` or the action says `unscoped: <why>`
 (`actions.unscoped`). The service must apply that value, so over a `GET` or a `DELETE` the
-field stands in the path. `uses` lists every operation it may call, and `result` declares
+field stands in the path, and so does `{entity_key}` for a read of a row. `uses` lists every operation it may call, and `result` declares
 what it gives back: a table is at most 1,000 rows, from an answer of at most 64 KiB
 without a handler. An action that takes several calls names a handler,
 `target: {connection: shop, handler: add_product}`: `handlers/add_product.py` with
 `def run(action, call)`. It has no network, file, environment or secret, and imports only
 modules that compute. Write `tests/actions/<name>.yml` with made-up answers and run
-`mb actions test <name>`, which sends nothing. `mb help actions` has each with an example.
+`mb actions test <name>`, which sends nothing. `mb check` runs both kinds of test for what
+a change touches. `mb help actions` has each with an example.
 Creates, reads, results, `within` and handlers are checked and not run yet.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack

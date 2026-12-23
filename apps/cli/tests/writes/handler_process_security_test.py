@@ -40,7 +40,11 @@ def ending(root: Path) -> dict[str, Any]:
 
 
 def drive(
-    root: Path, *, seconds: float = 20, answer: str | None = "{}"
+    root: Path,
+    *,
+    seconds: float = 20,
+    answer: str | None = "{}",
+    action: dict[str, Any] | None = None,
 ) -> tuple[HandlerEnding, list[HandlerCall]]:
     """One run against a service that answers every call the same."""
     calls: list[HandlerCall] = []
@@ -55,7 +59,7 @@ def drive(
         ended = run_handler(
             channel,
             load_declared_action(root, NAME),
-            ACTION,
+            {**ACTION, **(action or {})},
             send=send,
             finish=lambda values: values,
             deadline=time.monotonic() + seconds,
@@ -260,6 +264,113 @@ def test_a_call_the_files_do_not_allow_ends_the_run(declared: Path, asked: str) 
     assert (ended.cause, calls) == ("call_refused", [])
 
 
+MARKET = {
+    "name": "market",
+    "type": "choice",
+    "options": ["DK", "SE"],
+    "within": "markets",
+    "required": True,
+}
+BRAND = {**MARKET, "name": "brand", "options": ["A", "B"], "within": "brands"}
+
+
+@pytest.mark.parametrize(
+    "asked,passes",
+    [
+        ("call('find', query={'market': 'DK'})", True),
+        ("call('find', query={'where': ['x', 'DK']})", True),
+        ("call('create_task', json={'a': [{'country': 'DK'}]})", True),
+        ("call('create_task', form={'country': 'DK'})", True),
+        # Left out, another one, or beside another one under the field's own name.
+        ("call('find')", False),
+        ("call('find', query={'market': 'SE'})", False),
+        ("call('find', query={'q': 'in DK'})", False),
+        ("call('find', query={'market': ['DK', 'SE']})", False),
+        ("call('create_task', json={'market': 'SE', 'note': 'DK'})", False),
+        ("call('create_task', json={'a': {'market': ['SE', 'DK']}})", False),
+        ("call('create_task', form={'market': 'SE', 'note': 'DK'})", False),
+        ("call('create_task', json={'DK': 1})", False),
+        ("call('create_task', json=None)", False),
+    ],
+)
+def test_each_call_of_a_create_carries_what_narrows_it(
+    declared: Path, asked: str, passes: bool
+) -> None:
+    changes: dict[str, Any] = {"does": "create", "entity": None, "fields": [MARKET]}
+    body = f"{asked}\nreturn action.done()"
+    handler_action(declared, body, **changes)
+    typed = {"entity_key": None, "fields": {"market": "DK"}}
+    ended, calls = drive(declared, action=typed)
+    assert (ended.status, len(calls)) == (("done", 1) if passes else ("failed", 0))
+    assert ended.cause == (None if passes else "call_refused")
+    # After a call that may have written, a refused one leaves that open.
+    if not passes:
+        first = "call('create_task', json={'market': 'DK'})\n"
+        handler_action(declared, first + body, **changes)
+        ended, calls = drive(declared, action=typed)
+        assert (ended.status, ended.cause, len(calls)) == ("unknown", "call_refused", 1)
+    handler_action(
+        declared,
+        body,
+        **changes,
+        unscoped="The tasks are the same for every market.",
+    )
+    assert drive(declared, action=typed)[0].status == "done"
+
+
+@pytest.mark.parametrize("given", [None, "", "SE"])
+def test_a_value_that_was_not_typed_narrows_no_call(
+    declared: Path, given: str | None
+) -> None:
+    handler_action(
+        declared,
+        "call('create_task', json={'market': 'DK', 'brand': '', 'b': None})\n"
+        "return action.done()",
+        does="create",
+        entity=None,
+        fields=[MARKET],
+    )
+    ended, calls = drive(
+        declared, action={"entity_key": None, "fields": {"market": given}}
+    )
+    assert (ended.cause, calls) == ("call_refused", [])
+
+
+def test_each_call_carries_every_value_that_narrows_it(declared: Path) -> None:
+    for query, passes in (("'m': 'DK', 'b': 'A'", True), ("'m': 'DK'", False)):
+        handler_action(
+            declared,
+            f"call('find', query={{{query}}})\nreturn action.done()",
+            does="create",
+            fields=[MARKET, BRAND],
+        )
+        typed = {"market": "DK", "brand": "A"}
+        ended, _ = drive(declared, action={"entity_key": None, "fields": typed})
+        assert ended.status == ("done" if passes else "failed")
+
+
+@pytest.mark.parametrize(
+    "asked,passes",
+    [
+        ("call('find', query={'id': action.entity_key})", True),
+        ("call('find', query={'id': 1001})", True),
+        ("call('find')", False),
+        ("call('find', query={'id': '1002'})", False),
+        ("call('find', query={'entity_key': '1002', 'id': '1001'})", False),
+    ],
+)
+def test_each_call_of_a_read_carries_the_row_it_starts_from(
+    declared: Path, asked: str, passes: bool
+) -> None:
+    body = f"{asked}\nreturn action.done()"
+    handler_action(declared, body, does="read", uses=["crm.find"])
+    ended, calls = drive(declared)
+    assert (ended.status, len(calls)) == (("done", 1) if passes else ("failed", 0))
+    # An update has its row, and calls what it needs around it.
+    handler_action(declared, body)
+    assert drive(declared)[0].status == "done"
+
+
 def test_the_number_of_calls_is_bounded(declared: Path) -> None:
     handler_action(declared, "while True: call('find')", limits={"calls": 3})
     ended, calls = drive(declared)
@@ -288,7 +399,11 @@ def test_a_write_without_an_answer_is_unknown_and_never_repeated(
     ended, _ = drive(declared, answer=None)
     assert (ended.status, ended.reason) == ("unknown", "sender_failed")
     handler_action(
-        declared, "call('find')\nreturn action.done()", does="read", uses=["crm.find"]
+        declared,
+        "call('find')\nreturn action.done()",
+        does="read",
+        uses=["crm.find"],
+        unscoped="The tasks are the same for every market.",
     )
     ended, _ = drive(declared, answer=None)
     assert (ended.status, ended.reason) == ("failed", "destination_unavailable")

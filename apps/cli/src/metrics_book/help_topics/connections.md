@@ -99,7 +99,8 @@ signed token as a Bearer to get another, as a GitHub App does.
 
 `tests/connections/<name>.yml` gives made-up secrets of at least 8 characters, a time
 and a send id, and says what must leave. `mb connections test shop` builds the requests
-as the sender does, sends nothing and shows each secret as its name.
+as the sender does, sends nothing and shows each secret as its name. `mb check` runs the
+test when it or its connection changed.
 
 ```yaml
 # tests/connections/shop.yml

@@ -70,7 +70,7 @@ def test_a_read_that_reaches_a_write_is_refused(declared: Path, method: str) -> 
 
 def test_a_read_uses_a_get_or_a_post_that_says_it_reads(declared: Path) -> None:
     action(declared, does="read")
-    operation(declared, "GET")
+    operation(declared, "GET", path="/tasks/{entity_key}")
     assert codes(declared) == []
     operation(declared, "POST", reads=True)
     assert codes(declared) == []
@@ -85,8 +85,8 @@ def test_only_a_post_says_that_it_reads(declared: Path, method: str) -> None:
 def test_uses_opens_no_write_and_no_second_connection(declared: Path) -> None:
     crm = declarations()["connections/crm.yml"]
     crm["allow"] = [
-        {"operation": "create_task", "method": "GET", "path": "/tasks"},
-        {"operation": "remove", "method": "DELETE", "path": "/tasks"},
+        {"operation": "create_task", "method": "GET", "path": "/tasks/{entity_key}"},
+        {"operation": "remove", "method": "DELETE", "path": "/tasks/{entity_key}"},
     ]
     write(declared, "connections/crm.yml", crm)
     books = {
@@ -155,6 +155,56 @@ def test_a_value_in_the_body_reaches_the_service(declared: Path, does: str) -> N
     assert codes(declared, "markets") == []
 
 
+def test_a_read_of_a_row_sends_which_row_it_is(declared: Path) -> None:
+    operation(declared, "GET")
+    action(declared, does="read")
+    [problem] = found(declared, "markets")
+    assert (problem.code, problem.field) == ("actions.unscoped", "entity")
+    assert "{entity_key} in the path of create_task" in problem.suggestion
+    # A within that the path leaves out reaches the service no more than the key.
+    action(declared, does="read", fields=[MARKET])
+    assert codes(declared, "markets") == ["actions.unscoped"]
+    operation(declared, "GET", path="/tasks/{market}")
+    assert codes(declared, "markets") == []
+    action(declared, does="read")
+    operation(declared, "GET", path="/tasks/{entity_key}")
+    assert codes(declared, "markets") == []
+    # The body of a POST has the key.
+    operation(declared, "POST", reads=True)
+    assert codes(declared, "markets") == []
+    operation(declared, "GET")
+    action(declared, does="read", unscoped=WHY)
+    assert codes(declared, "markets") == []
+
+
+@pytest.mark.parametrize(
+    "does,entity,path",
+    [
+        ("read", ENTITY, "/tasks/{entity_key}"),
+        ("read", None, "/tasks/{market}"),
+        ("create", ENTITY, "/tasks/{market}"),
+        ("create", None, "/tasks/{market}"),
+    ],
+)
+def test_every_operation_under_uses_is_narrowed_and_not_the_target_alone(
+    declared: Path, does: str, entity: str | None, path: str
+) -> None:
+    crm = declarations()["connections/crm.yml"]
+    target = {"operation": "create_task", "method": "GET", "path": path}
+    more = {"operation": "more", "method": "GET", "path": "/more"}
+    crm["allow"] = [target, more]
+    write(declared, "connections/crm.yml", crm)
+    fields = [MARKET] if "market" in path else []
+    changes: dict[str, Any] = {"does": does, "entity": entity, "fields": fields}
+    action(declared, **changes)
+    assert codes(declared, "markets") == []
+    action(declared, **changes, uses=["create_task", "more"])
+    [problem] = found(declared, "markets")
+    assert problem.code == "actions.unscoped" and " more" in problem.suggestion
+    action(declared, **changes, uses=["create_task", "more"], unscoped=WHY)
+    assert codes(declared, "markets") == []
+
+
 def test_a_create_covers_every_value_its_rows_are_narrowed_by(declared: Path) -> None:
     operation(declared)
     action(declared, does="create")
@@ -219,7 +269,7 @@ def test_a_delete_is_always_confirmed(
 
 
 def test_a_result_names_its_columns_once_and_declared_tags_only(declared: Path) -> None:
-    operation(declared, "GET")
+    operation(declared, "GET", path="/tasks/{entity_key}")
     column = {"name": "email", "type": "text", "policy_tags": ["no_such_tag"]}
     table = {"name": "people", "type": "table", "columns": [column, column]}
     action(declared, does="read", result=[table])
