@@ -1,0 +1,181 @@
+/**
+ * The navigation object every navigation draws
+ * (docs/specs/2026-12-23-parts-and-templates.md, D2). Plain JSON, no React:
+ * `packages/parts/nav.schema.json` says the same, and `schema.test.ts` holds
+ * the two together.
+ */
+
+export const CONTRACT = "trial-1";
+
+export const ENTRY_KINDS = [
+  "home",
+  "group",
+  /** A section of the person's own space, drawn like a group. */
+  "space",
+  /** A saved thing or a sub-section inside a space section. */
+  "item",
+  "page",
+  "tab",
+  "app",
+  "guide",
+  "resource",
+  "goals",
+] as const;
+export type NavEntryKind = (typeof ENTRY_KINDS)[number];
+
+export const TOOL_IDS = ["search", "alerts", "help", "new_section"] as const;
+export type NavToolId = (typeof TOOL_IDS)[number];
+
+/** The host's own panels, which no template draws. */
+export const PANEL_IDS = [
+  "settings",
+  "metrics",
+  "datasets",
+  "terms",
+  "models",
+  "data_sources",
+  "reverse_etl",
+  "policy_tags",
+  "reports",
+] as const;
+export type NavPanelId = (typeof PANEL_IDS)[number];
+
+export const CURRENT = ["page", "parent"] as const;
+export type NavCurrent = (typeof CURRENT)[number];
+
+export type NavCount =
+  | {
+      value: number;
+      short: string;
+      full: string;
+      /** What a screen reader hears. */
+      says: string;
+    }
+  /** The number could not be read: a template marks the entry and says why. */
+  | { unavailable: true; says: string };
+
+export type NavEntry = {
+  id: string;
+  kind: NavEntryKind;
+  label: string;
+  /** A lucide icon's name. */
+  icon?: string;
+  /** Same-origin and relative. A group has none. */
+  href?: string;
+  current?: NavCurrent;
+  /** Whether what it holds is unfolded. */
+  open?: boolean;
+  count?: NavCount;
+  entries?: NavEntry[];
+};
+
+export type NavTool = {
+  id: NavToolId;
+  label: string;
+  icon: string;
+  href?: string;
+  /** The key that opens it from anywhere. */
+  shortcut?: string;
+  current?: "page";
+  count?: NavCount;
+};
+
+export type NavBrand = {
+  name: string;
+  /** Where the logo leads; absent with the home section off. */
+  href?: string;
+  logo?: string;
+  mark?: string;
+  logo_dark?: string;
+  mark_dark?: string;
+};
+
+export type NavTeam = { id: string; label: string };
+
+export type NavPanel = {
+  id: NavPanelId;
+  /** The panel stands in place of the entries, as the settings menu does. */
+  replaces_entries: boolean;
+};
+
+export type NavObject = {
+  contract: typeof CONTRACT;
+  brand: NavBrand;
+  teams: NavTeam[];
+  /** The chosen team's id, or "" for none. */
+  team: string;
+  /** The words of the choice with no team. */
+  no_team: string;
+  entries: NavEntry[];
+  tools: NavTool[];
+  compact: boolean;
+  panel?: NavPanel;
+};
+
+/** Each field of a type and whether it may be left out, checked by the compiler. */
+type Fields<T> = {
+  [K in keyof Required<T>]: undefined extends T[K & keyof T]
+    ? "optional"
+    : "required";
+};
+
+type Counted = Extract<NavCount, { value: number }>;
+type Uncounted = Extract<NavCount, { unavailable: true }>;
+
+/** The types' fields as data, for the test that reads the schema. */
+export const FIELDS = {
+  object: {
+    contract: "required",
+    brand: "required",
+    teams: "required",
+    team: "required",
+    no_team: "required",
+    entries: "required",
+    tools: "required",
+    compact: "required",
+    panel: "optional",
+  } satisfies Fields<NavObject>,
+  brand: {
+    name: "required",
+    href: "optional",
+    logo: "optional",
+    mark: "optional",
+    logo_dark: "optional",
+    mark_dark: "optional",
+  } satisfies Fields<NavBrand>,
+  team: { id: "required", label: "required" } satisfies Fields<NavTeam>,
+  entry: {
+    id: "required",
+    kind: "required",
+    label: "required",
+    icon: "optional",
+    href: "optional",
+    current: "optional",
+    open: "optional",
+    count: "optional",
+    entries: "optional",
+  } satisfies Fields<NavEntry>,
+  tool: {
+    id: "required",
+    label: "required",
+    icon: "required",
+    href: "optional",
+    shortcut: "optional",
+    current: "optional",
+    count: "optional",
+  } satisfies Fields<NavTool>,
+  count: {
+    value: "required",
+    short: "required",
+    full: "required",
+    says: "required",
+  } satisfies Fields<Counted>,
+  uncounted: {
+    unavailable: "required",
+    says: "required",
+  } satisfies Fields<Uncounted>,
+  panel: {
+    id: "required",
+    replaces_entries: "required",
+  } satisfies Fields<NavPanel>,
+};

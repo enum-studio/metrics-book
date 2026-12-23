@@ -136,3 +136,25 @@ This stops being right when a new tab should open instantly too, when a
 person needs a window of their own, or when the answers a screen reads
 outgrow the tab's storage. A wider store must keep the same account and
 version checks and a clear on sign-out.
+
+## The navigation is one object, 23 December 2026
+
+`navObject` (`apps/web/src/shell/nav-contract/`) makes the object every
+navigation draws from the shell's answer and what the host already knows
+(parts and templates spec, D2). `packages/parts/nav.schema.json` describes it
+and `packages/parts/nav.yml` holds its rules. The sidebar does not read it yet:
+moving our own drawing onto it is the next step.
+
+It carries what the sidebar draws beyond the spec's example:
+
+- `tools` are objects, not names, since the bell has a count and each button a
+  label and an address. `new_section` is one, placed after the person's space.
+- `panel` names the host panel that is open, and whether it stands in place of
+  the entries as the settings menu does.
+- `no_team`, `compact`, the dark logo and mark, the kinds `space`, `item` and
+  `goals`, and a count that could not be read.
+- The Guides tree hangs under the Guides entry. A template may draw the entry
+  alone.
+
+This stops being right when a navigation needs something the object lacks: add
+it here and to the schema, never to one template.
