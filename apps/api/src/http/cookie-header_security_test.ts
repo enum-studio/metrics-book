@@ -49,11 +49,33 @@ it("takes no cookie of ours when one is there twice or holds what we never write
     `${SESSION}=one; ${SESSION}=two`,
     `${SESSION}=one; ${SESSION}\t=one`,
     `${PREFIX}.state=a; ${PREFIX}.state=b; ${SESSION}=one`,
-    `${SESSION}="one"`,
+    `${SESSION}="`,
+    `${SESSION}="one`,
+    `${SESSION}=one"`,
+    `${SESSION}="o"ne"`,
+    `${SESSION}=""one""`,
+    `${SESSION}="one two"`,
+    // A pair of quotes makes no second cookie of it.
+    `${SESSION}="one"; ${SESSION}=one`,
+    `${SESSION}=one; ${SESSION}="two"`,
     `${SESSION}=one\u00a0`,
     `${SESSION}=one\\`,
   ])
     expect(plain(`theme=dark; ${unsure}`), unsure).toBe("theme=dark");
+});
+
+it("takes the one pair of quotes RFC 6265 allows off a value of ours, and off no other's", () => {
+  expect(plain(`one="two"; ${SESSION}="a.b%3D"`)).toBe(
+    `one="two"; ${SESSION}=a.b%3D`,
+  );
+  expect(plain(`${SESSION} = "a" ;${PREFIX}.state=""`)).toBe(
+    `${SESSION}=a; ${PREFIX}.state=`,
+  );
+  // The name is as exact as before.
+  expect(plain(`\u00a0${SESSION}="theirs"; ${SESSION}="ours"`)).toBe(
+    `${SESSION}=ours`,
+  );
+  expect(plain(`"${SESSION}"="theirs"`)).toBe("");
 });
 
 it("keeps every copy of the known device's cookie, which is read by its signature", () => {

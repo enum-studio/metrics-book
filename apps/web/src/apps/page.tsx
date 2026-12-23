@@ -283,6 +283,8 @@ function OpenApp({
                 }
                 refusedFor.current = declared;
                 setState("asking");
+                // A new frame, also where the menu comes before "asking" is drawn.
+                setAttempt((before) => before + 1);
                 void askAgain(client).then(() => {
                   setState((now) => (now === "asking" ? "shown" : now));
                 });

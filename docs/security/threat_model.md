@@ -1184,6 +1184,8 @@ file and grants no read or write operation.
   Hono's does not. So the first thing that reads a cookie
   (`apps/api/src/http/cookie-header.ts`) rewrites the request's header: a pair
   stays only when its name, with space and tab trimmed, is a plain ASCII token.
+  One pair of double quotes around a value of ours, which RFC 6265 allows, is
+  taken off before the value is judged, so both parsers read the plain value.
   With one of our names twice, or holding what the api never writes, all our
   cookies go and the request is signed out. The
   known-device cookie keeps `__Secure-`, since it is for `/sign-in` alone, and

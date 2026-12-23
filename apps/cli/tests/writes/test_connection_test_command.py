@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
-import yaml
 from typer.testing import CliRunner
 from writes_support import write
 
@@ -266,17 +265,14 @@ def test_the_help_topic_shows_every_way_to_sign_in_and_its_examples_pass(
     body = help_topics.read("connections").body
     for name in EXAMPLES:
         assert f"`{name}`" in body, name
-    blocks = [
-        yaml.safe_load(text) for text in re.findall(r"```yaml\n(.*?)```", body, re.S)
-    ]
     files = {
-        re.match(r"# (\S+)", text)[1]: block  # type: ignore[index]
-        for text, block in zip(
-            re.findall(r"```yaml\n(.*?)```", body, re.S), blocks, strict=True
-        )
+        re.match(r"# (\S+)", text)[1]: text  # type: ignore[index]
+        for text in re.findall(r"```yaml\n(.*?)```", body, re.S)
     }
-    for path, document in files.items():
-        write(declared, path, document)
+    # As a reader copies them: YAML written anew would hold another time.
+    for path, text in files.items():
+        (declared / path).parent.mkdir(parents=True, exist_ok=True)
+        (declared / path).write_text(text)
     names = [Path(path).stem for path in files if path.startswith("connections/")]
     assert names
     for name in names:

@@ -72,6 +72,19 @@ const frame = () =>
 const main = () => document.querySelector("#main")?.textContent ?? "";
 const heading = () => document.querySelector("#main h1")?.textContent;
 
+/** Makes a change and lets the query client, which tells its readers a tick later, tell them. */
+const change = (make: () => void) =>
+  act(async () => {
+    make();
+    await new Promise((done) => setTimeout(done, 0));
+  });
+/** Waits for what the screen shows. React draws as an act ends, so no act may wait for it. */
+const shows = (check: () => void) =>
+  vi.waitFor(async () => {
+    await change(() => undefined);
+    check();
+  });
+
 /** The app's page says hello and gets its port, as its SDK does. */
 function greet() {
   const view = frame()?.contentWindow;
@@ -271,7 +284,7 @@ it("throws the frame away for a new version, and says what was lost", async () =
   const app = greet();
   await app.ask("title", "Order 17");
   await app.ask("unsaved", true);
-  act(() => {
+  await change(() => {
     client.setQueryData(
       shellQuery.queryKey,
       shellWith({ version: "v2", permissions: [] }),
@@ -288,11 +301,13 @@ it("throws the frame away for a new version, and says what was lost", async () =
 it("throws the frame away for another person", async () => {
   const { client } = await openAt("/apps/purchasing/orders", withApp);
   const first = frame();
-  act(() => {
+  await greet().ask("title", "Order 17");
+  await change(() => {
     client.setQueryData(meQuery.queryKey, (me) => me && { ...me, id: "other" });
   });
   expect(first?.isConnected).toBe(false);
   expect(frame()).not.toBeNull();
+  expect(heading()).toBe("Purchasing");
 });
 
 it("never draws an app while viewing as someone, nor for a visitor", async () => {
@@ -364,22 +379,15 @@ it("reloads the menu once when a token is refused, then says so", async () => {
   const post = vi
     .spyOn(api, "POST")
     .mockRejectedValue(new ApiError(409, "app_changed", "The app changed."));
-  const ask = () => {
-    const app = greet();
-    void app.ask("token").catch(() => undefined);
-  };
-  ask();
-  await act(async () => {
-    await vi.waitFor(() => {
-      expect(first?.isConnected).toBe(false);
-      expect(frame()).not.toBeNull();
-    });
+  const refused = { ok: false, error: { code: "app_changed" } };
+  expect(await greet().ask("token")).toMatchObject(refused);
+  await shows(() => {
+    expect(first?.isConnected).toBe(false);
+    expect(frame()).not.toBeNull();
   });
-  ask();
-  await act(async () => {
-    await vi.waitFor(() => {
-      expect(frame()).toBeNull();
-    });
+  expect(await greet().ask("token")).toMatchObject(refused);
+  await shows(() => {
+    expect(frame()).toBeNull();
   });
   const asked = (post.mock.calls as unknown[][]).map(([path]) => path);
   expect(asked.filter((path) => path === "/api/v1/apps/{name}/token")).toEqual([
@@ -411,14 +419,10 @@ it("forgets a refusal once a token was given, so a later one reads the menu agai
       new ApiError(409, "app_changed", "The app changed."),
     );
     const before = frame();
-    void greet()
-      .ask("token")
-      .catch(() => undefined);
-    await act(async () => {
-      await vi.waitFor(() => {
-        expect(before?.isConnected).toBe(false);
-        expect(frame()).not.toBeNull();
-      });
+    expect(await greet().ask("token")).toMatchObject({ ok: false });
+    await shows(() => {
+      expect(before?.isConnected).toBe(false);
+      expect(frame()).not.toBeNull();
     });
   };
   await refuse();
@@ -445,13 +449,13 @@ it("asks before leaving what the app has not saved, and not for another screen o
   expect(router.history.location.pathname).toBe("/apps/purchasing/suppliers");
   expect(document.querySelector("dialog[aria-label^=Leave]")).toBeNull();
   const leave = async () => {
-    await act(async () => {
+    await change(() => {
       void router.navigate({ to: "/settings" });
-      await vi.waitFor(() => {
-        expect(
-          document.querySelector("dialog[aria-label^=Leave]"),
-        ).not.toBeNull();
-      });
+    });
+    await shows(() => {
+      expect(
+        document.querySelector("dialog[aria-label^=Leave]"),
+      ).not.toBeNull();
     });
     return [
       ...document.querySelectorAll<HTMLButtonElement>(
@@ -463,17 +467,16 @@ it("asks before leaving what the app has not saved, and not for another screen o
     buttons.find(({ textContent }) => textContent === name);
   const asked = await leave();
   expect(document.activeElement?.textContent).toBe("Stay");
-  await act(async () => {
+  await change(() => {
     named(asked, "Stay")?.click();
-    await Promise.resolve();
   });
   expect(router.history.location.pathname).toBe("/apps/purchasing/suppliers");
   const again = await leave();
-  await act(async () => {
+  await change(() => {
     named(again, "Leave")?.click();
-    await vi.waitFor(() => {
-      expect(router.history.location.pathname).toBe("/settings");
-    });
+  });
+  await shows(() => {
+    expect(router.history.location.pathname).toBe("/settings");
   });
 });
 

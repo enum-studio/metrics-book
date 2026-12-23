@@ -36,6 +36,8 @@ let app: Server | undefined;
 let origin = "";
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
 let browser: Browser | undefined;
+/** Chromium has the `close` event of a MessagePort, and keeps it behind this flag. */
+let telling: Browser | undefined;
 /** What the page's policy lets it frame, by how many times it was loaded. */
 let framed: (load: number) => string = () => "*";
 let loads = 0;
@@ -74,10 +76,15 @@ beforeAll(async () => {
       });
     },
   });
-  browser = await chromium.launch();
+  [browser, telling] = await Promise.all([
+    chromium.launch(),
+    chromium.launch({
+      args: ["--enable-blink-features=MessagePortCloseEvent"],
+    }),
+  ]);
 }, 60_000);
 afterAll(async () => {
-  await browser?.close();
+  await Promise.all([browser?.close(), telling?.close()]);
   await vite?.close();
   app?.closeAllConnections();
   app?.close();
@@ -86,13 +93,22 @@ afterAll(async () => {
 async function open(
   at = "/orders",
   [width, height]: readonly [number, number] = [1280, 800],
-  before: (page: Page) => Promise<unknown> = () => Promise.resolve(),
+  {
+    before = () => Promise.resolve(),
+    inset = "none",
+    by = browser,
+  }: {
+    before?: (page: Page) => Promise<unknown>;
+    /** `components.page.inset`: "none" is the sample look's own. */
+    inset?: "normal" | "none";
+    by?: Browser | undefined;
+  } = {},
 ) {
-  if (!browser || !vite) throw new Error("No browser");
+  if (!by || !vite) throw new Error("No browser");
   loads = 0;
-  const page = await browser.newPage({ viewport: { width, height } });
+  const page = await by.newPage({ viewport: { width, height } });
   await before(page);
-  const asked = new URLSearchParams({ origin, at });
+  const asked = new URLSearchParams({ origin, at, inset });
   await page.goto(`${vite.origin}${path}?${asked.toString()}`);
   return page;
 }
@@ -125,9 +141,8 @@ it("says so when the fresh policy does not name the app either, and never goes r
   await page.close();
 }, 60_000);
 
-it("takes the port from a page that greeted late, once it has gone to one that says nothing", async () => {
-  framed = () => `'self' ${origin}`;
-  const page = await open("/late");
+/** The app's page goes to one that says nothing, and what it said of itself goes with it. */
+async function goesSilent(page: Page) {
   await expect.poll(() => heading(page)).toBe(`${LABEL} / Order 17`);
   await page.frameLocator("iframe.app-frame").locator("#silent").click();
   await expect.poll(() => heading(page)).toBe(LABEL);
@@ -135,6 +150,18 @@ it("takes the port from a page that greeted late, once it has gone to one that s
     .poll(() => page.locator(".app-cover").textContent())
     .toContain(`Loading ${LABEL}`);
   await page.close();
+}
+
+it("takes the port and the title from a page once it has gone to one that says nothing", async () => {
+  framed = () => `'self' ${origin}`;
+  await goesSilent(await open("/orders"));
+}, 60_000);
+
+it("takes the port from a page that greeted late, once it has gone to one that says nothing", async () => {
+  framed = () => `'self' ${origin}`;
+  // The contract asks for a hello before the load ends. After it, only the
+  // closed port tells, so only a browser that reports one.
+  await goesSilent(await open("/late", undefined, { by: telling }));
 }, 60_000);
 
 /** The sheet, the frame or what stands in its place, and whether a name is cut. */
@@ -168,23 +195,28 @@ const layout = (page: Page) =>
   });
 
 it.each([
-  [1920, 1080],
-  [1280, 800],
-  [768, 1024],
-  [375, 812],
+  [1920, 1080, "normal"],
+  [1280, 800, "normal"],
+  [1280, 800, "none"],
+  [768, 1024, "normal"],
+  [375, 812, "normal"],
 ] as const)(
-  "stands in the sheet of every other screen at %i, edge to edge, and cuts no name",
-  async (width, height) => {
+  "stands in the sheet of every other screen at %i by %i with inset %s, edge to edge, and cuts no name",
+  async (width, height, inset) => {
     framed = () => `'self' ${origin}`;
-    const wide = width >= 1024;
+    // A project whose look has no inset has no sheet around any screen.
+    const wide = width >= 1024 && inset === "normal";
     const long = encodeURIComponent(
       "An order with a very long name ".repeat(9),
     );
-    const open_ = await open(`/orders?title=${long}`, [width, height]);
+    const open_ = await open(`/orders?title=${long}`, [width, height], {
+      inset,
+    });
     await expect.poll(() => heading(open_)).toContain("An order with");
-    const silent = await open("/silent", [width, height], (page) =>
-      page.clock.install(),
-    );
+    const silent = await open("/silent", [width, height], {
+      before: (page) => page.clock.install(),
+      inset,
+    });
     await silent.locator("iframe.app-frame").waitFor();
     await silent.clock.fastForward(SILENT_MS);
     await silent.locator("#main [role=alert]").waitFor();
@@ -212,9 +244,9 @@ it.each([
 
 it("says that an app is silent as large as it says that one can't be opened", async () => {
   framed = () => `'self' ${origin}`;
-  const silent = await open("/silent", [1280, 800], (page) =>
-    page.clock.install(),
-  );
+  const silent = await open("/silent", [1280, 800], {
+    before: (page) => page.clock.install(),
+  });
   await silent.locator("iframe.app-frame").waitFor();
   await silent.clock.fastForward(SILENT_MS);
   // An address that leaves the app opens none.
