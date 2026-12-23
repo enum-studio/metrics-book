@@ -1,5 +1,6 @@
 """Measure JobContext steps in a fresh interpreter without importing pytest."""
 
+import ctypes
 import json
 import os
 import subprocess
@@ -15,6 +16,7 @@ from metrics_book_runner.context import JobContext, secret_values
 from metrics_book_runner.lock import take_build_lock
 
 MIB = 1024**2
+PR_SET_THP_DISABLE = 41  # linux/prctl.h
 PRINT = [sys.executable, "-c", "print(1)"]
 ALLOCATE = """
 import sys
@@ -41,7 +43,20 @@ def print_peak_rss() -> int:
     return usage.ru_maxrss * (1024 if sys.platform == "linux" else 1)
 
 
+def without_huge_pages() -> None:
+    """Keep the kernel from growing this process between two measurements.
+
+    A child's peak counts this process's memory at the fork. Where transparent
+    huge pages are set to "always", the kernel backs this process with 2 MiB
+    pages as it runs, about 30 MiB more by the second step."""
+    if sys.platform == "linux":
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0) != 0:
+            raise OSError(ctypes.get_errno(), "prctl")
+
+
 def main() -> None:
+    without_huge_pages()
     project = load_project(Path(os.environ["PROJECT_ROOT"]))
     sha = os.environ["GIT_SHA"]
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:

@@ -285,6 +285,7 @@ CAUSE_ERRORS = frozenset(
     {
         "dataset_not_found",
         "demo_busy",
+        "engine_out_of_memory",
         "engine_query_failed",
         "engine_unavailable",
         "forbidden",

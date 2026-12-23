@@ -1642,7 +1642,8 @@ file and grants no read or write operation.
   and from every other caller's own `query` bucket. The receipt then covers
   that principal's queries in that request without a further token, and
   another principal's query on it pays its own `query` bucket.
-  `services/page-read.ts` runs at most 40 (`MAX_PAGE_QUERIES`), a batch per
+  `services/page-read.ts` runs at most 40 (`MAX_PAGE_QUERIES`), or 120 where figures that cannot
+  share a query are split (`MAX_SPLIT_QUERIES`), a batch per
   dataset, and for a browser session's read it also runs an alerts block's
   value queries on its receipt (`AlertRead.query`). So a caller outside a browser session pays one limiter token for each distinct dataset a page read plans: a page read pays every planned dataset's batch as it starts, and a dataset's queries wait for its payment and are refused with it. A person reading through a browser session
   (`via: "browser"` with a session credential, an impersonated read included,
@@ -4200,10 +4201,11 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   resolved. The address comes only from that resolver, never from a request;
   the allowlist, admission, Cerbos and audit run before an address is chosen.
   A target names a replica only from that answer; any other falls back to
-  one of its addresses. A call goes to a second replica only when the first
-  refused the connection (ECONNREFUSED before any answer), so it read no
-  byte, and only once; no warehouse ran it, so the retry budget below does
-  not count it. A dropped connection, a broken answer or any failure after
+  one of its addresses. A call goes to a second replica in two cases, and only
+  once. The first refused the connection (ECONNREFUSED before any answer), so
+  it read no byte; no warehouse ran it, so the retry budget below does not
+  count it. Or the first answered that the query ended for lack of memory, as
+  described below, which the budget counts. A dropped connection, a broken answer or any failure after
   anfra may have read the call is never sent again by this path, and a call
   meant for one replica (its health check, its dataset load after a
   restart) is never moved (`anfra-processes_security_test.ts`).
@@ -4212,11 +4214,17 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or
   503 `sidecar_unavailable` (other codes, and a 500 whose visible message is
-  anfra's "Relationship not found", are not resent), with the
+  anfra's "Relationship not found", are not resent), or after a 422
+  `query_failed` whose message starts with DuckDB's own out-of-memory error and names no full
+  scratch disk, with the
   byte-identical admitted body inside the same deadline and, for a query, the
-  same query slot. A streamed query can also be resent for either code in a
+  same query slot. A streamed query can also be resent for any of these in a
   failed end event before any rows are collected or rows or columns reach the
   caller, never after. HTTP and stream failures share the one retry.
+  After an out-of-memory answer the second attempt goes to another replica, never
+  the same one, so a stack with one replica and a call meant for one get none. The
+  first has answered that its query ended, so none runs twice at once
+  (`docs/decisions/anfra.md`, "The exception for a full memory").
   Evidence: on 24 November 2026 the Linux VM scale 1 Postgres previews failed
   1 of 2 runs with HTTP 200 and a sidecar reset in the stream end event before
   compilation, columns or rows.
@@ -4315,8 +4323,9 @@ SQL for the same request. What replaces anfra's second compile as the control:
   compile digest, UTC day, data source, columns and SQL. It is checked in
   constant time before any row enters memory: the boot's read-back, a read on a
   miss and the compile ahead's look-up. A wrong or missing MAC is a miss: the
-  row is deleted and logged without its SQL. Only a compile this process made
-  is ever given one. Without a masking key no row is read back.
+  row is deleted and logged without its SQL. The delete takes only the row
+  version that was refused, never one written since under the same MAC. Only a
+  compile this process made is ever given one. Without a masking key no row is read back.
 - **Masking needs the compile's columns.** A SQL run's header names columns
   and types only, so the compile's own columns travel with the SQL, under the
   MAC. Their names must equal the plan's outputs before it is sent, and the
@@ -4565,14 +4574,26 @@ from runtime resolution to the merge.
   has a relation and no build on record, another model has had its table, or a
   build that was stopped or that nothing judged may have written it since, at
   this commit or another. A run that recorded, before dbt started, that it would
-  build nothing, and whose build then passed, wrote none (`idle` in `KEPT_BUILDS`).
-  One that failed, stopped or recorded no such answer still counts. A table this run did not build has read none of the
-  rows other such models hold, so it takes nothing from them; a view does. So
-  does a table whose last build was a selection by a core before this rule, which
-  took the tags of what it read from the files. That holds until what it read is
-  built again: the runs then no longer say what the table copied. So the release
-  note asks for one whole chain after the upgrade, with `full_refresh` where a
-  project has incremental models. The rule covers the project's own
+  build nothing, and whose build then passed, wrote none (`idle` in
+  `KEPT_BUILDS`). One that failed, stopped or recorded no such answer still
+  counts, with two exceptions. A run at this run's own commit that recorded,
+  before dbt started, which models it would build wrote no other, however it ended
+  (`building`). And a saved target's run that ended before it recorded that never
+  started dbt (`unstarted`). So a saved target is served after a restart stopped
+  its run, and doubt stays on the models that run had named until a run builds
+  them. The list comes from dbt in the step that also ran the project's code, as
+  the baseline of a `state:` selection does; code that writes to another model's
+  table, such as a hook, is outside what this check can see, with or without the
+  list. The same commit also stands for the same files, as it does for incremental
+  models above: a development stack that runs uncommitted edits can rename a model
+  after such a stop, and the check does not see it. A table this run did not build
+  has read none of the rows other such models hold, so it takes nothing from them;
+  a view does. So does a table whose last build was a selection by a core before
+  this rule, which took the tags of what it read from the files. That holds until
+  what it read is built again: the runs then no longer say what the table copied.
+  So the release note asks for one whole chain after the upgrade, with
+  `full_refresh` where a project has incremental models. The
+  rule covers the project's own
   models, whose builds the runs record, and not its snapshots or the models of a
   package. A tag first declared after a model's last build is in no earlier
   record, as above: in the run that declares it, build that model and every model
@@ -4724,7 +4745,7 @@ from runtime resolution to the merge.
   shared the same way: a catalog sync during the read that newly marks a
   dataset row scoped, or changes its digest, refuses the read's later queries
   only at the next read, for at most the read's remaining queries (40 for a
-  page, 120 for goals), as the gap between a publish and its catalog sync
+  page, 120 for a page whose figures are split and for goals), as the gap between a publish and its catalog sync
   already allowed for every query.
   Keying these caches on the semantic source digest closes both.
 - **A query masks by the policies its digest covers, 13 December 2026.** The
@@ -5574,7 +5595,11 @@ the route in `apps/api/src/rest/pages.ts`.
   later counts them as a whole read merges them. An export counts the same,
   with one exception. A waterfall over days the export's pinned periods do not
   cover reads each of its periods in a query of its own, so that export can be
-  refused where the page opens.
+  refused where the page opens. Figures that anfra would answer wrong beside
+  each other are read in queries of their own ("Measures one query would
+  answer wrong" in B3). Those do not count toward the 40; the split plan holds at most
+  120 (`MAX_SPLIT_QUERIES`) and is refused past it. Only the page's files in git
+  decide how many there are.
   Each one it asks for later is a query request of its own. The read pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
   dataset and each further dataset draws one more, as a goals read does. A
@@ -6246,6 +6271,42 @@ from a hidden or undeclared one. The names come from a page definition the
 caller can already read, so the counts reveal no more than that such a rule
 is declared and its primary dataset visible.
 Tests: `page-read_security_test.ts` ("an alerts block").
+
+#### Measures one query would answer wrong, 23 December 2026
+
+The api refuses a query whose measures count the same thing by different joins
+(`measures_not_together`, `measure_counts_two_ways`), since anfra answers such a
+query wrong (`docs/decisions/semantic.md`). It is a check for right numbers, not
+a permission: it grants nothing, and the row-plan, masking and function proofs
+still run on anfra's compiled SQL for every query it lets through or splits.
+
+- **Order.** It runs after Cerbos and the first audit row, and before anfra. Who
+  may not query the dataset gets the same answer as before.
+- **Work.** It reads text a caller writes, on the event loop. One query may take
+  500,000 steps (`WorkBudget`) and nest 400 brackets. A text is charged by its
+  length before it is scanned, and a definition is scanned once per query. A word
+  over 200 characters is not read. What is kept for each set of filters and joins
+  is found by numbers, not by the caller's words, since a map takes as long as
+  its keys are. Past a limit the
+  check gives up, and the query runs with `warnings_not_checked`. Tests count
+  steps and the characters scanned and used as keys, not time
+  (`shared-lists.test.ts`).
+- **What a refusal says.** The caller's own measures, cut at 2,000 characters. It
+  names no join, no model from a definition and no row rule. Its message calls a
+  metric by its label, except a hidden one. The dataset's description gives the
+  same label to who may read it.
+- **Residual.** Two measures that run together for one reader and are refused for
+  another show that a row rule applies, and trying more pairs narrows down the
+  model it is on. No rule value and no row shows.
+  `row_scoped_expression` already says that a rule applies.
+- **A failed lookup.** A page whose lookup fails or takes over 5 s keeps the figures
+  together, and the query service checks each query again. If only the joins are
+  still unread by then, a figure that switches a join gets a query of its own.
+  Where the dataset's definitions cannot be read, each figure does, up to the
+  120. A query that is checked while they are unreadable, a direct one too, runs
+  without the check, and a wrong number can show. The lookup reads
+  definitions and joins, never rows, and runs before the read's token clears, as
+  the rest of the plan does.
 
 ### B4: jobs, serve_init and Postgres (`data`)
 
@@ -10621,7 +10682,7 @@ every way of naming a hidden object.
 | Owner deliberately opens their own data                                                                                 | a stock Dockerfile build argument, an anonymous-file mount, a compose volume override, a changed mb or a custom Dockerfile can bypass the check                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | every route requires the explicit flag; the check guards mistakes, not the owner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Public demo exposes old warehouse rows                                                                                  | the file checks and template labels do not inspect warehouse contents; converting a real project in place can retain rows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | deploy the demo with a fresh volume; the file check prevents mistakes and does not inspect rows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | B1: a flood of anonymous requests refuses sign-ins and token requests with 503 while it lasts                           | every request of Better Auth's counted routes writes a count on the count pool, which a flood fills; anonymous preview refusals also use that count pool and reach the audit pool and table up to 60 rows per trusted address and 300 across all addresses per rolling minute; junk credentials are unverified and get the same bounds; the counts then wait out their deadline and are refused, and nobody is let through uncounted                                                                                                                                                                                                                                                           | the count pool is not the one that checks tokens, so a token already issued keeps working until the flood saturates the api process itself; each refused count costs one deadlined statement; no proxy rate limit is configured today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| B1: one person's browser session reads up to 240 pages a minute                                                         | a person clicking through pages with the next page prefetched must not be refused; each page read is capped at 40 queries and 40 alert queries before any runs, and every query is decided by Cerbos and audited, so a scripted session (its own cookie or a stolen one) can ask up to 19,200 queries a minute where the per-batch count allowed 2,400, and write two `audit_event` rows for each, cached answers included                                                                                                                                                                                                                                                                     | query admission shares the anfra lanes fairly between readers, so other people keep their share, but the session's interactive lane can delay agent and background work; anfra and the warehouse cap what runs at once; a goals read still pays by batch; the bucket is the person's own, so a session that hits it refuses only itself                                                                                                                                                                                                                                                                                                                                                                                           |
+| B1: one person's browser session reads up to 240 pages a minute                                                         | a person clicking through pages with the next page prefetched must not be refused; each page read is capped at 40 queries, or 120 where figures that cannot share one are split, and 40 alert queries before any runs, and every query is decided by Cerbos and audited, so a scripted session (its own cookie or a stolen one) can ask up to 19,200 queries a minute, or 38,400 on a page split to its bound, where the per-batch count allowed 2,400, and write two `audit_event` rows for each, cached answers included                                                                                                                                                                                                                                                                     | query admission shares the anfra lanes fairly between readers, so other people keep their share, but the session's interactive lane can delay agent and background work; anfra and the warehouse cap what runs at once; a goals read still pays by batch; the bucket is the person's own, so a session that hits it refuses only itself                                                                                                                                                                                                                                                                                                                                                                                           |
 | B1: Better Auth's metadata and key set are served without a limit                                                       | `/.well-known/**` and `/jwks` are public documents that every client fetches, so they are not counted                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `/jwks` writes nothing (the signing key exists before the api listens); each request is one read on the main pool                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B1: every SPA asset request reads the session                                                                           | each `/assets/:name` request checks the session and its person, like a screen, so no file of the app reaches someone signed out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | one session read on the main pool per asset; a signed-in browser keeps an asset a year (`private, immutable`, hashed names), so it asks again only after a deploy                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | A CLI sign-in ends with the browser session that approved it                                                            | its tokens carry that session's `sid`, so the facts a sign-in proved are never more than a day old                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | at most 24 h; `mb login` again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -10638,6 +10699,7 @@ every way of naming a hidden object.
 | Metadata of a restricted dataset reaches the embedding provider                                                         | the catalog job embeds names, descriptions and safe lineage summaries                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | embedding does not fetch warehouse rows; descriptions are reviewed in git but can themselves contain sensitive text; the operator chooses the provider                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | The clipboard holds a copied value for up to 45 seconds                                                                 | `mb secrets copy` is for a person to paste the value somewhere                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | the entry is marked concealed on macOS; a detached child clears it after 45 seconds if it still holds the value; an agent is denied the common clipboard readers, but a program an agent writes can read it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Redaction misses any transformed value, and any value under 4 characters                                                | `run` redacts the forms it knows (the value, URL-encoded, JSON-escaped)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | the person approves each `run`; core names are excluded; a hint never shows more than a prefix and 4 characters                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| In a job, some passwords of a connection URL are hidden only inside the whole URL | a build record that holds a secret value is refused, so a password that its text, such as a model's name, can contain would stop every build; the others are forms no declared secret of the core has | under 4 characters, or under 12 with nothing but lowercase letters, digits and underscores (`mb` generates longer ones); one that starts with one to five digits and a `/`, which reads as a port; one written outside `scheme://user:password@host`, such as `?password=`. Every other password is redacted by itself, as written and percent-decoded. `mb check` and `mb secrets run` hide whole values only |
 | A value piped into `set` passes through the source command and the agent's shell                                        | `set` cannot tell a piped value from a typed one; the guidance says never to write the value into the command                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | the person approves the whole command line, which shows what is piped; `set` reads at most 64 KiB, opens no listener and prints only a hint                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | In Codex, a command behind another program runs unasked, even a forbidden one                                           | a Codex rule matches a command's first words; it cannot skip an argument or read a script, so `exec sops -d x` and an `mb secrets` call behind `exec` or `xargs` both pass                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | agents are not adversaries, and the guidance asks for approval of each call; Claude Code's `*mb *secrets *set*` globs match these inline forms; Cursor asks for anything it does not allow                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | In the core repository, Claude Code runs an `mb secrets` call behind another program unasked                            | its settings there ask only on calls that start with `mb secrets` or `uv run mb secrets`, because the wider globs also matched commands that only named `mb secrets` in their text                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | agents are not adversaries, and the guidance asks for approval of each call; a project's settings keep the wider globs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |

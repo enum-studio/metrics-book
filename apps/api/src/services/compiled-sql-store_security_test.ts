@@ -72,6 +72,7 @@ const compiled = (asked: Asked, sql: string): KeptSql =>
 function apiProcess(
   options: {
     maskingKey?: Buffer | undefined;
+    pool?: pg.Pool;
     version?: () => string;
     amlEngine?: "rust" | "ts";
     sql?: () => string | Promise<string>;
@@ -81,7 +82,7 @@ function apiProcess(
   const reports: RecheckReport[] = [];
   const store = sharedCompiledSql({
     memory: compiledSqlCache(),
-    pool,
+    pool: options.pool ?? pool,
     engine: {
       weekStarts: "monday",
       status: () =>
@@ -107,6 +108,24 @@ function apiProcess(
     },
   });
   return { store, compiles, reports };
+}
+
+/** A pool whose deletes wait until the test lets them go. */
+function lateDeletes() {
+  const go = Promise.withResolvers<undefined>();
+  const deletes: Promise<pg.QueryResult>[] = [];
+  const late = new Proxy(pool, {
+    get(target, name) {
+      if (name !== "query") return Reflect.get(target, name) as unknown;
+      return (text: string, values?: unknown[]) => {
+        if (!text.startsWith("delete")) return target.query(text, values);
+        const deleted = go.promise.then(() => target.query(text, values));
+        deletes.push(deleted);
+        return deleted;
+      };
+    },
+  });
+  return { late, go, deletes };
 }
 
 const SQL = "select count(*) as n from marts.orders";
@@ -244,6 +263,45 @@ describe("a stored compile", () => {
     expect(
       await apiProcess({ maskingKey: Buffer.alloc(32, 8) }).store.get(key),
     ).toBeUndefined();
+    // The refused row is deleted, before the next test writes the same one.
+    await settled(0);
+  });
+
+  it("refused and then written again outlives a late delete of the refused one", async () => {
+    const asked = request();
+    const key = await storedRow(asked);
+    await migrator.query("update compiled_sql set sql = 'select 1 as n'");
+    const { late, go, deletes } = lateDeletes();
+    expect(await apiProcess({ pool: late }).store.get(key)).toBeUndefined();
+    expect(deletes).toHaveLength(1);
+    // Written again with the same content, so under the same MAC.
+    apiProcess().store.set(key, compiled(asked, SQL), asked);
+    await vi.waitFor(async () => {
+      const { rows } = await migrator.query("select sql from compiled_sql");
+      expect(rows).toEqual([{ sql: SQL }]);
+    });
+    go.resolve(undefined);
+    expect((await deletes[0])?.rowCount).toBe(0);
+    expect(await apiProcess().store.get(key)).toMatchObject({ sql: SQL });
+  });
+
+  it("refused and touched before its delete stays refused on every read, and goes at the next one", async () => {
+    const key = await storedRow();
+    await migrator.query("update compiled_sql set sql = 'select 1 as n'");
+    const touch = () =>
+      migrator.query("update compiled_sql set used_at = clock_timestamp()");
+    // Three reads whose delete misses, since the row was touched in between.
+    for (let read = 0; read < 3; read += 1) {
+      const { late, go, deletes } = lateDeletes();
+      expect(await apiProcess({ pool: late }).store.get(key)).toBeUndefined();
+      expect(deletes).toHaveLength(1);
+      await touch();
+      go.resolve(undefined);
+      expect((await deletes[0])?.rowCount).toBe(0);
+      expect(await count()).toBe(1);
+    }
+    expect(await apiProcess().store.get(key)).toBeUndefined();
+    await settled(0);
   });
 
   it("without a MAC, as an older api wrote it, is compiled again at boot and never preloaded", async () => {

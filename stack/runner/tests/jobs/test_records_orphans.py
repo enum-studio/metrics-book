@@ -97,9 +97,10 @@ def test_chain_continues_after_orphan_failure_even_if_step_recording_fails(
     capsys: pytest.CaptureFixture[str],
     report_failure: bool,
 ) -> None:
-    from metrics_book_runner.jobs import chain
+    from metrics_book_runner.jobs import chain, load
 
     called: list[str] = []
+    executed: list[tuple[object, ...]] = []
     recorded: list[dict[str, object]] = []
 
     def job(name: str, root: Path):
@@ -124,7 +125,12 @@ def test_chain_continues_after_orphan_failure_even_if_step_recording_fails(
         SimpleNamespace(
             project=SimpleNamespace(root=tmp_path),
             args={},
+            run_id="run-1",
             record_step=record_step,
+            # After publish the chain marks its records as served (#931).
+            connection=SimpleNamespace(
+                execute=lambda *statement: executed.append(statement)
+            ),
             # The chain checks the served generation before loading (#395).
             warehouse=SimpleNamespace(
                 refuse_unreadable_served_generation=lambda context: None
@@ -138,6 +144,7 @@ def test_chain_continues_after_orphan_failure_even_if_step_recording_fails(
         "catalog",
         "report_previews",
     ]
+    assert executed == [(load.MARK_SERVED, ("run-1",))]
     assert bool(recorded) is not report_failure
     assert capsys.readouterr().err == (
         "mbr: records.orphans_report_failed\n"

@@ -4,6 +4,7 @@ import type { Principal } from "../access/principal.js";
 import type { ExplainRanges } from "./metric-explain.js";
 import { numeric } from "./metric-values-data.js";
 import type { QueryService } from "./query.js";
+import { metricsTogether } from "./shared-lists.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { ServiceError } from "./service-error.js";
 
@@ -43,10 +44,15 @@ export function changeOf(
  * Cerbos decides each read and audit_event records it. A read that is
  * refused or fails gives its metrics null values; a measure masked for the
  * caller reads null; a group refused for a masked measure is read again
- * without it. Past MAX_VALUE_DATASETS groups the rest read nothing.
+ * without it. Metrics that count the same thing by different joins are groups
+ * of their own (shared-lists.ts). Past MAX_VALUE_DATASETS groups the rest read
+ * nothing.
  */
 export async function readBookValues(
-  queries: Pick<QueryService, "queryDataset" | "queryPageDataset">,
+  queries: Pick<
+    QueryService,
+    "queryDataset" | "queryPageDataset" | "measureGroups"
+  >,
   principal: Principal,
   refs: readonly { dataset: string; metric: string }[],
   dates: Readonly<Record<string, string | null>>,
@@ -72,7 +78,24 @@ export async function readBookValues(
     if (!group.metrics.includes(ref.metric)) group.metrics.push(ref.metric);
     groups.set(key, group);
   }
-  const all = [...groups.values()];
+  const all = (
+    await Promise.all(
+      [...groups.values()].map(async (group, at) =>
+        // A group past the cap reads nothing, so it needs no lookup.
+        at < MAX_VALUE_DATASETS
+          ? (
+              await metricsTogether(
+                queries.measureGroups?.bind(queries),
+                group.dataset,
+                group.metrics,
+                [group.date],
+                responseSignal,
+              )
+            ).map((metrics) => ({ ...group, metrics }))
+          : [group],
+      ),
+    )
+  ).flat();
   const read = all.slice(0, MAX_VALUE_DATASETS);
   // The demo allowance and the person's query allowance refuse once they
   // run out: stop asking, answer nulls, and write no more refusals.

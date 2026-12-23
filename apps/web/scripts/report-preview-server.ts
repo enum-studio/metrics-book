@@ -197,6 +197,60 @@ sections:
             - total_net_sales_excl_vat
 `,
     );
+    // Three blocks wider than a slide or a sheet of paper, whose every column
+    // the exports have to show (test_wide_exports.py).
+    writeFileSync(
+      join(folder, "pages/wide_probe.yml"),
+      `page: Wide probe
+filters:
+  - period
+  - compare
+sections:
+  - title: Statement by month
+    blocks:
+      - profit_and_loss:
+          lines:
+            - metric: total_net_sales_on_order_lines_excl_vat
+              label: Net sales
+              base: true
+            - metric: total_cost_of_goods_sold_excl_vat
+              label: Cost of goods sold
+              sign: -1
+            - metric: total_gross_profit_excl_vat
+              label: Gross profit
+              total: true
+  - title: Pivot by brand
+    blocks:
+      - pivot:
+          rows: fct_orders_base__orders.shipping_country_code
+          columns: dim_products_base__products.brand
+          metrics: [total_net_sales_excl_vat]
+          totals: true
+  - title: Table with many metrics
+    blocks:
+      - table:
+          rows: fct_orders_base__orders.shipping_country_code
+          columns:
+            - metric: total_net_sales_excl_vat
+            - metric: number_of_orders
+            - metric: average_order_value_excl_vat
+            - metric: share_of_net_sales_at_full_price
+            - metric: markdown_rate
+            - metric: share_of_orders_with_discount_code
+            - metric: return_rate_items
+            - metric: total_gross_sales_excl_vat
+            - metric: total_markdowns_excl_vat
+            - metric: total_promotional_discounts_excl_vat
+            - metric: total_net_sales_before_refunds_excl_vat
+            - metric: total_refunds_excl_vat
+            - metric: average_number_of_items_per_order
+            - metric: average_sales_price_excl_vat
+            - metric: total_discounts_excl_vat
+            - metric: total_gift_card_sales_excl_vat
+            - metric: total_new_customer_net_sales_excl_vat
+            - metric: total_order_value_incl_vat
+`,
+    );
     // The page catalog was written when the project was staged, before these pages.
     execFileSync(
       "uv",

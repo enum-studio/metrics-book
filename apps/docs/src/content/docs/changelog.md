@@ -41,6 +41,38 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 - The shop template's estimated lost sales divides once instead of twice, so a value can move by 0.0001 where the fifth decimal is a tie. On the sample data no value changes.
 - `mb sizing --json` no longer has `warehouse`. The sizes are the same for every project.
 - These refusal codes are gone with what raised them: `build.target_requires_env`, `build.target_requires_postgres`, `dialect_golden_compile`, `image_build_holds_credential`, `sync_warehouse_unsupported`, `warehouse_type_invalid`.
+- A query that the data source stops for lack of memory is run once more, in another anfra process. If there is none, or it fails too, the reader and the API get 503 `engine_out_of_memory`, "The query engine is too busy right now. Try again in a moment.", with the cause in `detail`. It was 400 `engine_query_failed`, "The data source failed to run the query", which reads like a missing table. The metric `metrics_book_anfra_out_of_memory_total` counts the second tries and the refusals.
+
+**Security**
+
+- A job's log and errors no longer show the password of a `scheme://user:password@host` URL that a program prints without the URL. Only the whole URL was hidden. The password is hidden as it is written in the URL and with its percent codes decoded. One under 12 characters with only lowercase letters, digits and underscores is still hidden only inside its URL, since a model's name could contain it: use a longer one. A build now stops with `artifact bundle contains a secret value` if its models, SQL or descriptions contain the password: change the password then.
+
+**Fixed**
+
+- Two metrics that count the same thing, such as days or shops, by different joins no longer spoil
+  each other's number. Asked for in one query under a filter, the second one was worked out from
+  the first one's days or shops, and could be too low or empty without a warning. A Page now reads
+  them in queries of their own. A direct query, from an AI tool, the CLI or a Page's own script, is
+  refused with `measures_not_together`, and the refusal lists the queries to send instead. So is a
+  table with two such columns or a profit and loss statement with two such lines. A metric built from two such parts is refused with
+  `measure_counts_two_ways`, and a goal on one shows as unavailable. **What to do:** ask any answer that held two such metrics under a
+  filter again.
+- An answer now says when a filter has no effect on a metric that switches its joins with `relationship(...)`. Before, it said only that this was not checked. In a dataset with a join over a range it says so once the catalog job has run on this version.
+- In a project with policy tags, a restart that stops the run serving a saved target no longer keeps
+  that target back. The run that starts again by itself used to refuse with
+  `policy_tags.new_locks_held`, and the target waited for the next chain. A run that had named the
+  models it would build now leaves only those in doubt, for builds of the same commit. A stopped run
+  that had not named them still leaves every model in doubt, unless it served a saved target and had
+  not started dbt.
+- A `map` with `places` and `opens: everywhere` fits its points closely when they all lie in the listed
+  places. It used to keep at least half a degree of land, about 55 km, on every side, so one city's
+  points shrank to a spot. A single point keeps about 3 km around it.
+- Opening a point on such a map without a `link` or a `mix` shows a small card with its name, number
+  and category. It used to be an empty panel over the whole height of the map.
+- A PDF and a PowerPoint show every month of a `profit_and_loss` block and every column a `pivot` shows, which is at most 30. A year by month showed no month at all in a PDF, and in a PowerPoint the first months beside the Total of all of them. What does not fit now goes on in a next part, on a slide of its own, with the row names and the Total repeated and a line that says which columns it holds. The Total of a part reads "Total, all months" or "Total, all columns". A `table` too wide for a PDF is drawn smaller, so no column runs off the paper.
+- A table too wide for its slide no longer has every heading twice in a PowerPoint.
+- A stored compile that was refused and then compiled again keeps its new row. The delete of the refused
+  row could land late and take the new one with it, which cost one more compile.
 
 ## 0.5.37 (2026-12-23)
 

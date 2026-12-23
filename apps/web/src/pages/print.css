@@ -132,7 +132,8 @@ html:has([data-picture-frame]) {
   /*
    * A heading stays with what it heads. A block that cannot split (a chart, a
    * map, a grid) moves whole to the next page, and its heading with it; only a
-   * table splits, between rows. The heading is in the section and the blocks sit
+   * table splits, between rows, or between the parts of one too wide for the
+   * paper. The heading is in the section and the blocks sit
    * in a grid after it, so both ends are told: the heading never ends a page,
    * and a block with no table in it never starts on one and ends on the next.
    */
@@ -142,7 +143,13 @@ html:has([data-picture-frame]) {
   [data-pdf] .report-section-blocks {
     break-before: avoid;
   }
-  [data-pdf] .report-section-blocks > :not(:has(.print-table)) {
+  [data-pdf]
+    .report-section-blocks
+    > :not(:has(.print-table, [data-column-part])) {
+    break-inside: avoid;
+  }
+  /* A table too wide for the paper splits between its parts, never inside one. */
+  [data-column-part] {
     break-inside: avoid;
   }
 
@@ -155,49 +162,53 @@ html:has([data-picture-frame]) {
   .print-brand-name {
     font-weight: 600;
   }
+}
 
-  .print-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 9pt;
-    font-variant-numeric: tabular-nums;
-  }
-  .print-table thead {
-    display: table-header-group;
-    break-after: avoid;
-  }
-  .print-table tr {
-    break-inside: avoid;
-  }
-  .print-table th,
-  .print-table td {
-    padding: 3pt 6pt;
-    text-align: left;
-    border-bottom: 0.5pt solid var(--mb-border);
-  }
-  .print-table th {
-    color: var(--mb-ink-secondary);
-    font-weight: 600;
-  }
-  .print-table .print-num {
-    text-align: right;
-  }
-  /* An open row's parts, set in under it, and what to know of them. */
-  .print-table .data-part > td:first-child,
-  .print-table .data-note > td {
-    padding-left: 16pt;
-  }
-  .print-table :is(.data-part, .data-note) > td {
-    color: var(--mb-ink-secondary);
-  }
-  .print-table .data-note > [data-parts-note="gap"] {
-    color: var(--mb-ink);
-    font-weight: 600;
-  }
-  .print-table .data-note > [data-parts-left] {
-    padding-left: 6pt;
-  }
-  .print-table .print-nowrap {
-    white-space: nowrap;
-  }
+/*
+ * A table for paper. These hold before the page is printed too: a table wider
+ * than its place is measured on the screen and drawn smaller (column-parts.tsx).
+ */
+.print-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9pt;
+  font-variant-numeric: tabular-nums;
+}
+.print-table thead {
+  display: table-header-group;
+  break-after: avoid;
+}
+.print-table tr {
+  break-inside: avoid;
+}
+.print-table th,
+.print-table td {
+  padding: 3pt 6pt;
+  text-align: left;
+  border-bottom: 0.5pt solid var(--mb-border);
+}
+.print-table th {
+  color: var(--mb-ink-secondary);
+  font-weight: 600;
+}
+.print-table .print-num {
+  text-align: right;
+}
+/* An open row's parts, set in under it, and what to know of them. */
+.print-table .data-part > td:first-child,
+.print-table .data-note > td {
+  padding-left: 16pt;
+}
+.print-table :is(.data-part, .data-note) > td {
+  color: var(--mb-ink-secondary);
+}
+.print-table .data-note > [data-parts-note="gap"] {
+  color: var(--mb-ink);
+  font-weight: 600;
+}
+.print-table .data-note > [data-parts-left] {
+  padding-left: 6pt;
+}
+.print-table .print-nowrap {
+  white-space: nowrap;
 }

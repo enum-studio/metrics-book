@@ -6035,12 +6035,49 @@ describe("a query answer kept in memory", () => {
         await entered.promise;
         // It stops when that person's pointer leaves, so nobody depends on it.
         expect(flights.size).toBe(0);
-        const own = ask(queries, viewer());
-        release.resolve(undefined);
-        const [a, b] = await Promise.all([ahead, own]);
+        // Answered while the read ahead is still held: its own run.
+        const own = await ask(queries, viewer());
         expect(asked.rows).toBe(2);
-        expect(hashed(a.result.records)).toBe(true);
-        expect(hashed(b.result.records)).toBe(true);
+        expect(hashed(own.result.records)).toBe(true);
+        release.resolve(undefined);
+        expect(hashed((await ahead).result.records)).toBe(true);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("answers after another person's read ahead of a click under each reader's own masking", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const ahead = (principal: Principal): Principal => ({
+          ...principal,
+          prefetch: { id: randomUUID() },
+        });
+        // The first person sees the tag; the next one does not.
+        const less = answering();
+        const clear = await ask(less.queries, ahead(reader()));
+        expect(clearValues(clear.result.records)).toBe(true);
+        const masked = await ask(less.queries, viewer());
+        expect(less.asked.rows).toBe(2);
+        expect(hashed(masked.result.records)).toBe(true);
+        expect(clearValues(masked.result.records)).toBe(false);
+        expect(masked.masked_fields).toEqual([
+          expect.objectContaining({ field: "c", tag: "pii", mask: "sha256" }),
+        ]);
+        // The other way round, then a person with the first one's own view,
+        // who is served its kept rows, masked for them.
+        const more = answering();
+        const first = await ask(more.queries, ahead(viewer()));
+        expect(hashed(first.result.records)).toBe(true);
+        const seen = await ask(more.queries, reader());
+        expect(more.asked.rows).toBe(2);
+        expect(clearValues(seen.result.records)).toBe(true);
+        const same = viewer();
+        const again = await ask(more.queries, same);
+        expect(more.asked.rows).toBe(2);
+        expect(again.result.records).toEqual(first.result.records);
+        expect(hashed(again.result.records)).toBe(true);
+        expect(await audited(same)).toEqual(["decided", "ok"]);
       } finally {
         await served.drop();
       }

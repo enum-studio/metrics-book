@@ -337,6 +337,8 @@ async function scalarReads(
           "invalid_query",
           "unrelated_dimensions",
           "query_sql_too_large",
+          "measures_not_together",
+          "measure_counts_two_ways",
           "forbidden",
         ].includes(error.kind)
       )

@@ -88,6 +88,28 @@ class History:
             self.context.connection, run, "failed", error, release_locks=False
         )
 
+    def cut_off(
+        self, commit: str, error: str, *steps: tuple[str, str, dict[str, object]]
+    ) -> None:
+        """A saved target's run that ended with no build step, after these steps."""
+        context = self.context
+        context.run_id = records.start_run(
+            context.connection,
+            job="records_refresh",
+            trigger="schedule",
+            git_sha=commit,
+        )
+        for name, kind, detail in steps:
+            self.step(name, kind, **detail)
+        context.connection.execute(
+            "update run_step set status = 'failed' where run_id = %s "
+            "and name = 'dbt build'",
+            (context.run_id,),
+        )
+        records.finish_run(
+            context.connection, context.run_id, "failed", error, release_locks=False
+        )
+
     def step(self, name: str, kind: str, **detail: object) -> None:
         self.context.connection.execute(
             "insert into run_step (run_id, name, kind, started_at, wall_ms, status, "
@@ -867,6 +889,79 @@ def test_a_build_nothing_judged_is_unknown_at_its_own_commit_too(
     # Nor does a run that left the model out explain them.
     history.build(commit="b" * 40, **LEFT_OUT)
     assert history.unbuilt("b" * 40) == {MART: {}, STAGING: EVERY}
+
+
+LOADING: tuple[str, str, dict[str, object]] = ("records_load_started", "ops", {})
+CUT_OFF = pytest.mark.parametrize(
+    "error", [records.STOPPED_BY + "SIGTERM", records.STOPPED_MID_RUN]
+)
+
+
+def selected(*building: str) -> tuple[str, str, dict[str, object]]:
+    return ("dbt select", "dbt_build", {"building": list(building)})
+
+
+@CUT_OFF
+def test_a_build_cut_off_at_this_commit_left_what_it_had_not_named(
+    history: History, error: str
+) -> None:
+    """It wrote down what it would build before dbt started."""
+    this, other = "b" * 40, "c" * 40
+    held = {"id": {"pii"}}
+    history.build({"id": ["pii"]}, kept=())
+    history.cut_off(this, error, LOADING, selected("model.shop.another"))
+    assert history.unbuilt(this) == {MART: held, STAGING: held}
+    # At another commit another model may have had this one's table.
+    assert history.unbuilt(other) == {MART: held, STAGING: EVERY | held}
+    # What it named it may have written, whatever a later run named.
+    history.cut_off(this, error, LOADING, selected("model.shop.another", STAGING))
+    history.cut_off(this, error, LOADING, selected("model.shop.another"))
+    assert history.unbuilt(this) == {MART: held, STAGING: EVERY | held}
+
+
+@CUT_OFF
+@pytest.mark.parametrize("building", [{}, {"building": None}, {"building": []}])
+def test_a_build_cut_off_without_naming_a_model_may_have_left_any_tag(
+    history: History, error: str, building: dict[str, object]
+) -> None:
+    this = "b" * 40
+    history.build({"id": ["pii"]}, kept=())
+    # Without the load's own step, an older core may have built and not said so.
+    history.cut_off(this, error, ("dbt select", "dbt_build", building))
+    assert history.unbuilt(this)[STAGING] == EVERY | {"id": {"pii"}}
+
+
+@CUT_OFF
+def test_a_saved_targets_run_cut_off_before_dbt_started_left_every_row_alone(
+    history: History, error: str
+) -> None:
+    this, held = "b" * 40, {"id": {"pii"}}
+    history.build({"id": ["pii"]}, kept=())
+    history.cut_off(this, error, LOADING)
+    assert history.unbuilt(this) == {MART: held, STAGING: held}
+    # dbt could not say what it would build, and was started all the same.
+    unknown: dict[str, object] = {"building": None}
+    history.cut_off(this, error, LOADING, ("dbt select", "dbt_build", unknown))
+    assert history.unbuilt(this)[STAGING] == EVERY | held
+
+
+@CUT_OFF
+def test_a_build_step_the_stop_left_behind_changes_no_answer(
+    history: History, error: str
+) -> None:
+    """Its exit code alone: the run ended before it said what it had selected."""
+    this, held = "b" * 40, {"id": {"pii"}}
+    left: tuple[str, str, dict[str, object]] = (
+        "dbt build",
+        "dbt_build",
+        {"exit_code": -15},
+    )
+    history.build({"id": ["pii"]}, kept=())
+    history.cut_off(this, error, LOADING, selected("model.shop.another"), left)
+    assert history.unbuilt(this) == {MART: held, STAGING: held}
+    # dbt started, and nothing says what it was to build.
+    history.cut_off(this, error, LOADING, left)
+    assert history.unbuilt(this)[STAGING] == EVERY | held
 
 
 def test_a_build_nothing_judged_may_have_left_any_tag(history: History) -> None:
