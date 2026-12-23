@@ -9,14 +9,14 @@ import {
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import "../../styles.css";
-import { FileLayout } from "./column-parts";
+import { FileLayout, FittedTable } from "./column-parts";
 import { PivotGrid } from "./pivot/index";
 import type { StatementData } from "./profit-and-loss/data";
 import { Statement } from "./profit-and-loss/index";
 
 /*
- * A year's statement and a pivot of two dozen columns, as a page draws them on
- * a screen, or for a file with `?file`. Only column-parts-browser.test.ts
+ * A year's statement, a pivot of more columns than a page shows and a table of
+ * many, as a page draws them on a screen, or for a file with `?file`. Only column-parts-browser.test.ts
  * serves it.
  */
 const ref = (metric: string) => ({ metric, dataset: "shop" });
@@ -55,8 +55,12 @@ const data: StatementData = {
 };
 
 const BRANDS = Array.from(
-  { length: 24 },
+  { length: 32 },
   (_, at) => `Brand number ${String(at + 1)}`,
+);
+const COLUMNS = Array.from(
+  { length: 20 },
+  (_, at) => `Metric ${String(at + 1)}`,
 );
 const STORES = ["Copenhagen flagship", "Aarhus"];
 const brand = { locale: "en-GB", currency: "EUR" };
@@ -75,6 +79,32 @@ function Fixture() {
           folded={new Set()}
           fold={() => undefined}
         />
+      </div>
+      <div data-block="table">
+        <FittedTable>
+          <table className="print-table">
+            <thead>
+              <tr>
+                <th scope="col">Store</th>
+                {COLUMNS.map((column) => (
+                  <th key={column} scope="col" className="print-num">
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Aarhus</th>
+                {COLUMNS.map((column) => (
+                  <td key={column} className="print-num">
+                    123.456,78&nbsp;€
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </FittedTable>
       </div>
       <div data-block="pivot">
         <PivotGrid

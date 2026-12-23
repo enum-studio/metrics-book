@@ -11,6 +11,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A pipeline's setting in `secrets.yml` can list its `plain_values`, such as `[full, recent]`. Jobs treated each declared value as a secret, so a value that is part of a model's name stopped the build. Only a value equal to a listed one is left alone; any other, such as a key put there by mistake, stays a secret. For `SOURCES__` names, and never together with `hint` or `generate`.
 
+**Changed**
+
+- A query that the data source stops for lack of memory is run once more, in another anfra process. If there is none, or it fails too, the reader and the API get 503 `engine_out_of_memory`, "The query engine is too busy right now. Try again in a moment.", with the cause in `detail`. It was 400 `engine_query_failed`, "The data source failed to run the query", which reads like a missing table. The metric `metrics_book_anfra_out_of_memory_total` counts the second tries and the refusals.
+
 **Security**
 
 - A job's log and errors no longer show the password of a `scheme://user:password@host` URL that a program prints without the URL. Only the whole URL was hidden. The password is hidden as it is written in the URL and with its percent codes decoded. One under 12 characters with only lowercase letters, digits and underscores is still hidden only inside its URL, since a model's name could contain it: use a longer one. A build now stops with `artifact bundle contains a secret value` if its models, SQL or descriptions contain the password: change the password then.
@@ -24,7 +28,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
   models it would build now leaves only those in doubt, for builds of the same commit. A stopped run
   that had not named them still leaves every model in doubt, unless it served a saved target and had
   not started dbt.
-- A PDF and a PowerPoint show every month of a `profit_and_loss` block and every column of a `pivot`. A year by month showed no month at all in a PDF, and in a PowerPoint the first months beside the Total of all of them. What does not fit now goes on in a next part, on a slide of its own, with the row names and the Total repeated and a line that says which columns it holds.
+- A `map` with `places` and `opens: everywhere` fits its points closely when they all lie in the listed
+  places. It used to keep at least half a degree of land, about 55 km, on every side, so one city's
+  points shrank to a spot. A single point keeps about 3 km around it.
+- Opening a point on such a map without a `link` or a `mix` shows a small card with its name, number
+  and category. It used to be an empty panel over the whole height of the map.
+- A PDF and a PowerPoint show every month of a `profit_and_loss` block and every column a `pivot` shows, which is at most 30. A year by month showed no month at all in a PDF, and in a PowerPoint the first months beside the Total of all of them. What does not fit now goes on in a next part, on a slide of its own, with the row names and the Total repeated and a line that says which columns it holds. The Total of a part reads "Total, all months" or "Total, all columns". A `table` too wide for a PDF is drawn smaller, so no column runs off the paper.
+- A table too wide for its slide no longer has every heading twice in a PowerPoint.
+- A stored compile that was refused and then compiled again keeps its new row. The delete of the refused
+  row could land late and take the new one with it, which cost one more compile.
 
 ## 0.5.37 (2026-12-23)
 

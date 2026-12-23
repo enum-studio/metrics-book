@@ -305,7 +305,7 @@ export function Statement({
       <ColumnParts
         columns={stepNames}
         closing={closing}
-        draw={({ from, to, last }) => {
+        draw={({ from, to, last, split }) => {
           // Each part has its own ids, as a page may hold several.
           const at = from === 0 ? id : `${id}-${String(from)}`;
           return (
@@ -345,7 +345,7 @@ export function Statement({
                         </th>
                       ))}
                       <th scope="col" role="columnheader" data-total>
-                        Total
+                        {split ? `Total, all ${data.grain}s` : "Total"}
                       </th>
                       {last && base !== undefined && (
                         <th scope="col" role="columnheader" data-share>

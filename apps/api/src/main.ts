@@ -176,7 +176,11 @@ import {
   observing,
 } from "./services/answer-warm-up.js";
 import { queryAnswerCache } from "./services/query-answers.js";
-import { ANSWER_CACHE_BYTES, anfraAdmission } from "./semantic/engine.js";
+import {
+  ANSWER_CACHE_BYTES,
+  anfraAdmission,
+  anfraOutOfMemory,
+} from "./semantic/engine.js";
 
 const config = loadConfig(process.env, loadDatabaseProjectAccess);
 const logger = createLogger(config.logLevel);
@@ -402,6 +406,7 @@ metricsPool.on("error", (error) => {
 const eventLoop = createEventLoopDelayWindow();
 const opsMetrics = createOpsMetrics({
   anfraDown: ops.anfraDown,
+  anfraOutOfMemory,
   eventLoop,
   warehouse,
   pool: metricsPool,

@@ -32,7 +32,6 @@ import { changeArrow, verdict, type Direction } from "../../../charts/change";
 import type { CityMapHandle, Padding } from "../../../charts/city/map";
 import type { MapTiles } from "../../../charts/city/tiles";
 import {
-  fitBounds,
   numeric,
   pointId,
   pointsInView,
@@ -54,7 +53,7 @@ import { Photo, type Photos } from "./photo";
 import { useFullScreen } from "./full-screen";
 import { Range, type Limit } from "./range";
 import { Grip, sheetHeight, useSheetSwipe, type Stand } from "./sheet";
-import { EVERYWHERE, shownPlace, type Place } from "./place";
+import { EVERYWHERE, everyPoint, shownPlace, type Place } from "./place";
 import { PlacePicker } from "./place-picker";
 import { HeatSwitch } from "./heat";
 import "./city.css";
@@ -328,8 +327,13 @@ export function City({
   const start = useMemo(
     () =>
       place?.bounds ??
-      fitBounds(points) ?? { west: -180, south: -60, east: 180, north: 75 },
-    [place, points],
+      everyPoint(places, points) ?? {
+        west: -180,
+        south: -60,
+        east: 180,
+        north: 75,
+      },
+    [place, places, points],
   );
   // A new place, not a new answer for the same one, moves the map.
   const standing = place?.name ?? EVERYWHERE;
@@ -447,6 +451,8 @@ export function City({
     setStand("half");
   }, []);
   const openId = open === null ? null : pointId(open);
+  // With no page and no parts to show, an open point is a small card.
+  const brief = open !== null && mix === null && page === null;
   // After the map has taken in the room the list leaves it.
   const toReveal = useRef(open);
   useEffect(() => {
@@ -620,6 +626,7 @@ export function City({
       data-sheet={sheet ? "" : undefined}
       data-raised={sheet && stand === "full" && open !== null ? "" : undefined}
       data-folded={beside && folded ? "" : undefined}
+      data-brief={brief ? "" : undefined}
       data-fills-screen={full ? "" : undefined}
       aria-busy={busy}
     >
@@ -1055,6 +1062,11 @@ export function City({
                   {((change) => change !== null && <Change {...change} />)(
                     changeOf(open),
                   )}
+                </p>
+              )}
+              {brief && open.category !== null && (
+                <p className="city-open-kind">
+                  {open.categoryName ?? open.category}
                 </p>
               )}
               {mix?.(open)}
