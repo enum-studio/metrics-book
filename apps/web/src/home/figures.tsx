@@ -21,7 +21,7 @@ import {
 } from "../catalog/values/queries";
 import { comparisonLabel, periodLabel } from "../catalog/values/breakdown";
 import { LineView } from "../charts/line";
-import { valuesToDate } from "../charts/to-date";
+import { valuesPartSteps } from "../charts/to-date";
 import { compactValue } from "../pages/blocks/kpi-tiles";
 import { brandQuery } from "../shell/brand";
 import { TAP } from "./parts";
@@ -333,7 +333,7 @@ function Trend({
     [current, label],
   );
   const toDate = useMemo(
-    () => valuesToDate(answer, new Date().toISOString().slice(0, 10)),
+    () => valuesPartSteps(answer, new Date().toISOString().slice(0, 10)),
     [answer],
   );
   const drawn = lines[0]?.values.filter((value) => value !== null).length ?? 0;
