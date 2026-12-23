@@ -2083,6 +2083,20 @@ it("says that the actions could not be read, with a way to try again", async () 
   expect(tabs()).toContain("Actions");
 });
 
+it("says that nobody has a role yet, beside what is read of it", async () => {
+  await openRights({
+    actions: [
+      {
+        ...RIGHTS.actions[0],
+        roles: [{ ...LINE, people: 0, more_rules: true }],
+      },
+    ],
+  });
+  expect(document.querySelector("main tbody td")?.textContent).toBe(
+    "Support Nobody has this role yet",
+  );
+});
+
 const canDo = () => front().querySelector('[aria-label="Actions"]');
 const openPerson = async (state: unknown) => {
   await openPeople([person("ann@example.com")], [], "/admin/access", [
