@@ -49,7 +49,7 @@ export const PASSWORD_SET_PATH = "/password/set";
 /** The one sentence for an unknown address and a wrong password alike. */
 export const WRONG_PASSWORD = "Email or password is wrong.";
 export const LINK_UNUSABLE =
-  "This link has expired, was already used, or was replaced by a newer one. Ask your administrator for a new link.";
+  "This link has expired, was already used, was replaced by a newer one, or was withdrawn. Ask your administrator for a new link.";
 
 /**
  * Consecutive attempts before a count slows: five go through, then each waits
@@ -632,7 +632,7 @@ export function passwordSignIn(deps: PasswordDeps) {
   } satisfies BetterAuthPlugin;
 }
 
-/** The address a live link names, or null for a used, expired, replaced or unknown one. */
+/** The address a live link names, or null for a used, expired, replaced, withdrawn or unknown one. */
 export async function linkEmail(
   deps: Pick<PasswordDeps, "pool">,
   token: string,

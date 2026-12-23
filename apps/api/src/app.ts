@@ -348,6 +348,8 @@ export type AppDeps = {
 export type AppEnv = {
   Variables: {
     requestId: string;
+    /** When the request came, before its credential was read. */
+    arrivedAt: Date;
     principal: Principal;
     auditPrincipal: Principal;
     previewAudited: boolean;
