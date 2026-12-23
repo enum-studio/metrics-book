@@ -134,6 +134,12 @@ const decided: Case[] = [
     false,
   ],
   [
+    "two conditions side by side",
+    `count(${DATES}.calendar_date) | where(${DAY} == true, ${CHANNEL} == 'web')`,
+    CHANNEL,
+    false,
+  ],
+  [
     "both sides of a sum",
     `${N_RETURNS} + ${N_ORDERS} | ${DAY_OFF}`,
     DAY,
@@ -187,6 +193,13 @@ it.each(decided)(
 );
 
 const undecided: Case[] = [
+  // anfra lists the days with such an order first, so the filter counts.
+  [
+    "a condition over two models",
+    `count(${DATES}.calendar_date) | where(${DAY} == true and ${CHANNEL} == 'web')`,
+    CHANNEL,
+    true,
+  ],
   // The pipe applies to the returns alone, so the orders keep their day.
   [
     "a switch after conditions in brackets",

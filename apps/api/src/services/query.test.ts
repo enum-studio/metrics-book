@@ -2022,25 +2022,25 @@ it("reads whether a join the catalog leaves out is on", async () => {
 
 it("claims no missed filter where metrics with other joins share a query", async () => {
   // Through a range join, anfra can hand one metric the days a filter chose
-  // for the other. Orders reach new customers and miss active ones.
+  // for the other. Orders reach the contribution and miss its plan.
   const fixture = queryFixture();
-  const NEW = "number_of_new_customers";
-  const ACTIVE = "number_of_active_customers";
+  const ACTUAL = "total_expected_contribution_profit_excl_vat";
+  const PLAN = "plan_total_expected_contribution_profit_excl_vat";
   const CHANNEL = "fct_orders_base__orders.sales_channel";
   const mark = (pairs: string[][]) =>
     migrator.query(
-      "update catalog_node set attrs = attrs || jsonb_build_object('uncatalogued_joins', $1::jsonb) where id = 'dataset:ecommerce_customers'",
+      "update catalog_node set attrs = attrs || jsonb_build_object('uncatalogued_joins', $1::jsonb) where id = 'dataset:ecommerce_profit'",
       [JSON.stringify(pairs)],
     );
   const missed = async (...metrics: string[]) => {
     const queries = service(fixture.engine);
     const { warnings } = await completedQuery(queries, {
-      dataset: "ecommerce_customers",
+      dataset: "ecommerce_profit",
       aql: `explore { measures { ${metrics.join(", ")} } filters { ${CHANNEL} == 'web' } }`,
     });
     const page = await queries.fieldsMissed?.(
       person(["admin"]),
-      "ecommerce_customers",
+      "ecommerce_profit",
       metrics,
       [CHANNEL],
       AbortSignal.timeout(30_000),
@@ -2053,18 +2053,54 @@ it("claims no missed filter where metrics with other joins share a query", async
       page: page?.map((each) => each.metric),
     };
   };
-  const claimed = { query: [ACTIVE], unchecked: false, page: [ACTIVE] };
+  const claimed = { query: [PLAN], unchecked: false, page: [PLAN] };
   try {
-    expect(await missed(NEW, ACTIVE)).toEqual(claimed);
+    expect(await missed(ACTUAL, PLAN)).toEqual(claimed);
     await mark([["rates", "tariffs"]]);
-    expect(await missed(NEW, ACTIVE)).toEqual({
+    expect(await missed(ACTUAL, PLAN)).toEqual({
       query: [],
       unchecked: true,
       page: [],
     });
-    expect(await missed(ACTIVE)).toEqual(claimed);
+    expect(await missed(PLAN)).toEqual(claimed);
   } finally {
     await mark([]);
+    fixture.close();
+  }
+}, 300_000);
+
+it("claims no missed filter where a metric lists rows beside a breakdown", async () => {
+  // The metric finds the latest month first. anfra finds it together with the
+  // breakdown's values, through whatever connects them.
+  const fixture = queryFixture();
+  const dataset = "ecommerce_customers";
+  const ACTIVE = "number_of_active_customers";
+  const CHANNEL = "fct_orders_base__orders.sales_channel";
+  try {
+    const queries = service(fixture.engine);
+    const codes = async (by: string) =>
+      (
+        await completedQuery(queries, {
+          dataset,
+          aql: `explore { ${by} measures { ${ACTIVE} } filters { ${CHANNEL} == 'web' } }`,
+        })
+      ).warnings.map(({ code }) => code);
+    expect(await codes("")).toContain("filter_not_applied");
+    const beside = await codes(
+      "dimensions { fct_orders_base__orders.shipping_country_code }",
+    );
+    expect(beside).toContain("warnings_not_checked");
+    expect(beside).not.toContain("filter_not_applied");
+    // A page does not say how its blocks split a figure.
+    const page = await queries.fieldsMissed?.(
+      person(["admin"]),
+      dataset,
+      [ACTIVE],
+      [CHANNEL],
+      AbortSignal.timeout(30_000),
+    );
+    expect(page).toEqual([]);
+  } finally {
     fixture.close();
   }
 }, 300_000);

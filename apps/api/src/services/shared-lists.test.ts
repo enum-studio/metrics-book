@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { expectLinearCost } from "../../test/linear-cost.js";
 import type { ShowDataset, ShowField } from "../semantic/types.js";
 import type { DatasetJoins } from "./dataset-joins.js";
 import { measuresApart, queryLists } from "./query.js";
@@ -556,6 +557,19 @@ it("charges what a dimension's definition names", () => {
   // Each of 300 fields leads to all 300.
   expect(check(count * count)?.kind).toBe("unread");
   expect(check(4 * count * count)).toBeUndefined();
+});
+
+it("reads a text full of open dates in time that grows with its length", () => {
+  // Each `@(` was searched to the end of the text: seconds under the length cap.
+  const open = (length: number) => () =>
+    queryLists(
+      definition(),
+      joins,
+      asked([`count_if(orders.day == ${"@(".repeat(length)})`], null),
+      [],
+      new WorkBudget(1_000_000_000),
+    );
+  expectLinearCost(open(2_000), open(20_000), 10);
 });
 
 it("gives up, and says so, once the budget is spent", () => {
