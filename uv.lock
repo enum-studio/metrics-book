@@ -579,22 +579,6 @@ wheels = [
 ]
 
 [[package]]
-name = "dbt-postgres"
-version = "1.11.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "agate" },
-    { name = "dbt-adapters" },
-    { name = "dbt-common" },
-    { name = "dbt-core" },
-    { name = "psycopg2-binary" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/2f/54/0af71f917d47a03f244aad15510e5df7853676e88c82be5c6afcef5464be/dbt_postgres-1.11.0.tar.gz", hash = "sha256:0a8558e03776231969a9614075eb31eb7daca03bcee1db7bc36f85f027826965", size = 162279, upload-time = "2026-07-16T15:52:36.762Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/61/e92738b7bdc6e36de7f2450ded77b221fd2768f85a345e93ff412ac95c7c/dbt_postgres-1.11.0-py3-none-any.whl", hash = "sha256:b88f994dc2f00150579d62f8ff91af715428a3cfe064e067945359ca4509872c", size = 36790, upload-time = "2026-07-16T15:52:35.34Z" },
-]
-
-[[package]]
 name = "dbt-protos"
 version = "1.0.615"
 source = { registry = "https://pypi.org/simple" }
@@ -1657,7 +1641,6 @@ dependencies = [
     { name = "croniter" },
     { name = "dbt-core" },
     { name = "dbt-duckdb" },
-    { name = "dbt-postgres" },
     { name = "dlt", extra = ["duckdb", "postgres"] },
     { name = "duckdb" },
     { name = "h11" },
@@ -1692,7 +1675,6 @@ requires-dist = [
     { name = "croniter", specifier = "==6.2.4" },
     { name = "dbt-core", specifier = "==1.12.6" },
     { name = "dbt-duckdb", specifier = "==1.11.0" },
-    { name = "dbt-postgres", specifier = "==1.11.0" },
     { name = "dlt", extras = ["bigquery"], marker = "extra == 'bigquery'", specifier = "==1.31.0" },
     { name = "dlt", extras = ["duckdb", "postgres"], specifier = "==1.31.0" },
     { name = "dlt", extras = ["snowflake"], marker = "extra == 'snowflake'", specifier = "==1.31.0" },
