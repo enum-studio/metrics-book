@@ -4,7 +4,7 @@ import type { CatalogAction } from "../access/page-catalog.js";
 import { type ActionCase, actionCase, decideCase } from "./action-cases.js";
 
 // Whether it answers as the route does is held on Postgres and Cerbos
-// (action-cases_security_test.ts). Here is what a case turns into.
+// (action-answers_security_test.ts). Here is what a case turns into.
 
 const action: CatalogAction = {
   name: "refund_order",

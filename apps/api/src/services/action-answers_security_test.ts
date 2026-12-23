@@ -6,10 +6,23 @@
  * the order is shown for the pairs named here. Not here: a rate limit,
  * impersonation, a masked split, a new version or a hide of a record, and what
  * the record store refuses.
+ *
+ * The same presses are then put to `decide.js`, which answers a project's own
+ * tests in `mb check`: it must say what the route says.
  */
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { budgetBatchFixture } from "../../test/budget-batches.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { roleUrl } from "../../test/database.js";
@@ -34,12 +47,33 @@ import type { Principal } from "../access/principal.js";
 import { createApp } from "../app.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
+import type { ActionCase, CaseAnswer } from "./action-cases.js";
 import { actionBinding, confirmation } from "./action-send.js";
 import { createActionService } from "./actions.js";
 import { invalidName } from "./audit-name.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
 import { createRecordStore } from "./record-store.js";
 import { ServiceError } from "./service-error.js";
+
+// Which question refused, and by which rule, as the route's own decision said it:
+// the answer and the audit leave that out. The real functions still decide.
+const noes = vi.hoisted(() => [] as { by: string | null; rule?: string }[]);
+// A named type: semgrep cannot parse typeof import() as a type argument.
+type Decide = typeof import("../access/action-decide.js");
+vi.mock("../access/action-decide.js", async (importOriginal) => {
+  const real = await importOriginal<Decide>();
+  const heard = <T extends object>(end: T): T => {
+    if ("by" in end) noes.push(end as (typeof noes)[number]);
+    return end;
+  };
+  return {
+    ...real,
+    admit: async (...asked: Parameters<typeof real.admit>) =>
+      heard(await real.admit(...asked)),
+    submit: async (...asked: Parameters<typeof real.submit>) =>
+      heard(await real.submit(...asked)),
+  };
+});
 
 const POLICIES = {
   "actions/void.yaml": `
@@ -1226,6 +1260,225 @@ describe.each([
       });
     }
   });
+});
+
+describe("decide.js answers as the route does", () => {
+  /** Faults a case has no words for: of the request itself, and of a hidden row. */
+  const unsaid = new Set(["name", "shape", "press", "confirm", "markets"]);
+  const said = FAULTS.filter(
+    ({ of, reason, fault }) =>
+      !unsaid.has(of) &&
+      reason !== "row_not_queryable" &&
+      fault !== "no row named",
+  );
+  const made = (...changes: ((each: Press) => void)[]) => {
+    const each = press();
+    for (const change of changes) change(each);
+    return each;
+  };
+  const before = (voided: number) => (each: Press) => {
+    each.before = voided;
+  };
+  const presses = [
+    made(),
+    ...said.flatMap((first, at) => [
+      made(first.break),
+      ...said
+        .slice(at + 1)
+        .filter(({ of }) => of !== first.of)
+        .map((second) => made(first.break, second.break)),
+    ]),
+    // Each limit at it and just past it, with what the total held before.
+    ...[1000, 1000.01].flatMap((amount) =>
+      [0, 50, 50.01].map((voided) =>
+        made(field("amount", amount), before(voided)),
+      ),
+    ),
+  ];
+  /** What this person sees of the deal, by the same table the route reads. */
+  const seen = (entityKey: unknown): ActionCase["row"] => {
+    const deal = DEALS[String(entityKey)] ?? {};
+    const row = {
+      status: deal.status ?? "open",
+      currency: deal.currency ?? "eur",
+    };
+    return Object.fromEntries(
+      Object.entries(row).filter(
+        ([column, value]) =>
+          value !== "" && column !== deal.masked && column !== deal.withheld,
+      ),
+    );
+  };
+  const caseOf = (
+    action: CatalogAction,
+    who: Who & { id: string; kind?: ActionCase["person"]["kind"] },
+    more: Pick<ActionCase, "fields"> & Partial<ActionCase>,
+  ): Omit<ActionCase, "id"> => ({
+    action,
+    person: {
+      id: who.id,
+      kind: who.kind ?? "person",
+      roles: who.roles,
+      assigned: who.attributes,
+      email: null,
+    },
+    via: "browser",
+    datasets:
+      action.entity === undefined
+        ? []
+        : [{ name: "sales", attr: datasetAttributes(["domain:sales"]) }],
+    row: {},
+    so_far: {},
+    ...more,
+  });
+  /** What the route said, in the words of an answer. */
+  const routed = async (
+    sending: Promise<Awaited<ReturnType<typeof whole>>>,
+  ) => {
+    noes.length = 0;
+    const { status, answer, audit: rows } = await sending;
+    if (status === 202) return { allowed: true };
+    const [no] = noes;
+    if (no === undefined || noes.length > 1)
+      throw new Error(`${String(noes.length)} refusals of one press`);
+    return {
+      allowed: false,
+      by: no.by,
+      ...(no.rule !== undefined && { rule: no.rule }),
+      reason: rows[0]?.reason,
+      code: answer.error,
+      message: answer.message,
+    };
+  };
+  /** The command as the image runs it, with one variable and nothing else. */
+  const decided = (cases: Omit<ActionCase, "id">[]) => {
+    const ran = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "src/decide.ts"],
+      {
+        cwd: fileURLToPath(new URL("../../", import.meta.url)),
+        env: { CERBOS_URL: cerbos.url.href },
+        input: cases
+          .map((each, at) => JSON.stringify({ ...each, id: String(at) }))
+          .join("\n"),
+        encoding: "utf8",
+        timeout: 60_000,
+      },
+    );
+    expect([ran.status, ran.stderr]).toEqual([0, ""]);
+    return ran.stdout
+      .trim()
+      .split("\n")
+      .map((line, at) => {
+        const { id, ...answer } = JSON.parse(line) as CaseAnswer;
+        expect(id).toBe(String(at));
+        return answer;
+      });
+  };
+
+  it("for every value, row, total and person, alone and two at a time", async () => {
+    const cases: Omit<ActionCase, "id">[] = [];
+    const answers: Awaited<ReturnType<typeof routed>>[] = [];
+    for (const each of presses) {
+      answers.push(await routed(send(each, false)));
+      await clear();
+      const { id } = await person(each.who);
+      cases.push(
+        caseOf(
+          voidDeal,
+          { ...each.who, id },
+          {
+            entity_key: String(each.payload.entity_key),
+            fields: each.fields as ActionCase["fields"],
+            row: seen(each.payload.entity_key),
+            so_far: { voided: each.before },
+          },
+        ),
+      );
+    }
+    const found = decided(cases);
+    expect(found).toEqual(answers);
+    // Every way to be refused is among them, and so is a yes.
+    expect(
+      new Set(found.map((each) => ("by" in each ? each.by : "allowed"))),
+    ).toEqual(
+      new Set([
+        "allowed",
+        "role",
+        "field",
+        "within",
+        "missing_value",
+        "policy",
+      ]),
+    );
+  }, 300_000);
+
+  it("for an action for everyone, one without a policy, and a service account", async () => {
+    const nobody = { roles: [], attributes: {} };
+    const account = await withApiKeys(manager());
+    const { key: secret } = await account.make();
+    const keyed = appOf(deals(), account.built.auth);
+    const cases: Omit<ActionCase, "id">[] = [];
+    const answers: Awaited<ReturnType<typeof routed>>[] = [];
+    const ask = async (
+      action: CatalogAction,
+      who: Parameters<typeof caseOf>[1],
+      headers: Record<string, string>,
+      more: Parameters<typeof caseOf>[2],
+      on = app,
+    ) => {
+      const { entity_key, fields } = more;
+      answers.push(
+        await routed(
+          whole(
+            post(
+              action.name,
+              {
+                fields,
+                press_id: randomUUID(),
+                ...(entity_key !== undefined && { entity_key }),
+              },
+              headers,
+              false,
+              on,
+            ),
+          ),
+        ),
+      );
+      cases.push(caseOf(action, who, more));
+    };
+    for (const who of [nobody, manager()]) {
+      const { cookie, id } = await person(who);
+      for (const days of [10, 11])
+        await ask(askDesk, { ...who, id }, { cookie }, { fields: { days } });
+      await ask(
+        tagDeal,
+        { ...who, id },
+        { cookie },
+        { entity_key: "open", fields: {} },
+      );
+    }
+    const service = {
+      ...manager(),
+      id: "a_service",
+      kind: "service_account" as const,
+    };
+    const bearer = { authorization: `Bearer ${secret}` };
+    await ask(askDesk, service, bearer, { fields: { days: 10 } }, keyed);
+    await ask(
+      tagDeal,
+      service,
+      bearer,
+      { entity_key: "open", fields: {} },
+      keyed,
+    );
+    expect(decided(cases)).toEqual(answers);
+    expect(answers.map(({ allowed }) => allowed)).toEqual([
+      ...[true, false, false],
+      ...[true, false, true],
+      ...[false, true],
+    ]);
+  }, 120_000);
 });
 
 it("repeated answers with the first send before what is wrong with its row or total now", async () => {
