@@ -18,7 +18,7 @@ import re
 import signal
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -67,6 +67,7 @@ STATE = """within => {
     const outer = box?.querySelector("iframe[data-nav-frame]") ?? null;
     const inner = outer?.contentDocument?.querySelector("iframe") ?? null;
     return {
+        box: box !== null,
         frame: outer !== null,
         drawn: inner !== null && sessionStorage.getItem("mb-nav-starting") === null,
         controls: box?.querySelectorAll("a[href], button").length ?? 0,
@@ -416,7 +417,25 @@ class NavDrawing:
             elif state["controls"] > 0:
                 return "ours"
             page.wait_for_timeout(min(100, remaining(100)))
-        raise ValueError("preview_did_not_settle")
+        raise self.not_settled(state)
+
+    def not_settled(self, state: Mapping[str, Any]) -> ValueError:
+        """The failure with what the preview saw. The line goes first among the
+        console's, which travel to the finding, and into a note on the error."""
+        assert self.policy is not None
+        saw = (
+            f"The preview waited {DRAWS_WITHIN_SECONDS} s and saw: the navigation's "
+            f"place {'there' if state.get('box') else 'missing'}; a drawing's frame "
+            f"{'there' if state.get('frame') else 'absent'}; "
+            f"{state.get('controls', 0)} links and buttons; "
+            f"{'the project drawing' if self.policy.own else 'our navigation'} "
+            f"expected; {len(self.thrown)} script errors; "
+            f"{len(getattr(self.policy, 'blocked', []))} requests refused"
+        )
+        self.thrown.insert(0, saw)
+        error = ValueError("preview_did_not_settle")
+        error.add_note("\n".join(self.thrown))
+        return error
 
     def measure(self, page: Page, script: str) -> dict[str, Any]:
         """The facts of the shot, after its picture is taken."""

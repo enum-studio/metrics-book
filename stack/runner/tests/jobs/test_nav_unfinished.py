@@ -14,12 +14,14 @@ import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from metrics_book.kit.nav_render import OWN, Shot, nav_findings
 from metrics_book.output import codes
+from metrics_book_runner import nav_preview
 from metrics_book_runner.jobs import kit_preview
 
 PUBLIC = "http://core.example"
@@ -283,3 +285,24 @@ def test_a_limit_outside_2_to_60_is_refused(value: str) -> None:
 def test_the_limit_is_5_seconds_unless_set() -> None:
     assert kit_preview.script_seconds({}) == 5
     assert kit_preview.script_seconds({"KIT_PREVIEW_SCRIPT_SECONDS": "60"}) == 60
+
+
+def test_a_shot_that_never_settles_says_what_it_saw(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(nav_preview, "DRAWS_WITHIN_SECONDS", 0.05)
+    nothing = {"box": True, "frame": False, "drawn": False, "controls": 0}
+    page: Any = SimpleNamespace(
+        evaluate=lambda *_: nothing, wait_for_timeout=lambda *_: None
+    )
+    drawing = nav_preview.NavDrawing(
+        {"scene": nav_preview.OWN, "theme": "light", "width": 1280, "keys": False}
+    )
+    drawing.policy = SimpleNamespace(own=True, blocked=[])  # type: ignore[assignment]
+    drawing.thrown.append("ReferenceError: nothing is not defined")
+    with pytest.raises(ValueError, match=r"^preview_did_not_settle$") as raised:
+        drawing.settled(page, float)
+    saw = drawing.thrown[0]
+    assert "a drawing's frame absent; 0 links and buttons" in saw
+    assert "the project drawing expected; 1 script errors" in saw
+    assert "ReferenceError" in "".join(raised.value.__notes__)
