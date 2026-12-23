@@ -1832,7 +1832,13 @@ file and grants no read or write operation.
   (`auth/session-audit.ts`). The session ends first. If the row cannot be
   written, that is logged and the session stays ended, because a refusal would
   keep somebody signed in on a computer they are leaving. A session that reaches
-  its end by itself writes nothing (`session-audit_security_test`).
+  its end by itself writes nothing (`session-audit_security_test`). An admin who
+  signs out while viewing as another person gets the row for their own session,
+  and the end of the view is in the impersonation record. Without the cookie that
+  names the admin, only the view ends, and nothing says that the person viewed
+  signed out. Two requests that end one session at the same moment can each write
+  a row. The library deletes a person's sessions even when it could not read them
+  first; then no row is written.
 - An ordinary CLI sign-in (`metrics:read`) is not read only. Within the
   person's roles it also runs the project's actions, asks, answers and verifies
   questions, and changes that person's alerts and settings and the alerts of

@@ -52,7 +52,7 @@ import {
 } from "./oauth.js";
 import { appRevocation } from "./app-revocation.js";
 import { approvalAudit } from "./approval-audit.js";
-import { recordEndedSession } from "./session-audit.js";
+import { afterSessionDelete } from "./session-audit.js";
 import { AUTH_BASE_PATH } from "./routes.js";
 
 export type AuthDeps = {
@@ -281,7 +281,7 @@ export function createAuth(deps: AuthDeps) {
         },
         delete: {
           after: (session, context) =>
-            recordEndedSession(
+            afterSessionDelete(
               {
                 pool: deps.deadlinePool,
                 audit: deps.audit,
@@ -301,6 +301,11 @@ export function createAuth(deps: AuthDeps) {
     // the cookie signed with AUTH_SECRET (docs/decisions/auth.md).
     verification: { storeIdentifier: "hashed" },
     advanced: {
+      // The library reads at most this many rows where it names no limit, and
+      // 100 on its own. Sessions past their end stay in the table, so a person
+      // of long standing has more: ending all sessions would then delete live
+      // ones without telling the hook, and ending the others would miss some.
+      database: { defaultFindManyLimit: 100_000 },
       // Stated rather than left to Better Auth's defaults, which follow
       // NODE_ENV: under test it skips the origin check unless told otherwise.
       useSecureCookies: secure,

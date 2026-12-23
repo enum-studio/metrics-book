@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { errorLines } from "../../test/log-sink.js";
 import { BASE, migrator, send, signIn } from "../../test/mcp-harness.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
 import { AuditUnavailable } from "../audit/audit-log.js";
@@ -68,7 +70,7 @@ const recorded = async (who: Person) =>
   (
     await migrator.query<Record<string, unknown>>(
       `select * from audit_event where principal_id = $1
-         and action in ('sign_out', 'end_session') order by resource_id`,
+         and action in ('sign_out', 'end_session')`,
       [who.id],
     )
   ).rows;
@@ -76,10 +78,12 @@ const recorded = async (who: Person) =>
 const live = async (who: Person) =>
   (
     await migrator.query<{ id: string }>(
-      "select id from session where user_id = $1 order by id",
+      "select id from session where user_id = $1",
       [who.id],
     )
-  ).rows.map(({ id }) => id);
+  ).rows
+    .map(({ id }) => id)
+    .sort();
 
 const ids = (sessions: readonly (Session | undefined)[]) =>
   sessions.map((each) => each?.id ?? "missing").sort();
@@ -95,21 +99,24 @@ describe("ending a browser session", () => {
     async (path, action, ends) => {
       const who = await person(3);
       const [own, other] = who.sessions;
+      const chosen = randomUUID();
       if (own === undefined || other === undefined)
         throw new Error("no session");
       const response = await end(
         path,
         own,
         path === "revoke-session" ? { token: other.token } : {},
-        { "x-request-id": "chosen-by-the-caller" },
+        { "x-request-id": chosen },
       );
       expect(response.status).toBe(200);
+      const requestId = response.headers.get("x-request-id");
+      expect(requestId).not.toBe(chosen);
       const gone = ids(ends.map((at) => who.sessions[at]));
       expect(await live(who)).toEqual(
         ids(who.sessions).filter((id) => !gone.includes(id)),
       );
       const rows = await recorded(who);
-      expect(rows.map((row) => row.resource_id)).toEqual(gone);
+      expect(rows.map((row) => String(row.resource_id)).sort()).toEqual(gone);
       for (const row of rows)
         expect(row).toMatchObject({
           action,
@@ -117,13 +124,42 @@ describe("ending a browser session", () => {
           via: "browser",
           roles: ["viewer"],
           session_id: own.id,
+          request_id: requestId,
           resource_kind: "session",
           decision: "allow",
           status: "ok",
         });
       const text = JSON.stringify(rows);
-      expect(text).not.toContain("chosen-by-the-caller");
       for (const { token } of who.sessions) expect(text).not.toContain(token);
+    },
+  );
+
+  it.each([
+    ["revoke-sessions", 0],
+    ["revoke-other-sessions", 1],
+  ])(
+    "with %s ends and records the live sessions of a person with many old ones",
+    async (path, left) => {
+      const who = await person(3);
+      const [own] = who.sessions;
+      if (own === undefined) throw new Error("no session");
+      await migrator.query(
+        `insert into session (id, token, user_id, expires_at, created_at, updated_at)
+         select 'old-' || gen_random_uuid(), gen_random_uuid(), $1, now() - interval '1 day',
+           now() - interval '2 days', now() - interval '2 days'
+         from generate_series(1, 150)`,
+        [who.id],
+      );
+      // The old ones come first in the table, as they do in life.
+      await migrator.query(
+        "update session set updated_at = now() where user_id = $1 and expires_at > now()",
+        [who.id],
+      );
+      expect((await end(path, own)).status).toBe(200);
+      expect(await recorded(who)).toHaveLength(3 - left);
+      expect(
+        (await live(who)).filter((id) => !id.startsWith("old-")),
+      ).toHaveLength(left);
     },
   );
 
@@ -160,5 +196,11 @@ describe("ending a browser session", () => {
       expect.objectContaining({ action: "sign_out" }),
     );
     expect(await live(who)).toEqual([]);
+    const [logged, ...more] = errorLines();
+    expect(more).toEqual([]);
+    expect(logged).toContain("A session ended without its audit row");
+    expect(logged).toContain(who.id);
+    expect(logged).toContain(own.id);
+    expect(logged).not.toContain(own.token);
   });
 });
