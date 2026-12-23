@@ -1,4 +1,5 @@
 import { PictureChoice } from "../block-image";
+import { ColumnParts } from "../column-parts";
 import { DownloadCsv } from "../download-csv";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { figureId } from "@metrics-book/charts/block-view";
@@ -398,6 +399,9 @@ export function PivotGrid({
   // project gave its values no names; the stored values stay the keys.
   const rowDates = dateWords(grid.rows, { groups: true });
   const columnDates = dateWords(grid.columns, { groups: true });
+  const columnNames = grid.columns.map(
+    (column) => columnDates?.(column) ?? nameOf(column, pivot.columns),
+  );
   const byRow = new Map(
     (totals?.rows ?? []).map((cell) => [pivotLabel(cell.r), cell]),
   );
@@ -454,119 +458,136 @@ export function PivotGrid({
           }.${totals ? " Totals cover every row and column." : ""}`}
         </p>
       )}
-      <div className="mb-pivot-frame">
-        <div
-          className="mb-pivot"
-          // The grid scrolls; a keyboard reaches it to scroll it.
-          tabIndex={0}
-          role="region"
-          aria-label={caption}
-        >
-          <table role="table" data-heat={pivot.heat ? "on" : "off"}>
-            <caption className="sr-only">{caption}</caption>
-            <thead role="rowgroup">
-              <tr role="row">
-                <th role="columnheader" scope="col" className="mb-pivot-corner">
-                  {axis(pivot.rows)}
-                  {axis(pivot.columns)}
-                </th>
-                {grid.columns.map((column) => (
-                  <th key={column} role="columnheader" scope="col">
-                    {columnDates?.(column) ??
-                      labelOf(column, pivot.columns, { alone: true })}
-                  </th>
-                ))}
+      <ColumnParts
+        columns={columnNames}
+        draw={({ from, to }) => (
+          <div className="mb-pivot-frame">
+            <div
+              className="mb-pivot"
+              // The grid scrolls; a keyboard reaches it to scroll it.
+              tabIndex={0}
+              role="region"
+              aria-label={caption}
+            >
+              <table role="table" data-heat={pivot.heat ? "on" : "off"}>
+                <caption className="sr-only">{caption}</caption>
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className="mb-pivot-corner"
+                    >
+                      {axis(pivot.rows)}
+                      {axis(pivot.columns)}
+                    </th>
+                    {grid.columns.slice(from, to).map((column) => (
+                      <th key={column} role="columnheader" scope="col">
+                        {columnDates?.(column) ??
+                          labelOf(column, pivot.columns, { alone: true })}
+                      </th>
+                    ))}
+                    {totals && (
+                      <th
+                        role="columnheader"
+                        scope="col"
+                        className="mb-pivot-total"
+                      >
+                        Total
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  {grid.rows.map((row) => (
+                    <tr key={row} role="row">
+                      <th role="rowheader" scope="row">
+                        {rowDates?.(row) ??
+                          labelOf(row, pivot.rows, { alone: true })}
+                      </th>
+                      {grid.columns.slice(from, to).map((column) => {
+                        const label =
+                          columnDates?.(column) ??
+                          nameOf(column, pivot.columns);
+                        const cell = grid.cell(row, column);
+                        const value = cell?.v;
+                        // A cell with no answer row, or a null one, takes no heat
+                        // and no ground of its own: it keeps the grid's surface,
+                        // which in dark mode sits inside the ramp, so a mark and
+                        // its name say it is empty.
+                        if (value == null)
+                          return (
+                            <td
+                              key={column}
+                              role="cell"
+                              data-label={label}
+                              data-empty=""
+                              aria-label="No value"
+                            >
+                              <span aria-hidden="true">{NO_VALUE_MARK}</span>
+                            </td>
+                          );
+                        const step = pivot.heat ? grid.heat(value) : null;
+                        return (
+                          <td
+                            key={column}
+                            role="cell"
+                            data-label={label}
+                            data-step={step ?? undefined}
+                            data-text={
+                              pivotNumber(value) === null ? "" : undefined
+                            }
+                          >
+                            {number(cell, "cells")}
+                          </td>
+                        );
+                      })}
+                      {totals && (
+                        <td
+                          role="cell"
+                          data-label="Total"
+                          className="mb-pivot-total"
+                        >
+                          {number(byRow.get(row), "rows")}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
                 {totals && (
-                  <th
-                    role="columnheader"
-                    scope="col"
-                    className="mb-pivot-total"
-                  >
-                    Total
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              {grid.rows.map((row) => (
-                <tr key={row} role="row">
-                  <th role="rowheader" scope="row">
-                    {rowDates?.(row) ??
-                      labelOf(row, pivot.rows, { alone: true })}
-                  </th>
-                  {grid.columns.map((column) => {
-                    const label =
-                      columnDates?.(column) ?? nameOf(column, pivot.columns);
-                    const cell = grid.cell(row, column);
-                    const value = cell?.v;
-                    // A cell with no answer row, or a null one, takes no heat
-                    // and no ground of its own: it keeps the grid's surface,
-                    // which in dark mode sits inside the ramp, so a mark and
-                    // its name say it is empty.
-                    if (value == null)
-                      return (
+                  <tfoot role="rowgroup">
+                    <tr role="row">
+                      <th role="rowheader" scope="row">
+                        Total
+                      </th>
+                      {grid.columns.slice(from, to).map((column) => (
                         <td
                           key={column}
                           role="cell"
-                          data-label={label}
-                          data-empty=""
-                          aria-label="No value"
+                          data-label={
+                            columnDates?.(column) ??
+                            nameOf(column, pivot.columns)
+                          }
+                          className="mb-pivot-total"
                         >
-                          <span aria-hidden="true">{NO_VALUE_MARK}</span>
+                          {number(byColumn.get(column), "columns")}
                         </td>
-                      );
-                    const step = pivot.heat ? grid.heat(value) : null;
-                    return (
+                      ))}
                       <td
-                        key={column}
                         role="cell"
-                        data-label={label}
-                        data-step={step ?? undefined}
-                        data-text={pivotNumber(value) === null ? "" : undefined}
+                        data-label="Total"
+                        className="mb-pivot-total"
                       >
-                        {number(cell, "cells")}
+                        {number(totals.grand[0], "grand")}
                       </td>
-                    );
-                  })}
-                  {totals && (
-                    <td
-                      role="cell"
-                      data-label="Total"
-                      className="mb-pivot-total"
-                    >
-                      {number(byRow.get(row), "rows")}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-            {totals && (
-              <tfoot role="rowgroup">
-                <tr role="row">
-                  <th role="rowheader" scope="row">
-                    Total
-                  </th>
-                  {grid.columns.map((column) => (
-                    <td
-                      key={column}
-                      role="cell"
-                      data-label={
-                        columnDates?.(column) ?? nameOf(column, pivot.columns)
-                      }
-                      className="mb-pivot-total"
-                    >
-                      {number(byColumn.get(column), "columns")}
-                    </td>
-                  ))}
-                  <td role="cell" data-label="Total" className="mb-pivot-total">
-                    {number(totals.grand[0], "grand")}
-                  </td>
-                </tr>
-              </tfoot>
-            )}
-          </table>
-        </div>
-      </div>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+        )}
+      />
     </div>
   );
 }

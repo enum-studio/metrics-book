@@ -179,3 +179,52 @@ def test_a_value_s_own_name_reaches_the_deck_as_written() -> None:
     assert "Category: Gifts & Cards" in title.shapes[2].text
     table = next(shape.table for shape in sales.shapes if shape.has_table)
     assert table.cell(1, 0).text == "Gifts & Cards"
+
+
+def test_each_part_of_a_wide_table_is_a_slide_that_names_its_columns() -> None:
+    part = """<div data-column-part="{name}" style="height:{height}px">
+      <p data-column-part-name style="height:20px;margin:0">{name}</p>
+      <table><tr><th>{name}</th></tr></table></div>"""
+    parts = part.format(name="Jan to Jun, part 1 of 2", height=120) + part.format(
+        name="Jul to Dec, part 2 of 2", height=220
+    )
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_context(device_scale_factor=2).new_page()
+            page.set_content(f"""<html style="--mb-ink:#112233;
+                --mb-surface:#f1f2f3; --mb-accent:#cc4422">
+                <style>body,h1,h2 {{margin:0}} h1,h2 {{height:20px}}</style>
+                <body><main>
+                <header><h1>Profit</h1></header><div class="block-stack">
+                <section><h2>By month</h2><div>
+                <div data-block="trend" style="height:50px">Before</div>
+                <div data-block="profit_and_loss"
+                  style="width:300px"><p style="height:30px;margin:0">Note</p>
+                  {parts}</div>
+                <div data-block="trend" style="height:60px">After</div>
+                </div></section></div></main></body></html>""")
+            result = capture_page(page)
+            assert page.locator("[data-column-part]:visible").count() == 2
+            assert page.locator("[data-column-part-name]:visible").count() == 2
+        finally:
+            browser.close()
+    assert [section.title for section in result.sections] == [
+        "By month",
+        "By month: Jan to Jun, part 1 of 2",
+        "By month: Jul to Dec, part 2 of 2",
+        "By month",
+    ]
+    assert [len(section.blocks) for section in result.sections] == [1, 1, 1, 1]
+    # What stands above the parts, such as a note, is on every one of the slides.
+    for section, height in zip(result.sections[1:3], (150, 250), strict=True):
+        (block,) = section.blocks
+        assert block.kind == "profit_and_loss"
+        assert block.box[2:] == (300, height)
+        with Image.open(BytesIO(block.png)) as image:
+            assert image.size == (600, 2 * height)
+    deck = Presentation(BytesIO(powerpoint(result, {}, exported_on=date(2026, 11, 25))))
+    assert [slide.shapes[0].text for slide in deck.slides] == [
+        "Profit",
+        *(section.title for section in result.sections),
+    ]
