@@ -90,8 +90,8 @@ What works now: the screens; `mb.token()`, with the person's name, address,
 permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records` for
 the listed `records`; `mb.open` for the listed `links` that the person may see; and
 `mb.can`, `mb.title`, `mb.path`, `mb.unsaved` and `mb.notice`. Not yet: `opens`,
-`operations`, `actions`, `views`, `feeds`, `work`, and pausing an app. A page's answer and
-the token for one `provides` part are served; check that your web app draws the column.
+`operations`, `actions`, `views`, `feeds`, `work`, and pausing an app. A `provides` column in a
+page's table is served (mb help mixing).
 
 ## Numbers in the app
 
