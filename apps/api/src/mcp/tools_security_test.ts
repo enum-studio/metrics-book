@@ -2281,6 +2281,33 @@ it("lists labels and filters search by them without naming a hidden resource", a
   expect(refused.isError).toBe(true);
 });
 
+it("names no source that never loaded, whoever asks and however", async () => {
+  const name = `never_${fixture.prefix}`;
+  const id = `source:${name}`;
+  await fixture.db.query(
+    `insert into catalog_node (id, kind, layer, name, label, description, datasets, attrs, search_text)
+       values ($1,'source','source',$2,'Card payments of the shop',$2,'{}','{"loaded":false}',$2)`,
+    [id, name],
+  );
+  for (const role of ["admin", "sales_viewer", "none"]) {
+    for (const query of [name, "Card payments of the shop"]) {
+      const found = await call(role, "search", {
+        query,
+        include_templates: false,
+      });
+      expect(found.isError).toBeFalsy();
+      expect(JSON.stringify(found.structuredContent.anchors)).not.toContain(id);
+    }
+    const asked = await call(role, "trace_lineage", { node: id });
+    const missing = await call(role, "trace_lineage", {
+      node: "source:missing",
+    });
+    expect(asked.isError).toBe(true);
+    expect(asked.structuredContent.code).toBe(missing.structuredContent.code);
+    expect(JSON.stringify(asked)).not.toContain("Card payments");
+  }
+});
+
 it("lists policy tags without naming or counting a hidden carrier", async () => {
   const tag = tagName();
   await fixture.db.query(

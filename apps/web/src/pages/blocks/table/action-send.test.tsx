@@ -21,6 +21,11 @@ it.each([
     "grant_expired",
     "Failed: The write was not sent before its permission expired.",
   ],
+  [
+    "failed",
+    "access_changed",
+    "Failed: The access of whoever sent it changed before it was sent.",
+  ],
 ] as const)("shows %s with a reason in words", (status, reason, text) => {
   const client = new QueryClient();
   client.setQueryData(actionSendQuery("send").queryKey, {

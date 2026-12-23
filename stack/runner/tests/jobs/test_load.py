@@ -7,6 +7,8 @@ from pathlib import Path
 
 import duckdb
 import psycopg
+import pyarrow as pa  # type: ignore[import-untyped]
+import pyarrow.parquet as pq  # type: ignore[import-untyped]
 import pytest
 import yaml
 from dlt.common.metrics import EMPTY_DATA_WRITER_METRICS
@@ -15,6 +17,7 @@ from psycopg.sql import SQL, Identifier
 from runner_support import REPOSITORY, steps
 from testkit.postgres import PASSWORDS, Database
 
+from metrics_book.output import codes
 from metrics_book.project import load_project
 from metrics_book_runner.context import JobContext, StepFailed
 from metrics_book_runner.jobs import find_job
@@ -99,6 +102,36 @@ def parcels():
 @dlt.source(name="nested")
 def source():
     return [parcels]
+"""
+
+ANSWERS_SOURCE = """
+import dlt
+
+
+@dlt.resource(name="waiting", columns={"id": {"data_type": "bigint"}})
+def waiting():
+    yield from ()
+
+
+@dlt.resource(name="no_changes")
+def no_changes():
+    yield []
+
+
+@dlt.resource(name="seen_before", primary_key="id")
+def seen_before(at=dlt.sources.incremental("at", initial_value=5)):
+    yield [{"id": 1, "at": 1}]
+
+
+@dlt.resource(name="imported", write_disposition="replace")
+def imported():
+    hints = dlt.mark.make_hints(columns={"id": {"data_type": "bigint"}})
+    yield dlt.mark.with_file_import("KEPT", "parquet", 2, hints=hints)
+
+
+@dlt.source(name="answers")
+def source():
+    return [waiting, no_changes, seen_before, imported]
 """
 
 # Values plain JSON cannot hold, or that simplejson refuses or writes unlike
@@ -445,6 +478,63 @@ def test_a_frozen_source_that_brings_rows_again_says_so(
     said = capfd.readouterr().err
     assert "mbr: pipelines.frozen_source_loaded: nested.parcels" in said
     assert "pipelines/nested/pipeline.yml" in said
+
+
+def test_a_resource_says_whether_its_source_answered(
+    loader: JobContext, target: Target, tmp_path: Path
+) -> None:
+    file = tmp_path / "kept.parquet"
+    pq.write_table(pa.table({"id": [1, 2]}), file)
+    write_package(
+        loader.project.root, "answers", ANSWERS_SOURCE.replace("KEPT", str(file))
+    )
+
+    load(loader)
+
+    found = {
+        str(step["name"]).removeprefix("answers."): (
+            step["rows"],
+            step["detail"]["answered"],
+        )
+        for step in steps(loader)
+        if step["kind"] == "dlt_resource" and isinstance(step["detail"], dict)
+    }
+    assert found == {
+        # Waits for its login: it asked nobody.
+        "waiting": (0, False),
+        # Asked for changes and got an empty page, or rows it had already.
+        "no_changes": (0, True),
+        "seen_before": (0, True),
+        # A file dlt imports carries no item, and its rows still arrive.
+        "imported": (2, True),
+    }
+    assert target.query("select count(*) from raw_answers.imported") == [(2,)]
+
+
+def test_an_imported_file_that_holds_a_dropped_column_stops_the_load(
+    loader: JobContext, target: Target, tmp_path: Path
+) -> None:
+    # The whole load, with every step it adds: one in front of the column maps
+    # could hide the file from the check.
+    file = tmp_path / "kept.parquet"
+    pq.write_table(pa.table({"id": [1, 2], "notes": ["a", "b"]}), file)
+    write_package(
+        loader.project.root, "answers", ANSWERS_SOURCE.replace("KEPT", str(file))
+    )
+    (loader.project.root / "pipelines/answers/pipeline.yml").write_text(
+        "resources:\n  imported:\n    drop: [notes]\n"
+    )
+
+    with pytest.raises(StepFailed):
+        load(loader)
+
+    (pipeline,) = [step for step in steps(loader) if step["name"] == "answers"]
+    assert pipeline["status"] == "failed"
+    assert codes.PIPELINES_COLUMN_CONFLICT in json.dumps(pipeline, default=str)
+    assert not target.query(
+        "select 1 from information_schema.tables"
+        " where table_schema = 'raw_answers' and table_name = 'imported'"
+    )
 
 
 def test_a_resource_step_counts_the_rows_of_its_child_tables(

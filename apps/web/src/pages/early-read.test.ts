@@ -4,6 +4,7 @@ import bootSource from "../boot.ts?raw";
 import { forgetKept, KEPT_KEY } from "../api/kept-answers";
 import { OPENED_HERE_HEADER } from "../api/client";
 import {
+  EARLIER_READS_KEY,
   EARLY_READ_GLOBAL,
   EARLY_READ_FOR_MS,
   EARLY_READS_KEY,
@@ -121,6 +122,7 @@ afterEach(() => {
 it("names the storage the boot script reads as the app writes it", () => {
   for (const key of [
     EARLY_READS_KEY,
+    EARLIER_READS_KEY,
     EARLY_READ_GLOBAL,
     SHARED_FILTERS_KEY,
     SHARED_CLEARED_KEY,
@@ -222,6 +224,48 @@ it("records nothing from a document another site opened", async () => {
   expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
 });
 
+it("keeps nothing of the shared filters' text with a record, and starts the read while they stand", async () => {
+  const fetches = vi.fn(() => Promise.resolve(stream()));
+  vi.stubGlobal("fetch", fetches);
+  // A filter another page has: this page's address and body never name it.
+  const held = JSON.stringify({
+    person: VIEWER,
+    values: { store: ["Nordlys"] },
+  });
+  localStorage.setItem(SHARED_FILTERS_KEY, held);
+  const client = new QueryClient();
+  await client.query(
+    pageReadQuery(PATH, { period: "last_30_days" }, null, VIEWER),
+  );
+  const records = localStorage.getItem(EARLY_READS_KEY) ?? "";
+  expect(records).toContain(PATH);
+  for (const text of [VIEWER, "store", "Nordlys"])
+    expect(records).not.toContain(text);
+  expect(await boot()).toMatchObject({ url: URL_OF_READ, body: READ_BODY });
+  expect(fetches).toHaveBeenCalledTimes(1);
+});
+
+it.each([`/pages/${PATH}`, "/", "/catalog"])(
+  "removes at %s the records kept before, which held the shared filters' text",
+  async (address) => {
+    vi.stubGlobal("fetch", () => Promise.resolve(stream()));
+    window.history.replaceState(null, "", address);
+    localStorage.setItem(
+      EARLIER_READS_KEY,
+      JSON.stringify({
+        [`/pages/${PATH}`]: {
+          body: "{}",
+          shared: JSON.stringify({ person: "person:p-2", values: {} }),
+          kept: keptMarker(PATH),
+          at: Date.now(),
+        },
+      }),
+    );
+    await boot();
+    expect(localStorage.getItem(EARLIER_READS_KEY)).toBeNull();
+  },
+);
+
 it.each([
   [
     "another address",
@@ -288,8 +332,11 @@ it("records a page's read only at its own address, keeps the latest fifty, and f
   );
   expect(addresses).toHaveLength(50);
   expect(addresses.at(-1)).toBe(`/pages/${PATH}?n=59`);
+  // A tab from before the upgrade may have written its records again.
+  localStorage.setItem(EARLIER_READS_KEY, "{}");
   forgetKept();
   expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
+  expect(localStorage.getItem(EARLIER_READS_KEY)).toBeNull();
   // A read still landing after the tab left its account records nothing.
   record();
   expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
