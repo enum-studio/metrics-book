@@ -7,6 +7,14 @@ import { trendRanges, type PageFilters } from "./filters";
 /** Said where a period has no complete day yet, so nothing is compared. */
 export const NOTHING_COMPLETE = "No complete day to compare yet";
 
+/** The last day a number or a change covers: "to 22 Dec". */
+export const toDay = (day: string, locale: string) =>
+  `to ${dateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(`${day}T00:00:00Z`))}`;
+
 /**
  * The day a change runs to, such as "to 22 Dec", where the number beside
  * it holds an unfinished day that the change leaves out (`PageFilters.whole`).
@@ -15,13 +23,7 @@ export function changeUntil(
   { whole }: Pick<PageFilters, "whole">,
   locale: string,
 ): string | undefined {
-  if (whole === undefined) return undefined;
-  const day = dateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  }).format(new Date(`${whole.end}T00:00:00Z`));
-  return `to ${day}`;
+  return whole === undefined ? undefined : toDay(whole.end, locale);
 }
 
 /**

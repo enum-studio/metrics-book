@@ -895,9 +895,9 @@ it("shows a pinned metric's value, change on last year and trend, sharing the va
     `↑ ${formatValue(0.125, "0.0%", { ...BRAND, signDisplay: "never" })}`,
   );
   expect(change?.getAttribute("data-verdict")).toBe("better");
-  // The answer's own period, as the values page's date range names it.
+  // The answer's own period and its last day, which a page's number runs past.
   expect(figure?.querySelector("[data-home-period]")?.textContent).toBe(
-    "Last 12 months, vs last year",
+    "Last 12 months to 30 Nov, vs last year",
   );
   expect(
     figure?.querySelector("[data-line]")?.getAttribute("data-points"),
