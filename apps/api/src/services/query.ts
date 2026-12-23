@@ -2263,7 +2263,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
     );
     // anfra 0.28.0 works a filter's days out once per query. Through a range
     // join, a metric that switches other joins then reads days a filter chose
-    // for the metric beside it, though the filter has no path to it.
+    // for the metric beside it, though the filter has no path to it. A breakdown
+    // is not concerned: its warning rests on the values the answer holds.
     let shared: boolean | undefined;
     const daysShared = () =>
       (shared ??= (() => {
@@ -2297,11 +2298,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
         field,
         relationships.uncatalogued,
       );
-      if (reaches === undefined || (!reaches && daysShared())) {
-        state.refused = true;
-        return undefined;
-      }
-      return { reaches };
+      if (reaches === undefined) state.refused = true;
+      return reaches === undefined ? undefined : { reaches };
     };
     for (const column of requested) {
       const metric = column.fieldName;
@@ -2333,6 +2331,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
               suggestion: `Read ${metric} for the whole ${key} value, or filter on a field of a model it reads.`,
             });
           }
+          continue;
+        }
+        if (daysShared()) {
+          scoped = true;
           continue;
         }
         add({

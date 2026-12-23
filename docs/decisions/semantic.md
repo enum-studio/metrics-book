@@ -765,10 +765,10 @@ states, written by an older runner, counts each join as on.
 
 anfra 0.28.0 works the days a filter selects out once per query. Where a dataset
 has such a join and metrics in one query switch different joins, a metric can
-read days a filter chose for the one beside it. So `filter_not_applied` and
-`breakdown_not_applied` are not said there; the answer carries
-`warnings_not_checked`. This stops being right when anfra keeps the days of two
-such metrics apart.
+read days a filter chose for the one beside it. So `filter_not_applied` is not
+said there; the answer carries `warnings_not_checked`. `breakdown_not_applied`
+is still said, since it also rests on the values the answer holds. This stops
+being right when anfra keeps the days of two such metrics apart.
 
 The catalog job always writes
 `uncatalogued_joins`, `[]` for none, so a catalog without it, written by an
