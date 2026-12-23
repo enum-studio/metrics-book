@@ -961,6 +961,38 @@ def check_writes(
                     "A handler's connection has an operation under uses",
                     f"Add an operation of {connection} to uses, or remove it here.",
                 )
+        # A handler writes no record of ours, so what it uses is all it can change.
+        entries = [
+            next(
+                (
+                    e
+                    for e in connections[connection].document["allow"]
+                    if e["operation"] == operation
+                ),
+                None,
+            )
+            for connection, operation in uses
+            if connection in connections
+        ]
+        if (
+            does != "read"
+            and "handler" in target
+            and entries
+            and len(entries) == len(uses)
+            and all(e is not None and operation_reads(e) for e in entries)
+        ):
+            named = ", ".join(f"{connection}.{name}" for connection, name in uses)
+            refuse(
+                d,
+                "write_reads",
+                "uses",
+                named,
+                f"An action with does: {does} changes something, and nothing it uses "
+                f"can change anything: {named}",
+                "If one of them does change something at the service, say so in its "
+                "connection's file: reads: false on a GET, and no reads: true on a "
+                "POST. If it only reads, say does: read in the action.",
+            )
 
     def check_handler(d: WriteDefinition) -> None:
         """The handler's file, read and not run: `mb actions test` runs it."""

@@ -703,9 +703,10 @@ A `read` may use only operations that read: a `GET`, or a `POST` with `reads: tr
 the connection, as a GraphQL query needs. A `GET` with `reads: false` is not one. `mb check`
 refuses another (`actions.read_writes`), and the sender does too.
 
-An action that creates, updates or deletes, and calls one operation that is a `GET`, is
-nearly always a mistake, so `mb check` refuses it (`actions.write_reads`). Where the service
-does change something by `GET`, say `reads: false` on that operation in the connection. A lost
+An action that creates, updates or deletes, and can change nothing, is nearly always a
+mistake, so `mb check` refuses it (`actions.write_reads`): its one operation is a `GET`, or
+nothing its handler `uses` writes. Where the service does change something by `GET`, say
+`reads: false` on that operation in the connection. A lost
 answer then reads as `unknown`, and nothing is given back without proof.
 
 ## Several calls: a handler

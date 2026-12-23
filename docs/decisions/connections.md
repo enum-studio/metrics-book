@@ -78,9 +78,10 @@ file, checked and written to the page catalog, and the sender holds an action to
   with its connection's name. So a check that was skipped opens nothing.
 - **`reads` answers one question, whether a call changes something.** A `GET` reads and
   every other method writes unless the entry says otherwise: `reads: true` on a `POST`,
-  `reads: false` on a `GET`, and on nothing else. An action that changes something through
-  a single `GET` must say `reads: false` (`actions.write_reads`). Refusing every changing
-  `GET` would lock out services that only have that. It is outside the operation digest,
+  `reads: false` on a `GET`, and on nothing else. An action that creates, updates or deletes
+  is refused where its one operation is a reading `GET`, or everything its handler uses
+  only reads (`actions.write_reads`). Refusing every changing `GET` would lock out services
+  that only have that. It is outside the operation digest,
   since the sender asks the deployed file at each call. A project that says it wrongly is
   wrong in a reviewed file, which no check can see.
 - **`within` holds what is typed, and the service must apply it.** The field is required, or
