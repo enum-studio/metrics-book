@@ -36,7 +36,10 @@
   }
 
   /* A saved grouping can be the only control above the heading. */
-  .page-controls:has(> [data-views]) + [data-dashboard-heading] {
+  /* Or in the box a row of views alone takes, never in the filters' bar, a
+     fieldset. :where keeps the weight of the first. */
+  .page-controls:has(> [data-views], > :where(div[data-mb-row]) > [data-views])
+    + [data-dashboard-heading] {
     margin-block-start: var(--space-4);
   }
 }

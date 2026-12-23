@@ -30,9 +30,10 @@ it("places a standard page's filters above its title, with the buttons at their 
   const phone = placement(STANDARD_LAYOUT, "phone");
   expect(rowOf(phone.rows, "filters")?.sideways).toBe(true);
   expect(phone.saveInTopBar).toBe(true);
-  expect(placed.parts.filters).toEqual({
-    order: "period_first",
+  expect(placed.settings.filters).toEqual({
+    period_first: true,
     name_when_stuck: true,
+    class: [],
   });
 });
 
@@ -50,8 +51,8 @@ it("puts a fill page's title, filters and buttons in one bar over a block that s
   });
   // `mb-bar` is the bar itself, not a class of the row's own.
   expect(placed.head).toMatchObject({ name: "bar", classes: undefined });
-  expect(placed.parts.filters.order).toBe("as_listed");
-  expect(placed.parts.title.facts).toBe("inline");
+  expect(placed.settings.filters.period_first).toBe(false);
+  expect(placed.settings.title.facts).toBe("inline");
 });
 
 it("takes the tabs' row under a narrow standard page's title into its header", () => {

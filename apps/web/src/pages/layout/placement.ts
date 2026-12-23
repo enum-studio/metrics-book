@@ -1,14 +1,30 @@
 import type { Page } from "../data";
+import { classNames } from "./classes";
 
 /** The page's layout, resolved into its three widths by `mb build`. */
 export type LayoutDefinition = Page["layout_definition"];
 export type LayoutWidth = keyof LayoutDefinition["widths"];
 type Arrangement = LayoutDefinition["widths"]["desktop"];
-type Parts = Arrangement["parts"];
+type Settings = Arrangement["settings"];
+type Body = Arrangement["body"];
+export type Column = Body["columns"][number];
 type Row = Arrangement["top"][number];
 
 /** A part a row can hold. */
 export type Part = Row["start"][number];
+/** The page's buttons, each of which a row may place by its own name. */
+export const MEMBERS = [
+  "actions.save",
+  "actions.usage",
+  "actions.alert",
+  "actions.export",
+  "actions.space",
+] as const;
+export type Member = (typeof MEMBERS)[number];
+export const isMember = (part: Part): part is Member =>
+  (MEMBERS as readonly string[]).includes(part);
+/** The group of buttons, or one of them. */
+export const isActions = (part: Part) => part === "actions" || isMember(part);
 export const GROUPS = ["start", "middle", "end"] as const;
 export type Group = (typeof GROUPS)[number];
 
@@ -46,7 +62,14 @@ export type Placement = {
   filtersFirst: boolean;
   /** The questions stand under the sections, else they open in a sheet. */
   questionsBelow: boolean;
-  parts: Parts;
+  settings: Settings;
+  /** The buttons `actions` draws: those no row places by their own name. */
+  grouped: ReadonlySet<Member>;
+  /** The body's columns, in the file's order; none for one unnamed column. */
+  columns: readonly Column[];
+  /** The order the columns stack in where they do not stand side by side. */
+  stack: readonly string[];
+  tilesPerRow: number;
   /** Save stands in the shell's top bar, which it does below 1024 only. */
   saveInTopBar: boolean;
 };
@@ -60,7 +83,7 @@ export const rowOf = (rows: readonly PlacedRow[], part: Part) =>
 
 const placedRow = (row: Row): PlacedRow => ({
   name: row.row,
-  classes: row.class.filter((each) => each !== "mb-bar").join(" ") || undefined,
+  classes: classNames(row.class.filter((each) => each !== "mb-bar")),
   bar: row.class.includes("mb-bar"),
   sticky: row.sticky,
   sideways: row.scroll === "sideways",
@@ -86,21 +109,29 @@ const alone = (name: string, part: Part): PlacedRow => ({
  * last, the saved views and the freshness stand with the filters and the
  * buttons end the title's row.
  */
-function completed(top: readonly Row[]): PlacedRow[] {
+function completed(top: readonly Row[], saveInTopBar: boolean): PlacedRow[] {
   const rows = top.map(placedRow);
   if (!rowOf(rows, "title")) rows.unshift(alone("title", "title"));
   if (!rowOf(rows, "tabs")) rows.push(alone("tabs", "tabs"));
   if (!rowOf(rows, "filters")) rows.push(alone("filters", "filters"));
   const join = (part: Part, to: Part, group: Group) => {
-    if (rowOf(rows, part)) return;
     const at = rows.findIndex((row) => partsOf(row).includes(to));
     const row = rows[at];
     if (row !== undefined)
       rows[at] = { ...row, [group]: [...row[group], part] };
   };
-  join("views", "filters", "start");
-  join("freshness", "filters", "end");
-  join("actions", "title", "end");
+  if (!rowOf(rows, "views")) join("views", "filters", "start");
+  if (!rowOf(rows, "freshness")) join("freshness", "filters", "end");
+  if (!rows.some((row) => partsOf(row).some(isActions)))
+    join("actions", "title", "end");
+  // The top bar's Save is drawn by the Save button itself, which has to stand
+  // somewhere on the page.
+  else if (
+    saveInTopBar &&
+    !rowOf(rows, "actions") &&
+    !rowOf(rows, "actions.save")
+  )
+    join("actions.save", "title", "end");
   return rows;
 }
 
@@ -108,8 +139,9 @@ export function placement(
   definition: LayoutDefinition,
   width: LayoutWidth = "desktop",
 ): Placement {
-  const { top, body, below, parts, top_bar } = definition.widths[width];
-  const rows = completed(top);
+  const { top, body, below, settings, top_bar } = definition.widths[width];
+  const saveInTopBar = top_bar.includes("actions.save");
+  const rows = completed(top, saveInTopBar);
   const title = rows.findIndex((row) => partsOf(row).includes("title"));
   const filters = rows.findIndex((row) => partsOf(row).includes("filters"));
   const head = rows[title] ?? alone("title", "title");
@@ -128,7 +160,11 @@ export function placement(
     bar,
     filtersFirst: filters < title,
     questionsBelow: below.includes("questions"),
-    parts,
-    saveInTopBar: top_bar.includes("actions.save"),
+    settings,
+    grouped: new Set(MEMBERS.filter((member) => !rowOf(rows, member))),
+    columns: body.columns,
+    stack: body.stack,
+    tilesPerRow: body.tiles.per_row,
+    saveInTopBar,
   };
 }

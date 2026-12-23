@@ -446,6 +446,19 @@ lake.location_refused
 lake.option_refused
 lake.setting_out_of_range
 lane.arguments_invalid
+layouts.column_unknown
+layouts.extends
+layouts.group_conflict
+layouts.limit
+layouts.name
+layouts.option
+layouts.part_missing
+layouts.part_twice
+layouts.part_unknown
+layouts.span
+layouts.sticky_twice
+layouts.top_bar
+layouts.unknown
 load.disk_floor
 load.scratch_ceiling
 local_uri_invalid
@@ -505,6 +518,7 @@ pages.app_guide_too_long
 pages.applies_when
 pages.area_too_long
 pages.block_export_off
+pages.block_part_dropped
 pages.book_group_repeated
 pages.book_too_long
 pages.breakdown_not_offered

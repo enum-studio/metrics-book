@@ -96,6 +96,8 @@ import {
 } from "./breakdown";
 import { BlockEmpty, BlockFailure, FilteredNoData } from "./state";
 import "./tiles.css";
+import { perRowProps } from "./tiles-per-row";
+import "./tiles-per-row.css";
 import { CsvInPlace, useCsvLines } from "./block-csv";
 import { SeeRowsButton } from "../../rows/number";
 import { pageTarget } from "../../rows/open";
@@ -189,14 +191,20 @@ const LeftOutTiles = createContext<
   ((block: string, count: number) => void) | undefined
 >(undefined);
 
+/** How many tiles stand in one row: the section's, else the layout's. */
+export const TilesPerRow = createContext(4);
+
 /**
  * The row that adjacent blocks' tiles share on a dashboard. Its layout goes by
  * how many tiles it draws, so those left out are not counted.
  */
 export function DashboardRow({
   metrics,
+  className,
   children,
 }: {
+  /** The class of the row's one block, whose own box the row dissolves. */
+  className?: string | undefined;
   metrics: number;
   children: ReactNode;
 }) {
@@ -207,10 +215,17 @@ export function DashboardRow({
     );
   }, []);
   const out = [...left.values()].reduce((sum, count) => sum + count, 0);
+  const perRow = useContext(TilesPerRow);
   return (
     <div
-      data-metric-count={metrics - out}
-      className="dashboard-metrics col-span-full"
+      // The count rules are for four in a row (dashboard.css).
+      data-metric-count={perRow === 4 ? metrics - out : undefined}
+      {...perRowProps(perRow, metrics - out)}
+      className={
+        className === undefined
+          ? "dashboard-metrics col-span-full"
+          : `dashboard-metrics col-span-full ${className}`
+      }
     >
       <DashboardTiles.Provider value={true}>
         <LeftOutTiles.Provider value={report}>{children}</LeftOutTiles.Provider>
@@ -980,6 +995,9 @@ export default function KpiTiles(props: BlockProps) {
   const viewerFailure = usePageViewerFailure();
   const read = useBlockRead();
   const metrics = metricRefs(props.inputs.metrics);
+  // On the dashboard's shared row, the row says how many stand in one.
+  const shared = useContext(DashboardTiles);
+  const perRow = useContext(TilesPerRow);
   // A section's toggle unfolds all of its tiles; a block no section holds,
   // such as one in a person's space, draws its own.
   const section = useContext(SectionBreakdowns);
@@ -1025,6 +1043,12 @@ export default function KpiTiles(props: BlockProps) {
   const layout = brand.components.kpi_tiles.layout;
   const row = (
     <div
+      {...(shared
+        ? {}
+        : perRowProps(
+            perRow,
+            metrics.length - leftOut.size + live.tiles.length,
+          ))}
       className="mb-kpi-row"
       data-layout={layout}
       hidden={leftOut.size === metrics.length && live.tiles.length === 0}

@@ -1088,6 +1088,8 @@ export function FilterBar({
   framed = false,
   atEnd = false,
   stick,
+  row,
+  className,
 }: {
   filters: readonly ShellFilter[];
   page: Pick<Page, "filters" | "parameter" | "title">;
@@ -1122,6 +1124,13 @@ export function FilterBar({
   atEnd?: boolean;
   /** The layout's row: `never` leaves the bar in the page, `always` holds it on a phone too. */
   stick?: "never" | "always";
+  /**
+   * The layout's row, where the bar is the only box it has: from 640 what
+   * wraps the bar is `display: contents`.
+   */
+  row?: { name: string; classes: string | undefined } | undefined;
+  /** The filters part's own class in the layout. */
+  className?: string | undefined;
 }) {
   const entity = useEntityName(page.parameter, useValueNames());
   const shell = useQuery(shellQuery);
@@ -1141,7 +1150,13 @@ export function FilterBar({
     trailing === undefined &&
     actions === undefined
   )
-    return views ?? null;
+    return row !== undefined && views ? (
+      <div className={row.classes} data-mb-row={row.name}>
+        {views}
+      </div>
+    ) : (
+      (views ?? null)
+    );
   const reset = clear !== undefined && (
     <ClearFiltersButton
       clear={clear}
@@ -1154,10 +1169,11 @@ export function FilterBar({
       <fieldset
         ref={bar}
         data-mb-part="filters"
+        data-mb-row={row?.name}
         data-dashboard-filters={aboveHeading ? "" : undefined}
         data-stuck={stuck ? "" : undefined}
         data-material-layer={stuck ? "bar" : undefined}
-        className={`filter-bar z-10 m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 border-b border-border bg-surface py-2 ${STICK[stick ?? "wide"]} ${compact ? "page-filters mb-(--density-gap) px-0" : "-mx-(--sheet-pad-x) -mt-(--sheet-pad-top) mb-4 px-(--sheet-pad-x)"}`}
+        className={`filter-bar z-10 m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 border-b border-border bg-surface py-2 ${STICK[stick ?? "wide"]} ${compact ? "page-filters mb-(--density-gap) px-0" : "-mx-(--sheet-pad-x) -mt-(--sheet-pad-top) mb-4 px-(--sheet-pad-x)"}${[row?.classes, className].map((each) => (each ? ` ${each}` : "")).join("")}`}
       >
         <legend className="sr-only">Filters</legend>
         {nameWhenStuck && (!aboveHeading || headingPast) && (

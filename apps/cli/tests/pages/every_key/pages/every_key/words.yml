@@ -5,6 +5,7 @@ sections:
   - title: What the metrics mean
     blocks:
       - notice:
+          class: quiet
           metric: number_of_orders
           text: A sentence beside {value}.
           width: half
@@ -15,6 +16,7 @@ sections:
           draw: every_key
           ignores: { latest_number_of_units_on_hand: [channel] }
       - alerts:
+          class: quiet
           rules: [net_sales_down]
           width: half
           exports: [present]
@@ -22,6 +24,7 @@ sections:
           rules: [net_sales_down]
           draw: every_key
       - records:
+          class: quiet
           type: metric_follow_up
           history: true
           width: half
@@ -31,6 +34,7 @@ sections:
           history: true
           draw: every_key
       - prose:
+          class: quiet
           text: "Words of the project, with [a page](/pages/every_key/figures)."
           width: half
           exports: [present]
@@ -38,6 +42,7 @@ sections:
           text: Words of the project.
           draw: every_key
       - equation:
+          class: quiet
           metric: total_net_sales_excl_vat
           width: half
           exports: [present]
@@ -45,6 +50,7 @@ sections:
           metric: total_net_sales_excl_vat
           draw: every_key
       - bridge:
+          class: quiet
           metric: total_net_sales_excl_vat
           width: half
           exports: [present]
@@ -52,6 +58,7 @@ sections:
           metric: total_net_sales_excl_vat
           draw: every_key
       - drivers:
+          class: quiet
           metric: total_net_sales_before_refunds_excl_vat
           width: half
           exports: [present]
@@ -59,6 +66,7 @@ sections:
           metric: total_net_sales_before_refunds_excl_vat
           draw: every_key
       - areas:
+          class: quiet
           areas: [sales]
           width: half
           exports: [present]
@@ -66,6 +74,7 @@ sections:
           areas: [sales]
           draw: every_key
       - metrics:
+          class: quiet
           area: sales
           show: 3
           width: half
@@ -75,6 +84,7 @@ sections:
           show: 3
           draw: every_key
       - metric_card:
+          class: quiet
           metric: number_of_orders
           moves_with: 2
           width: half
@@ -84,11 +94,13 @@ sections:
           moves_with: 2
           draw: every_key
       - naming:
+          class: quiet
           width: half
           exports: [present]
       - naming:
           draw: every_key
       - glossary:
+          class: quiet
           group: sales
           width: half
           exports: [present]
@@ -96,6 +108,7 @@ sections:
           group: sales
           draw: every_key
       - metric_list:
+          class: quiet
           search: true
           show: 10
           width: half
@@ -105,6 +118,7 @@ sections:
           show: 10
           draw: every_key
       - app:
+          class: quiet
           view: purchasing.order_timeline
           height: 400
           width: half

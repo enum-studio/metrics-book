@@ -245,6 +245,7 @@ def test_only_current_top_level_javascript_blocks_change_digest(
     "root",
     [
         "pages",
+        "layouts",
         "blocks",
         "shell",
         "actions",

@@ -453,8 +453,14 @@ const pageAnswer = z.object({
   /** The page's labels (labels.yml): they organize, never decide access. */
   labels: z.array(z.string()).optional(),
   kind: z.enum(["dashboard", "guide"]),
-  /** `fill`: the page's one `custom` block fills the window, and its `height` counts only in an export. Left out on a page of sections. */
-  layout: z.literal("fill").optional(),
+  /**
+   * The page's layout by name: `fill` (the page's one block fills the window,
+   * and its `height` counts only in an export) or a file of the project's
+   * `layouts/`. Left out for `standard`.
+   */
+  layout: z.string().optional(),
+  /** The page's own `class`, from its file, for the project's stylesheet. */
+  class: z.array(z.string()).optional(),
   /**
    * The page's layout resolved into its desktop, tablet and phone widths:
    * the rows above the body, where the body scrolls, what stands below it
@@ -537,6 +543,11 @@ const pageAnswer = z.object({
       title: z.string().optional(),
       /** What the section's (?) says. A block's own is `hint` among its inputs. */
       hint: z.string().optional(),
+      class: z.array(z.string()).optional(),
+      /** The column of the layout the section stands in; left out, the first. */
+      in: z.string().optional(),
+      /** How many KPI tiles stand in one row here, in place of the layout's. */
+      tiles: z.object({ per_row: z.number() }).optional(),
       blocks: z.array(z.record(z.string(), z.json())),
     }),
   ),

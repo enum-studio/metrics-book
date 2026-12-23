@@ -24,31 +24,49 @@
           }
         ],
         "body": {
-          "scroll": "page"
+          "scroll": "page",
+          "columns": [],
+          "stack": [],
+          "tiles": {
+            "per_row": 4
+          }
         },
         "below": ["questions"],
         "top_bar": [],
-        "parts": {
+        "settings": {
           "title": {
             "size": "title",
             "subtitle": "hint",
             "crumb": "above",
-            "facts": "line"
+            "facts": "line",
+            "class": []
           },
-          "tabs": {},
+          "tabs": {
+            "class": []
+          },
           "filters": {
-            "order": "period_first",
-            "name_when_stuck": true
+            "period_first": true,
+            "name_when_stuck": true,
+            "class": []
           },
-          "views": {},
+          "views": {
+            "class": []
+          },
           "freshness": {
-            "size": "icon"
+            "size": "icon",
+            "class": []
           },
           "actions": {
             "labels": "auto",
-            "counts": "shown"
+            "counts": "shown",
+            "class": []
           },
-          "questions": {}
+          "questions": {
+            "class": []
+          },
+          "sections": {
+            "class": []
+          }
         }
       },
       "tablet": {
@@ -82,31 +100,49 @@
           }
         ],
         "body": {
-          "scroll": "page"
+          "scroll": "page",
+          "columns": [],
+          "stack": [],
+          "tiles": {
+            "per_row": 4
+          }
         },
         "below": ["questions"],
         "top_bar": ["actions.save"],
-        "parts": {
+        "settings": {
           "title": {
             "size": "title",
             "subtitle": "hint",
             "crumb": "above",
-            "facts": "line"
+            "facts": "line",
+            "class": []
           },
-          "tabs": {},
+          "tabs": {
+            "class": []
+          },
           "filters": {
-            "order": "period_first",
-            "name_when_stuck": true
+            "period_first": true,
+            "name_when_stuck": true,
+            "class": []
           },
-          "views": {},
+          "views": {
+            "class": []
+          },
           "freshness": {
-            "size": "icon"
+            "size": "icon",
+            "class": []
           },
           "actions": {
             "labels": "auto",
-            "counts": "shown"
+            "counts": "shown",
+            "class": []
           },
-          "questions": {}
+          "questions": {
+            "class": []
+          },
+          "sections": {
+            "class": []
+          }
         }
       },
       "phone": {
@@ -140,31 +176,49 @@
           }
         ],
         "body": {
-          "scroll": "page"
+          "scroll": "page",
+          "columns": [],
+          "stack": [],
+          "tiles": {
+            "per_row": 4
+          }
         },
         "below": ["questions"],
         "top_bar": ["actions.save"],
-        "parts": {
+        "settings": {
           "title": {
             "size": "title",
             "subtitle": "hint",
             "crumb": "above",
-            "facts": "line"
+            "facts": "line",
+            "class": []
           },
-          "tabs": {},
+          "tabs": {
+            "class": []
+          },
           "filters": {
-            "order": "period_first",
-            "name_when_stuck": true
+            "period_first": true,
+            "name_when_stuck": true,
+            "class": []
           },
-          "views": {},
+          "views": {
+            "class": []
+          },
           "freshness": {
-            "size": "icon"
+            "size": "icon",
+            "class": []
           },
           "actions": {
             "labels": "icons",
-            "counts": "hidden"
+            "counts": "hidden",
+            "class": []
           },
-          "questions": {}
+          "questions": {
+            "class": []
+          },
+          "sections": {
+            "class": []
+          }
         }
       }
     }
@@ -185,31 +239,49 @@
           }
         ],
         "body": {
-          "scroll": "block"
+          "scroll": "block",
+          "columns": [],
+          "stack": [],
+          "tiles": {
+            "per_row": 4
+          }
         },
         "below": [],
         "top_bar": [],
-        "parts": {
+        "settings": {
           "title": {
             "size": "heading",
             "subtitle": "hint",
             "crumb": "inline",
-            "facts": "inline"
+            "facts": "inline",
+            "class": []
           },
-          "tabs": {},
+          "tabs": {
+            "class": []
+          },
           "filters": {
-            "order": "as_listed",
-            "name_when_stuck": false
+            "period_first": false,
+            "name_when_stuck": false,
+            "class": []
           },
-          "views": {},
+          "views": {
+            "class": []
+          },
           "freshness": {
-            "size": "icon"
+            "size": "icon",
+            "class": []
           },
           "actions": {
             "labels": "words",
-            "counts": "shown"
+            "counts": "shown",
+            "class": []
           },
-          "questions": {}
+          "questions": {
+            "class": []
+          },
+          "sections": {
+            "class": []
+          }
         }
       },
       "tablet": {
@@ -225,31 +297,49 @@
           }
         ],
         "body": {
-          "scroll": "block"
+          "scroll": "block",
+          "columns": [],
+          "stack": [],
+          "tiles": {
+            "per_row": 4
+          }
         },
         "below": [],
         "top_bar": ["actions.save"],
-        "parts": {
+        "settings": {
           "title": {
             "size": "heading",
             "subtitle": "hint",
             "crumb": "inline",
-            "facts": "inline"
+            "facts": "inline",
+            "class": []
           },
-          "tabs": {},
+          "tabs": {
+            "class": []
+          },
           "filters": {
-            "order": "as_listed",
-            "name_when_stuck": false
+            "period_first": false,
+            "name_when_stuck": false,
+            "class": []
           },
-          "views": {},
+          "views": {
+            "class": []
+          },
           "freshness": {
-            "size": "icon"
+            "size": "icon",
+            "class": []
           },
           "actions": {
             "labels": "words",
-            "counts": "shown"
+            "counts": "shown",
+            "class": []
           },
-          "questions": {}
+          "questions": {
+            "class": []
+          },
+          "sections": {
+            "class": []
+          }
         }
       },
       "phone": {
@@ -283,31 +373,49 @@
           }
         ],
         "body": {
-          "scroll": "block"
+          "scroll": "block",
+          "columns": [],
+          "stack": [],
+          "tiles": {
+            "per_row": 4
+          }
         },
         "below": [],
         "top_bar": ["actions.save"],
-        "parts": {
+        "settings": {
           "title": {
             "size": "heading",
             "subtitle": "hint",
             "crumb": "inline",
-            "facts": "inline"
+            "facts": "inline",
+            "class": []
           },
-          "tabs": {},
+          "tabs": {
+            "class": []
+          },
           "filters": {
-            "order": "as_listed",
-            "name_when_stuck": false
+            "period_first": false,
+            "name_when_stuck": false,
+            "class": []
           },
-          "views": {},
+          "views": {
+            "class": []
+          },
           "freshness": {
-            "size": "icon"
+            "size": "icon",
+            "class": []
           },
           "actions": {
             "labels": "icons",
-            "counts": "hidden"
+            "counts": "hidden",
+            "class": []
           },
-          "questions": {}
+          "questions": {
+            "class": []
+          },
+          "sections": {
+            "class": []
+          }
         }
       }
     }

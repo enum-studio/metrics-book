@@ -25553,6 +25553,7 @@ export interface operations {
               question: string;
               reading_minutes?: number;
             }[];
+            class?: string[];
             csv: boolean;
             data_freshness?: {
               complete: boolean;
@@ -25643,36 +25644,55 @@ export interface operations {
             /** @enum {string} */
             kind: "dashboard" | "guide";
             labels?: string[];
-            /** @constant */
-            layout?: "fill";
+            layout?: string;
             layout_definition: {
               name: string;
               widths: {
                 desktop: {
                   below: "questions"[];
                   body: {
+                    columns: {
+                      class: string[];
+                      name: string;
+                      span: number;
+                      sticky: boolean;
+                    }[];
                     /** @enum {string} */
                     scroll: "page" | "block";
+                    stack: string[];
+                    tiles: {
+                      per_row: number;
+                    };
                   };
-                  parts: {
+                  settings: {
                     actions: {
+                      class: string[];
                       /** @enum {string} */
                       counts: "shown" | "hidden";
                       /** @enum {string} */
                       labels: "words" | "icons" | "auto";
                     };
                     filters: {
+                      class: string[];
                       name_when_stuck: boolean;
-                      /** @enum {string} */
-                      order: "period_first" | "as_listed";
+                      period_first: boolean;
                     };
                     freshness: {
+                      class: string[];
                       /** @enum {string} */
                       size: "chip" | "icon";
                     };
-                    questions: Record<string, never>;
-                    tabs: Record<string, never>;
+                    questions: {
+                      class: string[];
+                    };
+                    sections: {
+                      class: string[];
+                    };
+                    tabs: {
+                      class: string[];
+                    };
                     title: {
+                      class: string[];
                       /** @enum {string} */
                       crumb: "above" | "inline";
                       /** @enum {string} */
@@ -25682,7 +25702,9 @@ export interface operations {
                       /** @enum {string} */
                       subtitle: "hint" | "line";
                     };
-                    views: Record<string, never>;
+                    views: {
+                      class: string[];
+                    };
                   };
                   top: {
                     class: string[];
@@ -25693,6 +25715,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     middle: (
@@ -25702,6 +25729,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     row: string;
@@ -25714,6 +25746,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     sticky: boolean;
@@ -25723,28 +25760,48 @@ export interface operations {
                 phone: {
                   below: "questions"[];
                   body: {
+                    columns: {
+                      class: string[];
+                      name: string;
+                      span: number;
+                      sticky: boolean;
+                    }[];
                     /** @enum {string} */
                     scroll: "page" | "block";
+                    stack: string[];
+                    tiles: {
+                      per_row: number;
+                    };
                   };
-                  parts: {
+                  settings: {
                     actions: {
+                      class: string[];
                       /** @enum {string} */
                       counts: "shown" | "hidden";
                       /** @enum {string} */
                       labels: "words" | "icons" | "auto";
                     };
                     filters: {
+                      class: string[];
                       name_when_stuck: boolean;
-                      /** @enum {string} */
-                      order: "period_first" | "as_listed";
+                      period_first: boolean;
                     };
                     freshness: {
+                      class: string[];
                       /** @enum {string} */
                       size: "chip" | "icon";
                     };
-                    questions: Record<string, never>;
-                    tabs: Record<string, never>;
+                    questions: {
+                      class: string[];
+                    };
+                    sections: {
+                      class: string[];
+                    };
+                    tabs: {
+                      class: string[];
+                    };
                     title: {
+                      class: string[];
                       /** @enum {string} */
                       crumb: "above" | "inline";
                       /** @enum {string} */
@@ -25754,7 +25811,9 @@ export interface operations {
                       /** @enum {string} */
                       subtitle: "hint" | "line";
                     };
-                    views: Record<string, never>;
+                    views: {
+                      class: string[];
+                    };
                   };
                   top: {
                     class: string[];
@@ -25765,6 +25824,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     middle: (
@@ -25774,6 +25838,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     row: string;
@@ -25786,6 +25855,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     sticky: boolean;
@@ -25795,28 +25869,48 @@ export interface operations {
                 tablet: {
                   below: "questions"[];
                   body: {
+                    columns: {
+                      class: string[];
+                      name: string;
+                      span: number;
+                      sticky: boolean;
+                    }[];
                     /** @enum {string} */
                     scroll: "page" | "block";
+                    stack: string[];
+                    tiles: {
+                      per_row: number;
+                    };
                   };
-                  parts: {
+                  settings: {
                     actions: {
+                      class: string[];
                       /** @enum {string} */
                       counts: "shown" | "hidden";
                       /** @enum {string} */
                       labels: "words" | "icons" | "auto";
                     };
                     filters: {
+                      class: string[];
                       name_when_stuck: boolean;
-                      /** @enum {string} */
-                      order: "period_first" | "as_listed";
+                      period_first: boolean;
                     };
                     freshness: {
+                      class: string[];
                       /** @enum {string} */
                       size: "chip" | "icon";
                     };
-                    questions: Record<string, never>;
-                    tabs: Record<string, never>;
+                    questions: {
+                      class: string[];
+                    };
+                    sections: {
+                      class: string[];
+                    };
+                    tabs: {
+                      class: string[];
+                    };
                     title: {
+                      class: string[];
                       /** @enum {string} */
                       crumb: "above" | "inline";
                       /** @enum {string} */
@@ -25826,7 +25920,9 @@ export interface operations {
                       /** @enum {string} */
                       subtitle: "hint" | "line";
                     };
-                    views: Record<string, never>;
+                    views: {
+                      class: string[];
+                    };
                   };
                   top: {
                     class: string[];
@@ -25837,6 +25933,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     middle: (
@@ -25846,6 +25947,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     row: string;
@@ -25858,6 +25964,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     sticky: boolean;
@@ -25976,7 +26087,12 @@ export interface operations {
               blocks: {
                 [key: string]: components["schemas"]["__schema1"];
               }[];
+              class?: string[];
               hint?: string;
+              in?: string;
+              tiles?: {
+                per_row: number;
+              };
               title?: string;
             }[];
             subtitle: string;

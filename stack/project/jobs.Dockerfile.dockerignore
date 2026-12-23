@@ -50,6 +50,10 @@ shell.yml/*
 pages/**
 !pages/**/*.yml
 pages/**/*.yml/*
+!layouts
+layouts/**
+!layouts/*.yml
+layouts/*.yml/*
 !blocks
 blocks/**
 !blocks/*.js

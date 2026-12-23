@@ -21,6 +21,7 @@ from metrics_book.brand.check import check_brand
 from metrics_book.brand.look import unsafe_text
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
+from metrics_book.layouts import fills
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.page_plan import (
@@ -34,6 +35,12 @@ from metrics_book.page_plan import (
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.entity_keys import names_entity
 from metrics_book.project.inputs import definition_inputs
+from metrics_book.project.layouts import (
+    layout_files,
+    layout_problems,
+    page_layout,
+    page_problems,
+)
 from metrics_book.project.live_columns import take_live
 from metrics_book.project.map_places import (
     MAX_TILES,
@@ -2476,7 +2483,9 @@ def check_pages(
         """A page whose block fills the window holds that block and nothing else
         (docs/decisions/pages.md, One block can fill the window)."""
         page = document.value
-        if page.get("layout") != "fill":
+        guide = page.get("kind") == "guide"
+        name, source = chosen_layout(document)
+        if ("layout" not in page) if guide else not is_filled(document):
             return
 
         def refuse_here(
@@ -2484,31 +2493,35 @@ def check_pages(
         ) -> None:
             refuse_at(document, where, codes.PAGES_FILL_LAYOUT, value, rule, suggestion)
 
-        if page.get("kind") == "guide":
+        if guide:
             refuse_here(
                 ("layout",),
-                "fill",
+                name,
                 "A guide is read from top to bottom, so it takes no layout",
                 "Remove layout, or remove kind: guide",
             )
             return
+        remove = (
+            f"remove layout: {name}"
+            if source == "page"
+            else "set layout: standard on this page"
+        )
         # The blocks the screen draws from edge to edge.
-        fills = ("custom", "map")
+        filling = ("custom", "map")
         sections = page["sections"]
         held = [
             (i, j, next(iter(block.items())))
             for i, section in enumerate(sections)
             for j, block in enumerate(section["blocks"])
         ]
-        if len(sections) != 1 or len(held) != 1 or held[0][2][0] not in fills:
+        if len(sections) != 1 or len(held) != 1 or held[0][2][0] not in filling:
             names = ", ".join(name for _, _, (name, _) in held) or "no blocks"
             refuse_here(
                 ("sections",),
                 f"{len(sections)} sections: {names}",
-                "A page with layout: fill holds one section with one block: "
-                + " or ".join(fills),
-                "Keep that one block and move the rest to a sub page, or "
-                "remove layout: fill",
+                f"A page with layout: {name} holds one section with one block: "
+                + " or ".join(filling),
+                f"Keep that one block and move the rest to a sub page, or {remove}",
             )
             return
         for key in ("title", "hint"):
@@ -2516,27 +2529,27 @@ def check_pages(
                 refuse_here(
                     ("sections", 0, key),
                     sections[0][key],
-                    f"A page with layout: fill has no place for a section's {key}",
+                    f"A page with layout: {name} has no place for a section's {key}",
                     "Remove it: the page's own title stands in the bar"
                     if key == "title"
                     else "Move it to the page's hint, which opens beside the title",
                 )
-        name, inputs = held[0][2]
-        where = ("sections", 0, "blocks", 0, name)
+        kind, inputs = held[0][2]
+        where = ("sections", 0, "blocks", 0, kind)
         # A script that draws a map stands in a frame, as a custom block does.
-        if name == "map" and not {"places", "draw"} & inputs.keys():
+        if kind == "map" and not {"places", "draw"} & inputs.keys():
             refuse_here(
                 where,
                 "no places",
                 "Only a map with places or draw fills the window: places give it "
                 "streets and a list of its points over them",
-                "Name the map's places, or remove layout: fill",
+                f"Name the map's places, or {remove}",
             )
         if "hint" in inputs:
             refuse_here(
                 (*where, "hint"),
                 inputs["hint"],
-                "A page with layout: fill has no place for a block's hint",
+                f"A page with layout: {name} has no place for a block's hint",
                 "Move it to the page's hint, which opens beside the title",
             )
         if inputs.get("width", "full") != "full":
@@ -2546,6 +2559,22 @@ def check_pages(
                 "A block that fills the window is as wide as the window",
                 "Remove width",
             )
+
+    def path_of(document: Document) -> str:
+        return document.path.relative_to(home / "pages").with_suffix("").as_posix()
+
+    def chosen_layout(document: Document) -> tuple[str, str]:
+        path = path_of(document)
+        return page_layout(
+            path,
+            document.value,
+            parent_page(path, pages),
+            shell.value if shell else {},
+        )
+
+    def is_filled(document: Document) -> bool:
+        definition = definitions.get(chosen_layout(document)[0])
+        return definition is not None and fills(definition)
 
     def label_of(name: str) -> dict[str, Any] | None:
         """What names the entities of the page, as the build reads it."""
@@ -2868,6 +2897,49 @@ def check_pages(
             take_live(document.value)
             documents.append(document)
     shell = next((d for d in documents if d.path == shell_path), None)
+    # The project's layout files, None for one that does not read.
+    layout_documents: dict[str, Document] = {}
+    layout_values: dict[str, Any] = {}
+    for path in layout_files(home):
+        relative = path.relative_to(home).as_posix()
+        layout_values[relative] = None
+        try:
+            document = read_document(path, path.read_text())
+        except yaml.YAMLError as error:
+            found.append(invalid_yaml(path, error, path.read_text(), "document"))
+            continue
+        layout_documents[relative] = document
+        wrong_shape = document.schema_problems("layout")
+        found.extend(wrong_shape)
+        if not wrong_shape:
+            layout_values[relative] = document.value
+    layout_findings, definitions = layout_problems(layout_values, conventions)
+    page_values = {path_of(d): d.value for d in documents if d is not shell}
+    declared_layouts = [
+        Path(relative).stem for relative in layout_values if relative.count("/") == 1
+    ]
+    layout_findings += page_problems(
+        page_values,
+        shell.value if shell else {},
+        declared_layouts,
+        definitions,
+        conventions,
+    )
+    named_documents = {
+        **layout_documents,
+        **{f"pages/{path_of(d)}.yml": d for d in documents if d is not shell},
+        **({"shell.yml": shell} if shell else {}),
+    }
+    for finding in layout_findings:
+        refuse_at(
+            named_documents[finding.file],
+            finding.where,
+            finding.code,
+            finding.value,
+            finding.rule,
+            finding.suggestion,
+        )
+        found[-1] = replace(found[-1], severity=finding.severity)
     # The pages a tile's link may open, as their files say.
     page_documents = {
         d.path.relative_to(home / "pages").with_suffix("").as_posix(): d.value
@@ -3247,7 +3319,7 @@ def check_pages(
                 top_metrics(document, parameter),
                 # A page that fills the window shows no picture.
                 image="image" in (header_of(document) or {})
-                and document.value.get("layout") != "fill",
+                and not is_filled(document),
             )
         )
         if "hint" in document.value:

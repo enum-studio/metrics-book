@@ -84,6 +84,10 @@ only in the top-level `off` list. Setting a value for a rule that is also in
 | `sql.qualified_references` | on | nothing, only off | yes | SQLFluff RF02 |
 | `models.prefixes` | `stg_`, `int_`, `fct_` and `dim_` | one or more per layer | no | `dbt_rules` |
 | `models.date_ordered_prefixes` | `fct_`, or the fact-mart prefix that replaced it in `models.prefixes.marts`; with none, a `conventions.fact_prefix_unknown` note | the mart prefixes whose models end ordered by a date | yes | `dbt_rules` |
+| `layouts.max_layouts` | 20 | an integer from 1 to 50 | no | `semantic_rules` |
+| `layouts.max_rows` | 4 | an integer from 1 to 6 | no | `semantic_rules` |
+| `layouts.max_columns` | 3 | an integer from 1 to 3 | no | `semantic_rules` |
+| `layouts.max_classes` | 3 | an integer from 1 to 3 | no | `semantic_rules` |
 | `marts.max_files` | 200 | an integer from 1 to 100000 | yes | `dbt_rules` |
 | `marts.min_median_file_bytes` | 67108864 | an integer from 1048576 to 10737418240 | no | `dbt_rules` |
 | `marts.small_file_count` | 16 | an integer from 1 to 100000 | no | `dbt_rules` |

@@ -12,6 +12,7 @@ import { MarkdownContent } from "../catalog/markdown/markdown-content";
 import { pageBlocks } from "./blocks/registry";
 import { type BlockProps } from "./blocks/types";
 import { PageContent } from "./content";
+import { classNames } from "./layout/classes";
 import { pageQuery } from "./data";
 import { pageFilters, blockChoices, WEEK_DAYS } from "./filters";
 import { PageReadContext, pageReadQuery } from "./page-read";
@@ -124,7 +125,7 @@ export function PagePreview({
             className={`preview-sheet min-h-screen bg-surface text-ink ${
               // A block's picture has its margin in its own frame (print.css).
               parameters.block === undefined ? "p-6" : ""
-            }`}
+            } ${classNames(page.class) ?? ""}`}
           >
             <PageReadContext.Provider value={readOptions}>
               <BlockChoicesContext.Provider value={choices}>

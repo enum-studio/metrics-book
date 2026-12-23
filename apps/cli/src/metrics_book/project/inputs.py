@@ -56,6 +56,7 @@ PROJECT_FILES = (
 PAGE_DIRECTORIES = (
     "goals",
     "pages",
+    "layouts",
     "blocks",
     "shell",
     "actions",

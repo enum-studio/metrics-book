@@ -1359,7 +1359,7 @@ it("keeps a page's resolved layout whole, and refuses one that is missing or off
     ]),
   ).toThrow();
   const wide = structuredClone(desktop);
-  wide.parts.freshness = { size: "huge" } as never;
+  wide.settings.freshness = { size: "huge", class: [] } as never;
   expect(() =>
     loadPages([
       {
@@ -1448,3 +1448,60 @@ it.each([
     }
   },
 );
+
+it("takes a project's layout with columns, buttons of its own and classes, and what a page says of them", () => {
+  const layout = structuredClone(STANDARD_LAYOUT);
+  layout.name = "side";
+  for (const [width, arrangement] of Object.entries(layout.widths)) {
+    arrangement.body.columns = [
+      { name: "main", span: 4, sticky: false, class: [] },
+      { name: "summary", span: 2, sticky: true, class: ["summary-panel"] },
+    ];
+    arrangement.body.stack = width === "desktop" ? [] : ["summary", "main"];
+    arrangement.body.tiles = { per_row: 3 };
+    arrangement.settings.filters.class = ["quiet"];
+    arrangement.top[1]?.end.push(
+      "actions.save",
+      "actions.usage",
+      "actions.alert",
+      "actions.export",
+      "actions.space",
+    );
+  }
+  const page = {
+    ...familyPage(profit),
+    layout: "side",
+    layout_definition: layout,
+    class: ["wide"],
+    sections: [
+      {
+        in: "summary",
+        class: ["summary-panel"],
+        tiles: { per_row: 2 },
+        blocks: [
+          { prose: { text: "One", width: "two_thirds", class: ["quiet"] } },
+        ],
+      },
+    ],
+  };
+  const [loaded] = loadPages([page]).pages;
+  expect(loaded).toMatchObject({
+    layout: "side",
+    layout_definition: layout,
+    class: ["wide"],
+    sections: page.sections,
+  });
+  // What mb check holds, the api holds too: a class is a name, on the page or
+  // on a block, and a row of tiles holds two to six.
+  for (const refused of [
+    { ...page, class: ['"><script'] },
+    { ...page, sections: [{ tiles: { per_row: 7 }, blocks: [] }] },
+    {
+      ...page,
+      sections: [
+        { blocks: [{ prose: { text: "One", class: ["Not a name"] } }] },
+      ],
+    },
+  ])
+    expect(() => loadPages([refused])).toThrow("rebuild the api image");
+});

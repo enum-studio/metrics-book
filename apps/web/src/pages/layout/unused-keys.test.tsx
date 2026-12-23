@@ -9,6 +9,7 @@ import { expect, it, vi } from "vitest";
 import { usageQuery } from "../../api/usage";
 import { resourceCountQuery } from "../../questions/data";
 import { pageQuery, type Page } from "../data";
+import { viewsQuery } from "../views";
 import { FILL_LAYOUT, STANDARD_LAYOUT } from "../test-layouts";
 import { close, openAt, PAGE } from "../test-open";
 
@@ -19,6 +20,17 @@ type Part = Row["start"][number];
 
 const GROUPS = ["start", "middle", "end"] as const;
 const WIDTHS = [1280, 768, 375];
+
+const TWO_COLUMNS: Arrangement["body"]["columns"] = [
+  { name: "main", span: 4, sticky: false, class: [] },
+  { name: "side", span: 2, sticky: false, class: [] },
+];
+/** The standard layout with a second column, main first where they stack. */
+const COLUMNS: Definition = structuredClone(STANDARD_LAYOUT);
+for (const [width, arrangement] of Object.entries(COLUMNS.widths)) {
+  arrangement.body.columns = TWO_COLUMNS;
+  arrangement.body.stack = width === "desktop" ? [] : ["main", "side"];
+}
 
 const STANDARD: Page = {
   ...PAGE,
@@ -56,6 +68,27 @@ const SCENES: [string, Page][] = [
         dimension: "partners.partner",
         value: "acme",
       },
+    },
+  ],
+  [
+    "columns",
+    {
+      ...STANDARD,
+      layout: "side",
+      layout_definition: COLUMNS,
+      sections: [
+        {
+          title: "Trend",
+          blocks: [
+            {
+              kpi_tiles: {
+                metrics: [{ metric: "net_sales", dataset: "shop" }],
+              },
+            },
+          ],
+        },
+        { title: "Summary", in: "side", blocks: [{ prose: { text: "Two" } }] },
+      ],
     },
   ],
   [
@@ -115,11 +148,15 @@ const move = (part: Part) =>
         end: [],
       });
   });
-const parts = (change: (options: Arrangement["parts"]) => void) =>
+const settings = (change: (options: Arrangement["settings"]) => void) =>
   everywhere((arrangement) => {
-    change(arrangement.parts);
+    change(arrangement.settings);
   });
-
+/** A part's class, which every part takes. */
+const classed = (part: keyof Arrangement["settings"]) =>
+  settings((options) => {
+    options[part].class = ["other"];
+  });
 /** One change of every key; `top.<part>` is the row the part stands in. */
 const CHANGES: Record<string, (definition: Definition) => void> = {
   tablet: ({ widths }) => {
@@ -141,6 +178,15 @@ const CHANGES: Record<string, (definition: Definition) => void> = {
   }),
   "body.scroll": everywhere(({ body }) => {
     body.scroll = body.scroll === "page" ? "block" : "page";
+  }),
+  "body.columns": everywhere(({ body }) => {
+    body.columns = body.columns.length === 0 ? TWO_COLUMNS : [];
+  }),
+  "body.stack": everywhere(({ body }) => {
+    body.stack = [...body.stack].reverse();
+  }),
+  "body.tiles": everywhere(({ body }) => {
+    body.tiles = { per_row: 3 };
   }),
   "top.row": rows((row) => {
     row.row = `${row.row}-other`;
@@ -165,34 +211,41 @@ const CHANGES: Record<string, (definition: Definition) => void> = {
   "top.views": move("views"),
   "top.freshness": move("freshness"),
   "top.actions": move("actions"),
-  "parts.title.size": parts(({ title }) => {
+  "settings.title.size": settings(({ title }) => {
     title.size = title.size === "title" ? "heading" : "title";
   }),
-  "parts.title.subtitle": parts(({ title }) => {
+  "settings.title.subtitle": settings(({ title }) => {
     title.subtitle = title.subtitle === "hint" ? "line" : "hint";
   }),
-  "parts.title.crumb": parts(({ title }) => {
+  "settings.title.crumb": settings(({ title }) => {
     title.crumb = title.crumb === "above" ? "inline" : "above";
   }),
-  "parts.title.facts": parts(({ title }) => {
+  "settings.title.facts": settings(({ title }) => {
     title.facts = title.facts === "line" ? "inline" : "line";
   }),
-  "parts.filters.order": parts(({ filters }) => {
-    filters.order =
-      filters.order === "period_first" ? "as_listed" : "period_first";
+  "settings.filters.period_first": settings(({ filters }) => {
+    filters.period_first = !filters.period_first;
   }),
-  "parts.filters.name_when_stuck": parts(({ filters }) => {
+  "settings.filters.name_when_stuck": settings(({ filters }) => {
     filters.name_when_stuck = !filters.name_when_stuck;
   }),
-  "parts.freshness.size": parts(({ freshness }) => {
+  "settings.freshness.size": settings(({ freshness }) => {
     freshness.size = freshness.size === "chip" ? "icon" : "chip";
   }),
-  "parts.actions.labels": parts(({ actions }) => {
+  "settings.actions.labels": settings(({ actions }) => {
     actions.labels = actions.labels === "words" ? "icons" : "words";
   }),
-  "parts.actions.counts": parts(({ actions }) => {
+  "settings.actions.counts": settings(({ actions }) => {
     actions.counts = actions.counts === "shown" ? "hidden" : "shown";
   }),
+  "settings.title.class": classed("title"),
+  "settings.tabs.class": classed("tabs"),
+  "settings.filters.class": classed("filters"),
+  "settings.views.class": classed("views"),
+  "settings.freshness.class": classed("freshness"),
+  "settings.actions.class": classed("actions"),
+  "settings.questions.class": classed("questions"),
+  "settings.sections.class": classed("sections"),
 };
 
 /** Whether a query on the window's width holds, in either way it is written. */
@@ -234,6 +287,18 @@ async function draw(page: Page, width: number): Promise<string> {
   }));
   await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, structuredClone(page));
+    // A saved view, so the views part draws a box.
+    client.setQueryData(viewsQuery(PAGE.path).queryKey, {
+      views: [
+        {
+          id: "1",
+          name: "Last month",
+          page_path: PAGE.path,
+          search_params: { period: "last_month" },
+          created_at: "2026-11-20T10:00:00Z",
+        },
+      ],
+    });
     // The buttons' counts, which a layout may hide.
     client.setQueryData(usageQuery("page", PAGE.path).queryKey, USAGE);
     client.setQueryData(resourceCountQuery("page", PAGE.path).queryKey, {
@@ -291,8 +356,8 @@ it("changes every key a layout has", () => {
       .filter((key) => !GROUPS.some((group) => group === key))
       .map((key) => `top.${key}`),
     ...placed.map((part) => `top.${part}`),
-    ...Object.entries(desktop.parts).flatMap(([part, options]) =>
-      Object.keys(options).map((option) => `parts.${part}.${option}`),
+    ...Object.entries(desktop.settings).flatMap(([part, options]) =>
+      Object.keys(options).map((option) => `settings.${part}.${option}`),
     ),
   ]);
   expect(Object.keys(desktop)).toEqual([
@@ -300,7 +365,7 @@ it("changes every key a layout has", () => {
     "body",
     "below",
     "top_bar",
-    "parts",
+    "settings",
   ]);
   expect(Object.keys(CHANGES).sort()).toEqual([...keys].sort());
   expect(Object.keys(CHANGES)).toEqual(expect.arrayContaining(LISTED));

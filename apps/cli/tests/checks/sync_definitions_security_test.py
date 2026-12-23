@@ -1028,7 +1028,7 @@ def test_ownership_edits_require_review(
     assert findings(project)[0]["code"] == "sync.review_required"
 
 
-@pytest.mark.parametrize("folder", ["apps", "handlers", "shell"])
+@pytest.mark.parametrize("folder", ["apps", "handlers", "layouts", "shell"])
 def test_a_folder_that_is_built_needs_a_trusted_owner(
     project: Path, folder: str
 ) -> None:
@@ -1036,7 +1036,7 @@ def test_a_folder_that_is_built_needs_a_trusted_owner(
     kept = [
         line
         for line in lines
-        if line.split()[0] not in ("/apps/", "/handlers/", "/shell/")
+        if line.split()[0] not in ("/apps/", "/handlers/", "/layouts/", "/shell/")
     ]
     (project / "CODEOWNERS").write_text("\n".join(kept) + "\n")
     git(project, "add", "CODEOWNERS")

@@ -310,6 +310,7 @@ def check_root(root: Path) -> list[dict[str, object]]:
             # What mb build reads into the catalog of pages the api serves.
             SHELL,
             "pages",
+            "layouts",
             "blocks",
             "shell",
             "goals",

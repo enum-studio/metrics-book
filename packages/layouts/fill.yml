@@ -14,9 +14,9 @@ top:
 body:
   scroll: block
 below: []
-parts:
+settings:
   title: { size: heading, crumb: inline, facts: inline }
-  filters: { order: as_listed, name_when_stuck: false }
+  filters: { period_first: false, name_when_stuck: false }
   freshness: { size: icon }
 tablet:
   top_bar: [actions.save]
@@ -33,5 +33,5 @@ phone:
       class: mb-bar
       scroll: sideways
       start: [filters, views, freshness]
-  parts:
+  settings:
     actions: { labels: icons, counts: hidden }

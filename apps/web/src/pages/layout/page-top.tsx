@@ -9,11 +9,16 @@
  * them where it fits, else on a line of its own.
  */
 import { Fragment, type ReactNode } from "react";
+import { classNames } from "./classes";
 import {
   GROUPS,
+  isActions,
+  isMember,
+  MEMBERS,
   partsOf,
   rowOf,
   type Group,
+  type Member,
   type Part,
   type PlacedRow,
   type Placement,
@@ -52,8 +57,10 @@ export type TopParts = {
   filters?: (row: DrawnRow, slots: BarSlots) => ReactNode;
   views?: ReactNode;
   freshness?: ReactNode;
-  /** `onBar`: they stand in the filters' own row. */
-  actions?: (onBar: boolean) => ReactNode;
+  /** `onBar`: they stand in the filters' own row; `member`: that one alone. */
+  actions?: (onBar: boolean, member?: Member) => ReactNode;
+  /** The buttons there is something to draw for; all of them where left out. */
+  members?: ReadonlySet<Member> | undefined;
   /** With the tabs' own row, where that is not the title's. */
   tabs?: ((row: DrawnRow | undefined) => ReactNode) | undefined;
 };
@@ -83,7 +90,7 @@ function frameSlots(row: PlacedRow, draw: (part: Part) => ReactNode): BarSlots {
     after = after.slice(0, -1);
     end = ["freshness", ...end];
   }
-  const buttons = end.indexOf("actions");
+  const buttons = end.findIndex(isActions);
   const cut = buttons === -1 ? end.length : buttons;
   return {
     before: list(before, draw),
@@ -165,6 +172,12 @@ export function PageTop({
     views: Boolean(parts.views),
     freshness: Boolean(parts.freshness),
     actions: parts.actions !== undefined,
+    ...(Object.fromEntries(
+      MEMBERS.map((member) => [
+        member,
+        parts.actions !== undefined && (parts.members?.has(member) ?? true),
+      ]),
+    ) as Record<Member, boolean>),
     // They stand under the sections or in a sheet, never in a row.
     questions: false,
   };
@@ -177,16 +190,24 @@ export function PageTop({
   const titleRow = shown(head);
 
   const draw = (part: Part, onBar = false): ReactNode => {
+    if (isMember(part)) return parts.actions?.(onBar, part);
     switch (part) {
-      case "title":
+      case "title": {
+        const classed = live
+          ? classNames(placed.settings.title.class)
+          : undefined;
         return (
           <div
-            className={bar ? "fill-title" : "page-head-title"}
+            className={[bar ? "fill-title" : "page-head-title", classed]
+              .filter(Boolean)
+              .join(" ")}
             data-mb-part="title"
+            data-classed={classed === undefined ? undefined : ""}
           >
             {title}
           </div>
         );
+      }
       case "tabs":
         // Beside other parts the nav is no row of its own (`line` below).
         return parts.tabs?.(undefined);
@@ -300,8 +321,8 @@ export function PageTop({
           .join(" ")}
         data-mb-row={live ? head.name : undefined}
         data-mb-grouped={asCore ? undefined : ""}
-        data-title-size={live ? placed.parts.title.size : undefined}
-        data-crumb={live ? placed.parts.title.crumb : undefined}
+        data-title-size={live ? placed.settings.title.size : undefined}
+        data-crumb={live ? placed.settings.title.crumb : undefined}
       >
         {[...own, ...lines.map(line)]}
       </header>

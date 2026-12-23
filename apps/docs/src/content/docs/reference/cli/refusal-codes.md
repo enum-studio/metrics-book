@@ -167,6 +167,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.column_role_repeated` | current |
 | `pages.statement_fact` | current |
 | `pages.about_missing` | current |
+| `pages.block_part_dropped` | current |
 | `pages.about_unknown_section` | current |
 | `pages.about_repeated` | current |
 | `pages.about_too_many` | current |
@@ -198,6 +199,19 @@ and add a line under Changes. Do not delete the row.
 | `publish.lake_refused` | current |
 | `publish.served_tables` | current |
 | `lake.setting_out_of_range` | current |
+| `layouts.column_unknown` | current |
+| `layouts.extends` | current |
+| `layouts.group_conflict` | current |
+| `layouts.limit` | current |
+| `layouts.name` | current |
+| `layouts.option` | current |
+| `layouts.part_missing` | current |
+| `layouts.part_twice` | current |
+| `layouts.part_unknown` | current |
+| `layouts.span` | current |
+| `layouts.sticky_twice` | current |
+| `layouts.top_bar` | current |
+| `layouts.unknown` | current |
 | `lake.location_refused` | current |
 | `lake.option_refused` | current |
 | `lake.catalog_missing` | current |
@@ -1377,6 +1391,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: the `layouts.*` codes added for a project's page layouts,
+  `layouts/<name>.yml`, and the `layout`, `class` and `in` a page or `shell.yml`
+  writes. `pages.block_part_dropped` added, a warning: the layout gives a block
+  too little room for one of its parts. `pages.fill_layout` now names the layout.
 - 2026-12-23: `actions.total_restarts` added, a warning: a change gives a running total
   another name, action or unit, so it finds none of the earlier presses.
   `actions.everyone_total` added, a warning: `roles: everyone` with one total for all.

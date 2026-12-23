@@ -139,3 +139,20 @@
 .fill-bar > .page-controls:has([data-mb-push]) > .page-filters {
   flex: 1;
 }
+
+/* One button placed by its own name: with nothing to show it takes no room,
+   and where the top bar carries Save its box steps aside. */
+.page-actions[data-mb-action]:empty,
+.filter-actions[data-mb-action]:empty {
+  display: none;
+}
+
+[data-mb-action][data-in-top-bar][data-in-top-bar] {
+  display: contents;
+}
+
+/* A title with a class of the project's is a box, so the class has one. */
+.page-head > .page-head-title[data-classed][data-classed] {
+  display: block;
+  min-inline-size: 0;
+}

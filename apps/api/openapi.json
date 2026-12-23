@@ -48363,6 +48363,12 @@
                       },
                       "type": "array"
                     },
+                    "class": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
                     "csv": {
                       "type": "boolean"
                     },
@@ -48707,7 +48713,6 @@
                       "type": "array"
                     },
                     "layout": {
-                      "const": "fill",
                       "type": "string"
                     },
                     "layout_definition": {
@@ -48734,20 +48739,89 @@
                                 "body": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "columns": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "class": {
+                                            "items": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                              "type": "string"
+                                            },
+                                            "maxItems": 3,
+                                            "type": "array"
+                                          },
+                                          "name": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "span": {
+                                            "maximum": 6,
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "sticky": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "span",
+                                          "sticky",
+                                          "class"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
                                     "scroll": {
                                       "enum": ["page", "block"],
                                       "type": "string"
+                                    },
+                                    "stack": {
+                                      "items": {
+                                        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                        "type": "string"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
+                                    "tiles": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "per_row": {
+                                          "maximum": 6,
+                                          "minimum": 2,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": ["per_row"],
+                                      "type": "object"
                                     }
                                   },
-                                  "required": ["scroll"],
+                                  "required": [
+                                    "scroll",
+                                    "columns",
+                                    "stack",
+                                    "tiles"
+                                  ],
                                   "type": "object"
                                 },
-                                "parts": {
+                                "settings": {
                                   "additionalProperties": false,
                                   "properties": {
                                     "actions": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "counts": {
                                           "enum": ["shown", "hidden"],
                                           "type": "string"
@@ -48757,47 +48831,109 @@
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["labels", "counts"],
+                                      "required": ["labels", "counts", "class"],
                                       "type": "object"
                                     },
                                     "filters": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "name_when_stuck": {
                                           "type": "boolean"
                                         },
-                                        "order": {
-                                          "enum": ["period_first", "as_listed"],
-                                          "type": "string"
+                                        "period_first": {
+                                          "type": "boolean"
                                         }
                                       },
-                                      "required": ["order", "name_when_stuck"],
+                                      "required": [
+                                        "period_first",
+                                        "name_when_stuck",
+                                        "class"
+                                      ],
                                       "type": "object"
                                     },
                                     "freshness": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "size": {
                                           "enum": ["chip", "icon"],
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["size"],
+                                      "required": ["size", "class"],
                                       "type": "object"
                                     },
                                     "questions": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
+                                      "type": "object"
+                                    },
+                                    "sections": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "tabs": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "title": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "crumb": {
                                           "enum": ["above", "inline"],
                                           "type": "string"
@@ -48819,13 +48955,24 @@
                                         "size",
                                         "subtitle",
                                         "crumb",
-                                        "facts"
+                                        "facts",
+                                        "class"
                                       ],
                                       "type": "object"
                                     },
                                     "views": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     }
                                   },
@@ -48836,7 +48983,8 @@
                                     "views",
                                     "freshness",
                                     "actions",
-                                    "questions"
+                                    "questions",
+                                    "sections"
                                   ],
                                   "type": "object"
                                 },
@@ -48846,10 +48994,10 @@
                                     "properties": {
                                       "class": {
                                         "items": {
-                                          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+                                          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 3,
                                         "type": "array"
                                       },
                                       "end": {
@@ -48861,11 +49009,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "middle": {
@@ -48877,11 +49030,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "row": {
@@ -48901,11 +49059,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "sticky": {
@@ -48940,7 +49103,7 @@
                                 "body",
                                 "below",
                                 "top_bar",
-                                "parts"
+                                "settings"
                               ],
                               "type": "object"
                             },
@@ -48958,20 +49121,89 @@
                                 "body": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "columns": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "class": {
+                                            "items": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                              "type": "string"
+                                            },
+                                            "maxItems": 3,
+                                            "type": "array"
+                                          },
+                                          "name": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "span": {
+                                            "maximum": 6,
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "sticky": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "span",
+                                          "sticky",
+                                          "class"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
                                     "scroll": {
                                       "enum": ["page", "block"],
                                       "type": "string"
+                                    },
+                                    "stack": {
+                                      "items": {
+                                        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                        "type": "string"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
+                                    "tiles": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "per_row": {
+                                          "maximum": 6,
+                                          "minimum": 2,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": ["per_row"],
+                                      "type": "object"
                                     }
                                   },
-                                  "required": ["scroll"],
+                                  "required": [
+                                    "scroll",
+                                    "columns",
+                                    "stack",
+                                    "tiles"
+                                  ],
                                   "type": "object"
                                 },
-                                "parts": {
+                                "settings": {
                                   "additionalProperties": false,
                                   "properties": {
                                     "actions": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "counts": {
                                           "enum": ["shown", "hidden"],
                                           "type": "string"
@@ -48981,47 +49213,109 @@
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["labels", "counts"],
+                                      "required": ["labels", "counts", "class"],
                                       "type": "object"
                                     },
                                     "filters": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "name_when_stuck": {
                                           "type": "boolean"
                                         },
-                                        "order": {
-                                          "enum": ["period_first", "as_listed"],
-                                          "type": "string"
+                                        "period_first": {
+                                          "type": "boolean"
                                         }
                                       },
-                                      "required": ["order", "name_when_stuck"],
+                                      "required": [
+                                        "period_first",
+                                        "name_when_stuck",
+                                        "class"
+                                      ],
                                       "type": "object"
                                     },
                                     "freshness": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "size": {
                                           "enum": ["chip", "icon"],
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["size"],
+                                      "required": ["size", "class"],
                                       "type": "object"
                                     },
                                     "questions": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
+                                      "type": "object"
+                                    },
+                                    "sections": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "tabs": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "title": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "crumb": {
                                           "enum": ["above", "inline"],
                                           "type": "string"
@@ -49043,13 +49337,24 @@
                                         "size",
                                         "subtitle",
                                         "crumb",
-                                        "facts"
+                                        "facts",
+                                        "class"
                                       ],
                                       "type": "object"
                                     },
                                     "views": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     }
                                   },
@@ -49060,7 +49365,8 @@
                                     "views",
                                     "freshness",
                                     "actions",
-                                    "questions"
+                                    "questions",
+                                    "sections"
                                   ],
                                   "type": "object"
                                 },
@@ -49070,10 +49376,10 @@
                                     "properties": {
                                       "class": {
                                         "items": {
-                                          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+                                          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 3,
                                         "type": "array"
                                       },
                                       "end": {
@@ -49085,11 +49391,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "middle": {
@@ -49101,11 +49412,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "row": {
@@ -49125,11 +49441,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "sticky": {
@@ -49164,7 +49485,7 @@
                                 "body",
                                 "below",
                                 "top_bar",
-                                "parts"
+                                "settings"
                               ],
                               "type": "object"
                             },
@@ -49182,20 +49503,89 @@
                                 "body": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "columns": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "class": {
+                                            "items": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                              "type": "string"
+                                            },
+                                            "maxItems": 3,
+                                            "type": "array"
+                                          },
+                                          "name": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "span": {
+                                            "maximum": 6,
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "sticky": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "span",
+                                          "sticky",
+                                          "class"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
                                     "scroll": {
                                       "enum": ["page", "block"],
                                       "type": "string"
+                                    },
+                                    "stack": {
+                                      "items": {
+                                        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                        "type": "string"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
+                                    "tiles": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "per_row": {
+                                          "maximum": 6,
+                                          "minimum": 2,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": ["per_row"],
+                                      "type": "object"
                                     }
                                   },
-                                  "required": ["scroll"],
+                                  "required": [
+                                    "scroll",
+                                    "columns",
+                                    "stack",
+                                    "tiles"
+                                  ],
                                   "type": "object"
                                 },
-                                "parts": {
+                                "settings": {
                                   "additionalProperties": false,
                                   "properties": {
                                     "actions": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "counts": {
                                           "enum": ["shown", "hidden"],
                                           "type": "string"
@@ -49205,47 +49595,109 @@
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["labels", "counts"],
+                                      "required": ["labels", "counts", "class"],
                                       "type": "object"
                                     },
                                     "filters": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "name_when_stuck": {
                                           "type": "boolean"
                                         },
-                                        "order": {
-                                          "enum": ["period_first", "as_listed"],
-                                          "type": "string"
+                                        "period_first": {
+                                          "type": "boolean"
                                         }
                                       },
-                                      "required": ["order", "name_when_stuck"],
+                                      "required": [
+                                        "period_first",
+                                        "name_when_stuck",
+                                        "class"
+                                      ],
                                       "type": "object"
                                     },
                                     "freshness": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "size": {
                                           "enum": ["chip", "icon"],
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["size"],
+                                      "required": ["size", "class"],
                                       "type": "object"
                                     },
                                     "questions": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
+                                      "type": "object"
+                                    },
+                                    "sections": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "tabs": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "title": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "crumb": {
                                           "enum": ["above", "inline"],
                                           "type": "string"
@@ -49267,13 +49719,24 @@
                                         "size",
                                         "subtitle",
                                         "crumb",
-                                        "facts"
+                                        "facts",
+                                        "class"
                                       ],
                                       "type": "object"
                                     },
                                     "views": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     }
                                   },
@@ -49284,7 +49747,8 @@
                                     "views",
                                     "freshness",
                                     "actions",
-                                    "questions"
+                                    "questions",
+                                    "sections"
                                   ],
                                   "type": "object"
                                 },
@@ -49294,10 +49758,10 @@
                                     "properties": {
                                       "class": {
                                         "items": {
-                                          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+                                          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 3,
                                         "type": "array"
                                       },
                                       "end": {
@@ -49309,11 +49773,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "middle": {
@@ -49325,11 +49794,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "row": {
@@ -49349,11 +49823,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "sticky": {
@@ -49388,7 +49867,7 @@
                                 "body",
                                 "below",
                                 "top_bar",
-                                "parts"
+                                "settings"
                               ],
                               "type": "object"
                             }
@@ -49832,8 +50311,27 @@
                             },
                             "type": "array"
                           },
+                          "class": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "hint": {
                             "type": "string"
+                          },
+                          "in": {
+                            "type": "string"
+                          },
+                          "tiles": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "per_row": {
+                                "type": "number"
+                              }
+                            },
+                            "required": ["per_row"],
+                            "type": "object"
                           },
                           "title": {
                             "type": "string"
