@@ -1,7 +1,7 @@
 # The navigation: its settings, its rules and what a drawing of the project's own
 # is given (docs/specs/2026-12-23-parts-and-templates.md, D4, D7 and D8). mb help
-# parts nav is written from this file. `planned: true` marks a check that is named
-# but not built.
+# parts nav is written from this file. checked_by: preview is mb shell preview,
+# whose findings carry the rule's id as their code (metrics_book.kit.nav_render).
 part: nav
 contract: trial-1
 gives: nav.schema.json
@@ -33,6 +33,14 @@ settings:
       top: { min: 40, max: 120, default: 56 }
     says: The width of a side drawing or the height of a top one, in px
 templates: [side, top, none]
+preview: >-
+  mb shell preview draws the app's front page on the local dev stack, with your
+  drawing or ours, at 1920, 1280, 768 and 375 px in light and dark, the menu open
+  below 1024. It draws it again with 40 long entries and a count of 12,000, and with
+  none. It writes the PNGs to .metrics_book/state/kit-preview/nav/ and one finding
+  for each rule below that failed, with the rule's id as its code. It reads as the
+  stored previews' account, so apps, alerts and a person's own space are not in it.
+  What nobody checks, look at in the PNGs.
 # Every name mb.tool takes. A tool only opens or shows something.
 tools: [search, alerts, help, new_section, settings, theme]
 own_template: shell/<name>.js
@@ -57,27 +65,22 @@ rules:
     says: Every entry and tool is reached with Tab and opened with Enter, in reading order.
     why: A person who cannot use a mouse has no other way out of a screen.
     checked_by: preview
-    planned: true
   - id: nav.current_marked
     says: The current entry is marked, also for a screen reader.
     why: A person has to know where they are.
     checked_by: preview
-    planned: true
   - id: nav.everything_fits
     says: No entries, 40 entries with long names and a count of 12,000 all fit or scroll.
     why: A project grows past the sample it was drawn with.
     checked_by: preview
-    planned: true
   - id: nav.readable
     says: Text has a contrast of 4.5 to 1, and a target is at least 24 px, 44 on a touch screen.
     why: Small or faint targets shut people out.
     checked_by: preview
-    planned: true
   - id: nav.falls_back
     says: A script that throws, or draws nothing, gives our navigation.
     why: A broken drawing must not take the app down.
     checked_by: preview
-    planned: true
   - id: nav.no_network
     says: A template makes no network call, stores nothing and imports nothing.
     why: It is given what it draws.
@@ -122,7 +125,7 @@ script:
     Drawn means the body holds something with a size. The frame is made again when
     the person, their access, viewing as someone or the script changes, so keep
     nothing you cannot draw again. An administrator reads one line saying ours
-    is shown.
+    is shown, and mb shell preview says why.
   loop: >-
     Never loop without an end. Chrome keeps the page alive; in Safari the whole
     tab freezes. The next load then draws ours, until the script changes.

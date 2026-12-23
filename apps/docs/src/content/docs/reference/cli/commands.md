@@ -2917,7 +2917,7 @@ mb kit preview management/overview --json
 
 **Refusal codes**
 
-`kit.render.contrast`, `kit.render.min_size`, `kit.render.zoom`, `kit.render.chart_label`, `kit.render.overflow`, `kit.render.clipped`, `kit.render.tap`, `kit.render.series`, `kit.render.error`, `kit.preview.no_stack`, `kit.preview.target`, `kit.preview.failed`, `kit.preview.pending`, `kit.preview.symlink`, `project.unusable`, `usage`, `usage.conflict`, `dev.refused`, `dev.chain_running`, `dev.remote_target`, `dev.request_id_invalid`, `dev.run_failed`, `dev.run_pending`, `dev.run_status_invalid`, `filesystem.error`, `usage`.
+`kit.render.contrast`, `kit.render.min_size`, `kit.render.zoom`, `kit.render.chart_label`, `kit.render.overflow`, `kit.render.clipped`, `kit.render.tap`, `kit.render.series`, `kit.render.error`, `kit.preview.target`, `usage.conflict`, `kit.preview.no_stack`, `kit.preview.failed`, `kit.preview.pending`, `kit.preview.symlink`, `project.unusable`, `usage`, `dev.refused`, `dev.chain_running`, `dev.remote_target`, `dev.request_id_invalid`, `dev.run_failed`, `dev.run_pending`, `dev.run_status_invalid`, `filesystem.error`, `usage`.
 
 ## labels
 
@@ -5520,6 +5520,33 @@ mb shell parts --json
 **Refusal codes**
 
 `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
+### `mb shell preview`
+
+Shoot the navigation on the local dev stack and test it as a person uses it.
+
+**Usage**
+
+```text
+mb shell preview [OPTIONS]
+```
+
+**Options**
+
+- `--size VALUE`: One of the four sizes; repeat for more. Every size by default.
+- `--timeout VALUE`: Seconds to wait for the chain, then again for the shots. By default the job's own budget, its wait for the api and a minute. Default: `1020`.
+- `--request VALUE`: Wait for an earlier run instead of asking again: the request id a kit.preview.pending refusal names.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb shell preview --json
+```
+
+**Refusal codes**
+
+`nav.falls_back`, `nav.every_entry_reachable`, `nav.current_marked`, `nav.everything_fits`, `nav.readable`, `kit.render.error`, `kit.preview.no_stack`, `kit.preview.failed`, `kit.preview.pending`, `kit.preview.symlink`, `project.unusable`, `usage`, `dev.refused`, `dev.chain_running`, `dev.remote_target`, `dev.request_id_invalid`, `dev.run_failed`, `dev.run_pending`, `dev.run_status_invalid`, `filesystem.error`, `usage`.
 
 ### shell sections
 

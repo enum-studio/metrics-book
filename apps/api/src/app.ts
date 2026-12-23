@@ -486,6 +486,8 @@ export function createApp(
       c.req.path === "/page-preview" ||
       c.req.path === "/kit-preview" ||
       c.req.path.startsWith("/page-preview/assets/") ||
+      c.req.path === "/app-preview" ||
+      c.req.path.startsWith("/app-preview/") ||
       c.req.path === "/report-preview" ||
       c.req.path === "/report-preview-frame" ||
       c.req.path.startsWith("/report-preview/assets/")
@@ -1336,6 +1338,10 @@ export function createApp(
       deps.reportPreview ?? NO_SPA,
       reportFramePolicy(deps.auth.baseUrl),
       deps.pagePreview ?? NO_SPA,
+      {
+        spa: deps.spa ?? NO_SPA,
+        navPolicy: navFramePolicy(deps.auth.baseUrl, brand),
+      },
     ),
   );
 

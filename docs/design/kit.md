@@ -83,6 +83,8 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   `kit.render.*` findings with the palette core's contrast and names
   colours by role. PNGs and `measurements.json` go to the project's
   `.metrics_book/state/kit-preview/`, which only the dev overlay mounts.
+  `mb shell preview` is the same job for the navigation, with its own rules
+  (`docs/specs/2026-12-23-parts-and-templates.md`, D8).
   Each finding has an owner, read from where its element sits: the
   project's (a report, a custom block's frame, a page block's own text)
   refuse; the core's (the shell's controls, links, tables and charts) are listed

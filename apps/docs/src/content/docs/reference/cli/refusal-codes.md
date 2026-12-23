@@ -127,6 +127,11 @@ and add a line under Changes. Do not delete the row.
 | `kit.preview.pending` | current |
 | `kit.preview.symlink` | current |
 | `kit.preview.target` | current |
+| `nav.current_marked` | current |
+| `nav.every_entry_reachable` | current |
+| `nav.everything_fits` | current |
+| `nav.falls_back` | current |
+| `nav.readable` | current |
 | `kit.render.chart_label` | current |
 | `kit.render.clipped` | current |
 | `kit.render.contrast` | current |
@@ -1320,6 +1325,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `nav.falls_back`, `nav.every_entry_reachable`, `nav.current_marked`,
+  `nav.everything_fits` and `nav.readable` added, from `mb shell preview`. Each is the
+  rule of that name in `mb help parts nav`. A page named `_nav` or `_specimen` is refused
+  as `project.unusable`: the core's own previews use the two names.
 - 2026-12-23: `connections.auth_unknown`, `connections.auth_incomplete` and
   `connections.token_url_unsafe` added. A way to sign in that does not exist or misses
   a setting had `connections.invalid`. A token address is https on a public host, and no

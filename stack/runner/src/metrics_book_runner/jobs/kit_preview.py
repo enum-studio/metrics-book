@@ -36,8 +36,18 @@ from playwright.sync_api import CDPSession, Page, sync_playwright
 from playwright.sync_api import Error as BrowserError
 
 from metrics_book.brand.look import modes_of
+from metrics_book.kit.nav_render import (
+    MANY,
+    NONE,
+    OWN,
+    WIDE,
+    Shot,
+    asked_of,
+    nav_findings,
+)
 from metrics_book.kit.render import (
     JOB_SECONDS,
+    NAVIGATION,
     PROJECT,
     SHA_WAIT_SECONDS,
     SIZE_NAMES,
@@ -50,6 +60,8 @@ from metrics_book.kit.render import (
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.palettes.resolve import resolve_project
 from metrics_book.project import parse_yaml
+from metrics_book.project.pages import load_shell
+from metrics_book.project.parts import own_template
 from metrics_book.remote.key_material import parse_private_jwk
 from metrics_book.report_catalog import report_catalog
 from metrics_book_runner.context import JobContext
@@ -80,7 +92,9 @@ FACTS_MAX_BYTES = 4 * 1024 * 1024
 FRAME_MAX_BYTES = 4 + PNG_MAX_BYTES + FACTS_MAX_BYTES
 MEASUREMENTS_FILE = "measurements.json"
 TARGET = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./\[\]-]{0,199}")
-PNG_NAME = re.compile(r"(?:kit-|sign-in-)?\d{3,4}x\d{3,4}-(light|dark)\.png")
+PNG_NAME = re.compile(
+    r"(?:kit-|sign-in-|many-|none-)?\d{3,4}x\d{3,4}-(light|dark)\.png"
+)
 FINDINGS_MAX = 500
 SETTLE_MS = 250
 # Targets whose main frame the core draws; a report's host page carries the
@@ -161,9 +175,12 @@ def arguments(requested: Mapping[str, object]) -> tuple[str, list[tuple[int, int
 
 def catalog_entry(root: Path, target: str) -> dict[str, Any]:
     """The page or report the target names, as the stored previews read it, or
-    the specimen, shot as the service account's first role."""
-    if target == SPECIMEN:
-        return {"kind": "specimen", "audience": account_roles(root)[:1]}
+    the specimen or the navigation, shot as the service account's first role."""
+    if target in {SPECIMEN, NAVIGATION}:
+        return {
+            "kind": "specimen" if target == SPECIMEN else "nav",
+            "audience": account_roles(root)[:1],
+        }
     for entry in report_catalog(root):
         if entry["path"] == target:
             return {**entry, "kind": "report"}
@@ -398,9 +415,13 @@ def run(context: JobContext) -> None:
         )
         # The specimen (K7) shoots the kit sheet and the sign-in page; a page
         # or report is shot alone. Each shot: its page's kind, path and prefix.
+        # The navigation is drawn with the project's entries, with many and with
+        # none; how it fits has no mode, so the last two take the first.
         pages = (
             [("kit", "/kit-preview", "kit-"), ("sign_in", "/sign-in", "sign-in-")]
             if kind == "specimen"
+            else [(OWN, "/", ""), (MANY, "/", "many-"), (NONE, "/", "none-")]
+            if kind == "nav"
             else [(kind, path, "")]
         )
         shots = [
@@ -408,7 +429,14 @@ def run(context: JobContext) -> None:
             for page, shown, prefix in pages
             for width, height in sizes
             for mode in modes
+            if kind != "nav" or page == OWN or mode == modes[0]
         ]
+        template = navigation_script(context.project.root) if kind == "nav" else None
+        # One size beside the screen and one in the drawer press every entry.
+        pressed = {
+            next((size for size in sizes if (size[0] >= WIDE) is wide), None)
+            for wide in (True, False)
+        }
         folder = opened_folder(base, folder_name(kind, target))
         pngs: list[dict[str, object]] = []
         measurements: list[dict[str, object]] = []
@@ -426,13 +454,23 @@ def run(context: JobContext) -> None:
                     {
                         "path": shown,
                         "filters": filters,
-                        "kind": page,
+                        "kind": "nav" if kind == "nav" else page,
                         "datasets": read_datasets(entry),
                         "alert_rules": list(entry.get("alert_rules", [])),
                         "width": width,
                         "height": height,
                         "theme": mode,
                         "public": public if page != "kit" else "",
+                        **(
+                            {
+                                "scene": page,
+                                "keys": page == OWN
+                                and mode == modes[0]
+                                and (width, height) in pressed,
+                            }
+                            if kind == "nav"
+                            else {}
+                        ),
                     }
                     for page, shown, _, width, height, mode in shots
                 ],
@@ -455,7 +493,9 @@ def run(context: JobContext) -> None:
                         main = (
                             error.main_console if isinstance(error, ShotError) else []
                         )
-                        lines, core_lines = console_owners(console, main, page)
+                        lines, core_lines = console_owners(
+                            console, main, "page" if kind == "nav" else page
+                        )
                         cause = error.error if isinstance(error, ShotError) else error
                         message = (
                             "preview_request_blocked "
@@ -489,7 +529,7 @@ def run(context: JobContext) -> None:
                             "height": height,
                             "mode": mode,
                             "bytes": len(png),
-                            **({"page": page} if kind == "specimen" else {}),
+                            **_part(kind, page),
                         }
                     )
                     frames = _frames(facts.get("frames"))
@@ -507,28 +547,52 @@ def run(context: JobContext) -> None:
                     lines, core_lines = console_owners(
                         _list(facts.get("console")),
                         _list(facts.get("main_console")),
-                        page,
+                        "page" if kind == "nav" else page,
                     )
                     for frame in frames:
                         if frame.get("console_replaced") is True:
-                            core = page in CORE_KINDS and frame.get("child") is False
+                            # The frame the host fills around a drawing is ours.
+                            core = (
+                                frame.get("frame") in {0, 1}
+                                if kind == "nav"
+                                else page in CORE_KINDS and frame.get("child") is False
+                            )
                             (core_lines if core else lines).append(CONSOLE_REPLACED)
-                    found = shot_findings(
-                        frames,
-                        palette[mode],
-                        width,
-                        height,
-                        mode,
-                        zoomed=zoomed,
-                        errors=[redacted(line, secrets) for line in lines],
-                        core_errors=[redacted(line, secrets) for line in core_lines],
+                    errors = [redacted(line, secrets) for line in lines]
+                    core_errors = [redacted(line, secrets) for line in core_lines]
+                    nav = facts.get("nav")
+                    nav = nav if isinstance(nav, dict) else {}
+                    found = (
+                        nav_findings(
+                            Shot(page, width, height, mode, palette[mode], template),
+                            nav,
+                            frames,
+                            thrown=[
+                                redacted(line, secrets)
+                                for line in _list(nav.get("thrown"))
+                                if isinstance(line, str)
+                            ],
+                            errors=errors,
+                            core_errors=core_errors,
+                        )
+                        if kind == "nav"
+                        else shot_findings(
+                            frames,
+                            palette[mode],
+                            width,
+                            height,
+                            mode,
+                            zoomed=zoomed,
+                            errors=errors,
+                            core_errors=core_errors,
+                        )
                     )
                     measurements += shown_on(found, kind, page)
                     measured.append(
                         {
                             "size": name,
                             "mode": mode,
-                            **({"page": page} if kind == "specimen" else {}),
+                            **_part(kind, page),
                             "frames": len(frames),
                             "texts": sum(len(_list(f.get("texts"))) for f in frames),
                             "charts": sum(len(_list(f.get("charts"))) for f in frames),
@@ -536,6 +600,7 @@ def run(context: JobContext) -> None:
                                 len(_list(f.get("controls"))) for f in frames
                             ),
                             "findings": len(found),
+                            **(asked_of(nav) if kind == "nav" else {}),
                         }
                     )
             # The project's findings first, so the cap never drops a refusal.
@@ -588,9 +653,21 @@ def run(context: JobContext) -> None:
 
 
 def shown_on(found: list[Any], kind: str, page: str) -> list[dict[str, object]]:
-    """Each finding as JSON; on the specimen, with the page it was found on."""
-    extra = {"page": page} if kind == "specimen" else {}
-    return [{**each.to_json(), **extra} for each in found]
+    """Each finding as JSON; on the specimen, with the page it was found on, and
+    on the navigation with the entries it was given."""
+    return [{**each.to_json(), **_part(kind, page)} for each in found]
+
+
+def _part(kind: str, page: str) -> dict[str, object]:
+    name = {"specimen": "page", "nav": "scene"}.get(kind)
+    return {} if name is None else {name: page}
+
+
+def navigation_script(root: Path) -> str | None:
+    """The project's own drawing of the navigation, as shell.yml names it."""
+    nav = load_shell(root).get("parts", {}).get("nav")
+    template = nav.get("template") if isinstance(nav, dict) else None
+    return template if own_template(template) else None
 
 
 def console_owners(
@@ -800,14 +877,17 @@ class Worlds:
                 session.detach()
 
 
-def measure_frames(page: Page, script: str) -> list[dict[str, Any]]:
+def measure_frames(
+    page: Page, script: str, *, within: str = ""
+) -> list[dict[str, Any]]:
     """The script's facts from every frame, main first, each with what is
     behind its frame element in the parent, measured in isolated worlds.
 
     The script runs in a world of its own, but the DOM it reads is the frame's,
     so nothing that decides a finding's owner is read from its facts: every
     frame but the page's main one is the project's, and frame, child and
-    unmeasured come from this loop alone (metrics_book.kit.render, owner).
+    unmeasured come from this loop alone (metrics_book.kit.render, owner). within
+    keeps the main frame to one part of it, such as the navigation.
     """
     worlds = Worlds(page)
     frames: list[dict[str, Any]] = []
@@ -815,7 +895,11 @@ def measure_frames(page: Page, script: str) -> list[dict[str, Any]]:
         for index, frame_id in enumerate(worlds.order):
             child = index > 0
             try:
-                facts = worlds.run(frame_id, script, {"op": "measure"})
+                facts = worlds.run(
+                    frame_id,
+                    script,
+                    {"op": "measure", "within": "" if child else within},
+                )
                 if isinstance(facts, dict):
                     facts = owned(facts, index, child=child)
                     ground = worlds.ground(frame_id, script)
@@ -895,8 +979,16 @@ def shoot(
     facts: dict[str, Any] = {}
     console: list[str] = []
     main_console: list[str] = []
+    drawing = None
+    if target["kind"] == "nav":
+        from metrics_book_runner.jobs.nav_preview import NavDrawing
+
+        drawing = NavDrawing(target)
 
     def measure(page: Page) -> None:
+        if drawing is not None:
+            facts.update(drawing.measure(page, script))
+            return
         facts["frames"] = measure_frames(page, script)
         if size == (1280, 800):
             facts["doubled"] = zoom_frames(page, script)
@@ -920,12 +1012,13 @@ def shoot(
             after_settle=measure,
             console=console,
             main_console=main_console,
+            app=drawing,
         )
     except Exception as error:
         return json.dumps(
             {
                 "diagnostic": child_diagnostic(error),
-                "console": console,
+                "console": [*(drawing.thrown if drawing is not None else []), *console],
                 "main_console": main_console,
             }
         ).encode()

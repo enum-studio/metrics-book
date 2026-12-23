@@ -13,6 +13,15 @@ from yaml import MappingNode, Node, SequenceNode
 from metrics_book.assets import ASSETS
 from metrics_book.brand.assets import safe_write
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
+from metrics_book.commands.kit import (
+    PREVIEW_CODES,
+    RequestOption,
+    SizeOption,
+    TimeoutOption,
+    run_preview,
+)
+from metrics_book.kit.nav_render import CODES as NAV_CODES
+from metrics_book.kit.render import NAVIGATION, WAIT_SECONDS
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.output.result import EXIT_CODES, Result, emit, refusing
@@ -62,9 +71,9 @@ app = typer.Typer(
         "Say which sections of the web app this project serves, and where links "
         "go when our screen for a resource is off. The API, MCP and docs stay up "
         "either way. mb shell parts lists the parts of the screen (parts in "
-        "shell.yml), and mb shell template starts a navigation of your own in "
-        "shell/. The other commands edit the ui block of shell.yml and keep "
-        "the rest of the "
+        "shell.yml), mb shell template starts a navigation of your own in "
+        "shell/, and mb shell preview shoots and tests the navigation. The other "
+        "commands edit the ui block of shell.yml and keep the rest of the "
         f"file as it is. Sections: {SECTION_LIST}. Link kinds: {KINDS}. "
         "Example: mb shell sections off catalog, then mb shell links set metric "
         "'https://bi.example.com/m/{dataset}/{name}'."
@@ -423,6 +432,54 @@ def links_unset(
         ui.get("links", {}).pop(kind, None)
 
     _apply("links unset", change, dry_run, json_output)
+
+
+@app.command("preview")
+@refusing("shell preview", (*NAV_CODES, *PREVIEW_CODES))
+def preview_command(
+    size: SizeOption = None,
+    timeout: TimeoutOption = WAIT_SECONDS,
+    request: RequestOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Shoot the navigation on the local dev stack and test it as a person uses it.
+
+    Draws the app's front page as the stored previews' account: your own drawing
+    when shell.yml names one, ours otherwise. Below 1024 px the menu is open.
+    Starts nothing: without a running stack it refuses kit.preview.no_stack with
+    `mb dev up --json`. It runs the build chain as `mb dev run chain --wait` does,
+    then shoots 1920x1080, 1280x800, 768x1024 and 375x812 in each mode brand.modes
+    offers, and once more at each size with 40 long entries and a count of 12,000
+    (many-*.png) and with no entries (none-*.png). The PNGs and measurements.json
+    go to .metrics_book/state/kit-preview/nav/.
+
+    One finding for each rule that failed in a shot, with the size and mode in
+    `field`, the measured `value` and a `suggestion`. The codes are the rules of
+    `mb help parts nav`: nav.falls_back (your script did not start or stopped, so
+    ours stands: value is its first console error, redacted),
+    nav.every_entry_reachable (Tab reaches each entry and tool in reading order,
+    Enter opens it), nav.current_marked, nav.everything_fits and nav.readable
+    (contrast 4.5:1, targets of 24 px, 44 at 375). kit.render.error is a console
+    error or a refused request. `owner` is project for your drawing, which refuses
+    (exit 1), and core for what the host or our navigation draws, which is listed
+    and leaves the exit code alone.
+
+    The account is no person, so apps, alerts and a person's own space are not in
+    the navigation. The screen beside it reads nothing and shows as loading; the
+    only numbers read are the counts on the entries.
+
+    Example: mb shell preview --json
+    Example: mb shell preview --size 375x812 --json
+    """
+    run_preview(
+        "shell preview",
+        NAVIGATION,
+        "the navigation",
+        size,
+        timeout=timeout,
+        request=request,
+        json_output=json_output,
+    )
 
 
 @app.command("parts")
