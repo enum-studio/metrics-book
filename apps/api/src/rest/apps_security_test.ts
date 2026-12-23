@@ -208,9 +208,12 @@ function withApps(
       pool,
       authorizer: counting,
       catalog: { names: () => [], attributes: () => Promise.resolve(null) },
-      catalogService: {} as Parameters<
-        typeof createPageService
-      >[0]["catalogService"],
+      // A page asks it to describe the dimensions of its tables, and nothing
+      // else of what these pages hold: a table's `rows` is one.
+      catalogService: {
+        pageDescriptions: () =>
+          Promise.resolve({ metrics: {}, dimensions: {} }),
+      } as unknown as Parameters<typeof createPageService>[0]["catalogService"],
       audit,
     }),
     spa: {
