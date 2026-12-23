@@ -18,9 +18,10 @@ const VALUE = /^[!#-+\--:<-[\]-~]*$/u;
  * Nothing in the header says which of two cookies of one name is ours, and no
  * browser sends two of `__Host-`. So with one of our names twice, or holding
  * what we never write, every cookie of ours goes and the request is signed
- * out. One pair of quotes around a value of ours is taken off first: the two
- * parsers do not take it off by the same rule. The known device's cookie alone may be there more than once:
- * password.ts reads every value and trusts only what the api signed.
+ * out. One pair of quotes around a value of ours is taken off first, since the
+ * two parsers do that by different rules. The known device's cookie alone may
+ * be there more than once: password.ts reads every value and trusts only what
+ * the api signed.
  */
 export function plainCookies(header: string, prefix: string): string {
   const own = new Set<string>();
