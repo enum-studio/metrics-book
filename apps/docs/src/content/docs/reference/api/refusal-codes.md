@@ -110,6 +110,8 @@ An ambiguous name lists only visible candidates.
 | `masked_field_filter` | 403 | Remove the filter on the masked field. Select it as a plain column, or use an aggregate its tag allows, as `suggestion` says; under `aggregates: deny` no aggregate passes. A record write narrowed by a masked key: leave `narrow.<key>` out, or ask for the tag. |
 | `masked_field_passthrough` | 403 | Rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions: `field` names where the call sits and `value` the function. Use AQL functions instead. |
 | `masked_field_use` | 403 | Select the masked field as a plain column, or use an aggregate its tag allows, as `suggestion` says. |
+| `measure_counts_two_ways` | 400 | Ask for the metrics the measure is built from, each in a query of its own, and combine them. |
+| `measures_not_together` | 400 | Send the queries `suggestion` lists, with the same filters and breakdowns, and join their rows yourself. |
 | `metric_not_found` | 404 | Search for metrics, then use a returned name or id. |
 | `metric_rows.invalid` | 400 | Read `rule` and `suggestion` on the refusal, and ask for a field and value the metric's rows offer. |
 | `metric_tree.no_positive_term` | 400 | Ask for a metric whose sum in `semantic/metric_tree.yml` adds at least one term. |

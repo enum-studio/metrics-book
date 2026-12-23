@@ -21,7 +21,16 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- Two metrics that count the same thing, such as days or shops, by different joins no longer spoil
+  each other's number. Asked for in one query under a filter, the second one was worked out from
+  the first one's days or shops, and could be too low or empty without a warning. A Page now reads
+  them in queries of their own. A direct query, from an AI tool, the CLI or a Page's own script, is
+  refused with `measures_not_together`, and the refusal lists the queries to send instead. So is a
+  table with two such columns or a profit and loss statement with two such lines. A metric built from two such parts is refused with
+  `measure_counts_two_ways`, and a goal on one shows as unavailable. **What to do:** ask any answer that held two such metrics under a
+  filter again.
 - An answer now says when a filter has no effect on a metric that switches its joins with `relationship(...)`. Before, it said only that this was not checked. In a dataset with a join over a range it says so once the catalog job has run on this version.
+- An answer no longer says that a filter has no effect on a metric when it has one. That happened where one condition of the metric compares fields of two models, such as `where(dates.month == 'a' and orders.channel == 'b')`, and where it groups by fields of two. The number was right. The answer now says that this was not checked.
 - In a project with policy tags, a restart that stops the run serving a saved target no longer keeps
   that target back. The run that starts again by itself used to refuse with
   `policy_tags.new_locks_held`, and the target waited for the next chain. A run that had named the

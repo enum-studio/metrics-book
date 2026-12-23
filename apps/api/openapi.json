@@ -2407,7 +2407,10 @@
             "type": "boolean"
           },
           "unavailable_code": {
-            "const": "records.split_binding_conflict",
+            "enum": [
+              "records.split_binding_conflict",
+              "measure_counts_two_ways"
+            ],
             "type": "string"
           }
         },
@@ -2701,7 +2704,10 @@
                   "type": "boolean"
                 },
                 "unavailable_code": {
-                  "const": "records.split_binding_conflict",
+                  "enum": [
+                    "records.split_binding_conflict",
+                    "measure_counts_two_ways"
+                  ],
                   "type": "string"
                 }
               },
@@ -5202,6 +5208,8 @@
               "row_scoped_passthrough",
               "row_scoped_expression",
               "passthrough_not_allowed",
+              "measures_not_together",
+              "measure_counts_two_ways",
               "masked_field_use",
               "stored_result_masking_changed",
               "reserved_source_check",

@@ -595,7 +595,10 @@ export function withinExport(
  */
 export function createMetricExplain(deps: {
   catalog: Pick<CatalogService, "metricEdges" | "getMetric">;
-  queries: Pick<QueryService, "queryDataset" | "queryPageDataset">;
+  queries: Pick<
+    QueryService,
+    "queryDataset" | "queryPageDataset" | "measureGroups"
+  >;
   now?: () => Date;
 }) {
   /** Without asked dates, a guide's default period (G4). */

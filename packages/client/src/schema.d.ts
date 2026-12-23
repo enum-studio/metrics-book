@@ -3463,8 +3463,9 @@ export interface components {
       };
       target_to_date: string | null;
       unavailable: boolean;
-      /** @constant */
-      unavailable_code?: "records.split_binding_conflict";
+      /** @enum {string} */
+      unavailable_code?:
+        "records.split_binding_conflict" | "measure_counts_two_ways";
     };
     GoalsAnswer: {
       csv_url: string;
@@ -3519,8 +3520,9 @@ export interface components {
           value: string;
         }[];
         unavailable: boolean;
-        /** @constant */
-        unavailable_code?: "records.split_binding_conflict";
+        /** @enum {string} */
+        unavailable_code?:
+          "records.split_binding_conflict" | "measure_counts_two_ways";
       }[];
       status_rules: {
         at_risk: string;
@@ -4310,6 +4312,8 @@ export interface components {
         | "row_scoped_passthrough"
         | "row_scoped_expression"
         | "passthrough_not_allowed"
+        | "measures_not_together"
+        | "measure_counts_two_ways"
         | "masked_field_use"
         | "stored_result_masking_changed"
         | "reserved_source_check"

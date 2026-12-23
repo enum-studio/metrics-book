@@ -56,7 +56,7 @@ function read(
     semanticSourceDigest?: string;
     fixedCalendarSource?: boolean;
   } = {},
-  more: Pick<QueryService, "fieldsMissed"> = {},
+  more: Pick<QueryService, "fieldsMissed" | "measureGroups"> = {},
 ) {
   const sent: {
     stored: boolean;
@@ -79,7 +79,11 @@ function read(
   } as unknown as RateLimiter;
   const queries: Pick<
     QueryService,
-    "queryDataset" | "queryPageDataset" | "weekStarts" | "fieldsMissed"
+    | "queryDataset"
+    | "queryPageDataset"
+    | "weekStarts"
+    | "fieldsMissed"
+    | "measureGroups"
   > = {
     ...more,
     weekStarts: "monday",
@@ -233,6 +237,58 @@ describe("unapplied", () => {
       expect(lines.at(-1)).toMatchObject({ done: true });
       expect(lines.at(-1)).not.toHaveProperty("unapplied");
     }
+  });
+});
+
+describe("measures kept apart", () => {
+  /** The metrics each merged query of figures holds. */
+  const measured = (sent: { aql: string }[]) =>
+    sent
+      .filter(({ aql }) => !aql.includes("dimensions"))
+      .map(({ aql }) =>
+        [
+          ...new Set(
+            [...aql.matchAll(/(?:m\d+|value): (net_sales|orders)\b/gu)].map(
+              ([, metric = ""]) => metric,
+            ),
+          ),
+        ].sort(),
+      )
+      .sort();
+
+  it("reads figures together only where the query service says so", async () => {
+    const together = read();
+    await together.run();
+    expect(measured(together.sent)).toStrictEqual([["net_sales", "orders"]]);
+
+    const fields: (readonly string[])[] = [];
+    const split = read(
+      reader,
+      {},
+      {
+        measureGroups: () =>
+          Promise.resolve((measures, narrowed) => {
+            fields.push(narrowed);
+            // A measure is a metric under one of the page's windows.
+            return ["net_sales", "orders"]
+              .map((metric) => measures.filter((each) => each.includes(metric)))
+              .filter((group) => group.length > 0);
+          }),
+      },
+    );
+    await split.run();
+    expect(measured(split.sent)).toStrictEqual([["net_sales"], ["orders"]]);
+    expect(fields.every((names) => names.includes(DATE))).toBe(true);
+  });
+
+  it("leaves them together when the lookup fails: the query service decides again", async () => {
+    const reading = read(
+      reader,
+      {},
+      { measureGroups: () => Promise.reject(new Error("anfra is away")) },
+    );
+    await reading.run();
+    expect(measured(reading.sent)).toStrictEqual([["net_sales", "orders"]]);
   });
 });
 
