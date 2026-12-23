@@ -442,8 +442,8 @@
       "additionalProperties": false,
       "properties": {
         "provider": {
-          "description": "Whose models answer. Gemini is added when it is built.",
-          "enum": ["anthropic", "openai"]
+          "description": "Whose models answer.",
+          "enum": ["anthropic", "openai", "gemini"]
         },
         "model": {
           "description": "A model the core has a price for.",
@@ -479,6 +479,22 @@
             "properties": {
               "model": {
                 "enum": ["gpt-6-luna"]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "gemini"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "model": {
+                "enum": ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
               }
             }
           }
