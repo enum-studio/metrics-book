@@ -280,7 +280,7 @@ def test_pytest_runs_names_what_pytest_finds_and_no_run_passed(repository):
     ]
 
 
-@pytest.mark.parametrize("path", [PLAIN, GATED])
+@pytest.mark.parametrize("path", [PLAIN, GATED, UNBUILT])
 def test_pytest_runs_keeps_a_failure_although_a_later_run_passed(repository, path):
     root, run = repository
     bad = proof(root / "bad", [f"FAILED {path}::test_two - AssertionError"])
@@ -288,7 +288,22 @@ def test_pytest_runs_keeps_a_failure_although_a_later_run_passed(repository, pat
     good = proof(root / "good", [passed(p) for p in files])
     result = release.pytest_runs(root, "1.2.3", [bad, good], run=run)
     assert result["failed"] == [path]
-    assert result["passed"] == 4 and result["not_run"] == []
+    assert result["passed"] == (5 if path == UNBUILT else 4)
+    assert result["not_run"] == []
+
+
+def test_security_runs_stops_when_pytest_cannot_collect(tmp_path):
+    folder = proof(tmp_path / "one", [passed(path) for path in NEEDED])
+    git = Git(RUNNER_CHANGE)
+
+    def broken(argv, cwd, **options):
+        listing = git(argv, cwd, **options)
+        if argv[0] == "uv":
+            raise subprocess.CalledProcessError(2, argv, output=listing)
+        return listing
+
+    with pytest.raises(subprocess.CalledProcessError):
+        release.security_runs(Path("."), "1.2.3", [folder], run=broken)
 
 
 def test_a_repository_with_no_previous_tag_is_refused():
