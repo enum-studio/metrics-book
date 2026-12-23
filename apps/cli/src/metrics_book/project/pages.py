@@ -9,7 +9,12 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from metrics_book.project import check_names_once, parse_yaml, validate
+from metrics_book.project import (
+    ProjectError,
+    check_names_once,
+    parse_yaml,
+    validate,
+)
 from metrics_book.project.inputs import definition_inputs
 from metrics_book.project.table_splits import split_tables
 
@@ -27,6 +32,9 @@ PERIODS = (
     "last_year",
 )
 COMPARISONS = ("prior_period", "prior_year", "none")
+# What the kit_preview job shoots under these names is ours, not a page
+# (metrics_book.kit.render, SPECIMEN and NAVIGATION).
+RESERVED_PAGES = frozenset({"_specimen", "_nav"})
 # The home shows at most this many key numbers (VALUE_TILES in apps/web).
 HOME_METRICS = 8
 
@@ -117,6 +125,11 @@ def load_pages(root: Path) -> tuple[Page, ...]:
         document = parse_yaml(relative, path.read_text())
         validate(relative, document, "page")
         name = path.relative_to(root / "pages").with_suffix("").as_posix()
+        if name in RESERVED_PAGES:
+            raise ProjectError(
+                f"{relative}: {name} is a name of the core's own previews; "
+                f"rename the file, such as to pages/{name.lstrip('_')}.yml"
+            )
         documents[name] = document
     return pages_of(documents)
 

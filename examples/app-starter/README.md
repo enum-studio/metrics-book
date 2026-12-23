@@ -1,6 +1,6 @@
 # App starter
 
-A small app that opens inside Metrics Book and has its own server. It has one screen, a list of orders. Everyone who may open it sees the list, and people with a second permission can mark an order as received. The orders are in memory, so there is no database to set up.
+A small app that opens inside Metrics Book and has its own server. It has one screen, a list of orders, with figures from your project above it once you name them. Everyone who may open it sees the list, and people with a second permission can mark an order as received. The orders are in memory, so there is no database to set up.
 
 Copy it with `mb apps new purchasing --starter ../purchasing`, which fills in the name. Then change it into your app.
 
@@ -79,6 +79,8 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 **Test it.** `holding("see_orders")` in `src/app.test.ts` signs a token with a key made for the run. Give it your own permissions to test what a person who holds them gets.
 
 **Show only some rows.** List the row values you need under `attributes` in the project's file, such as `[markets]`. They arrive in `who.attributes`, and your query filters on them.
+
+**Show the project's numbers.** Take the `#` away from `reads` in the project's `apps/app_starter.yml` and name metrics your project has. `src/page.ts` asks for them with `mb.read("sales", ...)` and draws them above the orders, with the person's own rows and masks. The app sends no query. To act on a number, read it again on your server: `mb help apps` shows how.
 
 **Store data.** Use any database. Keep `who.id` as the person's key, since an address and a name can change.
 

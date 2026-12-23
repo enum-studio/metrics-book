@@ -1647,7 +1647,8 @@ file and grants no read or write operation.
   `shell/` has an owner; `mb check` refuses `RTCPeerConnection` in it and none of the
   others. A script that never returns is not stopped: Chrome goes on and draws ours,
   while Safari's engine freezes the tab, and a note in the browser draws ours on the
-  next load. A loop that starts later, in a handler, freezes that tab each time.
+  next load and tries the script again on the one after; after two such starts in a
+  row ours stands for a day. A loop that starts later, in a handler, freezes that tab each time.
   Where the brand pins a font, a request inside its package folder may also carry any
   path or query to the CDN, whose logs the script's author does not read. Tests: `shell/nav-frame/mount_security_test.ts`,
   `shell/nav-frame/frame_security_test.ts`, `shell/nav-frame/own_security_test.tsx`.
@@ -2167,7 +2168,8 @@ file and grants no read or write operation.
     and it is not the api's main pool) and nothing else. The sweep of counts a
     day old uses an index on `query_rate (window_start)`, so it does not scan
     the table. A valid key is counted under `api_key:<id>`, 120 requests
-    a minute, across every instance; over it the answer is 429 with
+    a minute, across every instance (an app's declared reads are counted apart, see "The
+    reads an app declares"); over it the answer is 429 with
     `Retry-After`. `last_used_at` is stamped at most once a
     minute. The roles come from the declaration at each request, and the audit
     `client_id` of its requests is `api_key:<id>`.
@@ -7928,6 +7930,38 @@ guard in Phase 7.
   script can rename with `//# sourceURL`. `mbr request --args` is accepted
   for `kit_preview` alone. Tests:
   `kit_preview_security_test.py` and `ops-evidence_security_test.ts`.
+- The navigation's preview (`mb shell preview`, `jobs/nav_preview.py`) is that same job
+  with the reserved target `_nav`, in the same child, with the same refusals outside the
+  dev stack, sizes, output folder and redaction. A page named `_nav` or `_specimen` does
+  not load. It opens the app's own front page, which a service account cannot: the
+  screens, their assets and `GET /nav-frame` take a person's session. So the api answers
+  the same static files at `/app-preview`, `/app-preview/assets/*` and
+  `/app-preview/nav-frame`, to the `report_preview` account's narrowed token alone, with
+  the check `/page-preview` has. They are the build and a constant document: nothing in
+  them is a project's or a person's. A page export token is refused.
+  **What the page may ask** is a list of its own (`AppRequests`), on plain paths without
+  a query and only at `PUBLIC_BASE_URL`'s bare origin: those files, the public brand
+  files, `GET /api/v1/shell`, and for the counts that answer names, the metric and a
+  `POST /api/v1/query` of its dataset. The child itself answers who is signed in, as a
+  service account with no rights, and that it views as nobody. Any other request to this
+  origin, every write among them, gets no answer and never reaches the api. One to
+  another origin fails the shot.
+  **The project's script** runs in the sandboxed frame and under the policy a person's
+  browser gives it, and it is never given the token. Its frame is asked in an isolated
+  world, as the measuring script is, apart from the navigation object, which is read in
+  the script's own: a script that changes the object changes only what its own project is
+  told. The keys pressed are the browser's own, and what one opens is an address of the
+  app, whose reads then go unanswered. The probe (`nav_measure.js`, from the image)
+  returns names and addresses of entries, which are the project's and stay in its folder.
+  What a script threw and what it logged are redacted as every console line is. The names,
+  addresses and marks read from the page lose the job's secrets and any token of ours
+  before a finding quotes one; an address is a name there, so its path is kept.
+  **Whose line it is.** The browser's own "Failed to load resource" has no argument, which
+  a call to the console always has, so no script can log it. In this run it counts as the
+  core's. A drawing's frame may load only `data:` images and fonts, the brand's fonts and
+  a pinned font's folder; a failure of one of those is listed as the core's too, so it
+  informs and does not refuse.
+  Tests: `nav_preview_security_test.py`, `report-preview_security_test.ts`.
 
 - Model row previews are collected in the build lane, bound to both the
   serving run and catalog generation, and replaced with the catalog graph in
@@ -14771,8 +14805,18 @@ its server. That is a new way out of the warehouse's answers, to code we do not 
   (`MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS`, `MB_APP_READ_ROWS`). A read counts once
   for each dataset it reads, and each query also counts against the person's query rate.
   Every call, refused ones too, is counted for its caller at ten times the limit, before the
-  app is looked at. An app's server is counted for each person whose live token it holds, and
-  its other calls together. A minute's first refusal is recorded and no later one.
+  app is looked at. An app's server is counted for each person whose live token it holds, its
+  calls without a token together and those with a token that names nobody together. A minute's first refusal is recorded and no later one. A body or
+  header the route itself refuses reaches no count here and writes no `read_app` row; of an
+  API key's such calls only the ceiling below counts.
+  Two limits hold a server. Each person's: 300 calls and 30 queries a minute. The account's:
+  1200 calls a minute for all it reads for (`MB_APP_SERVER_READS_PER_MINUTE`, 120 to 12000),
+  the same count for an API key and a key pair. The person's is taken first, so their refused
+  calls past their own limit take nothing from the account's. One person's loop therefore does
+  not stop the app for the others, short of the ceiling below. The api refuses to start on a total under twenty times
+  `MB_APP_READS_PER_MINUTE`. A token that names nobody is counted apart and not in the total.
+  An API key's 120 a minute does not count declared reads; a key stops at ten times the
+  account's limit on this path, a ceiling on a flood that a loop of one person can reach.
 - **The audit.** A row `read_app` names the person the numbers are for, the app, the read
   and, for a server, the account. It is written before the queries run and again with the
   outcome. Each query has its own row besides.
@@ -14785,8 +14829,12 @@ Residual risks:
   its minute. The person's permission is checked on each.
 - A token is good for more than one read while it lives, up to 65 seconds with the clock
   leeway. There is no list of spent ones.
-- Signing out does not end a token already given. The person's roles, values and ban are read
-  again on each read, their session is not.
+- Signing out does not end a token already given: a server that holds it reads with it for at
+  most 65 seconds from when it was made (60 and the api's 5 of clock leeway). The person's
+  roles, values and ban are read again on each read and Cerbos is asked again, so a person who
+  is removed, banned or loses a role reads nothing more that the loss took away. Their session
+  is not looked at. A role from an identity provider's group is as fresh as the person's last
+  sign-in, as for their session.
 - A person who may open an app can tell a read they may not use from one that does not exist:
   the first answers 403 with the permission's words.
 - The service account's own numbers follow its roles. Give it the roles the app needs.

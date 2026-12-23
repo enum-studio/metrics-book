@@ -161,7 +161,7 @@ export function isAssetRequest(method: string, path: string): boolean {
 }
 
 /** An SVG can carry script: opened on its own it loads nothing and runs sandboxed, as a brand SVG does. */
-const SVG_POLICY = "default-src 'none'; sandbox";
+export const SVG_POLICY = "default-src 'none'; sandbox";
 
 /** How a file can be sent: as built, and the compressed copies the build wrote beside it. */
 type SpaFile = {

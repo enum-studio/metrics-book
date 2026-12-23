@@ -173,6 +173,12 @@ KIT_PREVIEW_FAILED: Final = "kit.preview.failed"
 # .metrics_book/state/kit-preview.
 KIT_PREVIEW_PENDING: Final = "kit.preview.pending"
 KIT_PREVIEW_SYMLINK: Final = "kit.preview.symlink"
+# What mb shell preview found, each named as its rule in packages/parts/nav.yml.
+NAV_FALLS_BACK: Final = "nav.falls_back"
+NAV_ENTRY_REACHABLE: Final = "nav.every_entry_reachable"
+NAV_CURRENT_MARKED: Final = "nav.current_marked"
+NAV_EVERYTHING_FITS: Final = "nav.everything_fits"
+NAV_READABLE: Final = "nav.readable"
 # How a page or report composes kit parts (design kit, K6): refusals too.
 KIT_COMPOSE_KPI_ROW: Final = "kit.compose.kpi_row"
 KIT_COMPOSE_GLOW: Final = "kit.compose.glow"
@@ -1384,6 +1390,7 @@ BRAND: Final = tuple(
             "pages.",
             "blocks.",
             "shell.",
+            "nav.",
             "codeowners.",
             "sync.",
             "report.",

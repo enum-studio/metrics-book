@@ -16,9 +16,8 @@ because an app in the navigation makes the navigation matter more. Both land on
 this is built.
 
 Status: written for the maintainer's review, and changed after a general and a security
-review. P1, P2 and P3 are built on `feature/apps`. Of P4 a project's own drawing, its
-frame, its checks and `mb shell template` are built, and D4 holds its measurements.
-`mb shell preview` and the tests of D8 are not built.
+review. P1, P2, P3 and P4 are built on `feature/apps`. D4 holds the measurements of a
+project's own drawing, and D8 says what `mb shell preview` tests and what it cannot.
 
 ## The design on one page
 
@@ -232,14 +231,17 @@ and `size` always filled in. A project without a script gets the answer it got b
   working, until the script, person, access or view changes. The timer does not run
   while the page or the frame is hidden. Drawn means the body holds something with a
   size. Ours also stands when the frame, the fonts or the brand's pictures have not
-  arrived in 20 seconds. An administrator then reads one line: the project's navigation did not start,
+  arrived in 20 seconds, or the code that draws them does not load. An administrator
+  then reads one line: the project's navigation did not start,
   ours is shown, and `mb shell preview` says why. Everyone else just sees ours.
 - **An endless loop can freeze the tab.** In Chrome the frame runs apart and the page
   goes on; in Safari's engine the whole page freezes, timers and all. So the host notes
   in the browser that a script is starting, and clears the note when it has drawn or the
-  person leaves the page. A note still there on the next load means the last start hung:
-  ours is drawn until the script changes. A loop that starts later, in a handler, freezes
-  the tab each time.
+  person leaves the page. Each tab writes its own note and clears no other. A note still
+  there later means that start never ended: that load gets ours, and the one after tries
+  the drawing again, since a browser also closes tabs on its own. After two such starts
+  in a row, with none drawn or given up on between them, ours stands for a day. A loop that starts
+  later, in a handler, freezes the tab each time.
 - **It is made again** when the person, their access, viewing as someone or the
   script's hash changes, so nothing of one person's navigation is left for the next.
 - **Its own document, `GET /nav-frame`, with a tighter policy than a report's:** no
@@ -375,17 +377,37 @@ So the answer to "where does a best practice go" is always one of three, in this
 
 ### D8. A template passes the tests ours pass
 
-Not built yet. `mb shell preview` draws the project's navigation with the project's own entries at 1920,
-1280, 768 and 375, in light and dark, and runs the part's rules in a real browser:
+`mb shell preview` draws the app's front page with the project's own navigation and
+entries at 1920, 1280, 768 and 375, in light and dark, and runs the part's rules in a
+real browser. Below 1024 it opens the menu first. Each rule's id is the code of its
+finding, with the size, the mode, what was measured and what would pass:
 
-- every entry and tool is reached with Tab and opened with Enter, in reading order;
-- the current entry is marked, also for a screen reader;
-- 40 entries with long names, no entries, and a count of 12,000 all fit or scroll;
-- text has a contrast of 4.5:1, and a target is at least 24 px, 44 on a touch screen;
-- a script that throws, or draws nothing, gives our navigation.
+| Rule | What it tests |
+|---|---|
+| `nav.falls_back` | Whether ours stands in the drawing's place, because the script threw, drew nothing or stopped later in the shot, also while the keys are pressed. The finding holds the script's console errors, redacted |
+| `nav.every_entry_reachable` | Tab from the start of the navigation stops at every entry and tool of the object, and never goes back up a column or a line. Enter on each opens an address. In the menu a drawing may leave out search, alerts and help: the host's bar beside the menu button has them, and one the drawing does hold is tested as any other. What Tab misses, its order and Enter are a finding each. Enter is pressed in one mode, at the first size beside the screen and the first in the menu |
+| `nav.current_marked` | The entry the object says is open carries `aria-current` |
+| `nav.everything_fits` | 40 entries with long names and a count of 12,000 are all drawn, and no text is cut off without an ellipsis or a scroll to it. With no entries the script still draws |
+| `nav.readable` | Text has a contrast of 4.5:1, or 3:1 when large, and a target is at least 24 px on its short side, 44 at 375. What is behind text in the see-through frame is the column's or the menu's own ground. The browser draws the sizes below 1024 as a touch screen, and a shot where the drawing's frame did not match `(pointer: coarse)` never passes |
 
-It writes the pictures, and one line for each rule that failed with what would pass. It
-runs on the same server as page previews. `mb check` tests what can be read without a
+- **How the entries change.** The renderer changes the `/api/v1/shell` answer on its way
+  to the page. The count is the badge of one of those entries: the renderer also answers
+  its metric and its query. The web app has no hook for a test.
+- **Whose finding it is.** What the project's drawing does refuses. What ours or the
+  host around a drawing does is the core's, is listed and leaves the exit code alone.
+- **Who is looking.** The page is read as the stored previews' service account, which is
+  no person. So a person's own space, alerts, New section and the entries of apps are
+  not in it, and nothing tests them.
+- **What the screen beside it shows.** Nothing but the counts is read, so it stands as
+  loading in the pictures.
+- **What it cannot test.** Whether Enter opens the right screen, only that it opens one.
+  The narrow column of icons. For ours, which is given no object to read, what is tested
+  is the links it drew. A script that loops without an end ends the run with
+  `preview_timeout`.
+
+It writes the pictures to `.metrics_book/state/kit-preview/nav/`. It is the `kit_preview`
+job of `mb kit preview` with the target `_nav`, which no page may be named, on the local
+dev stack. `mb check` tests what can be read without a
 browser: the setting's names and types, the file, its size, colours, classes and
 network calls.
 
@@ -396,7 +418,7 @@ network calls.
 | `mb shell parts` | each part, what the project chose, and what else it could choose |
 | `mb shell template new tabs` | writes `shell/tabs.js`: a working navigation of about 40 lines on the contract |
 | `mb shell template copy side` | writes `shell/side.js`, a copy of ours to change, whose first line records its source; `mb check` says when ours has changed since |
-| `mb shell preview` | the pictures and the tests of D8. Not built yet |
+| `mb shell preview` | the pictures and the tests of D8, on the local dev stack |
 | `mb help parts nav` | the contract, settings and rules |
 
 With `--dry-run` over a copy that is there, `copy side` prints what ours would change

@@ -6,16 +6,13 @@ import {
 } from "@playwright/test";
 import { startTestVite } from "../../test-vite-server";
 import type { FrameContent } from "./mount";
+import { navPolicy } from "../../../../api/src/spa/nav-frame-policy";
 
 /*
  * A page that mounts one script as the app does, in a real browser. What the
  * host is asked goes in `window.asked`, what the script says to the console.
  * `__ORIGIN__` in the script is the server's, which notes what reaches it.
  */
-
-/** What GET /nav-frame answers for a brand that pins no font (apps/api/src/spa). */
-export const NAV_FRAME_POLICY =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 
 export async function withNavFrame(
   script: string,
@@ -40,7 +37,11 @@ export async function withNavFrame(
           response.end("reached");
         } else if (url === "/nav-frame") {
           response.setHeader("content-type", "text/html");
-          response.setHeader("content-security-policy", NAV_FRAME_POLICY);
+          // What GET /nav-frame answers for a brand that pins no font.
+          response.setHeader(
+            "content-security-policy",
+            navPolicy(`http://${request.headers.host ?? ""}`, []),
+          );
           response.end("<!doctype html><title>Navigation</title>");
         } else if (url === "/") {
           response.setHeader("content-type", "text/html");

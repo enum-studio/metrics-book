@@ -464,6 +464,11 @@ monitoring_traefik_host
 monitoring_url_host
 name_control_character
 name_length
+nav.current_marked
+nav.every_entry_reachable
+nav.everything_fits
+nav.falls_back
+nav.readable
 notifications.secret_missing
 ops.chain_pending
 ops.check_failed

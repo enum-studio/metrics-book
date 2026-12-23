@@ -182,8 +182,10 @@ sections and link kinds.
 ours. `nav: {template: side|top|none, settings: {hide: [...], order: [...]}}`
 is the navigation. A navigation of the project's own is `template:
 shell/<name>.js`: read `mb help parts nav` first, start with
-`mb shell template new <name>`, and name an owner for `/shell/` in
-`CODEOWNERS`. `home`, `catalog`, `goals`, `questions` and `reports` take
+`mb shell template new <name>`, name an owner for `/shell/` in
+`CODEOWNERS`, and on the running dev stack run `mb shell preview --json`: it
+shoots the navigation and tests keys, fit, contrast and targets, and says why a
+script did not start (`nav.falls_back`). `home`, `catalog`, `goals`, `questions` and `reports` take
 `{screen: {page: <page path>}}` or `{screen: {app: <name>, screen: <screen>}}`
 as the section's front screen; who may not open it gets ours. `mb shell parts`
 lists what is chosen and what else can be, `mb help parts nav` the settings

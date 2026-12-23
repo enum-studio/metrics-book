@@ -202,3 +202,23 @@ def test_the_wheel_carries_every_file_of_the_example_and_no_other() -> None:
 def test_the_example_still_holds_the_words_a_copy_replaces() -> None:
     assert COPY_ME in (EXAMPLE / "README.md").read_text()
     assert WORKSPACE_PACKAGE in (EXAMPLE / "package.json").read_text()
+
+
+def test_the_reads_it_offers_hold_in_the_example_project(root: Path) -> None:
+    new("purchasing")
+    path = root / "apps/purchasing.yml"
+    head, offered = path.read_text().split("# reads:\n")
+    block, rest = offered.split("\n\n", 1)
+    lines = [line.removeprefix("# ") for line in block.splitlines()]
+    path.write_text(head + "reads:\n" + "\n".join(lines) + "\n\n" + rest)
+
+    [made] = load_app_files(root)
+
+    assert app_file_problems(root, [made], ()) == []
+    [(name, read)] = made.document["reads"].items()
+    # The page asks for the read by this name.
+    assert f'const READ = "{name}";' in (EXAMPLE / "src/page.ts").read_text()
+    datasets = REPOSITORY / "examples/ecommerce/semantic/datasets"
+    for each in read["metrics"]:
+        [dataset] = datasets.rglob(f"{each['dataset']}.dataset.aml")
+        assert f"metric {each['metric']} {{" in dataset.read_text()

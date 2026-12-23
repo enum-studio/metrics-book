@@ -37,6 +37,8 @@ password. `mb dev down` stops the stack.
 running stack: every size in each mode, with measurements of contrast, text
 size, overflow, cut text, targets, chart labels and console errors
 (`mb help kit`). Read its PNGs as you would your own screenshots.
+`mb shell preview --json` does the same for the navigation, and tests it with the
+keyboard, with 40 entries and with none (`mb help parts nav`).
 
 With no browser, read the brand's PNGs, which are made from the files here:
 
