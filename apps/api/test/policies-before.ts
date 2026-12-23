@@ -9,23 +9,23 @@ export const START_LIMIT_MS = 180_000;
 
 /**
  * Starts one policy Cerbos per name before the first test of the enclosing
- * `describe`, and stops them after its last. The start has a limit of its own:
- * inside a test, a slow container start on a busy server uses up the time of
- * the test. A function gives rules that need what an earlier `beforeAll` made.
+ * `describe`, and stops them after its last. Each start is a step with a limit
+ * of its own: inside a test, a slow container start on a busy server uses up
+ * the time of the test. A function gives rules that need what an earlier
+ * `beforeAll` made.
  */
 export function policiesBefore<Name extends string>(
   rules: Record<Name, Rules | (() => Promise<Rules>)>,
 ): { url(name: Name): URL } {
   const running = new Map<Name, PolicyCerbos>();
-  beforeAll(async () => {
-    for (const name of Object.keys(rules) as Name[]) {
+  for (const name of Object.keys(rules) as Name[])
+    beforeAll(async () => {
       const given = rules[name];
       running.set(
         name,
         startCerbosPolicy(typeof given === "function" ? await given() : given),
       );
-    }
-  }, START_LIMIT_MS);
+    }, START_LIMIT_MS);
   afterAll(() => {
     for (const policy of running.values()) policy.close();
   });
