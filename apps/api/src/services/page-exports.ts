@@ -39,6 +39,8 @@ import {
   pageAlertNames,
   pageDatasets,
   pageRecordScopes,
+  visibleHeader,
+  visibleSections,
 } from "./pages.js";
 import { namesFor } from "./catalog-names.js";
 import { nameRefusal } from "./lineage-untagged.js";
@@ -1024,6 +1026,12 @@ export function createPageExports(deps: {
           described,
           () => metricCatalog.catalogTree(principal),
         );
+        // Match the page's projection. A source pinned for records alone
+        // cannot supply another split or change the renderer's choice key.
+        const rendered = {
+          described: new Set(catalogDatasets),
+          queried: new Set(queryDatasets),
+        };
         required.push({
           row_scopes: Object.fromEntries(
             datasets.map((dataset) => [
@@ -1062,6 +1070,14 @@ export function createPageExports(deps: {
           entity_reads: entityReads(
             {
               ...answer,
+              // Its page has only the blocks of those datasets, so the header
+              // reads what their tiles apply to, and no other tile's field.
+              header: visibleHeader(
+                answer.header,
+                rendered.described,
+                rendered.queried,
+                visibleSections(sections, rendered.described, rendered.queried),
+              ),
               parameter: deps.pageService.entityOf(
                 path,
                 new Set(queryDatasets),
@@ -1078,12 +1094,6 @@ export function createPageExports(deps: {
           ),
           reference_date: referenceDate,
         });
-        // Match the page's projection. A source pinned for records alone
-        // cannot supply another split or change the renderer's choice key.
-        const rendered = {
-          described: new Set(catalogDatasets),
-          queried: new Set(queryDatasets),
-        };
         const inView = (
           block: Sections[number]["blocks"][number],
           key: string | undefined,

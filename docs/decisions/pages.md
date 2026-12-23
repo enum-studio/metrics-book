@@ -1618,3 +1618,29 @@ reader's own console, as it did when the router caught it.
 Not covered: the page's title, header facts, filters and tabs, which stand outside
 any block. Stops being right when browser errors are collected: the boundary is
 then the place to send one from, without its message, which can hold a figure.
+
+## A tile that cannot apply says so once
+
+A tile with "No value" does not say whether nothing happened or whether the
+number can never exist for this entity. The page file now says the second
+(`applies_when`), and the page leaves such a tile out and names it in one line.
+
+- **One field with a list of values, and nothing more.** Two conditions are one
+  field in the data, where it has a name, a description and a test. A small
+  language in the page file would hide a business rule there.
+- **The field alone never leaves a tile out.** The tile must also have no number
+  in the period and in the one it is compared with. A wrong field then costs a
+  line of text, never a figure.
+- **What does not say "no" keeps the tile.** An empty field, several values, a
+  mask, a refusal and a failed read all leave it with "No value".
+- **It is read with the header**, which every entity page already asks for, so a
+  page close to its 40 queries can use it. A page without a header gets one that
+  shows only the name.
+- **The api decides what a reader is told of the rule.** It sends no rule whose
+  field is masked for the reader, and no text or number from git over a dataset
+  with a row rule. A tile whose metric is withheld has a refusal and no missing
+  number, so no line names it.
+- **A file reads the field as it reads the entity's name**, whatever the period,
+  through the export's own recorded query (`docs/security/threat_model.md`).
+
+This stops being right when a block other than tiles needs the same rule.

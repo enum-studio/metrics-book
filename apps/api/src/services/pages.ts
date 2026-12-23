@@ -57,9 +57,11 @@ import {
   withHeaderMetrics,
 } from "./page-metric-names.js";
 import {
+  appliedFields,
   readableFigures,
   visibleTableDates,
   wholeFigures,
+  withoutApplies,
 } from "./page-figures.js";
 import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
@@ -165,7 +167,9 @@ export type PageAnswer = Omit<
   | "subpages"
   | "tab"
   | "filter_options"
+  | "header"
 > & {
+  header?: ReaderHeader;
   family: PageFamily | null;
   actions: PageCatalog["actions"];
   record_types: Pick<
@@ -380,24 +384,33 @@ export function blockInView(
   return { ...shown, table: { ...shown.table, split_key: stable } };
 }
 
+/** A header with the fields the reader's own tiles apply by, read with it. */
+type ReaderHeader = NonNullable<CatalogPage["header"]> & { applies?: string[] };
+
 /**
  * An entity page's header as this reader may have it: none when they may not
  * query the dataset its dimensions are read from, as a block over it is left
- * out, and without a metric of a dataset they may not.
+ * out, and without a metric of a dataset they may not. It reads what the tiles
+ * of `sections` apply to as well, which are the ones this reader gets.
  */
 export const visibleHeader = (
   header: CatalogPage["header"],
   datasets: ReadonlySet<string>,
   queryable: ReadonlySet<string>,
-): CatalogPage["header"] => {
+  sections: CatalogPage["sections"] = [],
+): ReaderHeader | undefined => {
   const reads = (name: string) => datasets.has(name) && queryable.has(name);
   if (header === undefined || !reads(header.dataset)) return undefined;
-  return {
+  const applies = appliedFields(sections);
+  const shown: ReaderHeader = {
     ...header,
     facts: header.facts.filter(
       (fact) => "dimension" in fact || reads(fact.dataset),
     ),
   };
+  // An export asks again with an answer's own header and fewer sections.
+  delete shown.applies;
+  return applies.length > 0 ? { ...shown, applies } : shown;
 };
 
 /** The sections without the blocks the reader may not see, and without a section that empties. */
@@ -422,14 +435,20 @@ const sectionsInView = (
 /**
  * The sections without a block that names a dataset the person may not
  * describe, and without a section that empties. A hint that links such a
- * dataset's metric is left out on its own.
+ * dataset's metric is left out on its own, and so is what a tile applies to
+ * where the header's dataset, which it is read from, is one they may not query:
+ * the tile's own dataset may be open when that one is not.
  */
 export const visibleSections = (
   sections: CatalogPage["sections"],
   datasets: ReadonlySet<string>,
   queryable: ReadonlySet<string>,
-) =>
-  sectionsInView(sections, datasets, queryable).map((section) => ({
+) => {
+  const [open = []] = withoutApplies(
+    [sectionsInView(sections, datasets, queryable)],
+    ({ source }) => datasets.has(source) && queryable.has(source),
+  );
+  return open.map((section) => ({
     ...withVisibleHint(section, datasets),
     blocks: section.blocks.map((block) =>
       Object.fromEntries(
@@ -440,6 +459,7 @@ export const visibleSections = (
       ),
     ),
   }));
+};
 
 /** Match the catalog's period rule after a reader loses dated columns.
  * Keep controls when another visible block or grouping still uses them. */
@@ -1463,7 +1483,12 @@ export function createPageService({
             [sectionsInView(page.sections, seen, askable)],
           );
           const projected = visibleSections(figures, datasets, queryable);
-          const header = visibleHeader(page.header, datasets, queryable);
+          const header = visibleHeader(
+            page.header,
+            datasets,
+            queryable,
+            projected,
+          );
           const ownDates = allDates(projected, header);
           const visible = ownDates
             ? projected.map((section) => ({

@@ -1,4 +1,4 @@
-import { figureOf } from "@metrics-book/charts/page-queries";
+import { appliesWhen, figureOf } from "@metrics-book/charts/page-queries";
 import type { ComponentType } from "react";
 import type { Theme } from "../../shell/theme";
 import type { MetricRef, Page } from "../data";
@@ -45,12 +45,14 @@ export function metricRef(value: unknown): MetricRef | undefined {
   if (figure === null || typeof dataset !== "string") return undefined;
   const { metric, where, label } = figure;
   const link = tileLinkOf(value.link);
+  const applies = appliesWhen(value);
   return {
     metric,
     dataset,
     ...(where && { where }),
     ...(label !== undefined && { heading: label }),
     ...(link && { link }),
+    ...(applies && { applies }),
   };
 }
 export const metricRefs = (value: unknown): MetricRef[] =>

@@ -78,6 +78,12 @@ a `[name]` folder whose entity page is missing (`pages.subpage_orphan`).
 `mb page list --json` gives each page's `parent` and `subpages`. In the browser,
 a filter value set on one page fills the same filter on the next page that
 declares it; agents pass filters on every call.
+On an entity page, give a tile that means nothing for some entities
+`applies_when: {partners.has_shop: [true]}`: one field with one value for each
+entity, and a list of values. Elsewhere the tile is left out while it has no
+number, and one line under the tiles names it, also in `get_page`: "Doesn't
+apply here" is not "No value". `mb check` refuses a wrong field with
+`pages.applies_when`. For two conditions, add one field to the model.
 After deployment, `mb page preview partners/overview --png --theme dark --json`
 downloads the stored PNG. JSON names its UTC `rendered_at` and deployed `git_sha`;
 local edits appear only after deployment and a chain run.

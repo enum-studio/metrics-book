@@ -897,6 +897,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.ignores_unused` | current |
 | `pages.rows_unreached` | current |
 | `pages.header` | current |
+| `pages.applies_when` | current |
 | `saved.target_unavailable` | current |
 | `saved.folder_unavailable` | current |
 | `saved.folder_limit` | current |
@@ -1259,6 +1260,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
+  entity page, not beside `draw`, and names one field with one value for each
+  entity, on the dataset the page's header reads, with values of the field's type.
 - 2026-12-22: `palette.sidebar.rail` added, a warning. A palette whose light mode has a
   dark `sidebar` needs `components.rail.style: dark`, or a mark on the sidebar that the
   palette does not name is drawn in light mode's colours, dark on dark.

@@ -150,6 +150,22 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 
   `mb check` refuses a link to the tile's own page (`pages.link_self`) and one beside `draw` (`pages.link_draw`). A tile that unfolds by a breakdown keeps its link, folded and unfolded, and its parts open nothing. The opened page must list a period filter for a dated metric (`pages.link_period_missing`), a block with `period: false` when the tiles have it, since they count every date (`pages.link_period_differs`), and exactly one filter on each `where` field and on an entity page's parameter (`pages.link_filter_missing`, `pages.link_field_repeated`). A list cannot fill a filter marked `needed: one` (`pages.link_needed_one`), and a needed filter must get a value from the tile or this page (`pages.link_needed_open`). The link names a page of the project (`pages.unknown_page`), not one of the app's own (`pages.reserved_path`), with no entity parameter (`pages.link_parameter`). A reader who may not open the page gets the tile without the link. A file, print, a preview and Present show the number alone.
 
+- On an entity page, some tiles can mean nothing for some entities, such as shipping cost for a product that is downloaded. Give such a tile `applies_when:`, one field of the entity and the list of values the tile applies to.
+
+  ```yaml
+  - kpi_tiles:
+      metrics:
+        - total_net_sales_excl_vat
+        - metric: average_shipping_cost
+          applies_when: { products.is_shippable: [true] }
+  ```
+
+  For a product where the field says otherwise, the tile is left out, and one line under the tiles names it: "Doesn't apply here: Average shipping cost". A tile with a number, also a zero, in the period or the one it is compared with always stays, so a wrong field never hides a figure. A tile also stays, and says "No value", when the field is empty, holds several values, is masked for the reader or could not be read.
+
+  It takes one field and a list. When a tile depends on two things, make one field in the data that says it. The field has one value for each entity and is read with the page's header, so it takes no query of its own on the screen. The page, the PDF, PowerPoint, Markdown and `get_page` follow the same rule.
+
+  A tile a reader may not see is never named in the line. `mb check` refuses a field the entity does not have, one with several values for each entity, a value that does not fit the field, a page without an entity and a block with `draw` (`pages.applies_when`, `pages.unknown_dimension`).
+
 - Use a `waterfall` to show how a balance changed. For example, start with stock on hand, add deliveries and subtract shipments.
 
   ```yaml
