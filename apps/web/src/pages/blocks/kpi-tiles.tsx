@@ -41,6 +41,7 @@ import { compactValue } from "../../charts/compact-value";
 import { lastToDate, withToDate, type ToDate } from "../../charts/to-date";
 import { ReportLine } from "./deferred";
 import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
+import { vars } from "../../shell/css-vars";
 import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
 import { Explained } from "../../shell/explained";
@@ -796,6 +797,7 @@ function Figures({
       className={`flex min-w-0 flex-col gap-1 ${unseen ? "invisible" : ""}`}
     >
       <p
+        ref={vars({ "--value-length": String(full.length) })}
         data-kpi-value
         data-kpi-missing={value === null ? "" : undefined}
         title={compact === null ? undefined : full}

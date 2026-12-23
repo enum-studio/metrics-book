@@ -7,6 +7,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.36 (2026-12-23)
+
+Project format 4. To upgrade: `mb upgrade 0.5.36`.
+
+0.5.35 was tagged but never published: its api image did not pass the vulnerability scan, because
+of an advisory for the sign-in library that came out on 22 December. Everything listed under 0.5.35
+is in this release. If you come from 0.5.34, follow the upgrade steps of 0.5.35 too, with 0.5.36 as
+the version.
+
 **To upgrade**
 
 1. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
@@ -14,14 +25,24 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Security**
 
 - The sign-in library `better-auth` moves from 1.7.12 to 1.7.16. It closes [GHSA-q747-mqgr-4gh7](https://github.com/advisories/GHSA-q747-mqgr-4gh7), a flaw in its phone number sign-in. Metrics Book does not use phone number sign-in, so no deployment was open to it.
+- The api image moves to Node 24.24.0, the security release of 7 December 2026. It fixes four high-severity issues in Node's TLS, HTTP/2 and crypto modules.
 
 **Changed**
 
+- The page where you approve a command line sign-in now says more of what the sign-in may do. An ordinary one also runs actions, asks and answers questions, and changes your alerts and settings, within your roles. An admin's also reads who has access, with email addresses, and the audit log. One with `access:write` also makes password links and service account keys, and the page says that a key keeps working after the hour. What a sign-in may do has not changed
+- After you approve access for an hour, the page says that it ends by itself and how to end it sooner. It used to say that the access shows under My connected apps, which it does not
+- The audit log now has a row for each answer to an app or command line that asks to connect, Allow and Deny alike: who answered, for which app, with which scopes and from which session (`approve_connection`). If the row cannot be written, nothing is approved and the page asks the person to try again
+- The API contract names `access:write` on six operations that already asked for it: a person's title, a metric's owner (set and remove), who may edit a team's alerts, and the warehouse limits (set and reset)
 - In the rows behind a number, a part that keeps some rows of a metric has that metric's name, such as "Members who left". It used to be called after the first field of its condition, such as "Count of Is test". Where two parts would read the same, the narrower one says "(filtered)"
 - When the api starts, it removes apps that registered themselves more than 30 days ago and that nobody ever allowed. An app that is connected, was disconnected or is disabled stays
 - The list of people a shared alert can go to (`mb alerts recipients`, `GET /me/alert-recipients`) now gives names. Only admins get email addresses, as in the list of people. Until now every signed-in person's browser session and `mb` got the addresses
 - `mb skills sync --update` pins only the commits that were reviewed. `--yes` needs each one named with `--expect`, and a source that has moved since is refused with `skills.commit_not_reviewed`; no pin changes. With `--json` the command is `pin_command`. The diff starts from the pinned commit, not from the folders installed now, and names empty files and files that become executable. In a terminal it shows control and invisible characters as escapes. A source with two file names that differ only in case is refused.
 - The text output of `mb questions`, `mb saved` and `mb usage` is laid out differently, so a script that reads it needs a look; `--json` is unchanged. In `mb questions` the status or the verified mark comes first on its line, what people typed stands behind `> `, and names are in quotes. In all three a list keeps one row per item, and on a terminal a line that is too wide is folded under itself.
+
+**Fixed**
+
+- A long number on a tile gets smaller to fit before it is cut, down to the size of a heading, so a large amount in a narrow tile no longer ends in an ellipsis. The height of the row stays.
+- A line by week on the home marks its first week as partial when the days shown begin inside that week, and says how many of its days it holds. It did so for a month already.
 
 ## 0.5.35 (2026-12-23)
 

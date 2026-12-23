@@ -1,3 +1,4 @@
+import { ACCESS_WRITE_SCOPE } from "../auth/scopes.js";
 import { callers, type OperationDoc } from "./validation.js";
 import { type Context, Hono } from "hono";
 import type { AppEnv } from "../app.js";
@@ -71,6 +72,10 @@ export function metricOwnersRoutes(
         {
           response,
           ...(body ? { body } : {}),
+          // Naming an owner is an access change; following is a person's own.
+          ...(method !== "get" && path.endsWith("/owner")
+            ? { scope: ACCESS_WRITE_SCOPE }
+            : {}),
           description:
             "Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings.",
           parameters:
