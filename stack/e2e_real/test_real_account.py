@@ -30,7 +30,6 @@ from metrics_book_runner.warehouses import (
     warehouse_module,
     SERVED_SCHEMA,
 )
-from metrics_book_runner.warehouses.run_schemas import run_schema
 config = load_project().stack.warehouse
 warehouse = load_warehouse(config)
 module = warehouse_module(config)
@@ -39,8 +38,7 @@ since = datetime.fromtimestamp(float(sys.argv[2]), UTC)
 if config.type == "bigquery":
     from google.api_core.exceptions import Forbidden, BadRequest
     owner = warehouse._driver(module.OWNER_VARIABLE)
-    reader = warehouse._driver(module.READER_VARIABLE)
-    reader.client.default_query_job_config = module.bigquery.QueryJobConfig(
+    owner.client.default_query_job_config = module.bigquery.QueryJobConfig(
         use_query_cache=False
     )
     def schemas():
@@ -74,9 +72,6 @@ else:
         monitor = next((row for row in monitors
                         if row['name'].upper() == str(name).upper()), {})
         refuse_snowflake_spend(measured, monitor)
-    reader = warehouse.driver_for(
-        warehouse.reader_user, warehouse.reader_role, module.READER_VARIABLE
-    )
     def schemas():
         return sorted(
             row["name"].lower()
@@ -95,13 +90,10 @@ elif action == 'budget':
     answer = spend()
 elif action == "cleanup":
     if config.type == 'bigquery':
-        reader_email = warehouse._login(module.READER_VARIABLE)['client_email']
         for state in ('pending', 'running'):
             for job in owner.client.list_jobs(
                 all_users=True, min_creation_time=since, state_filter=state):
-                client = (reader.client if job.user_email == reader_email
-                          else owner.client)
-                client.cancel_job(job.job_id, location=job.location)
+                owner.client.cancel_job(job.job_id, location=job.location)
     answer = schemas()
     for schema in (() if sys.argv[3] == "keep" else answer):
         if config.type == "bigquery":
@@ -110,51 +102,6 @@ elif action == "cleanup":
             owner.execute("DROP SCHEMA IDENTIFIER(%s) CASCADE", (schema,))
 elif action == "current":
     answer = warehouse.current_run()
-elif action == "reader":
-    served = warehouse.served_marts()
-    assert served and served.marts
-    answer = {}
-    for schema in (
-        SERVED_SCHEMA,
-        "raw_sample_ecommerce",
-        "staging",
-        "intermediate",
-        run_schema(sys.argv[3]),
-    ):
-        if config.type == "bigquery":
-            tables = owner.list_tables(schema)
-            assert tables, schema
-            names = served.marts if schema == SERVED_SCHEMA else (tables[0].name,)
-            def read(name):
-                refuse_total_billed(spend())
-                return reader.query(module.cloud_sql.bigquery_read(schema, name))
-            denied = (Forbidden,)
-        else:
-            tables = owner.show(
-                "SHOW TABLES IN SCHEMA IDENTIFIER(%s)", (schema.upper(),)
-            )
-            tables += owner.show(
-                "SHOW VIEWS IN SCHEMA IDENTIFIER(%s)", (schema.upper(),)
-            )
-            assert tables, schema
-            names = served.marts if schema == SERVED_SCHEMA else (tables[0]["name"],)
-            def read(name):
-                return reader.execute(
-                    "SELECT * FROM IDENTIFIER(%s) LIMIT 1",
-                    (schema.upper() + "." + name.upper(),),
-                )
-            denied = (ProgrammingError,)
-        outcomes = []
-        for name in names:
-            try:
-                read(name)
-            except denied as error:
-                if config.type != "bigquery":
-                    assert error.sqlstate == "42501" or error.errno == 2003
-                outcomes.append("denied")
-            else:
-                outcomes.append("read")
-        answer[schema] = outcomes
 elif action in ("scratch", "dependency", "remove_dependency"):
     if action == "scratch":
         import dlt
@@ -177,33 +124,22 @@ elif action == "cap":
     statement = (
         "SELECT SUM(LENGTH(content)) FROM `bigquery-public-data.github_repos.contents`"
     )
-    dry = reader.client.query(
+    dry = owner.client.query(
         statement,
         job_config=module.bigquery.QueryJobConfig(dry_run=True, use_query_cache=False),
-        timeout=reader.job_timeout_seconds,
-        retry=reader.retry,
+        timeout=owner.job_timeout_seconds,
+        retry=owner.retry,
         job_retry=None,
     )
     estimated = dry.total_bytes_processed
     assert estimated > warehouse.maximum_bytes_billed
     try:
-        reader.query(statement)
+        owner.query(statement)
     except BadRequest as error:
         assert "bytes billed" in error.message.lower()
         answer = {"refused": True, "estimated_bytes": estimated}
     else:
         raise AssertionError("Query above the byte cap was accepted")
-elif action == "narrow":
-    from metrics_book_runner.warehouses import replace_file
-    path = (
-        Path(urlsplit(os.environ["ANFRA_CONFIG_URI"]).path)
-        / "gateway/outbound_hosts.json"
-    )
-    hosts = json.loads(path.read_text())
-    replace_file(
-        path, json.dumps([host for host in hosts if host != "www.googleapis.com"])
-    )
-    answer = {"removed": "www.googleapis.com", "hosts": json.loads(path.read_text())}
 elif action == "billed":
     from metrics_book_runner.warehouses import refuse_unless_run_id
     refuse_unless_run_id(sys.argv[3])
@@ -241,7 +177,7 @@ elif action in ("snapshot", "observe", "stop", "ready"):
     )
     def snapshot():
         refuse_total_billed(spend())
-        return [str(value) for value in reader.query(statement)[0]]
+        return [str(value) for value in owner.query(statement)[0]]
     def watch(index):
         samples = []
         while not marker.exists():
@@ -430,8 +366,6 @@ def test_real_account(stack: E2eStack) -> None:
                 ).status_code
                 == 200
             )
-            if stack.warehouse == "bigquery":
-                results["narrow_gateway"] = warehouse_call("narrow")
             golden, problems = read_golden(CORE_ROOT / "templates/ecommerce/semantic")
             assert golden and not problems, problems
             answers = []
@@ -478,7 +412,6 @@ def test_real_account(stack: E2eStack) -> None:
             assert second.status == "passed", second.error
             evidence["durations_ms"]["second_chain"] = round(second.wall_seconds * 1000)
             results["current_run"] = warehouse_call("current") == second.id
-            results["reader"] = warehouse_call("reader", second.id)
             evidence["run_results.json"] = {
                 run.id: warehouse_call("billed", run.id) for run in (first, second)
             }
@@ -544,8 +477,6 @@ def test_real_account(stack: E2eStack) -> None:
         ):
             assert results[name]["exit_code"] == 1
             assert code in json.dumps(results[name]["document"])
-        for schema, outcomes in results["reader"].items():
-            assert set(outcomes) == ({"read"} if schema == "marts" else {"denied"})
         assert any(
             step["detail"].get("outcome") == "applied"
             for step in results["prune_applied"]
@@ -554,40 +485,29 @@ def test_real_account(stack: E2eStack) -> None:
         evidence["status"] = "passed"
     finally:
         try:
-            logs = stack.compose(
-                "logs", "--no-color", "--no-log-prefix", "warehouse_gateway"
+            stack.compose("stop", "jobs", "anfra")
+            keep = os.environ.get("MB_E2E_KEEP") == "1"
+            results["schemas_retained" if keep else "schemas_dropped"] = json.loads(
+                stack.compose(
+                    "run",
+                    "--rm",
+                    "--no-deps",
+                    "--name",
+                    label("mb_p12", checkout_id(CORE_ROOT), "cleanup"),
+                    "--entrypoint",
+                    "python",
+                    "jobs",
+                    "-",
+                    "cleanup",
+                    str(billing_since),
+                    "keep" if keep else "drop",
+                    stdin=protected,
+                )
             )
-            evidence["denied_gateway_hosts"] = [
-                entry
-                for line in logs.splitlines()
-                if line.startswith("{")
-                and (entry := json.loads(line)).get("decision") == "denied"
-            ]
         finally:
-            try:
-                stack.compose("stop", "jobs", "anfra")
-                keep = os.environ.get("MB_E2E_KEEP") == "1"
-                results["schemas_retained" if keep else "schemas_dropped"] = json.loads(
-                    stack.compose(
-                        "run",
-                        "--rm",
-                        "--no-deps",
-                        "--name",
-                        label("mb_p12", checkout_id(CORE_ROOT), "cleanup"),
-                        "--entrypoint",
-                        "python",
-                        "jobs",
-                        "-",
-                        "cleanup",
-                        str(billing_since),
-                        "keep" if keep else "drop",
-                        stdin=protected,
-                    )
-                )
-            finally:
-                if sys.exc_info()[0] is not None:
-                    evidence["status"] = "failed"
-                evidence["durations_ms"]["total"] = round(
-                    (time.monotonic() - started) * 1000
-                )
-                output.write_text(json.dumps(evidence, indent=2) + "\n")
+            if sys.exc_info()[0] is not None:
+                evidence["status"] = "failed"
+            evidence["durations_ms"]["total"] = round(
+                (time.monotonic() - started) * 1000
+            )
+            output.write_text(json.dumps(evidence, indent=2) + "\n")

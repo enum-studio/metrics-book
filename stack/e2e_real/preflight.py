@@ -15,14 +15,8 @@ from jsonschema import Draft202012Validator
 from metrics_book.output.refusal import RefusalError, refuse
 
 CREDENTIALS = {
-    "bigquery": (
-        "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON",
-        "WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON",
-    ),
-    "snowflake": (
-        "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY",
-        "WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY",
-    ),
+    "bigquery": "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON",
+    "snowflake": "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY",
 }
 TOTAL_BYTES_CAP = 20 * 2**30
 
@@ -188,16 +182,15 @@ def preflight(warehouse: str) -> dict[str, object]:
                 "Set SOURCES__SAMPLE_ECOMMERCE__SCALE=0.1 for the golden queries."
             ),
         )
-    present = set(os.environ)
-    for name in CREDENTIALS[warehouse]:
-        if name not in present:
-            raise refuse(
-                "e2e_credential_missing",
-                "The credential variable must be present.",
-                field=name,
-                value="absent",
-                suggestion=f"Martin must supply {name}.",
-            )
+    name = CREDENTIALS[warehouse]
+    if name not in os.environ:
+        raise refuse(
+            "e2e_credential_missing",
+            "The credential variable must be present.",
+            field=name,
+            value="absent",
+            suggestion=f"Martin must supply {name}.",
+        )
     return settings
 
 

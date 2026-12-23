@@ -24,11 +24,11 @@ from metrics_book.output.refusal import RefusalError
 
 SETTINGS = yaml.safe_load("""
 bigquery:
-  {project: disposable, location: EU, reader_service_account: reader@example.test,
+  {project: disposable, location: EU,
    max_bytes_billed_per_query: 5368709120, max_chain_runs_per_day: 4}
 snowflake:
   {account: disposable, database: DISPOSABLE, warehouse: SMALL,
-   owner_user: OWNER, owner_role: OWNER, reader_user: READER, reader_role: READER,
+   owner_user: OWNER, owner_role: OWNER,
    statement_timeout_seconds: 600, max_chain_runs_per_day: 4}
 """)
 WAREHOUSE = dict(size="X-Small", max_cluster_count=1, resource_monitor="E2E")
@@ -46,8 +46,7 @@ def configured(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("MB_E2E_WAREHOUSE_SETTINGS", json.dumps(SETTINGS[warehouse]))
     monkeypatch.setenv("MB_E2E_SPEND_APPROVED", "yes")
     monkeypatch.setenv("SOURCES__SAMPLE_ECOMMERCE__SCALE", "0.1")
-    for name in CREDENTIALS[warehouse]:
-        monkeypatch.setenv(name, secrets.token_urlsafe())
+    monkeypatch.setenv(CREDENTIALS[warehouse], secrets.token_urlsafe())
     return warehouse
 
 
@@ -76,10 +75,9 @@ def test_offline_refusals(configured: str, monkeypatch: pytest.MonkeyPatch) -> N
             with pytest.raises(RefusalError) as found:
                 preflight(configured)
             assert field in found.value.refusals[0].field
-    for name in CREDENTIALS[configured]:
-        monkeypatch.setenv(name, "")
+    monkeypatch.setenv(CREDENTIALS[configured], "")
     assert preflight(configured) == SETTINGS[configured]
-    monkeypatch.delenv(CREDENTIALS[configured][0])
+    monkeypatch.delenv(CREDENTIALS[configured])
     with pytest.raises(RefusalError):
         preflight(configured)
 
@@ -88,7 +86,7 @@ def test_offline_refusals(configured: str, monkeypatch: pytest.MonkeyPatch) -> N
 def test_credentials_stay_in_disposable_project(
     tmp_path: Path, warehouse: str, request: pytest.FixtureRequest
 ) -> None:
-    names = {name for pair in CREDENTIALS.values() for name in pair}
+    names = set(CREDENTIALS.values())
     overlay = yaml.safe_load((CORE_ROOT / "stack/dev/compose.dev.yml").read_text())
     assert not any(
         names.intersection(s.get("environment", {}))
@@ -98,7 +96,7 @@ def test_credentials_stay_in_disposable_project(
         tmp_path, warehouse, SETTINGS[warehouse]
     )
     services = yaml.safe_load((root / "compose.yml").read_text())["services"]
-    receivers = {"jobs": names, "anfra": {n for n in names if "READER" in n}}
+    receivers = {"jobs": names}
     for service, data in services.items():
         assert names.intersection(data.get("environment", {})) == receivers.get(
             service, set()
@@ -140,14 +138,14 @@ def test_live_budget_and_namespace_guards() -> None:
     rows = [
         dict(job_id="parent", parent_job_id=None, total_bytes_billed=40),
         dict(job_id="child", parent_job_id="parent", total_bytes_billed=40),
-        dict(job_id="reader", parent_job_id=None, total_bytes_billed=20),
+        dict(job_id="other", parent_job_id=None, total_bytes_billed=20),
     ]
     assert billed_bytes([*rows, rows[0]]) == 60
     assert billed_bytes(rows[1:]) == 60
 
 
 @pytest.mark.parametrize(
-    "variable", [CREDENTIALS["bigquery"][0], CREDENTIALS["snowflake"][0]]
+    "variable", [CREDENTIALS["bigquery"], CREDENTIALS["snowflake"]]
 )
 def test_driver_traceback_redacts_synthetic_key(tmp_path: Path, variable: str) -> None:
     from cryptography.hazmat.primitives import serialization
