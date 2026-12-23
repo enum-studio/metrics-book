@@ -405,6 +405,44 @@ it("finds a comparison with a value of the person that every press must meet", (
   expect(mustCompare({ kind: "allowed" }, of, "refund_limit")).toBe(false);
 });
 
+// The pinned Cerbos writes a value the person lacks as a field of the map of
+// those they have; action-rights_security_test.ts holds that against Cerbos.
+it("knows a value the person lacks, as a field of the values they have", () => {
+  const given = (...names: string[]) =>
+    call(
+      "struct",
+      ...names.map((name) => call("set-field", known(name), known(1))),
+    );
+  const lacked = (map: Wire, field = "refund_limit") =>
+    mustCompare(
+      planOf(call("le", amount, call("get-field", map, { variable: field }))),
+      limit("<=", 0) as Parameters<typeof mustCompare>[1],
+      "refund_limit",
+    );
+  expect(lacked(given("markets"))).toBe(true);
+  expect(lacked(given())).toBe(true);
+  expect(lacked(known({ team_limit: 1 }))).toBe(true);
+  // A field of another name, and a map that holds it or is not the values.
+  expect(lacked(given("markets"), "team_limit")).toBe(false);
+  expect(lacked(given("refund_limit"))).toBe(false);
+  expect(lacked(known({ refund_limit: 1 }))).toBe(false);
+  expect(lacked({ variable: "request.resource.attr.row" })).toBe(false);
+  // Under an `or` or a `not` a press need not compare it.
+  const own = call(
+    "le",
+    amount,
+    call("get-field", given(), { variable: "refund_limit" }),
+  );
+  for (const other of [call("or", own, most(1000)), call("not", own)])
+    expect(
+      mustCompare(
+        planOf(other),
+        limit("<=", 0) as Parameters<typeof mustCompare>[1],
+        "refund_limit",
+      ),
+    ).toBe(false);
+});
+
 it("tells whether a plan is what the others give between them", () => {
   const open = call("eq", { variable: "R.attr.row.status" }, known("open"));
   const support = planOf(call("and", danish, most(200)));

@@ -208,6 +208,47 @@ export function readConditions(
 const HELD = /^(?:request\.principal|P)\.attr\.([A-Za-z_]\w*)$/u;
 
 /**
+ * Whether this is a map written out that holds nothing under `name`. Reading a
+ * field a map lacks fails whoever asks, whichever map it is.
+ */
+const holdsNo = (node: PlanExpressionOperand, name: string): boolean =>
+  "value" in node
+    ? typeof node.value === "object" &&
+      node.value !== null &&
+      !Array.isArray(node.value) &&
+      !Object.hasOwn(node.value, name)
+    : "operator" in node &&
+      node.operator === "struct" &&
+      node.operands.every((entry) => {
+        if (!("operator" in entry) || entry.operator !== "set-field")
+          return false;
+        const [key] = entry.operands;
+        return key !== undefined && "value" in key && key.value !== name;
+      });
+
+/**
+ * Whether the operand is this value of the person. Where they lack it, Cerbos
+ * writes it as a field read from the map of the values they do have.
+ */
+function isHeld(
+  node: PlanExpressionOperand | undefined,
+  attribute: string,
+): boolean {
+  if (node === undefined) return false;
+  if ("name" in node) return HELD.exec(node.name)?.[1] === attribute;
+  if (!("operator" in node) || node.operator !== "get-field") return false;
+  const [map, field] = node.operands;
+  return (
+    node.operands.length === 2 &&
+    map !== undefined &&
+    field !== undefined &&
+    "name" in field &&
+    field.name === attribute &&
+    holdsNo(map, attribute)
+  );
+}
+
+/**
  * Whether every press must compare the subject with this value of the person.
  * Where they lack it, that comparison holds for no press.
  */
@@ -218,9 +259,7 @@ export function mustCompare(
 ): boolean {
   if (plan.kind !== "conditional") return false;
   const isIt = (node: PlanExpressionOperand | undefined) =>
-    node !== undefined &&
-    "name" in node &&
-    HELD.exec(node.name)?.[1] === attribute;
+    isHeld(node, attribute);
   return flat("and", plan.condition).some((node) => {
     if (!("operator" in node) || node.operands.length !== 2) return false;
     const [left, right] = node.operands;
