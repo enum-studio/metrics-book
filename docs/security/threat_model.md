@@ -14816,13 +14816,16 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   and the audit row names the part. A person without the permission gets 403. `/api/v1`
   refuses the token like every app token, and the reads an app declares take only `use:
   app`, so a part's backend cannot ask for numbers with it.
-- **What leaves.** The values of the part's `by` column in the rows on the screen go to
-  the app's origin, with the person's token, and no other column. `mb check` refuses a
+- **What leaves.** A table sends the values of the part's `by` column in the rows on the
+  screen, a drawing those of the first 200 rows it is given, and a tile the open entity's
+  key or, for a part without `by`, one empty key. They go to the app's origin with the
+  person's token, and nothing else from the row goes with them. `mb check` refuses a
   `by` with a policy tag the part does not list under `unmask`. A run can tag a column
   after the build, so the api asks the catalog again before it names a part and before it
   signs its token (`apps/api/src/services/part-keys.ts`): every tag the column carries then
   is listed and is one the person sees in the clear, and a column the lineage step flags
-  never leaves. The web app sends no masked and no empty key. What the app answers is data:
+  never leaves. The web app sends no masked key and no row's empty key. A token already
+  held lasts its 60 seconds, so a new tag or a right taken away counts from the next one. What the app answers is data:
   it is drawn as text and stored in no query cache. The call is the one browser `fetch`
   outside the guards (`apps/web/src/pages/blocks/table/live-ask.ts`): that origin alone, no
   redirect, no cookie, no referrer, ten seconds and a bounded answer.
