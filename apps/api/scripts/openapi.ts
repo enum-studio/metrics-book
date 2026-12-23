@@ -139,6 +139,7 @@ export const openApiApp = createApp({
   },
   warehouseResources: { get: notCalled, set: notCalled, reset: notCalled },
   askLimits: { ownUse: notCalled, get: notCalled, set: notCalled },
+  ask: { ask: notCalled, read: notCalled, rate: notCalled },
   secrets: { list: notCalled, hints: notCalled },
   notificationSettings: { get: notCalled, set: notCalled },
   savedViews: { list: notCalled, create: notCalled, remove: notCalled },
@@ -530,6 +531,7 @@ export const contractDependencies = {
   },
   syncReview: { act: invalidInput, read: invalidInput },
   askLimits: { ownUse: invalidInput, get: invalidInput, set: invalidInput },
+  ask: { ask: invalidInput, read: invalidInput, rate: invalidInput },
   opsChain: { status: invalidInput, start: invalidInput },
   opsJobs: {
     current: invalidInput,

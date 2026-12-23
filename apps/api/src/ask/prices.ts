@@ -41,7 +41,21 @@ const PRICES: Readonly<
       output: 500_000,
     },
   },
-  gemini: {},
+  // 3.8 Flash at the price it has from 1 January 2027, which is the dearer.
+  gemini: {
+    "gemini-3.8-flash": {
+      input: 1_500_000,
+      cacheWrite: 1_500_000,
+      cacheRead: 150_000,
+      output: 7_500_000,
+    },
+    "gemini-3.5-flash-lite": {
+      input: 300_000,
+      cacheWrite: 300_000,
+      cacheRead: 30_000,
+      output: 2_500_000,
+    },
+  },
 };
 
 /** The most output one call may write. */

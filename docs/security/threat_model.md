@@ -8535,7 +8535,8 @@ Tests: compose's volumes (no volume shared by `api` and `jobs`).
 
 Crossing: CIMD documents, OIDC discovery, Better Auth generic OAuth token
 exchange and JWKS fetches, fixed-host Google and Microsoft sign-in,
-fixed-host embeddings, GitHub sync review and monitoring reads. The
+fixed-host embeddings, fixed-host model requests for Ask AI, GitHub sync review
+and monitoring reads. The
 entrypoint reaches Infisical when configured. Trust boundaries lists the
 callers, destinations and deploy decision; no host egress rule is built.
 
@@ -8581,6 +8582,15 @@ callers, destinations and deploy decision; no host egress rule is built.
   pinning. If an accepted name resolves publicly, plain HTTP permits forged
   numbers and exposure of the Basic credential. Operators must trust the
   configured origin and its transport.
+- Where `stack.yml` turns Ask AI on and the project holds the key, the api
+  sends each asked question with one request to a fixed host chosen by
+  `ask_in_search.provider`: `api.anthropic.com/v1/messages`,
+  `api.openai.com/v1/responses` or
+  `generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`,
+  through `guardedFetch` with a 20 s deadline, in one try and with no redirect
+  (`apps/api/src/ask/providers.ts`). The request holds the instructions, today's
+  date, the question and the list of pages, blocks, metrics and field names this
+  person may see; never a warehouse value. See "Ask AI".
 - Another exception is anfra, which is private by design: the api reaches
   it on the internal `query` network only through
   `apps/api/src/semantic/engine.ts`, under B3's controls.
@@ -14374,8 +14384,8 @@ and `db/grants_security_test.ts` (api).
 
 A project that turns Ask AI on in `stack.yml` (`ask_in_search`) has limits on
 what it spends on AI (`docs/specs/2026-12-23-ask-in-search.md`, decision 10).
-No model is called yet: this section covers the limits and what is held against
-them. Without the block, the limit routes are not mounted and search spends as
+This section covers the limits and what is held against them; "Ask AI" below
+covers the question and the call. Without the block, no route of Ask AI is mounted and search spends as
 before.
 
 - Spending money is the harm. The limits are the only brake a project has
@@ -14434,3 +14444,40 @@ before.
   purpose and request id, never the question's text, kept 90 days. A person
   reads only their own total. An administrator reads totals per person, by
   email.
+
+## Ask AI, 24 December 2026
+
+A person types a question and the api asks the project's model which block
+answers it (`docs/specs/2026-12-23-ask-in-search.md`). Off unless `stack.yml`
+has `ask_in_search`; the api refuses to start with it on beside anonymous
+access.
+
+- Who may ask: a person in their own browser session whom the policy
+  `ask_in_search/use` allows. A connector, `mb`, a service account, the export
+  renderer, an admin viewing as someone else and another origin are refused
+  before anything is read, and the refusal is audited. Without a policy nobody
+  may.
+- What leaves: the question, as typed, and a list built for this person from
+  what they may see (`apps/api/src/ask/view.ts`): blocks of pages they may open,
+  metrics of datasets they may query that are not withheld from them, and the
+  untagged fields that split them. A typed question can hold anything.
+- The question is in the request and nowhere else: no log line, error, audit
+  row or table. A provider's failure is logged as its kind and status, never its
+  text, which could repeat the question.
+- The model cannot act and writes no text the person reads. The api accepts one
+  fixed shape that refers to lines of the list; a reference that is not on it
+  gives no answer. A definition or a question that tells the model to misbehave
+  can at most pick a wrong block of things this person may see.
+- A new block is built again from names when it is read, from what the reader
+  may see, and its queries go through the page read: Cerbos for each, row rules,
+  masks and audit. A selection sent by hand gets nothing `/api/v1/query` would
+  refuse. No AQL or SQL comes from the model or the caller. A value in an
+  answer is one this person's own filter lists or one the project names; a
+  value in a selection sent by hand reaches a query only as an escaped literal
+  or a filter value, as a page's does.
+- Money: the call is held for before it is sent and settled whether or not the
+  browser is still there. A refusal by the provider with a 4xx status releases
+  the hold; every other failure keeps it, which counts as spent.
+- The provider keeps what it says it keeps (decision 12 of the spec); the api
+  asks OpenAI and Google to store nothing for the project.
+

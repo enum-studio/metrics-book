@@ -310,14 +310,15 @@ accepts.
 
 - **A found block** is read by its page, with `POST /api/v1/pages/{path}/read` and
   `blocks: [place]`. Nothing new runs.
-- **A new block** has no page. `POST /api/v1/search/ask/read` takes the selection
+- **A new block** has no page. `POST /api/v1/ask-in-search/ask/read` takes the selection
   (names, not a block), builds it again, and runs a second instance of the page
   read whose `pages` dependency answers that one block. That dependency is the
   only way `page-read.ts` gets a page, so it need not change.
 
-The routes are `POST /api/v1/search/ask` (the question), `.../ask/read` (a
-selection), `.../ask/{id}/rating` (Yes or No, from the person who asked), and
-`GET` and `PUT .../ask/limits` (decision 10).
+The routes are under `/api/v1/ask-in-search`: `POST .../ask` (the question),
+`POST .../ask/read` (a selection), `POST .../{id}/rating` (Yes or No, from the
+person who asked), `GET .../use` (one's own month) and `GET` and `PUT
+.../limits` (decision 10).
 
 So both kinds of block are decided by Cerbos per query, narrowed by row rules,
 masked and written to `audit_event` (rules 4 and 5). No AQL or SQL comes from the
@@ -354,8 +355,7 @@ ask_in_search:
 
 As `embedding/settings.ts` does, the api reads both, takes the key that goes with
 the provider, and refuses to start on a model it has no price for. Prices are in
-code, in integer micro-dollars. `mb check` takes the Claude and OpenAI models of
-the table below; Gemini joins when it is built.
+code, in integer micro-dollars. `mb check` takes the models of the table below.
 
 **One interface, three clients.** Each provider is one function with the same
 input and the same output:
@@ -374,10 +374,10 @@ tools, agents, web search, files or stored conversation is used.
 |---|---|---|---|
 | Host, fixed | `api.anthropic.com` | `api.openai.com` | `generativelanguage.googleapis.com` |
 | Key | `ANTHROPIC_API_KEY`, new | `OPENAI_API_KEY`, as search has | `GEMINI_API_KEY`, as search has |
-| Holds the answer to the schema | `output_config.format` | `text.format`, strict | `response_format` with a schema |
+| Holds the answer to the schema | `output_config.format` | `text.format`, strict | `responseJsonSchema` |
 | Tokens it reports | input without cached; cache write; cache read; output | input, with cached and cache write listed under it; output, with reasoning | prompt with cached; candidates; thoughts apart |
 | No answer shows as | `stop_reason` refusal or max_tokens | a refusal item, or status incomplete | a finish reason other than STOP, or a block reason |
-| We set | low effort, thinking left on | `store: false`, low effort | low thinking |
+| We set | low effort, thinking left on | `store: false`, low effort | `store: false`, low thinking |
 
 Where they differ:
 
@@ -386,13 +386,18 @@ Where they differ:
   api checks those.
 - **Tokens** become the four numbers above. Where a provider's page does not say
   whether one count includes another, the api takes the reading that costs more.
-- **Gemini's** structured output guide now shows its Interactions API. Which of
-  its two endpoints we call, with its token fields, is settled when it is built.
+- **Gemini** is called through `generateContent`, not the Interactions API its
+  newer guides show. Thinking is counted apart from the answer and costs as
+  output. Its output limit includes the thinking, so a call that uses it all
+  while thinking ends with `MAX_TOKENS` and a cut or empty answer
+  ([thinking](https://ai.google.dev/gemini-api/docs/generate-content/thinking),
+  read 24 December 2026). The api answers `cut_off`, and the cost stays within
+  the hold. Whether 2,000 tokens is enough for Gemini is not measured.
 
 Sources, read 23 December 2026:
 [Claude](https://platform.claude.com/docs/en/build-with-claude/structured-outputs),
 [OpenAI](https://developers.openai.com/api/docs/guides/structured-outputs),
-[Gemini](https://ai.google.dev/gemini-api/docs/structured-output).
+[Gemini](https://ai.google.dev/api/generate-content).
 
 **The models.**
 
@@ -401,7 +406,8 @@ Sources, read 23 December 2026:
 | Claude | `claude-sonnet-5-6` | 2 and 10 ([page](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)) |
 | Claude, cheaper | `claude-haiku-5-5` | 0.10 and 0.50 up to 100,000 tokens, five times that above ([page](https://platform.claude.com/docs/en/models/haiku-5-5/overview)) |
 | OpenAI | `gpt-6-luna` | 0.10 and 0.50 ([page](https://developers.openai.com/api/docs/pricing)) |
-| Gemini | chosen when it is built | |
+| Gemini | `gemini-3.8-flash` | 1.50 and 7.50 from 1 January 2027, half that before; the core counts the dearer ([page](https://ai.google.dev/gemini-api/docs/pricing)) |
+| Gemini, cheaper | `gemini-3.5-flash-lite` | 0.30 and 2.50 ([page](https://ai.google.dev/gemini-api/docs/pricing)) |
 
 *Recommended default:* `claude-sonnet-5-6`. It is the only one that passed the bar
 on the trial questions. It costs about 20 times what Haiku does: about USD 0.043 a
@@ -578,7 +584,7 @@ The chosen provider gets the question and the list.
 |---|---|
 | Anthropic | deletes API inputs and outputs within 30 days by default, keeps flagged ones up to 2 years, no training without permission ([retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention), [policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)) |
 | OpenAI | no training by default, abuse logs up to 30 days; we send `store: false` ([data controls](https://developers.openai.com/api/docs/guides/your-data)) |
-| Google | paid tier: content not used to improve its products ([price page](https://ai.google.dev/gemini-api/docs/pricing)). Retention is read before Gemini is built |
+| Google | paid tier: content not used to improve its products; prompts and answers logged 55 days to find abuse; a prompt may stay cached in memory up to 24 hours ([terms](https://ai.google.dev/gemini-api/terms), [usage policies](https://ai.google.dev/gemini-api/docs/usage-policies), [zero retention](https://ai.google.dev/gemini-api/docs/zdr)). Without billing on the key's project, the content is used to improve its products |
 
 All read 23 December 2026. A typed question can hold a name. The line under the
 button says where it goes: "Your question and the names of pages and metrics go to
