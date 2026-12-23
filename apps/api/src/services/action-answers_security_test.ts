@@ -1,0 +1,1406 @@
+/**
+ * Every no an action can give, as the caller reads it and as the audit keeps it.
+ * Each fault stands alone and beside every other one, so the order of the
+ * questions shows: whichever is asked first answers, and nothing else is told.
+ */
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { budgetBatchFixture } from "../../test/budget-batches.js";
+import { startCerbosPolicy } from "../../test/cerbos-policy.js";
+import { roleUrl } from "../../test/database.js";
+import { logger } from "../../test/log-sink.js";
+import { noLimit } from "../../test/no-limit.js";
+import type { PolicyCerbos } from "../../test/policy-cerbos.js";
+import { datasetAttributes } from "../../test/project-catalog.js";
+import { publishRecordRowPolicy } from "../../test/records.js";
+import {
+  BASE,
+  body,
+  build,
+  from,
+  migrator,
+  pool,
+  signIn,
+  withApiKeys,
+} from "../../test/service-account.js";
+import { type Authorizer, createAuthorizer } from "../access/authorize.js";
+import type { CatalogAction } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import { createApp } from "../app.js";
+import { createAuditLog } from "../audit/audit-log.js";
+import { apiKeyRuntime } from "../auth/api-keys.js";
+import { actionBinding, confirmation } from "./action-send.js";
+import { createActionService } from "./actions.js";
+import { invalidName } from "./audit-name.js";
+import type { QueryService } from "./query.js";
+import { createRecordStore } from "./record-store.js";
+import { ServiceError } from "./service-error.js";
+
+const POLICIES = {
+  "actions/void.yaml": `
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: void
+  rules:
+    - name: small
+      actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: [account_manager]
+      condition:
+        match:
+          all:
+            of:
+              - expr: R.attr.fields.amount <= 1000.0
+              - expr: R.attr.totals.voided <= 1050.0
+              - expr: R.attr.row.status == "open"
+              - expr: '"eu" in P.attr.regions'
+    - name: locked
+      actions: [submit]
+      effect: EFFECT_DENY
+      roles: ["*"]
+      condition:
+        match:
+          expr: R.attr.row.status == "locked"
+      output:
+        when:
+          ruleActivated: '"A locked deal is not voided."'
+`,
+  "actions/ask.yaml": `
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: ask
+  rules:
+    - actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition: { match: { expr: R.attr.fields.days <= 10.0 } }
+`,
+  "actions/budgets.yaml": `
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: budgets
+  rules:
+    - actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: [finance_budget_owner]
+      condition:
+        match:
+          all:
+            of:
+              - expr: R.attr.fields.value <= 1000.0
+              - expr: R.attr.totals.planned <= 1500.0
+`,
+};
+
+const target = { connection: "crm", operation: "send" };
+/** It has everything a decision can ask about, and deletes, so it is confirmed last. */
+const voidDeal: CatalogAction = {
+  name: "void_deal",
+  label: "Void",
+  does: "delete",
+  entity: "deals.deal",
+  roles: ["account_manager"],
+  policy: "void",
+  decide_on: {
+    fields: ["amount"],
+    row: ["deals.status", "deals.currency"],
+    totals: ["voided"],
+  },
+  totals: { voided: { sum: "amount", per: "person", within: "1d" } },
+  fields: [
+    {
+      name: "amount",
+      type: "number",
+      min: 1,
+      required: true,
+      unit: { column: "currency" },
+    },
+    { name: "desk", type: "choice", options: ["DK", "SE"], within: "desks" },
+    { name: "note", type: "text", min: 3, max: 10 },
+  ],
+  target,
+};
+const tagDeal: CatalogAction = {
+  name: "tag_deal",
+  label: "Tag",
+  entity: "deals.deal",
+  roles: ["account_manager"],
+  fields: [],
+  target,
+};
+const askDesk: CatalogAction = {
+  name: "ask_desk",
+  label: "Ask",
+  does: "create",
+  starts_from: "nothing",
+  unscoped: "Anyone may ask.",
+  roles: "everyone",
+  policy: "ask",
+  decide_on: { fields: ["days"] },
+  fields: [{ name: "days", type: "number", required: true, unit: "count" }],
+  target,
+};
+const actions = [voidDeal, tagDeal, askDesk];
+const connections = [
+  {
+    name: "crm",
+    kind: "http" as const,
+    origin: "https://crm.example.test",
+    secret_names: ["CONNECTION__CRM__TOKEN"],
+    allow: [{ operation: "send", method: "POST" as const, path: "/sends" }],
+  },
+];
+
+/** The warehouse: what each key finds, and what of it the reader may not see. */
+type Deal = {
+  status?: string;
+  currency?: string;
+  country?: string;
+  times?: number;
+  masked?: string;
+  withheld?: string;
+};
+const DEALS: Record<string, Deal> = {
+  open: {},
+  locked: { status: "locked" },
+  foreign: { country: "SE" },
+  twice: { times: 2 },
+  currency_masked: { masked: "currency" },
+  currency_blank: { currency: " " },
+  status_masked: { masked: "status" },
+  status_withheld: { withheld: "status" },
+  status_empty: { status: "" },
+};
+/** The reader's own governed query: their row rule holds, and so do their masks. */
+const queryDataset = (
+  { attributes }: Principal,
+  {
+    aql,
+    input,
+  }: { aql: string; input: { filters: { values: readonly string[] }[] } },
+) => {
+  const columns = [...aql.matchAll(/(\w+): deals\.(\w+)/gu)].map(
+    ([, name = "", column = ""]) => ({ name, column }),
+  );
+  const key = input.filters[0]?.values[0] ?? "";
+  const deal = DEALS[key];
+  if (columns.some(({ column }) => column === deal?.withheld))
+    return Promise.reject(
+      new ServiceError(403, "masked_field_denied", "It is withheld."),
+    );
+  const row: Record<string, string | null> = {
+    deal: key,
+    status: "open",
+    currency: "eur",
+    country: "DK",
+    ...(deal?.currency !== undefined && { currency: deal.currency }),
+    ...(deal?.country !== undefined && { country: deal.country }),
+    // An empty column is a null of the warehouse.
+    ...(deal?.status !== undefined && { status: deal.status || null }),
+  };
+  const { markets } = attributes;
+  const seen =
+    deal !== undefined &&
+    Array.isArray(markets) &&
+    markets.includes(row.country ?? "");
+  return Promise.resolve({
+    has_more: false,
+    next_cursor: null,
+    columns: columns.map(({ name }) => ({ name, semantic_type: "text" })),
+    result: {
+      fields: columns.map(({ name }) => name),
+      records: Array.from({ length: seen ? (deal.times ?? 1) : 0 }, () =>
+        columns.map(({ column }) => row[column] ?? null),
+      ),
+    },
+    masked_fields: columns
+      .filter(({ column }) => column === deal?.masked)
+      .map(({ name }) => ({ field: name, tag: "pii", mask: "sha256" })),
+  });
+};
+
+const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
+const audit = createAuditLog(auditPool, pool);
+const batches = budgetBatchFixture();
+const built = build([]);
+const DIGEST = "a".repeat(64);
+let cerbos: PolicyCerbos;
+let authorizer: Authorizer;
+let app: ReturnType<typeof createApp>;
+let budgets: ReturnType<typeof createApp>;
+let unpublish: () => Promise<void>;
+const appOf = (
+  actionService: ReturnType<typeof createActionService>,
+  auth = built.auth,
+) =>
+  createApp({
+    pool,
+    auth,
+    logger,
+    gitSha: "test",
+    apiKeys: apiKeyRuntime(pool),
+    actionService,
+  });
+const deals = () =>
+  createActionService({
+    pool,
+    logger,
+    authorizer,
+    audit,
+    actions,
+    connections,
+    recordTypes: [],
+    records: createRecordStore(pool, authorizer, { actions, record_types: [] }),
+    limiter: noLimit,
+    queries: { queryDataset } as unknown as Pick<
+      QueryService,
+      "queryDataset" | "metricReading"
+    >,
+    catalog: {
+      names: () => ["sales"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+      semanticSourceDigest: DIGEST,
+      rowRules: () => [{ field: "deals.country", attribute: "markets" }],
+    },
+  });
+
+type Who = { roles: string[]; attributes: Record<string, string[]> };
+const manager = (): Who => ({
+  roles: ["account_manager", "viewer"],
+  attributes: { desks: ["DK"], markets: ["DK"], regions: ["eu"] },
+});
+const known = new Map<string, { cookie: string; id: string }>();
+/** Somebody with exactly these roles and values, signed in once for all cases. */
+async function person(who: Who) {
+  const key = JSON.stringify(who);
+  const before = known.get(key);
+  if (before !== undefined) return before;
+  const cookie = await signIn(built, who.roles, who.attributes);
+  const { id } = await body(
+    await from(built.rest, "/api/v1/whoami", { headers: { cookie } }),
+  );
+  if (typeof id !== "string") throw new Error("nobody signed in");
+  const made = { cookie, id };
+  known.set(key, made);
+  return made;
+}
+
+type Audited = {
+  action: string;
+  resource_id: string;
+  decision: string;
+  status: string;
+  reason: string | null;
+  dataset: string | null;
+  after: unknown;
+};
+/** What a request left behind: its status, its whole answer and its audit rows. */
+async function whole(made: Response | Promise<Response>) {
+  const response = await made;
+  const { rows } = await migrator.query<Audited>(
+    `select action,resource_id,decision,status,reason,dataset,after from audit_event
+      where request_id=$1 and resource_kind='action' order by id`,
+    [response.headers.get("x-request-id")],
+  );
+  return { status: response.status, answer: await body(response), audit: rows };
+}
+const post = (
+  name: string,
+  payload: unknown,
+  who: Record<string, string>,
+  dry = false,
+  on = app,
+) =>
+  from(on, `/api/v1/actions/${name}${dry ? "?dry_run=true" : ""}`, {
+    method: "POST",
+    headers: { origin: BASE, "content-type": "application/json", ...who },
+    body: JSON.stringify(payload),
+  });
+
+/** A refusal's body: what it does not name is null. */
+const no = (
+  error: string,
+  message: string,
+  more: {
+    field: string;
+    value?: unknown;
+    rule?: string | null;
+    suggestion: string;
+  },
+) => ({ error, message, value: null, rule: null, ...more });
+const MISSING = no(
+  "action_not_found",
+  "No action by that name is available to you. Ask for the list of actions in the project.",
+  {
+    field: "action",
+    suggestion: "List the actions with mb actions list, then run one of them.",
+  },
+);
+const SHAPE = no(
+  "invalid_body",
+  "The body does not identify a valid action operation.",
+  {
+    field: "body",
+    rule: "{entity_key, fields}, {attach_metric, attach_from, fields}, {record_id, fields} or {record_id, hide: true}",
+    suggestion:
+      "Send an entity key or a metric and date to create, {record_id, fields} to add a version, or {record_id, hide: true} to hide.",
+  },
+);
+const refused = (
+  action: string,
+  policy: string,
+  message = `You may not run ${action} with these values.`,
+) =>
+  no("actions.refused", message, {
+    field: "body",
+    rule: `the policy ${policy} of ${action}`,
+    suggestion: "Send other values, or ask someone who may do it with these.",
+  });
+const REFUSED = refused("void_deal", "void");
+const REQUIRED = no(
+  "actions.field_required",
+  "amount: required by void_deal.",
+  {
+    field: "amount",
+    rule: "required",
+    suggestion: "Send a value for every field the action requires.",
+  },
+);
+const UNCOUNTED = no(
+  "records.field_out_of_range",
+  "amount: a number of at least 0, which a total counts",
+  {
+    field: "amount",
+    rule: "a number of at least 0, which a total counts",
+    suggestion: "Send a number within the field's limits.",
+  },
+);
+const outside = (rule: string, suggestion: string) =>
+  no("actions.outside_within", "desk: not one of your desks.", {
+    field: "desk",
+    rule: `one of your desks: ${rule}`,
+    suggestion,
+  });
+const VOID = {
+  submitted: {
+    policy: "void",
+    fields: ["amount"],
+    row: ["deals.status", "deals.currency"],
+    totals: ["voided"],
+  },
+};
+
+/** A press before it is sent. Each fault changes the one thing it is about. */
+type Press = {
+  name: string;
+  who: Who;
+  payload: Record<string, unknown>;
+  fields: Record<string, unknown>;
+  /** What the person voided earlier today. */
+  before: number;
+  confirmed: boolean;
+};
+const press = (): Press => ({
+  name: "void_deal",
+  who: manager(),
+  payload: { entity_key: "open", press_id: randomUUID() },
+  fields: { amount: 100, desk: "DK", note: "fine" },
+  before: 0,
+  confirmed: true,
+});
+const confirmOf = ({ payload, fields }: Press) =>
+  confirmation(
+    "void_deal",
+    actionBinding(connections, voidDeal)?.digest ?? "",
+    typeof payload.entity_key === "string" ? payload.entity_key : null,
+    fields,
+  );
+async function send(made: Press, dry: boolean) {
+  const { cookie, id } = await person(made.who);
+  if (made.before > 0)
+    await pool.query(
+      "select from public.action_total_reserve('void_deal','person',$1,$2,$3)",
+      [
+        id,
+        randomUUID(),
+        JSON.stringify([
+          {
+            name: "voided",
+            unit: "EUR",
+            only_person: true,
+            seconds: 86_400,
+            amounts: [String(made.before)],
+          },
+        ]),
+      ],
+    );
+  return whole(
+    post(
+      made.name,
+      {
+        ...made.payload,
+        fields: made.fields,
+        ...(made.confirmed && { confirm: confirmOf(made) }),
+      },
+      { cookie },
+      dry,
+    ),
+  );
+}
+
+type Expected = {
+  status: number;
+  answer: Record<string, unknown>;
+  /** The audit's own reason, where it says more than the answer. */
+  reason?: string;
+  /** Null where nothing is said of what the action is about. */
+  dataset?: null;
+  resource?: string;
+  after?: unknown;
+};
+type Fault = Expected & {
+  fault: string;
+  /** What of the press it changes: two faults of one kind exclude each other. */
+  of: string;
+  break: (made: Press) => void;
+  /** Not asked of a dry run. */
+  pressOnly?: true;
+};
+const key =
+  (entity_key: string) =>
+  ({ payload }: Press) => {
+    payload.entity_key = entity_key;
+  };
+const field =
+  (name: string, value: unknown) =>
+  ({ fields }: Press) => {
+    fields[name] = value;
+  };
+const without = (role: string) => (made: Press) => {
+  made.who.roles = made.who.roles.filter((each) => each !== role);
+};
+const unassigned =
+  (name: string) =>
+  ({ who }: Press) => {
+    who.attributes = Object.fromEntries(
+      Object.entries(who.attributes).filter(([each]) => each !== name),
+    );
+  };
+const HIDDEN = { status: 404, answer: MISSING, reason: "row_not_queryable" };
+const SAID_NO = {
+  status: 403,
+  answer: REFUSED,
+  reason: "submit_not_allowed",
+  after: VOID,
+};
+const NO_UNIT = { ...SAID_NO, reason: "unit_missing" };
+
+/** In the order the api asks: the first one that is there answers. */
+const FAULTS: Fault[] = [
+  {
+    fault: "an action nobody declared",
+    of: "name",
+    break: (made) => {
+      made.name = "absent";
+    },
+    status: 404,
+    answer: MISSING,
+    dataset: null,
+    resource: invalidName("absent"),
+  },
+  {
+    fault: "a role it does not list",
+    of: "role",
+    break: without("account_manager"),
+    status: 404,
+    answer: MISSING,
+    reason: "run_not_allowed",
+    dataset: null,
+  },
+  {
+    fault: "a dataset they may not query",
+    of: "dataset",
+    break: without("viewer"),
+    status: 404,
+    answer: MISSING,
+    reason: "dataset_not_queryable",
+    dataset: null,
+  },
+  {
+    fault: "a body of another shape",
+    of: "shape",
+    break: ({ payload }) => {
+      payload.extra = 1;
+    },
+    status: 400,
+    answer: SHAPE,
+  },
+  {
+    fault: "a field it does not have",
+    of: "unknown field",
+    break: field("amuont", 1),
+    status: 400,
+    answer: no("actions.field_unknown", "amuont: not a field of void_deal.", {
+      field: "amuont",
+      value: "amuont",
+      rule: "a field of void_deal: amount, desk, note",
+      suggestion: 'Send "amount", the nearest field.',
+    }),
+  },
+  {
+    fault: "a required field left out",
+    of: "amount",
+    break: (made) => {
+      made.fields = { desk: made.fields.desk, note: made.fields.note };
+    },
+    status: 400,
+    answer: REQUIRED,
+  },
+  {
+    fault: "a text that is too short",
+    of: "note",
+    break: field("note", "no"),
+    status: 400,
+    answer: no("records.field_out_of_range", "note: at least 3 characters", {
+      field: "note",
+      value: 2,
+      rule: "at least 3 characters",
+      suggestion: "Send a longer text.",
+    }),
+  },
+  {
+    fault: "no row named",
+    of: "row",
+    break: ({ payload }) => {
+      payload.entity_key = undefined;
+    },
+    status: 400,
+    answer: no("invalid_body", "void_deal starts from a row.", {
+      field: "entity_key",
+      rule: "the key of the row",
+      suggestion: "Send {entity_key, fields, press_id}.",
+    }),
+  },
+  {
+    fault: "no press named",
+    of: "press",
+    pressOnly: true,
+    break: ({ payload }) => {
+      payload.press_id = undefined;
+    },
+    status: 400,
+    answer: no(
+      "actions.press_id_required",
+      "Name the press, so that it sends once however often it is repeated.",
+      {
+        field: "press_id",
+        rule: "a UUID, new for each press",
+        suggestion:
+          "Send press_id with a new UUID. To repeat a request whose answer was lost, send the same press_id and values again.",
+      },
+    ),
+  },
+  {
+    fault: "a value that is not theirs",
+    of: "desk",
+    break: field("desk", "SE"),
+    status: 403,
+    answer: outside("DK", "Send one of your own values."),
+  },
+  {
+    fault: "no values assigned to pick from",
+    of: "desk",
+    break: unassigned("desks"),
+    status: 403,
+    answer: outside(
+      "you have none",
+      "Ask whoever manages access to give you desks.",
+    ),
+  },
+  {
+    fault: "a row rule that shows them nothing",
+    of: "markets",
+    break: unassigned("markets"),
+    ...HIDDEN,
+  },
+  { fault: "a hidden row", of: "row", break: key("foreign"), ...HIDDEN },
+  { fault: "a missing row", of: "row", break: key("absent"), ...HIDDEN },
+  { fault: "two rows of one key", of: "row", break: key("twice"), ...HIDDEN },
+  {
+    fault: "a masked unit",
+    of: "row",
+    break: key("currency_masked"),
+    ...NO_UNIT,
+  },
+  {
+    fault: "an empty unit",
+    of: "row",
+    break: key("currency_blank"),
+    ...NO_UNIT,
+  },
+  {
+    fault: "an amount no total counts",
+    of: "amount",
+    break: field("amount", -1),
+    status: 400,
+    answer: UNCOUNTED,
+    after: VOID,
+  },
+  {
+    fault: "a no with a sentence",
+    of: "row",
+    break: key("locked"),
+    ...SAID_NO,
+    answer: refused("void_deal", "void", "A locked deal is not voided."),
+  },
+  {
+    fault: "a total that is full",
+    of: "before",
+    break: (made) => {
+      made.before = 1000;
+    },
+    ...SAID_NO,
+  },
+  {
+    fault: "an amount over the limit",
+    of: "amount",
+    break: field("amount", 1001),
+    ...SAID_NO,
+  },
+  {
+    fault: "a masked column",
+    of: "row",
+    break: key("status_masked"),
+    ...SAID_NO,
+  },
+  {
+    fault: "a withheld column",
+    of: "row",
+    break: key("status_withheld"),
+    ...SAID_NO,
+  },
+  {
+    fault: "an empty column",
+    of: "row",
+    break: key("status_empty"),
+    ...SAID_NO,
+  },
+  {
+    fault: "a value of the person's own that is missing",
+    of: "regions",
+    break: unassigned("regions"),
+    ...SAID_NO,
+  },
+  {
+    fault: "a delete nobody confirmed",
+    of: "confirm",
+    pressOnly: true,
+    break: (made) => {
+      made.confirmed = false;
+    },
+    status: 409,
+    // With the confirmation of its values, which only the last fault can show.
+    answer: (() => {
+      const confirm = confirmOf(press());
+      return no(
+        "actions.unconfirmed",
+        'Void deletes: open, amount 100, desk "DK", note "fine".',
+        {
+          field: "confirm",
+          value: confirm,
+          rule: "a delete carries the confirmation of its exact values",
+          suggestion: `Show the person what goes. When they say yes, send the same request with confirm: "${confirm}".`,
+        },
+      );
+    })(),
+  },
+];
+
+/** The audit row of a no. */
+const denied = (
+  action: string,
+  name: string,
+  { answer, reason, dataset, resource, after }: Expected,
+  about = "sales",
+): Audited => ({
+  action,
+  resource_id: resource ?? name,
+  decision: "deny",
+  status: String(answer.error),
+  reason: reason ?? String(answer.error),
+  dataset: dataset === null ? null : about,
+  after: after ?? null,
+});
+const accepted = (
+  action: string,
+  resource_id: string,
+  after: unknown,
+  dataset: string | null = "sales",
+): Audited => ({
+  action,
+  resource_id,
+  decision: "allow",
+  status: "accepted",
+  reason: null,
+  dataset,
+  after,
+});
+/** Both rows of a press that was queued: the decision, and the send it left. */
+const queued = (
+  name: string,
+  after: unknown,
+  dataset: string | null = "sales",
+): Audited[] => [
+  accepted("run", name, after, dataset),
+  { ...accepted("run", name, null, dataset), status: "pending" },
+];
+const SENT = {
+  status: "pending",
+  send_id: expect.any(String) as unknown,
+  record: null,
+};
+
+beforeAll(async () => {
+  cerbos = startCerbosPolicy({}, POLICIES);
+  authorizer = createAuthorizer(cerbos.url);
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,datasets,attrs) values
+       ('model:deals','model','semantic','deals',array['sales'],'{}'),
+       ('dimension:deals.deal','dimension','semantic','deal',array['sales'],'{"primary_key":true}')
+     on conflict(id) do update set datasets=excluded.datasets,attrs=excluded.attrs`,
+  );
+  await migrator.query(
+    "insert into catalog_edge(child_id,parent_id,level,edge_type) values('dimension:deals.deal','model:deals','column','contains') on conflict do nothing",
+  );
+  unpublish = await publishRecordRowPolicy(migrator, "sales", DIGEST);
+  await batches.setup();
+  app = appOf(deals());
+  budgets = appOf(
+    createActionService({
+      pool,
+      logger,
+      authorizer,
+      audit,
+      limiter: noLimit,
+      actions: batches.actions.map((each) => ({
+        ...each,
+        fields: [
+          {
+            name: "value",
+            type: "number",
+            min: 0,
+            required: true,
+            unit: "DKK",
+          },
+        ],
+        policy: "budgets",
+        decide_on: { fields: ["value"], totals: ["planned"] },
+        totals: { planned: { sum: "value", per: "person", within: "1d" } },
+      })),
+      recordTypes: batches.types,
+      records: batches.store,
+      catalog: {
+        names: () => ["orders"],
+        attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+      },
+    }),
+  );
+}, 180_000);
+const clear = async () => {
+  await migrator.query("delete from action_total");
+  await migrator.query("delete from action_send_grant");
+  await migrator.query("delete from action_send");
+};
+beforeEach(clear);
+afterAll(async () => {
+  await clear();
+  await unpublish();
+  await migrator.query(
+    "delete from catalog_node where id in ('dimension:deals.deal','model:deals')",
+  );
+  cerbos.close();
+  await batches.close();
+  await auditPool.end();
+});
+
+describe.each([
+  ["a press", false],
+  ["a dry run", true],
+] as const)("%s", (_name, dry) => {
+  const verb = dry ? "dry_run" : "run";
+  const faults = FAULTS.filter(({ pressOnly }) => !dry || !pressOnly);
+
+  it("is taken where nothing is wrong", async () => {
+    const made = press();
+    expect(await send(made, dry)).toEqual(
+      dry
+        ? {
+            status: 200,
+            answer: {
+              status: "dry_run",
+              record: null,
+              confirm: confirmOf(made),
+            },
+            audit: [accepted("dry_run", "void_deal", VOID)],
+          }
+        : { status: 202, answer: SENT, audit: queued("void_deal", VOID) },
+    );
+  });
+
+  const cases = faults.flatMap((first, at) => [
+    { name: first.fault, first, made: [first] },
+    ...faults
+      .slice(at + 1)
+      .filter(({ of }) => of !== first.of)
+      .map((second) => ({
+        name: `${first.fault}, before ${second.fault}`,
+        first,
+        made: [second, first],
+      })),
+  ]);
+  it.each(cases)("is refused for $name", async ({ first, made }) => {
+    const sent = press();
+    for (const each of made) each.break(sent);
+    expect(await send(sent, dry)).toEqual({
+      status: first.status,
+      answer: first.answer,
+      audit: [denied(verb, "void_deal", first)],
+    });
+    expect((await migrator.query("select from action_send")).rowCount).toBe(0);
+  });
+
+  // Postgres holds a connection's values to their types and limits, after the yes.
+  const typed = (rule: string, name: string, value: unknown) =>
+    no("records.field_type", `${name}: ${rule}`, {
+      field: name,
+      value,
+      rule,
+      suggestion: "Send the value as the field's declared type.",
+    });
+  it.each<
+    [string, Record<string, unknown>, Expected["answer"], "asked" | "before"]
+  >([
+    [
+      "a number sent as text",
+      { amount: "100" },
+      typed("a number", "amount", "100"),
+      "asked",
+    ],
+    [
+      "a number below its least",
+      { amount: 0.5 },
+      no("records.field_out_of_range", "amount: at least 1", {
+        field: "amount",
+        value: 0.5,
+        rule: "at least 1",
+        suggestion: "Send a number within the field's limits.",
+      }),
+      "asked",
+    ],
+    ["a text of another type", { note: 5 }, typed("text", "note", 5), "asked"],
+    [
+      "a choice that is theirs and no option",
+      { desk: "XX" },
+      no("records.choice_unknown", "desk: one of DK, SE", {
+        field: "desk",
+        value: "XX",
+        rule: "one of DK, SE",
+        suggestion: 'Send "DK", the nearest option.',
+      }),
+      "asked",
+    ],
+    [
+      "a text that is too long",
+      { note: "x".repeat(11) },
+      no("records.field_too_long", "note: at most 10 characters", {
+        field: "note",
+        value: 11,
+        rule: "at most 10 characters",
+        suggestion: "Shorten the text to the field's maximum.",
+      }),
+      "before",
+    ],
+    ["a required field that is null", { amount: null }, REQUIRED, "before"],
+  ])("is refused for %s", async (_fault, given, answer, when) => {
+    const sent = press();
+    sent.who.attributes.desks = ["DK", "XX"];
+    Object.assign(sent.fields, given);
+    expect(await send(sent, dry)).toEqual({
+      status: 400,
+      answer,
+      audit: [
+        when === "asked"
+          ? accepted(verb, "void_deal", VOID)
+          : denied(verb, "void_deal", { status: 400, answer }),
+      ],
+    });
+  });
+
+  it("is refused for an amount that is no number as for one no total counts", async () => {
+    const sent = press();
+    sent.fields.amount = "many";
+    expect(await send(sent, dry)).toEqual({
+      status: 400,
+      answer: UNCOUNTED,
+      audit: [
+        denied(verb, "void_deal", {
+          status: 400,
+          answer: UNCOUNTED,
+          after: VOID,
+        }),
+      ],
+    });
+  });
+
+  it("is refused without a field that must be theirs, though none requires it", async () => {
+    const sent = press();
+    sent.fields = { amount: 100 };
+    const answer = outside("DK", "Send one of your own values.");
+    expect(await send(sent, dry)).toEqual({
+      status: 403,
+      answer,
+      audit: [denied(verb, "void_deal", { status: 403, answer })],
+    });
+  });
+
+  it("of an action without a policy is asked who and which row alone", async () => {
+    const { cookie } = await person(manager());
+    const tag = (entity_key: string) =>
+      whole(
+        post(
+          "tag_deal",
+          { entity_key, fields: {}, press_id: randomUUID() },
+          { cookie },
+          dry,
+        ),
+      );
+    // Its columns are read for nobody, so a masked one or a second row is no matter.
+    for (const each of ["open", "locked", "status_masked", "twice"])
+      expect(await tag(each)).toEqual(
+        dry
+          ? {
+              status: 200,
+              answer: { status: "dry_run", record: null },
+              audit: [accepted("dry_run", "tag_deal", null)],
+            }
+          : { status: 202, answer: SENT, audit: queued("tag_deal", null) },
+      );
+    for (const each of ["foreign", "absent"])
+      expect(await tag(each)).toEqual({
+        status: 404,
+        answer: MISSING,
+        audit: [denied(verb, "tag_deal", HIDDEN)],
+      });
+  });
+
+  it("of an action for everyone is its policy's alone to decide, for a person", async () => {
+    const { cookie } = await person({ roles: [], attributes: {} });
+    const ask = (more: Record<string, unknown>, days: number) =>
+      whole(
+        post(
+          "ask_desk",
+          { fields: { days }, press_id: randomUUID(), ...more },
+          { cookie },
+          dry,
+        ),
+      );
+    const after = { submitted: { policy: "ask", fields: ["days"], row: [] } };
+    expect(await ask({}, 5)).toEqual(
+      dry
+        ? {
+            status: 200,
+            answer: { status: "dry_run", record: null },
+            audit: [accepted("dry_run", "ask_desk", after, null)],
+          }
+        : { status: 202, answer: SENT, audit: queued("ask_desk", after, null) },
+    );
+    const rule = "Records attach to a metric's bare name, without its dataset.";
+    const nos: [Record<string, unknown>, Expected][] = [
+      [
+        {},
+        {
+          status: 403,
+          answer: refused("ask_desk", "ask"),
+          reason: "submit_not_allowed",
+          after,
+        },
+      ],
+      [
+        { entity_key: "open" },
+        {
+          status: 400,
+          answer: no("invalid_body", "ask_desk starts from no row.", {
+            field: "entity_key",
+            rule: "no entity_key",
+            suggestion: "Send {fields, press_id}.",
+          }),
+        },
+      ],
+      // Told of a metric, though no field of its body could hold one.
+      [
+        { attach_metric: "sales.net" },
+        {
+          status: 400,
+          answer: no("records.metric_qualified", `attach_metric: ${rule}`, {
+            field: "attach_metric",
+            value: "sales.net",
+            rule,
+            suggestion: "Send attach_metric net.",
+          }),
+        },
+      ],
+      [{ attach_metric: "net" }, { status: 400, answer: SHAPE }],
+    ];
+    for (const [more, expected] of nos)
+      expect(await ask(more, 11)).toEqual({
+        status: expected.status,
+        answer: expected.answer,
+        audit: [denied(verb, "ask_desk", { ...expected, dataset: null })],
+      });
+  });
+
+  it("of a service account passes where its role is listed, and nowhere by the word", async () => {
+    const hidden = {
+      status: 404,
+      answer: MISSING,
+      reason: "run_not_allowed",
+      dataset: null,
+    } as const;
+    for (const roles of [["account_manager", "viewer"], ["viewer"]]) {
+      const account = await withApiKeys({
+        roles,
+        attributes: manager().attributes,
+      });
+      const { key: secret } = await account.make();
+      const on = appOf(deals(), account.built.auth);
+      const who = { authorization: `Bearer ${secret}` };
+      const made = press();
+      const pressed = await whole(
+        post(
+          "void_deal",
+          { ...made.payload, fields: made.fields, confirm: confirmOf(made) },
+          who,
+          dry,
+          on,
+        ),
+      );
+      if (roles.length === 1)
+        expect(pressed).toEqual({
+          status: 404,
+          answer: MISSING,
+          audit: [denied(verb, "void_deal", hidden)],
+        });
+      else {
+        expect(pressed.status).toBe(dry ? 200 : 202);
+        expect(pressed.audit[0]).toEqual(accepted(verb, "void_deal", VOID));
+      }
+      expect(
+        await whole(
+          post(
+            "ask_desk",
+            { fields: { days: 5 }, press_id: randomUUID() },
+            who,
+            dry,
+            on,
+          ),
+        ),
+      ).toEqual({
+        status: 404,
+        answer: MISSING,
+        audit: [denied(verb, "ask_desk", hidden)],
+      });
+    }
+  });
+});
+
+it("repeated answers with the first send before what is wrong with it now", async () => {
+  const made = press();
+  const first = await send(made, false);
+  expect(first.status).toBe(202);
+  // The total is full by now, and the first press is not asked about it again.
+  made.before = 1000;
+  expect(await send(made, false)).toEqual({
+    status: 202,
+    answer: { ...first.answer, repeated: true },
+    audit: [{ ...accepted("run", "void_deal", null), status: "repeated" }],
+  });
+  const answer = no(
+    "actions.press_reused",
+    "This press already sent other values.",
+    {
+      field: "press_id",
+      rule: "a press_id names one send",
+      suggestion:
+        "Read what the first press did before sending again, then use a new press_id.",
+    },
+  );
+  // Before the row and the desk are asked about, so it tells nothing of either.
+  key("foreign")(made);
+  field("desk", "SE")(made);
+  expect(await send(made, false)).toEqual({
+    status: 409,
+    answer,
+    audit: [denied("run", "void_deal", { status: 409, answer })],
+  });
+});
+
+describe("a question about the limits", () => {
+  const LIMITS: {
+    asked: string;
+    query: string;
+    break?: (made: Press) => void;
+    /** Whether they may; otherwise the refusal. */
+    allowed?: boolean;
+    no?: Expected;
+  }[] = [
+    {
+      asked: "of an action nobody declared",
+      query: "",
+      break: (made) => {
+        made.name = "absent";
+      },
+      no: {
+        status: 404,
+        answer: MISSING,
+        dataset: null,
+        resource: invalidName("absent"),
+      },
+    },
+    {
+      asked: "without the role",
+      query: "",
+      break: without("account_manager"),
+      no: { status: 404, answer: MISSING, reason: "run_not_allowed" },
+    },
+    {
+      asked: "without the dataset",
+      query: "",
+      break: without("viewer"),
+      no: { status: 404, answer: MISSING, reason: "dataset_not_queryable" },
+    },
+    {
+      asked: "with a metric",
+      query: "?metric=net&entity_key=foreign",
+      no: {
+        status: 400,
+        answer: no("invalid_body", "void_deal is not about a metric.", {
+          field: "metric",
+          rule: "no metric",
+          suggestion: "Leave metric out.",
+        }),
+      },
+    },
+    ...["foreign", "absent", "twice"].map((each) => ({
+      asked: `on the row ${each}`,
+      query: `?entity_key=${each}`,
+      no: HIDDEN,
+    })),
+    { asked: "on an open row", query: "?entity_key=open", allowed: true },
+    {
+      asked: "on a row with a masked column",
+      query: "?entity_key=status_masked",
+      allowed: true,
+    },
+    { asked: "on a locked row", query: "?entity_key=locked", allowed: false },
+    {
+      asked: "with no value of theirs to type",
+      query: "?entity_key=open",
+      break: unassigned("desks"),
+      allowed: false,
+    },
+  ];
+  it.each(LIMITS)("$asked", async (each) => {
+    const made = press();
+    each.break?.(made);
+    const { cookie } = await person(made.who);
+    const { status, answer, audit } = await whole(
+      from(app, `/api/v1/actions/${made.name}${each.query}`, {
+        headers: { cookie },
+      }),
+    );
+    if (each.no === undefined) {
+      expect(status).toBe(200);
+      expect(answer).toMatchObject({ allowed: each.allowed });
+      expect(audit).toEqual([
+        {
+          ...accepted("limits", "void_deal", VOID),
+          status: each.allowed === true ? "accepted" : "never_allowed",
+        },
+      ]);
+    } else
+      expect({ status, answer, audit }).toEqual({
+        status: each.no.status,
+        answer: each.no.answer,
+        audit: [denied("limits", "void_deal", each.no)],
+      });
+  });
+});
+
+describe("a batch", () => {
+  const OWNER = { roles: ["viewer", "finance_budget_owner"], attributes: {} };
+  const PLANNED = {
+    submitted: {
+      policy: "budgets",
+      fields: ["value"],
+      row: [],
+      totals: ["planned"],
+    },
+  };
+  const said = (at: number, field: string, answer: ReturnType<typeof no>) => ({
+    ...answer,
+    message: `items[${String(at)}]: ${answer.message}`,
+    field: `items[${String(at)}].${field}`,
+  });
+  const NOT = refused("set_budget", "budgets");
+  const saidNo = {
+    status: 403,
+    answer: NOT,
+    reason: "submit_not_allowed",
+    after: PLANNED,
+  };
+  const nowhere = {
+    status: 404,
+    answer: MISSING,
+    dataset: null,
+  } as const;
+  const below = no("records.field_out_of_range", "value: at least 0", {
+    field: "value",
+    value: "-5",
+    rule: "at least 0",
+    suggestion: "Send a number within the field's limits.",
+  });
+  const unasked = no(
+    "invalid_body",
+    "This action has a policy of its own, which is asked about each budget sent and not about the budgets replace would hide.",
+    {
+      field: "replace",
+      rule: "no replace for an action with a policy",
+      suggestion:
+        "Leave replace out. Hide each budget at the other grain by its record_id first, then set these.",
+    },
+  );
+  type Batch = {
+    batch: string;
+    /** Each value, or a metric that is not there. */
+    values: string[];
+    who?: Who;
+    replace?: true;
+    status: number;
+    answer: Record<string, unknown>;
+    /** What each item left behind; "yes" where it was accepted. */
+    items: ("yes" | Expected)[];
+  };
+  const BATCHES: Batch[] = [
+    {
+      batch: "whose second value is over the limit",
+      values: ["300", "1001"],
+      status: 403,
+      answer: said(1, "body", NOT),
+      items: ["yes", saidNo],
+    },
+    {
+      batch: "that together is over the total",
+      values: ["900", "800"],
+      status: 403,
+      answer: said(0, "body", NOT),
+      items: [saidNo],
+    },
+    {
+      batch: "with a value below the least, before any is asked about",
+      values: ["1001", "-5"],
+      status: 400,
+      answer: said(1, "value", below),
+      items: [{ status: 400, answer: below }],
+    },
+    {
+      batch: "with a metric that is not there, before any is asked about",
+      values: ["1001", "absent"],
+      status: 404,
+      answer: MISSING,
+      items: [{ ...nowhere, reason: "dataset_not_queryable" }],
+    },
+    {
+      batch: "that replaces what the policy would never see",
+      values: ["1001"],
+      replace: true,
+      status: 400,
+      answer: unasked,
+      items: [],
+    },
+    {
+      batch: "of somebody without the role, who is told nothing of the policy",
+      values: ["1001"],
+      who: { roles: ["viewer"], attributes: {} },
+      replace: true,
+      status: 404,
+      answer: MISSING,
+      items: [{ ...nowhere, reason: "run_not_allowed" }],
+    },
+  ];
+  const write = async (
+    { values, who = OWNER, replace }: Pick<Batch, "values" | "who" | "replace">,
+    dry: boolean,
+  ) =>
+    whole(
+      post(
+        "set_budget",
+        {
+          items: values.map((value, at) =>
+            value === "absent"
+              ? batches.item("1", `0${String(at + 1)}`, "no_such_metric")
+              : batches.item(value, `0${String(at + 1)}`),
+          ),
+          ...(replace && { replace }),
+        },
+        { cookie: (await person(who)).cookie },
+        dry,
+        budgets,
+      ),
+    );
+  it.each(BATCHES)("$batch", async (each) => {
+    for (const dry of [false, true]) {
+      const verb = dry ? "dry_run" : "run";
+      expect(await write(each, dry)).toEqual({
+        status: each.status,
+        answer: each.answer,
+        audit: [
+          ...each.items.map((item) =>
+            item === "yes"
+              ? accepted(verb, "set_budget", PLANNED, "orders")
+              : denied(verb, "set_budget", item, "orders"),
+          ),
+          // The batch as a whole, under the digest of its name.
+          denied(verb, "set_budget", {
+            status: each.status,
+            answer: each.answer,
+            dataset: null,
+            resource: invalidName("set_budget"),
+          }),
+        ],
+      });
+    }
+    expect(await batches.count()).toBe(0);
+  });
+
+  it("within both is accepted item by item", async () => {
+    const { status, answer, audit } = await write(
+      { values: ["300", "400"] },
+      true,
+    );
+    expect(status).toBe(200);
+    expect(answer).toMatchObject({
+      status: "dry_run",
+      record: null,
+      counts: { new: 2, total: 2 },
+    });
+    expect(audit).toEqual(
+      ["300", "400"].map(() =>
+        accepted("dry_run", "set_budget", PLANNED, "orders"),
+      ),
+    );
+  });
+});
