@@ -54,10 +54,11 @@ GAP_SECONDS = 5
 # The oldest quiet change that is not served yet, one request at a time. A type
 # whose run waits or works gets no second request: the change it misses raises
 # its version past requested_version, and the next idle pass asks again. A run
-# that was skipped, or stopped before it began, is asked for again, and so is one
-# that refused because of UNPROVEN, once a good chain was served. Any other that
-# failed or stopped partway is not, until the next save, so a build that cannot
-# pass does not run every GAP_SECONDS.
+# that was skipped, or that a deploy or a restart told to stop, is asked for
+# again, and so is one that refused because of UNPROVEN, once a good chain was
+# served. Any other that failed is not, until the next save, so a build that
+# cannot pass does not run every GAP_SECONDS. Nor is one that was killed: its
+# build may be what the container ran out of memory on.
 # The version and the request are written together, so the run reads the
 # records after the change it answers committed. Nothing is asked for while a
 # chain waits or works, since it loads every published type; nor unless the
@@ -132,9 +133,11 @@ with served as ({SERVED}), due as (
   select change.type, change.version from record_publish_change change
   where change.version > change.served_version
     and (change.version > change.requested_version or (
-      select r.status from job_request q join run r on r.id = q.run_id
+      select r.status = 'skipped' or r.status = 'failed'
+        and starts_with(r.error, %(stopped_by)s)
+      from job_request q join run r on r.id = q.run_id
       where q.job = %(job)s and q.args->>'type' = change.type
-      order by q.requested_at desc, q.id desc limit 1) = 'skipped')
+      order by q.requested_at desc, q.id desc limit 1))
     and change.changed_at <= clock_timestamp() - make_interval(secs => %(quiet)s)
     and not exists (select 1 from job_request q
       where q.job in (%(job)s, 'chain') and q.completed_at is null)
@@ -177,6 +180,7 @@ def request_due(connection: records.Connection, git_sha: str) -> bool:
             {
                 "good": last_good(connection),
                 "job": JOB,
+                "stopped_by": records.STOPPED_BY,
                 "quiet": QUIET_SECONDS,
                 "gap": GAP_SECONDS,
                 "git_sha": git_sha,
