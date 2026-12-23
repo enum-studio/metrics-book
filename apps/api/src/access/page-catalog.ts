@@ -172,27 +172,21 @@ const shell = z.strictObject({
         teams: navigationTeams.optional(),
         /** The Metrics Book: at most one group, whose pages are the guides. */
         book: z.boolean().optional(),
-        /**
-         * An app of the project (apps/<name>.yml) is read here and left out:
-         * nothing serves one yet, so no menu, search or export may name it.
-         */
-        pages: z
-          .array(
-            z.union([
-              name,
-              z.strictObject({ app: z.literal("goals") }),
-              z.strictObject({
-                page: name,
-                badge: metric.optional(),
-                icon: name.optional(),
-              }),
-              z.strictObject({
-                app: appName.refine((app) => app !== "goals"),
-                screen: appName.optional(),
-              }),
-            ]),
-          )
-          .transform((entries) => entries.filter(isServed)),
+        pages: z.array(
+          z.union([
+            name,
+            z.strictObject({ app: z.literal("goals") }),
+            z.strictObject({
+              page: name,
+              badge: metric.optional(),
+              icon: name.optional(),
+            }),
+            z.strictObject({
+              app: appName.refine((app) => app !== "goals"),
+              screen: appName.optional(),
+            }),
+          ]),
+        ),
       }),
     )
     .refine(
@@ -1107,7 +1101,35 @@ const catalog = z
   .superRefine((value, context) => {
     for (const message of familyProblems(value.pages, value.shell))
       context.addIssue({ code: "custom", path: ["pages"], message });
-  });
+    const apps = new Map((value.apps ?? []).map((app) => [app.name, app]));
+    for (const { name: group, pages } of value.shell.groups)
+      for (const entry of pages) {
+        if (isServed(entry)) continue;
+        const app = apps.get(entry.app);
+        if (
+          app === undefined ||
+          (entry.screen !== undefined &&
+            !Object.hasOwn(app.screens, entry.screen))
+        )
+          context.addIssue({
+            code: "custom",
+            path: ["shell"],
+            message: `shell group ${group} lists an app or a screen that is not declared`,
+          });
+      }
+  })
+  // An app of the project is kept under `apps` and left out of the shell:
+  // nothing serves one yet, so no menu, search or export may name it.
+  .transform((value) => ({
+    ...value,
+    shell: {
+      ...value.shell,
+      groups: value.shell.groups.map((group) => ({
+        ...group,
+        pages: group.pages.filter(isServed),
+      })),
+    },
+  }));
 
 /**
  * A family is one level deep: each listed sub page exists, names this page as

@@ -198,6 +198,12 @@ it("leaves an app's entries out of the shell until something serves them", () =>
         pages: ["stock", { app: "goals" }, { page: "orders" }],
       },
     ]);
+    for (const refused of [
+      { app: "receiving" },
+      { app: "purchasing", screen: "suppliers" },
+      { app: "purchasing", screen: "constructor" },
+    ])
+      expect(() => load([refused])).toThrow("rebuild the api image");
     expect(() => load([{ app: "goals", screen: "orders" }])).toThrow(
       "rebuild the api image",
     );
