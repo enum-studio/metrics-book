@@ -114,10 +114,17 @@ describe("blocks of pages the caller may not open", () => {
         ],
       },
     ]);
-    const answer = await searching([page]).search(reader(["viewer"]), {
-      query: "zephyr gap how did we do",
-      kinds: ["block"],
-    });
+    // "how did we do" is all stop words, so the query names both blocks' words.
+    const input = {
+      query: "zephyr gap sales by week",
+      kinds: ["block" as const],
+    };
+    const all = await searching([page]).search(reader(["admin"]), input);
+    expect(all.anchors.map(({ name }) => name).sort()).toEqual([
+      "Sales by week",
+      "Zephyr margin",
+    ]);
+    const answer = await searching([page]).search(reader(["viewer"]), input);
     expect(answer.anchors.map(({ name }) => name)).toEqual(["Sales by week"]);
     expect(JSON.stringify(answer)).not.toMatch(/zephyr/iu);
   });
