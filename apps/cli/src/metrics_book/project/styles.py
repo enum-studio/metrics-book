@@ -4,11 +4,10 @@ assets/kit/styles_properties.yml says what it may hold."""
 
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import get_close_matches
 from fnmatch import fnmatchcase
 from functools import cache
-from itertools import product
 from pathlib import Path
 from typing import Any, Final
 
@@ -49,6 +48,9 @@ CORE_GROUNDS: Final = ("surface", "page")
 BOXES: Final = ("mb-card", "mb-panel")
 # The class of a layout's row that the web app reads as the slim bar.
 BAR: Final = "mb-bar"
+# The most of one rule: past it a small file takes seconds to measure.
+MOST_SELECTORS: Final = 40
+MOST_DECLARATIONS: Final = 60
 CHIP_PAIR: Final = ("--mb-chip-ink", "--mb-chip-ground")
 GROUNDS: Final = ("background", "background-color", "background-image")
 WIDTHS: Final = ("third", "half", "two_thirds", "full")
@@ -109,6 +111,13 @@ _TEXT = re.compile(
     r"status))(?![\w-])"
 )
 _ON_ITS_OWN = re.compile(r"(?:button|\.mb-(?:button|change|status))(?![\w-])")
+# A part of a selector that says neither what it ends on nor which hook, such as
+# `*` or `:hover`: it may be a button.
+_ANYTHING = re.compile(r"(?:\*|:|\[aria-)(?!.*\[data-)")
+_STATES = re.compile(
+    r":(?:hover|focus|focus-visible|focus-within|active|disabled|checked)"
+    r"(?![\w-])|\[aria-[^\]]*\]"
+)
 _COUNT = re.compile(r"(?:odd|even|[+-]?\d*n?(?: ?[+-] ?\d+)?)")
 
 
@@ -189,11 +198,11 @@ def takes(name: str) -> str:
         parts.append(
             {
                 "gradient": "linear-gradient(to right, var(--mb-<role>), ...)",
-                "ratio": "a ratio from 1 / 1 to 8 / 1",
                 "tracks": "tracks such as 1fr 2fr, repeat(2, 1fr) or "
                 "minmax(0, 1fr), up to 12, and fixed ones up to 960px together",
-                "line": "a line from 1 to 13, -1, span N or two with /",
-                "flex": "one to three values such as 1 1 auto",
+                "line": "span N, from 1 to 12",
+                "flex": "a growth of 1 to 12, a shrink and a basis that flex-basis "
+                "takes, or 0%, such as 1 1 auto",
                 "transition": "an allowed property, var(--mb-duration-...) and "
                 "var(--mb-ease)",
             }[form]
@@ -235,6 +244,7 @@ def _track(text: str) -> bool:
         ends = [part.strip() for _, part in split_top(found.group(1), ",")]
         return (
             len(ends) == 2
+            and not any(end.startswith("minmax") for end in ends)
             and (ends[0] == "0" or _track(ends[0]))
             and not ends[0].endswith("fr")
             and _track(ends[1])
@@ -281,15 +291,13 @@ def _tracks(value: str) -> bool:
 
 
 def _line(value: str) -> bool:
+    """A width in columns and never a place, so no two boxes share a cell."""
     parts = [part.strip() for _, part in split_top(value, "/")]
-
-    def one(text: str) -> bool:
-        span = re.fullmatch(r"span (\d+)", text)
-        if span:
-            return 1 <= int(span.group(1)) <= 12
-        return text in ("auto", "-1") or (text.isdigit() and 1 <= int(text) <= 13)
-
-    return len(parts) <= 2 and all(one(part) for part in parts)
+    spans = [re.fullmatch(r"span (\d{1,2})", part) for part in parts]
+    return len(parts) <= 2 and all(
+        part == "auto" or (span is not None and 1 <= int(span.group(1)) <= 12)
+        for part, span in zip(parts, spans, strict=True)
+    )
 
 
 def _flex(value: str) -> bool:
@@ -300,20 +308,10 @@ def _flex(value: str) -> bool:
         1 <= len(numbers) <= 2
         and words[: len(numbers)] == numbers
         and len(basis) <= 1
-        and all(
-            each == "0%"
-            or each in allowed()["flex-basis"]["words"]
-            or _sized(each, allowed()["flex-basis"]["sizes"])
-            for each in basis
-        )
+        # From nothing it has to grow, or it stays nothing.
+        and (float(numbers[0]) >= 1 or basis not in ([], ["0%"]))
+        and all(each in ("0%", *allowed()["flex-basis"]["words"]) for each in basis)
     )
-
-
-def _ratio(value: str) -> bool:
-    parts = [part.strip() for _, part in split_top(value, "/")]
-    if len(parts) > 2 or not all(_within(part, (0.1, 100)) for part in parts):
-        return False
-    return 1 <= float(parts[0]) / float([*parts, "1"][1]) <= 8
 
 
 def _gradient(value: str) -> list[str] | None:
@@ -376,7 +374,6 @@ def _fits(name: str, value: str) -> bool:
     if form := rule.get("form"):
         return {
             "gradient": lambda: _gradient(value) is not None,
-            "ratio": lambda: _ratio(value),
             "tracks": lambda: _tracks(value),
             "line": lambda: _line(value),
             "flex": lambda: _flex(value),
@@ -675,11 +672,18 @@ def _attribute_problem(text: str) -> tuple[str, str, str] | None:
 # Contrast
 
 
-def _grounds(value: str, name: str) -> list[str]:
-    if name == "background-image":
-        return _gradient(value) or []
-    role = _role_of(value)
-    return [role] if role else []
+def _grounds(each: Declaration) -> set[str]:
+    """What a ground shows behind text; nothing of its own is the page's."""
+    if roles := _gradient(each.value):
+        return set(roles)
+    role = _role_of(each.value)
+    return {role} if role else set(CORE_GROUNDS)
+
+
+def _inks(each: Declaration) -> set[str]:
+    """The ink a colour is; a parent's is one of the core's."""
+    role = _role_of(each.value)
+    return {role} if role else set(CORE_INKS)
 
 
 def _passing_ink(palette: Palette, grounds: Iterable[str]) -> str | None:
@@ -694,24 +698,48 @@ def _passing_ink(palette: Palette, grounds: Iterable[str]) -> str | None:
 
 
 def _last(selector: str) -> str:
-    """The part of a selector that names what it styles."""
-    return re.split(r" ?[>+~] ?| ", re.sub(r"\([^()]*\)", "", selector))[-1]
+    """The part of a selector that names what it styles, with what stands in its
+    brackets."""
+    flat, depth = [], 0
+    for char in selector:
+        depth -= char == ")"
+        flat.append("_" if depth else char)
+        depth += char == "("
+    ends = re.split(r" ?[>+~] ?| ", "".join(flat))[-1]
+    return selector[len(selector) - len(ends) :]
 
 
 def _is_box(selector: str) -> bool:
     """Whether the selector ends on something that holds the core's own words, not
     on one run of text. What is not known to be such a run is a box."""
-    return _TEXT.match(_last(selector)) is None
-
-
-def _stripped(selector: str) -> str:
-    """The selector without the states an element comes in and out of."""
-    return re.sub(
-        r":(?:hover|focus|focus-visible|focus-within|active|disabled|checked)"
-        r"(?![\w-])|\[aria-[^\]]*\]",
-        "",
-        selector,
+    last = _last(selector)
+    return (
+        _TEXT.match(last) is None or re.search(r":(?:is|where|has)\(", last) is not None
     )
+
+
+def _on_its_own(selector: str) -> bool:
+    """Whether the selector may end on what the kit draws on a ground of its own."""
+    last = _last(selector)
+    return (
+        _ON_ITS_OWN.match(last) is not None
+        or _ANYTHING.match(last) is not None
+        or any(
+            _ON_ITS_OWN.search(each) is not None
+            for each in re.findall(r":(?:is|where)\(.*", last)
+        )
+    )
+
+
+@dataclass
+class _Look:
+    """What the rules of one element give it, whatever its state and the window."""
+
+    inks: set[str] = field(default_factory=set)
+    grounds: set[str] = field(default_factory=set)
+    # What it has at rest at every width, which a state and a width start from.
+    resting_ink: bool = False
+    resting_grounds: set[str] = field(default_factory=set)
 
 
 def _contrast_problems(rules: Sequence[Rule], palette: Palette) -> Iterator[Problem]:
@@ -740,48 +768,90 @@ def _contrast_problems(rules: Sequence[Rule], palette: Palette) -> Iterator[Prob
             rule.selector,
         )
 
-    # What the rules of one element, whatever its state, set together.
-    inks: dict[str, set[str]] = {}
-    grounds: dict[str, set[str]] = {}
+    looks: dict[str, _Look] = {}
     boxes: set[str] = set()
+    keys = {
+        selector: _STATES.sub("", selector)
+        for rule in rules
+        for selector in rule.selectors
+    }
     for rule in rules:
-        for selector, each in product(rule.selectors, rule.declarations):
-            key = _stripped(selector)
-            if each.property == "color" and (role := _role_of(each.value)):
-                inks.setdefault(key, set()).add(role)
-            if each.property in GROUNDS:
-                found = _grounds(each.value, each.property)
-                grounds.setdefault(key, set()).update(found)
-                if _is_box(key):
-                    boxes.update(found)
+        inks = {
+            ink
+            for each in rule.declarations
+            if each.property == "color"
+            for ink in _inks(each)
+        }
+        grounds = {
+            ground
+            for each in rule.declarations
+            if each.property in GROUNDS
+            for ground in _grounds(each)
+        }
+        if not inks and not grounds:
+            continue
+        for selector in rule.selectors:
+            look = looks.setdefault(keys[selector], _Look())
+            look.inks |= inks
+            look.grounds |= grounds
+            if rule.media is None and selector == keys[selector]:
+                look.resting_ink |= bool(inks)
+                look.resting_grounds |= grounds
+            if _is_box(keys[selector]):
+                boxes |= grounds
+    page = {*CORE_GROUNDS, *boxes}
+
+    def behind(rule: Rule, selector: str, ink: str) -> set[str]:
+        """What an ink with no ground in its rule may stand on."""
+        look = looks[keys[selector]]
+        resting = rule.media is None and selector == keys[selector]
+        held = bool(look.resting_grounds) and not look.resting_grounds & set(
+            CORE_GROUNDS
+        )
+        if held and not resting:
+            return look.grounds
+        # The palette measures the core's own inks on the page.
+        return look.grounds | (page if ink not in CORE_INKS else set())
+
     for rule in rules:
         said: set[tuple[int, str, str]] = set()
+        paired_inks = {
+            ink
+            for each in rule.declarations
+            if each.property == "color"
+            for ink in _inks(each)
+        }
+        paired_grounds = any(each.property in GROUNDS for each in rule.declarations)
         for each in rule.declarations:
-            pairs: list[tuple[str, str]] = []
-            keys = [_stripped(selector) for selector in rule.selectors]
-            if each.property == "color" and (role := _role_of(each.value)):
-                for key in keys:
-                    own = grounds.get(key) or {*CORE_GROUNDS, *boxes}
-                    pairs += [(role, ground) for ground in sorted(own)]
+            pairs: set[tuple[str, str]] = set()
+            if each.property == "color" and not paired_grounds:
+                pairs = {
+                    (ink, ground)
+                    for selector in rule.selectors
+                    for ink in _inks(each)
+                    for ground in behind(rule, selector, ink)
+                }
             elif each.property in GROUNDS:
-                for key in keys:
-                    own = inks.get(key, set())
-                    if _is_box(key) or not own:
+                for selector in rule.selectors:
+                    look = looks[keys[selector]]
+                    own = paired_inks or look.inks
+                    if _is_box(selector) or not (paired_inks or look.resting_ink):
                         own = {*own, *CORE_INKS}
-                    pairs += [
+                    pairs |= {
                         (ink, ground)
-                        for ground in _grounds(each.value, each.property)
-                        for ink in sorted(own)
-                    ]
+                        for ground in _grounds(each)
+                        for ink in own
+                        if not (ink in CORE_INKS and ground in CORE_GROUNDS)
+                    }
             elif each.property == CHIP_PAIR[0]:
-                pairs = [
+                pairs = {
                     (ink, ground)
                     for other in rule.declarations
                     if other.property == CHIP_PAIR[1]
                     and (ink := _role_of(each.value))
                     and (ground := _role_of(other.value))
-                ]
-            for ink, ground in pairs:
+                }
+            for ink, ground in sorted(pairs):
                 if (each.line, ink, ground) in said:
                     continue
                 said.add((each.line, ink, ground))
@@ -792,7 +862,7 @@ def _contrast_problems(rules: Sequence[Rule], palette: Palette) -> Iterator[Prob
         painted = next((held[name] for name in GROUNDS if name in held), None)
         written = held.get("color")
         if (written is None) != (painted is None) and any(
-            _ON_ITS_OWN.match(_last(selector)) for selector in rule.selectors
+            _on_its_own(selector) for selector in rule.selectors
         ):
             alone = written or painted
             assert alone is not None
@@ -801,7 +871,8 @@ def _contrast_problems(rules: Sequence[Rule], palette: Palette) -> Iterator[Prob
                 alone.line,
                 alone.property,
                 "A button, a change and a status have a ground and an ink of their "
-                "own, so a rule that sets one sets both",
+                "own, so a rule that sets one on them, or on whatever it finds, "
+                "sets both",
                 "Add color: var(--mb-ink);"
                 if written is None
                 else "Add background: var(--mb-surface);",
@@ -842,6 +913,22 @@ def sheet_problems(sheet: Sheet, palette: Palette) -> list[Problem]:
                     rule.selector,
                 )
             )
+        for most, held, what in (
+            (MOST_SELECTORS, len(rule.selectors), "selectors"),
+            (MOST_DECLARATIONS, len(rule.declarations), "declarations"),
+        ):
+            if held > most:
+                found.append(
+                    Problem(
+                        codes.STYLES_TOO_LARGE,
+                        rule.line,
+                        f"{held} {what}",
+                        f"One rule has at most {most} {what}",
+                        "Split the rule",
+                        rule.selectors[0][:80],
+                    )
+                )
+                sound = False
         for selector in rule.selectors:
             if wrong := _selector_problem(selector):
                 found.append(

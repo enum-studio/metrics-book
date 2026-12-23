@@ -49,7 +49,7 @@ def _read_by_rules(access: Path, path: Path) -> bool:
 def semantic_root_of(path: Path) -> Path | None:
     """The nearest semantic root at or above path, or beside the terms folder path
     is in, or None outside every one."""
-    if path.name in ("shell.yml", STACK_FILE) and any(
+    if path.name in ("shell.yml", "styles.css", STACK_FILE) and any(
         holds_file(path.parent, marker) for marker in ROOT_MARKERS
     ):
         return path.parent / SEMANTIC_FOLDER
@@ -71,6 +71,7 @@ def semantic_root_of(path: Path) -> Path | None:
             SEMANTIC_FOLDER,
             TERMS_FOLDER,
             "pages",
+            "layouts",
             "blocks",
             "shell",
             "goals",

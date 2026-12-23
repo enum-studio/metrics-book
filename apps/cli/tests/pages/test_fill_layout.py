@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import yaml
 
+from metrics_book.checks.semantic import is_semantic_input
 from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError
@@ -58,6 +59,26 @@ def findings(root: Path) -> list[Problem]:
 def compiled(root: Path) -> dict[str, Any]:
     catalog = json.loads(page_catalog_json(root))
     return next(p for p in catalog["pages"] if p["path"] == "partners/overview")
+
+
+def test_editing_a_layout_or_the_stylesheet_runs_the_check(page_project: Path) -> None:
+    (page_project / "layouts").mkdir(exist_ok=True)
+    for name in ("layouts/compact.yml", "styles.css"):
+        (page_project / name).write_text("")
+        assert is_semantic_input(page_project / name), name
+    assert not is_semantic_input(page_project / "notes/styles.css")
+
+
+def test_a_layout_that_neither_reads_nor_has_a_name_is_refused(
+    page_project: Path,
+) -> None:
+    (page_project / "layouts").mkdir(exist_ok=True)
+    (page_project / "layouts/Compact.yml").write_text("top: [\n")
+    found = [each for each in findings(page_project) if each.path.name == "Compact.yml"]
+    named = [each for each in found if each.code == "layouts.name"]
+    assert [(each.line, each.value) for each in named] == [(1, "layouts/Compact.yml")]
+    # And that it does not read is said too.
+    assert len(found) == 2
 
 
 def test_a_page_with_one_app_compiles_with_its_layout(page_project: Path) -> None:

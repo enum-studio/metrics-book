@@ -1,7 +1,17 @@
 """The text of `mb help styles`, from the list the check reads, which
 apps/cli/scripts/sync_styles_topic.py writes."""
 
-from metrics_book.project.styles import BAR, BOXES, FILE, READABLE, hooks, table, takes
+from metrics_book.project.styles import (
+    BAR,
+    BOXES,
+    FILE,
+    MOST_DECLARATIONS,
+    MOST_SELECTORS,
+    READABLE,
+    hooks,
+    table,
+    takes,
+)
 
 HEAD = f"""\
 # Give pages a look of your own: {FILE}
@@ -52,14 +62,19 @@ slim bar. No other kit class can be given with `class:`.
   (`mb help kit`), and a colour is a palette role on a property that takes it.
 - Text stands at {READABLE}:1 on its ground, light and dark, in the project's
   palette. A ground must carry the core's own inks too, unless the rule names one
-  run of text and sets its colour. A rule for a button, a change or a status that
-  sets a ground or an ink sets both.
+  run of text and sets its colour. A colour with no ground in its own rule is
+  measured on the page's, and a state or a width with what the element has at rest.
+  A rule for a button, a change, a status, or whatever `*` finds, that sets a ground
+  or an ink sets both.
+- A box takes `grid-column: span N`, never a row or a line of its own, and is as
+  high as what it holds.
 - `@media` is {", ".join(f"`{each}`" for each in table()["media"])}. No other
   at-rule.
 - No `!important`, `calc()`, `min()`, `max()`, `clamp()`, `url()`, fallback in
   `var()`, custom property of your own, rule inside a rule, or backslash. A
   character outside plain ASCII stands only in a comment.
-- At most `styles.max_bytes` of `conventions.yml`, 64 KiB unless you raise it.
+- At most `styles.max_bytes` of `conventions.yml`, 64 KiB unless you raise it, and
+  {MOST_SELECTORS} selectors and {MOST_DECLARATIONS} declarations a rule.
 
 The core serves the file as it read it, comments left out, to pages and their
 exports alone. It never reaches the menu, the sign-in page or what is sealed: a
@@ -70,7 +85,8 @@ figure's `where` words, dialogs, and the buttons that step through a presentatio
 
 A chip takes a border, corners, padding, a font and an icon size. Its ink and
 ground are two properties, and a rule that sets one sets both. `color` and
-`background` do nothing on a chip, and no rule can hide, move or shrink one.
+`background` do nothing on a chip, and no rule can hide, move or shrink one. The
+filters' bar and all in it take up to 16 px of padding and 8 px of gap.
 `+ Filter` and Clear filters are chips too.
 
 ```css

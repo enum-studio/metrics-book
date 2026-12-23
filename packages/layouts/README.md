@@ -87,7 +87,10 @@ the address keeps it.
 
 ## What does nothing yet
 
-Nothing: every key below is drawn.
+- `body.top_band`: the web app draws nothing from it, and `mb page preview` cannot
+  measure it until it draws the rows above the body.
+
+Every other key below is drawn.
 
 ## Which layout a page gets
 

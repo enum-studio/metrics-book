@@ -15191,9 +15191,16 @@ What it must not do, and what stops it:
   it. Each project class is served under `own-`, so it matches no class of the core.
 - **Hide, move, cover, fade or fake a control or a warning.** The list holds no
   property that does, `!important` is refused, no pseudo-element can be named, and
-  text is measured at 4.5:1 in light and dark. Without the check, the filter chips
-  still stand on an unlayered floor (`pages/filter-chips.css`), and a sealed element
-  gets values of its own for all that inherits.
+  text is measured at 4.5:1 in light and dark. A box takes a number of columns and
+  never a row or a cell, no property makes it less high than its words, and none
+  reverses a row, so no box lies over another. The build serves every alignment as a
+  `safe` one and caps the spacing in the filters' bar. Without the check, the filter
+  chips still stand on an unlayered floor (`pages/filter-chips.css`): they start at
+  the start of a bar never narrower than a chip, and a value keeps its room. A sealed
+  element gets values of its own for all that inherits and stands over what a
+  neighbour paints.
+- **Take long to check.** A nested `minmax()`, more than 40 selectors or more than
+  60 declarations in a rule are refused before anything is measured.
 
 The page exports load the file too: the renderer's two allow lists
 (`page-export-path.ts`, `report_previews.py`) gain that one path, read only. The
@@ -15201,7 +15208,14 @@ definition digest covers `styles.css`, a sync review asks for its owner once a
 reviewed commit holds it, and an open demo refuses one the sample does not have.
 
 What is left. `--mb-chip-ink` on `--mb-chip-ground` is measured by the check alone,
-since CSS measures no contrast. The rest of a page has no floor: a file that skipped
+since CSS measures no contrast. For other text the check compares what the rules of
+one selector set, in any state and at any width. It does not see that two different
+selectors, such as `.a p` and `.a > p`, or `.a p:not(:hover)`, find one element: the
+ink of one on the ground of the other is not measured. Nor is text that a very wide
+box runs under its neighbour's. A sealed element and a chip have an ink and a ground
+no such rule reaches. A narrow box can still break a notice into a line a word, and a
+box of the core's that cuts what does not fit cuts it there too. The rest of a page
+has no floor: a file that skipped
 the check could still hide a figure or a button of the page. A person who controls the
 project's repository can make a page ugly or misleading in how it is laid out, as they
 can with its words, and review of that repository is for that.

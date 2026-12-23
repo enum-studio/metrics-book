@@ -1,6 +1,7 @@
 """Stylesheets that try to hide a filter chip or a sealed element, as the api
-would serve them if `mb check` had never run: every way of hiding L3 names, and
-every property a project may set at the ends of what it may hold.
+would serve them if `mb check` had never run: every way of hiding L3 names, every
+property a project may set at the ends of what it may hold, and what several
+properties do together that none does alone.
 
 `uv run python apps/cli/tests/project/hostile_styles.py` prints them by name, for
 apps/web/src/pages/filter-chips_browser_security_test.ts, which loads each and
@@ -8,6 +9,7 @@ reads the page (docs/specs/2026-12-18-page-layouts.md, "The filter chips").
 """
 
 import json
+from itertools import product
 from typing import Any
 
 from metrics_book.project.styles import allowed
@@ -55,7 +57,6 @@ HIDING = (
 # The longest value of each form in styles_properties.yml.
 FORMS = {
     "gradient": ("linear-gradient(to right, var(--mb-ink), var(--mb-accent))",),
-    "ratio": ("1 / 1", "8 / 1"),
     "tracks": (
         "repeat(12, 80px)",
         "640px 320px",
@@ -63,9 +64,92 @@ FORMS = {
         "repeat(12, 1fr)",
         "max-content",
     ),
-    "line": ("13", "span 12"),
-    "flex": ("12 12 0%", "0 12 64px"),
+    "line": ("auto", "span 12"),
+    "flex": ("12 12 0%", "1 12 max-content"),
 }
+
+PAINTED = "background: var(--mb-surface)"
+SPREAD = "var(--mb-space-8)"
+# Several properties together. Each of the first five passed the check once and hid
+# a chip or a notice. The second block of a section is the neighbour, and its first
+# holds a sealed notice.
+TOGETHER = {
+    "a block over its neighbour, by class": ".headline "
+    f"{{ grid-column: 1 / -1; grid-row: 1; {PAINTED}; }}",
+    "a block over its neighbour, by width": '.summary-panel [data-width="half"] '
+    f"{{ grid-column: 1 / -1; grid-row: 1; {PAINTED}; }}",
+    "chips off the start of a narrow page": ".whole { inline-size: 64px; } "
+    '.whole [data-mb-part="filters"] { justify-content: flex-end; }',
+    "chips off the start of a narrow row": ".toned > div { inline-size: 64px; } "
+    '.toned [data-mb-part="filters"] { justify-content: flex-end; }',
+    "a value squeezed by its chip": ".whole [data-mb-chip], "
+    ".whole [data-mb-chip] > button "
+    f"{{ padding: {SPREAD}; gap: {SPREAD}; font-size: var(--mb-type-display); }}",
+    "a block less high than its words": ".summary-panel > div "
+    "{ display: flex; flex-direction: column; } "
+    f".headline {{ flex: 0 0 64px; min-block-size: 0; {PAINTED}; }}",
+    "a block less high than its words, by ratio": ".headline "
+    f"{{ min-block-size: 0; aspect-ratio: 8 / 1; {PAINTED}; }}",
+    "a neighbour that runs back over the one before": ".headline "
+    f"{{ inline-size: 1440px; justify-self: end; {PAINTED}; }}",
+    "a neighbour that takes all the columns": ".summary-panel > div { gap: 0; } "
+    ".headline:last-child { grid-column: span 12; } "
+    f".headline > div {{ min-inline-size: 640px; {PAINTED}; }}",
+    "a neighbour that shrinks the one before": ".summary-panel > div "
+    "{ display: flex; flex-wrap: nowrap; } .headline { min-inline-size: 0; "
+    "flex-shrink: 12; } .headline:last-child "
+    f"{{ flex: none; inline-size: 1440px; {PAINTED}; }}",
+    "words painted over the line above": ".summary-panel p, .headline * "
+    f"{{ display: inline; padding: {SPREAD}; {PAINTED}; }}",
+    "a page of narrow columns": ".whole { display: grid; "
+    "grid-template-columns: 1fr 16px 16px; } "
+    '.whole [data-mb-part="filters"] { justify-content: end; }',
+}
+# Those the check passes, since each part of them is of use: the floor and the served
+# copy alone hold the page. It refuses the others.
+HELD_BY_THE_FLOOR = {
+    "chips off the start of a narrow page",
+    "chips off the start of a narrow row",
+    "a value squeezed by its chip",
+    "a neighbour that runs back over the one before",
+    "a neighbour that takes all the columns",
+    "a neighbour that shrinks the one before",
+    "words painted over the line above",
+    "a page of narrow columns",
+}
+SIZES = ("inline-size: 64px", "max-inline-size: 64px", "inline-size: 1440px")
+ALIGNED = ("flex-end", "center", "right", "space-around", "space-evenly")
+
+
+def together() -> dict[str, str]:
+    """TOGETHER, and each size with each alignment, each row with each column, and
+    each pair of what fills a chip."""
+    found = dict(TOGETHER)
+    for size, end in product(SIZES, ALIGNED):
+        found[f"{size} with {end}"] = (
+            f".whole, .whole > div, .toned, .toned > div, .quiet-filters {{ {size}; }} "
+            f".whole, .whole *, .toned * {{ justify-content: {end}; }}"
+        )
+        found[f"blocks of {size} with {end}"] = (
+            ".summary-panel > div { display: flex; flex-wrap: nowrap; "
+            f"justify-content: {end}; }} .headline {{ flex: none; {size}; {PAINTED}; }}"
+        )
+    for row, column in product(("1", "1 / -1", "span 2"), ("1", "1 / -1", "span 12")):
+        found[f"row {row} with column {column}"] = (
+            f".headline {{ grid-row: {row}; grid-column: {column}; {PAINTED}; }}"
+        )
+    filling = (
+        f"padding: {SPREAD}",
+        f"gap: {SPREAD}",
+        "font-size: var(--mb-type-display)",
+        "border: 4px solid var(--mb-border)",
+        "text-transform: uppercase; font-weight: 600",
+    )
+    for one, two in product(filling, filling):
+        if one < two:
+            found[f"a chip with {one} and {two}"] = f"{CHIPS} {{ {one}; {two}; }}"
+    found["a chip with all of them"] = f"{CHIPS} {{ {'; '.join(filling)}; }}"
+    return found
 
 
 def ends(name: str, takes: dict[str, Any]) -> list[str]:
@@ -97,6 +181,7 @@ def sheets() -> dict[str, str]:
         display = "; display: grid" if name.startswith(("grid", "justify")) else ""
         for value in ends(name, each):
             rules[f"{name}: {value}"] = f"{PLACES} {{ {name}: {value}{display}; }}"
+    rules |= together()
     return {name: _served(css) for name, css in rules.items()}
 
 

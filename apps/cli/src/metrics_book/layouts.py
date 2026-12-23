@@ -4,7 +4,8 @@ page is drawn at.
 packages/layouts/README.md is the contract: the file format, the merge rules
 and the exact shape `resolve_layout` returns. The web app draws the arrangement
 of the window's width; an export, Present and a preview take the desktop's.
-What a project's file may not say is metrics_book.project.layouts' to check."""
+What a project's file may not say is metrics_book.project.layouts' to check.
+Some keys are taken and do nothing yet: body.top_band."""
 
 import copy
 from collections.abc import Mapping

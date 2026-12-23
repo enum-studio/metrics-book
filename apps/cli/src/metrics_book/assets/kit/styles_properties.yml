@@ -12,7 +12,7 @@
 #   sizes     a length or a percentage from the first to the second, by unit
 #   numbers   a plain number from the first to the second
 #   integers  a whole number from the first to the second
-#   form      a shape of its own: gradient, ratio, tracks, line, flex, transition
+#   form      a shape of its own: gradient, tracks, line, flex, transition
 # terms is how many values it takes, 1 when left out. inherits marks what a child
 # takes over from its parent, so what a sealed element is given a value of its own.
 version: 1
@@ -120,7 +120,7 @@ allowed:
       background-image: { form: gradient, words: [none] }
   - area: Sizing
     properties:
-      inline-size: &size
+      inline-size:
         words: [auto, min-content, max-content, fit-content]
         sizes: { px: [64, 1440], rem: [4, 90], ch: [10, 120], "%": [25, 100] }
       max-inline-size:
@@ -129,31 +129,27 @@ allowed:
       min-inline-size:
         words: ["0", auto, min-content, max-content, fit-content]
         sizes: { px: [0, 640], rem: [0, 40], ch: [0, 60], "%": [0, 100] }
-      min-block-size: { words: ["0", auto], sizes: { px: [0, 320], rem: [0, 20] } }
-      aspect-ratio: { form: ratio, words: [auto] }
       box-sizing: { words: [border-box, content-box] }
   - area: Arranging inside a box
     properties:
       display:
         words: [block, inline, inline-block, flow-root, flex, inline-flex, grid, inline-grid, list-item, table, inline-table, table-row, table-cell]
       flex: { form: flex, words: [none, auto, initial] }
-      flex-grow: { numbers: [0, 12] }
+      flex-grow: { numbers: [1, 12] }
       flex-shrink: { numbers: [0, 12] }
-      flex-basis: *size
-      flex-direction: { words: [row, column, row-reverse, column-reverse] }
-      flex-wrap: { words: [wrap, nowrap, wrap-reverse] }
-      flex-flow: { words: [row, column, row-reverse, column-reverse, wrap, nowrap, wrap-reverse], terms: 2 }
+      # No length: in a column it is a height, less than the words need.
+      flex-basis: { words: [auto, min-content, max-content, fit-content] }
+      flex-direction: { words: [row] }
+      flex-wrap: { words: [wrap, nowrap] }
+      flex-flow: { words: [row, wrap, nowrap], terms: 2 }
       grid-template-columns: { form: tracks, words: [none] }
       grid-template-rows: { words: [none, auto, min-content, max-content], terms: 6 }
       grid-auto-columns: { form: tracks }
       grid-auto-rows: { words: [auto, min-content, max-content] }
       grid-auto-flow: { words: [row, dense], terms: 2 }
-      grid-column: { form: line }
-      grid-row: { form: line }
-      grid-column-start: { form: line }
-      grid-column-end: { form: line }
-      grid-row-start: { form: line }
-      grid-row-end: { form: line }
+      grid-column: { form: line, words: [auto] }
+      grid-column-start: { form: line, words: [auto] }
+      grid-column-end: { form: line, words: [auto] }
       order: { integers: [-12, 12] }
       align-items: &align
         words: [normal, stretch, start, end, center, baseline, flex-start, flex-end, self-start, self-end, first, last, safe]
@@ -210,9 +206,19 @@ refused:
   - names: [position, inset*, top, right, bottom, left, z-index, float]
     why: can lie over another part
     use: Place it in a row's start, middle or end, or in a column of the layout's body
-  - names: [block-size, max-block-size, height, max-height]
-    why: text that does not fit is drawn over what follows
-    use: "Use min-block-size or aspect-ratio, or the layout's body scroll: block"
+  - names: [block-size, max-block-size, min-block-size, height, max-height, min-height, aspect-ratio]
+    why: can make a box less high than its words, which are then drawn over what follows
+    use: "Use padding, or the layout's body scroll: block"
+  - names: [grid-row*, grid-area]
+    why: can put two boxes in one place
+    use: Use order, or grid-column span N
+  - names: []
+    values:
+      flex-direction: [column, row-reverse, column-reverse]
+      flex-wrap: [wrap-reverse]
+      flex-flow: [column, row-reverse, column-reverse, wrap-reverse]
+    why: can run what does not fit off the page or over what stands before it
+    use: "Use display: grid to stack, and order to change the order"
   - names: [overflow, overflow-x, overflow-y, overflow-block, overflow-inline, overflow-clip-margin, contain, content-visibility, text-overflow, line-clamp, -webkit-line-clamp]
     why: cuts off what does not fit
     use: "Use the layout body's scroll, or the row's scroll: sideways"
@@ -240,12 +246,10 @@ instead:
   width: inline-size
   max-width: max-inline-size
   min-width: min-inline-size
-  min-height: min-block-size
   font: font-size
   list-style: list-style-type
   grid: grid-template-columns
   grid-template: grid-template-columns
-  grid-area: grid-column
   grid-template-areas: grid-template-columns
 
 # What a selector may add after a class of the file's own.

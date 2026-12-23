@@ -179,6 +179,9 @@ const CHANGES: Record<string, (definition: Definition) => void> = {
   "body.scroll": everywhere(({ body }) => {
     body.scroll = body.scroll === "page" ? "block" : "page";
   }),
+  "body.top_band": everywhere(({ body }) => {
+    body.top_band = body.top_band === "12rem" ? null : "12rem";
+  }),
   "body.columns": everywhere(({ body }) => {
     body.columns = body.columns.length === 0 ? TWO_COLUMNS : [];
   }),

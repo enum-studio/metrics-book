@@ -3,8 +3,9 @@
    over the project's layer whatever the selector, and `mb check` refuses the
    !important that would beat it. A chip and all it holds stay displayed,
    visible, opaque, unclipped, in place, and as wide and high as their words
-   need. Corners, border, padding, gap, shadow, font and weight are not here: a
-   project may set them.
+   need. Corners, border, shadow, font and weight are not here: a project may set
+   them. It may set padding and gap too, up to what the build caps them at
+   (BAR_CAPS in project/styles_css.py), so a phone keeps room for the value.
 
    Ink and ground are --mb-chip-ink and --mb-chip-ground and nothing else. A
    project that sets neither gets the --chip-* colours below, the core's own. A
@@ -176,19 +177,36 @@
   outline: 0;
   box-shadow: none;
   background: none;
-  font-size: max(0.6875rem, 1em);
+  font-size: clamp(0.6875rem, 1em, 1.25rem);
+}
+
+@media (width < 640px) {
+  [data-mb-chip-name],
+  [data-mb-chip-value] {
+    font-size: clamp(0.6875rem, 1em, 1rem);
+  }
 }
 
 [data-mb-chip-name] {
   color: var(--mb-chip-ink, var(--chip-name));
 }
 
-/* A value wider than the window ends in dots, as the core draws it. */
+/* A value wider than the window ends in dots, as the core draws it. It grows from
+   a few characters to its own width and never shrinks under them: a name too
+   long to leave it those ends in dots instead. */
 [data-mb-chip] > [data-mb-chip-value],
 [data-mb-chip] > button > [data-mb-chip-value] {
-  flex-shrink: 1;
+  flex: 1 0 4em;
+  max-inline-size: max-content;
   overflow: hidden;
   color: var(--mb-chip-ink, var(--chip-value));
+  text-overflow: ellipsis;
+}
+
+[data-mb-chip]:not([data-filter-clear]) > [data-mb-chip-name],
+[data-mb-chip] > button > [data-mb-chip-name] {
+  flex-shrink: 1;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 
@@ -279,11 +297,15 @@
 }
 
 /* The bar and the row it fills stay a row as wide as the page and as high as
-   what they hold, so no chip is pushed off the window. The page's structure is
-   in no layer either and names more, so it wins over these. */
+   what they hold, and start at their first chip at every width: chips never
+   shrink, so any other alignment runs them off the start of a narrow bar. A
+   layout that ends a line with them has a push before them ([data-mb-push]).
+   The page's structure is in no layer either and names more, so it wins over
+   these. */
 :where([data-mb-part="filters"], .page-controls) {
   display: flex;
   flex-direction: row;
+  justify-content: flex-start;
   inline-size: auto;
   min-inline-size: 0;
   max-inline-size: none;
@@ -296,7 +318,33 @@
 :where(.filter-end) {
   display: flex;
   flex-flow: row wrap;
+  justify-content: safe flex-end;
   inline-size: auto;
+}
+
+/* Everything the bar stands in is as wide as its place, and the page itself no
+   narrower than a chip. */
+:where([data-mb-page] :has([data-mb-part="filters"])) {
+  inline-size: auto;
+  max-inline-size: none;
+}
+
+:where([data-mb-page] div.contents:has([data-mb-part="filters"])) {
+  display: contents;
+}
+
+:where([data-mb-page]:not(.contents):has([data-mb-part="filters"])) {
+  display: block;
+  min-inline-size: min(100%, 22rem);
+}
+
+/* Under a class of the project's, what can hold a sealed element is never
+   squeezed to nothing between its neighbours. */
+:where([data-mb-page] :is(section, [data-block], [data-mb-column])):where(
+  [class*="own-"],
+  [class*="own-"] *
+) {
+  min-inline-size: 4rem;
 }
 
 /* What says the numbers are late stands over a neighbour that runs into it. */
@@ -314,10 +362,6 @@
 /* A phone's strip starts at its first chip, and the buttons that stick to its
    end take no more of it than they need. */
 @media (width < 640px) {
-  :where([data-mb-part="filters"], .page-controls) {
-    justify-content: flex-start;
-  }
-
   :where(.filter-actions) {
     display: flex;
   }
@@ -340,5 +384,20 @@
     grid-auto-columns: auto;
     grid-area: auto;
     margin-inline: 0;
+  }
+
+  /* What the core leaves out at this width stays out. */
+  :where([data-mb-part="filters"] .hidden) {
+    display: none;
+  }
+
+  /* Under a class of the project's the buttons leave half the strip to the
+     chips that scroll beneath them. */
+  :where([class*="own-"] .filter-actions:not([data-labels="words"])) {
+    max-inline-size: 50vw;
+  }
+
+  :where([class*="own-"] .filter-actions:not([data-labels="words"]) > *) {
+    padding-inline: 0;
   }
 }

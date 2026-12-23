@@ -2947,6 +2947,23 @@ def check_pages(
         **({"shell.yml": shell} if shell else {}),
     }
     for finding in layout_findings:
+        if finding.file not in named_documents:
+            # The file does not read, so what is wrong with its name has no place
+            # in it.
+            found.append(
+                Problem(
+                    home / finding.file,
+                    1,
+                    f"{finding.rule}, not {finding.value}",
+                    finding.code,
+                    finding.file,
+                    finding.value,
+                    finding.rule,
+                    finding.suggestion,
+                    severity=finding.severity,
+                )
+            )
+            continue
         refuse_at(
             named_documents[finding.file],
             finding.where,

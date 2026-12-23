@@ -61,6 +61,35 @@ SEALED_VALUES: Final = {
     "white-space": "normal",
 }
 
+# A sealed element stands over what a neighbour paints, as wide as its longest word.
+# In the lowest layer, so one that has a place of its own keeps it. A table's cell
+# has no neighbour that can reach it, and its head slides over the cells.
+STANDING: Final = (
+    "[data-mb-page]:is({classes}, :has({classes})) "
+    "[data-mb-sealed]:not(table *, dialog, [popover]) "
+    "{{ position: relative; z-index: 1; min-inline-size: min-content; }}"
+)
+# A rule in a scope looks inside the scope's root alone. The page is that root, and
+# may have a class too, so each rule says that its class stands on either.
+_HERE: Final = ":where(:scope, :scope *)"
+CHIP: Final = "[data-mb-chip]"
+# The most the filters' bar and all in it take of each. A phone keeps room for a
+# chip's value, and a bar that sticks never fills the window. The type has its cap
+# in the chips' floor (pages/filter-chips.css).
+BAR_CAPS: Final = {
+    "padding": "var(--mb-space-4)",
+    "margin": "var(--mb-space-4)",
+    "gap": "var(--mb-space-2)",
+    "row-gap": "var(--mb-space-2)",
+    "column-gap": "var(--mb-space-2)",
+}
+_IN_BAR: Final = ':is([data-mb-part="filters"], [data-mb-part="filters"] *)'
+# Where a box that is too large for its place would run off the start of it.
+_ENDS: Final = (
+    *("start", "end", "center", "left", "right"),
+    *("flex-start", "flex-end", "self-start", "self-end"),
+)
+
 _CLASS = re.compile(r"\.([A-Za-z_-][\w-]*)")
 _MEDIA = re.compile(r"@media\s+(.*)", re.DOTALL | re.IGNORECASE)
 _NAME = re.compile(r"-{0,2}[a-zA-Z][\w-]*")
@@ -183,7 +212,7 @@ def _blanked(text: str) -> str:
         if char in "\"'":
             close = text.find(char, index + 1)
             inside = text[index + 1 : close] if close > 0 else "\n"
-            if not re.fullmatch(r"[\w ./:-]*", inside):
+            if not re.fullmatch(r"[\w ./:-]*", inside, re.ASCII):
                 raise _UnreadableError(
                     index,
                     text[index : index + 24].split("\n")[0],
@@ -376,23 +405,54 @@ def _declarations(
 
 
 def served(rules: Iterable[Rule]) -> str:
-    """The copy the api serves: the rules in the project's layer and scope, and
-    ahead of them what keeps a parent's values out of the sealed elements."""
+    """The copy the api serves: the rules in the project's layer and scope, each
+    followed by what the filters' bar takes of it, and ahead of them what keeps a
+    parent's values out of the sealed elements and a neighbour off them."""
     rules = [rule for rule in rules if rule.declarations]
+    classes = ", ".join(f".{OWN}{name}" for name in Sheet(rules).classes())
     lines = [f"@layer {LAYERS};", "@layer base {"]
+    if classes:
+        lines.append(STANDING.format(classes=classes))
     for rule in rules:
         if held := _held(rule):
             lines += _written(rule, held, f"{SEALED}")
         if any(_loud(each) for each in rule.declarations):
-            lines += _written(
-                rule, [("--chip-clear", "var(--mb-surface)")], "[data-mb-chip]"
-            )
+            lines += _written(rule, [("--chip-clear", "var(--mb-surface)")], CHIP)
     lines += ["}", "@layer project {", f"@scope {SCOPE} {{"]
     for rule in rules:
         lines += _written(
-            rule, [(each.property, each.value) for each in rule.declarations]
+            rule, [(each.property, _safe(each)) for each in rule.declarations]
         )
+        if capped := list(_capped(rule)):
+            lines += _written(rule, capped, on=_IN_BAR)
     return "\n".join([*lines, "}", "}", ""])
+
+
+def _safe(declaration: Declaration) -> str:
+    """The value, with each alignment one that never pushes a box too large for
+    its place off the start of it: over a neighbour, or off the window."""
+    if not declaration.property.startswith(("align-", "justify-", "place-")):
+        return declaration.value
+    words: list[str] = []
+    for word in declaration.value.split():
+        if word in _ENDS and words[-1:] != ["safe"]:
+            words.append("safe")
+        words.append(word)
+    return " ".join(words)
+
+
+def _capped(rule: Rule) -> Iterator[tuple[str, str]]:
+    """The rule's spacing, held to what the filters' bar has room for."""
+    for each in rule.declarations:
+        cap = BAR_CAPS.get(each.property.split("-")[0]) or BAR_CAPS.get(each.property)
+        if cap is not None:
+            yield (
+                each.property,
+                " ".join(
+                    word if word in ("0", "auto") else f"min({word}, {cap})"
+                    for word in each.value.split()
+                ),
+            )
 
 
 def _loud(declaration: Declaration) -> bool:
@@ -417,9 +477,14 @@ def _held(rule: Rule) -> list[tuple[str, str]]:
 
 
 def _written(
-    rule: Rule, declarations: Iterable[tuple[str, str]], inside: str | None = None
+    rule: Rule,
+    declarations: Iterable[tuple[str, str]],
+    inside: str | None = None,
+    on: str = "",
 ) -> list[str]:
-    selectors = ", ".join(
+    """The rule for what its selectors find, for what is inside that, or for what
+    of it is also `on`."""
+    own = [
         _CLASS.sub(
             lambda found: (
                 found.group()
@@ -429,8 +494,14 @@ def _written(
             selector,
         )
         for selector in rule.selectors
-    )
-    selector = selectors if inside is None else f":is({selectors}) {inside}"
+    ]
+    if inside is None:
+        selector = ", ".join(
+            _CLASS.sub(lambda found: found.group() + _HERE, each, count=1) + on
+            for each in own
+        )
+    else:
+        selector = f":is({', '.join(own)}) {inside}"
     body = " ".join(f"{name}: {value};" for name, value in declarations)
     written = f"{selector} {{ {body} }}"
     if rule.media is not None:

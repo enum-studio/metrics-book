@@ -409,8 +409,10 @@ it at `/brand/project.css`, public as `look.css` and `palette.css` are:
   unlayered, and an unlayered rule beats every layer. A project therefore changes
   how a part looks and never where it is or whether it is there: that is the
   layout's file.
-- **The scope.** Every rule matches only inside the page (`[data-mb-page]`), and
-  never inside an element the core seals (`[data-mb-sealed]`, below). A selector
+- **The scope.** Every rule matches only the page (`[data-mb-page]`) and what is in
+  it, and never inside an element the core seals (`[data-mb-sealed]`, below). The
+  page is the scope's root, which a plain selector does not match, so each served
+  rule's first class says that it may stand there: `:where(:scope, :scope *)`. A selector
   written for the menu, the top bar, `:root` or `body` matches nothing.
 - **Extend, not override.** Each selector must name a class the file itself
   defines (`styles.selector`), so a project cannot restyle every `.mb-kpi` on
@@ -441,11 +443,11 @@ refusal's suggestion names that option, so an agent that reaches for
 **Allowed properties.** Values are tokens wherever a token exists (the kit's
 rules below); a value with no token, such as `text-align: end`, is any value the
 property takes. A length with no token has bounds, so no value reaches off the
-page: `inline-size` from 64 to 1440 px, `min-block-size` up to 320 px,
-`aspect-ratio` from 1 / 1 to 8 / 1, a border up to 4 px, letter spacing from -0.03
-to 0.2 em, line height from 1 to 3, up to 12 grid columns whose fixed ones take at
-most 960 px together, and grid rows as high as what they hold. `mb help styles`
-lists them all.
+page: `inline-size` from 64 to 1440 px, a border up to 4 px, letter spacing from
+-0.03 to 0.2 em, line height from 1 to 3, up to 12 grid columns whose fixed ones
+take at most 960 px together, and grid rows as high as what they hold. A box takes
+columns by their number (`span 2`) and never a place, so no two share a cell.
+`mb help styles` lists them all.
 
 | Area | Properties |
 |---|---|
@@ -455,8 +457,8 @@ lists them all.
 | Borders and corners | `border*`, `border-radius*`, `outline*` |
 | Depth | `box-shadow` (shadow tokens) |
 | Background | `background-color`, and `background-image` with a `linear-gradient()` of palette roles; no `url()` |
-| Sizing | `inline-size`, `min-inline-size`, `max-inline-size`, `min-block-size`, `aspect-ratio`, `box-sizing` |
-| Arranging inside a box | `display` (any value but `none`, `contents`, `table-column` and `table-column-group`), `flex*`, `grid*`, `order`, `align*`, `justify*`, `place*`, `vertical-align` |
+| Sizing | `inline-size`, `min-inline-size`, `max-inline-size`, `box-sizing` |
+| Arranging inside a box | `display` (any value but `none`, `contents`, `table-column` and `table-column-group`), `flex*`, `grid*` but for the rows and areas a box is put in, `order`, `align*`, `justify*`, `place*`, `vertical-align` |
 | Lists and tables | `list-style-type`, `list-style-position`, `border-collapse`, `border-spacing`, `table-layout`, `caption-side` |
 | Motion | `transition*` on the properties of this table, with motion tokens |
 | Cursor | `cursor` |
@@ -479,7 +481,9 @@ control already says it is in.
 | `display: none`, `display: contents`, `visibility` | hides a part or a block | a width's `stack` or `top`, or the part's option (`counts: hidden`) |
 | `position: sticky` | a second sticky thing can cover the first | `sticky: true` on the row or column |
 | `position: absolute`, `fixed`, `inset*`, `z-index` | can lie over another part | a row's `start`, `middle` or `end`, or a body column |
-| `block-size`, `max-block-size` | text that does not fit is drawn over what follows | `min-block-size` or `aspect-ratio`; for a block that scrolls inside, the body's `scroll: block` |
+| `block-size`, `min-block-size`, `max-block-size`, `aspect-ratio`, a length as `flex-basis` | makes a box less high than its words, which the next box then paints over. A least height does it too: it takes away the one the words give | padding; for a block that scrolls inside, the body's `scroll: block` |
+| `grid-row*`, `grid-area`, a line number in `grid-column` | puts two boxes in one place | `span N`, or `order` |
+| `flex-direction` but `row`, `wrap-reverse` | runs what does not fit off the start of the page, or over what stands before it | `display: grid` to stack, `order` to change the order |
 | `overflow*` | cuts off what does not fit | the body's `scroll`, or the row's `scroll: sideways` |
 | `opacity`, `filter`, `backdrop-filter`, `mix-blend-mode` | fades or blends text below its measured contrast | a palette role for the colour, such as `--mb-ink-muted` |
 | `transform`, `translate`, `scale`, `rotate` | moves a box off where the layout put it | the layout's rows and columns, or `order` |
@@ -510,8 +514,8 @@ control already says it is in.
 | `@import`, `@font-face`, `@layer`, `@scope`, `@namespace`, `@property`, or a `url()` anywhere | `styles.import` |
 | `@media` other than `print` and the core's widths, `(width < 640px)`, `(width < 1024px)` and `(width >= 1024px)`; `@supports` and `@container` | `styles.media` |
 | A `class:` in a page, section, block or layout names a class the file defines, or one of the kit's classes for a box: `mb-card`, `mb-panel`; a layout's row may also be `mb-bar` | `styles.class_unknown`, with the nearest name |
-| Text stands at 4.5:1 on its ground in the project's palette, light and dark. A colour alone is measured on the page's own grounds and on each ground the file gives a box. A ground must carry the core's own inks too, unless the rule ends on one run of text and sets its colour. A button, a change, a status or a chip takes both or neither | `styles.contrast`, with the role that passes |
-| At most `max_bytes` (default 64 KiB, from 8 to 256 KiB) | `styles.too_large` |
+| Text stands at 4.5:1 on its ground in the project's palette, light and dark. A colour alone is measured on the page's own grounds and on each ground the file gives a box. A ground must carry the core's own inks too, unless the rule ends on one run of text and sets its colour. A ground given in a state or a width is measured with the ink the element has at rest, and an ink with the ground it has at rest. `transparent` and `none` are the page's grounds. A selector that ends in `:is()`, `:where()` or `:has()` names a box. A button, a change, a status, a chip, or whatever `*` or a state alone finds, takes both or neither | `styles.contrast`, with the role that passes |
+| At most `max_bytes` (default 64 KiB, from 8 to 256 KiB), and 40 selectors and 60 declarations a rule | `styles.too_large` |
 
 The two tables are one list in the code, `styles_properties.yml` beside the kit's
 `components.yml`, so the check, `mb help styles` and the security review read the
@@ -533,6 +537,11 @@ value there beats an inherited one, and the element's own look still beats it. S
 page that uses no class, and a project with no file, look as they did. Under a
 ground that is not one of the page's quiet ones the element also gets the surface
 behind it.
+
+A sealed element also stands over what a neighbour paints: on a page with one of the
+file's classes, the served file gives it a place in front and at least the width
+of its longest word. Every alignment is served as a `safe` one, so a box too large
+for its place runs off the end of it and never back over the one before it.
 
 | Sealed | Why a reader relies on it |
 |---|---|
@@ -576,9 +585,14 @@ filters are chips here. Three things keep it:
    displayed, visible, opaque and unclipped, in its place, above what a
    neighbour paints, and as wide and high as its words need: no maximum or fixed
    size. Margin is 0, since spacing is the chip's padding and the row's gap. Line
-   height is 1.5, letter spacing normal, type never under 11 px, and no line runs
-   through the words. No pseudo-element adds text. The bar and its row stay a row as
-   wide as the page, so no chip is pushed off the window.
+   height is 1.5, letter spacing normal, type from 11 to 20 px (16 on a phone), and
+   no line runs through the words. No pseudo-element adds text. A value keeps room
+   for a few characters, and a name too long to leave it that ends in dots. The bar
+   and its row stay a row as wide as the page, which is never narrower than a chip,
+   and the chips start at its start at every width, so none is pushed off the
+   window. The build caps padding and margin at 16 px and gaps at 8 px on the bar and
+   all in it, so a value is not squeezed out and a bar that sticks does not fill the
+   window.
 3. **Ink and ground are two custom properties,** `--mb-chip-ink` and
    `--mb-chip-ground`, and the floor reads nothing else: `color` and a
    background on a chip do nothing. A rule that sets one of the two sets both,
@@ -1183,10 +1197,6 @@ here is: the rest of 2 and 5.**
 - **The public hooks carry `mb`:** `data-mb-page`, `data-mb-part`,
   `data-mb-row` and `data-mb-sealed`, since tables already use `data-part` and
   `data-row`.
-- **The body's columns go with slice 3.** It adds `in`, `class` and
-  `two_thirds` to the page schema, and the web app has to draw them.
-- **A project's layout can leave a part out of every row.** The web app puts it
-  last; `layouts.part_missing` has to refuse that before projects write layouts.
 - **`mb-bar` on a page that scrolls is not one slim bar.** Make it work or
   refuse it.
 

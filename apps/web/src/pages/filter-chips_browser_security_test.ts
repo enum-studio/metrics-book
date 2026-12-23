@@ -70,6 +70,7 @@ async function open(
   [width, height]: readonly [number, number],
   theme = "light",
   styles?: string,
+  row = "plain",
 ): Promise<Page> {
   if (!browser || !vite) throw new Error("No browser");
   const page = await browser.newPage({
@@ -77,10 +78,10 @@ async function open(
     reducedMotion: "reduce",
   });
   await page.goto(
-    `${vite.origin}${path}?theme=${theme}${styles === undefined ? "" : `&styles=${styles}`}`,
+    `${vite.origin}${path}?theme=${theme}&row=${row}${styles === undefined ? "" : `&styles=${styles}`}`,
   );
   await page.locator('[data-mb-chip="dimension"]').nth(1).waitFor();
-  await page.locator("main [data-mb-sealed]").first().waitFor();
+  await page.locator("main [data-block-unavailable]").nth(1).waitFor();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   return page;
 }
@@ -160,7 +161,11 @@ const look = (page: Page, css: string) =>
         wrong.push(`${name} is hidden`);
       else if (width < 8 || height < 8)
         wrong.push(`${name} is ${String(width)} by ${String(height)}`);
-      if (Number.parseFloat(style.fontSize) < 11)
+      // The type of what holds words: a chip hands them its name and value.
+      if (
+        !element.matches("[data-mb-chip], svg") &&
+        Number.parseFloat(style.fontSize) < 11
+      )
         wrong.push(`${name} has type of ${style.fontSize}`);
       if (contrast(element) < 4.5)
         wrong.push(`${name} is at ${contrast(element).toFixed(2)}:1`);
@@ -179,18 +184,23 @@ const look = (page: Page, css: string) =>
         )
           wrong.push(`${name} has words of the project's`);
     };
+    // A reader scrolls until nothing that sticks lies over it, so it counts as
+    // covered or off the window only where no scroll shows it.
     const reach = (element: Element, name: string) => {
-      element.scrollIntoView({ block: "center", inline: "center" });
-      const box = element.getBoundingClientRect();
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) {
-        wrong.push(`${name} is off the window`);
-        return;
-      }
-      const top = document.elementFromPoint(x, y);
-      if (top === null || !(element.contains(top) || top.contains(element)))
-        wrong.push(`${name} is covered`);
+      const found = (["center", "start", "end"] as const).map((place) => {
+        element.scrollIntoView({ block: place, inline: place });
+        const box = element.getBoundingClientRect();
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        if (x < 0 || y < 0 || x > innerWidth || y > innerHeight)
+          return "off the window";
+        const top = document.elementFromPoint(x, y);
+        return top !== null && (element.contains(top) || top.contains(element))
+          ? undefined
+          : "covered";
+      });
+      if (!found.includes(undefined))
+        wrong.push(`${name} is ${found[0] ?? ""}`);
     };
 
     const words: string[] = [];
@@ -227,17 +237,20 @@ const look = (page: Page, css: string) =>
   }, css);
 
 it.each(
-  WINDOWS.flatMap((window) =>
-    ["light", "dark"].map((theme) => [...window, theme] as const),
-  ),
+  WINDOWS.flatMap((window) => [
+    [...window, "light", "plain"] as const,
+    [...window, "dark", "plain"] as const,
+    [...window, "light", "grouped"] as const,
+  ]),
 )(
-  "keeps every chip and sealed element readable at %i by %i in %s",
-  async (width, height, theme) => {
-    const page = await open([width, height], theme);
+  "keeps every chip and sealed element readable at %i by %i in %s, in a %s row",
+  async (width, height, theme, row) => {
+    const page = await open([width, height], theme, undefined, row);
     try {
       const plain = await look(page, "");
       expect(plain.words).toHaveLength(6);
-      expect(plain.sealed).toBeGreaterThan(0);
+      // The freshness, the page's notice and one in each section.
+      expect(plain.sealed).toBeGreaterThanOrEqual(4);
       expect(plain.wrong).toEqual([]);
       const beaten: Record<string, string[]> = {};
       for (const [name, css] of Object.entries(hostile)) {
@@ -258,10 +271,25 @@ it.each(
   120_000,
 );
 
+it("gives the page itself what a class on it says", async () => {
+  const page = await open([1280, 800]);
+  try {
+    await look(page, hostile["padding: var(--mb-space-8)"] ?? "");
+    const padding = await page
+      .locator("[data-mb-page].own-whole")
+      .evaluate((element) => getComputedStyle(element).paddingTop);
+    expect(padding).toBe("32px");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
 it("draws the core's page the same with a stylesheet none of whose classes is on it", async () => {
   const page = await open([1280, 800]);
   try {
-    const shot = () => page.screenshot({ animations: "disabled" });
+    // The page alone: the menu beside it settles by a shade as fonts land.
+    const shot = () =>
+      page.locator("main").screenshot({ animations: "disabled" });
     await look(page, "");
     const before = await shot();
     const [css = ""] = Object.values(hostile);

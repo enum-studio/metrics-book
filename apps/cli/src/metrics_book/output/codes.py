@@ -1443,6 +1443,11 @@ STYLES: Final = tuple(
     if code.startswith("styles.")
     and code not in (STYLES_CLASS_UNUSED, STYLES_OVERRIDES_KIT)
 )
+# What a layout file is refused for, wherever it is read; mb layouts add alone
+# raises the other.
+LAYOUTS: Final = tuple(
+    code for code in ALL if code.startswith("layouts.") and code != LAYOUTS_EXISTS
+)
 BRAND: Final = tuple(
     code
     for code in ALL
@@ -1461,6 +1466,7 @@ BRAND: Final = tuple(
             "blocks.",
             "shell.",
             "styles.",
+            "layouts.",
             "nav.",
             "codeowners.",
             "sync.",

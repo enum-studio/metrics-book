@@ -99,6 +99,7 @@ def document(started: stack.Stack, **extra: object) -> dict[str, object]:
         codes.PROJECT_ASSIGNMENTS_RETIRED,
         *codes.BRAND,
         *codes.STYLES,
+        *codes.LAYOUTS,
         codes.SECRETS_CHECK,
         codes.SECRETS_REFUSED,
         *codes.CODEOWNERS_PARSE,

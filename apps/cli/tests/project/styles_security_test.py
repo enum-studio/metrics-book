@@ -7,12 +7,15 @@ import re
 from pathlib import Path
 
 import pytest
+from hostile_styles import HELD_BY_THE_FLOOR, TOGETHER
 
 from metrics_book.conventions.model import DEFAULTS
 from metrics_book.output.refusal import RefusalError
 from metrics_book.palettes.resolve import resolve
 from metrics_book.project.styles import (
     FILE,
+    MOST_DECLARATIONS,
+    MOST_SELECTORS,
     Use,
     allowed,
     built_styles,
@@ -24,7 +27,13 @@ from metrics_book.project.styles import (
     sheet_problems,
     table,
 )
-from metrics_book.project.styles_css import SEALED_VALUES, Problem, read, served
+from metrics_book.project.styles_css import (
+    SEALED_VALUES,
+    STANDING,
+    Problem,
+    read,
+    served,
+)
 
 PALETTE = resolve("bottle")
 
@@ -130,6 +139,36 @@ def test_a_file_within_the_rules_passes() -> None:
         ("border-width: 900px", "styles.value"),
         ("order: 999", "styles.value"),
         ("grid-column: 900", "styles.value"),
+        # Two boxes in one place: a column is a width, and a row is not given.
+        ("grid-column: 1 / -1", "styles.value"),
+        ("grid-column: 2", "styles.value"),
+        ("grid-column: span 2 / 3", "styles.value"),
+        ("grid-column-start: 1", "styles.value"),
+        ("grid-column-end: -1", "styles.value"),
+        ("grid-column: span 13", "styles.value"),
+        ("grid-row: 1", "styles.hides"),
+        ("grid-row: span 2", "styles.hides"),
+        ("grid-row-start: 1", "styles.hides"),
+        ("grid-row-end: 1", "styles.hides"),
+        ("grid-area: 1 / 1", "styles.hides"),
+        ("grid-template-areas: none", "styles.property"),
+        ("grid: none", "styles.property"),
+        # A box less high than its words, which the next one paints over.
+        ("min-block-size: 0", "styles.hides"),
+        ("min-height: 0", "styles.hides"),
+        ("aspect-ratio: 8 / 1", "styles.hides"),
+        ("flex-basis: 64px", "styles.value"),
+        ("flex: 0 0 64px", "styles.value"),
+        ("flex: 0 0 0%", "styles.value"),
+        ("flex: 0", "styles.value"),
+        ("flex-grow: 0", "styles.value"),
+        # What does not fit runs off the start, over what stands before it.
+        ("flex-direction: row-reverse", "styles.hides"),
+        ("flex-direction: column-reverse", "styles.hides"),
+        ("flex-direction: column", "styles.hides"),
+        ("flex-wrap: wrap-reverse", "styles.hides"),
+        ("flex-flow: row-reverse", "styles.hides"),
+        ("flex-flow: row wrap-reverse", "styles.value"),
         ("grid-template-columns: repeat(900, 640px)", "styles.value"),
         ("grid-auto-flow: column", "styles.value"),
         ("transition: all var(--mb-duration-short)", "styles.value"),
@@ -181,6 +220,8 @@ def test_each_declaration_outside_the_list_is_refused(
         (".\u0430 { padding: 0 }", "U+0430"),
         ("\ufeff.a { padding: 0 }", "U+FEFF"),
         (".a { padding: 0\u2028 }", "U+2028"),
+        ('.a [data-mb-row="\u0430"] { padding: 0 }', '"\u0430"] { padding: 0 }'),
+        ('.a [data-mb-row="\u00e9"] { padding: 0 }', '"\u00e9"] { padding: 0 }'),
         (".a { padding: 0\0 }", "U+0000"),
         ("</style><script>", "</style><script>"),
     ],
@@ -290,6 +331,116 @@ def test_text_is_measured_on_its_ground(css: str) -> None:
     assert {each.code for each in found} == {"styles.contrast"}
 
 
+# An ink that reads on the accent alone, and a rule that reads as it stands.
+_PAIR = "color: var(--mb-accent-ink); background: var(--mb-accent)"
+
+
+@pytest.mark.parametrize(
+    "css",
+    [
+        # A ground that is there on paper or under the pointer alone.
+        ".a p { color: var(--mb-accent-ink) } "
+        "@media print { .a p { background: var(--mb-accent) } }",
+        ".a p { color: var(--mb-accent-ink) } "
+        ".a p:hover { background: var(--mb-accent) }",
+        # A ground taken away again: at rest, under the pointer, on a phone.
+        ".a p { color: var(--mb-accent-ink); background: transparent }",
+        f".a p {{ {_PAIR} }} .a p {{ background: transparent }}",
+        f".a p {{ {_PAIR} }} .a p:hover {{ background: transparent }}",
+        f".a p {{ {_PAIR} }} .a p:hover {{ background: none }}",
+        f".a p {{ {_PAIR} }} "
+        "@media (width < 640px) { .a p { background-color: transparent } }",
+        # A state or a width that keeps the ink, or the ground, of the other.
+        f".a p {{ {_PAIR} }} .a p:hover {{ background: var(--mb-sunken) }}",
+        f".a p {{ {_PAIR} }} .a p:hover {{ color: var(--mb-ink) }}",
+        f".a p {{ {_PAIR} }} .a p:hover {{ color: inherit }}",
+        f"@media (width < 640px) {{ .a p {{ {_PAIR} }} }} "
+        ".a p:hover { color: var(--mb-ink) }",
+        # What the brackets hold is not what the selector ends on.
+        f".a:is(:not(b), :not(a) p) {{ {_PAIR} }}",
+        f".a :is(p, div) {{ {_PAIR} }}",
+        f".a :where(p) {{ {_PAIR} }}",
+        f".a p:has(> b) {{ {_PAIR} }}",
+        # A button found by another name.
+        ".a :is(.mb-button, p) { color: var(--mb-ink) }",
+        ".a * { color: var(--mb-ink) }",
+        '.a [aria-pressed="true"] { color: var(--mb-ink) }',
+        ".a :first-child { background: var(--mb-sunken) }",
+    ],
+)
+def test_no_state_width_or_bracket_hides_an_ink_from_its_ground(css: str) -> None:
+    found = problems(css)
+    assert found
+    assert {each.code for each in found} == {"styles.contrast"}
+
+
+@pytest.mark.parametrize(
+    "css",
+    [
+        f".a p {{ {_PAIR} }} .a p:hover {{ color: var(--mb-ink); "
+        "background: var(--mb-sunken) }",
+        ".a p { color: var(--mb-ink-muted) } .a p:hover { color: var(--mb-ink) }",
+        ".a { background: var(--mb-sunken) } .a:hover { background: transparent }",
+        '.a [data-mb-part="title"] { color: var(--mb-ink-secondary) }',
+        f".a .mb-button {{ {_PAIR} }} .a .mb-button:hover {{ "
+        "color: var(--mb-ink); background: var(--mb-sunken) }",
+    ],
+)
+def test_a_state_with_a_pair_of_its_own_passes(css: str) -> None:
+    assert problems(css) == []
+
+
+def test_a_file_that_takes_long_to_measure_is_refused_quickly() -> None:
+    nested = "minmax(" * 5_000 + "0" + ", 1fr)" * 5_000
+    assert only(f".a {{ grid-template-columns: {nested} }}").code == "styles.value"
+    many = ", ".join(f".a{i}" for i in range(MOST_SELECTORS + 1))
+    assert only(f"{many} {{ padding: 0 }}").code == "styles.too_large"
+    long = "color: var(--mb-ink);" * (MOST_DECLARATIONS + 1)
+    assert only(f".a {{ {long} }}").code == "styles.too_large"
+
+
+def test_no_stylesheet_of_several_properties_together_passes() -> None:
+    """The sheets the browser test loads unchecked, by name."""
+    passed = {
+        name
+        for name, css in TOGETHER.items()
+        if not [each for each in problems(css) if each.code != "styles.contrast"]
+    }
+    # The floor alone holds against these: each part of them is allowed.
+    assert passed == HELD_BY_THE_FLOOR
+
+
+def test_an_alignment_never_pushes_a_box_off_the_start() -> None:
+    css = served(
+        read(
+            ".a { justify-content: flex-end; place-items: center end; "
+            "align-self: safe center; justify-items: stretch; text-align: end }"
+        ).rules
+    )
+    assert (
+        ".own-a:where(:scope, :scope *) { justify-content: safe flex-end; "
+        "place-items: safe center safe end; align-self: safe center; "
+        "justify-items: stretch; text-align: end; }"
+    ) in css
+
+
+def test_the_filters_bar_takes_no_more_spacing_than_it_has_room_for() -> None:
+    css = served(read(".a > b { padding: 0 var(--mb-space-8); gap: 0 }").rules)
+    assert (
+        ".own-a:where(:scope, :scope *) > b"
+        ':is([data-mb-part="filters"], [data-mb-part="filters"] *) '
+        "{ padding: 0 min(var(--mb-space-8), var(--mb-space-4)); gap: 0; }"
+    ) in css
+
+
+def test_a_sealed_element_stands_over_its_neighbours() -> None:
+    css = served(read(".a { padding: 0 } .b p { gap: 0 }").rules)
+    base = css.split("@layer project {")[0]
+    assert STANDING.format(classes=".own-a, .own-b") in base
+    # Nothing of the project's on the page, nothing said about it.
+    assert "position" not in served([])
+
+
 def test_contrast_is_measured_in_each_mode_the_project_has() -> None:
     css = ".a { color: var(--mb-better) }"
     assert problems(css) == []
@@ -311,7 +462,8 @@ def test_the_served_copy_is_written_from_what_was_read() -> None:
     for line in inside.removesuffix("}\n}\n").splitlines():
         rule = re.sub(r"^@media [^{]+ \{ ", "", line)
         assert rule.startswith(".own-")
-    assert ".own-aside > .mb-table {" in css
+    # The page is the scope's root and takes a class too.
+    assert ".own-aside:where(:scope, :scope *) > .mb-table {" in css
 
 
 def test_a_sealed_element_takes_nothing_from_a_class_on_its_parent() -> None:

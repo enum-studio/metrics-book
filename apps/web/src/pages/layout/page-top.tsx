@@ -59,8 +59,6 @@ export type TopParts = {
   freshness?: ReactNode;
   /** `onBar`: they stand in the filters' own row; `member`: that one alone. */
   actions?: (onBar: boolean, member?: Member) => ReactNode;
-  /** The buttons there is something to draw for; all of them where left out. */
-  members?: ReadonlySet<Member> | undefined;
   /** With the tabs' own row, where that is not the title's. */
   tabs?: ((row: DrawnRow | undefined) => ReactNode) | undefined;
 };
@@ -173,10 +171,7 @@ export function PageTop({
     freshness: Boolean(parts.freshness),
     actions: parts.actions !== undefined,
     ...(Object.fromEntries(
-      MEMBERS.map((member) => [
-        member,
-        parts.actions !== undefined && (parts.members?.has(member) ?? true),
-      ]),
+      MEMBERS.map((member) => [member, parts.actions !== undefined]),
     ) as Record<Member, boolean>),
     // They stand under the sections or in a sheet, never in a row.
     questions: false,

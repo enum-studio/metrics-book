@@ -26,8 +26,11 @@ import { viewsQuery } from "./views";
 /*
  * A page whose bar holds each kind of filter chip, with a class of a project on
  * every place that takes one and numbers that are late, drawn by the app's own
- * router from answers already in the cache. `?styles=` gives the shell's answer
- * a project stylesheet. filter-chips_browser_security_test.ts serves it.
+ * router from answers already in the cache. Each section's first block is one
+ * nothing answers, so a sealed notice stands beside a neighbour with the same
+ * class. `?styles=` gives the shell's answer a project stylesheet, and
+ * `?row=grouped` puts the filters beside the title, in a row of boxes.
+ * filter-chips_browser_security_test.ts serves it.
  */
 const ASKED = new URLSearchParams(location.search);
 const PATH = "sales/overview";
@@ -76,6 +79,18 @@ const SHELL: Shell = {
 const layout = structuredClone(STANDARD_LAYOUT);
 for (const width of Object.values(layout.widths)) {
   width.settings.filters.class = ["quiet-filters"];
+  if (ASKED.get("row") === "grouped")
+    width.top = [
+      {
+        row: "heading",
+        sticky: false,
+        scroll: "wrap",
+        class: [],
+        start: ["title", "filters"],
+        middle: [],
+        end: ["freshness", "actions"],
+      },
+    ];
   for (const row of width.top) row.class = [...row.class, "toned"];
 }
 const PAGE: Page = {
@@ -101,18 +116,29 @@ const PAGE: Page = {
       },
     ],
   },
-  sections: ["Where we landed", "Why"].map((title) => ({
-    title,
-    class: ["summary-panel"],
-    blocks: [
-      {
-        prose: {
-          text: "Orders rose in the north. ".repeat(40),
-          class: ["headline"],
+  sections: ["Where we landed", "Why"].map(
+    (title): Page["sections"][number] => ({
+      title,
+      class: ["summary-panel"],
+      blocks: [
+        // Nothing answers its read, so a sealed notice stands in its place.
+        {
+          trend: {
+            metrics: [{ metric: "net_sales", dataset: "shop" }],
+            width: "half",
+            class: ["headline"],
+          },
         },
-      },
-    ],
-  })),
+        {
+          prose: {
+            text: "Orders rose in the north. ".repeat(40),
+            width: "half",
+            class: ["headline"],
+          },
+        },
+      ],
+    }),
+  ),
   exports: ["present", "pdf"],
   csv: true,
 };

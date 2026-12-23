@@ -46,14 +46,19 @@ slim bar. No other kit class can be given with `class:`.
   (`mb help kit`), and a colour is a palette role on a property that takes it.
 - Text stands at 4.5:1 on its ground, light and dark, in the project's
   palette. A ground must carry the core's own inks too, unless the rule names one
-  run of text and sets its colour. A rule for a button, a change or a status that
-  sets a ground or an ink sets both.
+  run of text and sets its colour. A colour with no ground in its own rule is
+  measured on the page's, and a state or a width with what the element has at rest.
+  A rule for a button, a change, a status, or whatever `*` finds, that sets a ground
+  or an ink sets both.
+- A box takes `grid-column: span N`, never a row or a line of its own, and is as
+  high as what it holds.
 - `@media` is `print`, `(width < 640px)`, `(width < 1024px)`, `(width >= 1024px)`. No other
   at-rule.
 - No `!important`, `calc()`, `min()`, `max()`, `clamp()`, `url()`, fallback in
   `var()`, custom property of your own, rule inside a rule, or backslash. A
   character outside plain ASCII stands only in a comment.
-- At most `styles.max_bytes` of `conventions.yml`, 64 KiB unless you raise it.
+- At most `styles.max_bytes` of `conventions.yml`, 64 KiB unless you raise it, and
+  40 selectors and 60 declarations a rule.
 
 The core serves the file as it read it, comments left out, to pages and their
 exports alone. It never reaches the menu, the sign-in page or what is sealed: a
@@ -64,7 +69,8 @@ figure's `where` words, dialogs, and the buttons that step through a presentatio
 
 A chip takes a border, corners, padding, a font and an icon size. Its ink and
 ground are two properties, and a rule that sets one sets both. `color` and
-`background` do nothing on a chip, and no rule can hide, move or shrink one.
+`background` do nothing on a chip, and no rule can hide, move or shrink one. The
+filters' bar and all in it take up to 16 px of padding and 8 px of gap.
 `+ Filter` and Clear filters are chips too.
 
 ```css
@@ -159,25 +165,24 @@ No other name of the core's markup is a contract, and `mb check` refuses it.
 - `inline-size`: auto; min-content; max-content; fit-content; 64px to 1440px; 4rem to 90rem; 10ch to 120ch; 25% to 100%
 - `max-inline-size`: none; max-content; fit-content; 64px to 1440px; 4rem to 90rem; 10ch to 120ch; 25% to 100%
 - `min-inline-size`: 0; auto; min-content; max-content; fit-content; 0px to 640px; 0rem to 40rem; 0ch to 60ch; 0% to 100%
-- `min-block-size`: 0; auto; 0px to 320px; 0rem to 20rem
-- `aspect-ratio`: a ratio from 1 / 1 to 8 / 1; auto
 - `box-sizing`: border-box; content-box
 
 ### Arranging inside a box
 
 - `display`: block; inline; inline-block; flow-root; flex; inline-flex; grid; inline-grid; list-item; table; inline-table; table-row; table-cell
-- `flex`: one to three values such as 1 1 auto; none; auto; initial
-- `flex-grow`, `flex-shrink`: 0 to 12
-- `flex-basis`: auto; min-content; max-content; fit-content; 64px to 1440px; 4rem to 90rem; 10ch to 120ch; 25% to 100%
-- `flex-direction`: row; column; row-reverse; column-reverse
-- `flex-wrap`: wrap; nowrap; wrap-reverse
-- `flex-flow`: row; column; row-reverse; column-reverse; wrap; nowrap; wrap-reverse; up to 2 of them
+- `flex`: a growth of 1 to 12, a shrink and a basis that flex-basis takes, or 0%, such as 1 1 auto; none; auto; initial
+- `flex-grow`: 1 to 12
+- `flex-shrink`: 0 to 12
+- `flex-basis`: auto; min-content; max-content; fit-content
+- `flex-direction`: row
+- `flex-wrap`: wrap; nowrap
+- `flex-flow`: row; wrap; nowrap; up to 2 of them
 - `grid-template-columns`: tracks such as 1fr 2fr, repeat(2, 1fr) or minmax(0, 1fr), up to 12, and fixed ones up to 960px together; none
 - `grid-template-rows`: none; auto; min-content; max-content; up to 6 of them
 - `grid-auto-columns`: tracks such as 1fr 2fr, repeat(2, 1fr) or minmax(0, 1fr), up to 12, and fixed ones up to 960px together
 - `grid-auto-rows`: auto; min-content; max-content
 - `grid-auto-flow`: row; dense; up to 2 of them
-- `grid-column`, `grid-row`, `grid-column-start`, `grid-column-end`, `grid-row-start`, `grid-row-end`: a line from 1 to 13, -1, span N or two with /
+- `grid-column`, `grid-column-start`, `grid-column-end`: span N, from 1 to 12; auto
 - `order`: -12 to 12
 - `align-items`, `justify-items`, `place-items`: normal; stretch; start; end; center; baseline; flex-start; flex-end; self-start; self-end; first; last; safe; up to 2 of them
 - `align-self`, `justify-self`, `place-self`: auto; normal; stretch; start; end; center; baseline; flex-start; flex-end; self-start; self-end; first; last; safe; up to 2 of them
@@ -213,7 +218,9 @@ No other name of the core's markup is a contract, and `mb check` refuses it.
 - `visibility`, `display: none`, `display: contents`, `display: table-column`, `display: table-column-group`: hides a part or a block. Use a width's stack or top in the layout, or the part's option, such as counts: hidden.
 - `position: sticky`: a second sticky thing can cover the first. Set sticky: true on the layout's row or column.
 - `position`, `inset*`, `top`, `right`, `bottom`, `left`, `z-index`, `float`: can lie over another part. Place it in a row's start, middle or end, or in a column of the layout's body.
-- `block-size`, `max-block-size`, `height`, `max-height`: text that does not fit is drawn over what follows. Use min-block-size or aspect-ratio, or the layout's body scroll: block.
+- `block-size`, `max-block-size`, `min-block-size`, `height`, `max-height`, `min-height`, `aspect-ratio`: can make a box less high than its words, which are then drawn over what follows. Use padding, or the layout's body scroll: block.
+- `grid-row*`, `grid-area`: can put two boxes in one place. Use order, or grid-column span N.
+- `flex-direction: column`, `flex-direction: row-reverse`, `flex-direction: column-reverse`, `flex-wrap: wrap-reverse`, `flex-flow: column`, `flex-flow: row-reverse`, `flex-flow: column-reverse`, `flex-flow: wrap-reverse`: can run what does not fit off the page or over what stands before it. Use display: grid to stack, and order to change the order.
 - `overflow`, `overflow-x`, `overflow-y`, `overflow-block`, `overflow-inline`, `overflow-clip-margin`, `contain`, `content-visibility`, `text-overflow`, `line-clamp`, `-webkit-line-clamp`: cuts off what does not fit. Use the layout body's scroll, or the row's scroll: sideways.
 - `opacity`, `filter`, `backdrop-filter`, `mix-blend-mode`, `background-blend-mode`: fades or blends text below its measured contrast. Use a palette role for the colour, such as color var(--mb-ink-muted).
 - `transform*`, `translate`, `scale`, `rotate`, `zoom`, `text-indent`, `offset*`, `perspective*`: moves a box off where the layout put it. Use the layout's rows and columns, or order.
