@@ -14,6 +14,7 @@ from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.project import STACK_FILE
 from metrics_book.project.metric_values import FILE as METRIC_VALUES_FILE
+from metrics_book.project.policy_tags import POLICY_TAGS_FILE
 from metrics_book.project.slack_channels import an_alert_names_a_channel
 from metrics_book.project.writes import WRITE_FOLDERS
 from metrics_book.semantic_roots import (
@@ -33,6 +34,9 @@ def is_semantic_input(path: Path) -> bool:
         return path.suffix == ".yml"
     if root is not None and path.is_relative_to(root.parent / "access/policies"):
         return path.suffix in (".yaml", ".yml", ".json")
+    if root is not None and path == root.parent / POLICY_TAGS_FILE:
+        # An action's result names the tags its columns carry.
+        return True
     if (
         root is not None
         and path.parent.parent == root.parent

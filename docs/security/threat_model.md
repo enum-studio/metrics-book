@@ -12691,7 +12691,7 @@ B7's sender now accepts a deployed connection operation as well as a reviewed
 sync adapter. It re-reads the exact allow entry at binding; callers cannot
 substitute an origin, method, path or header. Path substitutions are scalar and
 percent-encoded, and `{entity_key}` is always the authorised row's key: no field
-may take that name. POST and DELETE are admitted only for a declared action;
+may take that name. GET, POST and DELETE are admitted only for a declared action;
 the sync descriptor remains restricted to idempotent PUT/PATCH. Both use the
 same vetted DNS, checked-address TLS dial, no-redirect policy, five-second
 deadline and 32 KiB request/64 KiB response bounds.
@@ -12728,6 +12728,20 @@ bound by a digest of them, the origin, method and path, which `mb build` puts
 in the page catalog and the child recomputes; neither holds a secret value.
 A secret URL or a query key is a bearer credential in a request line, so the
 destination's logs hold it. `mb check` warns about the second.
+
+**An action's file says what it does, and the child holds it to that.** Right before the
+call `DeclaredAction.operation` reads the deployed `actions/<name>.yml` and refuses an
+operation outside its `uses`, on whichever connection, and for `does: read` any that does
+not read (a GET, or a POST with `reads: true`). It does not trust that `mb check` ran.
+The child also refuses a create that names a row and an update that names none. An
+action that declares a `result` gets the body of a 2xx answer inside the child only:
+`action_result.py` keeps the declared columns in their types, at most 1,000 rows and
+1 MiB, and takes out the run's secrets, its token, the header values made from them and
+their base64 and URL-encoded forms. An answer that breaks a rule is refused whole, and
+the reason names no value. The database cannot keep a result yet, and the api serves no
+create, read, result or `within` until it checks them, so none of this reaches a person
+today. What remains: `reads: true` over a call that writes is a reviewed file's mistake.
+Proofs: `action_kinds_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`.
 
 **The boundary moved on 23 December 2026: the action child may make one request
 before its send, to the token address its connection declares.**

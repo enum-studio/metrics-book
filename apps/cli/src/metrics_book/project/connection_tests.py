@@ -257,7 +257,7 @@ def _sent(
             sent["token_request"] |= _with_claims({"form": form})
         token = operation.read_token(secrets, json.dumps(case["token_answer"]).encode())
         shown = {**shown, token: "{token}"}
-    body = "" if operation.method == "DELETE" else case.get("body", "")
+    body = "" if operation.method in ("GET", "DELETE") else case.get("body", "")
     target, headers = operation.request(
         secrets,
         body.encode(),

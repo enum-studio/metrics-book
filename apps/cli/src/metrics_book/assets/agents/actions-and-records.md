@@ -44,6 +44,14 @@ refresh token, or a body signature. `mb help connections` has each with an
 example. Write `tests/connections/<name>.yml` with made-up secrets and run
 `mb connections test <name>`, which sends nothing. `headers` are public and
 may hold `{send_id}`. A path may hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
+An action on a connection says what it does with `does`: `create`, `read`, `update` or
+`delete`. Left out, a `DELETE` operation is `delete` and any other is `update`. A `read`
+uses only a `GET`, or a `POST` with `reads: true` in the connection
+(`actions.read_writes`). A `create`, or a `read` without an `entity`, starts from no row, so a
+field says `within: <assigned value>` or the action says `unscoped: <why>`
+(`actions.unscoped`). `uses` lists every operation it may call, and `result` declares the
+table it gives back. `mb help actions` has each with an example. Creates, reads, results
+and `within` are checked and not run yet.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.
@@ -163,7 +171,8 @@ first 100 keys, and names unpublished types as not checked.
 
 ### Declared actions
 
-`mb actions list --json` reads local action declarations.
+`mb actions list --json` reads local action declarations, with what each does, starts
+from and may call.
 `mb actions run NAME --entity-key KEY --field name=value --json` runs one
 through the API with your own sign-in. For an annotation action, supply
 `--metric METRIC --from YYYY-MM-DD --field text=NOTE`, where METRIC is the bare

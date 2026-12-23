@@ -8,11 +8,23 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import psycopg
 
 from metrics_book.project import ProjectError
-from metrics_book.project.connection_operations import load_connection_operation
+from metrics_book.project.action_kinds import (
+    ActionCallRefusedError,
+    DeclaredAction,
+    load_declared_action,
+)
+from metrics_book.project.connection_operations import ConnectionOperation
+from metrics_book_runner.action_result import (
+    ResultRefusedError,
+    ResultTooLargeError,
+    read_result,
+)
+from metrics_book_runner.credential_forms import credential_forms
 from metrics_book_runner.records import Connection
 from metrics_book_runner.sync_sender import SyncSender
 
@@ -60,22 +72,30 @@ def deliver_pending(
         raise ValueError("action_requires_autocommit")
     row = connection.execute(
         "select connection,operation,body_digest,body,entity_key,fields,"
-        "operation_digest "
+        "operation_digest,action "
         "from public.action_send_pending where id=%s",
         (send_id,),
     ).fetchone()
     if row is None:
         return False
-    name, operation, digest, body, entity_key, fields, operation_digest = row
+    name, operation, digest, body, entity_key, fields, operation_digest, action = row
     if not all(
-        isinstance(value, str) for value in (name, operation, digest, body, entity_key)
+        isinstance(value, str) for value in (name, operation, digest, body, action)
     ):
+        raise ValueError("action_send_row")
+    # NULL is how the api says that the person started from no row.
+    if entity_key is not None and not isinstance(entity_key, str):
         raise ValueError("action_send_row")
     if not isinstance(fields, dict):
         raise ValueError("action_send_fields")
-    descriptor = None
+    declared: DeclaredAction | None = None
+    descriptor: ConnectionOperation | None = None
+    allowed = True
     try:
-        descriptor = load_connection_operation(root, name, operation)
+        declared = load_declared_action(root, action)
+        descriptor = declared.operation(name, operation)
+    except ActionCallRefusedError:
+        allowed = False
     except (ValueError, ProjectError):
         descriptor = None
     taken = connection.execute(
@@ -91,43 +111,79 @@ def deliver_pending(
     if taken is None or taken[0] is None:
         return False
     reason: str | None = "sender_failed"
+    result: dict[str, list[dict[str, Any]]] | None = None
     try:
         raw = body.encode("utf-8")
-        if descriptor is None or descriptor.digest != operation_digest:
+        if not allowed:
+            reason = "request_refused"
+        elif (
+            declared is None
+            or descriptor is None
+            or descriptor.digest != operation_digest
+        ):
             reason = "connection_changed"
+        elif declared.from_nothing == bool(entity_key):
+            # A row where the action takes none, or none where it needs one.
+            reason = "request_refused"
         elif hashlib.sha256(raw).hexdigest() != digest or len(raw) > 32768:
             reason = "request_refused"
         else:
             secrets = {name: credentials[name] for name in descriptor.secret_names}
             if not all(secrets.values()):
                 raise ValueError("action_credential_missing")
-            result = asyncio.run(
+            answers: list[tuple[bytes, tuple[str, ...]]] = []
+            sent = asyncio.run(
                 SyncSender(descriptor, descriptor.origin).send(
-                    entity_key,
-                    # An action without a handler deletes by path alone.
-                    b"" if descriptor.method == "DELETE" else raw,
+                    entity_key or "",
+                    # An action without a handler gets and deletes by path alone.
+                    b"" if descriptor.method in ("GET", "DELETE") else raw,
                     "",
                     # Last, so no typed field replaces the key that was authorised.
                     fields={**fields, "entity_key": entity_key},
                     secrets=secrets,
                     send_id=send_id,
                     deadline=deadline,
+                    answered=lambda *answer: answers.append(answer),
                 )
             )
-            reason = _FAILURES[result.reason]
-            if result.began and result.reason in ("network", "timeout", "invalid"):
+            reason = _FAILURES[sent.reason]
+            if (
+                sent.began
+                and sent.reason in ("network", "timeout", "invalid")
+                and not descriptor.reads
+            ):
                 # The answer is lost or does not read, not the request: a repeat
                 # could write twice.
                 reason = "sender_failed"
+            if reason is None and declared.result:
+                [(answer, carried)] = answers
+                try:
+                    result = read_result(
+                        declared.result[0],
+                        answer,
+                        [form for value in carried for form in credential_forms(value)],
+                    )
+                except ResultTooLargeError:
+                    reason = "response_too_large"
+                except ResultRefusedError:
+                    reason = "sender_failed"
     except (ValueError, KeyError, ProjectError):
         reason = "connection_changed"
     except Exception:
         # Neither driver errors nor reflected peer data are safe run evidence.
         reason = "sender_failed"
-    connection.execute(
-        "select public.action_send_finish(%s,%s,%s)",
-        (send_id, "done" if reason is None else "failed", reason),
-    )
+    if result is None:
+        connection.execute(
+            "select public.action_send_finish(%s,%s,%s)",
+            (send_id, "done" if reason is None else "failed", reason),
+        )
+    else:
+        # The api hands over no action with a result before it can keep one. Until
+        # then this has no function to call, and the send fails rather than lose it.
+        connection.execute(
+            "select public.action_send_finish(%s,'done',null,%s::jsonb)",
+            (send_id, json.dumps(result, ensure_ascii=False)),
+        )
     return True
 
 

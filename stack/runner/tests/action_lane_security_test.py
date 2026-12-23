@@ -36,6 +36,22 @@ from metrics_book_runner.records import Connection
 __all__ = ["dial", "https", "transport"]
 
 
+def declare_action(root: Path, **changes: object) -> None:
+    """The action every send here is queued for, as the lane reads it."""
+    action = {
+        "label": "Create task",
+        "entity": "fixture.entity",
+        "fields": [{"name": "note", "type": "text", "max": 100}],
+        "target": {"connection": "crm", "operation": "create_task"},
+        "roles": ["admin"],
+        **changes,
+    }
+    (root / "actions").mkdir(exist_ok=True)
+    (root / "actions/create_task.yml").write_text(
+        yaml.safe_dump({k: v for k, v in action.items() if v is not None})
+    )
+
+
 def operation_project(root: Path, method: str = "POST") -> Path:
     root = write_project(root)
     (root / "connections").mkdir(exist_ok=True)
@@ -55,6 +71,7 @@ def operation_project(root: Path, method: str = "POST") -> Path:
             }
         )
     )
+    declare_action(root)
     entries = yaml.safe_load((root / "secrets.yml").read_text())
     entries.append(
         {
@@ -218,7 +235,10 @@ def test_connection_credential_only_reaches_its_action(tmp_path: Path) -> None:
 
 
 def enqueue(
-    connection: Connection, digest: str, fields: dict[str, str] | None = None
+    connection: Connection,
+    digest: str,
+    fields: dict[str, str] | None = None,
+    entity_key: str | None = "entity",
 ) -> str:
     fields = fields or {"note": "hello"}
     row = connection.execute(
@@ -228,7 +248,7 @@ def enqueue(
             "create_task",
             "crm",
             "create_task",
-            "entity",
+            entity_key,
             json.dumps(fields),
             "person",
             "action_fixture",

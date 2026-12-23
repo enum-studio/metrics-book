@@ -9,7 +9,7 @@ import hashlib
 import hmac
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -321,6 +321,11 @@ def connection_problems(
     return found
 
 
+def operation_reads(entry: Mapping[str, Any]) -> bool:
+    """Whether calling a declared operation changes nothing at the service."""
+    return entry["method"] == "GET" or entry.get("reads") is True
+
+
 def operation_digest(document: Mapping[str, Any], entry: Mapping[str, Any]) -> str:
     """What a queued send is bound to: any change to it sends nothing.
 
@@ -382,6 +387,8 @@ class ConnectionOperation:
     # The declared auth and headers as JSON, so two readings compare equal.
     scheme: str
     digest: str
+    # Outside the digest: the sender asks the deployed file at each call.
+    reads: bool
 
     def target(self, fields: dict[str, object]) -> str:
         def substitute(match: re.Match[str]) -> str:
@@ -486,6 +493,29 @@ class ConnectionOperation:
         auth = json.loads(self.scheme)["auth"]
         return token_request(auth, secrets, send_id=send_id, timestamp=timestamp)
 
+    def sent_credentials(
+        self,
+        secrets: Mapping[str, str],
+        target: str,
+        headers: Iterable[tuple[str, str]],
+        token: str | None,
+    ) -> tuple[str, ...]:
+        """What an answer could repeat of this request that must stay here: the
+        secrets, the token, and what was made of them."""
+        auth = json.loads(self.scheme)["auth"] or {}
+        found = [*secrets.values(), *([token] if token else [])]
+        method = token_method(auth)
+        made = {"Authorization": "Basic "} if "basic" in auth else {}
+        if method is not None:
+            header, prefix = token_header(method[1])
+            made[header] = prefix
+        found += [
+            value.removeprefix(made[name]) for name, value in headers if name in made
+        ]
+        if "url" in auth:
+            found.append(target)
+        return tuple(found)
+
     def read_token(self, secrets: Mapping[str, str], answer: bytes) -> str:
         return read_token(json.loads(self.scheme)["auth"], secrets, answer)
 
@@ -532,6 +562,7 @@ def load_connection_operation(
             sort_keys=True,
         ),
         operation_digest(document, entry),
+        operation_reads(entry),
     )
 
 

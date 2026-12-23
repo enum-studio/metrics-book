@@ -1,9 +1,6 @@
 """What a job gets to run its work: JobContext, StepResult and StepFailed."""
 
-import base64
-import binascii
 import codecs
-import json
 import os
 import re
 import resource
@@ -26,6 +23,7 @@ from metrics_book.project.pipelines import PSEUDONYMIZE_KEY
 from metrics_book.secrets import load_manifest, redact
 from metrics_book.secrets.manifest import SYNC_DESTINATION_NAME
 from metrics_book_runner import records, step_memory
+from metrics_book_runner.credential_forms import credential_forms
 from metrics_book_runner.descendants import (
     DescendantsSurvived,
     refuse_after_failure,
@@ -243,44 +241,6 @@ class ConcurrentStepError(RuntimeError):
         super().__init__("concurrent_run_step: a job runs one step at a time")
 
 
-def _credential_parts(value: str) -> tuple[str, ...]:
-    pending = deque([value])
-    parts: dict[str, None] = {}
-    while pending:
-        part = pending.popleft()
-        if part in parts:
-            continue
-        parts[part] = None
-        try:
-            document = json.loads(part)
-        except ValueError:
-            document = None  # An opaque secret still needs whole-value redaction.
-        if isinstance(document, dict):
-            pending.extend(
-                field
-                for name in ("private_key", "private_key_id", "client_email")
-                if isinstance(field := document.get(name), str) and field
-            )
-        if part.lstrip().startswith("-----BEGIN "):
-            pem = part.replace(r"\r\n", "\n").replace(r"\n", "\n").replace("\r\n", "\n")
-            pending.append(pem)
-            body = re.search(
-                r"-----BEGIN ([A-Z0-9 ]+)-----(.*?)-----END \1-----", pem, re.DOTALL
-            )
-            if body:
-                pending.append("".join(body[2].split()))
-        try:
-            encoded = "".join(part.split()).encode("ascii")
-            decoded = base64.b64decode(
-                encoded + b"=" * (-len(encoded) % 4), altchars=b"-_", validate=True
-            ).decode("utf-8")
-        except (binascii.Error, UnicodeError):
-            continue  # Opaque values are not necessarily base64 text.
-        if decoded:
-            pending.append(decoded)
-    return tuple(parts)
-
-
 def secret_values(project: Project, environ: Mapping[str, str]) -> tuple[str, ...]:
     """Declared secret values and credential parts in known output encodings."""
     manifest = load_manifest(project.root)
@@ -289,24 +249,7 @@ def secret_values(project: Project, environ: Mapping[str, str]) -> tuple[str, ..
         value = environ.get(secret.name)
         if not value:
             continue
-        for part in _credential_parts(value):
-            values.append(part)
-            if part != value:
-                values.append(json.dumps(part)[1:-1])
-            minimum = 4 if part.lstrip().startswith("-----BEGIN ") else 16
-            values.extend(line for line in part.splitlines() if len(line) >= minimum)
-            forms = [part]
-            for encode in (base64.b64encode, base64.urlsafe_b64encode):
-                encoded = encode(part.encode()).decode()
-                forms.extend((encoded, encoded.rstrip("=")))
-            for form in forms:
-                values.append(form)
-                values.extend(
-                    form[i : i + width]
-                    for width in (64, 76)
-                    for i in range(0, len(form), width)
-                    if len(form[i : i + width]) >= 4
-                )
+        values.extend(credential_forms(value))
     return tuple(dict.fromkeys(values))
 
 

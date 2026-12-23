@@ -391,9 +391,11 @@ class SyncSender:
         secrets: Mapping[str, str] | None = None,
         send_id: str = "",
         deadline: float | None = None,
+        answered: Callable[[bytes, tuple[str, ...]], None] | None = None,
     ) -> SendResult:
         """`deadline` is when time.monotonic() ends the caller: nothing begins that
-        could still run then."""
+        could still run then. `answered` is for an action that declares a result: it
+        takes a successful body and the credentials that body could repeat."""
         started = time.monotonic()
 
         def before_send() -> float:
@@ -410,6 +412,7 @@ class SyncSender:
         try:
             timestamp = int(time.time())
             token: str | None = None
+            carried: tuple[str, ...] = ()
             if isinstance(self._descriptor, ConnectionOperation) and secrets:
                 if len(body) > 32768:
                     raise _RefusedError("too_large")
@@ -445,6 +448,9 @@ class SyncSender:
                                 timestamp=timestamp,
                                 token=token,
                             )
+                            carried = self._descriptor.sent_credentials(
+                                secrets, target, authentication, token
+                            )
                     except (ValueError, KeyError):
                         raise _RefusedError("invalid") from None
                     # A secret may expand to base64 beyond its own bound.
@@ -458,7 +464,7 @@ class SyncSender:
                         if isinstance(self._descriptor, NotificationOperation)
                         else self._descriptor.path.replace("{key}", quote(key, safe=""))
                     )
-                # A DELETE without a body is framed without one.
+                # A GET or a DELETE without a body is framed without one.
                 framing = [
                     (
                         "Content-Type",
@@ -468,7 +474,7 @@ class SyncSender:
                     ),
                     ("Content-Length", str(len(body))),
                 ]
-                if not body and self._descriptor.method == "DELETE":
+                if not body and self._descriptor.method in ("GET", "DELETE"):
                     framing = []
                 await _exchange(
                     answer,
@@ -480,6 +486,8 @@ class SyncSender:
                 )
                 if acknowledge is not None:
                     await _thread_call(lambda: acknowledge(answer.body), "callback")
+                if answered is not None:
+                    answered(answer.body, carried)
         except _RefusedError as error:
             reason = error.reason
         except TimeoutError:

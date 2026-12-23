@@ -3,8 +3,9 @@
 An action should be able to use an ordinary API: send once, send and check the
 job later, or fetch a file for a row.
 
-**Built:** credentials and signing in for a token (below), `DELETE` and `{entity_key}` in a path. **Not
-built:** handlers, `GET`, results and saved records. Without a handler an
+**Built:** credentials and signing in for a token (below), `GET`, `DELETE` and
+`{entity_key}` in a path, and what an action does (below). **Not built:** handlers,
+several connections, results a person can see and saved records. Without a handler an
 action sends one fixed JSON body and learns only whether it was accepted.
 
 **The connection says what may be called. A handler says how.** A handler is a
@@ -60,6 +61,27 @@ def run(action, call):
 The same shape covers one POST with your own body, a POST checked by a GET, a
 GET that only fetches, and a DELETE. An action with `operation:` and no handler
 behaves as today.
+
+## What an action does
+
+`does`, `uses`, `within`, `unscoped` and a `result` of type `table` are in the action's
+file, checked and written to the page catalog, and the sender holds an action to them
+(23 December 2026). The api does not run a create, a read, a result or a `within` yet: it
+leaves such an action out of the ones it serves, so it answers as one that does not
+exist. That is the safe side of a rule nothing asks yet.
+
+- **One function decides each call.** `DeclaredAction.operation` reads the deployed file
+  again and gives the operation, or refuses: one that is not in `uses`, or one that writes
+  for a `read`. Today's single call goes through it, and a handler's calls must too, each
+  with its connection's name. So a check that was skipped opens nothing.
+- **`reads: true` is for a `POST` only,** and is outside the operation digest, since the
+  sender asks the deployed file at each call. A project that writes it over a call that
+  changes something is wrong in a reviewed file, which no check can see.
+- **A result is refused whole** when a column is not declared, a value has another type or
+  there are more than 1,000 rows. A cut list would read as the full one.
+- **No row is `entity_key: null`,** in the pending row, in the digest and in the body the
+  service gets. The sender refuses a create that names a row and an update that names
+  none.
 
 ## What a handler gets
 

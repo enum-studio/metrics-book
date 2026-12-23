@@ -68,7 +68,7 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   its every message and kills it at the job's deadline.
 - **Sync HTTP uses only `sync_sender.py`.** Reviewed core descriptors fix
   idempotent PUT/PATCH, origin and paths. Declared connection actions additionally
-  bind their deployed allow entry for one POST/PUT/PATCH send under a single-use
+  bind their deployed allow entry for one GET/POST/PUT/PATCH/DELETE under a single-use
   API grant. Before it, a connection that signs in for a token makes one POST to its
   declared token address, under the same guard with seven seconds; the token is
   never stored or logged. Notifications bind only the core's fixed Resend and Slack endpoints.

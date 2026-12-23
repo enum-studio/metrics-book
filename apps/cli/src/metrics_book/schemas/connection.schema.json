@@ -272,10 +272,24 @@
         "additionalProperties": false,
         "properties": {
           "operation": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-          "method": { "enum": ["POST", "PUT", "PATCH", "DELETE"] },
-          "path": { "type": "string", "minLength": 1 }
+          "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+          "path": { "type": "string", "minLength": 1 },
+          "reads": {
+            "description": "The operation only reads although it is a POST, as a GraphQL query does. A GET reads without it.",
+            "const": true,
+            "suggestion": "Write reads: true, or leave reads out."
+          }
         },
-        "required": ["operation", "method"]
+        "required": ["operation", "method"],
+        "if": { "required": ["reads"] },
+        "then": {
+          "properties": {
+            "method": {
+              "const": "POST",
+              "suggestion": "Remove reads. It is for a POST that only reads: a GET always reads, and PUT, PATCH and DELETE never do."
+            }
+          }
+        }
       }
     }
   },

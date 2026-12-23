@@ -791,7 +791,7 @@ mb access title person@example.com "Finance lead" --dry-run --json
 
 ### `mb actions list`
 
-List actions from the local project's files.
+List actions from the local project's files, with what each does.
 
 **Usage**
 

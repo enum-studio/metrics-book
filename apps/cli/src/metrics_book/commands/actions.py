@@ -1,6 +1,6 @@
 import json
 from time import monotonic, sleep
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -9,8 +9,9 @@ from metrics_book.commands.access import answer
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Result, refusing
-from metrics_book.project import ProjectError, load_project
-from metrics_book.project.writes import read_writes
+from metrics_book.project import ProjectError, load_project, validate
+from metrics_book.project.action_kinds import action_facts
+from metrics_book.project.writes import SCHEMAS, read_writes
 from metrics_book.remote import JsonObject
 from metrics_book.remote.client import remote_client
 from metrics_book.remote.contracts import json_value
@@ -23,15 +24,29 @@ app = typer.Typer(help="List declared actions and run them as your signed-in ide
 @app.command("list")
 @refusing("actions list", (codes.PROJECT_UNUSABLE, codes.FILESYSTEM))
 def list_actions(json_output: JsonOption = False) -> None:
-    """List actions from the local project's files.
+    """List actions from the local project's files, with what each does.
+
+    An action on a connection has `does` (create, read, update or delete),
+    `starts_from` (row or nothing) and `uses`, every operation it may call, worked
+    out where the file leaves them out. An action on a record has none of them:
+    each request creates, changes or hides. `mb help actions` explains the file.
 
     Example: mb actions list --json
     """
     try:
         project = load_project()
+        declared: dict[str, dict[str, Any]] = {"actions": {}, "connections": {}}
+        for folder, documents in declared.items():
+            for each in read_writes(project.root, folder):
+                validate(str(each.path), each.document, SCHEMAS[folder])
+                documents[each.name] = each.document
         actions = [
-            {"name": action.name, **action.document}
-            for action in read_writes(project.root, "actions")
+            {
+                "name": name,
+                **document,
+                **action_facts(document, declared["connections"]),
+            }
+            for name, document in declared["actions"].items()
         ]
     except ProjectError as error:
         raise project_unusable(error) from error

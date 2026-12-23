@@ -15,6 +15,7 @@ from metrics_book.layouts import resolve_layout
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
+from metrics_book.project.action_kinds import compiled_kind
 from metrics_book.project.app_files import (
     app_file_problems,
     compiled_app,
@@ -789,13 +790,20 @@ def page_catalog_json(project_root: Path) -> str:
         "connections": "connections",
         "alerts": "alert_rules",
     }
-    for definition in load_writes(project_root):
+    writes = load_writes(project_root)
+    connections = {d.name: d.document for d in writes if d.folder == "connections"}
+    for definition in writes:
         document = definition.document
         if definition.folder == "connections":
             # Kept as written: a header's name is not a page's `metric` key.
             compiled = {"name": definition.name, **bound_connection(document)}
         else:
             compiled = {"name": definition.name, **resolve(document)}
+        if definition.folder == "actions":
+            # Written only where it is not an update: absent means what it did
+            # before actions had kinds.
+            compiled.pop("does", None)
+            compiled |= compiled_kind(document, connections)
         if (
             definition.folder == "records"
             and compiled["edit"] == "owner"

@@ -385,6 +385,28 @@ needs another database identity or an additional outbound transport; review that
 boundary before extending the role selection. Security review of this opt-in
 workflow remains required before deployment.
 
+### A read, and an action with no row
+
+Added on 23 December 2026. The method may also be GET, which like DELETE is sent without
+a body. An action with `does: read` reaches only an operation that reads: a GET, or a POST
+whose allow entry says `reads: true`. The lane decides that from the deployed action file
+right before the call. An action the files no longer declare sends nothing and
+records `connection_changed`; a call its file does not allow records `request_refused`.
+A lost answer to an operation that reads is `destination_unavailable`, since a repeat
+cannot write twice.
+
+**No upgrade step for deletes.** The spec asks `mb upgrade` to handle a DELETE action with
+`confirm: false`. `mb check` has refused every DELETE action without `confirm: true` since the
+release that added DELETE, 0.5.19, so no project that passes its checks has one. Two things
+are new: `confirm: false` has a code of its own, `actions.delete_unconfirmed`, and the build
+writes `confirm: true` for every delete, whatever the file says. Were a step wanted for a
+project that skips its checks, its rule is: in each `actions/*.yml` whose target operation is
+a DELETE, set `confirm: true`. Its words: "actions/<name>.yml deletes at <connection>, so it
+now asks the person first."
+
+This stops being right when an operation that reads can use another method than GET or
+POST, or when one action calls several operations: each call then needs its own reason.
+
 ## Policy tags: a sync sends a tagged column masked unless it unmasks the tag
 
 Decided by a maintainer on 29 November 2026 for policy tags task 4B, from

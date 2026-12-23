@@ -16,7 +16,16 @@
       "suggestion": "Use labels: [shopify], with each name declared in labels.yml."
     },
     "label": { "type": "string", "minLength": 1 },
-    "entity": { "type": "string", "minLength": 1 },
+    "does": {
+      "description": "What an action on a connection does. Left out, a DELETE operation is delete and any other is update.",
+      "enum": ["create", "read", "update", "delete"],
+      "suggestion": "Use does: create, read, update or delete."
+    },
+    "entity": {
+      "description": "The dimension whose row the action starts from, or what a create makes. A create or a read about something the warehouse does not hold leaves it out.",
+      "type": "string",
+      "minLength": 1
+    },
     "fields": {
       "type": "array",
       "items": {
@@ -33,10 +42,34 @@
             "minItems": 1,
             "uniqueItems": true,
             "items": { "type": "string", "minLength": 1 }
+          },
+          "within": {
+            "description": "The assigned value, such as markets, that must hold what is typed. A person who has none can type nothing.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,62}$",
+            "patternErrorMessage": "within names one assigned value in snake_case, like markets"
           }
         },
         "required": ["name", "type"],
         "allOf": [
+          {
+            "if": { "required": ["within"] },
+            "then": {
+              "errorMessage": "a field with within is required: true, or leaving it out would pass the check",
+              "suggestion": "Add required: true beside within.",
+              "properties": {
+                "type": {
+                  "enum": ["text", "choice"],
+                  "suggestion": "Use type: text or choice on a field with within."
+                },
+                "required": {
+                  "const": true,
+                  "suggestion": "Set required: true on a field with within, or leaving it out would pass the check."
+                }
+              },
+              "required": ["required"]
+            }
+          },
           {
             "if": { "properties": { "type": { "const": "text" } } },
             "then": {
@@ -76,6 +109,78 @@
         }
       ]
     },
+    "uses": {
+      "description": "The operations of the connection this action may call, as operation or connection.operation. Left out, the one in target.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$",
+        "patternErrorMessage": "uses lists operations, like list_categories or shop.list_categories"
+      }
+    },
+    "unscoped": {
+      "description": "Why everyone with a role in roles may create or read this for anything, where no row rule and no within narrows it.",
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 300,
+      "pattern": "\\S",
+      "errorMessage": "unscoped says in a sentence why everyone with the role may, in 10 to 300 characters",
+      "suggestion": "unscoped: The categories are the same for every market."
+    },
+    "result": {
+      "description": "What comes back from the service. Only what is declared here leaves the sender.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+          "type": { "const": "table" },
+          "columns": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                },
+                "type": {
+                  "enum": [
+                    "text",
+                    "integer",
+                    "decimal",
+                    "bool",
+                    "date",
+                    "timestamp"
+                  ]
+                },
+                "policy_tags": {
+                  "description": "The policy tags the column carries, each declared in access/policy_tags.yml.",
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  }
+                }
+              },
+              "required": ["name", "type"]
+            }
+          }
+        },
+        "required": ["name", "type", "columns"]
+      }
+    },
     "roles": {
       "type": "array",
       "minItems": 1,
@@ -89,5 +194,51 @@
     },
     "confirm": { "type": "boolean", "default": false }
   },
-  "required": ["label", "entity", "fields", "target", "roles"]
+  "required": ["label", "fields", "target", "roles"],
+  "allOf": [
+    {
+      "if": {
+        "properties": { "does": { "enum": ["create", "read"] } },
+        "required": ["does"]
+      },
+      "else": {
+        "allOf": [
+          {
+            "errorMessage": "entity is required: only an action with does: create or read may leave it out",
+            "suggestion": "Add entity: <model>.<dimension>. An action on a connection may say does: create or does: read instead.",
+            "required": ["entity"]
+          },
+          {
+            "errorMessage": "unscoped belongs to an action with does: create or read, since any other starts from a row",
+            "suggestion": "Remove unscoped.",
+            "not": { "required": ["unscoped"] }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": { "target": { "required": ["records"] } },
+        "required": ["target"]
+      },
+      "then": {
+        "errorMessage": "does, uses, result, unscoped and within belong to an action on a connection. An action on a record creates, changes or hides, as each request says",
+        "suggestion": "Remove does, uses, result, unscoped and within.",
+        "not": {
+          "anyOf": [
+            { "required": ["does"] },
+            { "required": ["uses"] },
+            { "required": ["result"] },
+            { "required": ["unscoped"] },
+            {
+              "properties": {
+                "fields": { "contains": { "required": ["within"] } }
+              },
+              "required": ["fields"]
+            }
+          ]
+        }
+      }
+    }
+  ]
 }

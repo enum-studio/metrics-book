@@ -21,6 +21,7 @@ actions.batch_duplicate
 actions.batch_size
 actions.confirm_required
 actions.connection_not_yet
+actions.delete_unconfirmed
 actions.entity_mismatch
 actions.field_duplicate
 actions.field_limits
@@ -30,10 +31,14 @@ actions.field_unknown
 actions.field_wider
 actions.invalid
 actions.owners_not_owned
+actions.read_writes
 actions.unknown_connection
 actions.unknown_dimension
 actions.unknown_operation
+actions.unknown_policy_tag
 actions.unknown_record_type
+actions.unscoped
+actions.within_unknown
 alert_editors.not_member
 alert_editors.unknown_team
 alerts.being_checked

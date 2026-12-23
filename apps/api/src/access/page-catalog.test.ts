@@ -158,6 +158,98 @@ it("takes each way a connection signs in, by name and never with a value", () =>
     rmSync(root, { recursive: true, force: true });
   }
 });
+it("serves the actions it can run, and holds back one it cannot check yet", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_action_kinds_"));
+  const base = {
+    label: "Hide product",
+    entity: "products.product_id",
+    fields: [{ name: "market", type: "text", max: 2, required: true }],
+    target: { connection: "shop", operation: "hide" },
+    roles: ["buyer"],
+  };
+  const result = [
+    {
+      name: "categories",
+      type: "table",
+      columns: [{ name: "id", type: "text", policy_tags: ["personal"] }],
+    },
+  ];
+  const load = (actions: unknown[], allow: unknown[] = []) => {
+    mkdirSync(join(root, "catalog"), { recursive: true });
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({
+        ...empty,
+        actions,
+        connections: [
+          {
+            name: "shop",
+            kind: "http",
+            origin: "https://shop.example.test",
+            secret_names: ["CONNECTION__SHOP__TOKEN"],
+            allow: [
+              { operation: "hide", method: "DELETE", path: "/products" },
+              ...allow,
+            ],
+          },
+        ],
+      }),
+    );
+    return loadPageCatalog(root);
+  };
+  try {
+    const nothing = { starts_from: "nothing" };
+    const served = load(
+      [
+        { name: "plain", ...base },
+        {
+          name: "removes",
+          ...base,
+          does: "delete",
+          confirm: true,
+          uses: ["shop.hide"],
+        },
+        { name: "makes", ...base, does: "create", ...nothing },
+        { name: "looks", ...base, does: "read", result },
+        {
+          name: "looks_anywhere",
+          ...base,
+          entity: undefined,
+          does: "read",
+          ...nothing,
+          unscoped: "The same for every market.",
+          result,
+        },
+        { name: "answers", ...base, result },
+        {
+          name: "narrowed",
+          ...base,
+          fields: [{ ...base.fields[0], within: "markets" }],
+        },
+      ],
+      [
+        { operation: "categories", method: "GET", path: "/categories" },
+        { operation: "search", method: "POST", path: "/q", reads: true },
+      ],
+    );
+    expect(served.actions).toEqual([
+      { name: "plain", ...base },
+      { name: "removes", ...base, confirm: true },
+    ]);
+    for (const wrong of [
+      { ...base, does: "update" },
+      { ...base, does: "purge" },
+      { ...base, starts_from: "a row" },
+      { ...base, policy: "refund" },
+      { ...base, result: [{ ...result[0], type: "file" }] },
+    ])
+      expect(() => load([{ name: "wrong", ...wrong }])).toThrow(
+        "rebuild the api image",
+      );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 const app = {
   name: "purchasing",
   label: "Purchasing",

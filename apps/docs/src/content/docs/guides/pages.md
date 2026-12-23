@@ -821,7 +821,9 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 ### What an action can send
 
-An action with a `connection` target sends one `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `DELETE` sends none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The person sees whether the request was accepted; the answer's content is not read.
+An action with a `connection` target sends one `GET`, `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `GET` and a `DELETE` send none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The person sees whether the request was accepted; the answer's content is not read.
+
+`does` says what the action does: `create`, `read`, `update` or `delete`. Left out, a `DELETE` is `delete` and anything else is `update`. A `read` may use only an operation that reads: a `GET`, or a `POST` with `reads: true` under `allow`. A `create` starts from no row, and so does a `read` without an `entity`. No row rule can narrow those, so `mb check` asks for `within: markets` on a field, which holds what is typed to the person's own `markets`, or for `unscoped:` with the reason why everyone with the role may. `uses` lists the operations an action may call, and `result` declares a table of at most 1,000 rows that it gives back. `mb help actions` explains each with an example. Creates, reads, results and `within` are checked and built today, and do not run yet.
 
 A connection with one secret needs nothing more: a name ending `__TOKEN` is sent as a Bearer token, `__API_KEY` as `X-API-Key`. Anything else is written under `auth`, with up to eight secrets named `CONNECTION__<NAME>__<SOMETHING>`:
 

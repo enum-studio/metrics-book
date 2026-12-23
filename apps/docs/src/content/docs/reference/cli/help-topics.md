@@ -14,6 +14,7 @@ A test fails when this table and that folder differ.
 
 | Topic | Title |
 |---|---|
+| `actions` | What an action does, and what it may call |
 | `apps` | Apps with their own backend |
 | `aql` | Writing AQL for a Metrics Book project |
 | `brand` | Brand colours: one theme for light and dark |

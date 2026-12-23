@@ -11,7 +11,17 @@ from typing import Any
 
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
-from metrics_book.project.connection_operations import connection_problems
+from metrics_book.project import ProjectError
+from metrics_book.project.action_kinds import (
+    action_does,
+    action_uses,
+    deletes_at_the_service,
+    starts_from_nothing,
+)
+from metrics_book.project.connection_operations import (
+    connection_problems,
+    operation_reads,
+)
 from metrics_book.project.connection_sign_in import ConnectionProblem, shape_problems
 from metrics_book.project.domain_exposure import POLICIES, POLICIES_SUGGESTION
 from metrics_book.project.metric_values import (
@@ -25,6 +35,8 @@ from metrics_book.project.owner_policies import (
     owner_policy_gaps,
     owner_roles,
 )
+from metrics_book.project.policy_reads import policy_attributes
+from metrics_book.project.policy_tags import load_policy_tags
 from metrics_book.project.slack_channels import channel_targets, slack_channels
 from metrics_book.project.syncs import origin_problem
 from metrics_book.project.writes import (
@@ -812,6 +824,141 @@ def check_writes(
                 severity="warning",
             )
 
+    def check_uses(
+        d: WriteDefinition, does: str | None, operations: dict[str, Any]
+    ) -> None:
+        """Every operation the action may call is on its connection and, for a
+        read, reads."""
+        target = d.document["target"]
+        own = (target["connection"], target["operation"])
+        uses = action_uses(d.document)
+        if own not in uses:
+            refuse(
+                d,
+                "unknown_operation",
+                "uses",
+                target["operation"],
+                "uses lists the operation in target too",
+                f"Add {target['operation']} to uses, or remove uses.",
+            )
+        for connection, operation in uses:
+            listed = "uses" in d.document
+            field = "uses" if listed else "target.operation"
+            allow = (
+                connections[connection].document["allow"]
+                if connection in connections
+                else []
+            )
+            entry = next((e for e in allow if e["operation"] == operation), None)
+            if does == "read" and entry is not None and not operation_reads(entry):
+                refuse(
+                    d,
+                    "read_writes",
+                    field,
+                    operation,
+                    "An action with does: read uses only operations that read: a GET, "
+                    f"or a POST with reads: true. {connection}.{operation} is a "
+                    f"{entry['method']}",
+                    f"If {operation} changes nothing at the service, add reads: true "
+                    f"to it in connections/{connection}.yml. Otherwise say what the "
+                    "action does: create, update or delete.",
+                )
+            if connection != target["connection"]:
+                refuse(
+                    d,
+                    "unknown_operation",
+                    field,
+                    f"{connection}.{operation}",
+                    f"An action uses operations of its own connection, "
+                    f"{target['connection']}",
+                    f"Remove {connection}.{operation} from uses.",
+                )
+            elif listed:
+                unknown(d, field, operation, operations, "operation")
+
+    def check_scope(d: WriteDefinition, does: str | None) -> None:
+        """What a create or a read reaches is narrowed, or the file says why not."""
+        doc = d.document
+        within = {f["within"]: f["name"] for f in doc["fields"] if "within" in f}
+        for name, field in within.items():
+            if name not in assigned:
+                refuse(
+                    d,
+                    "within_unknown",
+                    f"fields.{field}.within",
+                    name,
+                    "within names an assigned value that a row rule of a dataset or "
+                    "a policy in access/policies reads",
+                    nearest(
+                        name,
+                        assigned,
+                        "Remove within, or first write a row rule or a policy that "
+                        f"reads {name}.",
+                    ),
+                )
+        if does not in ("create", "read") or "unscoped" in doc:
+            return
+        entity = doc.get("entity")
+        if entity is None:
+            if not within:
+                refuse(
+                    d,
+                    "unscoped",
+                    "entity",
+                    "missing",
+                    f"A {does} with no entity has no row rule to narrow it, so it "
+                    "says within on a field, or unscoped with the reason",
+                    "Add within: "
+                    + (sorted(assigned)[0] if assigned else "<assigned value>")
+                    + " to a field, or unscoped: <why everyone with the role may>.",
+                )
+        elif does == "create" and entity in dimensions:
+            field = dimensions[entity]
+            owner = field.model or field.owner
+            ruled = {
+                attribute
+                for b in datasets.values()
+                if b.name == field.owner or owner in b.models
+                for _, attribute in b.row_rules
+            }
+            for attribute in sorted(ruled - within.keys()):
+                refuse(
+                    d,
+                    "unscoped",
+                    "entity",
+                    entity,
+                    f"The rows of {entity} are narrowed by {attribute}, and a new "
+                    "one has no row to check yet",
+                    f"Add within: {attribute} to the field that holds it, or "
+                    "unscoped: <why everyone with the role may>.",
+                )
+
+    def check_result(d: WriteDefinition) -> None:
+        for result in d.document.get("result", []):
+            names = [column["name"] for column in result["columns"]]
+            for name in sorted({n for n in names if names.count(n) > 1}):
+                refuse(
+                    d,
+                    "field_duplicate",
+                    "result",
+                    name,
+                    "Column names are unique within a table",
+                    f"Keep one column named {name}.",
+                )
+            for column in result["columns"]:
+                for tag in column.get("policy_tags", []):
+                    # Unknown when the file cannot be read; its own check says so.
+                    if tags is not None:
+                        unknown(d, "result", tag, tags, "policy_tag")
+
+    assigned = {
+        attribute for b in datasets.values() for _, attribute in b.row_rules
+    } | policy_attributes(root.parent)
+    tags: set[str] | None
+    try:
+        tags = set(load_policy_tags(root.parent))
+    except ProjectError:
+        tags = None
     for d in definitions["actions"].values():
         doc = d.document
         target = doc["target"]
@@ -941,15 +1088,21 @@ def check_writes(
             ):
                 continue
             operation = operations[target["operation"]]
-            if operation["method"] == "DELETE" and doc.get("confirm") is not True:
+            does = action_does(doc, operation)
+            if (does == "delete" or deletes_at_the_service(operation)) and doc.get(
+                "confirm"
+            ) is not True:
                 refuse(
                     d,
-                    "confirm_required",
+                    "delete_unconfirmed" if "confirm" in doc else "confirm_required",
                     "confirm",
                     doc.get("confirm", False),
                     "An action that deletes asks the person to confirm it",
                     "confirm: true",
                 )
+            check_uses(d, does, operations)
+            check_scope(d, does)
+            check_result(d)
             declared = {f["name"] for f in doc["fields"]}
             if "entity_key" in declared:
                 refuse(
@@ -960,7 +1113,10 @@ def check_writes(
                     "entity_key is the row's key, so no field takes that name",
                     "Rename the field.",
                 )
-            action_fields = declared | {"entity_key"}
+            # A create, or a read about nothing in the warehouse, has no row.
+            action_fields = declared | (
+                set() if starts_from_nothing(doc) else {"entity_key"}
+            )
             for name in re.findall(r"\{([^{}]+)\}", operation.get("path", "")):
                 if name not in action_fields:
                     refuse(
@@ -968,9 +1124,13 @@ def check_writes(
                         "path_field_unknown",
                         f"allow.{target['operation']}.path",
                         name,
-                        f"Every action using this operation must declare {name}; "
+                        f"{d.name} starts from no row, so it has no entity_key"
+                        if name == "entity_key"
+                        else f"Every action using this operation must declare {name}; "
                         f"{d.name} does not",
-                        f"Add field {name} to actions/{d.name}.yml "
+                        "Give the operation a path without {entity_key}."
+                        if name == "entity_key"
+                        else f"Add field {name} to actions/{d.name}.yml "
                         "or remove its placeholder.",
                     )
 

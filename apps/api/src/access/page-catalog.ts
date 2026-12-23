@@ -830,7 +830,9 @@ const connection = z.strictObject({
     .array(
       z.strictObject({
         operation: name,
-        method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),
+        method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+        // A POST that only reads. Its digest does not cover it.
+        reads: z.literal(true).optional(),
         // Absent where the secret URL is the path.
         path: name.optional(),
         // Written by mb build where `auth` or `headers` is declared.
@@ -1116,6 +1118,62 @@ export const projectApp = z
       ),
     "An entry names a permission the app does not have",
   );
+const snakeName = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/u);
+/**
+ * An action as mb build writes it. An absent key means what an action did before
+ * it had a kind: it updates the row it starts from, calls the operation in
+ * `target`, checks no field against the person and gives nothing back.
+ */
+const declaredAction = action.extend({
+  /** Absent for a create or a read about something the warehouse does not hold. */
+  entity: name.optional(),
+  fields: z.array(
+    field.extend({
+      /** The assigned value that must hold what is typed. */
+      within: snakeName.optional(),
+    }),
+  ),
+  does: z.enum(["create", "read", "delete"]).optional(),
+  starts_from: z.literal("nothing").optional(),
+  /** Every operation it may call, as connection.operation. */
+  uses: z.array(name).min(1).optional(),
+  /** Why no row rule and no `within` narrows it. */
+  unscoped: name.optional(),
+  result: z
+    .array(
+      z.strictObject({
+        name: snakeName,
+        type: z.literal("table"),
+        columns: z
+          .array(
+            z.strictObject({
+              name: snakeName,
+              type: appColumnType,
+              policy_tags: z.array(snakeName).min(1).optional(),
+            }),
+          )
+          .min(1),
+      }),
+    )
+    .length(1)
+    .optional(),
+});
+
+/**
+ * The action as the services run it, or none for one they cannot run yet: a
+ * create, a read, one with a result, and one with a `within` that nothing here
+ * would check. Such an action answers as one that does not exist.
+ */
+function served(entry: z.infer<typeof declaredAction>): CatalogAction[] {
+  if (entry.does === "create" || entry.does === "read") return [];
+  // Known here and used by the sender. `action` refuses every other new key.
+  const rest = { ...entry };
+  delete rest.does;
+  delete rest.uses;
+  const parsed = action.safeParse(rest);
+  return parsed.success ? [parsed.data] : [];
+}
+
 const catalog = z
   .strictObject({
     shell,
@@ -1129,7 +1187,7 @@ const catalog = z
     pages: z.array(page),
     /** Compiled references for inferred figure labels, keyed by page path. */
     figure_name_metrics: z.record(name, z.array(name)).optional(),
-    actions: z.array(action),
+    actions: z.array(declaredAction),
     record_types: z.array(recordType),
     connections: z.array(connection),
     alert_rules: z.array(alertRule),
@@ -1178,6 +1236,7 @@ const catalog = z
   // is kept beside, for the one answer that names it (services/pages.ts).
   .transform((value) => ({
     ...value,
+    actions: value.actions.flatMap(served),
     ...(value.shell.groups.some(({ pages }) => !pages.every(isServed)) && {
       placed_apps: value.shell.groups.map(({ pages }) => pages),
     }),

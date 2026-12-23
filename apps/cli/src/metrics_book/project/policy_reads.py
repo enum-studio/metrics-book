@@ -63,6 +63,9 @@ HOLDERS = frozenset(
 )
 _ROOT = re.compile(r"(?<![\w.])(P|R|request|runtime|globals|G|auxData|aux_data)\.(\w+)")
 _CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+_ASSIGNED = re.compile(r"(?<![\w.])P\.attr\.([a-z][a-z0-9_]*)")
+# What the api itself says of every person, so nobody is assigned one.
+CORE_ATTRIBUTES = frozenset({"principal_kind"})
 _OUTSIDE = re.compile(r"\b(request|runtime|auxData|aux_data|globals)\b")
 
 
@@ -139,6 +142,21 @@ def policy_expressions(root: Path) -> int:
         except (yaml.YAMLError, UnicodeDecodeError, OSError):
             continue
     return total
+
+
+def policy_attributes(root: Path) -> set[str]:
+    """The assigned values the project's policies read of a person, by name. A
+    file that does not parse has none here; the access check names it."""
+    folder = root / POLICIES
+    names: set[str] = set()
+    for path in _policy_files(folder) if folder.is_dir() else []:
+        try:
+            document = yaml.load(path.read_text(), Loader=_Strict)
+        except (yaml.YAMLError, UnicodeDecodeError, OSError):
+            continue
+        for expression in _expressions(document):
+            names.update(_ASSIGNED.findall(expression))
+    return names - CORE_ATTRIBUTES
 
 
 def policy_reads(root: Path) -> list[dict[str, str]]:
