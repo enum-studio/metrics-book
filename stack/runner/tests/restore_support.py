@@ -430,8 +430,8 @@ def unsafe_role(settings: Mapping[str, str], case: str) -> Iterator[None]:
             ("alter database restore_sandbox owner to restore_admin",),
         ),
         "cross-connect": (
-            ("grant connect on database warehouse to restore_owner",),
-            ("revoke connect on database warehouse from restore_owner",),
+            ("grant connect on database second_database to restore_owner",),
+            ("revoke connect on database second_database from restore_owner",),
         ),
     }
     if case not in changes:

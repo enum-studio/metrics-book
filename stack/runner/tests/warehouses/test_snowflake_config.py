@@ -17,7 +17,6 @@ from metrics_book.project import FORMAT, WarehouseConfig, parse_stack
 from metrics_book.secrets import load_manifest
 from metrics_book_runner.warehouses import WarehouseError, WarehouseRefusal, cloud_sql
 from metrics_book_runner.warehouses.snowflake import (
-    BENCHMARK_ENVIRONMENT,
     ConnectorDriver,
     child_environment,
     warehouse,
@@ -49,36 +48,20 @@ def test_login_and_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
         "DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY": "test-only-value",
         "SNOWFLAKE_DISABLE_PLATFORM_DETECTION": "true",
     }
-    assert adapter.dbt_catalog_environment() == {
+    assert adapter.dbt_catalog_environment(RUN_ID) == {
         "MB_RUN_ID": RUN_ID,
         "DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY": "test-only-value",
         "SNOWFLAKE_DISABLE_PLATFORM_DETECTION": "true",
     }
-    assert (
-        adapter.logins == [("loader", "builder", "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY")] * 2
-    )
-    monkeypatch.setattr(adapter, "current_run", lambda: None)
-    with pytest.raises(WarehouseRefusal, match="warehouse_no_served_run"):
-        adapter.dbt_catalog_environment()
 
 
-@pytest.mark.parametrize("field", ["reader_user", "reader_role"])
-def test_owner_cannot_be_reader(field: str) -> None:
-    settings = {**SETTINGS, field: SETTINGS[field.replace("reader", "owner")]}
-    with pytest.raises(WarehouseRefusal) as error:
-        warehouse(WarehouseConfig("snowflake", settings))
-    assert error.value.code == "warehouse_reader_is_owner"
-    assert error.value.field == "warehouse.settings." + field
+def test_unknown_setting_is_refused() -> None:
     with pytest.raises(WarehouseError, match="unknown_setting"):
         warehouse(WarehouseConfig("snowflake", {**SETTINGS, "unknown_setting": 1}))
 
 
-def test_configs_and_serving_need_no_credential(tmp_path: Path) -> None:
-    adapter = warehouse(
-        WarehouseConfig(
-            "snowflake", {**SETTINGS, "extra_outbound_hosts": ["stage.example.com"]}
-        )
-    )
+def test_the_dbt_target_needs_no_credential() -> None:
+    adapter = warehouse(WarehouseConfig("snowflake", SETTINGS))
     assert adapter.sql_dialect == "snowflake"
     assert adapter.dlt_loader_file_format == "jsonl"
     assert adapter.dbt_target() == {
@@ -93,34 +76,10 @@ def test_configs_and_serving_need_no_credential(tmp_path: Path) -> None:
         "query_tag": "metrics_book",
         "private_key": "{{ env_var('DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY') }}",
     }
-    adapter.create_unpublished_views(tmp_path / "missing.json")
-    assert adapter.serving_catalog_missing() is False
-    adapter.prepare_serving(tmp_path / "missing.json", tmp_path)
-    source = yaml.safe_load((tmp_path / "data_sources.template.yml").read_text())
-    assert source["data_sources"]["serve"] == {
-        "type": "snowflake",
-        "settings": {"statement_timeout_ms": 60000},
-        "connection": {
-            "host": "sample-org.snowflakecomputing.com",
-            "authenticator": "SNOWFLAKE_JWT",
-            "port": 443,
-            "user": "reader",
-            "dbname": "analytics",
-            "warehouse": "compute_wh",
-        },
-    }
-    assert (tmp_path / "data_sources.credential").read_text() == (
-        "private_key WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY\n"
-    )
-    assert json.loads((tmp_path / "gateway/outbound_hosts.json").read_text()) == [
-        "ocsp.snowflakecomputing.com",
-        "sample-org.snowflakecomputing.com",
-        "stage.example.com",
-    ]
 
 
-def test_keys_never_reach_files_and_dlt_uses_credential_fields(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_keys_never_reach_the_profile_and_dlt_uses_credential_fields(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = key.private_bytes(
@@ -129,25 +88,9 @@ def test_keys_never_reach_files_and_dlt_uses_credential_fields(
         serialization.NoEncryption(),
     ).decode()
     monkeypatch.setenv("WAREHOUSE_SNOWFLAKE_PRIVATE_KEY", pem)
-    reader_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    monkeypatch.setenv(
-        "WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY",
-        reader_key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        ).decode(),
-    )
     adapter = GuardWarehouse()
-    adapter.prepare_serving(tmp_path / "unused", tmp_path)
     profile = yaml.safe_dump(adapter.dbt_target())
     assert pem not in profile and "BEGIN PRIVATE KEY" not in profile
-    for path in tmp_path.rglob("*"):
-        if path.is_file() and not path.is_symlink():
-            assert (
-                pem not in path.read_text()
-                and "BEGIN PRIVATE KEY" not in path.read_text()
-            )
     for destination in (adapter.dlt_destination(), adapter.dlt_read_destination()):
         credentials = destination.config_params["credentials"]
         assert credentials.is_resolved()
@@ -168,7 +111,7 @@ def test_key_loader_and_session_parameters(
     adapter = warehouse(WarehouseConfig("snowflake", SETTINGS))
     monkeypatch.setenv("WAREHOUSE_SNOWFLAKE_PRIVATE_KEY", "malformed-test-only")
     with pytest.raises(WarehouseRefusal) as error:
-        adapter.driver_for("loader", "builder", "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY")
+        adapter._driver()
     assert error.value.field == "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"
     assert "malformed-test-only" not in str(error.value)
     assert error.value.value is None
@@ -204,9 +147,9 @@ def test_key_loader_and_session_parameters(
         return fakesnow
 
     monkeypatch.setattr(snowflake.connector, "connect", connect)
-    assert adapter.driver_for(
-        "loader", "builder", "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"
-    ).execute(cloud_sql.snowflake_statement("SELECT %s"), (7,)) == [(7,)]
+    assert adapter._driver().execute(
+        cloud_sql.snowflake_statement("SELECT %s"), (7,)
+    ) == [(7,)]
 
 
 def test_storage_uses_show_without_warehouse(fakesnow: Any) -> None:
@@ -229,7 +172,7 @@ def test_storage_uses_show_without_warehouse(fakesnow: Any) -> None:
     )
     adapter = GuardWarehouse()
     adapter.database = database
-    adapter.driver_for = lambda *args: driver
+    adapter._driver = lambda: driver
     report = adapter.storage()
     assert {part.name for part in report.parts} == {"PUBLIC"}
     assert all(part.bytes >= 0 and part.kind == "schema" for part in report.parts)
@@ -246,7 +189,7 @@ def test_storage_sums_bytes_by_schema() -> None:
             ]
 
     adapter = GuardWarehouse()
-    adapter.driver_for = lambda *args: StorageDriver()
+    adapter.driver = StorageDriver()
     assert {part.name: part.bytes for part in adapter.storage().parts} == {
         "PUBLIC": 40,
         "RAW": 4,
@@ -272,7 +215,7 @@ def test_monitor_guard_matches_the_exact_warehouse() -> None:
     assert ShowsDriver().warehouse_guards("compute_wh") == (60, None)
 
 
-def test_explain_failure_and_swap_identifiers() -> None:
+def test_explain_failure_never_shows_driver_text() -> None:
     class FailedDriver(GuardDriver):
         def explain(self, sql: str) -> list[tuple]:
             raise snowflake.connector.Error("test-only-driver-error")
@@ -281,27 +224,22 @@ def test_explain_failure_and_swap_identifiers() -> None:
     adapter.driver = FailedDriver()
     with pytest.raises(WarehouseError, match=r"^diagnostics_failed$"):
         adapter.explain_model("select 1")
-    assert cloud_sql.snowflake_swap("marts", "marts__abc") == (
-        'ALTER SCHEMA "MARTS" SWAP WITH "MARTS__ABC"'
-    )
     assert cloud_sql.snowflake_explain("select 1") == "EXPLAIN USING JSON select 1"
-    with pytest.raises(WarehouseRefusal, match="warehouse_unsafe_name"):
-        cloud_sql.snowflake_swap("marts;drop", "safe")
 
 
-def test_explain_roles_and_invalid_sql() -> None:
+def test_explain_model_takes_exactly_one_query_it_understands() -> None:
     adapter = GuardWarehouse()
-    assert json.loads(adapter.explain("select 1").plan) == [["plan"]]
-    assert adapter.explain_model("select 1").format == "json"
-    assert adapter.logins == [
-        ("reader", "served_reader", "WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY"),
-        ("loader", "builder", "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"),
-    ]
-    for sql in ("", "select 1; select 2", "delete from t", "select ("):
-        with pytest.raises(WarehouseError):
-            adapter.explain(sql)
-    with pytest.raises(WarehouseError, match="diagnostics_sql"):
-        adapter.explain_model("select unknown_function()")
+    plan = adapter.explain_model("select 1")
+    assert plan.format == "json" and json.loads(plan.plan) == [["plan"]]
+    for sql in (
+        "",
+        "select 1; select 2",
+        "delete from t",
+        "select (",
+        "select unknown_function()",
+    ):
+        with pytest.raises(WarehouseError, match="diagnostics_sql"):
+            adapter.explain_model(sql)
 
 
 def test_bench_and_child_credentials() -> None:
@@ -314,7 +252,6 @@ def test_bench_and_child_credentials() -> None:
             method(*args)
         assert error.value.code == "benchmark_warehouse_bills"
         assert error.value.field and error.value.rule and error.value.suggestion
-    assert frozenset() == BENCHMARK_ENVIRONMENT
     assert child_environment("dlt_pipeline", set()).inherited == {
         "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"
     }
@@ -324,7 +261,7 @@ def test_bench_and_child_credentials() -> None:
     }
 
 
-@pytest.mark.parametrize("kind", ["duckdb", "postgres", "bigquery", "snowflake"])
+@pytest.mark.parametrize("kind", ["duckdb", "bigquery", "snowflake"])
 def test_secrets_apply_only_to_this_warehouse(tmp_path: Path, kind: str) -> None:
     stack = parse_stack(
         yaml.safe_dump(
@@ -346,10 +283,5 @@ def test_secrets_apply_only_to_this_warehouse(tmp_path: Path, kind: str) -> None
     )
     names = {s.name: s.used_by for s in manifest.secrets if "SNOWFLAKE" in s.name}
     assert names == (
-        {
-            "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY": ("jobs",),
-            "WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY": ("jobs", "anfra"),
-        }
-        if kind == "snowflake"
-        else {}
+        {"WAREHOUSE_SNOWFLAKE_PRIVATE_KEY": ("jobs",)} if kind == "snowflake" else {}
     )

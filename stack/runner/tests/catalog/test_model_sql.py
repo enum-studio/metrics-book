@@ -81,14 +81,14 @@ def test_scope_requires_all_manifest_dependencies() -> None:
         NODE: ("raw_visible", "sales"),
         summary: ("raw_visible", "report", "sales"),
     }
-    assert physical_model_dataset_scope(manifest, graph, "postgres")[summary] == (
+    assert physical_model_dataset_scope(manifest, graph, "duckdb")[summary] == (
         "raw_visible",
         "report",
         "sales",
     )
     manifest["nodes"][MODEL]["raw_code"] = "select id from unknown"
     manifest["nodes"][MODEL]["compiled_code"] = "select id from unknown"
-    assert not physical_model_dataset_scope(manifest, graph, "postgres")
+    assert not physical_model_dataset_scope(manifest, graph, "duckdb")
     assert not model_dataset_scope(manifest, Graph([model, raw, query], [chain]))
     manifest["nodes"][MODEL]["depends_on"]["nodes"].append("model.external.orders")
     assert not model_dataset_scope(manifest, graph)
@@ -103,20 +103,19 @@ PROVED = [
         'with b as (select id from "raw"."orders") '
         'select id from "raw"."orders" semi join b using (id)',
     ),
-    ("postgres", 'with b as (select id from "raw"."orders") select id from b'),
+    ("duckdb", 'with b as (select id from "raw"."orders") select id from b'),
 ]
 UNPROVED = [
     # A table function reads what the proof cannot see, harmless or not.
     ("duckdb", f"{SCOPED} cross join generate_series(1, 3) as g(n)"),
     ("duckdb", f"{SCOPED} cross join range(3) as g(n)"),
     ("duckdb", f"{SCOPED} cross join query_table('hr.salaries')"),
-    ("postgres", f"{SCOPED} cross join generate_series(1, 2) as g(n)"),
     # A function that runs SQL from a string, in a scalar position.
     (
-        "postgres",
+        "duckdb",
         f"select o.id, query_to_xml('select 1', true, false, '') {SCOPED[16:]}",
     ),
-    ("postgres", 'select (ts_stat(\'select 1\')).word from "raw"."orders" as o'),
+    ("duckdb", 'select (ts_stat(\'select 1\')).word from "raw"."orders" as o'),
     # A CTE of another scope does not shadow this scope's unqualified name.
     (
         "duckdb",
@@ -258,7 +257,7 @@ def test_private_compiled_requires_opt_in_and_literal_compilation() -> None:
         return model_sql_publication(
             manifest,
             scope,
-            physical_model_dataset_scope(manifest, graph, "postgres"),
+            physical_model_dataset_scope(manifest, graph, "duckdb"),
             str,
             enabled=enabled,
             public_demo=False,
@@ -1048,8 +1047,8 @@ def test_a_relation_name_that_is_sql_takes_the_scope() -> None:
 
 
 def test_a_plain_relation_name_keeps_the_scope() -> None:
-    """A three-part quoted relation, as dbt-duckdb and dbt-postgres write
-    it, a backtick-quoted one, as dbt-bigquery does, and an unquoted one
+    """A three-part quoted relation, as dbt-duckdb writes it, a
+    backtick-quoted one, as dbt-bigquery does, and an unquoted one
     keep a test trusted on their adapter; a fourth part, an empty quoted
     part, a backslash or a control character does not."""
     manifest, graph, _ = read_set_case()
@@ -1073,7 +1072,7 @@ def test_a_plain_relation_name_keeps_the_scope() -> None:
 
 
 # Each adapter quotes an identifier its own way (its Relation's
-# quote_character): double quotes on duckdb, postgres, redshift and
+# quote_character): double quotes on duckdb, redshift and
 # snowflake, backticks on bigquery, databricks and spark. A part quoted the
 # other way is not the identifier dbt meant; on an adapter the rule does not
 # know, only a plain name is.
@@ -1086,7 +1085,7 @@ BACKTICKED = "`probe`.`mart`.`orders`"
     [
         *(
             case
-            for adapter in ("duckdb", "postgres", "redshift", "snowflake")
+            for adapter in ("duckdb", "redshift", "snowflake")
             for case in (
                 (adapter, DOUBLE_QUOTED, True),
                 (adapter, BACKTICKED, False),
@@ -1283,19 +1282,14 @@ def test_a_snowflake_database_with_a_dollar_sign_is_unquoted() -> None:
 
 
 def test_each_adapter_resolves_database_names_its_own_way() -> None:
-    """DuckDB matches catalog names case-insensitively; Postgres folds an
-    unquoted name to lowercase and connects to its dbname exactly; any other
-    adapter compares exactly."""
+    """DuckDB matches catalog names case-insensitively; any other adapter
+    compares exactly."""
     manifest, graph, _, tests = database_case()
     own = {"own"}
     for adapter, database, relation, target, trusted in (
         ("duckdb", "Analytics", '"Analytics"."mart"."orders"', "analytics", True),
         ("duckdb", "analytics", "analytics.mart.orders", "ANALYTICS", True),
         ("duckdb", "straße", '"straße"."mart"."orders"', "STRASSE", False),
-        ("postgres", "shop", '"shop"."mart"."orders"', "shop", True),
-        ("postgres", "Shop", '"Shop"."mart"."orders"', "shop", False),
-        ("postgres", "SHOP", "SHOP.mart.orders", "shop", True),
-        ("postgres", "SHOP", "SHOP.mart.orders", "SHOP", False),
         ("redshift", "Shop", '"Shop"."mart"."orders"', "shop", False),
         ("redshift", "shop", '"shop"."mart"."orders"', "shop", True),
     ):
@@ -1664,7 +1658,7 @@ def test_the_versions_of_one_model_share_no_scope() -> None:
         assert NODE not in scopes
         assert "dbt_model:summary" not in scopes
         assert scopes_of_tested_models(scopes, tests) == {}
-        physical = physical_model_dataset_scope(ordered, graph, "postgres")
+        physical = physical_model_dataset_scope(ordered, graph, "duckdb")
         assert NODE not in physical
         assert "dbt_model:summary" not in physical
         assert scoped_ids(ordered, graph, tests) == set()
@@ -1692,11 +1686,10 @@ def test_a_model_name_two_packages_share_has_no_scope() -> None:
     [
         ({"type": "snowflake", "database": "ANALYTICS"}, "ANALYTICS"),
         ({"type": "bigquery", "project": "shop-1", "dataset": "public"}, "shop-1"),
-        ({"type": "postgres", "dbname": "warehouse", "schema": "public"}, "warehouse"),
         ({"type": "duckdb", "path": "/data/build/build.duckdb"}, "build"),
         ({"type": "duckdb", "path": ":memory:"}, "memory"),
         ({"type": "duckdb", "path": "x.duckdb", "database": "main"}, "main"),
-        ({"type": "postgres"}, None),
+        ({"type": "redshift"}, None),
     ],
 )
 def test_the_target_database_is_the_one_dbt_names(
@@ -1762,7 +1755,7 @@ def published(
     public_demo: bool = False,
     private_compiled: bool = False,
     redact: Any = str,
-    dialect: str = "postgres",
+    dialect: str = "duckdb",
 ) -> dict[str, Any]:
     return model_sql.test_sql_publication(
         manifest,
@@ -1791,7 +1784,7 @@ def test_a_proved_singular_test_publishes_its_raw_sql_under_its_scope() -> None:
     }
 
 
-@pytest.mark.parametrize("dialect", ["duckdb", "postgres"])
+@pytest.mark.parametrize("dialect", ["duckdb", "snowflake"])
 def test_a_singular_test_that_opens_with_its_description_is_published(
     dialect: str,
 ) -> None:

@@ -30,34 +30,8 @@ def snowflake_column_alias(name: str) -> str:
     return f'"{refuse_name(name)}"'
 
 
-def bigquery_marker() -> str:
-    return "select RUN_ID from `marts`.`_MB_SERVED_RUN`"
-
-
-def bigquery_create_marker() -> str:
-    return (
-        "create table if not exists `marts`.`_MB_SERVED_RUN` "
-        "as select @run_id as RUN_ID"
-    )
-
-
-def bigquery_save_marker() -> str:
-    return "update `marts`.`_MB_SERVED_RUN` set RUN_ID = @run_id where true"
-
-
 def bigquery_read(dataset: str, name: str) -> str:
     return f"select * from {bigquery_relation(dataset, name)}"
-
-
-def bigquery_view(dataset: str, name: str, served: str) -> str:
-    return (
-        f"create or replace view {bigquery_relation(served, name)} "
-        f"as {bigquery_read(dataset, name)}"
-    )
-
-
-def bigquery_drop_view(dataset: str, name: str) -> str:
-    return f"drop view {bigquery_relation(dataset, name)}"
 
 
 SNOWFLAKE_TIMEOUT = (
@@ -66,12 +40,6 @@ SNOWFLAKE_TIMEOUT = (
 SNOWFLAKE_WAREHOUSES = "SHOW WAREHOUSES LIKE %s"
 SNOWFLAKE_TABLES = "SHOW TABLES IN DATABASE IDENTIFIER(%s)"
 SNOWFLAKE_ROLE_GRANTS = "SHOW GRANTS TO ROLE IDENTIFIER(%s)"
-
-
-def snowflake_swap(a: str, b: str) -> str:
-    return (
-        f'ALTER SCHEMA "{refuse_name(a).upper()}" SWAP WITH "{refuse_name(b).upper()}"'
-    )
 
 
 def snowflake_explain(query: str) -> str:

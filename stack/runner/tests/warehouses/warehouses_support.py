@@ -1,6 +1,6 @@
 """Helpers the warehouse tests share: marts as dbt would write them, a dbt
-manifest naming them, a build run in the run ledger, a reader that keeps
-querying during a switch, and a comparison of two loads of the same rows."""
+manifest naming them, a build run in the run ledger, and a reader that keeps
+querying during a switch."""
 
 import json
 import os
@@ -10,19 +10,16 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-import psycopg
 import pytest
 import yaml
-from psycopg.conninfo import make_conninfo
 from psycopg.sql import SQL, Identifier
 from runner_support import REPOSITORY
 from testkit.dbt import run_dbt
-from testkit.postgres import PASSWORDS, Database
 
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
+from metrics_book_runner.warehouses import PrunedGenerations
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import run_schema
 
 DBT = Path(sys.executable).with_name("dbt")
 ORDER_COLUMNS = (("order_id", "varchar"), ("net_sales", "decimal(18, 4)"))
@@ -225,104 +222,12 @@ class Reader(threading.Thread):
         self.join()
 
 
-def warehouse_url(server: Database, role: str = "warehouse") -> str:
-    """A warehouse role on the warehouse database of this checkout's test server."""
-    password = PASSWORDS[role]
-    return f"postgresql://{role}:{password}@127.0.0.1:{server.port}/warehouse"
+class ServesNothing:
+    """The serve half that a cloud build half lacks, for a prune job in a test:
+    no run is served, so there is no published generation to prune."""
 
+    def current_run(self) -> str | None:
+        return None
 
-def publisher_of(url: str) -> str:
-    """The publisher's login on the same server and database as url."""
-    password = PASSWORDS["warehouse_publisher"]
-    return make_conninfo(url, user="warehouse_publisher", password=password)
-
-
-def empty_warehouse(url: str) -> None:
-    """Drops every schema the warehouse role made, every sealed run schema, and its
-    routines in public, so each test starts bare. A routine left in public refuses
-    every later prune."""
-    with psycopg.connect(url, autocommit=True) as connection:
-        sealed = connection.execute(
-            "select n.nspname from pg_namespace n join pg_roles r on r.oid=n.nspowner"
-            " where r.rolname = 'warehouse_publication'"
-            " and n.nspname ~ '^marts__[0-9a-f]{12}$'"
-        ).fetchall()
-        owned = connection.execute(
-            "select nspname from pg_namespace"
-            " where nspowner = 'warehouse'::regrole and nspname <> 'public'"
-        ).fetchall()
-        # The serving views go first: prune refuses a generation they read.
-        for (schema,) in owned:
-            connection.execute(SQL("drop schema {} cascade").format(Identifier(schema)))
-        # Only the publisher's own login may prune. It connects only when
-        # there is something to prune, so a bare warehouse needs no publisher.
-        if sealed:
-            with psycopg.connect(publisher_of(url), autocommit=True) as publisher:
-                for (schema,) in sealed:
-                    publisher.execute("select publication_control.prune(%s)", (schema,))
-        routines = connection.execute(
-            "select p.proname from pg_proc p"
-            " join pg_namespace n on n.oid = p.pronamespace"
-            " where n.nspname = 'public' and p.proowner = 'warehouse'::regrole"
-        ).fetchall()
-        for (routine,) in routines:
-            connection.execute(
-                SQL("drop routine public.{}").format(Identifier(routine))
-            )
-
-
-def write_postgres_run(url: str, run_id: str, net_sales: int) -> None:
-    """One run's fct_orders mart in its own schema, as dbt-postgres builds it."""
-    schema = Identifier(run_schema(run_id))
-    with psycopg.connect(url) as connection:
-        connection.execute(SQL("create schema {}").format(schema))
-        connection.execute(
-            SQL(
-                "create table {}.fct_orders as"
-                " select 'o1'::text as order_id, %s::numeric(18, 4) as net_sales"
-            ).format(schema),
-            (net_sales,),
-        )
-
-
-def column_types(url: str, schema: str) -> dict[str, list[tuple[str, str, bool]]]:
-    """Each data table of schema: its columns in order, as name, the type as
-    Postgres prints it, and whether it is not null."""
-    with psycopg.connect(url) as connection:
-        found = connection.execute(
-            "select c.relname, a.attname, format_type(a.atttypid, a.atttypmod),"
-            " a.attnotnull"
-            " from pg_attribute as a"
-            " inner join pg_class as c on a.attrelid = c.oid"
-            " inner join pg_namespace as n on c.relnamespace = n.oid"
-            " where n.nspname = %s and c.relkind = 'r' and a.attnum > 0"
-            " and not a.attisdropped and not starts_with(c.relname, '_dlt_')"
-            " order by c.relname, a.attnum",
-            (schema,),
-        ).fetchall()
-    tables: dict[str, list[tuple[str, str, bool]]] = {}
-    for table, column, kind, not_null in found:
-        tables.setdefault(table, []).append((column, kind, not_null))
-    return tables
-
-
-def compare_rows(url: str, schema: str, other: str) -> dict[str, tuple[int, int]]:
-    """Each data table of schema: its rows, and the rows that are in only one of
-    schema and other, dlt's own ids aside."""
-    compared = {}
-    with psycopg.connect(url) as connection:
-        for table, columns in column_types(url, schema).items():
-            names = SQL(", ").join(
-                Identifier(name) for name, _, _ in columns if name not in DLT_IDS
-            )
-            mine = SQL("select {} from {}").format(names, Identifier(schema, table))
-            theirs = SQL("select {} from {}").format(names, Identifier(other, table))
-            [(rows, differing)] = connection.execute(
-                SQL(
-                    "select (select count(*) from {table}), (select count(*) from"
-                    " (({mine} except all {theirs}) union all"
-                    " ({theirs} except all {mine})) as only_in_one)"
-                ).format(table=Identifier(schema, table), mine=mine, theirs=theirs)
-            ).fetchall()
-            compared[table] = (rows, differing)
-    return compared
+    def prune_published(self, *, dry_run: bool = False) -> PrunedGenerations:
+        return PrunedGenerations()

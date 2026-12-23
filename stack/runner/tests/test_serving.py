@@ -9,7 +9,6 @@ from pathlib import Path
 import duckdb
 import pytest
 import yaml
-from testkit.postgres import PASSWORDS
 from typer.testing import CliRunner, Result
 
 from metrics_book.project import Project
@@ -81,12 +80,6 @@ def data_source(anfra_config: Path) -> dict[str, object]:
     return served
 
 
-def use_warehouse(project: Project, kind: str) -> None:
-    stack = yaml.safe_load((project.root / "stack.yml").read_text())
-    stack["warehouse"]["type"] = kind
-    (project.root / "stack.yml").write_text(yaml.safe_dump(stack, sort_keys=False))
-
-
 def test_on_duckdb_it_writes_the_views_and_a_read_only_path_for_anfra(
     project: Project,
     anfra_config: Path,
@@ -117,74 +110,13 @@ def test_on_duckdb_it_writes_the_views_and_a_read_only_path_for_anfra(
     }
 
 
-def test_on_postgres_anfra_logs_in_as_the_reader_and_its_file_holds_no_password(
-    project: Project, anfra_config: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    use_warehouse(project, "postgres")
-    owner, reader = PASSWORDS["warehouse"], PASSWORDS["warehouse_reader"]
-    monkeypatch.setenv(
-        "WAREHOUSE_DATABASE_URL",
-        f"postgresql://warehouse:{owner}@postgres:5432/warehouse",
-    )
-    monkeypatch.setenv(
-        "WAREHOUSE_READER_DATABASE_URL",
-        f"postgresql://warehouse_reader:{reader}@postgres:5432/warehouse",
-    )
-
-    result = prepare_serving(anfra_config)
-
-    assert result.exit_code == 0, result.output
-    assert data_source(anfra_config) == {
-        "type": "postgresql",
-        "settings": {"statement_timeout_ms": 30_000},
-        "connection": {
-            "host": "postgres",
-            "port": 5432,
-            "user": "warehouse_reader",
-            "dbname": "warehouse",
-        },
-    }
-    written = (anfra_config / "data_sources.yml").read_text()
-    assert owner not in written
-    assert reader not in written
-
-
-def test_without_the_readers_url_it_stops_and_writes_nothing(
-    project: Project, anfra_config: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    use_warehouse(project, "postgres")
-    monkeypatch.setenv(
-        "WAREHOUSE_DATABASE_URL",
-        f"postgresql://warehouse:{PASSWORDS['warehouse']}@postgres:5432/warehouse",
-    )
-    monkeypatch.delenv("WAREHOUSE_READER_DATABASE_URL", raising=False)
-
-    result = prepare_serving(anfra_config)
-
-    assert result.exit_code == 2
-    assert "WAREHOUSE_READER_DATABASE_URL is not set" in result.output
-    assert not (anfra_config / "data_sources.yml").exists()
-
-
-@pytest.mark.parametrize("kind", ["duckdb", "postgres"])
 def test_without_a_dbt_manifest_it_names_the_file_and_the_step_that_writes_it(
     project: Project,
     anfra_config: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    kind: str,
 ) -> None:
-    use_warehouse(project, kind)
     monkeypatch.setenv("MARTS_URI", f"file://{tmp_path}")
-    server = "@postgres:5432/warehouse"
-    monkeypatch.setenv(
-        "WAREHOUSE_DATABASE_URL",
-        f"postgresql://warehouse:{PASSWORDS['warehouse']}{server}",
-    )
-    monkeypatch.setenv(
-        "WAREHOUSE_READER_DATABASE_URL",
-        f"postgresql://warehouse_reader:{PASSWORDS['warehouse_reader']}{server}",
-    )
     manifest = project.root / "transform" / "target" / "manifest.json"
     manifest.unlink()
 

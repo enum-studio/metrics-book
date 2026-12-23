@@ -24,12 +24,9 @@ import yaml
 
 from metrics_book.output.codes import (
     DATA_SOURCE_ENVIRONMENT_REFERENCE,
-    IMAGE_BUILD_HOLDS_CREDENTIAL,
     LOCAL_URI_INVALID,
     SERVING_DIRECTORY_UNSAFE,
-    SYNC_DELIVERY_REFUSALS,
     SYNC_UNAVAILABLE,
-    SYNC_WAREHOUSE_UNSUPPORTED,
 )
 from metrics_book.output.publish_contract import PUBLISH_MATERIALIZATIONS
 from metrics_book.project import FORMAT, ProjectError, WarehouseConfig, parse_stack
@@ -86,8 +83,11 @@ SUPPORT_MODULES = frozenset(
         "snowflake_pipeline",
     }
 )
-# Every warehouse serves its marts as views in this schema, and nothing else,
-# so a semantic model's table is "marts"."<model>" on any of them.
+# Types whose module holds only the build half: nothing yet copies their marts
+# into the lake that DuckDB serves.
+BUILD_ONLY = frozenset({"bigquery", "snowflake"})
+# The marts are served as views in this schema, and nothing else, so a semantic
+# model's table is "marts"."<model>".
 SERVED_SCHEMA = "marts"
 # A run id is the run table's uuid as Postgres writes it, so it names no other
 # directory or schema: not current, a staged link or a parent folder.
@@ -136,20 +136,6 @@ class SwitchOutcomeUnknownError(WarehouseError):
     The warehouse may serve the new run, the old one or a mix of both, and the
     run it reports serving can still be the old one, so the publish intent
     stays pending (jobs/publish.abandon_unless_switched)."""
-
-    @classmethod
-    def after(cls, error: Exception) -> "SwitchOutcomeUnknownError":
-        """Keeps a warehouse error's own text; any other error is named by its
-        class only, as it was never written for a record."""
-        if isinstance(error, WarehouseError):
-            return cls(
-                str(error),
-                field=error.field,
-                value=error.value,
-                suggestion=error.suggestion,
-                rule=error.rule,
-            )
-        return cls(f"switch_outcome_unknown: {type(error).__name__}")
 
 
 class ServingRefusalError(WarehouseError):
@@ -222,8 +208,7 @@ class PrunePlan:
 class PrunedGenerations:
     """Run ids and schema names are kept apart: orphans have no run row.
 
-    waiting names runs kept for the reader grace; Postgres has no grace and
-    leaves it empty."""
+    waiting names runs kept for the reader grace."""
 
     removed: tuple[str, ...] = ()
     leased: tuple[str, ...] = ()
@@ -395,25 +380,13 @@ def publish_contract(
     return materializations
 
 
-def require_sync_supported(warehouse: Warehouse) -> None:
-    if publish_contract().get(warehouse.type, "unsupported") == "unsupported":
-        field, rule, suggestion = SYNC_DELIVERY_REFUSALS[SYNC_WAREHOUSE_UNSUPPORTED]
-        raise WarehouseRefusal(
-            SYNC_WAREHOUSE_UNSUPPORTED,
-            field=field,
-            value=warehouse.type,
-            rule=rule,
-            suggestion=suggestion,
-        )
-
-
 def dbt_target_database(target: Mapping[str, object]) -> str | None:
     """The database dbt builds in for a dbt profile target, as dbt names it
     in each node's `database`: `database` where set (Snowflake, DuckDB),
-    else BigQuery's `project` or Postgres's `dbname`, else, on DuckDB, the
-    stem of the database path, or `memory` in memory (dbt-duckdb's
-    credentials). None when the target names none."""
-    for key in ("database", "project", "dbname"):
+    else BigQuery's `project`, else, on DuckDB, the stem of the database
+    path, or `memory` in memory (dbt-duckdb's credentials). None when the
+    target names none."""
+    for key in ("database", "project"):
         value = target.get(key)
         if isinstance(value, str) and value:
             return value
@@ -428,6 +401,15 @@ def dbt_target_database(target: Mapping[str, object]) -> str | None:
 
 def load_warehouse(config: WarehouseConfig) -> Warehouse:
     config = settings_override(config)
+    if config.type in BUILD_ONLY:
+        raise WarehouseRefusal(
+            "warehouse.build_not_ready",
+            field="warehouse.type",
+            value=config.type,
+            rule=f"Building in {config.type} and serving from DuckDB is not ready "
+            "in this version.",
+            suggestion="Use warehouse.type: duckdb.",
+        )
     warehouse: Warehouse = warehouse_module(config).warehouse(config)
     return warehouse
 
@@ -441,8 +423,6 @@ def child_environment(
     if "benchmark_run_id" in config.settings:
         inherited = {"MARTS_URI", "BUILD_ARTIFACTS_URI"}
         inherited.add("MB_BENCHMARK_WAREHOUSE_CONFIG")
-        if kind == "dlt_pipeline":
-            inherited.update(module.BENCHMARK_ENVIRONMENT)
         return ChildEnvironment(frozenset(inherited), policy.supplied)
     return policy
 
@@ -502,14 +482,11 @@ def refuse_unknown_settings(config: WarehouseConfig, known: frozenset[str]) -> N
 def plain_setting(
     config: WarehouseConfig,
     name: str,
-    pattern: str | None = None,
+    pattern: str = r"[A-Za-z0-9_.:-]+",
     *,
-    allow_at: bool = False,
     code: str = "warehouse_setting_not_plain",
 ) -> str:
     value = config.settings.get(name)
-    if pattern is None:
-        pattern = r"[A-Za-z0-9_.:@-]+" if allow_at else r"[A-Za-z0-9_.:-]+"
     if not isinstance(value, str) or re.fullmatch(pattern, value) is None:
         raise WarehouseRefusal(
             code,
@@ -772,8 +749,6 @@ def write_data_sources(out_dir: Path, data_source: dict[str, object]) -> None:
     """anfra's data-source file; it reads the file again on every request."""
     refuse_environment_references(data_source)
     out_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("data_sources.credential", "data_sources.template.yml"):
-        (out_dir / name).unlink(missing_ok=True)
     document = {"data_sources": {DATA_SOURCE_NAME: data_source}}
     # The worker shares its gid with steps, but only its uid may write config.
     replace_file(
@@ -781,57 +756,6 @@ def write_data_sources(out_dir: Path, data_source: dict[str, object]) -> None:
         yaml.safe_dump(document, sort_keys=False),
         mode=SERVING_FILE_MODE,
     )
-
-
-def write_image_data_sources(out_dir: Path, config: WarehouseConfig) -> None:
-    """Package a credential-free source and its runtime reader marker."""
-    module = warehouse_module(config)
-    if not hasattr(module, "write_image_data_source") or not callable(
-        module.write_image_data_source
-    ):
-        raise WarehouseError(
-            f"the {config.type} warehouse cannot bake a data source into an image"
-        )
-    module.write_image_data_source(config, out_dir)
-
-
-def image_data_source(config: WarehouseConfig) -> dict[str, object]:
-    """Build a password-free image data source for the configured warehouse."""
-    module = warehouse_module(config)
-    if not hasattr(module, "image_data_source") or not callable(
-        module.image_data_source
-    ):
-        raise WarehouseError(
-            f"the {config.type} warehouse cannot bake a data source into an image"
-        )
-    result = module.image_data_source(config)
-    if not isinstance(result, dict):
-        raise WarehouseError(
-            f"the {config.type} warehouse returned an invalid image data source"
-        )
-    data_source: dict[str, object] = {}
-    for key, value in result.items():
-        if not isinstance(key, str):
-            raise WarehouseError(
-                f"the {config.type} warehouse returned an invalid image data source"
-            )
-        data_source[key] = value
-    return data_source
-
-
-def refuse_credential_in_image_build(variables: Sequence[str]) -> None:
-    """An image build holds no warehouse credential."""
-    for name in variables:
-        if name in os.environ:
-            raise WarehouseRefusal(
-                IMAGE_BUILD_HOLDS_CREDENTIAL,
-                field=name,
-                value=None,
-                rule=f"{name} is set while an image data source is built.",
-                suggestion=(
-                    f"Unset {name}; an image build needs no warehouse credential."
-                ),
-            )
 
 
 def model_layer(fqn: Sequence[str]) -> str | None:
@@ -887,8 +811,6 @@ def manifest_marts(
 
 def prepare_sync_inputs(config: WarehouseConfig) -> None:
     """Install the reviewed file reader's ACL before any build or sync claim."""
-    if config.type == "postgres":
-        return
     if config.type != "duckdb":
         raise WarehouseError("export_permissions")
     import sys

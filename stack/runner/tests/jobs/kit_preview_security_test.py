@@ -547,7 +547,7 @@ def test_the_specimen_job_refuses_outside_the_dev_stack(
 def test_console_messages_are_redacted_as_engine_errors_are() -> None:
     line = (
         "connect failed: postgres://jobs_rw:hunter2-secret@postgres:5432/metrics_book "
-        'user "warehouse_reader" password=hunter2 at /data/marts/run/x.duckdb '
+        'user "sync_grant_consumer" password=hunter2 at /data/marts/run/x.duckdb '
         "from 10.1.2.3:5432 and [2001:db8::1] via api:3000, port 5432; "
         "bearer mb_pr_SECRETTOKEN and S3CRET-VALUE"
     )
@@ -555,7 +555,7 @@ def test_console_messages_are_redacted_as_engine_errors_are() -> None:
     for leaked in (
         "hunter2",
         "jobs_rw",
-        "warehouse_reader",
+        "sync_grant_consumer",
         "/data/marts",
         "10.1.2.3",
         "2001:db8",

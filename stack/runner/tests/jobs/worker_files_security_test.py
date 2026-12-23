@@ -67,7 +67,7 @@ def test_images_have_only_the_named_shared_directory_setgid_bits(
             "DBT_PACKAGES_IMAGE": uid_image,
             "SECRETS_PROVIDER": "env",
             "SECRET_NAMES": "MB_TEST_SOURCE_TOKEN",
-            "SERVE_INIT_SECRET_NAMES": "WAREHOUSE_READER_DATABASE_URL",
+            "SERVE_INIT_SECRET_NAMES": "MB_TEST_SERVE_TOKEN",
         }.items():
             recipe = recipe.replace(
                 "ARG " + name + "\n", "ARG " + name + "=" + value + "\n"

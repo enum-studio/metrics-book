@@ -1,22 +1,18 @@
 import os
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
-import sqlglot
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from google.api_core.client_options import ClientOptions
 from google.auth.credentials import AnonymousCredentials
 from google.cloud.bigquery import (
-    ArrayQueryParameter,
     Client,
-    DatasetReference,
-    ScalarQueryParameter,
     SchemaField,
     Table,
 )
@@ -84,23 +80,7 @@ class BoundedEmulatorClient(Client):
         return super()._call_api(None, **kwargs)
 
 
-class DropCreateViewEmulatorDriver(GoogleBigQueryDriver):
-    def query(
-        self,
-        sql: str,
-        parameters: Sequence[ScalarQueryParameter | ArrayQueryParameter] = (),
-    ) -> list[tuple[Any, ...]]:
-        if sql.startswith("create or replace view "):
-            # v0.8.1's second replace raises "duplicate: table fct". Drop first
-            # so the remaining switch can run against real client calls.
-            view = sqlglot.parse_one(sql, read="bigquery").this
-            self.client.delete_table(
-                DatasetReference(self.client.project, view.db).table(view.name),
-                not_found_ok=True,
-            )
-            sql = sql.replace("create or replace view ", "create view ", 1)
-        return super().query(sql, parameters)
-
+class EmulatorDriver(GoogleBigQueryDriver):
     def list_routines(self, dataset: str) -> tuple[str, ...]:
         from metrics_book_runner.warehouses.cloud_sql import refuse_name
 
@@ -123,11 +103,9 @@ class EmulatedWarehouse(BigQueryWarehouse):
         assert isinstance(client, BoundedEmulatorClient)
         self.bind_run(client.context.connection, client.context.run_id)
         self.client = client
-        self.logins: list[str] = []
 
-    def _driver(self, variable: str) -> BigQueryDriver:
-        self.logins.append(variable)
-        return DropCreateViewEmulatorDriver(
+    def _driver(self) -> BigQueryDriver:
+        return EmulatorDriver(
             self.client,
             maximum_bytes_billed=self.maximum_bytes_billed,
             owner_email=OWNER_EMAIL,
@@ -233,28 +211,11 @@ CONFIG = WarehouseConfig(
     {
         "project": "test",
         "location": "EU",
-        "reader_service_account": "reader@test.iam.gserviceaccount.com",
         "max_bytes_billed_per_query": 123456,
         "max_chain_runs_per_day": 3,
         "job_timeout_seconds": 10,
     },
 )
-
-
-def manifest(*names: str) -> dict[str, object]:
-    return {
-        "metadata": {"project_name": "fixture"},
-        "nodes": {
-            name: {
-                "resource_type": "model",
-                "package_name": "fixture",
-                "alias": name,
-                "fqn": ["fixture", "marts", name],
-                "config": {"materialized": "table"},
-            }
-            for name in names
-        },
-    }
 
 
 def build(warehouse: EmulatedWarehouse, run_id: str, value: int, *names: str) -> None:
@@ -325,9 +286,6 @@ class EffectDriver:
                 in {
                     "create_dataset",
                     "delete_dataset",
-                    "label_dataset",
-                    "grant_reader",
-                    "authorize_dataset",
                 }
                 or (name == "query" and not args[0].startswith("select "))
             ):

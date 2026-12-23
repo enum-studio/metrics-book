@@ -1,11 +1,8 @@
-def string_query(literal: str) -> dict[str, str]:
-    return {
-        "postgres": "select query_to_xml(" + literal + ", true, true, '')::text as v",
-        "duckdb": "select * from query(" + literal + ")",
-    }
+def string_query(literal: str) -> str:
+    return "select * from query(" + literal + ")"
 
 
-NAME_FORMS: dict[str, str | dict[str, str]] = {
+NAME_FORMS: dict[str, str] = {
     "nested_comment": "select * from staging./* a /* b */ c */person_old",
     "literal_comment": "select '--' as m, x.* from staging./* c */person_old x",
     "unicode_identifier": 'select * from staging.U&"person\\005fold"',
@@ -28,25 +25,18 @@ NAME_FORMS: dict[str, str | dict[str, str]] = {
     "unicode_literal": "select 1 as id -- U&'unrelated'",
     "dollar_tail": string_query("$$select count(*) from staging.person_old$$"),
     "dollar_tag": string_query("$q$select count(*) from staging.person_old$q$"),
-    "dollar_bare": {
-        "postgres": "{{ config(pre_hook='set search_path to staging') }} "
-        "select to_regclass($$person_old$$)::text as v",
-        "duckdb": "{{ config(pre_hook='set search_path to staging') }} "
-        "select * from query_table($$person_old$$)",
-    },
-    "dollar_schema_head": {
-        "postgres": "select to_regclass($$raw_sample_ecommerce.orders$$)::text as v",
-        "duckdb": "select * from query_table($$raw_sample_ecommerce.orders$$)",
-    },
+    "dollar_bare": (
+        "{{ config(pre_hook='set search_path to staging') }} "
+        "select * from query_table($$person_old$$)"
+    ),
+    "dollar_schema_head": "select * from query_table($$raw_sample_ecommerce.orders$$)",
     "quote_tail_keyword": 'select * from staging."person_old"where 1 = 1',
     "quote_head_keyword": '{{ config(pre_hook="set search_path to staging") }} '
     'select*from"person_old"',
     "quote_alias": 'select x.* from staging."person_old"x',
     "quote_schema_head": 'select*from"raw_sample_ecommerce"."orders"',
-    "e_newline_bare": {
-        key: "{{ config(pre_hook='set search_path to staging') }} " + value
-        for key, value in string_query(r"E'select count(*) from\nperson_old'").items()
-    },
+    "e_newline_bare": "{{ config(pre_hook='set search_path to staging') }} "
+    + string_query(r"E'select count(*) from\nperson_old'"),
     "e_newline_schema": string_query(
         r"E'select count(*) from\nraw_sample_ecommerce.orders'"
     ),
@@ -60,10 +50,9 @@ NAME_FORMS: dict[str, str | dict[str, str]] = {
     ),
     "compiled_only": "select * from staging.{{ 'person' ~ '_old' }}",
     "dollar_nonascii": string_query("$é$select count(*) from staging.person_old$é$"),
-    "dollar_nonascii_schema": {
-        "postgres": "select to_regclass($é$raw_sample_ecommerce.orders$é$)::text as v",
-        "duckdb": "select * from query_table($é$raw_sample_ecommerce.orders$é$)",
-    },
+    "dollar_nonascii_schema": (
+        "select * from query_table($é$raw_sample_ecommerce.orders$é$)"
+    ),
     "e_doubled_quote": string_query(
         r"E'select count(*) /*''*/ from staging.person\x5fold'"
     ),
@@ -98,15 +87,10 @@ SCHEMA_FORMS = {
 }
 
 
-def form_text(form: str, dialect: str) -> str:
-    value = NAME_FORMS[form]
-    text = value[dialect] if isinstance(value, dict) else value
+def form_text(form: str) -> str:
+    text = NAME_FORMS[form]
     # DuckDB lacks these escapes; their text still belongs to a live node.
-    if dialect == "duckdb" and form in {
-        "unicode_identifier",
-        "unicode_schema",
-        "e_unicode_escape",
-    }:
+    if form in {"unicode_identifier", "unicode_schema", "e_unicode_escape"}:
         return "select 1 as id -- " + text
     return text
 

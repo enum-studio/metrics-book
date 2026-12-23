@@ -65,7 +65,7 @@ from metrics_book_runner.schedule import (
     scheduled_requests,
 )
 from metrics_book_runner.secret_report import start_secret_report
-from metrics_book_runner.serving import prepare_serving, write_data_source
+from metrics_book_runner.serving import prepare_serving
 from metrics_book_runner.warehouses import (
     ServingRefusalError,
     WarehouseError,
@@ -96,7 +96,6 @@ _reported_lane_pauses: set[str] = set()
 PAUSE_SETTLE_SECONDS = 5.0
 _lane_quiet_since: dict[str, float] = {}
 app.command("prepare-serving")(prepare_serving)
-app.command("write-data-source")(write_data_source)
 
 
 @app.callback()

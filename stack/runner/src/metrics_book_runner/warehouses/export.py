@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 
-from metrics_book.output.codes import SYNC_DELIVERY_REFUSALS, SYNC_WAREHOUSE_UNSUPPORTED
 from metrics_book_runner.warehouses import (
     WarehouseError,
     manifest_marts,
@@ -25,7 +24,6 @@ if TYPE_CHECKING:
     from metrics_book_runner.records import Connection
 
 Scalar = str | int | bool | Decimal | date | datetime | clock_time | None
-SYNC_UNSUPPORTED = SYNC_DELIVERY_REFUSALS[SYNC_WAREHOUSE_UNSUPPORTED]
 NEW_PUBLICATION = "Build and publish a new run, then run the sync again."
 CAPTURED_MARTS_RULE = (
     "A sync reads only marts captured when the run was "

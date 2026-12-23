@@ -19,7 +19,6 @@ REQUIRED = (
     "GATUS_TOKEN",
     "SYNC_GRANT_DATABASE_URL",
     "SYNC_RESULT_WRITER_DATABASE_URL",
-    "WAREHOUSE_EXPORT_READER_DATABASE_URL",
     "DESTINATION__CONTACTS__TOKEN",
 )
 # Run as root in the container: one fresh worker process per missing name,
@@ -62,13 +61,9 @@ def startup_roles(database):
         admin.execute(
             "alter role sync_result_writer login password 'synthetic_startup'"
         )
-        admin.execute(
-            "alter role warehouse_export_reader login password 'synthetic_startup'"
-        )
         yield admin
         admin.execute("alter role sync_grant_consumer nologin password null")
         admin.execute("alter role sync_result_writer nologin password null")
-        admin.execute("alter role warehouse_export_reader nologin password null")
 
 
 def launch(
@@ -79,7 +74,6 @@ def launch(
     missing=(),
     changed=None,
     adapter=True,
-    postgres=False,
     command=None,
     planted=False,
     restart=False,
@@ -106,29 +100,23 @@ def launch(
         "DESTINATION__CONTACTS__TOKEN": "synthetic-only",
         "SYNC_GRANT_DATABASE_URL": role_url("sync_grant_consumer"),
         "SYNC_RESULT_WRITER_DATABASE_URL": role_url("sync_result_writer"),
-        "WAREHOUSE_EXPORT_READER_DATABASE_URL": role_url("warehouse_export_reader"),
     }
     settings.update(changed or {})
     probe = f"""
 import json, os, sys
-from dataclasses import replace
 from pathlib import Path
 from metrics_book.project import load_project
 from metrics_book.project.sync_adapters import AdapterDescriptor
 from metrics_book_runner import sync_startup
 from metrics_book_runner.sync_preview import SyncRefusedError
 project = load_project(Path('/project'))
-if {postgres!r}:
-    project = replace(project,stack=replace(project.stack,
-        warehouse=replace(project.stack.warehouse,type='postgres')))
 sync_startup.ADAPTERS = ({DESCRIPTOR!r},) if sys.argv[1] == 'adapter' else ()
 try:
     result=sync_startup.sync_worker_command(project)
     assert result is not None and 'sync-worker' in result
-    if not {postgres!r}:
-        import struct
-        acl = os.getxattr('/data/marts', 'system.posix_acl_access')
-        assert (2,5,1003) in list(struct.iter_unpack('<HHI', acl[4:]))
+    import struct
+    acl = os.getxattr('/data/marts', 'system.posix_acl_access')
+    assert (2,5,1003) in list(struct.iter_unpack('<HHI', acl[4:]))
     print(json.dumps({{'code':'ready'}}))
 except SyncRefusedError as error:
     print(json.dumps({{'code':error.code}}))
@@ -257,7 +245,6 @@ def test_each_missing_startup_environment_refuses(
         database,
         testkit_postgres_network,
         missing=REQUIRED,
-        postgres=True,
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {
@@ -293,7 +280,6 @@ def test_each_activation_control_refuses(
     [
         "SYNC_GRANT_DATABASE_URL",
         "SYNC_RESULT_WRITER_DATABASE_URL",
-        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
     ],
 )
 def test_each_role_identity_probe_refuses(
@@ -303,7 +289,6 @@ def test_each_role_identity_probe_refuses(
         project_images,
         database,
         testkit_postgres_network,
-        postgres=True,
         changed={variable: database.url("jobs_rw")},
     )
     assert result.returncode == 0, result.stderr

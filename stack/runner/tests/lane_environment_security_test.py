@@ -300,7 +300,7 @@ def test_lane_child_refuses_a_reinjected_name_without_another_child(
     assert count.read_text() == ("2" if marker is None else "1")
 
 
-@pytest.mark.parametrize("warehouse", ["duckdb", "postgres", "bigquery", "snowflake"])
+@pytest.mark.parametrize("warehouse", ["duckdb", "bigquery", "snowflake"])
 def test_build_admits_only_configured_warehouse_credentials(
     tmp_path: Path, warehouse: str
 ) -> None:
@@ -331,60 +331,36 @@ def test_build_admits_only_configured_warehouse_credentials(
     names.update(credentials)
     expected = {
         "duckdb": {"DESTINATION__DUCKDB__CREDENTIALS__TOKEN"},
-        "postgres": {
-            "WAREHOUSE_DATABASE_URL",
-            "WAREHOUSE_PUBLISHER_DATABASE_URL",
-            "WAREHOUSE_READER_DATABASE_URL",
-            "WAREHOUSE_DIAGNOSTICS_DATABASE_URL",
-            "BENCHMARK_WAREHOUSE_DATABASE_URL",
-            "DESTINATION__POSTGRES__CREDENTIALS__PASSWORD",
-        },
-        "bigquery": {
-            "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON",
-            "WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON",
-        },
-        "snowflake": {
-            "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY",
-            "WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY",
-        },
+        "bigquery": {"WAREHOUSE_BIGQUERY_CREDENTIALS_JSON"},
+        "snowflake": {"WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"},
     }
     environment = lane_environment("build", project, dict.fromkeys(names, "synthetic"))
     assert environment.keys() & names == expected[warehouse]
 
 
-def test_only_the_postgres_build_lane_receives_the_publisher_login(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("warehouse", "owner"),
+    [
+        ("bigquery", "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON"),
+        ("snowflake", "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"),
+    ],
+)
+def test_only_the_build_lane_receives_the_owners_credential(
+    tmp_path: Path, warehouse: str, owner: str
 ) -> None:
     from dataclasses import replace
 
     from metrics_book.project import WarehouseConfig
-    from metrics_book_runner.warehouses import load_warehouse
-    from metrics_book_runner.warehouses.postgres import (
-        PUBLISHER_URL_VARIABLE,
-        PostgresWarehouse,
-    )
 
     project = load_project(lane_project(tmp_path / "project"))
     project = replace(
-        project, stack=replace(project.stack, warehouse=WarehouseConfig("postgres", {}))
+        project, stack=replace(project.stack, warehouse=WarehouseConfig(warehouse, {}))
     )
-    source = {
-        "WAREHOUSE_DATABASE_URL": "postgresql://warehouse:synthetic@localhost/warehouse",
-        PUBLISHER_URL_VARIABLE: (
-            "postgresql://warehouse_publisher:synthetic@localhost/warehouse"
-        ),
-    }
-    build = lane_environment("build", project, source)
-    assert build[PUBLISHER_URL_VARIABLE] == source[PUBLISHER_URL_VARIABLE]
+    source = {owner: "synthetic"}
+    assert lane_environment("build", project, source)[owner] == "synthetic"
     for lane in ("sync", "observer", "scheduler"):
-        assert PUBLISHER_URL_VARIABLE not in lane_environment(lane, project, source)
-    assert PUBLISHER_URL_VARIABLE not in lane_environment("build", None, source)
-    # The factory runs in the worker, without opening a database session.
-    with monkeypatch.context() as patched:
-        patched.setattr(os, "environ", build)
-        warehouse = load_warehouse(project.stack.warehouse)
-    assert isinstance(warehouse, PostgresWarehouse)
-    assert warehouse.publisher_url == source[PUBLISHER_URL_VARIABLE]
+        assert owner not in lane_environment(lane, project, source)
+    assert owner not in lane_environment("build", None, source)
 
 
 def test_every_core_jobs_secret_has_an_explicit_lane_decision(tmp_path: Path) -> None:
@@ -398,8 +374,7 @@ def test_every_core_jobs_secret_has_an_explicit_lane_decision(tmp_path: Path) ->
         NO_LANE,
         SYNC_ACCESS_NAMES,
         SYNC_MASKING_NAMES,
-        SYNC_READER_NAMES,
-        warehouse_build_names,
+        child_environment,
     )
 
     project = load_project(lane_project(tmp_path / "project"))
@@ -408,16 +383,10 @@ def test_every_core_jobs_secret_has_an_explicit_lane_decision(tmp_path: Path) ->
     }
     admitted: set[str] = set()
     decided = (
-        set(
-            BUILD_SECRETS
-            | MONITORING_SECRETS
-            | SYNC_ACCESS_NAMES
-            | SYNC_READER_NAMES
-            | SYNC_MASKING_NAMES
-        )
+        set(BUILD_SECRETS | MONITORING_SECRETS | SYNC_ACCESS_NAMES | SYNC_MASKING_NAMES)
         | NO_LANE.keys()
     )
-    for warehouse in ("duckdb", "postgres", "bigquery", "snowflake"):
+    for warehouse in ("duckdb", "bigquery", "snowflake"):
         for search in ("openai", "gemini"):
             configured = replace(
                 project,
@@ -427,7 +396,11 @@ def test_every_core_jobs_secret_has_an_explicit_lane_decision(tmp_path: Path) ->
                     search_provider=search,
                 ),
             )
-            decided.update(warehouse_build_names(configured.stack.warehouse))
+            decided.update(
+                child_environment(
+                    configured.stack.warehouse, "dlt_pipeline", set()
+                ).inherited
+            )
             for lane in ("build", "sync", "observer", "scheduler"):
                 admitted.update(
                     lane_environment(

@@ -88,17 +88,6 @@ def overall_limit(connection: Connection | None, warehouse: str) -> int | None:
     return int(row[0]) if row is not None else None
 
 
-def refuse_unmetered(connection: Connection | None, warehouse: str, work: str) -> None:
-    if overall_limit(connection, warehouse) is not None:
-        raise WarehouseRefusal(
-            "warehouse_work_unmetered",
-            field="warehouse_resources.overall_daily_limit",
-            value=work,
-            rule="This operation cannot reserve a verified amount of warehouse usage.",
-            suggestion="Use a workload with provider-enforced limits.",
-        )
-
-
 def reserve(connection: Connection, warehouse: str, units: int) -> None:
     # A warehouse job can land after a connection failure. The reservation
     # must already be durable, including when the caller would roll back.

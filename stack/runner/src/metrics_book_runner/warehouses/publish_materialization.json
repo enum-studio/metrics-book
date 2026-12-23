@@ -1,6 +1,5 @@
 {
   "bigquery": "unsupported",
   "duckdb": null,
-  "postgres": null,
   "snowflake": "unsupported"
 }

@@ -34,7 +34,6 @@ from jobs.snapshot_support import (
     use_parse_cache,
 )
 from mbr_session_support import clean_mbr_sessions
-from psycopg.conninfo import make_conninfo
 from runner_support import (
     GIT_SHA,
     SECRET_NAME,
@@ -42,18 +41,15 @@ from runner_support import (
     Receiver,
     StubWarehouse,
     clear_run_state,
-    local_operator_endpoint,
     write_project,
 )
 from sync_adapter_test_support import write_adapter_registry
 from testkit import runner
 from testkit.postgres import (
-    PASSWORDS,
     Database,
     container_name,
     docker,
 )
-from warehouses.warehouses_support import empty_warehouse, warehouse_url
 
 from metrics_book.project import Project, load_project
 from metrics_book_runner import cli, records
@@ -358,19 +354,9 @@ def runner_image(runner_image_cache: str) -> str:
 
 
 @pytest.fixture(scope="session")
-def server(testkit_postgres: Database) -> Iterator[Database]:
+def server(testkit_postgres: Database) -> Database:
     """This worker's Postgres, with the stack's roles and the api's migrations."""
-    database = testkit_postgres
-    # The worker's own login, as the jobs container holds it; no step receives it.
-    # Undone at the end, so nothing after this server inherits the password.
-    publisher = pytest.MonkeyPatch()
-    publisher.setenv(
-        "WAREHOUSE_PUBLISHER_DATABASE_URL",
-        f"postgresql://warehouse_publisher:{PASSWORDS['warehouse_publisher']}"
-        f"@127.0.0.1:{database.port}/warehouse",
-    )
-    yield database
-    publisher.undo()
+    return testkit_postgres
 
 
 @pytest.fixture(scope="module")
@@ -463,34 +449,21 @@ def container_receiver(testkit_host_address: str) -> Iterator[Receiver]:
 
 
 @pytest.fixture(scope="session")
-def snapshot_operator(server: Database) -> Iterator[psycopg.Connection]:
-    # Clones share one worker-local operator session, never a new relay per test.
-    with (
-        local_operator_endpoint(server) as port,
-        psycopg.connect(
-            make_conninfo(server.url("postgres"), port=port), autocommit=True
-        ) as connection,
-    ):
-        yield connection
-
-
-@pytest.fixture(scope="session")
 def project_snapshots() -> dict[str, Snapshot]:
     return {}
 
 
-@pytest.fixture(params=["duckdb", "postgres"])
+@pytest.fixture(params=["duckdb"])
 def job_project(
     request: pytest.FixtureRequest,
     database: Database,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     project_snapshots: dict[str, Snapshot],
-    snapshot_operator: psycopg.Connection,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Project:
-    """A project holding the fixture dbt project, on each warehouse in turn,
-    with the environment the jobs container gives it."""
+    """A project holding the fixture dbt project, with the environment the jobs
+    container gives it."""
     state = "rollback" if "rollback_runs" in request.fixturenames else "snapshot"
     if request.path.name == "schema_drop_security_test.py":
         state = "proven"
@@ -499,25 +472,15 @@ def job_project(
     snapshot_key = request.param + "-" + state
     if snapshot_key not in project_snapshots:
         project_snapshots[snapshot_key] = build_snapshot(
-            tmp_path_factory.mktemp("snapshot-" + request.param),
-            request.param,
-            database,
-            state,
-            snapshot_operator,
+            tmp_path_factory.mktemp("snapshot-" + request.param), database, state
         )
     snapshot = project_snapshots[snapshot_key]
     root = write_project(tmp_path / "project")
     shutil.copytree(snapshot.root / "project", root, dirs_exist_ok=True)
-    settings: dict[str, object] = {}
-    if request.param == "duckdb":
-        (tmp_path / "build").mkdir()
-        (tmp_path / "marts").mkdir()
-        settings["path"] = str(tmp_path / "build" / "build.duckdb")
-        monkeypatch.setenv("MARTS_URI", (tmp_path / "marts").as_uri())
-    else:
-        url = warehouse_url(database)
-        empty_warehouse(url)
-        monkeypatch.setenv("WAREHOUSE_DATABASE_URL", url)
+    (tmp_path / "build").mkdir()
+    (tmp_path / "marts").mkdir()
+    settings = {"path": str(tmp_path / "build" / "build.duckdb")}
+    monkeypatch.setenv("MARTS_URI", (tmp_path / "marts").as_uri())
     stack = yaml.safe_load((root / "stack.yml").read_text())
     stack["warehouse"] = {"type": request.param, "settings": settings}
     (root / "stack.yml").write_text(yaml.safe_dump(stack, sort_keys=False))
@@ -528,7 +491,7 @@ def job_project(
     if not request.path.name.endswith("_security_test.py"):
         use_parse_cache(monkeypatch)
     if "built_runs" in request.fixturenames or state == "removed":
-        copy_snapshot(snapshot, project, tmp_path, database, snapshot_operator)
+        copy_snapshot(snapshot, project, tmp_path, database)
     return project
 
 

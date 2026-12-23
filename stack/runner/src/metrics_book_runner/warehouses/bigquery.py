@@ -1,36 +1,24 @@
-"""Switch run datasets through views, with publication history only in run_step.
+"""Build in BigQuery: dlt loads into it, and dbt builds each run's marts in a
+dataset of its own, which carries the run's labels and only the owner's login.
 
-BigQuery has no atomic multi-view switch. A query starting during a flip can
-read two runs. Mixed views after a crash or API error remain until the next
-switch. The _MB_SERVED_RUN marker is written last, after rechecking the lock.
-A view statement already in flight at lock loss can land after the next holder
-publishes. Its source may then be deleted, leaving a dangling view until the
-next switch. Client lock checks cannot fence statements already in flight.
-The next publish reconciles the marker with Postgres before switching, without
-recoverable marts when the marker's source dataset is missing.
-History does not survive a Postgres restore separately. Restore before the next
-flip. Retention runs only after the publish step is recorded.
+A dataset is deleted only when its name, its labels and its owner all say that
+this core made it, and only while the run still holds its locks.
 """
 
 import metrics_book.dlt_json  # noqa: F401
 
 # isort: split
 import json
-import logging
-import os
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 from threading import Lock
 from typing import Any, Literal, Protocol
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import dlt
-import sqlglot
 from dlt.common.destination import Destination, TLoaderFileFormat
 from google.api_core.client_options import ClientOptions
 from google.api_core.exceptions import (
@@ -45,39 +33,24 @@ from google.auth.exceptions import GoogleAuthError
 from google.cloud import bigquery
 from google.cloud.bigquery.retry import DEFAULT_RETRY
 from google.oauth2.service_account import Credentials
-from sqlglot import exp
-from sqlglot.errors import SqlglotError
 
-from metrics_book.output.codes import SYNC_WAREHOUSE_UNSUPPORTED
 from metrics_book.project import WarehouseConfig
 from metrics_book_runner.warehouses import (
-    SERVED_SCHEMA,
     ChildEnvironment,
     OrphanAnswer,
-    PrunedGenerations,
     QueryPlan,
     StoragePart,
     StorageReport,
-    SwitchOutcomeUnknownError,
     WarehouseChildMonitor,
     WarehouseError,
     WarehouseRefusal,
     cloud_sql,
     diagnostics,
     environment,
-    manifest_marts,
     plain_setting,
-    refuse_credential_in_image_build,
     refuse_unknown_settings,
     refuse_unless_run_id,
-    require_export_models,
     threads,
-)
-from metrics_book_runner.warehouses.export import (
-    SYNC_UNSUPPORTED,
-    PublishedInput,
-    PublishedReader,
-    ReadLease,
 )
 from metrics_book_runner.warehouses.pruning import (
     Catalog,
@@ -89,30 +62,20 @@ from metrics_book_runner.warehouses.pruning import (
 from metrics_book_runner.warehouses.resource_policy import (
     MAX_RESOURCE_UNITS,
     overall_limit,
-    refuse_unmetered,
     reserve,
 )
 from metrics_book_runner.warehouses.run_schemas import (
     RUN_SCHEMA,
-    ServedRun,
-    check_rollback,
-    kept_after,
-    newest_nonempty,
     replay_publications,
     run_schema,
-    write_credentialed_data_source,
-    write_outbound_hosts,
 )
 
 OWNER_VARIABLE = "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON"
-READER_VARIABLE = "WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON"
-READER_CREDENTIAL = ("credentials_json", READER_VARIABLE)
 DBT_KEYS = ("private_key", "private_key_id", "client_email")
 # google-auth's service account factory has no type annotations.
 service_account_info: Callable[[Mapping[str, str]], Credentials] = (
     Credentials.from_service_account_info
 )
-BENCHMARK_ENVIRONMENT: frozenset[str] = frozenset()
 MAX_QUERY_BYTES = 2**63 - 1
 # The same deadline bounds dbt's model builds, so it allows a slow model.
 DEFAULT_JOB_TIMEOUT_SECONDS = 600
@@ -120,12 +83,10 @@ SETTINGS = frozenset(
     {
         "project",
         "location",
-        "reader_service_account",
         "max_bytes_billed_per_query",
         "max_chain_runs_per_day",
         "job_timeout_seconds",
         "threads",
-        "extra_outbound_hosts",
     }
 )
 
@@ -154,7 +115,6 @@ class BigQueryDriver(Protocol):
     ) -> None: ...
     def dataset_labels(self, dataset: str) -> dict[str, str]: ...
     def dataset_owned(self, dataset: str) -> bool: ...
-    def label_dataset(self, dataset: str, labels: Mapping[str, str]) -> None: ...
     def delete_dataset(self, dataset: str) -> None: ...
     def list_datasets(self, *, include_all: bool = False) -> tuple[str, ...]: ...
     def list_tables(self, dataset: str) -> tuple[TableInfo, ...]: ...
@@ -167,8 +127,6 @@ class BigQueryDriver(Protocol):
         ] = (),
     ) -> list[tuple[Any, ...]]: ...
     def dry_run(self, sql: str) -> tuple[int, tuple[str, ...]]: ...
-    def authorize_dataset(self, dataset: str, authorized: str) -> None: ...
-    def grant_reader(self, dataset: str, member: str | None) -> None: ...
     def list_routines(self, dataset: str) -> tuple[str, ...]: ...
     def routine_body(self, dataset: str, name: str) -> str | None: ...
     def list_models(self, dataset: str) -> tuple[str, ...]: ...
@@ -230,17 +188,6 @@ class GoogleBigQueryDriver:
         return [entry for entry in target.access_entries if entry.role == "OWNER"] == [
             self.owner_access
         ]
-
-    def label_dataset(self, dataset: str, labels: Mapping[str, str]) -> None:
-        target = self.client.get_dataset(
-            cloud_sql.refuse_name(dataset),
-            timeout=self.job_timeout_seconds,
-            retry=self.retry,
-        )
-        target.labels = {**target.labels, **labels}
-        self.client.update_dataset(
-            target, ["labels"], timeout=self.job_timeout_seconds, retry=self.retry
-        )
 
     def delete_dataset(self, dataset: str) -> None:
         cloud_sql.refuse_name(dataset)
@@ -350,46 +297,6 @@ class GoogleBigQueryDriver:
             for table in job.referenced_tables
         )
 
-    def authorize_dataset(self, dataset: str, authorized: str) -> None:
-        cloud_sql.refuse_name(dataset)
-        cloud_sql.refuse_name(authorized)
-        target = self.client.get_dataset(
-            dataset, timeout=self.job_timeout_seconds, retry=self.retry
-        )
-        reference = bigquery.DatasetReference(
-            self.client.project, authorized
-        ).to_api_repr()
-        entry = bigquery.AccessEntry(
-            None, "dataset", {"dataset": reference, "targetTypes": ["VIEWS"]}
-        )
-        entries = [self.owner_access, entry]
-        if target.access_entries != entries:
-            target.access_entries = entries
-            self.client.update_dataset(
-                target,
-                ["access_entries"],
-                timeout=self.job_timeout_seconds,
-                retry=self.retry,
-            )
-
-    def grant_reader(self, dataset: str, member: str | None) -> None:
-        target = self.client.get_dataset(
-            cloud_sql.refuse_name(dataset),
-            timeout=self.job_timeout_seconds,
-            retry=self.retry,
-        )
-        entries = [self.owner_access]
-        if member is not None:
-            entries.append(bigquery.AccessEntry("READER", "userByEmail", member))
-        if target.access_entries != entries:
-            target.access_entries = entries
-            self.client.update_dataset(
-                target,
-                ["access_entries"],
-                timeout=self.job_timeout_seconds,
-                retry=self.retry,
-            )
-
     def list_routines(self, dataset: str) -> tuple[str, ...]:
         cloud_sql.refuse_name(dataset)
         return tuple(
@@ -490,10 +397,6 @@ class BigQueryWarehouse(PruningWarehouse):
     def __init__(self, config: WarehouseConfig) -> None:
         self.project = plain_setting(config, "project")
         self.location = plain_setting(config, "location")
-        self.reader_service_account = plain_setting(
-            config, "reader_service_account", allow_at=True
-        )
-        self._owner_email: str | None = None
         self.maximum_bytes_billed = byte_cap(
             config.settings.get("max_bytes_billed_per_query")
         )
@@ -501,39 +404,11 @@ class BigQueryWarehouse(PruningWarehouse):
             config.settings.get("job_timeout_seconds", DEFAULT_JOB_TIMEOUT_SECONDS)
         )
         self.threads = threads(config)
-        extra = config.settings.get("extra_outbound_hosts", [])
-        assert isinstance(extra, list)
-        self.extra_outbound_hosts = tuple(str(host) for host in extra)
 
-    def _login(self, variable: str) -> dict[str, str]:
-        info = credential_info(variable)
-        other = READER_VARIABLE if variable == OWNER_VARIABLE else OWNER_VARIABLE
-        peer = credential_info(other) if other in os.environ else None
-        owner = info if variable == OWNER_VARIABLE else peer
-        reader = info if variable == READER_VARIABLE else peer
-        if owner is not None:
-            self._owner_email = owner["client_email"].casefold()
-        if self._owner_email is not None and (
-            self.reader_service_account.casefold() == self._owner_email
-            or (
-                reader is not None
-                and reader["client_email"].casefold() == self._owner_email
-            )
-        ):
-            raise WarehouseRefusal(
-                "warehouse_reader_is_owner",
-                field="warehouse.reader_service_account",
-                value="same client_email",
-                rule="The reader must use a separate service account from the owner.",
-                suggestion="Provide a separate reader that can read only served marts.",
-            )
-        return info
-
-    def _driver(self, variable: str) -> BigQueryDriver:
-        self._login(variable)
+    def _driver(self) -> BigQueryDriver:
         connection = self._run_connection
         driver = driver_from_env(
-            variable,
+            OWNER_VARIABLE,
             self.project,
             maximum_bytes_billed=self.maximum_bytes_billed,
             job_timeout_seconds=self.job_timeout_seconds,
@@ -563,7 +438,7 @@ class BigQueryWarehouse(PruningWarehouse):
         return monitor_bigquery_child(self, kind)
 
     def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
-        info = self._login(OWNER_VARIABLE)
+        info = credential_info(OWNER_VARIABLE)
         # dlt's own queries are not byte-capped by this wrapper.
         credentials: Any = {
             "project_id": self.project,
@@ -581,7 +456,7 @@ class BigQueryWarehouse(PruningWarehouse):
         self, record_table: str, model: str, column: str, limit: int
     ) -> OrphanAnswer:
         self.confirm_prune_locks()
-        (row,) = self._driver(OWNER_VARIABLE).query(
+        (row,) = self._driver().query(
             cloud_sql.bigquery_orphan_keys(
                 record_table, run_schema(self._run_id), model, column
             ),
@@ -612,58 +487,24 @@ class BigQueryWarehouse(PruningWarehouse):
         }
 
     def dbt_environment(self, run_id: str) -> dict[str, str]:
-        info = self._login(OWNER_VARIABLE)
+        info = credential_info(OWNER_VARIABLE)
         if self._run_connection is not None and run_id == self._run_id:
             self.create_run_dataset(run_id)
         return {f"DBT_ENV_SECRET_BIGQUERY_{key.upper()}": info[key] for key in DBT_KEYS}
 
-    def dbt_catalog_environment(self, run_id: str | None = None) -> dict[str, str]:
-        run_id = run_id or self.current_run()
-        if run_id is None:
-            raise WarehouseError(
-                f"no run has been published to {self.project}, so there is no "
-                "served run for dbt to read the catalog of"
-            )
+    def dbt_catalog_environment(self, run_id: str) -> dict[str, str]:
+        """The environment for a catalog of run_id's marts, which the caller names:
+        no record of the served run is kept in BigQuery."""
         return {"MB_RUN_ID": run_id, **self.dbt_environment(run_id)}
 
     def refuse_unsafe_build_file(self) -> None:
         # The build is on the warehouse's servers, not a file a step can plant at.
         pass
 
-    def anfra_data_source(self) -> dict[str, object]:
-        return {
-            "type": self.type,
-            "settings": {"maximum_bytes_billed": self.maximum_bytes_billed},
-            "connection": {"project_id": self.project},
-        }
-
-    def prepare_serving(self, manifest_path: Path, out_dir: Path) -> None:
-        write_credentialed_data_source(
-            out_dir, self.anfra_data_source(), *READER_CREDENTIAL
-        )
-        write_outbound_hosts(
-            out_dir,
-            {
-                "bigquery.googleapis.com",
-                "bigquerystorage.googleapis.com",
-                "oauth2.googleapis.com",
-                "www.googleapis.com",
-                *self.extra_outbound_hosts,
-            },
-        )
-
-    def explain(self, sql: str) -> QueryPlan:
+    def explain_model(self, sql: str) -> QueryPlan:
+        diagnostics.validate_sql(sql, self.sql_dialect)
         try:
-            statements = sqlglot.parse(sql, read=self.sql_dialect)
-        except SqlglotError:
-            raise WarehouseError("explain takes exactly one query") from None
-        if len(statements) != 1 or not isinstance(statements[0], exp.Query):
-            raise WarehouseError("explain takes exactly one query")
-        return self._plan(sql, READER_VARIABLE)
-
-    def _plan(self, sql: str, variable: str) -> QueryPlan:
-        try:
-            total, tables = self._driver(variable).dry_run(sql)
+            total, tables = self._driver().dry_run(sql)
         except (GoogleAPIError, GoogleAuthError):
             raise WarehouseError("diagnostics_failed") from None
         return QueryPlan(
@@ -676,12 +517,8 @@ class BigQueryWarehouse(PruningWarehouse):
             ),
         )
 
-    def explain_model(self, sql: str) -> QueryPlan:
-        diagnostics.validate_sql(sql, self.sql_dialect)
-        return self._plan(sql, OWNER_VARIABLE)
-
     def storage(self) -> StorageReport:
-        driver = self._driver(OWNER_VARIABLE)
+        driver = self._driver()
         return StorageReport(
             tuple(
                 StoragePart(
@@ -701,9 +538,6 @@ class BigQueryWarehouse(PruningWarehouse):
     def benchmark_size_bytes(self) -> int:
         raise benchmark_refusal()
 
-    def _locks(self) -> None:
-        self.confirm_prune_locks()
-
     def _foreign(self, dataset: str) -> WarehouseRefusal:
         return WarehouseRefusal(
             "publish_foreign_marts",
@@ -711,7 +545,7 @@ class BigQueryWarehouse(PruningWarehouse):
             value=self.project,
             rule=f"The {dataset} dataset needs Metrics Book labels "
             "and the configured owner.",
-            suggestion="Rename the foreign dataset before publishing.",
+            suggestion="Rename the foreign dataset before building.",
         )
 
     def _run_owned(
@@ -732,7 +566,7 @@ class BigQueryWarehouse(PruningWarehouse):
 
     def create_run_dataset(self, run_id: str) -> None:
         refuse_unless_run_id(run_id)
-        driver = self._driver(OWNER_VARIABLE)
+        driver = self._driver()
         dataset = run_schema(run_id)
         if driver.dataset_exists(dataset):
             if not self._run_owned(driver, dataset, run_id):
@@ -742,287 +576,29 @@ class BigQueryWarehouse(PruningWarehouse):
                 dataset, self.location, {"mb_run": "true", "mb_run_id": run_id}
             )
 
-    def _marts_owned(self, driver: BigQueryDriver) -> bool:
-        return driver.dataset_labels(SERVED_SCHEMA).get(
-            "mb_served"
-        ) == "true" and driver.dataset_owned(SERVED_SCHEMA)
-
-    def _current(self, driver: BigQueryDriver) -> str | None:
-        if not driver.dataset_exists(SERVED_SCHEMA):
-            return None
-        tables = driver.list_tables(SERVED_SCHEMA)
-        if not tables:
-            return None
-        if not self._marts_owned(driver):
-            raise self._foreign(SERVED_SCHEMA)
-        # A first switch can crash before its marker is written.
-        if not any(table.name == "_MB_SERVED_RUN" for table in tables):
-            return None
-        try:
-            rows = driver.query(cloud_sql.bigquery_marker())
-        except GoogleAPIError:
-            raise WarehouseRefusal(
-                "publish_marker_read_failed",
-                field="marts._MB_SERVED_RUN",
-                value="unreadable",
-                rule="The served marker could not be read.",
-                suggestion="Check warehouse availability and permissions, then retry.",
-            ) from None
-        if len(rows) != 1 or not isinstance(rows[0][0], str):
-            raise self._foreign(SERVED_SCHEMA)
-        try:
-            run_id = UUID(rows[0][0])
-        except ValueError:
-            raise self._foreign(SERVED_SCHEMA) from None
-        if str(run_id) != rows[0][0] or run_id.version not in range(1, 9):
-            raise self._foreign(SERVED_SCHEMA)
-        return str(run_id)
-
-    def current_run(self) -> str | None:
-        return self._current(self._driver(OWNER_VARIABLE))
-
-    def _served(self, driver: BigQueryDriver, actual: str) -> ServedRun:
-        if not driver.dataset_exists(run_schema(actual)):
-            return ServedRun(actual, False, ())
-        names = tuple(
-            sorted(
-                table.name
-                for table in driver.list_tables(SERVED_SCHEMA)
-                if table.name != "_MB_SERVED_RUN"
-            )
-        )
-        return ServedRun(actual, not names, names)
-
-    def served_marts(self) -> ServedRun | None:
-        driver = self._driver(OWNER_VARIABLE)
-        actual = self._current(driver)
-        return self._served(driver, actual) if actual is not None else None
-
-    def _history(self, driver: BigQueryDriver, actual: str | None) -> list[ServedRun]:
-        assert self._run_connection is not None
-        return replay_publications(
-            self._run_connection, self._served(driver, actual) if actual else None
-        )
-
-    def _ensure_marts(self, driver: BigQueryDriver) -> None:
-        if not driver.dataset_exists(SERVED_SCHEMA):
-            driver.create_dataset(SERVED_SCHEMA, self.location, {"mb_served": "true"})
-        elif not self._marts_owned(driver):
-            if (
-                driver.list_tables(SERVED_SCHEMA)
-                or driver.list_routines(SERVED_SCHEMA)
-                or driver.list_models(SERVED_SCHEMA)
-            ):
-                raise self._foreign(SERVED_SCHEMA)
-            driver.label_dataset(SERVED_SCHEMA, {"mb_served": "true"})
-        self._locks()
-        driver.grant_reader(SERVED_SCHEMA, self.reader_service_account)
-
-    def publish(
-        self,
-        run_id: str,
-        *,
-        empty: bool = False,
-        manifest: Mapping[str, object] | None = None,
-        export_models: Collection[str],
-        tables_later: bool = False,  # Only duckdb serves tables.
-    ) -> None:
-        # No export is read on this warehouse, so export_models is ignored.
-        require_export_models(export_models)
-        refuse_unmetered(self._run_connection, self.type, "publish")
-        refuse_unless_run_id(run_id)
-        names = () if empty else manifest_marts(manifest)
-        for name in names:
-            cloud_sql.refuse_name(name)
-            if name == "_mb_served_run":
-                raise WarehouseRefusal(
-                    "publish_manifest_invalid",
-                    field="manifest.nodes.alias",
-                    value=name,
-                    rule="Mart aliases cannot replace the served marker.",
-                    suggestion="Rename the model's alias, for example fct_orders.",
-                )
-        driver = self._driver(OWNER_VARIABLE)
-        if isinstance(driver, GoogleBigQueryDriver):
-            # Admit the switch as a whole before its first provider statement.
-            # Per-statement budget refusal could leave mixed served views.
-            refuse_unmetered(self._run_connection, self.type, "publish")
-            driver.admit_query = None
-        if empty:
-            self.create_run_dataset(run_id)
-        self._built_marts(driver, run_schema(run_id), names, empty=empty)
-        if not self._run_owned(driver, run_schema(run_id), run_id):
-            raise self._foreign(run_schema(run_id))
-        self._ensure_marts(driver)
-        driver.authorize_dataset(run_schema(run_id), SERVED_SCHEMA)
-        self._switch(driver, run_id, names)
-
-    def read_published(
-        self,
-        source: PublishedInput,
-        lease: ReadLease,
-        *,
-        preflight_seconds: int = 60,
-        batch_rows: int = 128,
-    ) -> AbstractContextManager[PublishedReader]:
-        raise WarehouseRefusal(
-            SYNC_WAREHOUSE_UNSUPPORTED,
-            field=SYNC_UNSUPPORTED[0],
-            value=self.type,
-            rule=SYNC_UNSUPPORTED[1],
-            suggestion=SYNC_UNSUPPORTED[2],
-        )
-
-    def prune_published(self, *, dry_run: bool = False) -> PrunedGenerations:
-        # retain() removes old run datasets after each recorded publish.
-        return PrunedGenerations()
-
-    def remove_stale_staging(self) -> int:
-        # Publish switches views in place and stages nothing to remove.
-        return 0
-
-    def retain(self, run_id: str) -> None:
-        driver = self._driver(OWNER_VARIABLE)
-        actual = self._current(driver)
-        history = self._history(driver, actual)
-        kept = {*kept_after(history), run_id}
-        schemas = {run_schema(run) for run in kept}
-        recorded = {run_schema(run.run_id): run.run_id for run in history}
+    def drop_run_datasets(self, kept: Collection[str]) -> None:
+        """Deletes each run dataset this core made whose run is not in kept."""
+        connection = self.confirm_prune_locks()
+        driver = self._driver()
+        schemas = {run_schema(run_id) for run_id in kept}
+        # Two run ids can share a dataset name; the label must be the recorded one.
+        recorded = {
+            run_schema(run.run_id): run.run_id
+            for run in replay_publications(connection)
+        }
         for dataset in driver.list_datasets():
             if (
                 re.fullmatch(RUN_SCHEMA, dataset)
                 and dataset not in schemas
                 and self._run_owned(driver, dataset, recorded.get(dataset))
             ):
-                self._locks()
-                try:
-                    driver.delete_dataset(dataset)
-                except GoogleAPIError:
-                    logging.getLogger(__name__).warning(
-                        "publish_retention_failed: %s", dataset
-                    )
-                    raise
-
-    def cleanup_stage(self) -> None:
-        # BigQuery switches directly; it creates no separate staged serving dataset.
-        pass
-
-    def _built_marts(
-        self,
-        driver: BigQueryDriver,
-        schema: str,
-        names: tuple[str, ...],
-        *,
-        empty: bool = False,
-    ) -> None:
-        built = (
-            {table.name for table in driver.list_tables(schema)}
-            if driver.dataset_exists(schema)
-            else set()
-        )
-        if empty and built:
-            raise WarehouseRefusal(
-                "publish_empty_mismatch",
-                field="manifest.marts",
-                value=sorted(built),
-                rule="empty manifest disagrees with built marts",
-                suggestion="Supply the successful manifest naming the built marts.",
-            )
-        if not empty and (not built or not names):
-            raise WarehouseRefusal(
-                "publish_no_marts",
-                field="manifest.marts",
-                value=len(built),
-                rule="build and publish a successful run first",
-                suggestion="Build marts and supply their successful manifest.",
-            )
-        missing = sorted(set(names) - built)
-        if missing:
-            raise WarehouseRefusal(
-                "publish_marts_mismatch",
-                field="manifest.marts",
-                value=missing,
-                rule=f"missing marts {', '.join(missing)}",
-                suggestion="restore the manifest's built marts",
-            )
-
-    def _switch(
-        self, driver: BigQueryDriver, run_id: str, names: tuple[str, ...]
-    ) -> None:
-        tables = driver.list_tables(SERVED_SCHEMA)
-        dropped = [
-            table.name
-            for table in tables
-            if table.kind == "view" and table.name not in names
-        ]
-        for name in (*names, *dropped):
-            cloud_sql.refuse_name(name)
-        self._locks()
-        # From the first view on, the views can point at the new run while the
-        # marker still names the old one, so a failure leaves it unknown which
-        # run is served, whatever its kind: a lost lock, a timed out view.
-        try:
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                list(
-                    pool.map(
-                        lambda name: driver.query(
-                            cloud_sql.bigquery_view(
-                                run_schema(run_id), name, SERVED_SCHEMA
-                            )
-                        ),
-                        names,
-                    )
-                )
-            for name in dropped:
-                self._locks()
-                driver.query(cloud_sql.bigquery_drop_view(SERVED_SCHEMA, name))
-            self._locks()
-            driver.query(
-                cloud_sql.bigquery_save_marker()
-                if any(table.name == "_MB_SERVED_RUN" for table in tables)
-                else cloud_sql.bigquery_create_marker(),
-                [bigquery.ScalarQueryParameter("run_id", "STRING", run_id)],
-            )
-        except Exception as error:
-            raise SwitchOutcomeUnknownError.after(error) from error
-
-    def rollback_target(self) -> tuple[str, str]:
-        driver = self._driver(OWNER_VARIABLE)
-        actual = self._current(driver)
-        history = self._history(driver, actual)
-        previous = newest_nonempty(history) if actual else None
-        if actual is None or previous is None:
-            raise WarehouseError(
-                "rollback_no_nonempty_run: build and publish a successful run first"
-            )
-        return actual, previous
-
-    def rollback(self, *, expected: tuple[str, str] | None = None) -> str:
-        refuse_unmetered(self._run_connection, self.type, "rollback")
-        driver = self._driver(OWNER_VARIABLE)
-        if isinstance(driver, GoogleBigQueryDriver):
-            refuse_unmetered(self._run_connection, self.type, "rollback")
-            driver.admit_query = None
-        actual = self._current(driver)
-        history = self._history(driver, actual)
-        _, previous = check_rollback(history, actual, expected)
-        if actual != previous:
-            target = next(run for run in history if run.run_id == previous)
-            try:
-                self._built_marts(driver, run_schema(previous), target.marts)
-            except WarehouseRefusal:
-                raise WarehouseError("rollback_empty_target") from None
-            if not self._run_owned(driver, run_schema(previous), previous):
-                raise self._foreign(run_schema(previous))
-            self._ensure_marts(driver)
-            driver.authorize_dataset(run_schema(previous), SERVED_SCHEMA)
-            self._switch(driver, previous, target.marts)
-        return previous
+                self.confirm_prune_locks()
+                driver.delete_dataset(dataset)
 
     @contextmanager
     def prune_session(self, *, write: bool) -> Iterator[PruneSession]:
         """Use the capped owner driver without a transaction; partial drops persist."""
-        yield PruneSession(self._driver(OWNER_VARIABLE))
+        yield PruneSession(self._driver())
 
     def prune_schema_exists(self, connection: PruneSession, schema: str) -> bool:
         return connection.driver.dataset_exists(schema)
@@ -1132,7 +708,7 @@ def benchmark_refusal() -> WarehouseRefusal:
         value="bigquery",
         rule="bench builds the sample on a warehouse that bills each query "
         "and has no isolated target",
-        suggestion="Run mb ops bench on a duckdb or postgres copy of this project.",
+        suggestion="Run mb ops bench on a duckdb copy of this project.",
     )
 
 
@@ -1162,18 +738,6 @@ def byte_cap(value: object) -> int:
             suggestion="Use a positive signed 64-bit max_bytes_billed_per_query.",
         )
     return value
-
-
-def write_image_data_source(config: WarehouseConfig, out_dir: Path) -> None:
-    write_credentialed_data_source(
-        out_dir, image_data_source(config), *READER_CREDENTIAL
-    )
-
-
-def image_data_source(config: WarehouseConfig) -> dict[str, object]:
-    """Build the credential-free anfra data source baked into an image."""
-    refuse_credential_in_image_build((OWNER_VARIABLE, READER_VARIABLE))
-    return warehouse(config).anfra_data_source()
 
 
 def warehouse(config: WarehouseConfig) -> BigQueryWarehouse:
