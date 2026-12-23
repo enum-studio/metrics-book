@@ -1,6 +1,7 @@
 import {
   createApi,
   failed as clientFailed,
+  NEUTRAL_WORDING,
   read as clientRead,
   type ApiError,
   type Wording,
@@ -32,6 +33,20 @@ export function read<T>(
   request: Parameters<typeof clientRead<T>>[0],
 ): Promise<T> {
   return clientRead(request, WEB_WORDING);
+}
+
+/**
+ * `read` for a save whose press the page holds. A reload forgets the press, so
+ * the same save after one is sent twice: nothing here says to reload.
+ */
+export function readSave<T>(
+  request: Parameters<typeof clientRead<T>>[0],
+): Promise<T> {
+  return clientRead(request, {
+    ...WEB_WORDING,
+    unreachable: NEUTRAL_WORDING.unreachable,
+    unknown: NEUTRAL_WORDING.unknown,
+  });
 }
 
 /** The api's refusal as an ApiError in the web app's words. */

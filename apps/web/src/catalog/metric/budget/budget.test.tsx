@@ -6,7 +6,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../../../api/client";
+import { api, ApiError } from "../../../api/client";
 import { brandQuery, parseBrand } from "../../../shell/brand";
 import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
 import { useDialogs } from "../../../shell/dialog-test";
@@ -2942,27 +2942,40 @@ describe("a month's days", () => {
     expect(container.querySelector("[data-review]")).toBeNull();
   });
 
-  it("says a save failed even after the view has changed", async () => {
-    seed(2027, []);
-    await show({ year: 2027 });
-    const post = vi.spyOn(api, "POST").mockResolvedValue(answer(1));
-    await type("Target Jan 2027", "100");
-    await click("Review changes");
-    let fail: (error: Error) => void = () => undefined;
-    post.mockReturnValue(
-      new Promise((_, reject) => {
-        fail = reject;
-      }) as ReturnType<typeof api.POST>,
-    );
-    await click("Save 1 target");
-    await show({ year: 2027, grain: "quarter" });
-    await act(async () => {
-      fail(new Error("The server did not answer."));
-      await Promise.resolve();
-    });
-    expect(container.textContent).toContain("are not saved.");
-    expect(container.textContent).toContain("The server did not answer.");
-  });
+  it.each([
+    [new Error("The server did not answer."), "may have been saved."],
+    [new ApiError(502, "unknown", "No answer."), "may have been saved."],
+    [
+      new ApiError(500, "actions.outcome_unknown", "Look at the row."),
+      "may have been saved.",
+    ],
+    [new ApiError(409, "records.refused", "Refused."), "are not saved."],
+    [new ApiError(503, "unavailable", "Retry."), "are not saved."],
+  ])(
+    "says what became of a save that failed after the view changed: %s",
+    async (error, said) => {
+      seed(2027, []);
+      await show({ year: 2027 });
+      const post = vi.spyOn(api, "POST").mockResolvedValue(answer(1));
+      await type("Target Jan 2027", "100");
+      await click("Review changes");
+      let fail: (reason: Error) => void = () => undefined;
+      post.mockReturnValue(
+        new Promise((_, reject) => {
+          fail = reject;
+        }) as ReturnType<typeof api.POST>,
+      );
+      await click("Save 1 target");
+      await show({ year: 2027, grain: "quarter" });
+      await act(async () => {
+        fail(error);
+        await Promise.resolve();
+      });
+      // Between them stands the refusal's code, where it has one.
+      expect(container.textContent).toContain(`left their view ${said}`);
+      expect(container.textContent).toContain(error.message);
+    },
+  );
 
   it("says when a saved target waits for the next good run", async () => {
     const waiting = { ...BUDGET, waits_for_run: true };

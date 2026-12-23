@@ -284,7 +284,7 @@ describe("no number is stated", () => {
       answer.limits.filter(({ subject }) => subject === "fields.amount"),
     ).toEqual([]);
     expect(answer.fields).toEqual([]);
-    expect(answer.text).toContain("more rules apply");
+    expect(answer.text).toMatch(/[Mm]ore rules apply/u);
   });
 
   it.each(["own_number", "two_numbers", "markets", "lacking"])(
@@ -309,8 +309,8 @@ describe("no number is stated", () => {
         allowed: false,
         limits: [],
         text: row
-          ? "You cannot run refund on this row."
-          : "You cannot run refund.",
+          ? "You cannot run Refund on this row."
+          : "You cannot run Refund.",
       });
     expect(await limits("at_most", { roles: [] })).toMatchObject({
       allowed: false,
@@ -323,7 +323,7 @@ describe("no number is stated", () => {
       allowed: true,
       limits: [],
       more_rules: false,
-      text: "You may run refund.",
+      text: "You may run Refund.",
     });
     expect(await submit("lead_free", LEAD, {}, 1e12)).toBe(true);
   });
@@ -465,12 +465,18 @@ describe("a running total", () => {
         unit: "EUR",
         unit_column: null,
         per_press: { op: "<=", value: 1000 },
-        left: { total: "refunded", op: "<=", value: left, within: "1d" },
+        left: {
+          total: "refunded",
+          op: "<=",
+          value: left,
+          within: "1d",
+          per: "person",
+        },
         tighter,
       },
     ]);
     expect(answer.text).toBe(
-      `amount at most 1,000 EUR; ${left.toLocaleString("en")} EUR left of refunded within 1d`,
+      `Amount at most 1,000 EUR; ${left.toLocaleString("en")} of 5,000 EUR left in 1 day.`,
     );
   });
 
@@ -548,7 +554,7 @@ describe("a running total", () => {
     expect(answer.fields[0]?.left?.value).toBe(Math.max(0, left));
     if (!allowed)
       expect(answer.text).toMatch(
-        /^You cannot run refund: (nothing|0\.5 EUR) left of refunded within 1d\.$/u,
+        /^You cannot run Refund: (nothing left of 5,000 EUR|0\.5 of 5,000 EUR left) in 1 day\.$/u,
       );
   });
 
@@ -579,10 +585,12 @@ describe("a running total", () => {
       allowed: whole > 0,
       fields: [],
     });
-    expect(answer.text).toContain(
+    // Of 3, and of the 2 that stay under 3.
+    const most = op === "<" ? 2 : 3;
+    expect(answer.text).toBe(
       whole === 0
-        ? "You cannot run refund: no presses left of times within 7d."
-        : `${String(whole)} ${whole === 1 ? "press" : "presses"} left of times within 7d`,
+        ? `You cannot run Refund: nothing left of everyone's ${String(most)} times in 7 days.`
+        : `${String(whole)} of everyone's ${String(most)} times left in 7 days.`,
     );
   });
 
@@ -617,13 +625,13 @@ describe("a running total", () => {
     expect(answer).toMatchObject({
       allowed: false,
       presses_left: 0,
-      text: "You cannot run refund: nothing left of refunded within 1d.",
+      text: "You cannot run Refund: nothing left of 5,000 EUR in 1 day.",
     });
     expect(
       limitsAnswer(of, { allowed: false, limits: [], more: false }, null, true),
     ).toMatchObject({
       presses_left: 0,
-      text: "You cannot run refund on this row.",
+      text: "You cannot run Refund on this row.",
     });
   });
 
@@ -656,7 +664,7 @@ describe("a running total", () => {
         tighter: null,
       },
     ]);
-    expect(answer.text).toBe("refunded has a limit in the currency of the row");
+    expect(answer.text).toBe("A limit in 1 day, in the currency of the row.");
   });
 });
 
@@ -783,18 +791,18 @@ describe("the answer in words", () => {
     );
   const LIST = "country is one of A, B, C, D, E and 2 more; more rules apply";
   it("has the unit beside each number", () => {
-    expect(said("EUR", null).text).toBe(`amount under 1,234.5 EUR; ${LIST}`);
+    expect(said("EUR", null).text).toBe(`Amount under 1,234.5 EUR; ${LIST}.`);
     expect(said("count", null).text).toBe(
-      `amount under 1,234.5 (count); ${LIST}`,
+      `Amount under 1,234.5 (count); ${LIST}.`,
     );
     expect(said({ column: "currency" }, { amount: "SEK" }).text).toBe(
-      `amount under 1,234.5 SEK; ${LIST}`,
+      `Amount under 1,234.5 SEK; ${LIST}.`,
     );
   });
   it("has no number where the unit is not known", () => {
     const answer = said({ column: "currency" }, null);
     expect(answer.text).toBe(
-      `amount has a limit in the currency of the row; ${LIST}`,
+      `Amount has a limit in the currency of the row; ${LIST}.`,
     );
     expect(answer.limits[0]).toMatchObject({ value: null, unit: null });
     expect(answer.fields).toEqual([
@@ -807,6 +815,6 @@ describe("the answer in words", () => {
         tighter: null,
       },
     ]);
-    expect(said(undefined, null).text).toBe(`amount has a limit; ${LIST}`);
+    expect(said(undefined, null).text).toBe(`Amount has a limit; ${LIST}.`);
   });
 });

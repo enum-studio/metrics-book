@@ -27,7 +27,9 @@ calls built. Of A1 and A2 the action file, handlers with several connections, th
 the catalog, the sender and the api's half are built, so every kind of action and every
 handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
-that start an action from nothing or show what came back (A3). Of A5, `decide_on`, `policy`,
+that start an action from nothing or show what came back (A3). What was sent has a list, each
+person's own and everyone's for an administrator, on the page Sent, over the API and in
+`mb actions sent`. Of A5, `decide_on`, `policy`,
 `submit`, the release before sending, the decision log turned off, numbers as assigned
 values, `totals` for each unit, `roles: everyone`, `mb access policies new`, `mb actions can`, units and the filter
 shown (R6), with what is left of a total, over the API and `mb actions show` are built; the filter on the screens and in an assistant's
@@ -301,7 +303,8 @@ loosest of upper bounds on one field alone. A field that also stands in a `not`,
 an `or` with a column gets none, and the answer says "more rules apply". A total is read by the same
 rules, and one that is not read leaves the field it sums without a number too.
 What is left of it is the cap less what counts now, for this person or for everyone, in the unit
-of the row: "800 EUR left of refunded within 1d". The answer says for each number what one press
+of the row: "800 of 5,000 EUR left in 1 day". The sentence, and the no of a press, names the action by
+its label, a field by its name in words and a total by its amount and span. The answer says for each number what one press
 may take, what is left and which is lower, and how many presses are left where a total counts them.
 What is left for everyone is said only beside a named row, where the action starts from one.
 Nothing left is a no. It is not held: another press may take it first. Before a number is given,
@@ -483,6 +486,7 @@ signature was refused, or the call was. An agent can act on each.
 |---|---|---|
 | `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused. No `mb upgrade` step: `mb check` refused it before, under `actions.confirm_required` |
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
+| `actions.invalid` | a field with `within` that is not `required: true`, since leaving it out would get past the limit | refused. The api refuses a press without the field too, as `actions.field_required` |
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |
 | `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared | refused |

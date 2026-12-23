@@ -5,7 +5,7 @@
 import { datasetAttributes } from "../../test/project-catalog.js";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   BASE,
   body,
@@ -44,6 +44,20 @@ const actions: CatalogAction[] = [
     name: "send_task",
     fields: [{ name: "text", type: "text", required: true, max: 100 }],
     target: { connection: "crm", operation: "create_task" },
+  },
+  {
+    ...base,
+    name: "refund_partner",
+    target: { connection: "crm", handler: "refund_partner" },
+    uses: ["crm.create_task"],
+    handler_digest: "a".repeat(64),
+    limits: {
+      timeout_seconds: 600,
+      calls: 100,
+      call_seconds: 15,
+      request_bytes: 32768,
+    },
+    result: [{ name: "note", type: "text", max: 100 }],
   },
   {
     ...base,
@@ -489,6 +503,142 @@ it("gives the run of a handler to whoever asked", async () => {
   });
   const admin = await signIn(built, ["admin", "account_manager"]);
   expect(await status(admin, id)).not.toHaveProperty("run");
+});
+
+const recorded = (status: number | null, write = true, started = true) => ({
+  operation: "crm.create_task",
+  status,
+  ms: 12,
+  write,
+  started,
+});
+const ended = async (cookie: string, reason: string, run: unknown) => {
+  const id = await sent(cookie, "send_task", task());
+  await take(id);
+  await consumer.query(
+    "select public.action_send_finish($1,'failed',$2,null::jsonb,$3::jsonb)",
+    [id, reason, JSON.stringify(run)],
+  );
+  return id;
+};
+
+it("tells whoever may see the status that a part was done, and only the requester the calls", async () => {
+  const cookie = await sender();
+  const id = await ended(cookie, "sender_failed", {
+    status: "unknown",
+    cause: "call_unanswered",
+    message: "A private sentence",
+    error: null,
+    calls: [recorded(201), recorded(null)],
+  });
+  const own = await status(cookie, id);
+  expect(own).toMatchObject({ status: "unknown", effect: "part" });
+  const shown = { operation: "crm.create_task", ms: 12, write: true };
+  expect(own.run).toMatchObject({
+    calls: [
+      { ...shown, status: 201 },
+      { ...shown, status: null },
+    ],
+  });
+  const seen = await status(
+    await signIn(built, ["admin", "account_manager"]),
+    id,
+  );
+  expect(seen).toMatchObject({ status: "unknown", effect: "part" });
+  expect(seen).not.toHaveProperty("run");
+  expect(JSON.stringify(seen)).not.toMatch(/create_task|private sentence/i);
+  const other = await status(await sender(), id);
+  expect(other).toMatchObject({ error: "action_not_found" });
+  expect(other).not.toHaveProperty("effect");
+  // Its record goes after a day, and then nobody can tell. Never that none was done.
+  await migrator.query(
+    "update action_send_result set kept_at=now()-interval '25 hours' where send_id=$1",
+    [id],
+  );
+  expect(await status(cookie, id)).toMatchObject({ effect: "unknown" });
+});
+
+it("says that it cannot tell just now where a check fails, and hides nothing less", async () => {
+  const cookie = await sender();
+  const id = await made(cookie);
+  const down = vi
+    .spyOn(authorizer, "authorize")
+    .mockRejectedValue(new Error("down"));
+  expect(await status(cookie, id)).toMatchObject({ error: "unavailable" });
+  // Somebody else's send is stopped by the database, before anything can fail.
+  expect(await status(await sender(), id)).toMatchObject({
+    error: "action_not_found",
+  });
+  down.mockRestore();
+  expect(await status(cookie, id)).toMatchObject({ send_id: id });
+});
+
+it("never says that nothing was done where a write may have gone through", async () => {
+  const cookie = await sender();
+  const old = { operation: "crm.create_task", status: 404, ms: 12 };
+  for (const [reason, calls, effect] of [
+    ["sender_failed", [recorded(201), recorded(422)], "part"],
+    ["sender_failed", [recorded(422), recorded(null)], "unknown"],
+    ["sender_failed", [old], "unknown"],
+    ["destination_refused", [recorded(408)], "unknown"],
+    // It holds what it took of a total, so it says no more than that.
+    ["sender_failed", [recorded(422)], "unknown"],
+    ["sender_failed", [recorded(null, false)], "unknown"],
+    ["sender_failed", [{ ...recorded(200), unclear: true }], "unknown"],
+    // These may say it, and each gives back what the send held.
+    ["handler_failed", [recorded(422)], "none"],
+    ["destination_refused", [recorded(422)], "none"],
+    ["destination_refused", [{ ...recorded(200), refused: true }], "none"],
+  ] as const) {
+    const answer = await status(cookie, await ended(cookie, reason, { calls }));
+    expect(answer).toMatchObject({ reason, effect });
+    // The sender's note on one operation is no handler's run.
+    expect(answer).not.toHaveProperty("run");
+  }
+});
+
+it("never gives what a handler said as what stands, where the calls say otherwise", async () => {
+  const cookie = await sender();
+  const said = { note: "Refunded" };
+  const unnamed = { ...recorded(422), expected: false };
+  for (const [ending, reason, calls, shown] of [
+    ["failed", "destination_refused", [unnamed], "none"],
+    ["done", null, [recorded(201), unnamed], "part"],
+    ["done", null, [recorded(502)], "unknown"],
+  ] as const) {
+    const id = await sent(cookie, "refund_partner", {
+      entity_key: "p1",
+      fields: {},
+      press_id: randomUUID(),
+    });
+    await take(id);
+    const ran = {
+      status: ending,
+      cause: ending === "failed" ? "refusal_unnamed" : null,
+      message: null,
+      error: null,
+      calls,
+    };
+    await consumer.query(
+      "select public.action_send_finish($1,$2,$3,$4::jsonb,$5::jsonb)",
+      [id, ending, reason, JSON.stringify(said), JSON.stringify(ran)],
+    );
+    const own = await status(cookie, id);
+    expect(own).toMatchObject({ status: ending, effect: shown });
+    expect(own.advice).toBeTypeOf("string");
+    expect(own).not.toHaveProperty("result");
+    // Beside the calls, for whoever asked, who may have to add the missing name.
+    expect(own.run).toMatchObject({
+      result: said,
+      calls: calls.map(({ status: code }) => ({ status: code })),
+    });
+    const seen = await status(
+      await signIn(built, ["admin", "account_manager"]),
+      id,
+    );
+    expect(seen).toMatchObject({ status: ending, effect: shown });
+    expect(JSON.stringify(seen)).not.toContain("Refunded");
+  }
 });
 
 it("does not take a run for abandoned before the time its action may take", async () => {

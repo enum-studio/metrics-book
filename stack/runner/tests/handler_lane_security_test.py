@@ -44,6 +44,7 @@ from sync_sender_security_test import (
     transport,
 )
 
+from metrics_book.handlers import host
 from metrics_book.project import ProjectError, load_project
 from metrics_book.project.action_kinds import DeclaredAction, load_declared_action
 from metrics_book.project.action_tests import handler_process
@@ -55,6 +56,7 @@ from metrics_book_runner import (
     descendants,
     handler_lane,
     identity,
+    sync_sender,
     sync_worker,
 )
 from metrics_book_runner.action_lane import deliver_pending
@@ -189,7 +191,12 @@ def test_several_calls_make_one_action(
         ("crm.create", 201),
         ("crm.create", 204),
     ]
-    assert set(run["calls"][0]) == {"operation", "status", "ms"}
+    # Which of them write is the connection's word, never the handler's.
+    assert [each["write"] for each in run["calls"]] == [False, True, True]
+    assert set(run["calls"][0]) == {
+        *("operation", "status", "ms", "write", "started"),
+        *("expected", "refused", "unclear"),
+    }
 
 
 SPLIT = json.dumps("".join(f"\\u{ord(letter):04x}" for letter in TOKEN)).replace(
@@ -520,6 +527,257 @@ def test_only_a_run_that_wrote_is_unknown(
     assert run is not None and run["status"] == status
     # Never a second time.
     assert len(transport.requests) == sent
+
+
+def test_the_record_says_which_refusals_were_expected(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = crm(
+        tmp_path,
+        "call('create', path={'list': 1}, json={}, expect=[409])\n"
+        "call('create', path={'list': 2}, json={})\nreturn action.done()",
+    )
+    answers(monkeypatch, (409, b""), (409, b""))
+    row, _, run = ran(database, root)
+    # The second was not named, so the run is not done, whatever the handler says.
+    assert row == ("failed", "destination_refused")
+    assert run is not None
+    assert run["cause"] == "refusal_unnamed"
+    assert [each["expected"] for each in run["calls"]] == [True, False]
+
+
+def test_what_a_handler_said_is_kept_beside_the_calls_that_say_otherwise(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = crm(
+        tmp_path,
+        "call('create', path={'list': 1}, json={})\n"
+        "return action.done(note='Refunded')",
+        result=[{"name": "note", "type": "text", "max": 20}],
+    )
+    answers(monkeypatch, (422, b""))
+    row, result, run = ran(database, root)
+    assert row == ("failed", "destination_refused")
+    assert result == {"note": "Refunded"}
+    assert run is not None and "Refunded" not in json.dumps(run)
+    assert (run["status"], run["message"]) == ("failed", None)
+
+
+@pytest.mark.parametrize(
+    "answer,row,ok",
+    [
+        # Another change in the same request may have been made.
+        (b'{"errors": [{"message": "Ida has it"}]}', "sender_failed", False),
+        (b"Ida has it", "sender_failed", False),
+        (b'{"errors": [], "id": "Ida"}', "sender_failed", True),
+    ],
+)
+def test_the_sender_judges_a_200_and_keeps_nothing_of_it(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: bytes,
+    row: str,
+    ok: bool,
+) -> None:
+    root = crm(
+        tmp_path,
+        "made = call('create', path={'list': 1}, json={})\n"
+        "return action.fail(f'It is {made.ok}.')",
+    )
+    redeclare(root, allow=[FIND, {**CREATE, "refused_at": ["errors"]}, REMOVE])
+    answers(monkeypatch, (200, answer))
+    found, result, run = ran(database, root)
+    assert (found, result) == (("failed", row), None)
+    assert run is not None and run["message"] == f"It is {ok}."
+    assert "Ida" not in json.dumps(run)
+
+
+WRITE = "call('create', path={'list': 1}, json={}, expect=[409])\n"
+BREAKS = "raise ValueError"
+FAILS = "return action.fail('No.')"
+DONE = "return action.done()"
+
+
+@pytest.mark.parametrize(
+    "body,given,row,holds",
+    [
+        # Nothing was written, for sure.
+        (f"call('find')\n{BREAKS}", [(200, b"")], "handler_failed", False),
+        (f"{WRITE}{BREAKS}", [(422, b"")], "handler_failed", False),
+        (f"{WRITE}{FAILS}", [(422, b"")], "destination_refused", False),
+        # One the handler expected is a refusal as well.
+        (WRITE * 2 + BREAKS, [(409, b""), (422, b"")], "handler_failed", False),
+        (f"{WRITE}call('remove')", [(422, b"")], "request_refused", False),
+        (
+            f"{WRITE}{BREAKS}",
+            [(200, b'{"errors": ["No"]}')],
+            "sender_failed",
+            True,
+        ),
+        (f"{WRITE}{FAILS}", [(200, b'{"errors": ["No"]}')], "sender_failed", True),
+        (
+            WRITE * 2 + DONE,
+            [(422, b""), (200, b'{"errors": ["No"]}')],
+            None,
+            True,
+        ),
+        # A part was done.
+        (WRITE * 2 + BREAKS, [(201, b"{}"), (422, b"")], "sender_failed", True),
+        (WRITE * 2 + FAILS, [(409, b""), (201, b"{}")], "sender_failed", True),
+        # Nobody can tell.
+        (f"{WRITE}{BREAKS}", [(408, b"")], "sender_failed", True),
+        (f"{WRITE}{FAILS}", [(408, b"")], "sender_failed", True),
+        (f"call('find')\n{FAILS}", [(408, b"")], "sender_failed", True),
+        (WRITE * 2 + BREAKS, [(422, b""), (503, b"")], "sender_failed", True),
+        (WRITE * 2 + BREAKS, [(422, b""), None], "sender_failed", True),
+        (f"{WRITE}{BREAKS}", [(200, b"<html>")], "sender_failed", True),
+        # It named the refusal, so its word stands and the amount counts.
+        (f"{WRITE}{DONE}", [(409, b"")], None, True),
+        # It did not, and nothing was done.
+        (f"{WRITE}{DONE}", [(422, b"")], "destination_refused", False),
+        (WRITE * 2 + DONE, [(409, b""), (422, b"")], "destination_refused", False),
+        (WRITE * 2 + DONE, [(201, b"{}"), (422, b"")], None, True),
+        (WRITE * 2 + DONE, [(422, b""), (408, b"")], None, True),
+        (f"call('find')\n{WRITE}{DONE}", [(500, b""), (422, b"")], None, True),
+    ],
+)
+def test_what_a_send_held_of_a_total_comes_back_only_on_proof(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
+    given: list[tuple[int, bytes] | None],
+    row: str | None,
+    holds: bool,
+) -> None:
+    root = crm(tmp_path, body)
+    redeclare(root, allow=[FIND, {**CREATE, "refused_at": ["errors"]}, REMOVE])
+    answers(monkeypatch, *given)
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, load_declared_action(root, HANDLER).digest)
+        total = f"held_{send_id.replace('-', '')}"
+        connection.execute(
+            "insert into action_total(action,total,unit,amount,one_person,requested_by,"
+            "requested_by_kind,press_id,reserved_at,expires_at,settled_at,send_id) "
+            "select action,%s,'EUR',800,true,requested_by,requested_by_kind,"
+            "gen_random_uuid(),now(),now()+interval '5 minutes',now(),id "
+            "from action_send where id=%s",
+            (total, send_id),
+        )
+        with handler_process() as channel:
+            assert deliver_pending(
+                connection, root, send_id, CREDENTIALS, channel=channel
+            )
+        ended = connection.execute(
+            "select status,reason from action_send where id=%s", (send_id,)
+        ).fetchone()
+        used = connection.execute(
+            "select public.action_total_used(action,%s,'EUR',requested_by_kind,"
+            "requested_by,true,86400) from action_send where id=%s",
+            (total, send_id),
+        ).fetchone()
+    assert ended == ("done" if row is None else "failed", row)
+    assert used is not None and int(used[0]) == (800 if holds else 0)
+
+
+@pytest.mark.parametrize("lost", ["answer", "sender"])
+def test_a_write_is_on_the_record_before_it_is_sent(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    lost: str,
+) -> None:
+    root = crm(
+        tmp_path,
+        "call('find')\ncall('create', path={'list': 1}, json={})\nreturn action.done()",
+    )
+    answers(monkeypatch, (200, b"[]"), None)
+    noted: list[tuple[str, int]] = []
+    record = host.CallRecord
+
+    def note(operation: str, status: int | None, ms: int, *flags: bool) -> object:
+        noted.append((operation, len(transport.requests)))
+        return record(operation, status, ms, *flags)
+
+    monkeypatch.setattr(host, "CallRecord", note)
+    if lost == "sender":
+        real = sync_sender.SyncSender.send
+
+        async def send(self: Any, *given: Any, **more: Any) -> Any:
+            sent = await real(self, *given, **more)
+            if len(transport.requests) == 2:
+                raise RuntimeError("synthetic")
+            return sent
+
+        monkeypatch.setattr(sync_sender.SyncSender, "send", send)
+    row, _, run = ran(database, root)
+    assert row == ("failed", "sender_failed")
+    # Written down while the service had only the read, and again when it was over.
+    assert noted == [
+        ("crm.find", 0),
+        ("crm.find", 1),
+        ("crm.create", 1),
+        ("crm.create", 2),
+    ]
+    assert run is not None
+    last = run["calls"][-1]
+    assert (last["operation"], last["status"]) == ("crm.create", None)
+    assert (last["write"], last["started"]) == (True, True)
+
+
+def test_a_sender_that_dies_with_a_write_out_leaves_no_record_that_lacks_it(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = crm(
+        tmp_path, "call('create', path={'list': 1}, json={})\nreturn action.done()"
+    )
+    answers(monkeypatch, (201, b""))
+    real = sync_sender.SyncSender.send
+
+    async def killed(self: Any, *given: Any, **more: Any) -> Any:
+        await real(self, *given, **more)
+        raise SystemExit(9)
+
+    monkeypatch.setattr(sync_sender.SyncSender, "send", killed)
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, load_declared_action(root, HANDLER).digest)
+        with handler_process() as channel, pytest.raises(SystemExit):
+            deliver_pending(connection, root, send_id, CREDENTIALS, channel=channel)
+        # As sync_worker.run_action ends the send of a child it lost.
+        connection.execute(
+            "select public.action_send_finish(%s,'failed','sender_failed')", (send_id,)
+        )
+        row = connection.execute(
+            "select s.status,s.reason,r.send_id from action_send s "
+            "left join action_send_result r on r.send_id=s.id where s.id=%s",
+            (send_id,),
+        ).fetchone()
+    assert len(transport.requests) == 1
+    # The api reads this as unknown. A record without the write would read as none.
+    assert row == ("failed", "sender_failed", None)
+
+
+def test_a_write_that_never_left_is_not_recorded_as_started(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = crm(
+        tmp_path, "call('create', path={'list': 1}, json={})\nreturn action.done()"
+    )
+
+    async def unreached(*_: Any, **__: Any) -> sync_sender.SendResult:
+        return sync_sender.SendResult("network", None, 0, 0, 0)
+
+    monkeypatch.setattr(sync_sender.SyncSender, "send", unreached)
+    row, _, run = ran(database, root)
+    assert row == ("failed", "destination_unavailable")
+    assert run is not None
+    assert [(each["write"], each["started"]) for each in run["calls"]] == [
+        (True, False)
+    ]
 
 
 def test_a_handler_may_end_well_after_a_5xx(

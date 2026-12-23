@@ -7,17 +7,20 @@ const wire = vi.hoisted(() => ({
   sent: [] as unknown[],
   answers: [] as unknown[],
 }));
+// Only the transport is made up: the client's own reading words each failure.
 vi.mock("../api/client", async (original) => ({
   ...(await original<typeof Client>()),
   api: {
     POST: (_path: string, request: { body: unknown }) => {
       wire.sent.push(request.body);
-      return request;
+      const next = wire.answers.shift();
+      if (next instanceof Error) return Promise.reject(next);
+      return Promise.resolve(
+        next instanceof Response
+          ? { response: next }
+          : { data: next, response: new Response(null) },
+      );
     },
-  },
-  read: () => {
-    const next = wire.answers.shift();
-    return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
   },
 }));
 
@@ -36,10 +39,15 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-const save = () =>
+const MAYBE_SAVED =
+  "It may have been saved. Look at the row before you send it again.";
+const MAYBE_GONE =
+  "It may have gone through. If this writes a record, look at the row first. If it goes to a connection or a handler, the same save again, before the page is reloaded, is sent only once.";
+
+const save = (body: object = { entity_key: "P-1", fields: {} }) =>
   runAction(
     ["send_crm"],
-    { name: "send_crm", body: { entity_key: "P-1", fields: {} } },
+    { name: "send_crm", body },
     new AbortController().signal,
     undefined,
     () => new Error("undeclared"),
@@ -54,8 +62,8 @@ it("keeps the press of a lost save until an answer to it comes", async () => {
     { status: "pending" },
     { status: "pending" },
   );
-  await expect(save()).rejects.toThrow("It may have been sent.");
-  await expect(save()).rejects.toThrow("Wait. It may have been sent.");
+  await expect(save()).rejects.toThrow(`No answer. ${MAYBE_GONE}`);
+  await expect(save()).rejects.toThrow(`Wait. ${MAYBE_GONE}`);
   await save();
   await save();
   const [first, ...rest] = wire.sent.map(
@@ -65,4 +73,59 @@ it("keeps the press of a lost save until an answer to it comes", async () => {
   expect(rest.slice(0, 2)).toEqual([first, first]);
   // Answered, so the same save after it is a press of its own.
   expect(rest[2]).not.toBe(first);
+});
+
+it("leaves the advice of a record write that may be saved as it is", async () => {
+  const sentence =
+    "We cannot tell whether this was saved. Look at the row before you send it again.";
+  wire.answers.push(new ApiError(500, "actions.outcome_unknown", sentence), {
+    status: "done",
+  });
+  wire.sent.length = 0;
+  const error: unknown = await save().catch((reason: unknown) => reason);
+  expect(error).toMatchObject({ message: sentence });
+  await save();
+  const [first, again] = wire.sent.map(
+    (body) => (body as { press_id: string }).press_id,
+  );
+  expect(again).not.toBe(first);
+});
+
+it.each([
+  ["an edit", { record_id: "R-1", fields: {} }],
+  ["a hide", { record_id: "R-1", hide: true }],
+])("says to look at the row after a lost answer to %s", async (_, body) => {
+  for (const lost of [
+    new ApiError(502, "unknown", "No answer."),
+    new ApiError(0, "unreachable", "No answer."),
+  ]) {
+    wire.answers.push(lost);
+    const error: unknown = await save(body).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ message: `No answer. ${MAYBE_SAVED}` });
+  }
+});
+
+it.each([
+  [
+    "no answer",
+    new TypeError("fetch failed"),
+    "The server could not be reached.",
+  ],
+  [
+    "a 502 with no refusal",
+    new Response(null, { status: 502 }),
+    "The server answered 502 without saying why.",
+  ],
+])("never says to reload after %s to a save", async (_, lost, said) => {
+  wire.answers.push(lost);
+  const error: unknown = await save().catch((reason: unknown) => reason);
+  expect(error).toMatchObject({ message: `${said} ${MAYBE_GONE}` });
+});
+
+it("adds nothing where a record write was not written", async () => {
+  wire.answers.push(new ApiError(503, "unavailable", "Retry."));
+  const error: unknown = await save({ record_id: "R-1", fields: {} }).catch(
+    (reason: unknown) => reason,
+  );
+  expect(error).toMatchObject({ message: "Retry." });
 });

@@ -123,7 +123,7 @@ export const TAGS: readonly {
   {
     name: "Actions",
     description: "Actions a project declares, and the status of their sends.",
-    prefixes: ["/actions"],
+    prefixes: ["/actions", "/action-sends"],
   },
   {
     name: "Sync",

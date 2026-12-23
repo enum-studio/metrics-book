@@ -132,8 +132,11 @@ page (`report.unknown_page`).
   what goes.
   The script gets an error when they cancel. Set `confirm: true` on an action
   whose mistake costs something.
-- One call is one press, which the server sends once. After a call whose answer
-  was lost, the same call again answers with the first send.
+- A call of an action on a connection or a handler is one press, which the
+  server sends once. After a call whose answer was lost, the same call again,
+  before the page is reloaded, answers with the first send.
+- A write to a record has no press. The same call again writes a second record
+  or version, so after a lost answer look at the row before you send it again.
 - An action that starts from nothing takes `mb.action(name, {fields})`.
 - One save runs per click. A save or a link at load is refused. A save, and in
   an app a link, is also refused in the first five seconds after the click that

@@ -248,6 +248,15 @@ def test_a_field_with_within_can_not_be_left_out(
     assert "actions.invalid" in codes(declared, "markets")
 
 
+def test_a_field_with_within_says_that_it_is_required(declared: Path) -> None:
+    operation(declared)
+    silent = {key: value for key, value in MARKET.items() if key != "required"}
+    action(declared, does="create", fields=[silent])
+    [problem] = found(declared, "markets")
+    assert problem.code == "actions.invalid"
+    assert "required: true" in problem.suggestion
+
+
 @pytest.mark.parametrize(
     "method,does", [("DELETE", None), ("DELETE", "update"), ("POST", "delete")]
 )

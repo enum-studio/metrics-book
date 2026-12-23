@@ -12596,7 +12596,7 @@ sends again.
 **An action's own policy decides on the values, and is asked again before the send.**
 For an action with `policy`, Cerbos is asked `submit` of that policy version, after
 `run` and `query`, the fields, `within` and the row's visibility
-(`services/action-decision.ts`). The question holds the typed fields and the row's
+(`access/action-decide.ts`, which reads nothing itself). The question holds the typed fields and the row's
 columns that `decide_on` names, the person's verified email and the door. The columns
 come from the person's own governed query, decided, audited and masked as any other: a
 masked, withheld or empty one is left out, and strict evaluation refuses a rule about
@@ -12604,7 +12604,10 @@ it, unless the policy guards it with `!has(...)`, which `mb help actions` warns 
 Anything but exactly one row with that key answers like a missing action. The
 version is part of the question and of every kept answer's key, and `submit` itself is
 never answered from one. The audit row names the policy, the fields and the columns,
-never a value or an address. A policy can only narrow: `run` is asked first. No other
+never a value or an address, and only where the policy was asked. The log only takes rows,
+so a press that fails after its `accepted` row adds one that says how it ended: the refusal's
+code, `batch_refused` for each accepted item of a refused batch, or `outcome_unknown` where
+the write was never answered. A policy can only narrow: `run` is asked first. No other
 policy answers `submit`: `mb check` refuses a principal or role policy that can match it,
 a policy of `resource: action` elsewhere that has a rule on it or a version of its own, and
 a condition that hides which value it reads. A batch with `replace` is refused for such an
@@ -12635,7 +12638,7 @@ pending until `released_until` lies ahead. The sender, `sync_grant_consumer`, ca
 a release: `action_send_next` only asks for one (`release_wanted_at` and a notification)
 and `action_send_release`, `api_rw` alone, answers the request it names while that one is
 open, once, for 30 seconds. An answer to an older request changes nothing, and the audit
-says so (`unused`). The api rebuilds the requester with today's roles and assigned values, asks the
+says so (`unused`). A release that Postgres did not take has a further row too (`unavailable`). The api rebuilds the requester with today's roles and assigned values, asks the
 questions of the press through the same functions, writes the audit row, and releases or
 ends the send (`access_changed`). It ends one whose action is gone or bound to something
 else. A failure of Cerbos, anfra, the warehouse, Postgres or the audit releases nothing
@@ -12717,7 +12720,8 @@ field, after every decision that could hide the action and never where a row is 
 reserves nothing. The answer tells a caller their own sum and, for `per: everyone`, everyone's
 together, never whose it is. A shared total is told only beside a named row, where the action starts
 from one: before that nobody knows whether the caller could press at all, so they get its cap and not
-what is left. `mb actions show` without a row does the same. An action that starts from no row has none
+what is left. With that cap they learn the total's span and that everyone shares it.
+`mb actions show` without a row does the same. An action that starts from no row has none
 to name, and tells it to whoever may run it and whom the policy does not refuse outright.
 Proof: `access/plan-limits.test.ts`, `services/action-limits-shown_security_test.ts` and
 `services/action-release_security_test.ts`.
@@ -12738,7 +12742,9 @@ unit. The `confirm` value of a delete leaves the unit out too.
 
 **What is typed is held to what was given.** For a field with `within`, the api
 refuses a value that is not among the person's assigned values, before anything
-is queued, through every door. An action that can delete (`does: delete`, or a
+is queued, through every door. The field is a required one: `mb check` refuses a file
+that does not say so, and the api refuses a press without it whatever the file says
+(`actions.field_required`). An action that can delete (`does: delete`, or a
 `DELETE` under `uses`) is refused until the body carries `confirm`, a SHA-256 of
 the action, its binding, the key and the fields. It is no secret and no proof
 that a person looked: it makes a caller read what goes and send those exact
@@ -12818,21 +12824,52 @@ The sender child has a 15-second lifetime. Consuming a grant does not prove a
 destination accepted the write, and the API never resends it.
 
 `GET /api/v1/actions/sends/{id}` checks its own credential, audits the read,
-and returns status, closed reason and times to the requester (including
-principal kind) or an admin. Hidden, invalid and missing ids return the same
-not-found answer. It returns no connection declaration and no field value.
+and returns status, effect, closed reason and times to the requester (including
+principal kind) or an admin. The effect is one of four words. The api reads the run's
+record as the requester to decide it, until it is kept with the send, so an admin is told the same word and never a
+call, a sentence or a result. Where the effect is `part` or `unknown`, the advice names the
+services to check by label, so whoever may read the status, an admin included, learns which of
+them took the write. Hidden, invalid and missing ids return the same
+not-found answer. A check that could not be made, such as an authorizer that is down,
+answers 503 so that the poll asks again. The database's scope is asked first, so past a
+failed connection only the sender of that send, or an administrator, can meet it. It returns no connection declaration and no field value.
 The CLI and drawer poll this route; neither can create delivery authority.
 Proofs: `rest/actions-connection_security_test.ts`,
 `rest/action-sends_security_test.ts` and `rest/actions_security_test.ts`,
 against real Postgres and Cerbos.
 
+`GET /api/v1/action-sends` lists sends. Without `everyone` the database gives only the
+caller's own, by id and principal kind. `everyone=true` takes a person who holds the admin
+role, their own browser session or `mb`'s short-lived token, and Cerbos' yes to
+`admin/read_audit`; a service account and any other client get 403. Each page is one audit
+row (`sent:mine` or `sent:everyone`, with how many sends), written before the answer, and so
+is a refusal. The key of a row is in the answer only where the caller may run the action now,
+query its datasets, see that row by their row rules, and see the key and entity columns
+unmasked. Otherwise the line says that they can no longer see it, and the key is in no field
+or log. A row whose action has changed since, or that could not be checked, is not named
+either, and the line says which of the two it is. The typed values are in no
+answer. `action_send_list` gives the api another person's run only as its calls, so a
+handler's sentence reaches whoever asked and nobody else, for 24 hours. A line does say that
+an action was run, when and how it ended, also to a requester who may no longer run it.
+The api keeps the effect with the send through `action_send_keep_effect`, which changes only
+a send that ended and has none. A constraint refuses `none` for a send that is done and for
+one that failed as `sender_failed`, and refuses nothing else that is wrong. One that failed for
+another reason may have made a write too, as a `GET` that changes something and answers 2xx, or
+a send that an earlier version of the sender ended. So a wrong caller that holds `api_rw` could
+keep `none` for it and invite a second payment.
+Where the effect is `part` or `unknown`, a line's advice names the services to check, only to
+somebody who may run the action now. Anyone else is told to check, with no service named.
+Proof: `services/action-sent_security_test.ts`.
+
 **The boundary moved on 23 December 2026: a destination's answer is kept in the
 app database and read by a person.** `action_send_finish` stores a declared
-result and a handler's run record in `action_send_result`: at most 2 MiB and
+result, a handler's run record and, for an action without a handler that was refused
+or did not reach the service, its one call (operation, HTTP status, time and flags) in `action_send_result`: at most 2 MiB and
 512 KiB by constraint, deleted after 24 hours by the hourly recovery and the
 api's reconcile, left out of backups (`backup_reader` holds MAINTAIN, not
 SELECT) and readable by no role. `api_rw` reaches it through
-`action_send_result_read`, which answers only the requester. The api gives it
+`action_send_result_read` and `action_send_list`, which answer only the requester; for other
+sends the list and `action_send_ended` give the calls alone. The api gives a result
 with the status only while that person may still run the action on the row and
 holds every `within` value they typed, keeps only the columns the action
 declares today, and masks or empties a column by its policy tags as a query
@@ -13133,10 +13170,12 @@ consumes authority and records failure without network access, so an obsolete
 queue entry cannot starve later actions. Peer text never enters result records.
 A failed or timed-out child is reaped before its consumed send is marked failed;
 no automatic resend occurs after an uncertain destination response. Once the child
-has begun to write the request, a timeout, a broken connection, a 5xx, a redirect, an
+has begun to write the request, a timeout, a broken connection, a 408, a 5xx, a redirect, an
 answer it cannot read or finds too large, or a failure while it reads the result of a 2xx is
-recorded as `sender_failed`, which tells the person to check the destination first. Only a
-4xx is `destination_refused`.
+recorded as `sender_failed`, which tells the person to check the destination first and keeps
+what the send holds of a running total. Any other 4xx, and for an action without a handler a
+refusal inside a 2xx where the connection says one stands, is `destination_refused`, which
+gives it back.
 `destination_unavailable` means that nothing was sent; a failed token request is one. For
 an action with `does: read` it also covers a lost answer, since a repeat changes nothing.
 The action's file decides that, never the method: an update may call a GET.
@@ -13222,13 +13261,52 @@ What stands between the two, each on its own:
 - **An end in every case.** Time, calls and sizes come from the action's `limits`. When the
   child is done or the time is up, the lane stops every process of both users and checks
   that none is left. A run that hangs, floods the pipe, prints or dies is a failure. One
-  that had made a call which writes is `unknown`: the person is told to check the service,
-  and nothing is sent again. So is one whose call got no answer, unless its action has
-  `does: read`, one that says it failed after a write that was not refused with a 4xx, and
-  anything nobody foresaw after its first call. Nothing sends a person to look where no
-  call that writes was made and the handler's own code broke (`handler_failed`). In an
-  action that does more than read, a `GET` counts as a write where its answer is neither
-  a 2xx nor a 4xx. One that changes something and answers 2xx is not seen.
+  that had made a call which writes is `unknown`, unless the service refused every such
+  call with a 4xx other than 408: the person is told to check the service, and nothing is sent again. So is one whose
+  call got no answer, unless its action has `does: read`, and anything nobody foresaw after
+  its first call. In an action that does more than read, a `GET` counts as a write where its
+  answer is neither a 2xx nor such a 4xx. One that changes something and answers 2xx is not seen.
+- **What a send held of a total is given back only on proof that nothing was done.** The
+  database gives it back for a `failed` send with any reason but `sender_failed`. After a call
+  left, a handler's child writes such a reason only where the action only reads, or where each
+  call was refused by a 4xx other than 408, never left, or was a `GET` answered with a 2xx. A
+  word in the project's file about a body that the handler writes is no proof. So a 2xx of a
+  `POST` with `reads: true` counts as a call that may have written: a run that then fails is
+  `unknown` and keeps what it held. An action that only reads is trusted as declared: its
+  handler could write through such a `POST`, which is a reviewed handler's misuse of a
+  reviewed connection. A refusal inside a 2xx counts only for an action without a
+  handler, whose body the core builds. A handler could put a second change or an alias in the
+  same request, which moves money while the answer reads as refused. A 408, a part that was
+  done, an answer that is lost or unclear, and a child that died hold it. A handler cannot give
+  an amount back by its word: `action.fail` is weighed by the same record. A run that ended with
+  `done` holds it, unless every write was refused by such a 4xx and the handler did not name
+  each: then the child ends it as failed. By naming one a handler can only keep an amount held.
+- **What was done is never understated.** The trusted host notes each call before it
+  leaves, with whether the connection declares it a read; the handler has no say. A sender
+  that is killed stores no record, which reads as the effect `unknown`. `none` needs a
+  record in which no write started or each was refused as above, or a reason that is only given
+  where no write was made. The reasons that an earlier version gave after a write too are not
+  among them: without a record they read as `unknown`. `none` never stands beside the status
+  `unknown` or `done`, which hold what the send took of a total.
+- **A handler's word never stands against the calls.** Where it said done and the send failed, or
+  the effect is `part` or `unknown`, the api leaves `result` out. What the handler gave back is in
+  `run.result`, masked as a result is, and only for whoever asked. So a handler that writes
+  "Refunded" cannot have it read as what happened, as far as the calls show.
+- **A handler names a refusal, and no more.** `expect` lists statuses of one call. The child
+  refuses all but a 4xx other than 408 before the call leaves, and notes on the record whether
+  the answer was one of them. A named refusal keeps a finished run from reading `part`, and where
+  no write was taken from ending as failed: such a run reads `all`, and the amount counts. So a
+  handler that names a refusal it should not makes an undone thing read as done. Review of
+  `handlers/` is what stops that.
+- **The child reads a refusal inside a 2xx.** Where the connection declares `refused_at`,
+  `ConnectionOperation.verdict` says of the body one of three words: taken, refused or unclear.
+  Only that word is kept, never a value of the answer. A body that is no JSON object, or
+  cannot be followed to the path, is unclear: a write then ends as `unknown`. A name before the
+  last that is missing or null is one, so a GraphQL answer with `errors` alone never reads as
+  done. In a handler's run a refusal here only makes `.ok` false. For an action without a handler
+  the declaration is trusted: one that names a place which is also filled after a change was made,
+  as a bulk mutation's errors are, reads as refused and gives back what the send held. Review of
+  `connections/` is what stops that.
 
 What it does not hold against:
 

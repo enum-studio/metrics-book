@@ -19,6 +19,10 @@ allow:
   - {operation: hide_product, method: POST, path: "/products/{entity_key}/hide"}
 ```
 
+`label: Business Central` says the service's name as a person reads it, on the action panel
+and in the advice of a send. It is one line of at most 60 characters, and optional: without
+it the file's name is written out, so `shop` reads "Shop". Changing it stops no queued send.
+
 Each name is `CONNECTION__<NAME>__<SOMETHING>`, at most eight for a connection, and
 is declared in `secrets.yml` with `used_by: [jobs]`.
 
@@ -31,7 +35,36 @@ nothing at the service. `mb help actions` explains what an action may do.
 allow:
   - {operation: list_categories, method: GET, path: /categories}
   - {operation: search, method: POST, path: /graphql, reads: true}
+  - operation: create_product
+    method: POST
+    path: /graphql
+    refused_at: [data.productCreate.userErrors]
 ```
+
+**A service that refuses inside a 200,** as GraphQL APIs do, says so in the body. Name the
+place in `refused_at`, and the sender reads each 2xx answer there. Each path, at most five, is
+names joined by dots. The last must be empty: missing, `null`, an empty list or an empty object.
+Anything else there means that the service refused the call. A single operation
+then ends as `destination_refused`, and a handler's `.ok` is false. The names before the last must
+each hold an object. Where one is missing, `null`, a list or a text, and where the answer is not a
+JSON object or the end is an empty text, `0` or `false`, it cannot be read: such a write is
+`unknown`, never done. No text of the answer is kept.
+
+Name only a place that is filled where nothing was done, since a refused send gives back what
+it held of a running total. So:
+
+- **One mutation in a document, and no alias.** With two, one can be done and the other refused.
+  A path has the name of its mutation, so give each its own operation, and an alias moves the
+  answer away from the path.
+- **Never a bulk mutation that reports a partial success.** Its errors stand beside the rows it
+  did change.
+- **GraphQL's own `errors` needs care.** An answer with `errors` alone has no `data` to follow the
+  path above into, so it reads as `unknown`. Name `errors` too and it reads as refused. But
+  `errors` can also stand beside a change that was made, when only a field you asked back failed.
+  Name it where that cannot happen.
+
+A handler writes the document itself, and nobody checks what it holds. There a refusal inside a
+200 makes `.ok` false and no more: the run never reads as nothing done, and gives nothing back.
 
 ## Ways to sign in
 

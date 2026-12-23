@@ -1180,6 +1180,7 @@ ACTIONS_FIELD_RESERVED: Final = "actions.field_reserved"
 ACTIONS_FIELD_REQUIRED: Final = "actions.field_required"
 ACTIONS_PRESS_ID_REQUIRED: Final = "actions.press_id_required"
 ACTIONS_PRESS_REUSED: Final = "actions.press_reused"
+ACTIONS_OUTCOME_UNKNOWN: Final = "actions.outcome_unknown"
 ACTIONS_REFUSED: Final = "actions.refused"
 ACTIONS_OUTSIDE_WITHIN: Final = "actions.outside_within"
 ACTIONS_UNCONFIRMED: Final = "actions.unconfirmed"
@@ -1228,6 +1229,7 @@ ACTIONS_CODES: Final = (
     ACTIONS_CONNECTION_NOT_YET,
     ACTIONS_PRESS_ID_REQUIRED,
     ACTIONS_PRESS_REUSED,
+    ACTIONS_OUTCOME_UNKNOWN,
     ACTIONS_OUTSIDE_WITHIN,
     ACTIONS_UNCONFIRMED,
     RECORDS_FIELD_UNKNOWN,

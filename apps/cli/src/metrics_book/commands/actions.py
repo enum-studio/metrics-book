@@ -89,6 +89,8 @@ def test_action(
     Reads tests/actions/NAME.yml, runs handlers/<handler>.py in a process of its own
     and answers each call from the file. It compares the calls and the ending with
     `expect`. It sends nothing and reads no secret. `mb help actions` has the format.
+    `status` says how the run would end for the person: `done`, `failed`, which gives
+    back what it held of a running total, or `unknown`, which keeps it.
 
     On Linux the kernel keeps the handler from files and the network. Elsewhere only
     the interpreter does, which hostile code gets past: run only code you have read.
@@ -120,6 +122,7 @@ def test_action(
                         "passed": not test.refusals,
                         "requests": list(test.requests),
                         "ended": test.ended,
+                        "status": test.status,
                     }
                     for test in tests
                 ],
@@ -129,7 +132,11 @@ def test_action(
         text="\n".join(
             f"passed  {test.name}\n"
             + json.dumps(
-                {"requests": test.requests, "ended": test.ended},
+                {
+                    "requests": test.requests,
+                    "ended": test.ended,
+                    "status": test.status,
+                },
                 indent=2,
                 ensure_ascii=False,
             )
@@ -388,7 +395,10 @@ def show(
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Say what you may do with an action, before you try: "amount at most 1,000 EUR".
+    """Say what you may do with an action, before you try: "Amount at most 1,000 EUR.".
+
+    The action's `summary`, where it has one, is printed above the limits, and its
+    `done` line, the heading a person reads after a press, below them.
 
     Asks the running stack with your own sign-in, and answers for you, through the
     command line: a policy may allow more or less in the browser. It runs nothing
@@ -397,9 +407,10 @@ def show(
     refused. `allowed: false` says that no value would pass, and exits 0: it is an
     answer. A number has its unit. Where each row says the unit, name one with
     --entity-key to see the number. What is left of a running total is printed too,
-    such as "800 EUR left of refunded within 1d" or "2 presses left": `left` and
-    `presses_left` in the answer. It is as of now, and nothing is held for you. A
-    total that everyone shares needs --entity-key where the action starts from a row.
+    such as "800 of 5,000 EUR left in 1 day" or "2 of 3 times left in 7 days":
+    `left` and `presses_left` in the answer. It is as of now, and nothing is held
+    for you. A total that everyone shares needs --entity-key where the action
+    starts from a row.
 
     An action you may not run answers like one that does not exist. `mb actions
     can` asks about somebody else from the project's files, with values.
@@ -418,13 +429,18 @@ def show(
     result = remote_result(
         reply.data, status_code=reply.status_code, request_id=reply.request_id
     )
-    said = reply.data.get("text") if isinstance(reply.data, dict) else None
+    shown = reply.data if isinstance(reply.data, dict) else {}
+    # A unit or a value of a list may come from the warehouse.
+    summary, text, done = (
+        "".join(each for each in str(shown.get(key) or "") if each.isprintable())
+        for key in ("summary", "text", "done")
+    )
+    lines = (summary, text, f"When done: {done}" if done else "")
     emit(
         "actions show",
         result,
         json_output=json_output,
-        # A unit or a value of a list may come from the warehouse.
-        text="".join(each for each in str(said or "") if each.isprintable()),
+        text="\n".join(line for line in lines if line),
     )
 
 
@@ -596,6 +612,9 @@ def run(
 
 def name_the_press(error: RefusalError, press: str) -> None:
     """Where the send may have happened, say how to ask again without a second."""
+    # A record write, which has no press: the api's own advice is to look first.
+    if error.details.get("api_error") == codes.ACTIONS_OUTCOME_UNKNOWN:
+        return
     status = error.details.get("http_status")
     # No answer to a request that left, a server's error, or a success that
     # could not be read. What never left this machine keeps its own advice.
@@ -632,7 +651,11 @@ def status(
     Wait polls pending or sending writes for up to 60 seconds. It never retries
     the write. A final pending answer means the write is still queued or sending.
     `unknown` means it may have gone through: check the service before doing it
-    again. Who sent it is also given the result, for 24 hours.
+    again. `effect` says what was done at the service: `none`, `part`, `all` or
+    `unknown`. After `part` a repeat does the done part twice. Who sent it is also
+    given the result, for 24 hours, and each call of a handler, with `write`. Where a
+    handler said done and the calls do not bear it out, what it said is in
+    `run.result`, never in `result`.
 
     Example: mb actions status <send_id> --wait --json
     """
@@ -657,6 +680,56 @@ def status(
         delay = min(delay * 2, 5)
     answer(
         "actions status",
+        remote_result(
+            reply.data, status_code=reply.status_code, request_id=reply.request_id
+        ),
+        json_output,
+    )
+
+
+@app.command("sent")
+@refusing("actions sent", (codes.USAGE, *codes.REMOTE_CODES, *codes.ACTIONS_CODES))
+def sent(
+    everyone: Annotated[
+        bool,
+        typer.Option("--everyone", help="What everyone sent. Administrators only."),
+    ] = False,
+    limit: Annotated[
+        int, typer.Option(min=1, max=100, help="How many sends to a page.")
+    ] = 25,
+    cursor: Annotated[
+        str | None, typer.Option(help="Continue from next_cursor.")
+    ] = None,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List what you sent through actions on a connection or a handler, newest first.
+
+    Sends are never deleted, so the list goes back to the first one. Each has the
+    `status`, `effect`, `reason` and `advice` of `mb actions status`. `on` names
+    the row it was about while you may see it; otherwise its label says "A row you
+    can no longer see", or that the action has changed since, and no field holds
+    its key. It is null for an action that starts from no row. `when_done` holds
+    the action's `done` line, for a send whose `effect` is `all`. `message` is the
+    handler's own sentence, for 24 hours and only on your own sends. `opens` says
+    whether `mb actions status` answers you for that send. What was typed is in no
+    list.
+
+    --everyone adds `who`, and is refused to anybody but an administrator.
+
+    Example: mb actions sent --json
+    Everyone's: mb actions sent --everyone --limit 50 --json
+    """
+    reply = remote_client(url).call(
+        "list_action_sends",
+        parameters={
+            "limit": str(limit),
+            **({"everyone": "true"} if everyone else {}),
+            **({"cursor": cursor} if cursor is not None else {}),
+        },
+    )
+    answer(
+        "actions sent",
         remote_result(
             reply.data, status_code=reply.status_code, request_id=reply.request_id
         ),

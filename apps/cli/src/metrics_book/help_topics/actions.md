@@ -47,6 +47,58 @@ result:
 roles: [buyer]
 ```
 
+## The line above the button
+
+`summary:` is optional: fixed words a person reads above the button before they press,
+such as what happens and whether it can be undone.
+
+```yaml
+summary: The money goes back to the customer's card. This cannot be undone.
+```
+
+One line of plain text, at most 200 characters. No name is filled in, so `mb check`
+refuses `{` and `}`, and a second line. It is shown and is never a safeguard: it changes
+no decision. A delete still asks with the api's own words. `mb actions show` prints it,
+and `mb actions list --json` carries it.
+
+## The line that heads a result
+
+`done:` is optional: fixed words that head the result of a press that did all of it, in
+place of "Done".
+
+```yaml
+done: Refund sent
+```
+
+It follows the rules of `summary`: one line of at most 200 characters, no `{` or `}`.
+`mb actions show` prints it after `When done:`, and `mb actions list --json` carries it.
+
+The action panel takes the heading of a send from its `status` and `effect`, and never
+works it out from the calls:
+
+| the send | the heading |
+|---|---|
+| `effect: all` | `done`, or "Done" |
+| `effect: none` | "Nothing was done", with "Change and try again" |
+| `effect: part` | "Only part of it was done" |
+| `effect: unknown`, or none | "We cannot tell if it went through" |
+| not finished | "Not done yet" |
+
+Under the heading stands the handler's own message, else the api's advice. Where the
+effect is `part` or `unknown` the advice always stands, since it says where to look, the
+message below it. After `part` or `unknown` the panel has no button that sends again. For a handler, whoever sent it also
+sees the calls that write as steps, each with its operation and connection in words, for
+24 hours. The panel names the connections it goes to under its title. A connection is named
+by its `label` (`mb help connections`), else by its file's name put in words.
+
+The api writes the advice after `part` and `unknown` from the handler's calls, so the panel
+and `mb actions status` say the same: "Shop has it, Books does not. Check Books before you do
+the rest." and "Check Shop before you do it again." Where the calls show no service, or are
+no longer kept, it reads "Check what is missing before you do the rest." and, for a handler,
+"Check the service before you do it again": an action that is one operation names its service
+also then. In the list of what was sent, somebody who may no longer run the action is told
+the same without a service's name.
+
 ## Who may do it to what
 
 An update, a delete and a read with an `entity` start from a row, so the person's row
@@ -54,7 +106,8 @@ rules hold them to rows they may see. A create has no row yet, and neither has a
 without an `entity`. So such an action says one of two things:
 
 - **`within: markets`** on a field: what is typed must be one of the person's own values of
-  `markets`. The field is `text` or `choice` and `required: true`. The name is one that a row
+  `markets`. The field is `text` or `choice` and `required: true`: `mb check` refuses it
+  without, since leaving out a market must not get past the limit on markets. The name is one that a row
   rule or a policy in `access/policies/` reads (`actions.within_unknown`). A person without
   such a value can type nothing.
 - **`unscoped: <why>`**: a sentence that says why everyone with a role in `roles` may.
@@ -79,7 +132,8 @@ Where one of the calls needs none, such as a list of categories, say `unscoped`.
 `{entity_key}`, and the service gets `"entity_key": null`.
 
 The api holds `within` as well, before anything is sent: a value the person was not given is
-refused (`actions.outside_within`), through every door.
+refused (`actions.outside_within`), through every door. A press that leaves the field out is
+refused as one without a required field (`actions.field_required`).
 
 ## Deciding by what is typed and by the row
 
@@ -418,7 +472,7 @@ mb actions show refund --entity-key 1001 --json
 ```
 
 It asks `GET /api/v1/actions/refund?entity_key=1001` with your own sign-in and prints one line,
-such as "amount at most 1,000 EUR; 800 EUR left of refunded within 1d". It runs nothing and holds
+such as "Amount at most 1,000 EUR; 800 of 5,000 EUR left in 1 day.". It runs nothing and holds
 nothing of a total, and the read of the row and the question are audited.
 
 | In the answer (`data`) | What it says |
@@ -426,9 +480,10 @@ nothing of a total, and the read of the row and the question are audited.
 | `allowed` | `false` where no value could pass: you cannot do this, or not on this row, or nothing is left of a total |
 | `limits` | conditions that must all hold, each `{subject, op, value, unit}`. `subject` is `fields.<name>`, `row.<column>` or `totals.<name>`, a running total with the press in it |
 | `more_rules` | others apply that cannot be said exactly, so a press may still be refused |
-| `fields` | each number with a most, with its `unit`: `per_press` (of a list, its largest value that what is left still takes), `left` and which of the two is `tighter`. `left` is `{total, op, value, within}`: what the running total over it still takes now, the least where several do |
+| `fields` | each number with a most, with its `unit`: `per_press` (of a list, its largest value that what is left still takes), `left` and which of the two is `tighter`. `left` is `{total, op, value, within, per}`: what the running total over it still takes now, the least where several do; `per` is `person` for your own total and `everyone` for one that all share |
 | `presses_left` | how many more times you may run it: `0` where `allowed` is `false`, and `null` where no total has `count: true` or one that does cannot be said |
-| `text` | the same in one line |
+| `presses_per` | whose total leaves that few presses, `person` or `everyone`; absent where `presses_left` is not from a total |
+| `text` | the same in one line for a person: the action by its label, a field or a column by its name in words, a total by its amount and span. Read names and figures from the rows above |
 
 - **It is read from the policy, with nothing written a second time.** A number is given only
   where Cerbos's own answer can be read exactly: a plain comparison with one value, or the
@@ -470,9 +525,50 @@ and `repeated: true`. The same press with other values is refused (`actions.pres
 while the first is still held in a total and nothing was sent: wait for it, or use a new press.
 So after a lost reply, run it again with `--press-id`, never as a new press.
 
+An action on a record has no press. Where the api cannot tell whether the write was saved, it
+answers `actions.outcome_unknown`: look at the row before you send it again.
+
 `mb actions status <send_id> --wait` says where it is: `pending`, `sending`, `done`, `failed`
 with a `reason` and what to do (`advice`), or `unknown`. Unknown means it may have gone
 through: check the service before doing it again.
+
+`effect` says what the send did at the service, whatever its status:
+
+| `effect` | What it means |
+|---|---|
+| `none` | nothing was changed: no write was made, or the service refused every one |
+| `part` | at least one write was done, and another was not or the run broke off. Repeating it does that part twice. A refusal the handler named (`expect`) does not make a finished run `part` |
+| `all` | everything it asked for was done, or the handler named every refusal it met and said done |
+| `unknown` | nobody can tell. Check the service first. Where the status is `unknown`, this is `unknown` or `part`, never `none` |
+| `null` | it has not ended, or it is a handler's done run from before the effect was kept |
+
+A write is every call but a `GET` or an operation with `reads: true`. So say `reads: true`
+only of one that changes nothing: a `GET` that does is not counted. A refusal is a 4xx other
+than 408. For an action without a handler it is also a 2xx with a refusal where the connection
+says one stands (`refused_at` in `mb help connections`). A handler writes its own requests, so
+there such an answer proves nothing: another change in the same request may have been made. Nor
+does a 2xx of a `POST` with `reads: true`, for the same reason: a handler that fails after one
+reads `unknown` and keeps its amount, so look things up with a `GET` where the service has one.
+The effect is kept with the send, so it reads the same after 24 hours, when the calls are
+forgotten. A send whose calls were gone before that, as from an earlier version, and that was
+refused, partly done or did not reach the service reads `unknown`. The
+person who asked also sees each call of a handler in `run`, with `write`, `started`,
+`expected`, `refused` and `unclear`. `advice` is there whenever the effect is `part` or
+`unknown`, also for a done run.
+
+**What was sent.** `mb actions sent` lists your own sends, newest first, and the page Sent shows
+the same. They are never deleted. An administrator also sees everyone's, with who sent each:
+`mb actions sent --everyone`. The row a send was about is named only while you may run the action
+on it and see its key. Otherwise the list says "A row you can no longer see", or, where the action
+is another one now, "The action has changed since, so its row is not named". No field holds the
+key. What was typed is in no list, and a handler's own sentence is there for 24 hours, for
+whoever asked. The page is in the navigation of whoever may run an action that sends, or has sent
+something before.
+
+**The service's answers decide, not the handler's word.** Where a handler said done and the send
+failed, or its effect is `part` or `unknown`, there is no `result`. What the handler gave back is
+then in `run.result`, beside the calls and only for the person who asked, so a page never shows
+"Refunded" over a refund that was refused.
 
 **The result** is given with the status to the person who asked, for 24 hours, and to
 nobody else. It is not given to someone who no longer holds a value it was asked with. A
@@ -526,13 +622,33 @@ def run(action, call):
 | `action.entity_key` | the row's key, `None` for an action that starts from no row |
 | `action.person` | `id`, `email` and `roles` of who asked; `email` may be `None` |
 | `action.id` | this run's own id, for a service that takes an idempotency key |
-| `call(operation, path=, query=, json= or form=)` | one operation under `uses`. `path` fills every `{name}` of its path |
-| `.status`, `.ok`, `.json`, `.text` | the answer. A 4xx or 5xx is an answer too, so ask `.ok` |
+| `call(operation, path=, query=, json= or form=, expect=)` | one operation under `uses`. `path` fills every `{name}` of its path. `expect` lists the refusals you reckon with |
+| `.status`, `.ok`, `.json`, `.text` | the answer. A 4xx or 5xx is an answer too, so ask `.ok`. It is false for a 200 that holds a refusal, or cannot be read for one, where the connection has `refused_at` |
 | `return action.done(name=value)` | the end, with the values `result` declares |
 | `return action.fail("...")` | the end, with a sentence for the person |
 
 **Several services:** `target: {connections: [shop, books], handler: add_product}`, at most
 four. Each operation is then written as `connection.operation`.
+
+**A refusal you expect.** "Create it, and update it where it is there already" is refused once
+on purpose. Name that status at the call, or the finished run reads as partly done:
+
+```py
+made = call("shop.create_tag", json={"name": "sale"}, expect=[409])
+if made.status == 409:
+    made = call("shop.update_tag", path={"name": "sale"}, json={"shown": True})
+```
+
+`expect` takes 4xx statuses, never 408, which does not say that nothing was done. Any other
+value ends the run before the call is made (`call_expect` in `mb actions test`). It counts for
+that call alone. After `action.done`, a refusal you did not name makes the run:
+
+| What the writes met | How it ends |
+|---|---|
+| every refusal was named | done, `all`. What it held of a running total counts, also where no write was taken |
+| one was taken, and one refused that was not named | done, `part` |
+| none was taken, one refusal was not named, and each was a 4xx other than 408 | failed (`destination_refused`), `none`, and what it held is given back. `cause` in `run` is `refusal_unnamed` |
+| none was taken, and one was a 408, a 5xx or a refusal inside a 200 | done, `unknown`, and what it held counts |
 
 **It computes and calls, and nothing else.** It has no network, file, environment,
 process or secret. It imports only modules that compute, such as `json`, `datetime`, `re`,
@@ -545,14 +661,19 @@ handler's choice, so read it as you would any code that writes.
 
 **How it can end for the person.** Done, failed, or unknown. Unknown means that the service
 may have something and nobody can say how the action stands, so the person is told to look
-there first. That is so where a call which writes was made and the handler did not reach its
-own end, and after a call without an answer, unless the action has `does: read`. After
-`action.fail` it reads as failed only where every call that writes was refused with a 4xx,
-or none was made. After any other write it reads as unknown, with your sentence: after a 5xx,
-look with a read and end with `action.done` if it is there. Nothing is ever sent again by
-itself. Check with a read before a write, so a second try does no harm.
+there first. A run that ends without `action.done`, with `action.fail` or because it broke
+off, reads as failed only where that is sure: no call that writes was made, or every one was
+refused with a 4xx other than 408. A refusal inside a 200 is not sure. After any other write, and
+after a call without an answer unless the action has `does: read`, it reads as unknown, with your
+sentence: after a 5xx, look with a read and end with `action.done` if it is there. Nothing is
+ever sent again by itself. Check with a read before a write, so a second try does no harm.
 
-In an action that does more than read, a `GET` answered with neither a 2xx nor a 4xx
+**What it held is given back only when it failed.** An amount in a running total (`totals`)
+comes back where nothing was done, so also after a run that broke off once every write was
+refused. After `unknown` it still counts. After `action.done` it counts too, unless every write
+was refused and you did not name each: say `action.fail` where nothing came of it.
+
+In an action that does more than read, a `GET` answered with neither a 2xx nor such a 4xx
 counts as a call that may have written.
 
 **`limits`** are the action's own, each with bounds:
@@ -597,7 +718,10 @@ changed.
 `responses` are in the order the handler calls. `requests` may leave out a call that only
 reads, and names every one that writes. `entity_key` and `person: {id, email, roles}`
 are given beside `fields`. Left out, `roles` are those of the action, and none for
-`roles: everyone`.
+`roles: everyone`. In the answer `status` says how the run would end for the person: `done`,
+`failed` or `unknown`. After `action.fail` the sentence is the same for the last two, so look
+there: only `failed` gives back what was held. A response with a 3xx ends the run, as it does
+when it is sent: the sender follows no redirect.
 
 ## What comes back
 

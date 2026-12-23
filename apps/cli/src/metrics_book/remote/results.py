@@ -208,10 +208,12 @@ def remote_refusal(
         # unexpected failures can carry credential bytes in arbitrary fields.
         # A 502 or 503 in that contract is the api's own coded refusal, such
         # as a plan the masking check cannot bind: its field, rule and
-        # suggestion say what to change. An unhandled 500 never shows.
+        # suggestion say what to change. An unhandled 500 never shows; the one
+        # coded 500 is a record write that may have been saved.
         if (
             (
                 status_code < 500
+                or (status_code == 500 and api_error == codes.ACTIONS_OUTCOME_UNKNOWN)
                 or (status_code == 501 and api_error == codes.PAGES_EXPORT_NOT_YET)
                 or (status_code in (502, 503) and api_error != "internal")
             )

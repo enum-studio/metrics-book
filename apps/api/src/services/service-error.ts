@@ -38,7 +38,7 @@ export class ServiceError extends Error {
   readonly detail: EngineDetail | undefined;
 
   constructor(
-    readonly status: 400 | 403 | 404 | 409 | 429 | 501 | 502 | 503,
+    readonly status: 400 | 403 | 404 | 409 | 429 | 500 | 501 | 502 | 503,
     /** A code from codes.ts. */
     readonly code: ServiceCode,
     message: string,

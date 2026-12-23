@@ -50,9 +50,18 @@ type Options = {
   off?: string[];
   /** Page paths and app resources Cerbos refuses. */
   refused?: string[];
+  actions?: { name: string; roles: string[]; target: object }[];
+  /** Whether the person has sent something before; asking is a failure without it. */
+  sent?: boolean;
 };
 
-function service({ parts, off = [], refused = [] }: Options = {}) {
+function service({
+  parts,
+  off = [],
+  refused = [],
+  actions = [],
+  sent,
+}: Options = {}) {
   const asked: string[][] = [];
   const authorizer = {
     authorize: (
@@ -87,12 +96,17 @@ function service({ parts, off = [], refused = [] }: Options = {}) {
       },
     ],
     apps: [planning],
-    actions: [],
+    actions,
     record_types: [],
   } as unknown as PageCatalog;
   const pageService = createPageService({
     pages,
-    pool: { query: () => Promise.reject(new Error("no query expected")) },
+    pool: {
+      query: () =>
+        sent === undefined
+          ? Promise.reject(new Error("no query expected"))
+          : Promise.resolve({ rows: [{ sent }] }),
+    },
     authorizer,
     catalog: {
       names: () => ["sales"],
@@ -244,6 +258,40 @@ it("serves no front screen of a section that is off, nor one it needs", async ()
     screens: { goals: targets },
   });
   expect((await read({ parts, off: ["pages", "apps"] })).parts).toBeUndefined();
+});
+
+it("says that a person has a list of what they sent where they may send or have sent", async () => {
+  const note = { name: "note", roles: ["viewer"], target: { records: "note" } };
+  const task = {
+    name: "task",
+    roles: ["viewer"],
+    target: { connection: "crm", operation: "create_task" },
+  };
+  const has = async (options: Options, who?: Principal) =>
+    (await read(options, who)).sends === true;
+  // They may run it: nothing more is asked.
+  expect(await has({ actions: [note, task] })).toBe(true);
+  expect(await has({ actions: [task], refused: ["task"], sent: true })).toBe(
+    true,
+  );
+  expect(await has({ actions: [task], refused: ["task"], sent: false })).toBe(
+    false,
+  );
+  // An action that only records sends nothing.
+  expect(await has({ actions: [note], sent: false })).toBe(false);
+  // A project without actions has no entry, and asks nothing.
+  expect(await has({})).toBe(false);
+  const account = {
+    ...person,
+    kind: "service_account",
+  } as unknown as Principal;
+  expect(await has({ actions: [task] }, account)).toBe(false);
+  // The list is refused while viewing as them, and says nothing of their sends.
+  const viewed = {
+    ...person,
+    impersonation: { by: "u2" },
+  } as unknown as Principal;
+  expect(await has({ actions: [task], sent: true }, viewed)).toBe(false);
 });
 
 it("leaves parts out of the shell that is not the web app's", async () => {

@@ -1,13 +1,31 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { dateTimeFormat } from "@metrics-book/charts";
+import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, api, read } from "../../../api/client";
 import { pressId } from "../../../api/press-id";
 import { SideSheet } from "../../../shell/side-sheet";
 import { Refused } from "../../../admin/ui";
+import { sentence } from "../../../shell/text";
 import type { Action, RecordEntry } from "./data";
-import { ActionSendStatus } from "../table/action-send";
+import {
+  ActionResult,
+  ActionSendStatus,
+  actionSendQuery,
+  gaveUp,
+  type ResultRow,
+  sendState,
+} from "../table/action-send";
 import { RecordList } from "./list";
-import { ActionField, fieldValues } from "./action-field";
+import { ActionField, fieldValues, textOf } from "./action-field";
+import {
+  figure,
+  isOver,
+  LimitLines,
+  limitsQuery,
+  tightest,
+  under,
+  windowWords,
+} from "./action-limits";
 
 import type { SignedInPageViewer } from "../../viewer";
 
@@ -22,6 +40,7 @@ export function ActionDrawer({
   record,
   hide = false,
   viewer,
+  onSent,
 }: {
   action: Action;
   entityKey: string;
@@ -29,12 +48,14 @@ export function ActionDrawer({
   record?: RecordEntry;
   hide?: boolean;
   viewer: SignedInPageViewer;
+  /** A press was queued: whoever mounts this keeps asking after it once closed. */
+  onSent?: (sendId: string) => void;
 }) {
   const client = useQueryClient();
   const [confirmed, setConfirmed] = useState(false);
-  // One press for the life of the drawer: saving again after a lost answer
-  // finds the first send and sends nothing more.
-  const [press] = useState(pressId);
+  // One press until a send is known to have done nothing: saving again after a
+  // lost answer finds the first send and sends nothing more.
+  const [press, setPress] = useState(pressId);
   // An action on a connection or a handler sends; one on records writes here.
   const sends = !("records" in action.target);
   const label = hide
@@ -71,9 +92,17 @@ export function ActionDrawer({
       );
     },
     onError: (error) => {
-      if (sends && !refusal(error)) setLost(true);
+      if (refusal(error))
+        // What was refused may have been refused by figures that moved since.
+        void client.invalidateQueries({
+          queryKey: ["pages", "action_limits", action.name, entityKey],
+        });
+      else if (sends) setLost(true);
     },
     onSuccess: async (result) => {
+      // Here, not in an effect: the panel may be closed before the answer.
+      if (result.status === "pending" && result.send_id !== undefined)
+        onSent?.(result.send_id);
       if (result.status === "done")
         await Promise.all([
           client.invalidateQueries({ queryKey: ["pages", "records"] }),
@@ -83,6 +112,8 @@ export function ActionDrawer({
     },
   });
   const error = write.error;
+  // With no answer, and no refusal, a save may have happened all the same.
+  const unanswered = lost || (error !== null && !refusal(error));
   // A delete is refused until the person has read what goes and said yes.
   const unconfirmed =
     error instanceof ApiError &&
@@ -103,17 +134,288 @@ export function ActionDrawer({
     };
   }, [asked]);
   const unread = asked !== undefined && seen !== asked;
+
+  const formId = useId();
+  const overId = useId();
+  const form = useRef<HTMLFormElement>(null);
+  const numbers = hide
+    ? []
+    : action.fields.filter((field) => field.type === "number");
+  const [typed, setTyped] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      numbers.map(({ name }) => [name, textOf(record?.fields[name], true)]),
+    ),
+  );
+  // Also with no number field: a used-up count shows before the press.
+  const limits = useQuery({
+    ...limitsQuery(action.name, entityKey, viewer, press),
+    enabled: !hide,
+  });
+  const limitOf = (name: string) =>
+    limits.data?.fields.find((each) => each.name === name);
+  const unitOf = (name: string) => {
+    const declared = action.fields.find((field) => field.name === name)?.unit;
+    return (
+      limitOf(name)?.unit ?? (typeof declared === "string" ? declared : null)
+    );
+  };
+  // What limit lines may be drawn from. A lost press may already count in a fresh
+  // figure, and after a reading that failed the old one is not to be trusted.
+  const known = unanswered || limits.isError ? undefined : limits.data;
+  const knownOf = (name: string) =>
+    known?.fields.find((each) => each.name === name);
+  // No value could pass: the api's own sentence, under the first number field.
+  const refused = known?.allowed === false ? known.text : undefined;
+  const figured = numbers.some(({ name }) => tightest(knownOf(name)));
+  // With no number field to stand under, the api's no stands above the button.
+  const refusedAbove = numbers.length === 0 ? refused : undefined;
+  const over =
+    refused === undefined
+      ? numbers.filter(({ name }) => isOver(knownOf(name), typed[name] ?? ""))
+      : [];
+  // The button says the figure only where there is no doubt which one it is.
+  const [counted, ...others] = numbers.filter(
+    (field) => field.unit !== undefined,
+  );
+  const amount =
+    counted !== undefined && others.length === 0 ? typed[counted.name] : "";
+  const unit = counted && unitOf(counted.name);
+  const act =
+    counted !== undefined && amount && unit !== null
+      ? // The dot of the title: without it "order 900" reads as a number.
+        `${label} · ${figure(Number(amount), unit)}`
+      : label;
+
+  const sendId =
+    write.data?.status === "pending" ? write.data.send_id : undefined;
+  // The services it goes to, by the labels of the connections its file declares.
+  const { target } = action;
+  const services = new Intl.ListFormat("en-GB").format(
+    ("connections" in target
+      ? target.connections
+      : "connection" in target
+        ? [target.connection]
+        : []
+    ).map((name) => action.services?.[name] ?? sentence(name)),
+  );
+  const send = useQuery({
+    ...actionSendQuery(sendId ?? ""),
+    enabled: sendId !== undefined,
+  });
+  const state = !write.isSuccess
+    ? undefined
+    : sendId === undefined
+      ? "done"
+      : sendState(send.data, gaveUp(send.error));
+  // Over, and known to be: what is left of a limit is worth reading again.
+  const settled = state === "done" || state === "failed" || state === "part";
+  // Read again once it is over: what is left now is the api's to say.
+  const after = useQuery({
+    ...limitsQuery(action.name, entityKey, viewer, `after ${press}`),
+    enabled: !hide && settled,
+  });
+
+  const resultRows = (): ResultRow[] => {
+    if (hide || write.variables === undefined) return [];
+    const sent: ResultRow[] = Object.entries(
+      fieldValues(action.fields, write.variables.data),
+    ).map(([name, value]) => [
+      sentence(name),
+      typeof value === "number"
+        ? figure(value, unitOf(name))
+        : typeof value === "boolean"
+          ? value
+            ? "Yes"
+            : "No"
+          : action.fields.find((field) => field.name === name)?.type ===
+              "choice"
+            ? sentence(value)
+            : value,
+    ]);
+    // A send that finished happened then; any other when it was asked for.
+    const finished =
+      state === "done" || state === "part" ? send.data?.finished_at : null;
+    const when: ResultRow = [
+      "When",
+      dateTimeFormat("en-GB", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(
+        new Date(finished ?? send.data?.requested_at ?? write.submittedAt),
+      ),
+    ];
+    // Held: a total counts a send until it surely did nothing.
+    const held: ResultRow[] =
+      send.data !== undefined &&
+      ["pending", "sending", "unknown"].includes(send.data.status)
+        ? numbers.flatMap(({ name }): ResultRow[] => {
+            const value = write.variables.data.get(name);
+            const total = limitOf(name)?.left;
+            return total && typeof value === "string" && value
+              ? [
+                  [
+                    of(
+                      total.per === "everyone"
+                        ? "Held from everyone's limit"
+                        : "Held from your limit",
+                      name,
+                    ),
+                    figure(Number(value), unitOf(name)),
+                  ],
+                ]
+              : [];
+          })
+        : [];
+    const left: ResultRow[] = (after.data?.fields ?? []).flatMap(
+      (each): ResultRow[] =>
+        each.left
+          ? [
+              [
+                of(
+                  each.left.per === "everyone"
+                    ? "Left for everyone"
+                    : "Left for you",
+                  each.name,
+                ),
+                `${under(each.left)}${figure(each.left.value, each.unit)} in ${windowWords(each.left.within)}`,
+              ],
+            ]
+          : [],
+    );
+    // A no says 0 also where no total counts presses, so only a yes is read.
+    const times = after.data?.allowed ? after.data.presses_left : null;
+    const whose = after.data?.presses_per === "everyone" ? "everyone" : "you";
+    return [
+      ...sent,
+      when,
+      ...held,
+      ...left,
+      ...(times === null
+        ? []
+        : [[`Times left for ${whose}`, String(times)] as const]),
+    ];
+  };
+  const of = (term: string, name: string) =>
+    numbers.length > 1 ? `${term} (${sentence(name).toLowerCase()})` : term;
+  const changed = () => {
+    setConfirmed(false);
+    // What was read before no longer is what would be deleted.
+    if (unconfirmed !== undefined) write.reset();
+  };
+  const retry = () => {
+    setPress(pressId());
+    setLost(false);
+    setConfirmed(false);
+    write.reset();
+  };
+  const footer =
+    state === undefined ? (
+      <div className="flex w-full flex-col gap-3 px-1">
+        <div className="flex max-h-[30dvh] flex-col gap-2 overflow-y-auto empty:hidden">
+          {lost && (
+            <p role="alert" className="text-worse">
+              It may have been sent. Save again here: it is sent only once. Do
+              not reload or close this first.
+            </p>
+          )}
+          {lost && !refusal(error) ? null : unconfirmed === undefined ? (
+            <Refused error={error} />
+          ) : (
+            <p role="alert">{error?.message}</p>
+          )}
+        </div>
+        {!hide && action.summary !== undefined && (
+          <p className="text-ink-secondary">{action.summary}</p>
+        )}
+        {refusedAbove !== undefined && (
+          <p id={`${formId}-refused`} className="font-semibold">
+            {refusedAbove}
+          </p>
+        )}
+        <button
+          key="act"
+          form={formId}
+          // Over a limit, or with none left, it looks quiet and still sends: the
+          // api says why not.
+          className={`mb-button h-11 w-full ${refused !== undefined || over.length > 0 ? "border-transparent bg-sunken text-ink-secondary" : "primary"}`}
+          type="submit"
+          aria-describedby={
+            refused !== undefined
+              ? `${formId}-${numbers[0]?.name ?? "refused"}`
+              : over.length > 0
+                ? overId
+                : undefined
+          }
+          disabled={write.isPending || unread}
+          // A double click confirms nothing, and does not send again what
+          // "Change and try again" has only just brought back.
+          onClick={(event) => {
+            if (event.detail > 1) event.preventDefault();
+          }}
+        >
+          {write.isPending
+            ? "Saving"
+            : unconfirmed !== undefined
+              ? "Delete"
+              : // The warnings of a lost answer say Save.
+                unanswered
+                ? hide
+                  ? "Hide record"
+                  : "Save"
+                : confirmed
+                  ? `Confirm ${act}`
+                  : hide
+                    ? "Hide record"
+                    : record !== undefined
+                      ? "Save"
+                      : act}
+        </button>
+      </div>
+    ) : (
+      <div key="result" className="w-full px-1">
+        <button
+          // One button from waiting to done, so it keeps the focus.
+          type="button"
+          className="mb-button h-11 w-full"
+          onClick={(event) => {
+            // The second click of a double click would close an unseen result.
+            if (event.detail > 1) return;
+            if (state === "failed") retry();
+            else close();
+          }}
+        >
+          {state === "done"
+            ? "Done"
+            : state === "failed"
+              ? "Change and try again"
+              : "Close"}
+        </button>
+      </div>
+    );
   return (
     <SideSheet
       label={label}
       heading={
-        <h2 className="text-section text-ink">
-          {label} · <span className="break-all">{entityKey}</span>
-        </h2>
+        // pl-1 and px-1 below: the sheet's head and foot pad 4px less than its
+        // body, and the panel has one left edge.
+        <div className="min-w-0 pl-1">
+          <h2 className="text-heading font-semibold text-ink">
+            {label} · <span className="break-all">{entityKey}</span>
+          </h2>
+          {services !== "" && (
+            <p className="text-meta break-words text-ink-secondary">
+              Goes to {services}
+            </p>
+          )}
+        </div>
       }
       opener={null}
       onClose={close}
       width="sm:max-w-md"
+      focusKey={state === undefined ? "form" : "result"}
+      footer={footer}
     >
       {"records" in action.target && (
         <section aria-label="Record history" className="mb-6">
@@ -127,83 +429,136 @@ export function ActionDrawer({
           />
         </section>
       )}
-      {write.isSuccess ? (
-        write.data.status === "pending" && write.data.send_id !== undefined ? (
-          <ActionSendStatus sendId={write.data.send_id} />
+      {state !== undefined &&
+        (sendId === undefined ? (
+          <ActionResult
+            state="done"
+            title={(!hide && action.done) || "Done"}
+            said={[]}
+            rows={resultRows()}
+          />
         ) : (
-          <p role="status">Done</p>
-        )
-      ) : (
-        <form
-          className="flex flex-col gap-4"
-          onChange={() => {
-            setConfirmed(false);
-            // What was read before no longer is what would be deleted.
-            if (unconfirmed !== undefined) write.reset();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && event.repeat) event.preventDefault();
-          }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const data = new FormData(event.currentTarget);
-            if (unconfirmed !== undefined)
-              write.mutate({ data, confirm: unconfirmed });
-            else if (
-              (hide || (action.confirm === true && action.does !== "delete")) &&
-              !confirmed
-            )
-              setConfirmed(true);
-            else write.mutate({ data });
-          }}
-        >
-          {hide && (
-            <p>
-              Hide this record from the current list? Its history will remain
-              available.
-            </p>
-          )}
-          {!hide &&
-            action.fields.map((field) => (
+          <ActionSendStatus
+            sendId={sendId}
+            confirms={"operation" in action.target}
+            done={action.done}
+            rows={resultRows()}
+          />
+        ))}
+      {/* Kept while the result shows, so trying again starts from what was typed. */}
+      <form
+        id={formId}
+        ref={form}
+        className={state === undefined ? "flex flex-col gap-5" : "hidden"}
+        onChange={changed}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.repeat) event.preventDefault();
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (state !== undefined) return;
+          const data = new FormData(event.currentTarget);
+          if (unconfirmed !== undefined)
+            write.mutate({ data, confirm: unconfirmed });
+          else if (
+            (hide || (action.confirm === true && action.does !== "delete")) &&
+            !confirmed &&
+            // A lost press was confirmed, and saving it again is that press.
+            !unanswered
+          )
+            setConfirmed(true);
+          else write.mutate({ data });
+        }}
+      >
+        {hide && (
+          <p>
+            Hide this record from the current list? Its history will remain
+            available.
+          </p>
+        )}
+        {!hide &&
+          action.fields.map((field) => {
+            const { name } = field;
+            const limit = field.type === "number" ? knownOf(name) : undefined;
+            const lines = `${formId}-${name}`;
+            const first = name === numbers[0]?.name;
+            const alone = first && !figured;
+            // Whether anything stands under the field to describe it.
+            const noted =
+              !unanswered &&
+              (limits.isError ||
+                (refused !== undefined
+                  ? first
+                  : tightest(limit) !== undefined ||
+                    (alone && known?.more_rules === true)));
+            return (
               <ActionField
-                key={field.name}
+                key={name}
                 field={field}
-                current={record?.fields[field.name]}
+                current={record?.fields[name]}
                 error={error}
+                markOptional
+                number={
+                  field.type !== "number"
+                    ? undefined
+                    : {
+                        unit: unitOf(name),
+                        over: over.some((each) => each.name === name),
+                        // Kept while the lines are not drawn: the browser must
+                        // not start to block what it has let through.
+                        capped: tightest(limitOf(name)) !== undefined,
+                        describedBy: noted ? lines : undefined,
+                        onText: (value) => {
+                          setTyped((all) => ({ ...all, [name]: value }));
+                        },
+                        below: !noted ? null : limits.isError ? (
+                          <p
+                            id={lines}
+                            className="text-meta text-ink-secondary"
+                          >
+                            Your limits could not be read.
+                          </p>
+                        ) : refused !== undefined ? (
+                          <p id={lines} className="font-semibold">
+                            {refused}
+                          </p>
+                        ) : (
+                          known && (
+                            <LimitLines
+                              id={lines}
+                              overId={
+                                over[0]?.name === name
+                                  ? overId
+                                  : `${lines}-over`
+                              }
+                              limit={limit}
+                              answer={known}
+                              typed={typed[name] ?? ""}
+                              min={field.min}
+                              alone={alone}
+                              use={(value) => {
+                                const input =
+                                  form.current?.elements.namedItem(name);
+                                if (input instanceof HTMLInputElement) {
+                                  input.value = String(value);
+                                  // The button that was pressed goes away.
+                                  input.focus();
+                                }
+                                setTyped((all) => ({
+                                  ...all,
+                                  [name]: String(value),
+                                }));
+                                changed();
+                              }}
+                            />
+                          )
+                        ),
+                      }
+                }
               />
-            ))}
-          {lost && (
-            <p role="alert" className="text-worse">
-              It may have been sent. Save again here: it is sent only once. Do
-              not reload or close this first.
-            </p>
-          )}
-          {lost && !refusal(error) ? null : unconfirmed === undefined ? (
-            <Refused error={error} />
-          ) : (
-            <p role="alert">{error?.message}</p>
-          )}
-          <button
-            className="mb-button primary"
-            type="submit"
-            disabled={write.isPending || unread}
-            onClick={(event) => {
-              if (asked !== undefined && event.detail > 1)
-                event.preventDefault();
-            }}
-          >
-            {write.isPending
-              ? "Saving"
-              : unconfirmed !== undefined
-                ? "Delete"
-                : confirmed
-                  ? `Confirm ${label}`
-                  : hide
-                    ? "Hide record"
-                    : "Save"}
-          </button>
-        </form>
-      )}
+            );
+          })}
+      </form>
     </SideSheet>
   );
 }
