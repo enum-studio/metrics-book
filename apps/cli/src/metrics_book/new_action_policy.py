@@ -4,7 +4,8 @@ Both pass `mb check` once an action names the policy. An action that names it al
 decides what the policy reads, since `decide_on` and the policy list the same values;
 each value it compares with is then a placeholder that lets little through. Without
 one it reads none, and the rule lets in every person who passes `run`: it narrows
-nothing yet, and the command says so. Until its sentence is written, `mb check` warns.
+nothing yet, and the command says so. Until its sentence is written, `mb check` warns,
+and refuses it for an action with `roles: everyone`, which nothing else narrows.
 """
 
 import difflib
@@ -274,8 +275,11 @@ def write_policy(root: Path, name: str, *, dry_run: bool) -> Result:
             []
             if narrows
             else [
-                "The rule narrows nothing yet: every person with the role passes it, "
-                "as without a policy. Only service accounts are refused"
+                "The rule narrows nothing yet: whoever may sign in passes it, and mb "
+                "check refuses it until you write it and test that it refuses a person"
+                if for_everyone(about)
+                else "The rule narrows nothing yet: every person with the role passes "
+                "it, as without a policy. Only service accounts are refused"
             ]
         ),
         f"Write the rule and its sentence in {files[0]}, and a case on each side of "

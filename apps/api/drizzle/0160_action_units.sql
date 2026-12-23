@@ -1,5 +1,7 @@
 ALTER TABLE "action_send" ADD COLUMN "decided_units" jsonb;
 --> statement-breakpoint
+ALTER TABLE "action_send" ADD CONSTRAINT "action_send_decided_units_check" CHECK ("action_send"."decided_units" is null or jsonb_typeof("action_send"."decided_units") = 'object');
+--> statement-breakpoint
 -- A number counts what its row says, such as a currency. Every send says what the
 -- press was decided with, so none can leave it out.
 REVOKE EXECUTE ON FUNCTION public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text,text,text,text[],uuid,integer,boolean) FROM api_rw;

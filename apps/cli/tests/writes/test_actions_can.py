@@ -206,6 +206,29 @@ def test_everyone_without_the_line_of_the_shared_policy_is_nobody(
         assert no["refusals"][0]["suggestion"].startswith("Add under rules: ")
 
 
+@pytest.mark.parametrize("on_a_record", [False, True])
+def test_everyone_where_the_api_would_not_start_is_no_yes(
+    refund: Path, monkeypatch: pytest.MonkeyPatch, on_a_record: bool
+) -> None:
+    def started(*_: object) -> None:
+        raise AssertionError("Cerbos was started")
+
+    monkeypatch.setattr("metrics_book.action_answers.compile_folder", started)
+    action = yaml.safe_load((refund / ACTION).read_text())
+    del action["decide_on"], action["policy"]
+    if on_a_record:
+        action["target"] = {"records": "customer_note"}
+    write(refund, ACTION, {**action, "roles": "everyone"})
+    code, refused = ask("--role", "support", "--field", "amount=1")
+    assert (code, codes(refused)) == (1, ["actions.everyone_invalid"])
+    # The same words as mb check has for it.
+    [said] = [
+        each for each in problems(refund) if each.code == "actions.everyone_invalid"
+    ]
+    assert refused["refusals"][0]["rule"] == said.rule
+    assert refused["refusals"][0]["suggestion"] == said.suggestion
+
+
 def test_a_missing_value_is_said_to_be_missing(refund: Path, can: Can) -> None:
     code, unknown = can(*DK, "--row", "status=open")
     assert (code, unknown["allowed"]) == (1, None)

@@ -88,7 +88,8 @@ refused (`actions.outside_within`), through every door.
 `mb access policies new refund` writes the last two, to change into your rule. Run it
 after the action says `policy` and `decide_on`, and the rule has a condition for each
 value listed there. Without them it lets in every person with the role, so it narrows
-nothing yet. `mb check` warns until you write the rule's sentence.
+nothing yet. `mb check` warns until you write the rule's sentence, and refuses the policy
+until then where the action says `roles: everyone`.
 
 ```yaml
 # actions/refund.yml
@@ -202,6 +203,12 @@ policy: own_order        # rules: roles: ["*"], R.attr.row.owner_email == P.attr
   `everyone` is no role, so giving somebody a role of that name opens nothing.
 - `access/policies/actions.yaml` needs the rule that lets them ask. A new project has it. For
   an older one `mb check` prints the rule to add under `rules:` (`actions.everyone_closed`).
+- One of the policy's tests refuses a person (`actions.policy_untested`). A refused service
+  account proves nothing here, since it is refused without the policy.
+- With a total that is `per: everyone`, whoever may sign in can see the shared sum, and hold it up
+  for a moment by pressing large amounts that the policy then refuses. Give the summed field a
+  `max:`, so one press holds no more than that, or write `per: person`. `mb check` warns about the
+  two together (`actions.everyone_total`).
 
 **A missing value refuses.** A field nobody typed, a column that is masked for the person
 and a value nobody assigned are all absent, and a rule about one says no. Do not guard one
@@ -287,8 +294,10 @@ and hiding one adds 0 to a sum and gives nothing back.
 
 Just before a send leaves, the total is read again in the unit it was pressed in, without what was
 pressed after it, against the limit of that moment. A send queued before its action had the total
-ends as `access_changed`. A total is known by the action's name and its own, so a renamed one starts
-from nothing, and so does one whose field got another unit. A send that waits ends too when its
+ends as `access_changed`. A total is known by the action's name, its own and its unit. Rename the
+action or the total, turn a count into a sum or back, or give the field another unit, and it starts
+from nothing: somebody who used up their day has a whole one again. `mb check` warns when a branch
+changes one of these (`actions.total_restarts`). A send that waits ends too when its
 action counts something else in the total by then, such as `sum: amount` in place of `count: true`.
 
 In a test the resource has `totals: {refunded: 4800}` beside `fields` and `row`.
@@ -342,18 +351,20 @@ policy is never asked about. Hide those one at a time first.
 |---|---|
 | `actions.policy_missing` | `policy` names no file |
 | `actions.policy_invalid` | the file is not this shape, reads a value in a way that hides which one, or builds its `output`; or another policy could answer `submit` of an action |
-| `actions.policy_untested` | no test expects `EFFECT_ALLOW`, or none expects `EFFECT_DENY`, of `submit` on a resource with that `policyVersion` |
+| `actions.policy_untested` | no test expects `EFFECT_ALLOW`, or none expects `EFFECT_DENY`, of `submit` on a resource with that `policyVersion`. With `roles: everyone` the refused one is a person |
 | `actions.everyone_invalid` | `roles: everyone` without a policy, on a record, or in a list. A list in an action without a policy is a warning |
 | `actions.everyone_closed` | `access/policies/actions.yaml` has no rule for `roles: everyone`. The suggestion is the rule |
+| `actions.everyone_total` | a warning: `roles: everyone` with a total that is `per: everyone` |
 | `actions.decide_on_missing` | the policy reads a value that `decide_on` does not list |
 | `actions.decide_on_unused` | `decide_on` lists a value that the policy never reads |
 | `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared |
+| `actions.total_restarts` | a warning: against the branch it merges into, a total has another name, action or unit, so it finds none of the earlier presses |
 | `actions.batch_unlimited` | a warning: a policy limits a number of each budget, and no total sums it |
 | `actions.assigned_minimum` | a warning: the policy asks for at least an assigned number, which is always the most |
 | `actions.unit_missing` | a number the policy decides on, or a total sums, has no `unit` |
 | `actions.unit_unknown` | `unit` is no word or currency we know, or names a column that is not under `decide_on.row`; or the policy compares that column with text that is not trimmed and in capitals |
 | `actions.unit_editable` | a warning: a role of the action may also write the column that says the unit |
-| `actions.policy_placeholder` | a warning: a rule still has the sentence `mb access policies new` wrote |
+| `actions.policy_placeholder` | a warning: a rule still has the sentence `mb access policies new` wrote. Refused where an action with `roles: everyone` names the policy |
 
 A policy changes in git with a reviewer. Propose the rule with its tests; a person merges it.
 
@@ -382,7 +393,7 @@ for no.
 | In the answer | What it says |
 |---|---|
 | `allowed` | `true`, `false`, or `null` where a value is missing |
-| `decided_by` | `roles` (for `roles: everyone`, that they are no person), `within` or `policy`, or `fields` where only a required field was left out |
+| `decided_by` | `roles` (for `roles: everyone`, that they are no person, or that `access/policies/actions.yaml` lacks the rule for it), `within` or `policy`, or `fields` where only a required field was left out |
 | `policy`, `rules`, `says` | the policy, each rule that spoke, and the sentence the person gets. A rule is named when it has a `name` and an `output` |
 | `missing` | the options that would give what the policy reads and you left out, and each required field (`actions.value_missing`) |
 | `questions` | what Cerbos was asked, word for word |
@@ -415,7 +426,7 @@ nothing of a total, and the read of the row and the question are audited.
 | `allowed` | `false` where no value could pass: you cannot do this, or not on this row, or nothing is left of a total |
 | `limits` | conditions that must all hold, each `{subject, op, value, unit}`. `subject` is `fields.<name>`, `row.<column>` or `totals.<name>`, a running total with the press in it |
 | `more_rules` | others apply that cannot be said exactly, so a press may still be refused |
-| `fields` | each number with a most, with its `unit`: `per_press` (of a list, its largest value), `left` and which of the two is `tighter`. `left` is `{total, op, value, within}`: what the running total over it still takes now, the least where several do |
+| `fields` | each number with a most, with its `unit`: `per_press` (of a list, its largest value that what is left still takes), `left` and which of the two is `tighter`. `left` is `{total, op, value, within}`: what the running total over it still takes now, the least where several do |
 | `presses_left` | how many more times you may run it: `0` where `allowed` is `false`, and `null` where no total has `count: true` or one that does cannot be said |
 | `text` | the same in one line |
 
@@ -585,7 +596,8 @@ changed.
 
 `responses` are in the order the handler calls. `requests` may leave out a call that only
 reads, and names every one that writes. `entity_key` and `person: {id, email, roles}`
-are given beside `fields`.
+are given beside `fields`. Left out, `roles` are those of the action, and none for
+`roles: everyone`.
 
 ## What comes back
 

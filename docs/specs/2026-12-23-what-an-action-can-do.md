@@ -486,11 +486,13 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |
 | `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared | refused |
+| `actions.total_restarts` | against the branch it merges into, a total has another name, action or unit | warned |
+| `actions.everyone_total` | `roles: everyone` with a total that is `per: everyone` | warned |
 | `actions.batch_unlimited` | a policy limits a number of each budget, and no total sums it | warned |
 | `actions.assigned_minimum` | an action's policy asks for at least an assigned number | warned |
 | `actions.unit_missing`, `actions.unit_unknown` | a number the policy decides on, or a total sums, has no unit, or one we do not know; or the policy compares a unit column with text that is not trimmed and in capitals | refused, with one that would pass |
 | `actions.unit_editable` | a role of the action may write the column that says the unit | warned |
-| `actions.policy_placeholder` | a policy still has the sentence `mb access policies new` wrote | warned |
+| `actions.policy_placeholder` | a policy still has the sentence `mb access policies new` wrote | warned; refused where an action with `roles: everyone` names it |
 | `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |
 | `connections.auth_unknown` | a method we lack | refused, with the nearest and `script` |
 | `connections.auth_incomplete` | a method misses a setting | refused, with an example |

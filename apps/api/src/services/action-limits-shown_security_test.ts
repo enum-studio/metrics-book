@@ -484,23 +484,40 @@ describe("a running total", () => {
     });
   });
 
-  it.each<[string, PlainLimit]>([
-    ["in", { ...amount, op: "in", value: [50, 100] }],
-    ["==", { ...amount, op: "==", value: 100 }],
+  it.each<[string, PlainLimit, boolean]>([
+    ["in", { ...amount, op: "in", value: [50, 100] }, true],
+    ["==", { ...amount, op: "==", value: 100 }, false],
   ])(
-    "holds one press to the largest value of %s, not the field's most",
-    (_, own) => {
+    "holds one press to the largest value of %s that is left, not the field's most",
+    (_, own, listed) => {
       const of = counting("sum", undefined, { max: 1000 });
       expect(shown(of, [own, sum], { refunded: 800 }).fields[0]).toMatchObject({
         per_press: { op: "<=", value: 100 },
         tighter: "per_press",
       });
-      expect(shown(of, [own, sum], { refunded: 60 }).fields[0]).toMatchObject({
-        per_press: { op: "<=", value: 100 },
-        tighter: "left",
-      });
+      // 100 is more than is left: of a list the next one down, and else no press.
+      const less = shown(of, [own, sum], { refunded: 60 });
+      expect(less.allowed).toBe(listed);
+      expect(less.fields[0]).toMatchObject(
+        listed
+          ? { per_press: { op: "<=", value: 50 }, tighter: "per_press" }
+          : { per_press: { op: "<=", value: 100 }, tighter: "left" },
+      );
     },
   );
+
+  it.each<["<" | "<=", number, number]>([
+    ["<=", 100, 100],
+    ["<", 100, 50],
+    ["<=", 50, 50],
+  ])("takes a listed value that is left itself: %s %d", (op, left, most) => {
+    const own: PlainLimit = { ...amount, op: "in", value: [50, 100] };
+    const answer = shown(counting("sum"), [own, { ...sum, op }], {
+      refunded: left,
+    });
+    expect(answer.allowed).toBe(true);
+    expect(answer.fields[0]?.per_press).toEqual({ op: "<=", value: most });
+  });
 
   it("takes the least of several totals of one field", () => {
     const week = { ...refunded, within: "7d" };

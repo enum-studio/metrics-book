@@ -7,10 +7,12 @@ from pathlib import Path
 import pytest
 import yaml
 from action_policy_support import ACTION, POLICY, SUITE, write_refund
+from typer.testing import CliRunner
 from writes_support import declarations, write
 
 from metrics_book.assets import ASSETS
 from metrics_book.checks.semantic import is_semantic_input
+from metrics_book.cli import app
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project.action_policies import tested_answers
 from metrics_book.semantic_rules.aml import read_repo
@@ -919,4 +921,91 @@ def test_a_line_that_asks_something_else_is_not_the_line(
 def test_a_project_without_the_word_keeps_its_shared_policy(refund: Path) -> None:
     (refund / SHARED).write_text((ASSETS / "project" / SHARED).read_text())
     without_everyone(refund)
+    assert found(refund) == []
+
+
+def test_a_rule_nobody_finished_is_refused_where_it_decides_alone(
+    refund: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (refund / SHARED).write_text((ASSETS / "project" / SHARED).read_text())
+    action = declarations()["actions/create_task.yml"]
+    open_to = {**action, "roles": "everyone", "policy": "open_task"}
+    write(refund, "actions/create_task.yml", open_to)
+    monkeypatch.chdir(refund)
+    made = CliRunner().invoke(app, ["access", "policies", "new", "open_task", "--json"])
+    assert made.exit_code == 0
+    assert "whoever may sign in passes it" in json.loads(made.stdout)["next"][0]
+    # It lets in every person, and its one refusal is of a service account.
+    problems = {each.code: each for each in found(refund)}
+    assert {code: each.severity for code, each in problems.items()} == {
+        "actions.policy_placeholder": "error",
+        "actions.policy_untested": "error",
+    }
+    assert "principal_kind: person" in str(
+        problems["actions.policy_untested"].suggestion
+    )
+
+    # The same files for a role: a warning, as before.
+    write(refund, "actions/create_task.yml", {**open_to, "roles": ["sales_viewer"]})
+    assert [(each.code, each.severity) for each in found(refund)] == [
+        ("actions.policy_placeholder", "warning")
+    ]
+
+
+def test_only_a_refused_person_tests_a_policy_for_everyone(for_all: Path) -> None:
+    edit(for_all, SUITE, "principal_kind: person", "principal_kind: service_account")
+    [problem] = found(for_all)
+    assert (problem.code, problem.value) == ("actions.policy_untested", "refund")
+    assert "EFFECT_DENY" in str(problem.suggestion)
+
+    # A person who stands in the suite and is not the one refused changes nothing.
+    suite = yaml.safe_load((for_all / SUITE).read_text())
+    person = {"id": "ida", "roles": ["viewer"], "attr": {"principal_kind": "person"}}
+    suite["principals"]["ida"] = person
+    suite["tests"][0]["input"]["principals"].append("ida")
+    write(for_all, SUITE, suite)
+    assert codes(for_all) == [("actions.policy_untested", "refund")]
+
+    refused = suite["tests"][0]["expected"][1]
+    refused["principalGroups"] = ["people"]
+    del refused["principal"]
+    suite["principalGroups"] = {"people": {"principals": ["ida"]}}
+    write(for_all, SUITE, suite)
+    assert found(for_all) == []
+
+
+def test_a_person_in_the_fixtures_counts_for_everyone(for_all: Path) -> None:
+    suite = yaml.safe_load((for_all / SUITE).read_text())
+    people = {"principals": suite.pop("principals")}
+    write(for_all, "access/tests/testdata/principals.yaml", people)
+    write(for_all, SUITE, suite)
+    assert found(for_all) == []
+
+
+@pytest.mark.parametrize(
+    ("total", "limit", "named"),
+    [
+        ("{sum: amount, per: everyone, within: 1d}", "", True),
+        ("{sum: amount, per: everyone, within: 1d}", "max: 1000, ", False),
+        ("{count: true, per: everyone, within: 1d}", "", False),
+    ],
+)
+def test_one_total_for_all_is_warned_about_where_everyone_may_ask(
+    for_all: Path, total: str, limit: str, named: bool
+) -> None:
+    with_total(for_all, total)
+    edit(for_all, ACTION, "min: 0, ", f"min: 0, {limit}")
+    [problem] = found(for_all)
+    assert (problem.code, problem.value) == ("actions.everyone_total", "refunded")
+    assert problem.severity == "warning"
+    assert ("Give amount a max:" in str(problem.suggestion)) is named
+
+
+def test_a_total_of_their_own_is_no_warning_for_everyone(for_all: Path) -> None:
+    with_total(for_all)
+    assert found(for_all) == []
+
+
+def test_one_total_for_all_is_no_warning_for_a_role(refund: Path) -> None:
+    with_total(refund, "{sum: amount, per: everyone, within: 1d}")
     assert found(refund) == []

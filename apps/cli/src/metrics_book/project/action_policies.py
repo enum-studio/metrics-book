@@ -9,13 +9,14 @@ are proven. Cerbos itself compiles the policy and runs those tests
 
 import ast
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from metrics_book.project.action_questions import EVERYONE, for_everyone
 from metrics_book.project.policy_reads import (
     CORE_ATTRIBUTES,
     POLICIES,
@@ -421,6 +422,30 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
     )
 
 
+def everyone_fault(name: str, action: Mapping[str, Any]) -> PolicyFault | None:
+    """Why an action may not say `roles: everyone`, as the api starts on none."""
+    if not for_everyone(action):
+        return None
+    if "records" in action["target"]:
+        return PolicyFault(
+            "roles",
+            EVERYONE,
+            "roles: everyone is for an action on a connection. The roles of an "
+            "action on a record also say who may write that record type",
+            "List the roles that may write it.",
+        )
+    if "policy" not in action:
+        return PolicyFault(
+            "roles",
+            EVERYONE,
+            "roles: everyone leaves the whole decision to the action's own policy, "
+            "and this action has none, so any signed-in person could run it",
+            f"Run mb access policies new {name} and say policy: {name}, or "
+            "list the roles that may run it.",
+        )
+    return None
+
+
 def _asks(match: dict[Any, Any]) -> set[str]:
     """Each thing a condition needs to hold, spelled one way. An `or` stays whole."""
     each = [match, *map(_mapping, _items(_mapping(match.get("all")).get("of")))]
@@ -581,8 +606,12 @@ def _named(path: Path, key: str) -> dict[Any, Any]:
     return found
 
 
-def tested_answers(root: Path, policy: str) -> set[str]:
-    """The answers to submit that a test in access/tests expects of this policy."""
+def tested_answers(
+    root: Path, policy: str, *, refused_person: bool = False
+) -> set[str]:
+    """The answers to submit that a test in access/tests expects of this policy. With
+    `refused_person` a refusal counts only of a person: an action for everyone refuses
+    a service account whatever its policy says, so that proves nothing of the rule."""
     tests = root / TESTS
     found: set[str] = set()
     for path in sorted(tests.rglob("*")):
@@ -594,13 +623,27 @@ def tested_answers(root: Path, policy: str) -> set[str]:
             continue
         resources = _named(path.parent, "resources")
         resources |= _mapping(suite.get("resources"))
-        groups = _mapping(suite.get("resourceGroups"))
+        principals = _named(path.parent, "principals")
+        principals |= _mapping(suite.get("principals"))
+        people = {
+            str(alias)
+            for alias, each in principals.items()
+            if _mapping(_mapping(each).get("attr")).get("principal_kind") == "person"
+        }
 
-        def members(names: Any, groups: dict[Any, Any] = groups) -> set[str]:
+        def named_in(
+            block: dict[Any, Any], kind: str, suite: dict[Any, Any] = suite
+        ) -> set[str]:
+            """The principals or resources a test names, one by one or by group."""
+            groups = _mapping(suite.get(f"{kind}Groups"))
             return {
-                str(each)
-                for name in _items(names)
-                for each in _items(_mapping(groups.get(name)).get("resources"))
+                *([str(block[kind])] if kind in block else []),
+                *map(str, _items(block.get(f"{kind}s"))),
+                *(
+                    str(each)
+                    for name in _items(block.get(f"{kind}Groups"))
+                    for each in _items(_mapping(groups.get(name)).get(f"{kind}s"))
+                ),
             }
 
         ours = {
@@ -613,15 +656,17 @@ def tested_answers(root: Path, policy: str) -> set[str]:
             asked = _mapping(test.get("input"))
             if test.get("skip") or "submit" not in _items(asked.get("actions")):
                 continue
-            used = ours & (
-                set(map(str, _items(asked.get("resources"))))
-                | members(asked.get("resourceGroups"))
-            )
+            used = ours & named_in(asked, "resource")
+            asking = people & named_in(asked, "principal")
             for expected in map(_mapping, _items(test.get("expected"))):
-                named = {str(expected.get("resource"))}
-                named |= set(map(str, _items(expected.get("resources"))))
-                named |= members(expected.get("resourceGroups"))
-                if used & named:
-                    answer = _mapping(expected.get("actions")).get("submit")
-                    found.add(str(answer))
+                if not used & named_in(expected, "resource"):
+                    continue
+                answer = str(_mapping(expected.get("actions")).get("submit"))
+                if (
+                    refused_person
+                    and answer == DENY
+                    and not asking & named_in(expected, "principal")
+                ):
+                    continue
+                found.add(answer)
     return found

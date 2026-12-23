@@ -276,6 +276,7 @@ it("serves every kind of action, with what it does and may call", () => {
           ...base,
           ...counted,
         },
+        { name: "for_all", ...base, roles: "everyone", policy: "refund" },
       ],
       [
         { operation: "categories", method: "GET", path: "/categories" },
@@ -294,7 +295,10 @@ it("serves every kind of action, with what it does and may call", () => {
       "narrowed",
       "decided",
       "counted",
+      "for_all",
     ]);
+    // The word, and not a list with a role of that name.
+    expect(served.actions.at(-1)?.roles).toBe("everyone");
     expect(served.actions[1]).toEqual({
       name: "removes",
       ...base,

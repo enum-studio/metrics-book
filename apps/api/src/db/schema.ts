@@ -3492,6 +3492,10 @@ export const actionSend = pgTable(
       "action_send_run_seconds_check",
       sql`${t.runSeconds} is null or (${t.runSeconds} >= 0 and ${t.runSeconds} <= 3600)`,
     ),
+    check(
+      "action_send_decided_units_check",
+      sql`${t.decidedUnits} is null or jsonb_typeof(${t.decidedUnits}) = 'object'`,
+    ),
     uniqueIndex("action_send_press_idx")
       .on(t.requestedByKind, t.requestedBy, t.pressId)
       .where(sql`${t.pressId} is not null`),
