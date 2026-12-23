@@ -96,6 +96,8 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "/search": "/search?q=net%20sales",
   "/reports/$": "/reports/fixtures/ecommerce/executive/flash.html",
   "/pages/$": "/pages/operations/orders",
+  // The sample project has no app, so this is what a person without one sees.
+  "/apps/$app/$": "/apps/purchasing/orders",
   "/book/areas/$area": "/book/areas/sales",
 };
 

@@ -1,6 +1,6 @@
-import type { ShellPage } from "../../pages/data";
+import type { Shell, ShellPage } from "../../pages/data";
 import { parseBrand } from "../brand";
-import type { NavInput, NavShell } from "./nav-object";
+import type { NavInput } from "./nav-object";
 import type { NavEntry } from "./types";
 
 /* One made-up project that has everything the navigation can draw. */
@@ -42,7 +42,7 @@ export const BRAND = parseBrand({
   },
 });
 
-export const SHELL: NavShell = {
+export const SHELL: Shell = {
   csv: true,
   exports: [],
   filters: [],
@@ -70,11 +70,11 @@ export const SHELL: NavShell = {
           ],
         }),
         {
-          kind: "app",
           app: "purchasing",
           screen: "orders",
-          title: "Purchase orders",
+          label: "Purchase orders",
           icon: "clipboard-list",
+          path: "/orders",
         },
       ],
     },

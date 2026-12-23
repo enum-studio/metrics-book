@@ -1,0 +1,76 @@
+/* An app's own page in a frame (page.tsx). The page fills the window as one
+   with `layout: fill` does (pages/fill-page.css): a slim bar with the app's
+   name, and the frame under it from edge to edge. */
+.fill-page > .app-stage.app-stage {
+  position: relative;
+  flex: 1 0 20rem;
+  min-block-size: 20rem;
+  margin: 0;
+  background: var(--mb-surface);
+}
+
+.app-frame {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+}
+
+/* Out of sight and out of the Tab order, while a late answer can still come. */
+.app-frame[data-silent] {
+  visibility: hidden;
+}
+
+/* What the shell says in the frame's place, over whatever it has drawn. */
+.app-cover {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: var(--space-4);
+  background: var(--mb-surface);
+}
+
+/* One line whatever the app calls itself: its declared name never gives way. */
+.app-title {
+  display: flex;
+  min-inline-size: 0;
+  white-space: nowrap;
+}
+
+.app-title > .app-name {
+  flex: none;
+  max-inline-size: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-title > .app-own {
+  overflow: hidden;
+  min-inline-size: 0;
+  color: var(--mb-ink-secondary);
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.app-title > .app-slash {
+  flex: none;
+  margin-inline: var(--space-1);
+  color: var(--mb-ink-muted);
+  font-weight: 400;
+  white-space: pre;
+}
+
+/* Below 1024 px the top bar carries the name and the title, so the frame has
+   the whole width and height. The heading stays for screen readers. */
+@media (width < 1024px) {
+  .fill-page > .app-bar.app-bar {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    border: 0;
+    clip-path: inset(50%);
+  }
+}

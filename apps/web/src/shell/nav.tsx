@@ -57,6 +57,9 @@ import {
 } from "./theme";
 import { HelpLink } from "../guides/help-link";
 import { GUIDES_TITLE, useGuidesPlace } from "../guides/place";
+import { appAt } from "../apps/contract";
+import { useAppTitle } from "../apps/title";
+import { shellQuery } from "../pages/data";
 import { ShellPages, TeamMenu, useRailPreference } from "../pages/rail";
 import { CatalogTree, NAV_HEADING, ReportsTree } from "./tree";
 import { PolicyTagsNav } from "../catalog/policy-tags/nav";
@@ -992,6 +995,32 @@ function TopBarSection() {
   const path = useLocation({ select: (location) => location.pathname });
   const guides = useGuidesPlace();
   const ui = useUi();
+  const apps = useQuery(shellQuery).data?.apps;
+  const app = appAt(apps, path);
+  const appTitle = useAppTitle();
+  // The app's own name stays in the bar whatever title the app sets.
+  if (app !== undefined)
+    return (
+      <>
+        <span
+          data-topbar-section
+          className="topbar-section max-w-[45%] shrink-0"
+          title={app.label}
+        >
+          <span>{app.label}</span>
+        </span>
+        {appTitle !== "" && (
+          <span
+            data-topbar-title
+            aria-current="page"
+            className="topbar-section"
+            title={appTitle}
+          >
+            <bdi className="truncate">{appTitle}</bdi>
+          </span>
+        )}
+      </>
+    );
   // A guide is a project page, so only the shell knows it is in Guides.
   const section = sectionOf(path, node, guides.addresses);
   if (section === undefined || !pathOn(ui, section.to)) return null;

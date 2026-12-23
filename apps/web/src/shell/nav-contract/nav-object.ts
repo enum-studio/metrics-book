@@ -1,3 +1,11 @@
+import { shellIcons } from "../../pages/shell-icons";
+import {
+  appHref,
+  entryCurrent,
+  isAppEntry,
+  pagesOf,
+  type ShellAppEntry,
+} from "../../apps/contract";
 import { noEntity } from "@metrics-book/charts/page-queries";
 import type { OwnHome } from "../../home/data";
 import {
@@ -32,25 +40,13 @@ import {
 } from "./types";
 import { WORDS } from "./words";
 
-/** An app's screen as `/api/v1/shell` will list it among a group's pages. */
-export type ShellAppEntry = {
-  kind: "app";
-  app: string;
-  screen: string;
-  title: string;
-  icon: string | null;
-};
-
 type Group = Shell["groups"][number];
-export type NavShell = Omit<Shell, "groups"> & {
-  groups: (Omit<Group, "pages"> & {
-    pages: (ShellPage | ShellAppEntry)[];
-  })[];
-};
+/** The Metrics Book's group: guides alone. */
+type Book = Omit<Group, "pages"> & { pages: ShellPage[] };
 
 export type NavInput = {
   /** The `/api/v1/shell` answer, or undefined before it has come. */
-  shell: NavShell | undefined;
+  shell: Shell | undefined;
   brand: Brand;
   /** `me.kind`, undefined before the profile has come. */
   person: "person" | "service_account" | "anonymous" | undefined;
@@ -135,21 +131,21 @@ function counted(counts: NavInput["counts"], id: string) {
  * only a person on their own account gets one; the api leaves them out too.
  */
 export function appEntry(app: ShellAppEntry, input: NavInput): NavEntry {
-  const id = `app:${app.app}/${app.screen}`;
-  const href = `/apps/${[app.app, app.screen].map(encodeURIComponent).join("/")}`;
+  // An entry with no screen opens the app's first; no screen's name is empty.
+  const id = `app:${app.app}${app.screen === null ? "" : `/${app.screen}`}`;
+  const screens =
+    input.shell?.apps?.find(({ name }) => name === app.app)?.screens ?? [];
   return {
     id,
     kind: "app",
-    label: app.title,
-    ...(app.icon !== null && { icon: app.icon }),
-    href,
-    ...marked(at(input.path, href)),
+    label: app.label,
+    icon:
+      app.icon !== null && shellIcons.has(app.icon) ? app.icon : "layout-grid",
+    href: appHref(app.app, app.path),
+    ...marked(entryCurrent(app, screens, input.path)),
     ...counted(input.counts, id),
   };
 }
-
-const isApp = (page: ShellPage | ShellAppEntry): page is ShellAppEntry =>
-  page.kind === "app";
 
 function goalsEntry(input: NavInput): NavEntry {
   const id = "resource:goals";
@@ -279,7 +275,7 @@ function spaceEntries(input: NavInput): NavEntry[] {
 /** The Guides row and the tree under it, in the order `useGuideTree` draws. */
 function guidesEntry(
   input: NavInput,
-  book: Group | undefined,
+  book: Book | undefined,
   addresses: ReadonlySet<string>,
 ): NavEntry {
   const here = input.path.replace(/(.)\/$/u, "$1");
@@ -298,7 +294,7 @@ function guidesEntry(
   const page = ({ path, title }: { path: string; title: string }) =>
     guide(`guide:${path}`, title, pageHref(path), pageAddress(path));
   const [start, ...rest] = book?.pages ?? [];
-  const sections = shownSections(guidesOf(input.shell as Shell), book).map(
+  const sections = shownSections(guidesOf(input.shell), book).map(
     (section, index): NavEntry => {
       const entries = [
         ...(index === 0
@@ -370,7 +366,7 @@ function lineageNode(path: string) {
 
 function resourcesGroup(
   input: NavInput,
-  book: Group | undefined,
+  book: Book | undefined,
   addresses: ReadonlySet<string>,
 ): NavEntry | undefined {
   const ui = uiOf(input.shell);
@@ -481,24 +477,25 @@ export function navObject(given: NavInput): NavObject {
     ...input.shell,
     groups: input.shell.groups.map((group) => ({
       ...group,
-      pages: own ? group.pages : group.pages.filter((page) => !isApp(page)),
+      pages: own ? group.pages : pagesOf(group.pages),
     })),
   };
   const ui = uiOf(shell);
   const pagesOn = sectionOn(ui, "pages");
   const section = input.path.split("/")[1] ?? "";
   const { groups, choices, selected } = teamChoice(
-    shell as Shell | undefined,
+    shell,
     input.person === "person",
     input.home,
     input.team,
     section === "" ? input.askedTeam : undefined,
   );
   const space = own && sectionOn(ui, "saved");
-  const book = sectionOn(ui, "book")
+  const bookGroup = sectionOn(ui, "book")
     ? groups.find((group) => group.book === true)
     : undefined;
-  const sections = guidesOf(shell as Shell | undefined);
+  const book = bookGroup && { ...bookGroup, pages: pagesOf(bookGroup.pages) };
+  const sections = guidesOf(shell);
   const addresses = guideAddresses(sections, book);
 
   const pageGroups = groups
@@ -511,13 +508,12 @@ export function navObject(given: NavInput): NavObject {
     )
     .map((group): NavEntry => {
       const id = `group:${group.name}`;
-      const entries = (group.pages as (ShellPage | ShellAppEntry)[]).map(
-        (page) =>
-          isApp(page)
-            ? appEntry(page, input)
-            : page.app === "goals"
-              ? goalsEntry(input)
-              : pageEntry(page, input),
+      const entries = group.pages.map((page) =>
+        isAppEntry(page)
+          ? appEntry(page, input)
+          : page.app === "goals"
+            ? goalsEntry(input)
+            : pageEntry(page, input),
       );
       return {
         id,
