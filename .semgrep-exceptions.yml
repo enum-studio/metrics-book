@@ -134,3 +134,7 @@
   file: apps/web/src/reports/fonts_security_test.ts
   line: '          const reached = await fetch("/api/v1/reports").then('
   reason: "The sandboxed Chromium frame of a report attempts a fetch to the api. The test requires that the call fails. Test code only; it never ships. Martin approved on 16 December 2026."
+- rule: "no-fetch-outside-guarded-fetcher"
+  file: apps/web/src/pages/blocks/table/live-ask.ts
+  line: "    const response = await fetch(url, request);"
+  reason: "The person's browser asks a company's declared app for a page's live columns, since the api calls nobody. Only to the origin the project declares for that app (or the operator's APP_ORIGINS), redirects refused, no cookie, a token for that one part, at most 200 row keys, no tagged or masked column unless the app's reviewed file lists its tag under unmask and the person sees it unmasked, the answer checked against the declared columns and handled as data. Martin approved on 23 December 2026."

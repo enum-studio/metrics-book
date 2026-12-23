@@ -66,7 +66,7 @@ async function show({
     { "shop.name": null, sales: 10 },
   ],
 }: {
-  app: typeof fetch;
+  app: (url: string | URL | Request, init?: RequestInit) => Promise<Response>;
   live?: object;
   masked?: string[];
   /** The column the table's own rows are read by. */

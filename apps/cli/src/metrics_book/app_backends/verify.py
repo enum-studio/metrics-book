@@ -32,7 +32,7 @@ from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Check
 from metrics_book.project.app_files import AppFile
 from metrics_book.project.apps import bare_origin
-from metrics_book.remote.transport import _tls_context
+from metrics_book.remote.transport import verified_tls
 
 MANIFEST = "/.well-known/metrics-book.json"
 MAX_BYTES = 256 * 1024
@@ -83,13 +83,13 @@ class AppClient:
     def __init__(self, origin: str) -> None:
         self.origin = origin
         parts = urlsplit(origin)
-        self._host = parts.netloc
+        self._authority = parts.netloc
         # Browsers send every *.localhost name to this machine. A resolver may
         # not know the name, or may ask the network for it.
         local = (parts.hostname or "").endswith(".localhost")
         port = f":{parts.port}" if parts.port else ""
         self._base = f"{parts.scheme}://127.0.0.1{port}" if local else origin
-        self._verify = _tls_context() if parts.scheme == "https" else False
+        self._verify = verified_tls() if parts.scheme == "https" else False
         self._ends = monotonic() + DEADLINE_SECONDS
 
     def get(self, path: str, token: str | None = None) -> Answer:
@@ -125,7 +125,7 @@ class AppClient:
         content: bytes | None = None,
     ) -> Answer:
         # Uncompressed, so MAX_BYTES bounds what is held and not only what is sent.
-        headers = {"Host": self._host, "Accept-Encoding": "identity", **sent}
+        headers = {"Host": self._authority, "Accept-Encoding": "identity", **sent}
         try:
             return asyncio.run(self._read(method, path, headers, content))
         except TimeoutError as error:

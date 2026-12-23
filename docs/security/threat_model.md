@@ -14714,7 +14714,9 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   signs its token (`apps/api/src/services/part-keys.ts`): every tag the column carries then
   is listed and is one the person sees in the clear, and a column the lineage step flags
   never leaves. The web app sends no masked and no empty key. What the app answers is data:
-  it is drawn as text and stored in no query cache.
+  it is drawn as text and stored in no query cache. The call is the one browser `fetch`
+  outside the guards (`apps/web/src/pages/blocks/table/live-ask.ts`): that origin alone, no
+  redirect, no cookie, no referrer, ten seconds and a bounded answer.
 - **Views on a page.** An `app` block frames a piece of an app's screen. The page's answer
   names its address in `live_views` under the rules of `live_parts`: a person's own browser
   session, an app Cerbos lets them open, the view's permission, and nobody else. The token

@@ -232,6 +232,13 @@ agent. It answers these, in writing, in the pull request:
     to `https://build.protomaps.com` alone, no redirects, no credential, every
     size bounded); no URL outside the named transports joins them. The sync path adds no API relay,
     network or destination credential in API. See `threat_model.md` for each scope.
+  - A page's live columns are the one browser call: the person's browser asks the app
+    that `apps/<name>.yml` declares, since the api calls nobody
+    (`apps/web/src/pages/blocks/table/live-ask.ts`). Only that origin, a redirect is
+    refused, no cookie, a token for that one part, at most 200 row keys, a tagged or
+    masked column's keys only under the file's `unmask` and the person's own right, and
+    the answer is checked and handled as data. It is one line in
+    `.semgrep-exceptions.yml`; a second call to an app is a new decision.
   - `mb apps verify` calls an app from the machine that runs the command, never from
     the stack. Its client (`apps/cli/src/metrics_book/app_backends/verify.py`) is for
     that alone: GET, and for each part under `provides` one OPTIONS preflight and

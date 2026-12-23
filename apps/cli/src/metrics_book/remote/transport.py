@@ -184,6 +184,11 @@ def _tls_context() -> ssl.SSLContext:
     return context
 
 
+def verified_tls() -> ssl.SSLContext:
+    """The TLS checks of every call to the stack, for other clients of the CLI."""
+    return _tls_context()
+
+
 def _remote_error(
     code: str,
     *,
