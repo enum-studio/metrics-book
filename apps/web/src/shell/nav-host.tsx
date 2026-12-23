@@ -318,8 +318,8 @@ export function useNavigation(brand: Brand, compact: boolean, place: NavPlace) {
     navObject(input),
     shell,
     brand,
-    // Only the column draws a bell; on a phone the top bar has its own.
-    place === "side" && me?.kind === "person" && sectionOn(ui, "inbox"),
+    // The drawer draws no bell; on a phone the top bar has its own.
+    place !== "menu" && me?.kind === "person" && sectionOn(ui, "inbox"),
   );
   const dark = useShownTheme() === "dark";
   const darkRail = useDarkRail();

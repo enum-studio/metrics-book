@@ -16,8 +16,14 @@ part left out is ours, so a project without `parts:` looks and works as before.
 | nav | the navigation beside or above the screen, and in the phone's menu | template, settings |
 | home, catalog, goals, questions, reports | the front screen of the section | screen |
 
+`template:` picks side (the default), top (a bar over the screen, with a menu for
+each group; on a phone it is the same menu as side) or none (the logo and the
+account button alone). `hide` takes a button or a list out of the navigation,
+whose screen still opens by address. `order` puts lists first.
+
 `screen:` puts a page under pages/, or a screen of an app under apps/, where the
-section's front screen is. It replaces the front screen alone: a metric still
+section's front screen is: the section's address leads to the page's or the
+screen's own address. It replaces the front screen alone: a metric still
 opens on our metric screen, and a team's home stays ours. A person who may not
 open the replacement gets our screen. A screen of an app is shown only in a
 person's own browser session.

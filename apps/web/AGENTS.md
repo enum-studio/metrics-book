@@ -23,9 +23,11 @@ Spec: `docs/specs/2026-10-30-phase-8-screens.md`. Standards:
   an object and render `element` once; it opens from the pointer, a held
   touch, Shift+F10 and the menu key. Leave out an item the reader cannot use.
   The navigation is one object (`nav-contract/`), which `nav-host.tsx` builds
-  from the queries and `nav-templates/` draws. A template imports only the
-  contract and its own folder, and asks the host by entry id: what a row needs
-  goes into the object first, never a query in a template.
+  from the queries and `nav-templates/` draws (`side`, `top`). A template imports
+  only the contract and its own folder, links by entry and folds by id: what a
+  row needs goes into the object first, never a query in a template. What a
+  project hides or moves (`parts.nav`) is applied to the object, and a replaced
+  front screen is `front-screen.tsx`.
 - `src/charts/`: ECharts, with only the chart types and components screens
   use, and the chart theme read from the palette.
 - `src/api/`: the app's `api` instance of `@metrics-book/client`

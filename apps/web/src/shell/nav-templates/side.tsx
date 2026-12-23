@@ -9,6 +9,7 @@ import { type ReactNode, useId } from "react";
 import type {
   NavCount,
   NavEntry,
+  NavList,
   NavObject,
   NavTool,
 } from "../nav-contract/types";
@@ -16,6 +17,7 @@ import { WORDS } from "../nav-contract/words";
 import { BrandLink } from "./brand";
 import { CONTROL, ICON_ONLY, ITEM, NAV_HEADING, NAV_ROW } from "./classes";
 import type { NavHost } from "./host";
+import { listOrder } from "./order";
 
 type Drawn = { mb: NavHost; compact: boolean };
 
@@ -84,7 +86,7 @@ function Heading({
 }
 
 /** A row under a heading: a page with its tabs, an app, Goals or a saved thing. */
-function Row({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
+export function Row({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
   const list = useId();
   const Icon = mb.icon(entry.icon ?? "");
   const tabs = entry.entries ?? [];
@@ -147,7 +149,7 @@ function Row({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
 }
 
 /** A group of pages, or a section of the person's own space. */
-function Section({
+export function Section({
   entry,
   first,
   chevron,
@@ -190,7 +192,7 @@ function Section({
 }
 
 /** One of the column's own rows: Home, a resource or Guides. */
-function Item({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
+export function Item({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
   const Icon = mb.icon(entry.icon ?? "");
   return (
     <li>
@@ -247,12 +249,18 @@ function Named({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
 function Search({
   tool,
   side,
+  pinned,
   mb,
   compact,
-}: Drawn & { tool: NavTool; side: boolean }) {
+}: Drawn & {
+  tool: NavTool;
+  side: boolean;
+  /** Above the scrolling lists, not among them. */
+  pinned: boolean;
+}) {
   const Icon = mb.icon(tool.icon);
   return (
-    <div className="shrink-0 px-2 pb-2">
+    <div className={pinned ? "shrink-0 px-2 pb-2" : "pt-2"}>
       <mb.Link
         to={tool}
         title={compact ? tool.label : undefined}
@@ -278,8 +286,37 @@ function Search({
   );
 }
 
+export function Bell({ tool, mb }: { tool: NavTool; mb: NavHost }) {
+  const Icon = mb.icon(tool.icon);
+  return (
+    <mb.Link
+      to={tool}
+      aria-label={tool.count === undefined ? tool.label : tool.count.says}
+      title={tool.label}
+      data-alerts-bell
+      className={`alerts-bell relative ${ITEM} ${ICON_ONLY} rail-head text-ink-secondary`}
+    >
+      <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+      {tool.count !== undefined && "short" in tool.count && (
+        <span data-inbox-count className="alerts-bell-count" aria-hidden="true">
+          {tool.count.short}
+        </span>
+      )}
+    </mb.Link>
+  );
+}
+
 /** The team switcher: the team it names decides what the groups below show. */
-function Teams({ nav, mb, compact }: Drawn & { nav: NavObject }) {
+export function Teams({
+  nav,
+  mb,
+  compact,
+  spaced = true,
+}: Drawn & {
+  nav: NavObject;
+  /** Keeps a gap below, as in the column. */
+  spaced?: boolean;
+}) {
   const options = (
     <optgroup label={WORDS.switchTeam}>
       <option value="">{nav.no_team}</option>
@@ -310,7 +347,10 @@ function Teams({ nav, mb, compact }: Drawn & { nav: NavObject }) {
       </mb.Select>
     );
   return (
-    <div key={nav.no_team} className="team-switcher relative mb-1">
+    <div
+      key={nav.no_team}
+      className={`team-switcher relative ${spaced ? "mb-1" : ""}`}
+    >
       <span className="team-label" aria-hidden="true">
         {WORDS.team}
       </span>
@@ -327,6 +367,16 @@ function Teams({ nav, mb, compact }: Drawn & { nav: NavObject }) {
     </div>
   );
 }
+
+/** The person's space and the project's groups share one block where they meet. */
+const inGroups = (list: NavList) => list === "space" || list === "groups";
+const together = (order: readonly NavList[]) =>
+  order.reduce<NavList[][]>((parts, list) => {
+    const last = parts.at(-1);
+    if (inGroups(list) && last?.every(inGroups)) last.push(list);
+    else parts.push([list]);
+    return parts;
+  }, []);
 
 export function Side({
   nav,
@@ -354,8 +404,77 @@ export function Side({
   const rows = nav.entries.filter(
     ({ kind }) => kind !== "group" && kind !== "space",
   );
-  const AlertsIcon = alerts && mb.icon(alerts.icon);
   const NewSectionIcon = newSection && mb.icon(newSection.icon);
+  const order = listOrder(nav);
+  const pinned = order[0] === "search";
+  const lists: Record<NavList, ReactNode> = {
+    search: search && !pinned && (
+      <Search
+        key="search"
+        tool={search}
+        side={side}
+        pinned={false}
+        {...drawn}
+      />
+    ),
+    teams: (
+      <div key="teams" className="pt-2 empty:hidden">
+        {nav.teams.length > 0 && <Teams nav={nav} {...drawn} />}
+      </div>
+    ),
+    home: (
+      <ul key="home" className="flex flex-col pt-2">
+        {rows.map((entry) => (
+          <Item key={entry.id} entry={entry} {...drawn} />
+        ))}
+      </ul>
+    ),
+    space: nav.own_space && (
+      <nav
+        key="space"
+        aria-label={WORDS.space}
+        className={
+          compact ? "mb-1.5 space-y-1 border-b border-border pb-3" : "mb-2"
+        }
+      >
+        {spaces.map((entry, index) => (
+          <Section
+            key={entry.id}
+            entry={entry}
+            first={index === 0}
+            chevron={14}
+            {...drawn}
+          />
+        ))}
+        {newSection && NewSectionIcon && (
+          <mb.NewSection
+            label={newSection.label}
+            className={`${NAV_ROW} nav-item w-full text-ink-muted hover:text-ink`}
+            icon={NewSectionIcon}
+          />
+        )}
+      </nav>
+    ),
+    groups: pages.length > 0 && (
+      <nav
+        key="groups"
+        aria-label={WORDS.pages}
+        className={compact ? "space-y-1" : undefined}
+      >
+        {pages.map((entry, index) => (
+          <Section
+            key={entry.id}
+            entry={entry}
+            first={index === 0}
+            {...drawn}
+          />
+        ))}
+      </nav>
+    ),
+    resources: named.map((entry) => (
+      <Named key={entry.id} entry={entry} {...drawn} />
+    )),
+  };
   return (
     <>
       <div
@@ -366,28 +485,7 @@ export function Side({
           className={`flex shrink-0 items-center gap-1 ${compact ? "flex-col" : "ml-auto"}`}
         >
           {/* Below 1024 px the host's top bar has the bell. */}
-          {side && alerts && AlertsIcon && (
-            <mb.Link
-              to={alerts}
-              aria-label={
-                alerts.count === undefined ? alerts.label : alerts.count.says
-              }
-              title={alerts.label}
-              data-alerts-bell
-              className={`alerts-bell relative ${ITEM} ${ICON_ONLY} rail-head text-ink-secondary`}
-            >
-              <AlertsIcon size={16} strokeWidth={1.75} aria-hidden="true" />
-              {alerts.count !== undefined && "short" in alerts.count && (
-                <span
-                  data-inbox-count
-                  className="alerts-bell-count"
-                  aria-hidden="true"
-                >
-                  {alerts.count.short}
-                </span>
-              )}
-            </mb.Link>
-          )}
+          {side && alerts && <Bell tool={alerts} mb={mb} />}
           {edge}
         </div>
       </div>
@@ -395,65 +493,19 @@ export function Side({
         panel
       ) : (
         <>
-          {search && <Search tool={search} side={side} {...drawn} />}
+          {search && pinned && (
+            <Search tool={search} side={side} pinned {...drawn} />
+          )}
           <div className="thin-scroll relative min-h-0 flex-1 overflow-y-auto px-2">
-            <div className="pt-2 empty:hidden">
-              {nav.teams.length > 0 && <Teams nav={nav} {...drawn} />}
-            </div>
-            <ul className="flex flex-col pt-2">
-              {rows.map((entry) => (
-                <Item key={entry.id} entry={entry} {...drawn} />
-              ))}
-            </ul>
-            {nav.grouped && (
-              <div className="flex flex-col gap-2 py-2">
-                {nav.own_space && (
-                  <nav
-                    aria-label={WORDS.space}
-                    className={
-                      compact
-                        ? "mb-1.5 space-y-1 border-b border-border pb-3"
-                        : "mb-2"
-                    }
-                  >
-                    {spaces.map((entry, index) => (
-                      <Section
-                        key={entry.id}
-                        entry={entry}
-                        first={index === 0}
-                        chevron={14}
-                        {...drawn}
-                      />
-                    ))}
-                    {newSection && NewSectionIcon && (
-                      <mb.NewSection
-                        label={newSection.label}
-                        className={`${NAV_ROW} nav-item w-full text-ink-muted hover:text-ink`}
-                        icon={NewSectionIcon}
-                      />
-                    )}
-                  </nav>
-                )}
-                {pages.length > 0 && (
-                  <nav
-                    aria-label={WORDS.pages}
-                    className={compact ? "space-y-1" : undefined}
-                  >
-                    {pages.map((entry, index) => (
-                      <Section
-                        key={entry.id}
-                        entry={entry}
-                        first={index === 0}
-                        {...drawn}
-                      />
-                    ))}
-                  </nav>
-                )}
-              </div>
+            {together(order).map((part) =>
+              part.every(inGroups)
+                ? nav.grouped && (
+                    <div key={part.join()} className="flex flex-col gap-2 py-2">
+                      {part.map((list) => lists[list])}
+                    </div>
+                  )
+                : part.map((list) => lists[list]),
             )}
-            {named.map((entry) => (
-              <Named key={entry.id} entry={entry} {...drawn} />
-            ))}
             {!compact && (
               <div className="mt-2 border-t border-border pt-2 pb-3 empty:hidden">
                 {panel}

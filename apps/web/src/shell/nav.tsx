@@ -21,8 +21,10 @@ import {
 import {
   type FocusEvent,
   type KeyboardEvent,
+  lazy,
   type PointerEvent,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -63,6 +65,7 @@ import {
   useDarkRail,
   useNavigation,
 } from "./nav-host";
+import { navChoice } from "./nav-contract/choice";
 import { brandOf } from "./nav-contract/nav-object";
 import { BrandLink } from "./nav-templates/brand";
 import { CONTROL, ICON_ONLY, ITEM } from "./nav-templates/classes";
@@ -237,7 +240,7 @@ function NavItem({
  * to the catalog as a whole has none: its own page, which lists every area
  * itself, a metric's or a dataset's lineage, and a report's page in the catalog.
  */
-function SectionNav() {
+export function SectionNav() {
   const path = useLocation({ select: ({ pathname }) => pathname });
   const { node, source } = useParams({ strict: false });
   const ui = useUi();
@@ -318,7 +321,7 @@ function SettingsLinks({
   );
 }
 
-function SettingsRail({ compact }: { compact: boolean }) {
+export function SettingsRail({ compact }: { compact: boolean }) {
   const navigation = useSettingsLinks();
   return (
     <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -410,18 +413,22 @@ export function useThemeChoice({
  * The person's name opens Settings; the theme toggle sits beside it, and
  * from 1024 px "Help for this page" on a screen a guide names.
  */
-function Account({
+export function Account({
   compact,
   brand,
   inSettings,
   desktop,
+  inline = false,
 }: {
   compact: boolean;
   brand: Brand;
   inSettings: boolean;
   /** From 1024 px "Help for this page" sits here; below, the top bar has it. */
   desktop: boolean;
+  /** The icons side by side, at the end of a bar over the screen. */
+  inline?: boolean;
 }) {
+  const help = useNavChoice().shows("help");
   const { me, save, choose } = useThemeChoice();
   const settingsOn = useSectionOn("settings");
   const dark = useShownTheme() === "dark";
@@ -436,7 +443,7 @@ function Account({
         </p>
       )}
       <div
-        className={`flex items-center gap-1 ${compact ? "flex-col-reverse" : ""}`}
+        className={`flex items-center gap-1 ${compact && !inline ? "flex-col-reverse" : ""}`}
       >
         {settingsOn && (
           <Link
@@ -479,7 +486,7 @@ function Account({
             )}
           </Link>
         )}
-        {desktop && (
+        {desktop && help && (
           <HelpLink
             className={`${ITEM} ${ICON_ONLY} shrink-0 cursor-pointer`}
             size={16}
@@ -620,6 +627,11 @@ function useRailTips(compact: boolean) {
   };
 }
 
+/** What the project chose for the navigation, once the shell has answered. */
+export function useNavChoice() {
+  return navChoice(useQuery(shellQuery).data);
+}
+
 /** The left column on a wide screen: collapsible to a rail of icons and resizable by its edge. */
 export function SideNav({ brand }: { brand: Brand }) {
   const darkRail = useDarkRail();
@@ -661,10 +673,46 @@ export function SideNav({ brand }: { brand: Brand }) {
   );
 }
 
+const TEMPLATE_KEY = "mb-nav-template";
+const TopNav = lazy(() => import("./nav-top"));
+
 /**
- * The navigation's space while the brand loads: the bar's height on a phone
- * and the column's width on a wide screen, so the screen never moves sideways
- * or down when the navigation arrives.
+ * The navigation from 1024 px, as the project chose it. The choice is kept, so
+ * the next load holds the right space before the shell has answered.
+ */
+export function DeskNav({ brand }: { brand: Brand }) {
+  const shell = useQuery(shellQuery).data;
+  const template =
+    shell === undefined ? rememberedTemplate() : navChoice(shell).template;
+  useEffect(() => {
+    if (shell === undefined) return;
+    if (template === "side") localStorage.removeItem(TEMPLATE_KEY);
+    else localStorage.setItem(TEMPLATE_KEY, template);
+  }, [shell, template]);
+  if (template === "side") return <SideNav brand={brand} />;
+  return (
+    <Suspense fallback={<TopSpace />}>
+      <TopNav brand={brand} />
+    </Suspense>
+  );
+}
+
+const rememberedTemplate = () => localStorage.getItem(TEMPLATE_KEY) ?? "side";
+
+function TopSpace() {
+  const darkRail = useDarkRail();
+  return (
+    <div
+      aria-hidden="true"
+      className={`top-nav look-rail hidden h-13 border-b border-border bg-surface lg:block ${darkRail ? "dark" : ""}`}
+    />
+  );
+}
+
+/**
+ * The navigation's space while the brand loads: the bar's height on a phone,
+ * and the column's width or the top bar's height on a wide screen, so the
+ * screen never moves sideways or down when the navigation arrives.
  */
 export function NavigationSpace() {
   const darkRail = useDarkRail();
@@ -678,10 +726,14 @@ export function NavigationSpace() {
       >
         <span className={`${ITEM} ${ICON_ONLY}`} />
       </div>
-      <div
-        aria-hidden="true"
-        className={`${SIDE_COLUMN} ${sideWidth(collapsed)} ${darkRail ? "dark" : ""}`}
-      />
+      {rememberedTemplate() === "side" ? (
+        <div
+          aria-hidden="true"
+          className={`${SIDE_COLUMN} ${sideWidth(collapsed)} ${darkRail ? "dark" : ""}`}
+        />
+      ) : (
+        <TopSpace />
+      )}
     </>
   );
 }
@@ -769,7 +821,8 @@ export function PhoneBar({ brand }: { brand: Brand }) {
   const path = useLocation({ select: (location) => location.pathname });
   const search = useLocation({ select: (location) => location.searchStr });
   const hash = useLocation({ select: (location) => location.hash });
-  const searchOn = useSectionOn("search");
+  const choice = useNavChoice();
+  const searchOn = useSectionOn("search") && choice.shows("search");
   const homeOn = useSectionOn("home");
   const dark = useShownTheme() === "dark";
   useEffect(() => {
@@ -804,12 +857,16 @@ export function PhoneBar({ brand }: { brand: Brand }) {
         <TopBarSection />
         <DemoNotice placement="mobile" />
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <HelpLink
-            className={`${ITEM} ${ICON_ONLY} cursor-pointer`}
-            size={18}
-          />
+          {choice.shows("help") && (
+            <HelpLink
+              className={`${ITEM} ${ICON_ONLY} cursor-pointer`}
+              size={18}
+            />
+          )}
           <TopBarActions className={`${ITEM} ${ICON_ONLY} cursor-pointer`} />
-          <AlertsBell size={18} className={`${ITEM} ${ICON_ONLY}`} />
+          {choice.shows("alerts") && (
+            <AlertsBell size={18} className={`${ITEM} ${ICON_ONLY}`} />
+          )}
           {searchOn && (
             <Link
               to="/search"

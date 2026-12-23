@@ -12,7 +12,7 @@ settings:
   order:
     type: list
     of: [search, home, teams, space, groups, resources]
-    says: The order of the lists
+    says: The lists to put first, in this order
 templates: [side, top, none]
 outside: [viewing_bar, account, sample_notice, host_panels]
 rules:

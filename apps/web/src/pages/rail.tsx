@@ -21,6 +21,7 @@ import { ownHomeQuery } from "../api/curation";
 import { appHref, isAppEntry, type ShellAppEntry } from "../apps/contract";
 import type { OwnHome } from "../home/data";
 import { meQuery } from "../shell/theme";
+import { navChoice } from "../shell/nav-contract/choice";
 import { sentence } from "../shell/text";
 import { pageAddress } from "../shell/sub-pages";
 import { pageQuery, shellQuery, type Shell, type ShellPage } from "./data";
@@ -150,8 +151,13 @@ export function teamChoice(
       ),
     }))
     .filter((group) => group.pages.length > 0);
-  const pageTeams = new Set(groups.flatMap((group) => group.teams ?? []));
-  const curated = person && !home?.fallback ? (home?.sections ?? []) : [];
+  // With the switcher hidden no team is chosen: nobody could leave one.
+  const switching = navChoice(shell).shows("teams");
+  const pageTeams = new Set(
+    switching ? groups.flatMap((group) => group.teams ?? []) : [],
+  );
+  const curated =
+    switching && person && !home?.fallback ? (home?.sections ?? []) : [];
   const headings = new Map(Object.entries(shell?.team_names ?? {}));
   for (const team of curated)
     if (team.heading !== null) headings.set(team.role, team.heading);
