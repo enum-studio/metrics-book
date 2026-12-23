@@ -243,6 +243,12 @@ sections:
             - metric: total_promotional_discounts_excl_vat
             - metric: total_net_sales_before_refunds_excl_vat
             - metric: total_refunds_excl_vat
+            - metric: average_number_of_items_per_order
+            - metric: average_sales_price_excl_vat
+            - metric: total_discounts_excl_vat
+            - metric: total_gift_card_sales_excl_vat
+            - metric: total_new_customer_net_sales_excl_vat
+            - metric: total_order_value_incl_vat
 `,
     );
     // The page catalog was written when the project was staged, before these pages.

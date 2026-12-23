@@ -72,6 +72,9 @@ async function tables(
             rows: [...table.querySelectorAll("tbody th[scope=row]")].map(
               (cell) => cell.textContent.trim(),
             ),
+            cut: table
+              .closest("[data-block]")
+              ?.querySelector("[data-pivot-cut]")?.textContent,
             wide: table.getBoundingClientRect().width > (frame?.width ?? 0) + 1,
           };
         }),
@@ -85,7 +88,7 @@ const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sept Oct Nov Dec"
   .split(" ")
   .map((month) => `${month} 2025`);
 const BRANDS = Array.from(
-  { length: 24 },
+  { length: 30 },
   (_, at) => `Brand number ${String(at + 1)}`,
 );
 const CLOSING = ["% of net sales", "vs last year"];
@@ -99,9 +102,9 @@ it.each([
 ])(
   "draws every month and brand of a file %i px wide (printed at %s), each part with its names and Total",
   async (width, wider) => {
-    for (const [block, all, closing] of [
-      ["profit_and_loss", MONTHS, CLOSING],
-      ["pivot", BRANDS, []],
+    for (const [block, all, total, closing] of [
+      ["profit_and_loss", MONTHS, "Total, all months", CLOSING],
+      ["pivot", BRANDS, "Total, all 32 columns", []],
     ] as const) {
       const parts = await tables(block, width, true, wider);
       expect(parts.length).toBeGreaterThan(1);
@@ -116,7 +119,7 @@ it.each([
         const last = index === parts.length - 1;
         expect(part.columns).toEqual([
           ...(shown[index] ?? []),
-          "Total",
+          total,
           ...(last ? closing : []),
         ]);
         expect(part.name).toContain(
@@ -129,12 +132,32 @@ it.each([
   },
 );
 
+it("says in a file which columns of a pivot its page leaves out", async () => {
+  for (const { cut } of await tables("pivot", 794, true))
+    expect(cut).toContain("the first 30 of 32 columns");
+});
+
+// Its parts would not add up to anything, so a table is drawn smaller instead.
+it.each([
+  [794, undefined],
+  [794, 1030],
+])(
+  "fits a table of 21 columns on paper %i px wide (printed at %s)",
+  async (width, wider) => {
+    const [table, ...others] = await tables("table", width, true, wider);
+    expect(others).toEqual([]);
+    expect(table?.wide).toBe(false);
+    expect(table?.columns).toHaveLength(20);
+  },
+);
+
 it("keeps one table on a screen, whose columns scroll", async () => {
   for (const block of ["profit_and_loss", "pivot"]) {
     const [table, ...others] = await tables(block, 1280, false);
     expect(others).toEqual([]);
     expect(table?.name).toBeUndefined();
     expect(table?.wide).toBe(true);
+    expect(table?.columns).not.toContain("Total, all months");
   }
 });
 

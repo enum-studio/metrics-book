@@ -4422,8 +4422,9 @@ SQL for the same request. What replaces anfra's second compile as the control:
   compile digest, UTC day, data source, columns and SQL. It is checked in
   constant time before any row enters memory: the boot's read-back, a read on a
   miss and the compile ahead's look-up. A wrong or missing MAC is a miss: the
-  row is deleted and logged without its SQL. Only a compile this process made
-  is ever given one. Without a masking key no row is read back.
+  row is deleted and logged without its SQL. The delete takes only the row
+  version that was refused, never one written since under the same MAC. Only a
+  compile this process made is ever given one. Without a masking key no row is read back.
 - **Masking needs the compile's columns.** A SQL run's header names columns
   and types only, so the compile's own columns travel with the SQL, under the
   MAC. Their names must equal the plan's outputs before it is sent, and the
