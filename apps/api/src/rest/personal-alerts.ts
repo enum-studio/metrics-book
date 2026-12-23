@@ -33,6 +33,7 @@ import {
 callers(
   "own_sign_in",
   "list_alert_recipients",
+  "find_alert_recipient",
   "list_personal_alerts",
   "create_personal_alert",
   "set_personal_alert_limit",
