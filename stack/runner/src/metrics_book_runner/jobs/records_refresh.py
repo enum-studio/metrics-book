@@ -54,7 +54,7 @@ GAP_SECONDS = 5
 # The oldest quiet change that is not served yet, one request at a time. A type
 # whose run waits or works gets no second request: the change it misses raises
 # its version past requested_version, and the next idle pass asks again. A run
-# that was skipped, or that a restart of the same code told to stop between its
+# that was skipped, or that a restart of the same code told to stop outside its
 # load and its publish, is asked for again, and so is one that refused because
 # of UNPROVEN, once a good chain was served. Any other that failed is not, until
 # the next save, so a build that cannot pass does not run every GAP_SECONDS. Nor

@@ -347,7 +347,7 @@ Every records load, a chain's or a refresh's, keeps the versions it read before
 the rows, and once its publish passes they are served. So a save the chain
 served asks for no run, a save during a run asks for exactly one after it, and
 a save whose run stopped before its publish is kept. A refresh that was skipped,
-or that a restart told to stop between its load and its publish, is asked for
+or that a restart told to stop outside its load and its publish, is asked for
 again too. Stopped in its load or its publish, it waits for the next good chain,
 and after a deploy for the new code's chain, as above. Asked for again as well
 is one that refused because an earlier run was never served, after the next good
