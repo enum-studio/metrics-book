@@ -42,11 +42,8 @@ import {
   shellPolicy,
 } from "../http/security-headers.js";
 import { appTokenLimiter, createApps, servedApps } from "../services/apps.js";
-import {
-  liveColumns,
-  notInTheFile,
-  viewNotInTheFile,
-} from "../services/live-columns.js";
+import { liveColumns } from "../services/live-columns.js";
+import { notInTheFile, viewNotInTheFile } from "../services/live-files.js";
 import { createPageService } from "../services/pages.js";
 import { DEFAULT_UI, type Ui } from "../services/ui.js";
 import { STANDARD_LAYOUT } from "../../test/page-layouts.js";

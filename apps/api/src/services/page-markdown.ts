@@ -153,7 +153,7 @@ import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
-import { notInTheFile, viewNotInTheFile } from "./live-columns.js";
+import { notInTheFile, viewNotInTheFile } from "./live-files.js";
 import { MAP_CREDITS } from "./map-tiles.js";
 import { unappliedFigures } from "./page-unapplied.js";
 import { ServiceError } from "./service-error.js";
