@@ -80,7 +80,9 @@ file, checked and written to the page catalog, and the sender holds an action to
   sender asks the deployed file at each call. A project that writes it over a call that
   changes something is wrong in a reviewed file, which no check can see. So is one that
   lets a `read` use a `GET` that changes something.
-- **`within` holds what is typed, and the service must apply it.** It counts for
+- **`within` holds what is typed, and the service must apply it.** The field is required, or
+  leaving it out would get past the limit: `mb check` asks for `required: true`, and the api
+  refuses a press without it (`actions.field_required`). It counts for
   `actions.unscoped` only where the value is sent: in the path of a `GET` or a `DELETE`,
   in the path or the body of any other. A `read` of a row needs the row's key sent in the
   same way, or a `within`. Both are asked of every operation under `uses`.

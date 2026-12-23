@@ -1066,15 +1066,28 @@ describe.each([
     });
   });
 
-  it("is refused without a field that must be theirs, though none requires it", async () => {
-    const sent = press();
-    sent.fields = { amount: 100 };
-    const answer = outside("DK", "Send one of your own values.");
-    expect(await send(sent, dry)).toEqual({
-      status: 403,
-      answer,
-      audit: [denied(verb, "void_deal", { status: 403, answer })],
-    });
+  it("is refused without a field that must be theirs as without a required one, though the file calls it optional", async () => {
+    const answer = no(
+      "actions.field_required",
+      "desk: required by void_deal.",
+      {
+        field: "desk",
+        rule: "required",
+        suggestion: "Send a value for every field the action requires.",
+      },
+    );
+    for (const given of [{}, { desk: null }])
+      for (const who of [manager(), { ...manager(), attributes: {} }]) {
+        const sent = press();
+        sent.who = who;
+        sent.fields = { amount: 100, ...given };
+        expect(await send(sent, dry)).toEqual({
+          status: 400,
+          answer,
+          audit: [denied(verb, "void_deal", { status: 400, answer })],
+        });
+      }
+    expect((await migrator.query("select from action_send")).rowCount).toBe(0);
   });
 
   it("of an action without a policy is asked who and which row alone", async () => {

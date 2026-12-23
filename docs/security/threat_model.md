@@ -12722,7 +12722,9 @@ unit. The `confirm` value of a delete leaves the unit out too.
 
 **What is typed is held to what was given.** For a field with `within`, the api
 refuses a value that is not among the person's assigned values, before anything
-is queued, through every door. An action that can delete (`does: delete`, or a
+is queued, through every door. The field is a required one: `mb check` refuses a file
+that does not say so, and the api refuses a press without it whatever the file says
+(`actions.field_required`). An action that can delete (`does: delete`, or a
 `DELETE` under `uses`) is refused until the body carries `confirm`, a SHA-256 of
 the action, its binding, the key and the fields. It is no secret and no proof
 that a person looked: it makes a caller read what goes and send those exact

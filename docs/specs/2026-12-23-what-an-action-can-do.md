@@ -483,6 +483,7 @@ signature was refused, or the call was. An agent can act on each.
 |---|---|---|
 | `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused. No `mb upgrade` step: `mb check` refused it before, under `actions.confirm_required` |
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
+| `actions.invalid` | a field with `within` that is not `required: true`, since leaving it out would get past the limit | refused. The api refuses a press without the field too, as `actions.field_required` |
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |
 | `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared | refused |

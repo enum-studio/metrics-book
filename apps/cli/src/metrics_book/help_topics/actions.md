@@ -54,7 +54,8 @@ rules hold them to rows they may see. A create has no row yet, and neither has a
 without an `entity`. So such an action says one of two things:
 
 - **`within: markets`** on a field: what is typed must be one of the person's own values of
-  `markets`. The field is `text` or `choice` and `required: true`. The name is one that a row
+  `markets`. The field is `text` or `choice` and `required: true`: `mb check` refuses it
+  without, since leaving out a market must not get past the limit on markets. The name is one that a row
   rule or a policy in `access/policies/` reads (`actions.within_unknown`). A person without
   such a value can type nothing.
 - **`unscoped: <why>`**: a sentence that says why everyone with a role in `roles` may.
@@ -79,7 +80,8 @@ Where one of the calls needs none, such as a list of categories, say `unscoped`.
 `{entity_key}`, and the service gets `"entity_key": null`.
 
 The api holds `within` as well, before anything is sent: a value the person was not given is
-refused (`actions.outside_within`), through every door.
+refused (`actions.outside_within`), through every door. A press that leaves the field out is
+refused as one without a required field (`actions.field_required`).
 
 ## Deciding by what is typed and by the row
 

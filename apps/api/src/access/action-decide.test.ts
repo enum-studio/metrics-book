@@ -114,6 +114,13 @@ it.each<[string, Case, string | null, string[]]>([
   ["role", { run: false, query: false }, "run_not_allowed", WHO],
   ["role", { query: false }, "dataset_not_queryable", WHO],
   ["field", { fields: { amuont: 1 } }, "actions.field_unknown", TYPED],
+  ["field", { fields: { market: null } }, "actions.field_required", TYPED],
+  [
+    "field",
+    { fields: { market: null }, again: true },
+    "actions.field_required",
+    TYPED,
+  ],
   ["field", { fields: { note: "no" } }, "records.field_out_of_range", TYPED],
   [
     "within",

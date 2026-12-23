@@ -8,7 +8,11 @@ import { ServiceError } from "./service-error.js";
 
 type Field = CatalogAction["fields"][number];
 
-/** The declared fields the input breaks: an unknown name, or a required one missing. */
+/**
+ * The declared fields the input breaks: an unknown name, or a required one missing.
+ * One with `within` is required whatever the file says, as `mb check` asks of it:
+ * leaving out a market must not get past the limit on markets.
+ */
 export function checkFields(
   action: CatalogAction,
   given: Record<string, unknown>,
@@ -37,7 +41,7 @@ export function checkFields(
   }
   for (const field of action.fields)
     if (
-      field.required === true &&
+      (field.required === true || field.within !== undefined) &&
       (!Object.hasOwn(given, field.name) || given[field.name] === null)
     )
       throw new ServiceError(
