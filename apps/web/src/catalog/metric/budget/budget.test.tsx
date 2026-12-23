@@ -2971,9 +2971,9 @@ describe("a month's days", () => {
         fail(error);
         await Promise.resolve();
       });
-      expect(container.textContent).toContain(
-        `left their view ${said} ${error.message}`,
-      );
+      // Between them stands the refusal's code, where it has one.
+      expect(container.textContent).toContain(`left their view ${said}`);
+      expect(container.textContent).toContain(error.message);
     },
   );
 

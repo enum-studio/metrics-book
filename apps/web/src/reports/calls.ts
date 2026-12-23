@@ -5,7 +5,7 @@
  * they run here, on the host side, where the declaration from git is checked,
  * with the click and the confirm step where the call changes something.
  */
-import { ApiError, api, read } from "../api/client";
+import { ApiError, api, read, readSave } from "../api/client";
 import { pressId } from "../api/press-id";
 import type { operations } from "../api/schema";
 import { forScript } from "../pages/blocks/records/data";
@@ -63,7 +63,7 @@ const MAYBE_SAVED =
   "It may have been saved. Look at the row before you send it again.";
 // The body does not say which kind of action it is for.
 const MAYBE_GONE =
-  "It may have gone through. If this writes a record, look at the row first. If it goes to a connection or a handler, the same save again is sent only once.";
+  "It may have gone through. If this writes a record, look at the row first. If it goes to a connection or a handler, the same save again, before the page is reloaded, is sent only once.";
 // The press of a save whose answer was lost, by what it saved: the same save
 // again is the same press, so the api answers with the first send.
 const lost = new Map<string, string>();
@@ -82,7 +82,7 @@ async function post(
   const kept = lost.get(saved);
   const press = kept ?? pressId();
   const send = (confirmation?: string) =>
-    read(
+    readSave(
       api.POST("/api/v1/actions/{name}", {
         params: { path: { name } },
         // A record that exists is versioned or hidden here; nothing is sent.
