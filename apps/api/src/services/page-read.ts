@@ -577,8 +577,8 @@ export function createPageRead(deps: Deps) {
         },
         {
           ...lookups,
-          missed: (dataset, metrics, fields, splitBy) =>
-            fieldsMissed(principal, dataset, metrics, fields, signal, splitBy),
+          missed: (dataset, metrics, fields) =>
+            fieldsMissed(principal, dataset, metrics, fields, signal),
         },
         input.blocks === undefined ? undefined : new Set(input.blocks),
       );

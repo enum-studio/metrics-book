@@ -64,7 +64,6 @@ export type UnappliedLookups = {
     dataset: string,
     metrics: readonly string[],
     fields: readonly string[],
-    splitBy: readonly string[],
   ): Promise<
     readonly {
       metric: string;
@@ -241,14 +240,6 @@ export async function unappliedFigures(
         dataset,
         [...new Set(own.map(({ metric }) => metric))],
         [...new Set(own.map(({ field }) => field))],
-        // A chart over the period splits by its date.
-        [
-          ...new Set(
-            own.flatMap(({ kind, field }) =>
-              kind === "filter" ? [] : [field],
-            ),
-          ),
-        ],
       ))
         missed.set(JSON.stringify([dataset, metric, field]), { named, hidden });
     }),
