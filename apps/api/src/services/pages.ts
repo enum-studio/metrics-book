@@ -991,7 +991,13 @@ export function createPageService({
    * actions asks nothing.
    */
   async function hasSends(principal: Principal): Promise<boolean> {
-    if (principal.kind !== "person" || pages.actions.length === 0) return false;
+    // While viewing as someone, the list is refused, so nothing leads to it.
+    if (
+      principal.kind !== "person" ||
+      principal.impersonation !== undefined ||
+      pages.actions.length === 0
+    )
+      return false;
     const may = await authorizeInChunks(
       authorizer,
       principal,

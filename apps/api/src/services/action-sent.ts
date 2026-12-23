@@ -291,7 +291,10 @@ export function createSentList({
         // What it did holds also where the person may no longer run it.
         const judged = sentAction(access.declared, connections, row);
         return sentLine.parse({
-          ...sendStatus(row, sendDid(judged, row.run, connections)),
+          ...sendStatus(row, {
+            ...sendDid(judged, row.run, connections),
+            unnamed: typeof action === "string",
+          }),
           action: row.action,
           label: access.declared.get(row.action)?.label ?? inWords(row.action),
           on:

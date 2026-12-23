@@ -286,6 +286,12 @@ it("says that a person has a list of what they sent where they may send or have 
     kind: "service_account",
   } as unknown as Principal;
   expect(await has({ actions: [task] }, account)).toBe(false);
+  // The list is refused while viewing as them, and says nothing of their sends.
+  const viewed = {
+    ...person,
+    impersonation: { by: "u2" },
+  } as unknown as Principal;
+  expect(await has({ actions: [task], sent: true }, viewed)).toBe(false);
 });
 
 it("leaves parts out of the shell that is not the web app's", async () => {

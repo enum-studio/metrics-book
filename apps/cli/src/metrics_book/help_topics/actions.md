@@ -94,8 +94,10 @@ by its `label` (`mb help connections`), else by its file's name put in words.
 The api writes the advice after `part` and `unknown` from the handler's calls, so the panel
 and `mb actions status` say the same: "Shop has it, Books does not. Check Books before you do
 the rest." and "Check Shop before you do it again." Where the calls show no service, or are
-no longer kept, it reads "Check what is missing before you do the rest." and "Check the
-service before you do it again."
+no longer kept, it reads "Check what is missing before you do the rest." and, for a handler,
+"Check the service before you do it again": an action that is one operation names its service
+also then. In the list of what was sent, somebody who may no longer run the action is told
+the same without a service's name.
 
 ## Who may do it to what
 

@@ -12815,7 +12815,9 @@ destination accepted the write, and the API never resends it.
 and returns status, effect, closed reason and times to the requester (including
 principal kind) or an admin. The effect is one of four words. The api reads the run's
 record as the requester to decide it, until it is kept with the send, so an admin is told the same word and never a
-call, a sentence or a result. Hidden, invalid and missing ids return the same
+call, a sentence or a result. Where the effect is `part` or `unknown`, the advice names the
+services to check by label, so whoever may read the status, an admin included, learns which of
+them took the write. Hidden, invalid and missing ids return the same
 not-found answer. A check that could not be made, such as an authorizer that is down,
 answers 503 so that the poll asks again. The database's scope is asked first, so past a
 failed connection only the sender of that send, or an administrator, can meet it. It returns no connection declaration and no field value.
@@ -12840,8 +12842,11 @@ an action was run, when and how it ended, also to a requester who may no longer 
 The api keeps the effect with the send through `action_send_keep_effect`, which changes only
 a send that ended and has none. A constraint refuses `none` for a send that is done and for
 one that failed as `sender_failed`, and refuses nothing else that is wrong. One that failed for
-another reason may have made a write too, as a handler that was refused at its second call. So
-a wrong caller that holds `api_rw` could keep `none` for it and invite a second payment.
+another reason may have made a write too, as a `GET` that changes something and answers 2xx, or
+a send that an earlier version of the sender ended. So a wrong caller that holds `api_rw` could
+keep `none` for it and invite a second payment.
+Where the effect is `part` or `unknown`, a line's advice names the services to check, only to
+somebody who may run the action now. Anyone else is told to check, with no service named.
 Proof: `services/action-sent_security_test.ts`.
 
 **The boundary moved on 23 December 2026: a destination's answer is kept in the

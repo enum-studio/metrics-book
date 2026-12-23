@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   connectionOperation,
   connectionOperationDigest,
+  sendDid,
   sendEffect,
   sendRun,
   sendStatus,
@@ -232,6 +233,12 @@ it("names the service of one operation that left no record", () => {
   const did = { single: true, reads: false, run: undefined };
   expect(sendStatus(row, { ...did, connection: "crm" }).advice).toBe(LOOK_CRM);
   expect(sendStatus(row, did).advice).toBe(LOOK);
+  // What every door builds its judgement with carries the connection along.
+  const one = {
+    target: { connection: "crm", operation: "create_task" },
+    does: "create" as const,
+  };
+  expect(sendStatus(row, sendDid(one, undefined, [])).advice).toBe(LOOK_CRM);
 });
 it.each([
   ["sender_failed", undefined, LOOK],

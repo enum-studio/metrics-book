@@ -38,8 +38,10 @@ export const sentListQuery = (everyone: boolean) =>
       ),
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     // Read before something is sent again, so each visit asks: a send made a
-    // moment ago is in it.
+    // moment ago is in it. Nothing read earlier stands in while it does, where a
+    // missing line would read as not sent.
     staleTime: 0,
+    gcTime: 0,
     // A send that waits ends within minutes, and its line says so by itself.
     refetchInterval: (query) =>
       query.state.error === null &&

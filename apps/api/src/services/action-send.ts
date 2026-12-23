@@ -225,6 +225,8 @@ type Did = {
   connections?: Connections | undefined;
   /** The one connection of an action that is one operation. */
   connection?: string | undefined;
+  /** The advice names no service: for someone who may no longer run the action. */
+  unnamed?: boolean;
 };
 
 /**
@@ -363,9 +365,12 @@ function sendAdvice(
   run: unknown,
   connections: Connections,
   only: string | undefined,
+  unnamed: boolean,
 ): string | null {
   if (effect === "part" || effect === "unknown")
-    return checkAdvice(effect, run, connections, only);
+    return unnamed
+      ? checkAdvice(effect, undefined, [], undefined)
+      : checkAdvice(effect, run, connections, only);
   if (reason === null) return null;
   const record = recordedCalls.safeParse(run);
   const calls = record.success ? record.data.calls : undefined;
@@ -473,6 +478,7 @@ export function sendStatus(
       did.run,
       did.connections ?? [],
       did.connection,
+      did.unnamed === true,
     ),
     requested_at: row.requested_at.toISOString(),
     started_at: row.started_at?.toISOString() ?? null,

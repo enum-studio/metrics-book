@@ -466,7 +466,12 @@ it("names no row that the person can no longer see, in any field", async () => {
 
 it("names no row of an action that is gone or no longer the person's", async () => {
   const cookie = await somebody();
-  await send(cookie);
+  const id = await send(cookie);
+  // Nobody can tell what it did, so its advice says where to look.
+  await end(id, "failed", "sender_failed", [{ status: null }]);
+  // Whoever may run it is told the service by name.
+  const [offered] = (await list(cookie)).sends;
+  expect(offered?.advice).toBe("Check Crm before you do it again.");
   const others = actions.map((action) => ({ ...action, roles: ["buyer"] }));
   // What it calls, or the row it starts from, is not what the send was for.
   const changed = (more: Partial<CatalogAction>) =>
@@ -488,6 +493,8 @@ it("names no row of an action that is gone or no longer the person's", async () 
       expect.objectContaining({
         on: { label, visible: false },
         opens: false,
+        // Who may not run it is not told what it calls.
+        advice: "Check the service before you do it again.",
       }),
     ]);
     expect(text).not.toContain(KEY);

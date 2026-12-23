@@ -208,15 +208,15 @@ it("heads what was done with the action's own line, in the list and in the panel
 
 it("asks again each time it opens, so a send just made is in it", async () => {
   const get = asking([sent("a")]);
-  // What an earlier visit read, before anything was sent.
-  const { client, router } = await openAt("/sent", (opened) => {
-    seeded([])(opened);
-    reads(opened);
-  });
+  // Nothing is seeded: the query is the page's own, made with its own options.
+  const { client, router } = await openAt("/sent", reads);
   await settled();
   expect(cells()).toHaveLength(1);
   await act(() => router.navigate({ to: "/inbox" }));
   expect(cells()).toHaveLength(0);
+  // What the visit read is dropped, so the next one shows no old lines.
+  await settled();
+  expect(client.getQueryData(sentListQuery(false).queryKey)).toBeUndefined();
   get.mockImplementation(
     () =>
       Promise.resolve({
