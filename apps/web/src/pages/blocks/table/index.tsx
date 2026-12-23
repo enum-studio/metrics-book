@@ -62,6 +62,7 @@ import {
 import { brandQuery } from "../../../shell/brand";
 import { MASKED_VALUE, maskedValueTitle } from "../../../shell/policy-tags";
 import { useLiveColumns } from "./live-columns";
+import { LIVE_KEYS } from "./live-data";
 import {
   DataNote,
   DataParts,
@@ -782,7 +783,8 @@ function SplitTable({
         : pageRows;
   const liveColumns = useLiveColumns({
     live: inputs["live"],
-    rows: shown,
+    rows: script === undefined ? shown : byRecord.slice(0, LIVE_KEYS),
+    drawing: script !== undefined,
     // The part's `by`, which is `rows`: the table may read its rows by another
     // key, and that one was never checked for what may leave.
     keyName: text(inputs.rows),
@@ -1796,8 +1798,9 @@ function SplitTable({
             ...(answer.data.tags !== undefined && {
               tags: kept(answer.data.tags),
             }),
-            rows: byRecord.map((row) => ({
+            rows: byRecord.map((row, at) => ({
               ...kept(row),
+              ...liveColumns.values(row, at),
               ...Object.fromEntries(
                 recordColumns.map((column) => [
                   column.name,
@@ -1806,17 +1809,20 @@ function SplitTable({
               ),
             })),
             totals: totals === undefined ? undefined : kept(totals),
-            columns: declared.flatMap((column, index) =>
-              away.has(column.name)
-                ? []
-                : [
-                    {
-                      ...column,
-                      heading: heading(column, index),
-                      ...describedColumn(column, index),
-                    },
-                  ],
-            ),
+            columns: [
+              ...declared.flatMap((column, index) =>
+                away.has(column.name)
+                  ? []
+                  : [
+                      {
+                        ...column,
+                        heading: heading(column, index),
+                        ...describedColumn(column, index),
+                      },
+                    ],
+              ),
+              ...liveColumns.columns,
+            ],
             withheld: hidden.map((column) => ({
               name: column.name,
               heading: heading(column, declared.indexOf(column)),
@@ -2094,6 +2100,7 @@ function SplitTable({
               {leftOut}
             </p>
           )}
+          {liveColumns.under}
         </>
       );
     return (
@@ -2573,7 +2580,7 @@ function SplitTable({
           )}
         </DataTable>
       )}
-      {drawing === null && liveColumns.under}
+      {liveColumns.under}
       {drawing === null && loadingRecords && <Loading what="row records" />}
       {/* One page needs no pager, only its count. */}
       {drawing !== null ? null : last === 0 ? (
