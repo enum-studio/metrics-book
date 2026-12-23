@@ -51,6 +51,7 @@ it.each(["named", "team", "anonymous", "library"])(
           split_by: ["country"],
           can_set: false,
           owner_closed: false,
+          waits_for_run: false,
         },
       });
     const router = createRouter({

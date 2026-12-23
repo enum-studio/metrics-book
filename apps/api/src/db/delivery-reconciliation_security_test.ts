@@ -21,18 +21,28 @@ async function transaction(work: (client: pg.PoolClient) => Promise<void>) {
        values('delivery_test',$1,$2,array['inbox'])`,
       [DIGEST, [`kept/crm/create_task/${OPERATION}`]],
     );
+    // Whoever the sends below are for: a send leaves only for a person who
+    // still holds the roles it was queued with.
+    await client.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in)
+       values('test','Test','sends@example.com','oidc',true)`,
+    );
+    await client.query(
+      `insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at)
+       values('sends@example.com','oidc','{admin}','fixture','test',now())`,
+    );
     await work(client);
   } finally {
     await client.query("rollback");
     client.release();
   }
 }
-async function enqueue(client: pg.PoolClient, action: string) {
+async function enqueue(client: pg.PoolClient, action: string, caller = "test") {
   await client.query("set local role api_rw");
   const result = await client.query<{ id: string }>(
-    `select public.action_send_enqueue($1,'crm','create_task','42','{}','person','test',
+    `select public.action_send_enqueue($1,'crm','create_task','42','{}','person',$4,
        array['admin'],'browser',null,null,$2,'shop','[]',$3,'shop.order','shop.order_id',array['shop']) as id`,
-    [action, randomUUID(), OPERATION],
+    [action, randomUUID(), OPERATION, caller],
   );
   await client.query("reset role");
   const id = result.rows[0]?.id;
@@ -479,7 +489,9 @@ it("lets a channel message that was lost before its release go again, and ends o
 
 it("bounds one pass to 100 actions and keeps the remaining rows pending for the next pass", async () => {
   await transaction(async (client) => {
-    for (let index = 0; index < 101; index++) await enqueue(client, "removed");
+    // One caller has at most 20 waiting, so these are of several.
+    for (let index = 0; index < 101; index++)
+      await enqueue(client, "removed", `caller_${String(index % 6)}`);
     expect(await reconcile(client)).toBe(100);
     expect(await reconcile(client)).toBe(1);
     expect(await reconcile(client)).toBe(0);

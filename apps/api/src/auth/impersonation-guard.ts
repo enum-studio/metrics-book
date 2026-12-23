@@ -1,5 +1,6 @@
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { APIError } from "better-auth/api";
+import { peerHopHeaders } from "./client-address.js";
 import { describeError } from "./database-errors.js";
 import type { Auth } from "./auth.js";
 import {
@@ -135,6 +136,10 @@ function operationName(method: string, path: string) {
   );
   return `${method} ${auth ? `/api/auth/${auth}` : area ? `/api/v1/${area}` : ["/consent", "/device"].includes(path) ? path : "unlisted_operation"}`;
 }
+/** The request for Better Auth, under the api's own request id and the socket's address. */
+const ownRequest = (c: Context<AppEnv>) =>
+  new Request(c.req.raw, { headers: peerHopHeaders(c) });
+
 export function impersonationGuard(
   auth: Auth,
   boundBody: MiddlewareHandler,
@@ -155,7 +160,7 @@ export function impersonationGuard(
       c.req.method === "POST"
     ) {
       await boundBody(c, async () => {
-        c.res = await landed(await auth.handler(c.req.raw), ui);
+        c.res = await landed(await auth.handler(ownRequest(c)), ui);
       });
       return c.res;
     }
@@ -194,7 +199,7 @@ export function impersonationGuard(
           c.req.method === "GET" &&
           c.req.path === "/api/auth/impersonation/context"
         )
-          return auth.handler(c.req.raw);
+          return auth.handler(ownRequest(c));
         if (
           ["GET", "HEAD"].includes(c.req.method) &&
           isScreenPath(c.req.path, ui)

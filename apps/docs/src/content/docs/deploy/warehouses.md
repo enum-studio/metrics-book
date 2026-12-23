@@ -86,7 +86,7 @@ Rollback chooses the newest retained non-empty run other than the served run, us
 Snowflake stages views and swaps the served schema; real SWAP atomicity and grants remain unproven.
 BigQuery replaces views separately. A query during publish or rollback can see two runs.
 After a failed switch, mixed views can remain until another publish or rollback.
-Retention keeps the last three runs plus the newest non-empty run, the served run and the run just published.
+Retention keeps the last three runs plus the newest non-empty run, the served run and the run just published. On DuckDB the run that serves a saved target takes the place of the run it was built on, so a rollback goes to the chain before, however many targets were saved.
 Postgres holds the publication history; restore it before the next switch after recovery.
 
 Prune sees dependents only in the configured project or database. Dependents elsewhere are invisible.

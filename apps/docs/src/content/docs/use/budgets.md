@@ -38,4 +38,4 @@ Type the numbers with digits and a point, such as 120000.25. What the days add u
 
 ## The target becomes the plan
 
-Where the metric has a plan, the target is in [Goals](/docs/use/goals/), in data apps and for your agent about two minutes after saving. If a run is going when you save, the target follows when that run ends. A stack on a warehouse other than DuckDB shows it after the next run.
+Where the metric has a plan, the target is in [Goals](/docs/use/goals/), in data apps and for your agent about two minutes after saving. If a run is going when you save, the target follows when that run ends. After a run that failed, only loaded data or was rolled back, the target waits for the next good run, and the page says so when you save. A stack on a warehouse other than DuckDB shows it after the next run.

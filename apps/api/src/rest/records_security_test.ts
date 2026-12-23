@@ -1,4 +1,5 @@
 import { datasetAttributes } from "../../test/project-catalog.js";
+import { noLimit } from "../../test/no-limit.js";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { z } from "zod";
@@ -811,6 +812,7 @@ it.each([
       gitSha: "test",
       apiKeys: apiKeyRuntime(pool),
       actionService: createActionService({
+        limiter: noLimit,
         actions,
         recordTypes: types,
         authorizer: real,
@@ -2006,6 +2008,7 @@ it("names a conflicting budget by id, grain and dates, never by any record's spl
     apiKeys: apiKeyRuntime(pool),
     recordService: maskedService(types, open, values),
     actionService: createActionService({
+      limiter: noLimit,
       actions,
       recordTypes: types,
       authorizer: real,

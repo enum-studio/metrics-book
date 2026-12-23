@@ -23,7 +23,7 @@ const WINDOW = String.raw`\(${FIELD} >= ${DAY} and ${FIELD} <= ${DAY}\)`;
 // The literals aqlLiteral writes: text whose quotes, backslashes, dollars and
 // line breaks are escaped and which holds no control character, a number
 // without an exponent, true and false.
-const CHARS = String.raw`[^'\\$\x00-\x1f\x7f-\x9f]*`;
+const CHARS = String.raw`[^'\\$\x00-\x1f\x7f-\x9f\u2028\u2029]*`;
 const LITERAL = String.raw`(?:'${CHARS}(?:\\[\\'$nrt]${CHARS})*'|-?(?:0(?=\.)|[1-9]\d*)(?:\.\d*[1-9])?|0|true|false)`;
 const VALUES = String.raw`(?:== ${LITERAL}|in \[${LITERAL}(?:, ${LITERAL})+\])`;
 const LIMITS = `${FIELD} ${VALUES}(?:, ${FIELD} ${VALUES})*`;

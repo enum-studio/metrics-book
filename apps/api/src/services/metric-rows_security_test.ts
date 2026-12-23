@@ -1165,12 +1165,13 @@ describe("a column of another model", () => {
       expect(answer).toMatchObject({ status: "adds_up", reason: null });
       expect(shown(answer)).toEqual([NUMBER, CHANNEL, null]);
       // A tag that denies every total refuses the count beside the number. The
-      // number and its rows stay, and the answer says what was not counted.
-      const uncounted = asked.length === 3;
+      // number and its rows stay, and the answer says what was not counted. The
+      // refused query never runs: the number and the list are all that did.
+      const uncounted = aggregates === "deny";
+      expect(asked).toHaveLength(2);
       expect(answer.rows?.unchecked_columns).toEqual(
         uncounted ? [column(clear, NUMBER)?.label] : [],
       );
-      if (aggregates !== "deny") expect(uncounted).toBe(false);
       expect(answer.rows?.hidden_columns).toContain(
         column(clear, TITLE)?.label,
       );

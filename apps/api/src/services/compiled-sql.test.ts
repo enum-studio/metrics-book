@@ -117,6 +117,15 @@ it("recognizes absolute page filters and falls back on structured, rolling and c
     page.replace("value: sales", "value: now()"),
     page.replace("sales", "today"),
     page.replace("week()", "future_calendar_function()"),
+    // figureAql writes no such literal, so this measure is not one of its own.
+    page.replace(
+      "value: sales",
+      "value: sales | where(orders.k == 'x\u2028y')",
+    ),
+    page.replace(
+      "value: sales",
+      "value: sales | where(orders.k == 'x\\\u2029')",
+    ),
   ])
     expect(fixedPageDates(other, undefined)).toBe(false);
   expect(

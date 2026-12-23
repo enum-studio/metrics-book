@@ -557,6 +557,7 @@ const actionService = createActionService({
   catalog,
   audit,
   records: createRecordStore(pool, authorizer, pages),
+  limiter,
 });
 const recordService = createRecordService({
   queries,
@@ -893,6 +894,7 @@ const personalAlerts = createPersonalAlerts({
   gitSha: config.gitSha,
   datasets: catalog,
   authorizer,
+  limiter,
   available: enabledNotifications,
 });
 const app = createApp({
