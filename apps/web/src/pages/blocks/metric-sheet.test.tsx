@@ -29,7 +29,7 @@ useDialogs();
 const FILTERS = pageFilters(
   [],
   {},
-  { today: "2026-11-25", weekStarts: "monday" },
+  { today: "2026-11-25", through: "2026-11-25", weekStarts: "monday" },
 );
 const stamp = { git_sha: "abc", synced_at: "2026-11-24T00:00:00Z" };
 const tree: Tree = {

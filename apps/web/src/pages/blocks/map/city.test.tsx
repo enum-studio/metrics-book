@@ -15,7 +15,7 @@ import { BlockIdContext } from "../../page-read";
 import { PreviewIdentity } from "../../preview-context";
 import { previewRoot } from "../../preview-root";
 import { pageFilters } from "../../filters";
-import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
+import { close, openAt, OVER, PAGE, SHELL } from "../../test-open";
 import { City, type CityProps } from "./city";
 import { mapQuery, type MapAnswer } from "./data";
 import MapBlock from "./index";
@@ -165,7 +165,7 @@ const STREETS = {
 const FILTERS = pageFilters(
   SHELL.filters,
   {},
-  { today: TODAY, weekStarts: "monday" },
+  { ...OVER, weekStarts: "monday" },
 );
 
 const settle = async () => {
@@ -209,6 +209,7 @@ const show = async (
   const opened = await openAt(`/pages/sales/overview${address}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      days: OVER,
       sections: [{ blocks: [{ map: inputs }] }] as Page["sections"],
       ...(names && { value_names: names }),
     });

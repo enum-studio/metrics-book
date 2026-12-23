@@ -10,7 +10,7 @@ import { pageQuery, type Page } from "./data";
 import { pageReadQuery, useSameDays, type PageReadSnapshot } from "./page-read";
 import { presentQuery } from "./present";
 import { reachLine, reachReasons } from "./reach";
-import { close, openAt, PAGE } from "./test-open";
+import { close, DAYS, openAt, OVER, PAGE } from "./test-open";
 
 const served = vi.hoisted(() => ({
   answer: undefined as ((request: Request) => Promise<Response>) | undefined,
@@ -136,6 +136,7 @@ async function openPage({
   };
   const page: Page = {
     ...PAGE,
+    days: OVER,
     metric_descriptors: {
       viewer: "person:viewer",
       items: {
@@ -490,42 +491,53 @@ it("marks a trend once, in its row of controls, with a line for each metric", as
   ).not.toBeNull();
 });
 
-it("marks an entity page's fact that does not follow a filter, and no other", async () => {
-  const fact = (metric: typeof SALES) =>
-    partNames.period(partNames.figure(metric), "current");
-  const page = await openPage({
-    blocks: [],
-    page: {
-      parameter: { name: "partner", dimension: "partners.id", value: "P-1" },
-      header: { dataset: "shop", facts: [SALES, ORDERS] },
-    },
-    seed: (client) => {
-      for (const name of ["header", "header-figure"])
-        client.setQueryDefaults(["pages", name], { enabled: true });
-    },
-  });
-  await vi.waitFor(() => {
-    expect(page.requests).toHaveLength(1);
-  });
-  await page.write(
-    line({ block: HEADER_BLOCK, part: fact(SALES), answer: answer(1200) }) +
-      line({ block: HEADER_BLOCK, part: fact(ORDERS), answer: answer(42) }) +
-      line({
-        done: true,
-        queries: 2,
-        unapplied: [
-          { ...ORDERS_EVERYWHERE, block: HEADER_BLOCK, filter: "partner" },
-        ],
-      }),
-  );
-  await vi.waitFor(() => {
-    expect(
-      [...document.querySelectorAll("[data-page-facts] dd")].map((each) =>
-        marks(each),
-      ),
-    ).toEqual([[], ["Orders is not filtered by Partner."]]);
-  });
-});
+it.each([
+  ["a day that is over", OVER],
+  ["a running day", DAYS],
+  [
+    "a source that is behind",
+    { ...DAYS, late: { "shop.orders": "2026-11-20" } },
+  ],
+])(
+  "marks an entity page's fact that does not follow a filter, and no other, on %s",
+  async (_, days) => {
+    const fact = (metric: typeof SALES) =>
+      partNames.period(partNames.figure(metric), "current");
+    const page = await openPage({
+      blocks: [],
+      page: {
+        parameter: { name: "partner", dimension: "partners.id", value: "P-1" },
+        header: { dataset: "shop", facts: [SALES, ORDERS] },
+        days,
+      },
+      seed: (client) => {
+        for (const name of ["header", "header-figure"])
+          client.setQueryDefaults(["pages", name], { enabled: true });
+      },
+    });
+    await vi.waitFor(() => {
+      expect(page.requests).toHaveLength(1);
+    });
+    await page.write(
+      line({ block: HEADER_BLOCK, part: fact(SALES), answer: answer(1200) }) +
+        line({ block: HEADER_BLOCK, part: fact(ORDERS), answer: answer(42) }) +
+        line({
+          done: true,
+          queries: 2,
+          unapplied: [
+            { ...ORDERS_EVERYWHERE, block: HEADER_BLOCK, filter: "partner" },
+          ],
+        }),
+    );
+    await vi.waitFor(() => {
+      expect(
+        [...document.querySelectorAll("[data-page-facts] dd")].map((each) =>
+          marks(each),
+        ),
+      ).toEqual([[], ["Orders is not filtered by Partner."]]);
+    });
+  },
+);
 
 it("leaves out a tile that cannot apply to the entity and names it under the tiles, only where it read no number", async () => {
   const none = {

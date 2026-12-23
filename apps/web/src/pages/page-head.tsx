@@ -207,7 +207,8 @@ function MetricFact({
   const block = useBlockRead();
   const query = headerFigureQuery(
     ref,
-    { ...filters, comparison: null },
+    // A fact shows its number alone, so it asks for no days to compare.
+    { ...filters, compare: "none", comparison: null, whole: undefined },
     parameter,
     false,
     descriptor ?? undefined,

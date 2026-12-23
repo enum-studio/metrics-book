@@ -49,7 +49,11 @@ const metric: Metric = {
 };
 const props = {
   inputs: {},
-  filters: pageFilters([], {}, { today: "2026-11-25", weekStarts: "monday" }),
+  filters: pageFilters(
+    [],
+    {},
+    { today: "2026-11-25", through: "2026-11-25", weekStarts: "monday" },
+  ),
   parameter: { name: "partner", dimension: "partners.id", value: "a" },
   width: "half",
   theme: "light",

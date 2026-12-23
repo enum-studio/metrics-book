@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, vi } from "vitest";
 import { pageQuery, type Page } from "../../data";
-import { close, openAt, PAGE } from "../../test-open";
+import { close, openAt, OVER, PAGE } from "../../test-open";
 import { METRICS, served } from "./test-breakdown-client";
 
 afterEach(() => {
@@ -45,6 +45,7 @@ export const open = async (
   const opened = await openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      days: OVER,
       metric_descriptors: {
         viewer,
         items: {

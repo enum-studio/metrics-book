@@ -253,7 +253,7 @@ it.each([
   expect(document.querySelector("[data-on-this-page]") !== null).toBe(listed);
 });
 
-it("reads a guide's 90 days up to the day its export was asked for", async () => {
+it("reads a guide's 90 days up to the last complete day its export was asked on", async () => {
   let queries: QueryClient | undefined;
   const metric = { dataset: "shop", metric: "sales" };
   await openAt("/pages/sales/overview?export=pptx", (client) => {
@@ -264,7 +264,8 @@ it("reads a guide's 90 days up to the day its export was asked for", async () =>
       filters: [],
       filter_definitions: [],
       exports: ["pdf", "pptx"],
-      reference_date: "2026-03-10",
+      reference_date: "2026-03-11",
+      days: { today: "2026-03-11", through: "2026-03-10" },
       sections: [{ blocks: [{ bridge: { metric } }, { drivers: { metric } }] }],
     });
   });

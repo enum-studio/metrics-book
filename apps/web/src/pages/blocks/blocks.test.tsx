@@ -18,6 +18,7 @@ import {
   SHELL,
   TODAY,
   csvWritten,
+  OVER,
 } from "../test-open";
 import {
   annotationsQuery,
@@ -84,11 +85,6 @@ afterEach(close);
 
 const SALES = { metric: "net_sales", dataset: "shop" };
 const ORDERS = { metric: "orders", dataset: "shop" };
-/**
- * A day whose numbers are all in, so a tile's change is of the number it shows.
- * What a running day does has a test of its own.
- */
-const OVER = { today: TODAY, through: TODAY };
 const FILTERS = pageFilters(
   SHELL.filters,
   {},
@@ -402,6 +398,7 @@ it("draws a guide's tile change without the pill", async () => {
   await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      days: OVER,
       kind: "guide",
       sections: [{ blocks: [{ kpi_tiles: { metrics: [SALES] } }] }],
     });
@@ -663,6 +660,7 @@ it("offers Clear filters under a tile with no value only while a filter is set",
     await openAt("/pages/sales/overview?period=last_30_days", (client) => {
       client.setQueryData(pageQuery(PAGE.path).queryKey, {
         ...PAGE,
+        days: OVER,
         sections: [{ blocks: [{ kpi_tiles: { metrics: [SALES] } }] }],
       });
       client.setQueryData(
@@ -1713,6 +1711,7 @@ it("opens the trend as a table from the link, and leaves the chart out of the UR
     (client) => {
       client.setQueryData(pageQuery(PAGE.path).queryKey, {
         ...PAGE,
+        days: OVER,
         sections: [
           {
             blocks: [
@@ -1805,6 +1804,7 @@ it("draws a breakdown part's description to read and a state in its tone", async
     seedBreakdown(client);
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      days: OVER,
       sections: [{ blocks: [{ kpi_tiles: BREAKDOWN }] }],
       value_names: {
         "places.kind": {
