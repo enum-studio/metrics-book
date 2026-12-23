@@ -36,6 +36,7 @@ import { words as formulaWords } from "../catalog/formula/formula";
 import { splitMetricName } from "../catalog/metric/identity";
 import { brandQuery } from "./brand";
 import "./command-menu.css";
+import { announce, currentNotice, subscribeNotice } from "./announce";
 import {
   filterCommand,
   openShortcuts,
@@ -52,32 +53,11 @@ const SEARCH_WAIT_MS = 150;
 const METRIC_LIMIT = 8;
 /** Half for names, half for metrics, and more of one where the other has few. */
 const MENU_LIMIT = 2 * METRIC_LIMIT;
-const NOTICE_MS = 4000;
+export { announce };
 
-/* ---------- A short message after an action, read out by screen readers ---------- */
-
-let notice = "";
-let noticeTimer: number | undefined;
-const noticeListeners = new Set<() => void>();
-function subscribeNotice(listener: () => void) {
-  noticeListeners.add(listener);
-  return () => {
-    noticeListeners.delete(listener);
-  };
-}
-/** Shows a short message at the bottom of the screen and reads it out. */
-export function announce(message: string) {
-  notice = message;
-  window.clearTimeout(noticeTimer);
-  noticeTimer = window.setTimeout(() => {
-    notice = "";
-    for (const listener of noticeListeners) listener();
-  }, NOTICE_MS);
-  for (const listener of noticeListeners) listener();
-}
 /** The live region `announce` writes to; always present so a change is read out. */
 export function Announcement() {
-  const message = useSyncExternalStore(subscribeNotice, () => notice);
+  const message = useSyncExternalStore(subscribeNotice, currentNotice);
   return (
     <div role="status" aria-live="polite" className="command-notice-region">
       {message !== "" && <p className="command-notice">{message}</p>}

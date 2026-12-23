@@ -13,17 +13,19 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { accountQueryReference } from "../../../api/account-reference";
+import {
+  accountQueryReference,
+  viewingQueryReference,
+} from "../../../api/account-reference";
 import { api, ApiError, read } from "../../../api/client";
 import { onReader } from "../../../api/reader";
 import { refreshMenu } from "../../../api/stale-menu";
 import { drawableOrigin } from "../../../apps/address";
 import { BridgedIframe, Later, useBridgedFrame } from "../../../apps/frame";
 import { pastArrival } from "../../../reports/calls";
-import { announce } from "../../../shell/command-menu";
+import { announce } from "../../../shell/announce";
 import { useVacant } from "../../../shell/states";
 import { shownTheme } from "../../../shell/theme";
-import { useViewing } from "../../../shell/viewing";
 import { PreviewIdentity } from "../../preview-context";
 import { usePdfLayout, usePrintMode } from "../../print-mode";
 import { usePageDefinition } from "../records/data";
@@ -113,10 +115,11 @@ function firstOf(sections: unknown, app: string | undefined) {
 /** For a person on their own account alone: an app would show that person's own work. */
 function Shown(props: { view: LiveView; address: string; height: number }) {
   const me = useQuery({ ...accountQueryReference, enabled: false });
-  const viewing = useViewing();
+  // The shell asks whom the browser views as; a block only reads its answer.
+  const viewing = useQuery({ ...viewingQueryReference, enabled: false }).data;
   if (me.data !== undefined && me.data.kind !== "person") return null;
-  if (viewing.data !== undefined && viewing.data !== null) return null;
-  const person = viewing.data === null ? me.data?.id : undefined;
+  if (viewing !== undefined && viewing !== null) return null;
+  const person = viewing === null ? me.data?.id : undefined;
   return (
     <div className="min-w-0">
       <h3 className="mb-2 font-medium text-ink">
