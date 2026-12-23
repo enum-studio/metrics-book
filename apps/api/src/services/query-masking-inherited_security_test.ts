@@ -299,7 +299,8 @@ const asked = (z: string): Record<string, string> => ({
   "by country": `explore { dimensions { p: ${COUNTRY} } measures { z: ${z} } }`,
   "in a period": `explore { measures { z: ${z} } filters { ${PERIOD} } }`,
   "by month": `explore { dimensions { p: ${DATE} | month() } measures { z: ${z} } filters { ${PERIOD} } }`,
-  "as a tile": `explore { measures { z: ${z} | where(${PERIOD}) } }`,
+  // As pages write it: another label is the caller's own measure.
+  "as a tile": `explore { measures { m0: ${z} | where(${PERIOD}) } }`,
   "beside its parts": `explore { dimensions { p: ${COUNTRY} } measures { a: zz_days, b: zz_customers, z: ${z} } filters { ${PERIOD} } }`,
   "in one country": `explore { measures { z: ${z} } filters { ${COUNTRY} == 'DK' } }`,
   // One order is one person's: its parts show as much.
@@ -317,6 +318,8 @@ describe("a metric that takes its tag from one of the columns it reads", () => {
     "answers %s with its real value, as it answers its parts",
     async (name) => {
       for (const [how, aql] of Object.entries(asked(name))) {
+        // A tile takes a metric by its name, never a model's measure.
+        if (how === "as a tile" && name.includes(".")) continue;
         const seen = await outcome(viewer(), aql);
         expect(seen.refused, how).toBeUndefined();
         expect(seen.rows?.length, how).toBeGreaterThan(0);
@@ -347,13 +350,16 @@ describe("a metric that takes its tag from one of the columns it reads", () => {
       ];
       const parts = [forms(part), forms("zz_customers")];
       const wider: string[] = [];
+      let answered = 0;
       for (const [at, aql] of forms(ratio).entries()) {
         if ((await outcome(viewer(), aql)).refused !== undefined) continue;
+        answered += 1;
         for (const each of parts)
           if ((await outcome(viewer(), each[at] ?? "")).refused !== undefined)
             wider.push(aql);
       }
       expect(wider).toEqual([]);
+      expect(answered).toBeGreaterThanOrEqual(Object.keys(asked("z")).length);
     },
     120_000,
   );
