@@ -26,7 +26,7 @@ export type GrantLine = {
 export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
   [DATA_SCOPE]: [
     {
-      text: "Read the metrics, dimensions and data that your roles let you read, with the names and email addresses of the people who own them, and download pages as files",
+      text: "Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer and write notes, which can be their email address",
       opens: [
         "access_test",
         "export_page",
@@ -219,7 +219,7 @@ export const APP_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
       opens: [],
     },
     {
-      text: "If you may read operations, see when each data source was loaded and how each load went",
+      text: "If you may read operations, see when each data source was loaded, and how each load and the build after it went",
       opens: [],
     },
     {

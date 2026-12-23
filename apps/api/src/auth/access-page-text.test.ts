@@ -35,7 +35,7 @@ describe("the pages that end in a connection", () => {
 
   it("says that an app which reads sees how loads went, for a person who may read operations", async () => {
     const said =
-      "If you may read operations, see when each data source was loaded and how each load went";
+      "If you may read operations, see when each data source was loaded, and how each load and the build after it went";
     expect(await consentFor(["openid", "metrics:read"])).toContain(said);
     expect(await consentFor(["openid"])).not.toContain(said);
   });
