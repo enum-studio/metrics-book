@@ -29,6 +29,8 @@ from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.terms import Document, read_document
 
+TITLE_RULE = "pages.block_title_missing"
+
 
 def check_block_about(
     root: Path,
@@ -60,7 +62,12 @@ def check_block_about(
         if page.kind == "guide":
             continue
         found += _missing(page, document, template)
-        found += _titles(page, document)
+        # A title is the author's choice; a project may stop being told of one.
+        file = f"pages/{page.path}.yml"
+        ask = TITLE_RULE not in conventions.off and not (
+            exceptions is not None and exceptions.waives(TITLE_RULE, file, path=True)
+        )
+        found += _titles(page, document, ask=ask)
         for block in blocks_of(page):
             for index, row in enumerate(block.rows):
                 if "question" not in row:
@@ -235,7 +242,7 @@ def _sharing_a_row(page: Page) -> set[tuple[int, int]]:
     return shared
 
 
-def _titles(page: Page, document: Document) -> list[Problem]:
+def _titles(page: Page, document: Document, *, ask: bool) -> list[Problem]:
     found = []
     held = blocks_of(page)
     first: dict[str, Block] = {}
@@ -265,7 +272,7 @@ def _titles(page: Page, document: Document) -> list[Problem]:
             for block in section
             if "title" not in block.inputs and (number, block.index) not in shared
         ]
-        if len(section) > 1 and untitled:
+        if ask and len(section) > 1 and untitled:
             said = [block.name for block in untitled]
             found.append(
                 _problem(
@@ -274,7 +281,9 @@ def _titles(page: Page, document: Document) -> list[Problem]:
                     codes.PAGES_BLOCK_TITLE_MISSING,
                     said,
                     "A section with several data blocks names each: " + "; ".join(said),
-                    "Write title: on each block named, at most 32 characters",
+                    "Write title: on each block named, at most 32 characters. A "
+                    f"project that wants none lists {TITLE_RULE} under off: in "
+                    "conventions.yml",
                     severity="warning",
                 )
             )
