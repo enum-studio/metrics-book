@@ -238,6 +238,7 @@ They also read who paused it, by name and address, how many sends still pending 
 as not sent, and for a connection the host its file points at and the actions that go through
 it. Whoever else meets a pause, in the navigation or in a refusal, is told who made it, by
 display name or as an administrator, and since when: never an address and never the reason.
+The app's own server is told only that it is paused.
 
 - **A paused app** gives nobody a token (`apps.paused`), which stops its live parts and views
   too. Who may not open it still gets the answer of an unknown app. The navigation says

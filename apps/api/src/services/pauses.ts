@@ -60,18 +60,20 @@ const RULE = "An app or a connection that a person paused does nothing.";
 
 /**
  * Refuses what a paused app asks for or is asked. Call it only once the caller is known
- * to have a right in the app: to anyone else it does not exist.
+ * to have a right in the app: to anyone else it does not exist. The app's own server
+ * is told that it is paused and not by whom: a person's name does not leave for it.
  */
 export async function refusePausedApp(
   pool: Pick<Pool, "query">,
   { name, label }: Pick<ProjectApp, "name" | "label">,
+  { toApp = false } = {},
 ): Promise<void> {
   const held = (await pausedNames(pool, [name])).get(name);
   if (held === undefined) return;
   throw new ServiceError(
     409,
     "apps.paused",
-    `${label} is paused by ${inWords(held)}.`,
+    toApp ? `${label} is paused.` : `${label} is paused by ${inWords(held)}.`,
     undefined,
     {
       field: "name",

@@ -449,7 +449,7 @@ export function createAppWork({
         ))
       )
         throw notFound("app_not_found");
-      await refusePausedApp(pool, app);
+      await refusePausedApp(pool, app, { toApp: true });
       const { answer, rows } = await work(app, async () => {
         allowed = true;
         await recordOf(call, allowed, "decided");

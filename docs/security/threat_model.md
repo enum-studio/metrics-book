@@ -15318,8 +15318,8 @@ deployment (`apps/api/src/services/pauses.ts`, migration `0163_paused.sql`).
   transaction, or does not happen.
 - **What it reveals.** Nothing to who may not open the app: they get the answer of an unknown
   app, and the navigation leaves it out. A paused connection is named only to who may run the
-  action. Those who are told of a pause, the app's service account at its own routes included,
-  learn who made it by display name and no more. A sign-in without a name stores the address as
+  action. Those who are told of a pause learn who made it by display name and no more. The
+  app's own server is told only that it is paused, so no name leaves the system for it. A sign-in without a name stores the address as
   one, so a name holding `@` is said as an administrator. The address and the reason are read
   only under the `pauses` route and `access_pause`, both Cerbos's `admin` actions, and from the
   audit log. The query that tells others reads neither.

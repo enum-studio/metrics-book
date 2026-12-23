@@ -920,8 +920,11 @@ describe("a paused app", () => {
       await set("PO-2"),
       await end("PO-1"),
       await people(),
-    ])
+    ]) {
+      // The app's server is told that it is paused, and not by whom.
+      expect(await response.clone().text()).not.toContain(" paused by ");
       expect(await refused(response)).toEqual([409, "apps.paused", "name"]);
+    }
     expect(events.map(({ decision, status }) => [decision, status])).toEqual(
       Array.from({ length: 3 }, () => ["deny", "apps.paused"]),
     );
