@@ -106,6 +106,8 @@ Stops being right when the release builds and deploys the site itself.
 
 ## Publishing to PyPI
 
+**What decides what is trusted travels as a job output of the job that made it.** Any job of a run can replace another job's artifact, also one that runs third-party code, such as the docs build; only a job sets its own outputs. So `images` names each digest it pushed as an output per image and platform, and `manifests` signs those, after comparing them with the digest artifacts. `wheel` gives the sha256 of the wheel and the sdist as built, and `pypi` and `github-release` compare the downloaded files with them before they publish. A mismatch stops the release. Stops being right when artifacts can no longer be replaced by another job of the run.
+
 **Publish through `pypa/gh-action-pypi-publish` in the GitHub environment `pypi`, after the images and docs.** Images and docs must succeed first, because a PyPI version number cannot be reused. Only npm comes later (Publishing to npm).
 
 Stops being right when the images move to a second registry.

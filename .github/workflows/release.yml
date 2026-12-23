@@ -116,6 +116,13 @@ jobs:
       packages: write
     env:
       IMAGE_NAME: metrics-book-${{ matrix.image.name }}:${{ needs.check.outputs.sha }}-${{ matrix.platform.arch }}
+    # What each leg pushed, by name, so one leg does not overwrite another's.
+    # manifests signs these and nothing that only an artifact names.
+    outputs:
+      api_amd64: ${{ steps.push.outputs.api_amd64 }}
+      api_arm64: ${{ steps.push.outputs.api_arm64 }}
+      jobs_amd64: ${{ steps.push.outputs.jobs_amd64 }}
+      jobs_arm64: ${{ steps.push.outputs.jobs_arm64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,6 +167,7 @@ jobs:
       - id: push
         env:
           BUILD_DIGEST: ${{ steps.build.outputs.digest }}
+          OUTPUT: ${{ matrix.image.name }}_${{ matrix.platform.arch }}
         if: github.event_name == 'push'
         run: |
           pushed="$(docker push "$REGISTRY/$IMAGE_NAME")"
@@ -168,6 +176,7 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           test "$digest" = "$BUILD_DIGEST"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$OUTPUT=$digest" >> "$GITHUB_OUTPUT"
       - if: github.event_name == 'push'
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
@@ -222,10 +231,15 @@ jobs:
           NAME: ${{ matrix.image }}
           IMAGE: ${{ env.REGISTRY }}/metrics-book-${{ matrix.image }}
           VERSION: ${{ needs.check.outputs.version }}
+          AMD64: ${{ needs.images.outputs[format('{0}_amd64', matrix.image)] }}
+          ARM64: ${{ needs.images.outputs[format('{0}_arm64', matrix.image)] }}
         run: |
-          refs=()
-          for digest in digests/*; do refs+=("$IMAGE@sha256:$(basename "$digest")"); done
-          docker buildx imagetools create -t "$IMAGE:$VERSION" "${refs[@]}"
+          # Any job of the run can replace an artifact; only the images job
+          # sets its outputs. So both must name the same two digests.
+          [[ "$AMD64" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$ARM64" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(ls -A digests | sort)" = "$(printf '%s\n' "${AMD64#sha256:}" "${ARM64#sha256:}" | sort)"
+          docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
           manifest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
           [[ "$manifest" =~ ^sha256:[0-9a-f]{64}$ ]]
           cosign sign --yes "$IMAGE@$manifest"
@@ -254,6 +268,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    # The sha256 of each package, which the publishing jobs check the artifact by.
+    outputs:
+      wheel_sha256: ${{ steps.digests.outputs.wheel_sha256 }}
+      sdist_sha256: ${{ steps.digests.outputs.sdist_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -295,6 +313,13 @@ jobs:
           written=apps/cli/src/metrics_book/assets/core_images.json
           unzip -p "dist/metrics_book-$VERSION-py3-none-any.whl" metrics_book/assets/core_images.json | cmp - "$written"
           tar -xzOf "dist/metrics_book-$VERSION.tar.gz" "metrics_book-$VERSION/src/metrics_book/assets/core_images.json" | cmp - "$written"
+      - name: Record each package's digest for the publishing jobs
+        id: digests
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          echo "wheel_sha256=$(sha256sum "dist/metrics_book-$VERSION-py3-none-any.whl" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "sdist_sha256=$(sha256sum "dist/metrics_book-$VERSION.tar.gz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -367,6 +392,8 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
           SIGNED_API: ${{ needs.manifests.outputs.api }}
           SIGNED_JOBS: ${{ needs.manifests.outputs.jobs }}
+          WHEEL_SHA256: ${{ needs.wheel.outputs.wheel_sha256 }}
+          SDIST_SHA256: ${{ needs.wheel.outputs.sdist_sha256 }}
         run: |
           for name in api jobs; do
             ref="$(cat "core-images/$name")"
@@ -384,6 +411,9 @@ jobs:
           test "$(find dist -mindepth 1 | wc -l)" -eq 2
           test -f "$wheel"
           test -f "$sdist"
+          # Byte for byte what the wheel job built.
+          printf '%s  %s\n' "$WHEEL_SHA256" "$wheel" "$SDIST_SHA256" "$sdist" |
+            sha256sum --check --strict
           # The whole text is compared, so a second entry or key is refused too.
           expected="$(jq -n --arg api "$api" --arg jobs "$jobs" '{api: $api, jobs: $jobs}')"
           test "$(unzip -p "$wheel" metrics_book/assets/core_images.json)" = "$expected"
@@ -554,4 +584,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.check.outputs.version }}
-        run: gh release create "v$VERSION" --verify-tag --title "Metrics Book $VERSION" --notes-file out/notes.md dist/* "out/metrics-book-docs-$VERSION.tar.gz"
+          WHEEL_SHA256: ${{ needs.wheel.outputs.wheel_sha256 }}
+          SDIST_SHA256: ${{ needs.wheel.outputs.sdist_sha256 }}
+        run: |
+          # Exactly the wheel and the sdist the wheel job built, byte for byte.
+          test "$(find dist -type f | wc -l)" -eq 2
+          printf '%s  %s\n' \
+            "$WHEEL_SHA256" "dist/metrics_book-$VERSION-py3-none-any.whl" \
+            "$SDIST_SHA256" "dist/metrics_book-$VERSION.tar.gz" |
+            sha256sum --check --strict
+          gh release create "v$VERSION" --verify-tag --title "Metrics Book $VERSION" --notes-file out/notes.md dist/* "out/metrics-book-docs-$VERSION.tar.gz"

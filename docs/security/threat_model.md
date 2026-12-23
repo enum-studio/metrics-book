@@ -9607,13 +9607,17 @@ core design approval supplies no project recipient approval.
   - Shell code in an artifact. Its text is only read into quoted variables and
     must have the exact form of a reference; nothing from the wheel or the sdist
     is executed in the job that holds `id-token`.
+  - A wheel or sdist another job swapped in, with the right digests and other
+    code. `pypi` and `github-release` publish only files with the sha256 the
+    `wheel` job gave.
+  - A digest artifact another job replaced before signing. `manifests` signs
+    the digests the `images` job gives as outputs, after comparing them with
+    the artifacts.
 
-  The comparison covers this one file. It does not prove the rest of `dist`: a
-  job of the same run that replaced that artifact could change other files and
-  keep the right digests. It also trusts the registry's answer about the index
-  `manifests` just made, which is the digest that job signs. The GitHub release
-  attaches `dist` without a comparison of its own. The step is unproved until
-  the first tag run with it.
+  This does not cover the docs archive and release notes, hostile code in the
+  job that builds a thing or in its build dependencies, or the registry's answer
+  about the index `manifests` just made, which is the digest that job signs.
+  The steps are unproved until the first tag run with them.
 - Since 10 December 2026 the release also publishes `@metrics-book/client` and
   `@enum-studio/tokens` to npm (`docs/decisions/release.md`, Publishing to
   npm). No npm token exists: the `npm` job, on a tag push only and only while

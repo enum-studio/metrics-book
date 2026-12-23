@@ -228,6 +228,8 @@ def test_pypi_compares_the_core_images_before_it_publishes():
         "VERSION": "${{ needs.check.outputs.version }}",
         "SIGNED_API": "${{ needs.manifests.outputs.api }}",
         "SIGNED_JOBS": "${{ needs.manifests.outputs.jobs }}",
+        "WHEEL_SHA256": "${{ needs.wheel.outputs.wheel_sha256 }}",
+        "SDIST_SHA256": "${{ needs.wheel.outputs.sdist_sha256 }}",
     }
     lines = [line.strip() for line in step["run"].splitlines()]
     inside = "metrics_book/assets/core_images.json"
@@ -257,6 +259,70 @@ def test_the_job_that_publishes_to_pypi_executes_nothing_from_an_artifact():
     assert "${{" not in scripts[0]
     # `|| true` and the like would let a difference through.
     assert "||" not in scripts[0] and "set +e" not in scripts[0]
+
+
+def test_the_images_job_names_each_pushed_digest_by_image_and_platform() -> None:
+    images = JOBS["images"]
+    matrix = images["strategy"]["matrix"]
+    names = {
+        f"{image['name']}_{platform['arch']}"
+        for image in matrix["image"]
+        for platform in matrix["platform"]
+    }
+    assert images["outputs"] == {
+        name: f"${{{{ steps.push.outputs.{name} }}}}" for name in names
+    }
+    push = next(step for step in images["steps"] if step.get("id") == "push")
+    assert push["env"]["OUTPUT"] == (
+        "${{ matrix.image.name }}_${{ matrix.platform.arch }}"
+    )
+    assert 'echo "$OUTPUT=$digest" >> "$GITHUB_OUTPUT"' in push["run"]
+
+
+def test_manifests_signs_only_the_digests_the_images_job_pushed() -> None:
+    signing = next(
+        step
+        for step in JOBS["manifests"]["steps"]
+        if "cosign sign" in step.get("run", "")
+    )
+    for variable, arch in (("AMD64", "amd64"), ("ARM64", "arm64")):
+        assert signing["env"][variable] == (
+            f"${{{{ needs.images.outputs[format('{{0}}_{arch}', matrix.image)] }}}}"
+        )
+    run = signing["run"]
+    # The artifacts are compared before anything is made of them, and the index
+    # is made of the outputs, never of what an artifact names.
+    assert run.index('test "$(ls -A digests | sort)"') < run.index("imagetools create")
+    assert '"$IMAGE@$AMD64" "$IMAGE@$ARM64"' in run
+    assert "basename" not in run
+
+
+@pytest.mark.parametrize(
+    ("job", "publishes"),
+    [("pypi", "gh-action-pypi-publish"), ("github-release", "gh release create")],
+)
+def test_the_packages_are_published_only_as_the_wheel_job_built_them(
+    job: str, publishes: str
+) -> None:
+    assert JOBS["wheel"]["outputs"] == {
+        "wheel_sha256": "${{ steps.digests.outputs.wheel_sha256 }}",
+        "sdist_sha256": "${{ steps.digests.outputs.sdist_sha256 }}",
+    }
+    assert {"check", "wheel"} <= set(JOBS[job]["needs"])
+    steps_of = JOBS[job]["steps"]
+    check = next(s for s in steps_of if "sha256sum --check" in s.get("run", ""))
+    publish = next(
+        s for s in steps_of if publishes in s.get("uses", "") + s.get("run", "")
+    )
+    assert steps_of.index(check) <= steps_of.index(publish)
+    assert check["env"]["WHEEL_SHA256"] == "${{ needs.wheel.outputs.wheel_sha256 }}"
+    assert check["env"]["SDIST_SHA256"] == "${{ needs.wheel.outputs.sdist_sha256 }}"
+    run = check["run"]
+    # Exactly two: the publish takes whatever else lies there too.
+    assert re.search(r'test "\$\(find dist -(type f|mindepth 1) \| wc -l\)" -eq 2', run)
+    assert "sha256sum --check --strict" in run
+    if publish is check:
+        assert run.index("sha256sum --check --strict") < run.index(publishes)
 
 
 def test_npm_publishes_by_trusted_publishing_after_pypi():
