@@ -310,6 +310,10 @@ it.each([
     "/admin/access?tab=rules&show=invited",
   ],
   ["/admin/access?tab=invalid&show=invalid&q=", "/admin/access"],
+  [
+    "/admin/access?tab=actions&q=reader%40example.test",
+    "/admin/access?tab=actions",
+  ],
   // Every `q` goes, however often it is written or its name is encoded.
   [
     "/admin/access?q=reader%40example.test&tab=rules&q=other%40example.test",
