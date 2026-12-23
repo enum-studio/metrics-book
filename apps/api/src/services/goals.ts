@@ -757,7 +757,8 @@ export function createGoalsService(deps: {
          * row rules reads one query per window, so it reads its freshness and
          * the windows that do not depend on the so-far window first, and the
          * so-far windows once every batch's freshness is known. It never
-         * reads a window twice: at most 1 + 4 + 2 queries.
+         * reads a window twice: at most 1 + 4 + 2 queries,
+         * more only where goals cannot share one (`windowsOf`).
          */
         async function readBatches() {
           const firstRound = await together(

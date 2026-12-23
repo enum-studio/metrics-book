@@ -1479,7 +1479,7 @@ const MAX_NESTING = 400;
 /**
  * Reads the leaves of metrics and of measures as a query writes them. One
  * reader walks each definition once per context, whoever asks for it. With
- * `listing` a leaf also keeps the fields its conditions name, and the work is
+ * `listing` a leaf also keeps the models its conditions name, and the work is
  * drawn from the budget.
  */
 function leafReader(
@@ -1963,7 +1963,9 @@ function fieldModels(definition: Pick<ShowDataset, "models">) {
         const text = models
           .get(model)
           ?.fields.find((shown) => shown.name === of)?.definition;
-        for (const next of fieldsNamed([text ?? ""], models)) seen.add(next);
+        // Neither a word in quotes nor one in a comment is a field.
+        const source = scanWarningText(text ?? "").source.replace(/--.*/g, "");
+        for (const next of fieldsNamed([source], models)) seen.add(next);
       }
       found = all;
       // A name no model has is the caller's: there is no end of those.
@@ -2024,9 +2026,11 @@ function readMeasures(aql: string, budget: WorkBudget) {
     ([a], [b]) => a - b,
   );
   let around = "",
+    rest = "",
     at = 0;
   for (const [start, end] of cut) {
     around += `${source.slice(at, start)} `;
+    rest += `${aql.slice(at, start)} `;
     at = Math.max(at, end);
   }
   const measures = new Map<string, string[]>();
@@ -2051,6 +2055,8 @@ function readMeasures(aql: string, budget: WorkBudget) {
     })),
     /** Everything else, without what stands in quotes. */
     around: around + source.slice(at),
+    /** The same as written, without the semicolons that end it and its metrics. */
+    rest: (rest + aql.slice(at)).split(";").join(" "),
     explores,
   };
 }
@@ -2081,7 +2087,8 @@ export function queryLists(
   // `unappliedFields` says that a query this long is not checked.
   if (aql.length > WARNING_PLAN_MAX_CHARS) return undefined;
   try {
-    const { measures, metrics, around, explores } = readMeasures(aql, budget);
+    const read = readMeasures(aql, budget);
+    const { measures, metrics, around, explores } = read;
     const shared = fieldsNamed(
       [
         around,
@@ -2103,7 +2110,7 @@ export function queryLists(
     );
     // Without an explore no measure can be told from the rest.
     if (explores === 0) {
-      const ways = listsOf(aql);
+      const ways = listsOf(read.rest);
       return ways === undefined || mixedLists(ways)
         ? { kind: "unread", measures: [] }
         : undefined;
@@ -2112,8 +2119,9 @@ export function queryLists(
     const found = sharedLists(asked, listsOf, budget);
     // Which of several explores each measure is in is not read here, nor what
     // a query's own block of relationships makes of each measure's joins.
-    if (explores > 1 || /\brelationships\s*\{/.test(around))
-      return found || asked.length > 1
+    const ownJoins = /\brelationships\s*\{/.test(around);
+    if (explores > 1 || ownJoins)
+      return found || (ownJoins && asked.length > 1)
         ? { kind: "unread", measures: asked }
         : undefined;
     return found?.kind === "apart"

@@ -169,7 +169,7 @@ it("reads goals apart that one query would answer wrong, with the same answer", 
   expect([...fields]).toStrictEqual(["day"]);
 });
 
-it.each(["root_total", "right_total"])(
+it.each(["total_net", "right_total"])(
   "shows the other goals where no query answers %s right",
   async (metric) => {
     const { limiter } = slowLimiter();
@@ -180,17 +180,16 @@ it.each(["root_total", "right_total"])(
     const { goals, aqls } = service(1000, limiter, {
       date: "day",
       refused: {
-        metric: metric === "root_total" ? "total_net" : metric,
+        metric,
         code: "measure_counts_two_ways",
       },
     });
     const answer = await goals(caller, { year: 2026 });
     const flat = (tree: typeof answer.tree): typeof answer.tree =>
       tree.flatMap((each) => [each, ...flat(each.children)]);
-    const name = metric === "root_total" ? "total_net" : metric;
     const before = flat(whole.tree);
     for (const [at, goal] of flat(answer.tree).entries())
-      if (goal.metric.name === name)
+      if (goal.metric.name === metric)
         expect(goal).toMatchObject({
           so_far: null,
           unavailable: true,

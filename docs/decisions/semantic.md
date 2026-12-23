@@ -1365,11 +1365,12 @@ direct query runs, with `warnings_not_checked` naming the measure: a refusal
 would stop questions that are answered right today.
 
 The same warning comes where a query takes more than 500,000 steps to check, names
-a measure the api does not know, holds several explores or a `relationships` block of
-its own, or asks for measures without an explore.
+a measure the api does not know, holds such measures in one of several explores, has a
+`relationships` block of its own, or asks for measures without an explore.
 
-**A metric used as a filter is not looked at.** anfra answered `sales_to_date` right
-beside `rent > 1` in every case tried.
+**A metric used as a filter is not looked at.** anfra 0.28.0 answered
+`sales_to_date` right under `rent > 1` by shop, by town and in total, and `rent` under
+`sales_to_date > 1` by town. This was tried by hand; no test holds it.
 
 **A goal no query answers right** is shown without numbers, as unavailable with
 `measure_counts_two_ways`. The other goals keep theirs.

@@ -269,7 +269,10 @@ describe("measures kept apart", () => {
         measureGroups: () =>
           Promise.resolve((measures, narrowed) => {
             fields.push(narrowed);
-            return measures.map((each) => [each]);
+            // A measure is a metric under one of the page's windows.
+            return ["net_sales", "orders"]
+              .map((metric) => measures.filter((each) => each.includes(metric)))
+              .filter((group) => group.length > 0);
           }),
       },
     );

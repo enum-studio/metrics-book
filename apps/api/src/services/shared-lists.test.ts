@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ShowDataset, ShowField } from "../semantic/types.js";
 import type { DatasetJoins } from "./dataset-joins.js";
@@ -272,7 +272,23 @@ it("says so where an explore cannot be told from the rest", () => {
   expect(queryLists(shown, joins, pipe("unread, rent"), [])).toStrictEqual(
     none,
   );
-  expect(queryLists(shown, joins, pipe("rent, spend"), [])).toBeUndefined();
+  for (const end of ["", ";"])
+    expect(
+      queryLists(
+        shown,
+        joins,
+        `metric own = spend | where(ad_spend.shop == 'A'); ${pipe("rent, own")}${end}`,
+        [],
+      ),
+    ).toBeUndefined();
+  expect(
+    queryLists(
+      shown,
+      joins,
+      `${asked(["spend"], null)} ${asked(["rent"], null)}`,
+      [],
+    ),
+  ).toBeUndefined();
   // Which explore the filter is in decides, and that is not read.
   expect(
     queryLists(
@@ -295,19 +311,25 @@ it("says so where an explore cannot be told from the rest", () => {
 
 it("follows a dimension to the model it is taken from", () => {
   const shown = definition();
-  const taken = {
+  const taken = (definition: string) => ({
     ...shown,
     models: shown.models?.map((model) =>
       model.name === "ad_spend"
         ? {
             ...model,
-            fields: [...model.fields, field("town", "dimension", "shops.town")],
+            fields: [...model.fields, field("town", "dimension", definition)],
           }
         : model,
     ),
-  };
+  });
   const aql = asked(["rent", "sales_to_date"], "ad_spend.town == 'X'");
-  expect(queryLists(taken, joins, aql, [])?.kind).toBe("apart");
+  expect(queryLists(taken("shops.town"), joins, aql, [])?.kind).toBe("apart");
+  // A word in quotes or in a comment is no field.
+  for (const sql of [
+    "case when {{ #SOURCE.town }} = 'shops.town' then 1 end",
+    "{{ #SOURCE.town }} -- see shops.town",
+  ])
+    expect(queryLists(taken(sql), joins, aql, [])).toBeUndefined();
 });
 
 // Work, not time: the check runs on the event loop, on text a caller writes.
@@ -318,7 +340,7 @@ const long = (each: (at: number) => string, length = LONG) => {
   for (let at = 0; text.length < length; at++) text += each(at);
   return text;
 };
-const where = (at: number) => `(z | where(shops.a${String(at)} == 1)) + `;
+const without = (at: number) => `(z | of_all(shops.a${String(at)})) + `;
 it.each([
   [
     "many measures",
@@ -333,12 +355,12 @@ it.each([
     `metric a0 = rent; ${long((at) => `metric a${String(at + 1)} = a${String(at)} + rent; `)}explore { measures { a2000, a9 } }`,
   ],
   [
-    "one long word under many conditions",
-    `metric z = rent + ${"a".repeat(LONG / 2)}; explore { measures { x: ${long(where, LONG / 2)} 1, rent } }`,
+    "one long word under many exclusions",
+    `metric z = rent + ${"a".repeat(LONG / 2)}; explore { measures { x: ${long(without, LONG / 2)} 1, rent } }`,
   ],
   [
-    "one long pipe under many conditions",
-    `metric z = rent ${"| b".repeat(LONG / 6)}; explore { measures { x: ${long(where, LONG / 2)} 1, rent } }`,
+    "one long pipe under many exclusions",
+    `metric z = rent ${"| b".repeat(LONG / 6)}; explore { measures { x: ${long(without, LONG / 2)} 1, rent } }`,
   ],
   [
     "many fields left out one by one",
@@ -351,6 +373,15 @@ it.each([
 ])("charges %s for its text, and ends at the limit", (_, aql) => {
   let spent = 0;
   let largest = 0;
+  let scanned = 0;
+  const match = Object.getOwnPropertyDescriptor(String.prototype, "match")
+    ?.value as (this: string, pattern: unknown) => RegExpMatchArray | null;
+  const matching = vi
+    .spyOn(String.prototype, "match")
+    .mockImplementation(function (this: string, pattern) {
+      scanned += this.length;
+      return match.call(this, pattern);
+    });
   class Counted extends WorkBudget {
     override spend(steps: number) {
       spent += steps;
@@ -359,7 +390,14 @@ it.each([
     }
   }
   const limit = 500_000;
-  queryLists(definition(), joins, aql, [], new Counted(limit));
+  try {
+    queryLists(definition(), joins, aql, [], new Counted(limit));
+  } finally {
+    matching.mockRestore();
+  }
+  // Each text is split into words once, whatever the contexts it is read in.
+  expect(scanned).toBeLessThanOrEqual(3 * aql.length + 10_000);
+  expect(scanned).toBeLessThanOrEqual(spent + 10_000);
   expect(spent).toBeGreaterThanOrEqual(aql.length);
   expect(largest).toBeLessThanOrEqual(4 * aql.length);
   expect(spent).toBeLessThanOrEqual(limit + largest);
