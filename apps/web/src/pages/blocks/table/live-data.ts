@@ -20,7 +20,8 @@ export type LivePart = {
   origin: string;
   url: string;
   contract: string;
-  by: string;
+  /** The dimension its keys are of; without it, one figure for a tile. */
+  by?: string;
   columns: Readonly<Record<string, LivePartColumn>>;
 };
 
@@ -31,7 +32,7 @@ export type LivePage = {
   live_tagged?: readonly string[];
 };
 
-/** One `live` entry of a table: `from` is `<app>.<part>`. */
+/** One `live` entry of a table or a tile block: `from` is `<app>.<part>`. */
 export type LiveRef = { from: string; column: string };
 
 export type LiveValue = string | number | boolean | null;
@@ -53,7 +54,7 @@ const LIVE_TEXT = 200;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** A table's `live`, as `mb build` writes it. */
+/** A block's `live`, as `mb build` writes it. */
 export function liveRefs(value: unknown): LiveRef[] {
   if (value === undefined) return [];
   const entries: readonly unknown[] = Array.isArray(value) ? value : [value];
@@ -63,7 +64,7 @@ export function liveRefs(value: unknown): LiveRef[] {
       typeof entry["from"] !== "string" ||
       typeof entry["column"] !== "string"
     )
-      throw new Error("A table's live columns each name `from` and `column`.");
+      throw new Error("Live columns each name `from` and `column`.");
     return { from: entry["from"], column: entry["column"] };
   });
 }
