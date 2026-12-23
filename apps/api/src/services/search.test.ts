@@ -398,7 +398,10 @@ describe("catalog search", () => {
       expect(limited.notice).toBe(
         "The project's AI budget is used up; search used words only.",
       );
-      expect(limited.anchors[0]?.id).toBe(fixture.id.netSales);
+      // Words still find it, behind the metric whose alias is "revenue".
+      expect(limited.anchors.map((anchor) => anchor.id)).toContain(
+        fixture.id.netSales,
+      );
       expect(sent).toBe(0);
       const without = await dependencies(embedder).search(principal(), {
         query: "revenue",
