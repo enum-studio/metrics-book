@@ -359,6 +359,13 @@ it("says so where an explore cannot be told from the rest", () => {
         [],
       ),
     ).toBeUndefined();
+  // A comment before a line of code hides none of it.
+  const twice = "(sales_to_date + rent) | where(shops.shop == 'A')";
+  for (const text of [
+    `sales // metric day\n == ${twice}`,
+    `metric a // metric b\n= sales; ${twice}`,
+  ])
+    expect(queryLists(shown, joins, text, [])).toStrictEqual(none);
   expect(
     queryLists(
       shown,

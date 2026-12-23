@@ -2197,10 +2197,11 @@ function readMeasures(aql: string, budget: WorkBudget) {
       return {
         name: match[1] ?? "",
         range: [end - (match[2] ?? "").length, end] as [number, number],
+        whole: [match.index, end] as [number, number],
       };
     },
   );
-  const cut = [...own.map(({ range }) => range), ...measureRanges].sort(
+  const cut = [...own.map(({ whole }) => whole), ...measureRanges].sort(
     ([a], [b]) => a - b,
   );
   let around = "",
@@ -2234,10 +2235,7 @@ function readMeasures(aql: string, budget: WorkBudget) {
     /** Everything else, without what stands in quotes. */
     around: around + source.slice(at),
     /** The same as written, without its metrics and the semicolons that end them. */
-    rest: (rest + aql.slice(at))
-      .replace(/\bmetric\s+[a-zA-Z_]\w*\s*=/g, " ")
-      .split(";")
-      .join(" "),
+    rest: (rest + aql.slice(at)).split(";").join(" "),
     explores,
     /** Whether part of the query may be hidden from this reading. */
     hidden: endsElsewhere(aql, literals),
