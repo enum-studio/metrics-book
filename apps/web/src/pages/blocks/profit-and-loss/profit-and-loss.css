@@ -333,6 +333,10 @@
 .mb-pl-block[data-file] .mb-pl-frame {
   container-name: mb-pl-file;
 }
+/* Which months the Total covers may take a second line. */
+.mb-pl-block[data-file] thead [data-total] {
+  white-space: normal;
+}
 [data-compact] .mb-pl table {
   --mb-pl-change: 4.5rem;
   --mb-pl-share: 4.5rem;
