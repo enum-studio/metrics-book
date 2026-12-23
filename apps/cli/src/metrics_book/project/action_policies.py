@@ -70,6 +70,11 @@ EVERYONE_LINES = (
 _HELD_FIRST = re.compile(rf"{_HELD}\s*([<>])=?\s*{_ASKED}")
 # An assigned value compared by its order with anything, on either side.
 _ORDERED = re.compile(rf"{_HELD}\s*[<>]|[<>]=?\s*{_HELD}(?![\w.(\[])")
+# A person's value that a rule reads as a list. Cerbos refuses any other value there.
+_AS_LIST = re.compile(
+    rf"\bin\s+{_HELD}(?![\w.(\[])"
+    rf"|{_HELD}\s*(?:\[|\.\s*(?:all|exists|exists_one|filter|map)\s*\()"
+)
 # A column against text, where each text stands as its number in quotes. A value that
 # something is done to, by a call or a +, is not the column or the text itself.
 _COLUMN = r"(?<![\w.+])(?:R|request\.resource)\.attr\.row\.(\w+)(?![\w.(\[]|\s*\+)"
@@ -564,26 +569,34 @@ def refusal_proves(
     root: Path, path: Path, person: Mapping[str, Any], test: Mapping[str, Any]
 ) -> bool:
     """Whether a test refused by the policy says something of its rule. Cerbos also
-    refuses, whatever the rule says, where a value the rule reads is not there, or is
-    a list the rule compares by order."""
+    refuses, whatever the rule says, where a value the rule reads is not there, is a
+    list the rule compares by order, or is no list where the rule reads one."""
     if _mapping(test.get("expect")).get("by") != "policy" or test.get("missing"):
         return False
     held = _mapping(person.get("assigned"))
     roles = [str(each) for each in _items(person.get("roles"))]
     # The api sends no address of a service account.
     email = None if person.get("kind") == "service_account" else person.get("email")
-    ordered = {
-        name
-        for expression in _asked_of(root, path, roles)
-        for found in _ORDERED.finditer(_close_dots(_without_text(expression)))
-        for name in found.groups()
-        if name
-    }
+    asked = [_close_dots(_without_text(each)) for each in _asked_of(root, path, roles)]
+    ordered, listed = (
+        {
+            name
+            for expression in asked
+            for found in way.finditer(expression)
+            for name in found.groups()
+            if name
+        }
+        for way in (_ORDERED, _AS_LIST)
+    )
     for kind, name in values_read(root, path, roles):
         if kind != "assigned" or name in CORE_ATTRIBUTES - {"email"}:
             continue
         value = email if name == "email" else held.get(name)
-        if value is None or (name in ordered and isinstance(value, list)):
+        if (
+            value is None
+            or (name in ordered and isinstance(value, list))
+            or (name in listed and name != "email" and not isinstance(value, list))
+        ):
             return False
     return True
 

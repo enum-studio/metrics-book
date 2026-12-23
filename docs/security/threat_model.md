@@ -13305,10 +13305,12 @@ branch that may not be the author's own, so the project's files are taken as hos
   another type than its column or for a column without a known type, a field value of another
   type than its field, a missing, empty or extra row key and an unknown or extra metric are
   refused. A service account is asked without an address. A policy's refused side counts only
-  where every value it reads is there, and none it compares by order is a list.
+  where every value it reads is there, none it compares by order is a list, and each one it
+  reads as a list is one.
 - **What it does not show:** a row the person may not see, an assistant's door, and values that
   Postgres refuses after the yes, such as a number under a connection field's `min`. A
-  comparison by order through a variable or a call is not traced to a person's list. Whether a
+  comparison by order, or a reading as a list, through a variable, a call or brackets is not
+  traced to a person's value. Whether a
   timestamp column has a time zone is the author's word. A policy that
   reads neither a value nor a role still passes where its author tests only what they thought of.
 

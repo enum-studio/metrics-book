@@ -687,6 +687,36 @@ def test_a_list_compared_by_order_is_no_refused_side(example: Path, rule: str) -
     assert not proves(example, person(["500"]))
 
 
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "R.attr.row.country in P.attr.regions",
+        'P.attr.regions.exists(r, r == "DK")',
+        'request.principal.attr . regions[0] == "DK"',
+    ],
+)
+def test_no_list_where_a_rule_reads_one_is_no_refused_side(
+    example: Path, rule: str
+) -> None:
+    ruled(example, "R.attr.fields.amount <= 1000.0", rule)
+
+    def person(regions: object) -> dict[str, Any]:
+        assigned = {"markets": ["DK"], "regions": regions}
+        return {"roles": ["support"], "assigned": assigned}
+
+    assert proves(example, person(["DK"]))
+    assert not proves(example, person(5))
+    assert not proves(example, person("DK"))
+
+
+def test_a_text_a_rule_reads_by_a_call_still_proves_the_refused_side(
+    example: Path,
+) -> None:
+    ruled(example, "R.attr.fields.amount <= 1000.0", 'P.attr.region.startsWith("D")')
+    assigned = {"markets": ["DK"], "region": "DK"}
+    assert proves(example, {"roles": ["support"], "assigned": assigned})
+
+
 @pytest.mark.parametrize("value", [2**53, -(2**53)])
 def test_an_assigned_number_beyond_what_the_api_holds_is_refused(
     example: Path, value: int
