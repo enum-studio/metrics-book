@@ -1,7 +1,9 @@
 # Ask AI in search, 23 December 2026
 
-Status: proposed, 23 December 2026. Nothing is built. The choices at the end are the
-maintainer's. It is the second track on `feature/answers-in-search`, beside
+Status: proposed, 23 December 2026. Nothing is built. The maintainer has decided
+that it is built beside finding, that a project chooses Claude, OpenAI or Gemini,
+and that cost limits per project and per person are set from the app and the
+command line. The choices at the end are still open. It is the second track on `feature/answers-in-search`, beside
 [Each block says what it answers](2026-12-23-questions-on-blocks.md), called
 "finding" below.
 
@@ -29,8 +31,8 @@ connected agent gets data back. Ask AI sends definitions and the typed question,
 and the numbers go from the warehouse to the browser as on any page.
 
 It is not for anyone who works in Claude Code or with a connected agent. They have
-something better already. Ask AI is not offered to their sign-ins, gets no MCP tool
-and no `mb` command.
+something better already. Ask AI is not offered to their sign-ins and gets no MCP
+tool. `mb` sets its limits and cannot ask it anything.
 
 This is a small audience, and the maintainer's worry is right: most of what an
 assistant can do, a connected agent does better. So the scope below is narrow on
@@ -95,12 +97,12 @@ over question lines (T10 of finding) would do much of it for far less. What only
 Ask AI does is answer a question that no block answers, and say when the data
 cannot.
 
-**Size limit.** 2,000 lines of product code (api, web, CLI and SQL, without tests,
-docs and generated files), 3 routes, 1 table, 1 setting, 1 secret, no new
+**Size limit.** 3,000 lines of product code (api, web, CLI and SQL, without tests,
+docs and generated files), 5 routes, 2 tables, 1 setting, 1 new secret, no new
 dependency, no new container, no new block kind and no change to the page file.
 The embedding client with its settings, prices and usage is about 420 lines, so
-this is ample. If a step needs a change to the page format, the query service or a
-drawing, we stop and ask.
+this leaves room for three providers, the limits and their screen. If a step needs
+a change to the page format, the query service or a drawing, we stop and ask.
 
 **We stop, and remove the work from the branch,** when any of these holds:
 
@@ -247,9 +249,9 @@ accepts.
   read whose `pages` dependency answers that one block. That dependency is the
   only way `page-read.ts` gets a page, so it need not change.
 
-The three routes are `POST /api/v1/search/ask` (the question),
-`.../ask/read` (a selection) and `.../ask/{id}/rating` (Yes or No, from the person
-who asked).
+The routes are `POST /api/v1/search/ask` (the question), `.../ask/read` (a
+selection), `.../ask/{id}/rating` (Yes or No, from the person who asked), and
+`GET` and `PUT .../ask/limits` (decision 9).
 
 So both kinds of block are decided by Cerbos per query, narrowed by row rules, masked and written
 to `audit_event` (rules 4 and 5). No AQL or SQL comes from the model. A person can
@@ -273,47 +275,66 @@ the same question and no page gets it.
 
 ### 9. The provider, the key and the money
 
+The project chooses the provider and the model in git. The limits are not there.
+
 ```yaml
 # stack.yml
 ask_in_search:
-  provider: anthropic
+  provider: anthropic   # or openai, gemini
   model: claude-haiku-5-5
-  questions_per_person_per_day: 30
-  spend_per_day_micro_usd: 1000000
 ```
 
-| | |
-|---|---|
-| **Whose key** | the operator's own. `ANTHROPIC_API_KEY` in `core.yml`, `used_by: [api]`, `only_when: ask_in_search.provider`. Only its name is in the project (rule 12) |
-| **Host** | `https://api.anthropic.com/v1/messages`, fixed, through the guarded fetcher, one try, no redirect. It joins the named exceptions of `docs/security/agents.md` rule 4 |
-| **Deadline** | 20 seconds. The fetcher gets a deadline option as it has `maxBytes`; every other caller keeps 5 seconds. The change gets a security review |
-| **Model** | priced in code in integer micro-dollars, as embeddings are. A model without a price stops the api at start |
+| Provider | Host, fixed | Key | Default model |
+|---|---|---|---|
+| `anthropic` | `api.anthropic.com` | `ANTHROPIC_API_KEY`, new | `claude-haiku-5-5` |
+| `openai` | `api.openai.com` | `OPENAI_API_KEY`, as search has | `gpt-6-luna` |
+| `gemini` | `generativelanguage.googleapis.com` | `GEMINI_API_KEY`, as search has | chosen when it is built |
+
+- **The key is the operator's own.** It is declared in `core.yml`, reaches the api
+  only for the chosen provider, and only its name is in the project (rule 12). An
+  `only_when` in `core.yml` needs every condition to hold today. The two shared
+  keys need "search or Ask AI uses this provider".
+- **The call** goes through the guarded fetcher, one try, no redirect. It joins the
+  named exceptions of `docs/security/agents.md` rule 4.
+- **Deadline:** 20 seconds. The fetcher gets a deadline option as it has
+  `maxBytes`; every other caller keeps 5 seconds. The change gets a security
+  review.
+- **Models are priced in code** in integer micro-dollars, as embeddings are. A
+  model without a price stops the api at start.
+- **Measured with Claude only.** The other two are built to the same reply shape
+  and tested against stand-ins. The docs say so.
 
 `claude-haiku-5-5` costs USD 0.10 per million input tokens and USD 0.50 per million
 output tokens for requests up to 100,000 tokens, and five times that above it
-([model page](https://platform.claude.com/docs/en/models/haiku-5-5/overview), read
-23 December 2026). It supports structured output.
+([model page](https://platform.claude.com/docs/en/models/haiku-5-5/overview)).
+`gpt-6-luna` has the same base price
+([price page](https://developers.openai.com/api/docs/pricing)). Both read 23
+December 2026.
 
 **Cost.** The sample shop's list is about 30,000 to 40,000 tokens, so one question
 is about 4,000 micro-dollars, under half a US cent. This is an estimate: no paid
 call has been made.
 
-**Limits.**
+**Cost limits** are money, so they hold whatever model is chosen.
 
-| Limit | Default | Bounds | Who sets it |
-|---|---|---|---|
-| Questions per person and UTC day | 30 | 1 to 200 | the project, in `stack.yml` |
-| Spend per project and UTC day | USD 1 | USD 0.01 to 100 | the project |
-| Questions per person and minute | 5 | fixed | core |
-| Question length | 500 characters | fixed | core |
-| Output tokens | 2,000 | fixed | core |
+| Limit per UTC day | Default | Bounds |
+|---|---|---|
+| For each person | USD 0.10, about 25 questions | USD 0.01 to 10 |
+| For the project | USD 1 | USD 0.01 to 100 |
 
-The database holds the two daily limits: a call reserves its worst cost before it
-is sent, so parallel presses cannot pass them. The reservation becomes the real
-cost after. A billed call that fails is counted, as embeddings are. The month's
-spend, the number of questions and the share marked right are reported with the
-other ops numbers, and the spend can have a budget beside
-`embedding_month_micro_usd`.
+- **Set in the app or with `mb ask limits set`,** by a person who manages access,
+  with their own sign-in. Both follow the rule for access and curation: the command
+  needs an explicit write grant of at most one hour, each change is audited with
+  the value before and after, and an agent runs it only when a person tells it to.
+- **The screen** shows the two limits, the month's spend, the number of questions
+  and the share marked right. `mb ask limits show` prints the same.
+- **The database holds them.** Constraints hold the bounds, and a call reserves its
+  worst cost before it is sent, so parallel presses cannot pass a limit. The
+  reservation becomes the real cost after. A billed call that fails is counted, as
+  embeddings are.
+- **The month's spend** can have a budget beside `embedding_month_micro_usd`.
+- The core also fixes 5 questions per person and minute, 500 characters per
+  question and 2,000 output tokens.
 
 **What a person sees.** Search results stay on screen in every case.
 
@@ -321,23 +342,20 @@ other ops numbers, and the spend can have a budget beside
 |---|---|
 | Off, or not allowed for this person | nothing at all |
 | On, without a key | nothing; the admin's health view says so |
-| Their questions are used | "You have asked 30 questions today. Ask again tomorrow." |
-| The project's budget is used | "Today's budget for questions is used up." |
+| Their limit is used | "You have used your questions for today. Ask again tomorrow." |
+| The project's limit is used | "Today's budget for questions is used up." |
 | The provider is down or slow | "The assistant did not answer. Search still works." |
-
-One provider is built first. A second one is a small addition when a project needs
-it.
 
 ### 10. Off by default, and who may use it
 
-- **Without `ask_in_search` in `stack.yml`** the three routes answer 404, `/me`
+- **Without `ask_in_search` in `stack.yml`** its routes answer 404, `/me`
   carries no new field, the web app draws nothing and asks nothing, the api
   container gets no key, and no outbound call exists.
 - **Turning it on also needs a policy.** A Cerbos resource `ask_in_search`, action
   `use`, in the project's `access/policies/`. Without one nobody may, and
   `mb check` says so.
-- **Only a person's own browser session,** and never a service account, a
-  connector, `mb`, an export renderer or an admin viewing as someone else.
+- **Asking is only from a person's own browser session,** never a service account,
+  a connector, `mb`, an export renderer or an admin viewing as someone else.
 - **Never with anonymous access.** The api refuses to start with both, as it does
   for a search provider.
 - **The assistant ceiling.** The apps work gives connected assistants a ceiling
@@ -359,17 +377,21 @@ the only reply the api reads is the shape in decision 5.
 | Kept | Holds | For how long |
 |---|---|---|
 | `ask_in_search_use` | time, request, person, provider, model, tokens, cost, outcome, whole or part, Yes or No, duration | 90 days, purged by the retention job |
+| `ask_in_search_limit` | the two limits, who set them and when | until changed |
 | `audit_event` | the ask itself (`action: ask`, its outcome), and each query as for a page | as today |
 
 **The question's text is not stored or logged,** by us. A search that finds nothing
 is still counted as today (`search_miss`), without a person.
 
-The provider gets the question and the list. Anthropic deletes API inputs and
-outputs within 30 days by default, keeps flagged ones for up to 2 years, and does
-not train on them without permission
-([retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention),
-[commercial policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data),
-read 23 December 2026). A typed question can hold a name. The line under the
+The chosen provider gets the question and the list.
+
+| Provider | What it says it keeps |
+|---|---|
+| Anthropic | deletes API inputs and outputs within 30 days by default, keeps flagged ones up to 2 years, no training without permission ([retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention), [policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)) |
+| OpenAI | no training by default, abuse logs up to 30 days; we send `store: false` ([data controls](https://developers.openai.com/api/docs/guides/your-data)) |
+| Google | paid tier: content not used to improve its products ([price page](https://ai.google.dev/gemini-api/docs/pricing)). Retention is read before Gemini is built |
+
+All read 23 December 2026. A typed question can hold a name. The line under the
 button says where it goes: "Your question and the names of pages and metrics go to
 Anthropic. No figures do."
 
@@ -395,6 +417,7 @@ Edited when this is built, not now.
 | `docs/decisions/pages.md`, "A report says what it is for" | "no report text goes to an embedding provider" | unchanged, plus: "Ask AI, when a project turns it on, sends page titles, block titles and block questions to that project's model provider. A page's `about` rows are not sent." |
 | `docs/security/agents.md` rule 4, and the same list in `AGENTS.md` | "fixed-host embeddings" | "fixed-host embeddings, fixed-host model requests for Ask AI" |
 | `AGENTS.md` rule 8 | "Money the stack spends (embeddings)" | "(embeddings, Ask AI)" |
+| `AGENTS.md` rule 14 and `docs/security/agents.md`, "Production" | "The access and curation exception" | covers Ask AI's limits too |
 | `docs/security/threat_model.md`, B6 | fixed-host embeddings among the outbound requests | a bullet for the model request: what it holds, what it never holds, the key and the deadline |
 | `docs/decisions/ask_in_search.md` | none | the decisions above, each with when it stops being right |
 
@@ -402,15 +425,16 @@ Edited when this is built, not now.
 
 - Follow-up questions, or any memory of earlier ones.
 - Text written by the model, including explanations of why a number moved.
-- A second provider, a local model or a model the project hosts.
+- A fourth provider, a local model or a model the project hosts.
+- A limit for one named person. Every person has the same one.
 - Personal stored blocks.
 - New kinds of block, files or visuals.
 - An MCP tool, an `mb` command or any use by an agent.
 
 ## Security
 
-The change adds an outbound call, a secret, three routes, a table, a Cerbos
-resource and an option on the guarded fetcher. It gets a security review and a
+The change adds an outbound call, a secret, five routes, two tables, a Cerbos
+resource, a write through the app and `mb`, and an option on the guarded fetcher. It gets a security review and a
 threat model entry. Tests named `*_security_test` must show, on real Postgres with
 a recording stand-in for the provider:
 
@@ -430,7 +454,9 @@ a recording stand-in for the provider:
 7. The read route refuses what `/api/v1/query` refuses, applies row rules and
    masks, takes only the four kinds, and audits every query.
 8. Both daily limits hold under parallel requests, and a failed billed call is
-   counted in whole micro-dollars.
+   counted in whole micro-dollars. Only a person who manages access changes a
+   limit, from `mb` only with a write grant; every change is audited, and a value
+   outside the bounds is refused by the database.
 9. The question's text is in no log line, error, audit row or table.
 10. The longer deadline is the model call's alone.
 
@@ -451,8 +477,8 @@ without a chat model is reported beside it: words, and meaning search if T10 is
 measured. If Ask AI is not clearly ahead on the questions a block answers, and the
 new blocks are not right, we stop.
 
-A person runs step 0 with their own key. About 60 to 100 questions at under half a
-cent each is under USD 1.
+Step 0 is measured with Claude, on a key the maintainer provides and no agent
+reads. About 60 to 100 questions at under half a cent each is under USD 1.
 
 **Before it ships:**
 
@@ -469,14 +495,15 @@ cent each is under USD 1.
 | Step | Holds | Check |
 |---|---|---|
 | **0. Measure** | the list, the reply shape, the builder, the provider call, run from a test harness | the bar above. Stop here if it fails |
-| **1. Api** | setting, key, policy, limits, table, the three routes | the security tests; security review |
-| **2. App** | the button and the answer on the search page | web tests, pictures at four widths, light and dark |
+| **1. Api** | setting, keys, policy, limits, tables, routes, the OpenAI and Gemini providers | the security tests; security review |
+| **2. App and `mb`** | the button and the answer on the search page, the limits screen, `mb ask limits` | web and CLI tests, pictures at four widths, light and dark |
 | **3. Words** | the decision file, the documents in decision 13, the guide, the changelog | |
 
 Step 0 needs the fixture and the list of blocks from finding.
 
 **Files of its own:** `apps/api/src/ask/`, `apps/api/src/rest/ask-in-search.ts`,
-`apps/web/src/search/ask/`, one migration with its down file.
+`apps/web/src/search/ask/`, its settings screen, `commands/ask.py`, one migration
+with its down file.
 
 **Small changes to shared files:** the wiring in `main.ts` and `app.ts`, the field
 on `/me`, the deadline option in `guarded-fetch.ts`, the schema and audit words,
@@ -501,8 +528,8 @@ The maintainer's, after the coordinator's review.
 
 | | Choice | Recommended |
 |---|---|---|
-| C1 | Build it at all | Build step 0 only. Go on if it passes the bar, else drop it and keep finding and the connector |
-| C2 | Provider and model | Anthropic, `claude-haiku-5-5`, because the trial ran on Claude. `gpt-6-luna` costs the same per token ([price page](https://developers.openai.com/api/docs/pricing), 23 December 2026) and a project may hold an OpenAI key for search already; it has not been tried |
+| C1 | The bar in "Acceptance", and dropping the work if step 0 misses it | yes. Finding and the connector stay either way |
+| C2 | One limit for every person, in money | yes. A limit for one named person comes when somebody needs it |
 | C3 | May page titles, block titles and questions, metric and field texts and the typed question go to that provider? | yes, when the project turns it on. No figure goes |
 | C4 | May the model write words the person reads? | no. It loses some friendliness and removes invented figures, links and advice |
 | C5 | Keeping a new block | copy it for a pull request; store nothing |
