@@ -1508,6 +1508,8 @@ type LeavesFound = {
    * model connects them, so a filter on that one counts too.
    */
   listed: Set<string>;
+  /** The models whose fields its conditions compare. */
+  compared: Set<string>;
 };
 
 /**
@@ -1522,6 +1524,13 @@ const endsElsewhere = (text: string, literals: readonly [number, number][]) =>
     ([start, end]) =>
       !/^(?:'[^'\\$\r\n]*'|"[^"\\$\r\n]*")$/.test(text.slice(start, end)),
   );
+
+/**
+ * Whether a date in brackets holds a quote or a comment sign, which anfra takes
+ * for part of the date. Each stretch is read once, however many open.
+ */
+const hidesInDate = (text: string) =>
+  [...text.matchAll(/@\([^)]*/g)].some(([date]) => /['"]|\/[/*]/.test(date));
 
 /** Brackets deeper than this are not read. */
 const MAX_NESTING = 400;
@@ -1644,6 +1653,7 @@ function leafReader(
     unknown: false,
     joinsUnknown: false,
     listed: new Set(),
+    compared: new Set(),
   });
   /** Found so far, which a walk under way records for its word. */
   let recording = nothing();
@@ -1696,8 +1706,7 @@ function leafReader(
       const hidden =
         long ||
         endsElsewhere(text, literals) ||
-        // anfra takes anything up to the bracket for part of a date.
-        /@\([^)]*(?:['"]|\/[/*])/.test(text) ||
+        hidesInDate(text) ||
         // Statements and explore blocks are not read.
         /[;{}]|::|(?<![=!<>])=(?!=)/.test(source) ||
         // A space beside the dot of a field would hide its model.
@@ -1899,6 +1908,7 @@ function leafReader(
     recording.unknown ||= found.unknown;
     recording.joinsUnknown ||= found.joinsUnknown;
     for (const model of found.listed) recording.listed.add(model);
+    for (const model of found.compared) recording.compared.add(model);
   };
   /** `context` with the models whose fields these conditions name, for `listing`. */
   const narrowed = (
@@ -2053,6 +2063,7 @@ function leafReader(
   ) => {
     if (!listing) {
       const all = fieldsIn(tokens, ranges);
+      for (const model of all.fields.keys()) recording.compared.add(model);
       if (all.rows) {
         list(all.fields);
         for (const field of all.fields.values())
@@ -2474,7 +2485,7 @@ export function filterCheck(
   const readMetric = (metric: string) => {
     let known = read.get(metric);
     if (!known) {
-      const { unknown, leaves, listed } = reader.metric(metric);
+      const { unknown, leaves, listed, compared } = reader.metric(metric);
       const excluded = new Set<string>();
       for (const leaf of leaves.values()) {
         budget.spend(1 + leaf.excluded.size);
@@ -2483,7 +2494,12 @@ export function filterCheck(
       known = {
         leaves: unknown ? undefined : [...leaves.values()],
         excluded,
-        acrossModels: listed.size > 1,
+        acrossModels:
+          listed.size > 1 ||
+          narrowsList(listed, compared, [
+            { relationships, uncatalogued },
+            ...leaves.values(),
+          ]),
         answers: new Map(),
       };
       read.set(metric, known);
@@ -2517,6 +2533,79 @@ export function filterCheck(
     }
     return reached;
   };
+  const towardsMany = new Map<Joins["relationships"], Joins["relationships"]>();
+  /** The same joins, each carrying a filter from the one side to the many alone. */
+  const oneWay = (joins: Joins["relationships"]) => {
+    let known = towardsMany.get(joins);
+    if (!known) {
+      budget.spend(joins.length);
+      known = joins.map((join) => ({
+        ...join,
+        cardinality: "many_to_one",
+        direction: "one_way",
+      }));
+      towardsMany.set(joins, known);
+    }
+    return known;
+  };
+  const widened = new Map<
+    Joins["relationships"],
+    Map<Joins["uncatalogued"], Joins["relationships"]>
+  >();
+  /**
+   * The same joins with those the catalog leaves out open both ways, which is
+   * more than anfra carries: what a filter does not reach even so, it does not
+   * reach.
+   */
+  const openBothWays = ({ relationships, uncatalogued }: Joins) => {
+    const known =
+      widened.get(relationships) ??
+      new Map<Joins["uncatalogued"], Joins["relationships"]>();
+    widened.set(relationships, known);
+    let all = known.get(uncatalogued);
+    if (!all) {
+      budget.spend(relationships.length + uncatalogued.length);
+      const open = uncatalogued.filter(({ active }) => active);
+      all = open.length
+        ? [
+            ...relationships,
+            ...open.map(({ name, models: [from, to] }) => ({
+              name,
+              from: { model: from, field: "" },
+              to: { model: to, field: "" },
+              cardinality: "many_to_one" as const,
+              active: true,
+              direction: "two_way" as const,
+            })),
+          ]
+        : relationships;
+      known.set(uncatalogued, all);
+    }
+    return all;
+  };
+  /**
+   * Whether a condition on one of `compared` narrows a list by one of `listed`
+   * from another model. anfra then reads the list from rows that connect the
+   * two, so a filter on those counts as well. It does so where the condition
+   * comes to the list back across a join, from many rows to one.
+   */
+  const narrowsList = (
+    listed: ReadonlySet<string>,
+    compared: ReadonlySet<string>,
+    states: readonly Joins[],
+  ) => {
+    for (const list of listed)
+      for (const from of compared) {
+        if (from === list) continue;
+        for (const joins of states)
+          if (
+            !reachable(from, oneWay(joins.relationships)).has(list) &&
+            reachable(from, openBothWays(joins)).has(list)
+          )
+            return true;
+      }
+    return false;
+  };
   /** Whether a filter on `field` of `source` reaches `leaf` under these joins. */
   const under = (
     leaf: ReachLeaf,
@@ -2529,20 +2618,10 @@ export function filterCheck(
     const open = uncatalogued.filter(({ active }) => active);
     if (!open.some(({ models }) => models.some((each) => reached.has(each))))
       return !excluded && reached.has(leaf.model);
-    // Open both ways is more than anfra carries: what the filter does not
-    // reach even so, it does not reach.
-    const widened = [
-      ...relationships,
-      ...open.map(({ models: [from, to] }) => ({
-        from: { model: from, field: "" },
-        to: { model: to, field: "" },
-        cardinality: "many_to_one" as const,
-        active: true,
-        direction: "two_way" as const,
-      })),
-    ];
-    const widest = reachableModels(widened, source);
-    budget.spend(widest.size * widened.length);
+    const widest = reachable(
+      source,
+      openBothWays({ relationships, uncatalogued }),
+    );
     return widest.has(leaf.model) ? undefined : false;
   };
   const answer = (leaves: ReachLeaf[], source: string, field: string) => {

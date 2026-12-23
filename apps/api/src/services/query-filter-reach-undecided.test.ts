@@ -665,6 +665,69 @@ describe("a ratio of ratios", () => {
   });
 });
 
+describe("a list that a condition outside it narrows", () => {
+  // Orders and returns share days and rates. A condition on the rates comes to
+  // the days back through the returns, and anfra then lists the days from the
+  // orders, so a filter on those counts.
+  const join = (
+    from: string,
+    to: string,
+    direction: "one_way" | "two_way",
+  ): RelationshipAnswer => ({
+    from: { model: from, field: "date_id" },
+    to: { model: to, field: "date_id" },
+    cardinality: "many_to_one",
+    active: true,
+    direction,
+  });
+  const reaches = (
+    definition: string,
+    direction: "one_way" | "two_way",
+    open: UncataloguedJoinState[] = [],
+  ) =>
+    filterReaches(
+      shown({
+        m: definition,
+        daily: "unique(dates.month) | select(a: returns.cost) | avg(a)",
+      }),
+      [
+        join("orders", "dates", "one_way"),
+        join("orders", "rates", "one_way"),
+        join("returns", "rates", "one_way"),
+        join("returns", "dates", direction),
+      ],
+      dimensions,
+      "m",
+      "orders.channel",
+      open,
+    );
+
+  it.each([
+    "daily | where(rates.rate > 1)",
+    "(daily) | where(rates.rate > 1)",
+    "where(daily, rates.rate > 1)",
+    "unique(dates.month) | select(a: returns.cost) | avg(a) | where(rates.rate > 1)",
+  ])("is undecided across a join that leads back: %s", (definition) => {
+    expect(reaches(definition, "two_way")).toBeUndefined();
+    expect(reaches(definition, "one_way")).toBe(false);
+  });
+
+  it("is undecided across a join the catalog leaves out", () => {
+    const open: UncataloguedJoinState[] = [
+      { name: "open_on", models: ["rates", "dates"], active: true },
+    ];
+    const definition = "daily | where(rates.rate > 1)";
+    expect(reaches(definition, "one_way", open)).toBeUndefined();
+  });
+
+  it("is decided without a condition, and without a list", () => {
+    expect(reaches("daily", "two_way")).toBe(false);
+    expect(reaches("returns.cost | where(rates.rate > 1)", "two_way")).toBe(
+      false,
+    );
+  });
+});
+
 describe("the work of one check", () => {
   /** Counts what a check spends, and still stops at its limit. */
   class Counted extends WorkBudget {
