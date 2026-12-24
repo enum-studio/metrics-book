@@ -32,6 +32,7 @@ import { createActionService } from "./actions.js";
 import type { QueryService } from "./query.js";
 import { createRateLimiter, type RateLimiter } from "./rate-limit.js";
 import { createRecordStore } from "./record-store.js";
+import { ServiceError } from "./service-error.js";
 
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const database = syncDatabase();
@@ -92,22 +93,56 @@ const connections = [
 /** The rows the row rule lets anybody see now, and whether they can be read. */
 const visible = new Set<string>();
 let unread = false;
+/** What the rows are called, and how the reads of that go. */
+const called = new Map<string, string>();
+let naming: "clear" | "masked" | "denied" | "away" = "clear";
+const namesAsked: (readonly string[])[] = [];
+const named = (keys: readonly string[]) => {
+  namesAsked.push(keys);
+  if (naming === "away") return Promise.reject(new Error("the engine is away"));
+  if (naming === "denied")
+    return Promise.reject(
+      new ServiceError(403, "masked_field_denied", "It is withheld."),
+    );
+  const mask = naming === "masked";
+  return Promise.resolve({
+    has_more: false,
+    next_cursor: null,
+    columns: [
+      { name: "row_key", semantic_type: "text" },
+      { name: "c0", semantic_type: "text" },
+    ],
+    masked_fields: mask ? [{ field: "c0", tag: "pii", mask: "sha256" }] : [],
+    result: {
+      fields: ["row_key", "c0"],
+      records: keys.flatMap((key) => {
+        const name = called.get(key);
+        return name === undefined ? [] : [[key, mask ? "h4sh" : name]];
+      }),
+    },
+  });
+};
 const queryDataset = (
   _: Principal,
-  { input }: { input: { filters: { values: readonly string[] }[] } },
+  {
+    aql,
+    input,
+  }: { aql: string; input: { filters: { values: readonly string[] }[] } },
 ) =>
-  unread
-    ? Promise.reject(new Error("the engine is away"))
-    : Promise.resolve({
-        has_more: false,
-        next_cursor: null,
-        result: {
-          fields: ["entity_key"],
-          records: (input.filters[0]?.values ?? [])
-            .filter((key) => visible.has(key))
-            .map((key) => [key]),
-        },
-      });
+  aql.includes("c0:")
+    ? named(input.filters[0]?.values ?? [])
+    : unread
+      ? Promise.reject(new Error("the engine is away"))
+      : Promise.resolve({
+          has_more: false,
+          next_cursor: null,
+          result: {
+            fields: ["entity_key"],
+            records: (input.filters[0]?.values ?? [])
+              .filter((key) => visible.has(key))
+              .map((key) => [key]),
+          },
+        });
 const serviceOf = (
   declared: CatalogAction[],
   by = authorizer,
@@ -266,6 +301,10 @@ beforeEach(async () => {
   visible.clear();
   for (const key of [KEY, "p-1", "p-2"]) visible.add(key);
   unread = false;
+  called.clear();
+  called.set(KEY, "Ada Example").set("p-1", "Bo Example");
+  naming = "clear";
+  namesAsked.length = 0;
 });
 afterEach(async () => {
   await migrator.query(
@@ -859,4 +898,67 @@ it("reads each of the two lists through its own index", async () => {
     await session.query("rollback");
     session.release(true);
   }
+});
+
+/** The same actions, on tenants whose pages say what each is called. */
+const withNames = appOf(
+  actions.map((action) =>
+    action.entity === undefined
+      ? action
+      : {
+          ...action,
+          entity_label: { dimension: "tenants.name", datasets: ["sales"] },
+        },
+  ),
+);
+
+it("names the rows of a page in one read, and never one they no longer see", async () => {
+  const cookie = await somebody();
+  for (const key of [KEY, "p-1", "p-2"]) await send(cookie, "send_task", key);
+  await send(cookie, "move_tenant");
+  visible.delete("p-1");
+  const { sends, text } = await list(cookie, "", withNames);
+  const ada = {
+    label: `Tenant ${KEY}`,
+    visible: true,
+    key: KEY,
+    name: "Ada Example",
+  };
+  expect(sends.map(({ on }) => on)).toEqual([
+    ada,
+    // The data has no name for it.
+    { label: "Tenant p-2", visible: true },
+    { label: HIDDEN_ROW, visible: false, unnamed: "hidden" },
+    ada,
+  ]);
+  expect(text).not.toContain("Bo Example");
+  expect(namesAsked).toHaveLength(1);
+  expect([...(namesAsked[0] ?? [])].sort()).toEqual([KEY, "p-2"].sort());
+});
+
+it.each(["masked", "denied"] as const)(
+  "says that a %s name is hidden, and gives nothing of it",
+  async (how) => {
+    const cookie = await somebody();
+    await send(cookie);
+    naming = how;
+    const { sends, text } = await list(cookie, "", withNames);
+    expect(sends[0]?.on).toEqual({
+      label: `Tenant ${KEY}`,
+      visible: true,
+      name_hidden: true,
+    });
+    for (const value of ["Ada Example", "h4sh"])
+      expect(text).not.toContain(value);
+  },
+);
+
+it("keeps a line without its name where the names could not be read", async () => {
+  const cookie = await somebody();
+  await send(cookie);
+  naming = "away";
+  const { status, sends } = await list(cookie, "", withNames);
+  expect(status).toBe(200);
+  expect(sends[0]?.on).toEqual({ label: `Tenant ${KEY}`, visible: true });
+  expect(sends[0]?.opens).toBe(true);
 });

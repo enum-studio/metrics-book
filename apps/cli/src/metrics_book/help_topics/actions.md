@@ -79,8 +79,10 @@ custom or drawn block sends is not checked there.
 fields start from, `fill: {hold_order: {comment: owner}}`, by action, then field, a column
 as `columns` names it. It is for an action with a handler that a row offers, and for one on
 an app's operation; the rules for columns and values are those under "An operation of your
-own app" below. A handler's action names no policy tags, so a tagged column is refused and
-left out of the panel. An action that sends one operation, writes a record or starts from
+own app" below. A column with a policy tag never fills a field of a handler's action, whatever
+its `unmask` says: a filled value is kept with the send and in backups for good, and a value
+under `from_row` is deleted when the send ends. List the column there instead.
+An action that sends one operation, writes a record or starts from
 nothing has no `fill`. Where the person changes a filled value, the panel says under that
 field what it started from and what stands there now, such as `100 to 120`.
 
@@ -91,6 +93,38 @@ the warning: nothing is wrong with it, and no key turns the warning off.
 A button has room for 28 characters. A longer `label` is cut with dots on the page, and
 `mb check` warns (`actions.label_long`). Say what the button does, such as `Create
 product`, and put the rest in `summary:`.
+
+## What the row is called
+
+Whoever confirms an action reads what it is for: the row's name first and its key beside it,
+such as `For Purchase order 7 (7)`. The panel, our dialog for an app's page, an HTML report or
+a `custom` block, and the page Sent all say it. The panel's title holds the name alone, with
+the key on the line below. An action on an app's operation has it where the
+operation names an `entity`. There is no key for it: the name is the `label:` of the entity's
+page, as `entity_label` in `mb page list --json` gives it, else the one `label:` that the tables
+with `rows: <the entity>` have. `mb check` warns where no block has one (`actions.row_unnamed`)
+and where two differ (`actions.row_names_differ`): write `label:` on the entity's page.
+
+- The api reads the name as the person, under their row rules and masks. A key they may not see
+  is answered as a missing action, before anybody is asked.
+- A key that no row has, such as of a thing made in an app a moment ago, goes on with the key
+  alone and "Not in our data yet, so check the number" (`row.name.not_in_data`). When the row
+  has arrived with a name before the press, nothing is sent and the refusal shows the name
+  (`actions.row_changed`). Sent keeps the key
+  with "Not in our data when this was sent", also after the next load.
+- It stays a missing action, in the same words as a row that is not theirs, where a row rule is
+  on any dataset of the `entity`, or nobody can tell whether one is. So it does for an action
+  that needs the row: one with `from_row`, or with a policy that reads columns of it
+  (`decide_on: {row: [...]}`). A read that failed, and row rules that are not published yet, say
+  "try again".
+- Where the name is masked for them it says "name hidden from you" beside the key. A row without
+  a name, or an operation without `entity`, shows the key alone.
+- `mb actions show NAME --entity-key KEY` and `mb actions run --dry-run` give `row.name` and a
+  `digest`. An action with `confirm: true` is refused without that digest
+  (`actions.row_unconfirmed`), as are values of the row (below), and any action is refused with
+  one from before the row was renamed (`actions.row_changed`). Both say the name as it is now:
+  show it to the person, and run it again with `--confirm-row` only when they say that it is the
+  one they mean. An action that does not ask to confirm runs without a digest.
 
 ## The line above the button
 
@@ -641,6 +675,7 @@ nothing of a total, and the read of the row and the question are audited.
 | In the answer (`data`) | What it says |
 |---|---|
 | `allowed` | `false` where no value could pass: you cannot do this, or not on this row, or nothing is left of a total |
+| `deletes` | `true` where it deletes, and absent otherwise: a press is refused without the `confirm` that `mb actions run --dry-run` gives |
 | `limits` | conditions that must all hold, each `{subject, op, value, unit}`. `subject` is `fields.<name>`, `row.<column>` or `totals.<name>`, a running total with the press in it |
 | `more_rules` | others apply that cannot be said exactly, so a press may still be refused |
 | `fields` | each number with a most, with its `unit`: `per_press` (of a list, its largest value that what is left still takes), `left` and which of the two is `tighter`. `left` is `{total, op, value, within, per}`: what the running total over it still takes now, the least where several do; `per` is `person` for your own total and `everyone` for one that all share |
@@ -723,10 +758,12 @@ person who asked also sees each call of a handler in `run`, with `write`, `start
 **What was sent.** `mb actions sent` lists your own sends, newest first, and the page Sent shows
 the same. They are never deleted. An administrator also sees everyone's, with who sent each:
 `mb actions sent --everyone`. The row a send was about is named only while you may run the action
-on it and see its key. Otherwise the list says "A row you can no longer see", or, where the action
+on it and see its key. Then `on.label` holds its key, and `on.name` what it is called, where
+something names these rows. Otherwise the list says "A row you can no longer see", or, where the action
 is another one now, "The action has changed since, so its row is not named", which the page puts
 as "No longer known". With `--json`, `on.unnamed` says why as `hidden`, `changed` or `unread`. No
-field holds the key. What was typed is in no list, and a handler's own sentence is there for 24
+field holds the key. The name shown on the page Sent is today's, looked up for whoever reads it;
+the key is what was sent, and the audit keeps the key alone. What was typed is in no list, and a handler's own sentence is there for 24
 hours, for whoever asked. The page is in the navigation of whoever may run an action that sends,
 or has sent something before. An administrator who may read everyone's has it as soon as the
 project has an action that sends, and with no sends of their own it opens on everyone's. Each read
@@ -785,8 +822,8 @@ of an app in `apps/` (`mb help apps`, "A write that matters").
   rounded on the way. A number fills as the row holds it, so a percentage fills as its ratio:
   a cell that shows 12.3% fills 0.123. A column with a policy tag, dimension or metric, fills
   only where the operation's `unmask` names every one of its tags and the person sees them in
-  the clear; a tag added by a later run counts too, and the field then opens empty. The values
-  are taken when the panel opens. `mb check`
+  the clear; a tag added by a later run counts too, and the field then opens empty. A filled
+  value is kept with the send and in backups for good, also a tagged one. The values are taken when the panel opens. `mb check`
   and `mb build` refuse an action not in `actions` or that no row can offer, such as an
   operation with no `entity`, a field the action does not declare, a
   `bool`, a `number` fed by something not numeric, and a column that is live, a change, a
@@ -847,6 +884,7 @@ def run(action, call):
 |---|---|
 | `action.fields` | what the person typed |
 | `action.entity_key` | the row's key, `None` for an action that starts from no row |
+| `action.row["products.product_name"]` | a column of the row under `from_row`, read by the api at the press ("What our data says of the row" below) |
 | `action.person` | `id`, `email` and `roles` of who asked; `email` may be `None` |
 | `action.id` | this run's own id, for a service that takes an idempotency key |
 | `call(operation, path=, query=, json= or form=, expect=)` | one operation under `uses`. `path` fills every `{name}` of its path. `expect` lists the refusals you reckon with |
@@ -885,7 +923,7 @@ out of every answer before the handler reads it. It prints nothing: a `print` fa
 **Not built yet.** `action.again`, `action.state`, `action.chain_id`,
 `action.fail(..., resume=True)`, `action.save` and `.file` on an answer say so in the
 handler's test and at a run, with what to do instead. `mb check` says the same of the
-keys `steps`, `reads`, `saves` and `rows`, a field's `current` and `options_from`, the
+keys `steps`, `saves` and `rows`, a field's `options_from`, the
 field types `list` and `row` and a result of type `file`.
 
 **Another row is not reached by its key.** `{entity_key}` in a path takes only the key of
@@ -960,6 +998,100 @@ refused, which is never run. After `action.fail` the sentence is the same for th
 look there: only `failed` gives back what was held. A response with a 3xx ends the run, as it
 does when it is sent: the sender follows no redirect.
 
+## What our data says of the row
+
+If the person may change it, it is a field; if it must be what our data says, the api reads it.
+
+```yaml
+# actions/list_product.yml
+label: List in shop
+does: update
+entity: products.product_id
+fields:
+  - {name: note, type: text, max: 200}
+from_row: [products.product_name, products.supplier_sku]
+target: {connection: shop, handler: list_product}
+uses: [update_product]
+roles: [buyer]
+```
+
+```python
+# handlers/list_product.py
+def run(action, call):
+    made = call(
+        "update_product",
+        path={"id": action.entity_key},
+        json={
+            "title": action.row["products.product_name"],
+            "sku": action.row["products.supplier_sku"],
+        },
+    )
+    return action.done() if made.ok else action.fail("The shop did not take it.")
+```
+
+`from_row` lists up to 20 dimensions of the model of `entity`, each as
+`<model>.<dimension>`. No metrics. It is for an action with a handler that starts from a row:
+not a `create`, not an app's operation, not a record. The model needs one dimension with
+`primary_key: true`. A dimension computed from the current time, such as the minutes since an
+order, cannot be used: at the press it reads otherwise than it did when shown, so every press
+is `actions.row_changed`.
+
+| In `action.row` | It holds |
+|---|---|
+| a text | the text |
+| a number | its exact decimal text, such as `"120.50"`: write `Decimal(action.row["products.price"])` to compute |
+| a date | `"2026-01-31"`; a time as every read gives it |
+| a bool | `True` or `False` |
+| an empty value | `None` |
+
+**These values leave for an outside service,** so these hold:
+
+- **The api reads them itself, at the press,** as the person: their row rules and masks hold,
+  and a row they may not see is not found. No request can give one.
+- **The person confirms every value, and the row's name.** `mb actions show NAME --entity-key KEY` and
+  `mb actions run --dry-run` print each one, when it was read, and a `digest`. A press without
+  the digest is refused (`actions.row_unconfirmed`), and so is one where the api now reads
+  something else (`actions.row_changed`). Both print the values as they are now. Send the digest
+  back with `--confirm-row`, only when the person says that these values may leave. The action
+  panel lists them under "Also sent from this row" and asks to confirm. A press from an app's
+  page, an HTML report or a `custom` block shows them in our own dialog, the same one that
+  asks about the action. Where a value changed since, both show it as `1,249.5 to 1,399` in its
+  row. A number whose dimension has a `format` is written with it, unless that would round what
+  is sent. A repeat of
+  a press carries the same digest: another one, or none, is `actions.press_reused`.
+- **A value with a NUL character cannot be sent.** The read before the press refuses the row
+  and names the column (`actions.row_unsendable`).
+- **A column the person sees masked refuses the press** and is named (`actions.row_held`). It is
+  never sent empty and never as a hash. On a screen the refusal reads "This needs the price, which
+  is hidden from you", with the dimension's label; the API gives name and label under `columns`.
+- **A column with a policy tag is refused by `mb check`** (`actions.from_row_tagged`) unless the
+  action says `unmask: [<tag>]`. Then it leaves for whoever sees it in the clear, and refuses the
+  press for everybody else. A tag that is added later refuses it at the press. No app may list
+  an action with `unmask` (`actions.unmask_in_app`): its page is told what the handler gives back.
+
+The values are in no audit row, log or backup, and are deleted when the send ends. What the
+handler gives back is kept as any result is, for 24 hours, so do not give back what it was
+given. An action with `policy` or `within` is asked about again before it leaves: a column that
+is now masked, or has a new tag, ends the send. The values are those the person confirmed.
+
+A policy hears nothing of `from_row`: list a column under `decide_on.row` too where a rule needs
+it. A column under `from_row` cannot also fill a field of the same action in a table's `fill`
+(`actions.from_row_filled`). `unmask` is for `from_row` alone: `fill` takes no tagged column of
+such an action.
+
+A test gives each column under `row`, by its name without the model, and `null` for an empty one:
+
+```yaml
+# tests/actions/list_product.yml
+- name: it goes with our own title
+  row: {key: "1001", product_name: Red mug, supplier_sku: RM-1}
+  responses: [{operation: update_product, json: {}}]
+  expect:
+    requests:
+      - {operation: update_product, path: {id: "1001"}, json: {title: Red mug, sku: RM-1}}
+    result: {}
+```
+
 ## What comes back
 
 A handler gives back up to 20 named values: `text` (with `max`), `number`, `bool`, `date`,
@@ -984,6 +1116,7 @@ The api refuses a delete that is not confirmed (`actions.unconfirmed`), through 
 This holds for an action with `does: delete` and for any that has a `DELETE` among `uses`.
 The refusal says what goes and gives a `confirm` value for exactly those values: show the
 person the text, and only when they say yes send the same request with it
-(`mb actions run --confirm`). `--dry-run` gives the value too. `mb check` refuses a delete
+(`mb actions run --confirm`). Where the row has a name, the text says it, and the same request
+carries its digest too (`--confirm-row`). `--dry-run` gives both. `mb check` refuses a delete
 with `confirm: false` (`actions.delete_unconfirmed`) and a `DELETE` that leaves `confirm`
 out (`actions.confirm_required`).

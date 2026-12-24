@@ -141,6 +141,22 @@ it.each([
     { app: { permissions: ["see_orders"] } },
   ],
   ["the page offers them no such action", { actions: [] }],
+  [
+    "the action is on another entity than the rows",
+    { actions: [{ ...APPROVE, entity: "partners.partner_id" }] },
+  ],
+  [
+    "an action that sends elsewhere is on another entity",
+    {
+      actions: [
+        {
+          ...APPROVE,
+          entity: "partners.partner_id",
+          target: { connection: "crm", handler: "approve_order" },
+        },
+      ],
+    },
+  ],
 ])("draws no button while %s", async (_, given) => {
   await show(given);
   expect(rows()).toHaveLength(2);

@@ -18,6 +18,7 @@ import {
   UNREAD,
   withOwnBounds,
 } from "../access/plan-limits.js";
+import { shownRow } from "./action-row-shown.js";
 import type { Cap } from "./action-totals.js";
 import {
   cannotRun,
@@ -60,6 +61,11 @@ export const actionLimits = z.object({
   done: z.string().optional(),
   /** False where no value could pass: this person cannot do it, or not on this row. */
   allowed: z.boolean(),
+  /**
+   * It deletes, so a press is refused without `confirm`, which a dry run gives for the
+   * very values. Absent where it does not.
+   */
+  deletes: z.literal(true).optional(),
   /** All of them must hold. */
   limits: z.array(shownLimit),
   /** There are rules that `limits` does not say. */
@@ -98,6 +104,12 @@ export const actionLimits = z.object({
   presses_per: per.optional(),
   /** The same in one line, for a screen and the command line. */
   text: z.string(),
+  /**
+   * Beside a named row alone: its `name`, where something names these rows, and what a
+   * press sends of the row itself (the action's `from_row`). Show the name and every
+   * value before the press, and send `digest` with it.
+   */
+  row: shownRow.optional(),
 });
 export type ActionLimits = z.infer<typeof actionLimits>;
 type ShownLimit = z.infer<typeof shownLimit>;

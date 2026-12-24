@@ -3484,6 +3484,13 @@ export const actionSend = pgTable(
     requestedAttributes: jsonb("requested_attributes"),
     /** What each number the policy decided on counted at the press, by field. */
     decidedUnits: jsonb("decided_units"),
+    /** The digest of the row's values the person confirmed (`from_row`). */
+    rowDigest: text("row_digest"),
+    /**
+     * The row was not in our data at the press, and the person was shown so. No name
+     * was known then, and none is given afterwards.
+     */
+    rowNotInData: boolean("row_not_in_data").notNull().default(false),
     /**
      * What it did at the service, kept once it ended: the record it is read from
      * goes after a day. Null before that, and where nothing was left to read.
@@ -3624,6 +3631,27 @@ export const actionSendResult = pgTable(
     check(
       "action_send_result_shape_check",
       sql`(${t.result} is null or (jsonb_typeof(${t.result}) = 'object' and octet_length(${t.result}::text) <= 2097152)) and (${t.run} is null or (jsonb_typeof(${t.run}) = 'object' and octet_length(${t.run}::text) <= 524288))`,
+    ),
+  ],
+);
+
+/**
+ * What the api read of the row for an action with `from_row`, by column, for its
+ * handler. A trigger deletes it when the send ends, whatever its end, and backups
+ * leave its rows out.
+ */
+export const actionSendRow = pgTable(
+  "action_send_row",
+  {
+    sendId: uuid("send_id")
+      .primaryKey()
+      .references(() => actionSend.id, { onDelete: "cascade" }),
+    columns: jsonb("columns").notNull(),
+  },
+  (t) => [
+    check(
+      "action_send_row_columns_check",
+      sql`jsonb_typeof(${t.columns}) = 'object' and ${t.columns} <> '{}'::jsonb and octet_length(${t.columns}::text) <= 32768`,
     ),
   ],
 );

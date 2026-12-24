@@ -854,7 +854,7 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    audit writes and a recorded job, then direct the reverse proxy to the recovered
    loopback API and resume scheduled jobs.
 
-The dump excludes `query_execution`, all three `query_result*` tables,
+The dump excludes `action_send_result`, `action_send_row`, `query_execution`, all three `query_result*` tables,
 `report_preview`, `session`, `verification`, `oauth_access_token`,
 `oauth_refresh_token`, `device_code`, `jwks`, `access_impersonation`,
 `sync_caller`, `password_credential` and `password_link` data.

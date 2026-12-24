@@ -76,8 +76,8 @@ roles: [buyer]
 | `does:` | Starts from | What the core does for it |
 |---|---|---|
 | `create` | nothing; a table shows it above its rows | no row to check, so `within` holds a field to the values the person was given, as row rules do for a read |
-| `read` | a row, or nothing | may use only operations that read; shows the answer, which may be a `table` of at most 1,000 rows and 64 KiB; kept 24 hours, as every result. No confirm from our own screens; from a drawing or an app's frame it asks, since what is typed leaves the stack |
-| `update` | a row | a field with `current: products.price` starts with today's value, and the confirm dialog shows "100 to 120" |
+| `read` | a row, or nothing | may use only operations that read; shows the answer, which may be a `table` of at most 1,000 rows and 64 KiB; kept 24 hours, as every result. No confirm from our own screens, unless it has `from_row`; from a drawing or an app's frame it asks, since what is typed leaves the stack |
+| `update` | a row | a table's `fill` starts a field with a value of the row, for a handler's action too. `from_row` gives the handler what our data says, and the person confirms it (R1) |
 | `delete` | a row | always asks first, and names what goes. The api refuses one that does not carry the confirmation of those exact values, so the command line asks too. The same holds for any action that has a `DELETE` among `uses` |
 
 - **Left out, the core works it out.** An action on a record creates, changes or hides,
@@ -95,8 +95,10 @@ roles: [buyer]
 - **Two new kinds of field:** `list`, for several choices, and `row`, for picking a row of a
   dimension the person may read. `options_from` fills a choice from a `read` action, so a list
   of categories is the service's own.
-- **An update may meet another's change.** The api reads that value itself, never from
-  the browser. The handler gets it beside the new one, and can stop when the service has a third.
+- **An update may meet another's change.** The handler gets what our data says through
+  `from_row`, read by the api and never by the browser, and can stop when the service has another
+  value. A field's own `current:` was planned for this and is dropped: `fill` shows today's value
+  in the field, and `from_row` hands over the one that must not be typed.
 - **Several rows at once,** in round 3: `rows: 50` lets a person tick up to 50 rows and confirm once.
   Each row has its own check, audit row and result, and one that fails stops no other.
 
@@ -123,6 +125,12 @@ roles: [support]
 decide_on: {fields: [amount], row: [orders.status, orders.country]}
 policy: refund
 ```
+
+**What the handler is given is another list.** If the person may change it, it is a field; if it must be what our data says, the api reads it.
+`from_row: [products.product_name]` names columns for the handler, and Cerbos is told nothing of
+them. A policy that needs a column says it in `decide_on.row`, also where both name the same one.
+Here a masked column is not left out: it refuses the press, since a handler could not tell an empty
+value from a hidden one.
 
 ### R2. An action may bring a policy of its own
 
@@ -156,7 +164,7 @@ resourcePolicy:
   policy, with the values, before anything is queued. Both must say yes.
 - **Asked again before it is sent.** A send may wait up to ten minutes, and a handler longer.
   For an action with `policy:` or `within`, the sender waits for a release: the api reads the
-  row again, asks `submit` again and gives a grant of 30 seconds. So an order that closed
+  row again, asks `submit` again, asks whether each column under `from_row` may still leave, and gives a grant of 30 seconds. So an order that closed
   meanwhile is not refunded. Every other action keeps the database's check of suspension
   and roles, which now also compares the assigned values.
 - **So a policy can only narrow** what `roles:` gives, and a mistake in one file opens no
@@ -173,7 +181,8 @@ resourcePolicy:
   with the line.
 - **One press sends once.** Each press carries an id the screen made when it showed the action.
   A second request with the same id, from the same person and with the same values, answers with
-  the first send and queues nothing. With other values it is refused. Without this, a browser
+  the first send and queues nothing. With other values, or another digest of the row's
+  values, it is refused. Without this, a browser
   that repeats a request after a lost answer would refund twice. The id is unique in the
   database, and `mb` and assistants send one too. `mb actions run` makes one and prints it, and
   `--press-id` asks again after a lost answer. A send without an id is refused.
@@ -536,6 +545,7 @@ signature was refused, or the call was. An agent can act on each.
 |---|---|---|
 | `actions.no_button` | no screen has a button for an action | warned, with the line to add |
 | `actions.label_long` | an action's `label` is over 28 characters, so its button cuts it | warned |
+| `actions.row_unnamed`, `actions.row_names_differ` | nothing names the rows an action starts from, or two tables name them differently, so whoever confirms it reads the key alone | warned, with the `label:` to write on the entity's page |
 | `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused. No `mb upgrade` step: `mb check` refused it before, under `actions.confirm_required` |
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
 | `actions.invalid` | a field with `within` that is not `required: true`, since leaving it out would get past the limit | refused. The api refuses a press without the field too, as `actions.field_required` |
@@ -551,6 +561,9 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.policy_placeholder` | a policy still has the sentence `mb access policies new` wrote | warned; refused where an action with `roles: everyone` names it |
 | `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |
 | `actions.unknown_app`, `actions.unknown_operation` | the target names an app or an operation that no file has | refused, with the nearest |
+| `actions.from_row_tagged` | a column under `from_row` has a policy tag that `unmask` does not name | refused, also by `mb build` |
+| `actions.unmask_in_app` | an app lists an action with `unmask` | refused, also by `mb build` and by the api's start |
+| `actions.from_row_filled` | the same column is under `from_row` and in a table's `fill` for the action | refused |
 | `actions.app_unlisted` | the app's file has `actions:` and leaves this one out | refused |
 | `actions.secret_undeclared` | an action targets an app whose signing key is not in `secrets.yml` | refused, with the lines to add |
 | `connections.auth_unknown` | a method we lack | refused, with the nearest and `script` |
@@ -571,6 +584,7 @@ signature was refused, or the call was. An agent can act on each.
 | A refusal tells what the person may not see | a masked column is missing from the question, and an action the person may not `run` answers as one that does not exist |
 | The values reach a log | Cerbos's decision log is off (R4); the audit row names the fields and the policy, not the values |
 | A `read` is used to send data out | it asks when a frame starts it, and uses only operations that read |
+| Warehouse data is sent to a service unseen | the api reads the row as the person, a masked column refuses, a tagged one needs `unmask` in a reviewed file, and the press carries the digest of the values the person was shown |
 | The rule was true at the click and is not now | a fresh decision before the send (R2) |
 | A handler learns a secret or a token | it runs in another process and is answered with the values taken out, also in encoded form |
 | A script sends its secret elsewhere | review, as for a pipeline; it holds one connection's secrets; an unreviewed one never meets a live secret on an agent's machine (S6) |
@@ -585,9 +599,9 @@ On Track A of the apps spec, on `feature/apps`. Each gets a security review.
 
 | Step | Needs | What | Proof |
 |---|---|---|---|
-| **A1** | | with the handlers: `uses`, `reads`, `query`, `client_credentials`, `jwt`, several connections, values with line breaks, `mb connections add`, `test`, `check`, `authorize` and a `refresh_token` that stays the same, `action.person` | each method against a fake service that checks it; a token on another host; a secret with line breaks through all three providers; no secret or token in an answer, a log or a handler, in any encoding |
+| **A1** | | with the handlers: `uses`, `reads: true` on an operation, `query`, `client_credentials`, `jwt`, several connections, values with line breaks, `mb connections add`, `test`, `check`, `authorize` and a `refresh_token` that stays the same, `action.person` | each method against a fake service that checks it; a token on another host; a secret with line breaks through all three providers; no secret or token in an answer, a log or a handler, in any encoding |
 | **A2** | A1 | with the results: `does`, creating and reading without a row, `within`, `table` results, the api's check of a delete's confirmation | a migration, since a send needs a row's key today; a `read` cannot reach an operation that writes; an unscoped one is refused |
-| **A3** | A2 | with the screens: `current`, `list`, `row`, `options_from` | a value changed since it was shown |
+| **A3** | A2 | with the screens: `list`, `row`, `options_from` | a value under `from_row` changed since it was shown |
 | **A4** | A1 | `script`, and sending a file on | a script sees no other connection's secret and cannot change the host, method or path |
 | **A5** | A2 | `decide_on`, `policy`, `submit`, the release before sending, `roles: everyone`, `mb actions can`, the decision log; numbers as assigned values, `totals`, the filter shown (R6) | no typed value, column or email in any container's log; a row, a role or a market changed between click and send; a missing column refuses; an action without `policy:` decides as before; two presses at once for the last of a total, one from the browser and one from an assistant; the filter shown and the answer to `submit` agree on both sides of the limit |
 | **A6** | A1 | a `refresh_token` that changes, and its table | two runs refreshing at once; a lost answer; a dropped session; a restore; a second environment; no token in a real dump |

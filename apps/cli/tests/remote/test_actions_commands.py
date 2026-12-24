@@ -48,6 +48,7 @@ def test_actions_list_reads_local_declarations(
         (["--entity-key", "p1", "--record-id", "123"], "body"),
         (["--record-id", "123", "--hide", "--field", "text=x"], "body"),
         (["--record-id", "123", "--field", "text=x", "--confirm", "abc"], "body"),
+        (["--record-id", "123", "--field", "text=x", "--confirm-row", "a"], "body"),
     ],
 )
 def test_actions_rejects_ambiguous_input(
@@ -562,3 +563,252 @@ def test_show_needs_a_sign_in_and_no_grant() -> None:
     )
     assert result.exit_code == 1, result.stdout
     assert json.loads(result.stdout)["refusals"][0]["code"] == "auth.missing"
+
+
+ROW = {
+    "read_at": "2026-12-24T10:00:00.000Z",
+    "digest": "d" * 64,
+    "columns": [
+        {"name": "products.title", "value": "Mug \x1b[31m", "type": "text"},
+        {"name": "products.price", "value": "120.50", "type": "number"},
+        {"name": "products.note", "value": None, "type": "text"},
+    ],
+}
+
+
+@pytest.mark.parametrize("code", ["row_unconfirmed", "row_changed"])
+def test_a_run_shows_what_would_leave_and_sends_it_only_when_confirmed(
+    code: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from metrics_book.commands import actions
+    from metrics_book.remote.results import remote_refusal
+
+    class Unconfirmed(Server):
+        def call(self, operation_id: str, **request: object) -> object:
+            body = request["body"]
+            assert isinstance(body, dict)
+            if body.get("row_digest") == ROW["digest"]:
+                return super().call(operation_id, **request)
+            raise remote_refusal(
+                409,
+                {
+                    "error": f"actions.{code}",
+                    "message": "Nothing was sent.",
+                    "field": "row_digest",
+                    "value": None,
+                    "rule": "the person confirms the values",
+                    "suggestion": "Show them.",
+                    "row": ROW,
+                },
+            )
+
+    server = Unconfirmed()
+    given = ["send_task", "--entity-key", "p1"]
+    document = run(monkeypatch, server, *given)
+    details = document["details"]
+    assert isinstance(details, dict) and details["row"] == ROW
+    refusals = document["refusals"]
+    assert isinstance(refusals, list)
+    assert refusals[0]["code"] == f"actions.{code}"
+    assert f"--confirm-row {ROW['digest']}" in refusals[0]["suggestion"]
+    assert server.bodies == []
+
+    monkeypatch.setattr(actions, "remote_client", lambda url: server)
+    told = CliRunner().invoke(app, ["actions", "run", *given])
+    assert told.exit_code != 0
+    # What the row holds is shown whole, and cannot steer the terminal.
+    for line in (
+        r'products.title: "Mug \u001b[31m"',
+        'products.price: "120.50"',
+        "products.note: null",
+        "read at 2026-12-24T10:00:00.000Z",
+    ):
+        assert line in told.output
+    assert "\x1b" not in told.output
+
+    run(monkeypatch, server, *given, "--confirm-row", "d" * 64)
+    assert server.bodies[0]["row_digest"] == ROW["digest"]
+
+
+def test_show_prints_the_values_a_press_would_send(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from metrics_book.commands import actions
+
+    answer = {**LIMITS, "row": ROW}
+    monkeypatch.setattr(
+        actions,
+        "remote_client",
+        lambda url: SimpleNamespace(
+            call=lambda operation_id, **request: SimpleNamespace(
+                status_code=200, data=answer, request_id=None
+            )
+        ),
+    )
+    given = ["actions", "show", "refund", "--entity-key", "1001"]
+    shown = CliRunner().invoke(app, given)
+    assert 'products.price: "120.50"' in shown.stdout
+    assert "\x1b" not in shown.stdout
+    document = json.loads(CliRunner().invoke(app, [*given, "--json"]).stdout)
+    assert document["data"]["row"] == ROW
+    # Whoever reads the text can confirm: the digest is there to send back.
+    assert f"--confirm-row {ROW['digest']}" in shown.stdout
+
+
+def test_a_dry_run_in_text_prints_the_row_a_value_a_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from metrics_book.commands import actions
+
+    answer = {"status": "dry_run", "record": None, "row": ROW}
+    monkeypatch.setattr(
+        actions,
+        "remote_client",
+        lambda url: SimpleNamespace(
+            call=lambda operation_id, **request: SimpleNamespace(
+                status_code=200, data=answer, request_id=None
+            )
+        ),
+    )
+    given = ["actions", "run", "send_task", "--entity-key", "p1", "--dry-run"]
+    told = CliRunner().invoke(app, given)
+    assert told.exit_code == 0
+    assert '"status": "dry_run"' in told.stdout
+    assert r'products.title: "Mug \u001b[31m"' in told.stdout
+    assert f"--confirm-row {ROW['digest']}" in told.stdout
+    # The row stands once, as lines and not as escaped JSON.
+    assert '"columns"' not in told.stdout
+    assert "\x1b" not in told.stdout
+    document = json.loads(CliRunner().invoke(app, [*given, "--json"]).stdout)
+    assert document["data"]["row"] == ROW
+
+
+NAME = {"dimension": "products.title", "text": "Mug \x1b[31m", "hidden": False}
+NAMED = {**ROW, "columns": [], "name": NAME}
+NOT_YET = {**NAMED, "name": {**NAME, "text": None, "not_in_data": True}}
+
+
+@pytest.mark.parametrize(
+    ("row", "said"),
+    [
+        (NAMED, r'For "Mug \u001b[31m" (1001)'),
+        (
+            {**NAMED, "name": {**NAME, "text": None, "hidden": True}},
+            "For 1001, name hidden from you",
+        ),
+        ({**ROW, "name": NAME}, r'For "Mug \u001b[31m" (1001)'),
+        (NOT_YET, "For 1001\nNot in our data yet, so check the number\n"),
+    ],
+)
+def test_show_says_what_the_row_is_called(
+    row: dict[str, object], said: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from metrics_book.commands import actions
+
+    monkeypatch.setattr(
+        actions,
+        "remote_client",
+        lambda url: SimpleNamespace(
+            call=lambda operation_id, **request: SimpleNamespace(
+                status_code=200, data={**LIMITS, "row": row}, request_id=None
+            )
+        ),
+    )
+    given = ["actions", "show", "refund", "--entity-key", "1001"]
+    shown = CliRunner().invoke(app, given)
+    assert said in shown.stdout
+    assert "\x1b" not in shown.stdout
+    assert f"--confirm-row {ROW['digest']}" in shown.stdout
+    document = json.loads(CliRunner().invoke(app, [*given, "--json"]).stdout)
+    assert document["data"]["row"] == row
+
+
+@pytest.mark.parametrize(
+    ("code", "value", "asks"),
+    [
+        ("row_unconfirmed", None, "--confirm-row"),
+        ("row_changed", None, "--confirm-row"),
+        ("unconfirmed", "c" * 64, f"--confirm {'c' * 64} --confirm-row"),
+    ],
+)
+def test_a_run_says_the_name_it_was_refused_under(
+    code: str, value: str | None, asks: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from metrics_book.commands import actions
+    from metrics_book.remote.results import remote_refusal
+
+    class Renamed(Server):
+        def call(self, operation_id: str, **request: object) -> object:
+            raise remote_refusal(
+                409,
+                {
+                    "error": f"actions.{code}",
+                    "message": "Nothing was sent.",
+                    "field": "row_digest",
+                    "value": value,
+                    "rule": "the name as it is now",
+                    "suggestion": "Show it.",
+                    "row": NAMED,
+                },
+            )
+
+    server = Renamed()
+    given = ["send_task", "--entity-key", "p1"]
+    refusals = run(monkeypatch, server, *given)["refusals"]
+    assert isinstance(refusals, list)
+    assert f"{asks} {ROW['digest']}" in refusals[0]["suggestion"]
+    monkeypatch.setattr(actions, "remote_client", lambda url: server)
+    told = CliRunner().invoke(app, ["actions", "run", *given])
+    assert r'For "Mug \u001b[31m" (p1)' in told.output
+    assert "This would be sent of the row" not in told.output
+
+
+def test_a_run_and_a_dry_run_say_that_the_row_is_not_in_the_data_yet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from metrics_book.commands import actions
+    from metrics_book.remote.results import remote_refusal
+
+    said = "For p1\nNot in our data yet, so check the number"
+
+    class Missing(Server):
+        def call(self, operation_id: str, **request: object) -> object:
+            if request["parameters"] == {"dry_run": "true"}:
+                return SimpleNamespace(
+                    status_code=200,
+                    data={"status": "dry_run", "record": None, "row": NOT_YET},
+                    request_id=None,
+                )
+            raise remote_refusal(
+                409,
+                {
+                    "error": "actions.row_unconfirmed",
+                    "message": "Nothing was sent.",
+                    "field": "row_digest",
+                    "value": None,
+                    "rule": "the row as it was shown",
+                    "suggestion": "Show it.",
+                    "row": NOT_YET,
+                },
+            )
+
+    server = Missing()
+    given = ["send_task", "--entity-key", "p1"]
+    refusals = run(monkeypatch, server, *given)["refusals"]
+    assert isinstance(refusals, list)
+    suggestion = refusals[0]["suggestion"]
+    assert "that it is not in our data yet so they check the number" in suggestion
+    assert f"--confirm-row {ROW['digest']}" in suggestion
+    monkeypatch.setattr(actions, "remote_client", lambda url: server)
+    assert said in CliRunner().invoke(app, ["actions", "run", *given]).output
+    dry = CliRunner().invoke(app, ["actions", "run", *given, "--dry-run"])
+    assert said in dry.stdout
+    assert "while it is not in our data" in dry.stdout

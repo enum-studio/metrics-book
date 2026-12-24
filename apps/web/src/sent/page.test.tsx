@@ -182,6 +182,21 @@ it("says of a row whose action has changed only that it is no longer known", asy
   expect(cells().map((row) => row[2])).toEqual(["No longer known", HIDDEN]);
 });
 
+it("says of a key that no row had only that, and asks nobody to check it", async () => {
+  await openAt(
+    "/sent",
+    seeded([
+      sent("a", {
+        on: { label: "Order PO-1042", visible: true, not_in_data: true },
+      }),
+    ]),
+  );
+  expect(cells().map((row) => row[2])).toEqual([
+    "Order PO-1042 Not in our data when this was sent",
+  ]);
+  expect(main()).not.toContain("check the number");
+});
+
 /** A person who may read everyone's, with these sends of their own and one of another's. */
 const watching =
   (mine: Sent[], mayRead = true) =>
@@ -451,4 +466,27 @@ it("asks again while a send waits, seldom, and not for several pages", () => {
   expect(after(new ApiError(403, "forbidden", "No."), page("sending"))).toBe(
     false,
   );
+});
+
+it("names the row first and its key beside it, and says where the name is hidden", async () => {
+  await openAt(
+    "/sent",
+    seeded([
+      sent("a", {
+        on: {
+          label: "Order 7",
+          visible: true,
+          name: "Purchase order 7",
+          key: "7",
+        },
+      }),
+      sent("b", { on: { label: "Order 8", visible: true, name_hidden: true } }),
+      sent("c", { on: { label: "Order 9", visible: true } }),
+    ]),
+  );
+  expect(cells().map((row) => row[2])).toEqual([
+    "Purchase order 7 (7)",
+    "Order 8 name hidden from you",
+    "Order 9",
+  ]);
 });

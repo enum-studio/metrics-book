@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import {
@@ -34,7 +35,17 @@ import {
   actionRowVisible,
   readActionRow,
   readForKey,
+  namedIn,
+  NO_ROW,
+  readShownRow,
+  withoutRowRules,
 } from "./action-row-scope.js";
+import {
+  rowDigest,
+  rowTooLarge,
+  type ShownColumn,
+  type ShownRow,
+} from "./action-row-shown.js";
 import {
   type ActionLimits,
   capsOf,
@@ -42,7 +53,7 @@ import {
   limitsReading,
   type SaidLimits,
 } from "./action-limits-shown.js";
-import { keysMayLeave } from "./part-keys.js";
+import { columnsStaying, keysMayLeave } from "./part-keys.js";
 import {
   type DatasetCatalog,
   type QueryService,
@@ -52,6 +63,7 @@ import {
 import type { ReadPool } from "./catalog.js";
 import { leftInTotals } from "./action-totals.js";
 import { recordDatasets } from "./records.js";
+import { notFound } from "./service-error.js";
 
 /** A press as the api meets it: the reads for it are audited under its request. */
 export type Request = Press & { requestId: string };
@@ -123,11 +135,14 @@ export function createActionDecision({
   authorizer,
   catalog,
   queries,
+  digestKey = randomBytes(32),
 }: {
   pool: Pick<Pool, "query"> & ReadPool;
   authorizer: Authorizer;
   catalog: DatasetCatalog;
   queries: Pick<QueryService, "queryDataset"> | undefined;
+  /** What a row's digest is keyed with (rowDigestKey). Without it, this process's own. */
+  digestKey?: Buffer | undefined;
 }) {
   /** The address a sign-in verified. Another could be anyone's. */
   async function emailOf(principal: Principal): Promise<string | null> {
@@ -297,8 +312,214 @@ export function createActionDecision({
     );
   }
 
+  /** The columns that may not leave with a send of this action, for this person. */
+  const rowHeld = async (
+    { label }: CatalogAction,
+    columns: readonly string[],
+  ) =>
+    new ServiceError(
+      403,
+      "actions.row_held",
+      `${columns.join(", ")} may not be sent by ${label} for you.`,
+      undefined,
+      {
+        field: "from_row",
+        value: columns.join(", "),
+        columns: await inWords(columns),
+        rule: "a column with a policy tag leaves only where unmask names the tag, for a person who sees it in the clear",
+        suggestion:
+          "Ask someone who may see this column to do it, or ask whoever manages access whether you may.",
+      },
+    );
+
+  /**
+   * The refusal of a column under `from_row` that may not leave, or null. Each tag it
+   * carries now, which a run may have added since the build, stands under `unmask`, and
+   * the person sees it in the clear. It is asked of the columns and never of the row.
+   */
+  async function columnsHeld(
+    principal: Principal,
+    action: CatalogAction,
+  ): Promise<ServiceError | null> {
+    if (action.from_row === undefined) return null;
+    const held = await columnsStaying(
+      { pool, authorizer },
+      principal,
+      action.from_row,
+      action.unmask,
+    ).catch((cause: unknown) => {
+      throw cause instanceof ServiceError ? cause : unavailable(cause);
+    });
+    return held.length === 0 ? null : rowHeld(action, held);
+  }
+
+  /** What the catalog says of these columns for people: a name, and a number's format. */
+  async function described(columns: readonly string[]) {
+    const { rows } = await pool.query<{
+      id: string;
+      label: string;
+      format: string | null;
+    }>(
+      "select id,label,case when attrs->>'type'='number' then attrs->>'format' end as format from catalog_node where kind='dimension' and id=any($1::text[])",
+      [columns.map((name) => `dimension:${name}`)],
+    );
+    const found = new Map(rows.map(({ id, ...each }) => [id, each]));
+    return (name: string) => {
+      const { label, format } = found.get(`dimension:${name}`) ?? {};
+      return { ...(label && { label }), ...(format && { format }) };
+    };
+  }
+
+  async function labelled(columns: ShownColumn[]): Promise<ShownColumn[]> {
+    const of = await described(columns.map(({ name }) => name));
+    return columns.map(({ name, ...rest }) => ({ name, ...of(name), ...rest }));
+  }
+
+  /** The columns a refusal names, for a screen. A name less never undoes the refusal. */
+  async function inWords(columns: readonly string[]) {
+    const of = await described(columns).catch(() => () => ({}));
+    return columns.map((name) => {
+      const { label }: { label?: string } = of(name);
+      return { name, ...(label !== undefined && { label }) };
+    });
+  }
+
+  /** A value the send could not be kept with: every press of it would fail. */
+  const rowUnsendable = async (
+    { label }: CatalogAction,
+    columns: readonly string[],
+  ) =>
+    new ServiceError(
+      409,
+      "actions.row_unsendable",
+      `${columns.join(", ")} of this row holds a NUL character, which cannot be sent, so ${label} sends nothing of it.`,
+      undefined,
+      {
+        field: "from_row",
+        value: columns.join(", "),
+        columns: await inWords(columns),
+        rule: "a value under from_row holds no NUL character",
+        suggestion:
+          "Correct the value where it comes from, or ask whoever maintains the action to leave the column out of from_row.",
+      },
+    );
+
   return {
     keyHeld,
+    columnsHeld,
+
+    /**
+     * The row as the person is shown it before a press: its name, and what the action
+     * would give its handler of it, read now through their own governed query. Undefined
+     * where nothing names the row and nothing leaves. It throws a refusal for a column
+     * that may not leave, and answers a row they do not see as a missing one. A key that
+     * no row has is shown as one that is not in our data yet, where nothing is decided
+     * on the row or sent of it and no row rule could be what hides it.
+     */
+    async rowShown(
+      { principal, requestId, action, type }: Request,
+      datasets: readonly string[],
+      key: string | undefined,
+      /** What a send of the action is bound to, so that the digest is too. */
+      binding: string,
+    ): Promise<ShownRow | undefined> {
+      const { from_row: columns } = action;
+      const naming =
+        key === undefined ? undefined : namedIn(datasets, action.entity_label);
+      if (columns === undefined && naming === undefined) return undefined;
+      const held = await columnsHeld(principal, action);
+      if (held !== null) throw held;
+      const dataset = naming?.dataset ?? datasets[0];
+      const read_at = new Date().toISOString();
+      let found: Exclude<
+        Awaited<ReturnType<typeof readShownRow>>,
+        typeof NO_ROW
+      > = null;
+      let shown: ShownColumn[] = [];
+      try {
+        const keyDimension =
+          "records" in action.target
+            ? (type?.key ?? null)
+            : await actionKeyDimension(pool, action.entity ?? "");
+        // No column finds the row, so nothing can be read of it, its name included.
+        if (keyDimension === null && columns === undefined) return undefined;
+        if (
+          queries !== undefined &&
+          dataset !== undefined &&
+          keyDimension !== null &&
+          key !== undefined
+        ) {
+          const read = await readForKey(pool, keyDimension, key, () =>
+            readShownRow(
+              queries,
+              principal,
+              requestId,
+              { dataset, keyDimension, key },
+              columns ?? [],
+              naming?.label,
+            ),
+          );
+          if (read !== NO_ROW) found = read;
+          else if (
+            naming !== undefined &&
+            columns === undefined &&
+            columnsRead(action).length === 0
+          ) {
+            // Asked after the read, so a rule that arrived meanwhile counts.
+            const open = await withoutRowRules(pool, catalog, datasets);
+            if (open === null) throw new RowRulesUnpublished();
+            if (open)
+              found = {
+                columns: [],
+                name: {
+                  dimension: naming.label,
+                  text: null,
+                  hidden: false,
+                  not_in_data: true,
+                },
+              };
+          }
+        }
+        if (found !== null && !("held" in found) && found.columns.length > 0)
+          shown = await labelled(found.columns);
+      } catch (cause) {
+        if (!refuses(cause)) throw new Undecided("row", cause);
+      }
+      if (found === null || key === undefined)
+        throw notFound("action_not_found");
+      if ("held" in found) throw await rowHeld(action, found.held);
+      // Postgres holds no NUL in jsonb, so the send would fail at every press.
+      const unsendable = found.columns.flatMap(({ name, value }) =>
+        typeof value === "string" && value.includes("\0") ? [name] : [],
+      );
+      if (unsendable.length > 0) throw await rowUnsendable(action, unsendable);
+      if (rowTooLarge(found))
+        throw new ServiceError(
+          409,
+          "actions.row_too_large",
+          `The values ${action.label} sends of this row are too large.`,
+          undefined,
+          {
+            field: "from_row",
+            rule: "the columns under from_row hold at most 30,000 bytes together",
+            suggestion:
+              "Ask whoever maintains the action to list fewer or shorter columns under from_row.",
+          },
+        );
+      return {
+        read_at,
+        digest: rowDigest(
+          digestKey,
+          action.name,
+          binding,
+          key,
+          shown,
+          found.name,
+        ),
+        ...(found.name && { name: found.name }),
+        columns: shown,
+      };
+    },
 
     /** May this person use the action at all, and query what it is about? */
     mayRun: (press: Press, target: Target) =>

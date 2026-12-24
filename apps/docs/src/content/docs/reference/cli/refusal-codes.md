@@ -58,6 +58,14 @@ and add a line under Changes. Do not delete the row.
 | `actions.refused` | current |
 | `actions.press_id_required` | current |
 | `actions.press_reused` | current |
+| `actions.from_row_filled` | current |
+| `actions.from_row_tagged` | current |
+| `actions.row_changed` | current |
+| `actions.row_held` | current |
+| `actions.row_too_large` | current |
+| `actions.row_unconfirmed` | current |
+| `actions.row_unsendable` | current |
+| `actions.unmask_in_app` | current |
 | `actions.unconfirmed` | current |
 | `apps.contract_newer` | current |
 | `apps.exists` | current |
@@ -321,6 +329,8 @@ and add a line under Changes. Do not delete the row.
 | `actions.cerbos_unavailable` | current |
 | `actions.label_long` | current |
 | `actions.no_button` | current |
+| `actions.row_names_differ` | current |
+| `actions.row_unnamed` | current |
 | `actions.decide_on_missing` | current |
 | `actions.decide_on_unused` | current |
 | `actions.delete_unconfirmed` | current |
@@ -1446,14 +1456,25 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `actions.row_unnamed` and `actions.row_names_differ` added, both warnings: nothing
+  names the rows an action starts from, or two tables name them differently, so whoever confirms
+  it reads the key alone. `actions.row_unconfirmed` and `actions.row_changed` also cover the name
+  of the row, for an action with `confirm: true` and for a press that carries its digest. Both
+  cover as well that the row is not in the data yet, where no row rule is on it.
+- 2026-12-24: `actions.row_unconfirmed`, `actions.row_changed`, `actions.row_held` and
+  `actions.row_too_large` added for an action with `from_row`, which sends columns of its row:
+  the person confirms the values, and one they see masked is never sent.
+  `actions.row_unsendable` added for a value of the row that holds a NUL character.
+  `actions.from_row_tagged`, `actions.unmask_in_app` and `actions.from_row_filled` added for the
+  same key in `mb check`. `mb build` refuses the first two as well.
 - 2026-12-24: `pages.record_key` added, a warning: a table lists a record action with an
   `entity` where the table's key is not the primary key of the entity's model.
 - 2026-12-24: `pages.app_action` also refuses a table that lists an action on a connection with
   an `entity` where the table's key is not the primary key of the entity's model.
 - 2026-12-24: `pages.app_action` also refuses a table's `fill` that a row cannot give an app
   action's field, such as a live column, a number field fed by text or a tagged column the
-  operation does not unmask. The same holds for an action with a handler, which takes no
-  tagged column, and a `fill` for an action that no row offers is refused.
+  operation does not unmask. An action with a handler takes no tagged column, whatever
+  its own `unmask` says, and a `fill` for an action that no row offers is refused.
 - 2026-12-24: `pages.action_needs_row` added: an action that starts on a row cannot stand
   under a page's own `actions`, or above the records of a `records` block.
 - 2026-12-24: `actions.key_held` added: the key of a governed row may not leave for an app,

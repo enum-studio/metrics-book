@@ -144,6 +144,10 @@ export function createActionReleases(deps: ActionReleaseDeps) {
     // Asked after who they are and what is theirs, as at the press.
     if ((await decision.keyHeld(principal, action)) !== null)
       return { reason: "key_held", ...about };
+    // The person confirmed the values that are kept with the send, so they are not read
+    // again. Whether they may still leave is.
+    if ((await decision.columnsHeld(principal, action)) !== null)
+      return { reason: "row_held", ...about };
     const may = await decision.submit(made, () =>
       totalsOfSend(pool, action, send),
     );

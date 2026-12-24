@@ -277,6 +277,19 @@ def remote_refusal(
                     if _looks_credential(safe_suggestion)
                     else _display_text(safe_suggestion)
                 )
+        if (
+            api_error
+            in (
+                codes.ACTIONS_ROW_UNCONFIRMED,
+                codes.ACTIONS_ROW_CHANGED,
+                codes.ACTIONS_UNCONFIRMED,
+            )
+            and body.get("row") is not None
+        ):
+            # A person confirms exactly these values, so they are kept as an answer's
+            # payload is, and not cut or cleaned as a refusal's words are. A delete of a
+            # row that nothing names has none.
+            details["row"] = body["row"]
         engine = body.get("detail")
         if (
             api_error
