@@ -16332,6 +16332,15 @@ sign-in. It says that they are a guest, and nothing about a person.
   It is in the stack's `.env.local` (mode 0600), so in the environment of the api and jobs
   containers, and in `app.key` (mode 0600, owned by the app's user), which the app's container
   mounts; it is on no command line and in no log. Whoever is in the docker group reads it.
+- **The demo's sender.** Setting this opens the sender on the demo's stack: it can send to the
+  Orders app and to nothing else. The operator who sets `DEMO_APP_ORIGIN` is the person who opens
+  the login, with `activate_sender`, for `sync_grant_consumer` alone. "Nothing else" is what the
+  project declares, which the `anonymous_access` check holds to the shipped files: no sync, no
+  connection, no notification and one action that sends. No network rule adds to it. The password is
+  in `sender.env` (mode 0600, beside the project), in the environment of the jobs container, and in
+  that of the script's one run in the Postgres container. The api and the file it reads do not
+  have it. The stack also runs its own monitoring on internal networks, published nowhere, without
+  Alertmanager, so no alert leaves it; the api and jobs hold its VictoriaMetrics password.
 - **Telling a guest from a person.** The token's `use` is `guest`, so an app that checks the
   contract refuses it until it says `guests: true`, and this api's own reads refuse it always.
   The id begins with `guest:` and the SDK holds the two together. A session, a key or a bearer in

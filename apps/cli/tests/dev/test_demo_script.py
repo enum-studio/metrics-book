@@ -43,6 +43,8 @@ elif args[0] == "run" and "--detach" not in args:
     if args[-2:-1] == ["-rf"]:
         shutil.rmtree(args[-1])
     built = re.search(r"demo_stack\.py build \S+ (\S+) ", args[-1])
+    if built and Path(os.environ["STUBS"], "no-sender").exists():
+        sys.exit("the sender is not up: jobs runs no action worker after 180 s.")
     if built and "app_origin=" in Path(built[1], "stack.env").read_text():
         Path(built[1], "app.key").write_text(os.environ["STAND_IN_KEY"] + "\n")
 """
@@ -192,6 +194,27 @@ def test_with_the_setting_one_hardened_app_and_two_hosts(demo: Demo) -> None:
     assert any(
         c.startswith("git ") and "archive" in c and "v0.5.40" in c for c in calls
     )
+
+
+def test_the_operator_is_told_the_setting_opens_the_sender(demo: Demo) -> None:
+    told = "it can send to the Orders app and to nothing else"
+
+    assert told not in demo.run("deploy", "0.5.40").stderr
+    assert told in demo.run("deploy", "0.5.40", app=APP).stderr
+
+
+def test_a_stack_whose_sender_is_not_up_says_why_and_is_not_switched_to(
+    demo: Demo,
+) -> None:
+    (demo.stubs / "no-sender").write_text("")
+
+    done = demo.run("deploy", "0.5.40", app=APP)
+
+    assert done.returncode == 1
+    assert "demo: the stack in" in done.stderr
+    assert "the sender is not up: jobs runs no action worker" in done.stderr
+    assert demo.caddyfile.read_text() == "old\n"
+    assert not (demo.root / "live").exists()
 
 
 def test_no_key_is_printed_or_logged(demo: Demo) -> None:

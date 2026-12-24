@@ -69,26 +69,33 @@ The sample may hold one app that a visitor opens as a guest, where they draft or
 ([why](../decisions/auth.md#give-a-visitor-of-the-demo-an-id-of-their-own-in-an-app)).
 It is off until a deploy is given `DEMO_APP_ORIGIN`, the app's own public `https` origin, on a host that is not the demo's.
 
-**An order cannot be sent yet.** The scripts do not set up the sender: its database login (`SYNC_GRANT_DATABASE_URL`) and the
-monitoring names its start asks for. A jobs service of a project with this app refuses to start at a public address without
-them (`sync_startup_refused`), so a deploy with `DEMO_APP_ORIGIN` fails and the live demo stays as it was.
-Do not set it until this section says otherwise.
+**Setting this opens the sender on the demo's stack: it can send to the Orders app and to nothing else.**
+The demo's project has no sync, no connection and one action that sends, to that app; its other actions only write records
+in the stack. Whoever sets `DEMO_APP_ORIGIN` is the person who opens the sender's database login.
 
 In this order:
 
-1. **The owner** creates the app's DNS record in Cloudflare, pointing to the demo's server, proxied.
-2. **The owner**, where Cloudflare challenges them, lets two callers through: the sender's `POST` to
+1. **DNS name (the owner).** Create the app's DNS record in Cloudflare, pointing to the demo's server, proxied.
+   Where Cloudflare challenges them, let two callers through: the sender's `POST` to
    `/metrics-book/operations/send_order` at the app's host, and the app's reads of the demo's public keys at the demo's host.
-3. Deploy, from a checkout of the release with its tag:
+2. **Setting.** Put the app's origin in `DEMO_APP_ORIGIN`, from a checkout of the release with its tag.
+3. **Deploy.** It stops before the switch if the sender is not up, and says why.
 
    ```bash
    DEMO_APP_ORIGIN=https://orders.example.com stack/dev/demo.sh deploy 0.5.40
    ```
 
-4. Ask the live stack what a visitor gets, then send one order as a guest:
+4. **Check.** Ask the live stack what a visitor gets:
 
    ```bash
    stack/dev/demo.sh check
+   ```
+
+5. **Switch.** The deploy has switched the edge to the new stack itself once its checks passed. `switch DIR` is only for
+   [going back](#roll-back).
+6. **Press.** Send one order as a guest:
+
+   ```bash
    stack/dev/demo.sh press
    ```
 
@@ -99,7 +106,24 @@ A deploy with the setting:
 - builds `stack/dev/demo_orders.Dockerfile` from the release's tag and starts one container on a loopback port of its own,
   with a read-only file system, no capabilities, no new privileges, 256 MiB, 1024 CPU shares, a limit of 128 processes,
   no volume and none of the stack's networks. It takes 50 connections, 16 KiB a request and five seconds to send one;
-- writes `APP_ORIGINS` for the api and the jobs service, and the app's host into the same Caddyfile as the demo's.
+- writes `APP_ORIGINS` for the api and the jobs service, and the app's host into the same Caddyfile as the demo's;
+- starts the stack's own monitoring, which the sender asks for before it starts;
+- opens the sender's login, for the role `sync_grant_consumer` alone.
+
+The monitoring is what `mb dev up --with-monitoring` starts, less Alertmanager: VictoriaMetrics (128 MiB), vmalert (48 MiB),
+node_exporter (32 MiB), postgres_exporter (32 MiB) and Gatus (64 MiB), 304 MiB in all, on the stack's internal networks
+and published nowhere. The deploy makes its credentials for this stack as `mb dev up` does, among them an api key of the
+`monitoring` service account.
+
+**The demo sends no alert to anyone.** Every receiver Alertmanager has needs an address outside the stack, so it is not
+started, and vmalert logs that it cannot reach it. vmalert still judges the rules and keeps the result in the stack's
+VictoriaMetrics. The demo has no sign-in, so its alerts are for whoever looks on the host.
+
+The sender's login is opened by `stack/postgres/init/activate_sender`, after Postgres is told to take that role's
+connections (`MB_DELIVERY_ROLES=consumer`). Its password is in `sender.env` of the stack's folder, mode 0600, and in the
+jobs container's environment as part of `SYNC_GRANT_DATABASE_URL`, so `docker inspect` of jobs shows it. The api is not
+given it. The script gets it in the environment of its one run; Postgres keeps a SCRAM verifier. No command line, no log
+and no other file holds it. The deploy then asks jobs whether the action worker runs, and waits up to three minutes.
 
 The key is in two files of the stack's folder, both mode 0600: `project/.env.local`, from which the api and jobs containers
 get it as `CONNECTION__APP_STARTER__SIGNING_KEY` (so `docker inspect` of those two shows it, as their other such settings),
@@ -167,7 +191,7 @@ stack/dev/demo.sh retire /srv/demo/0.5.26-20261220T084304Z
 
 `retire` refuses the live stack and any stack the Caddyfile still names. It runs `mb dev reset`, which removes that stack's containers and volumes, then removes its folder.
 A failed deploy leaves the live demo unchanged; its folder's `deploy.log` says why, and `retire` removes it.
-`stack/dev/demo.sh apply [DIR]` writes the demo's settings to a running stack again, recreating api, anfra and jobs, then runs the checks. It stops a chain that is running, so run it outside 00:30 UTC.
+`stack/dev/demo.sh apply [DIR]` writes the demo's settings to a running stack again, recreating api, anfra and jobs (with the app, also the sender's login and the monitoring), then runs the checks. It stops a chain that is running, so run it outside 00:30 UTC.
 Settings, all optional: `DEMO_APP_ORIGIN` ([The Orders app](#the-orders-app)), `DEMO_ROOT`, `DEMO_ORIGIN`, `DEMO_EDGE`, `DEMO_CADDYFILE`, `DEMO_TOOLS_IMAGE`, `DEMO_PORT` and `DEMO_CODE_OWNER`. `stack/dev/demo.sh` with no arguments lists the commands.
 
 ### What the visitor checks cover

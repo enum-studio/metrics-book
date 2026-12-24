@@ -6,6 +6,7 @@ import importlib.util
 import json
 import stat
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -15,6 +16,9 @@ import testkit
 import yaml
 
 from metrics_book.checks.access import check_root
+from metrics_book.project import load_project
+from metrics_book.project.writes import app_target, connection_names, read_writes
+from metrics_book.secrets.provision import delivery_logins
 
 SCRIPT = Path(__file__).resolve().parents[4] / "stack/dev/demo_stack.py"
 
@@ -116,6 +120,175 @@ def test_the_settings_trust_the_edge_and_cloudflare_alone(
     for service in ("api", "jobs"):
         got = services[service]["environment"].get("APP_ORIGINS")
         assert got == (f"app_starter={app}" if app else None)
+
+
+def stand_in_stack(env_files: tuple[Path, ...] = ()) -> Any:
+    @dataclass(frozen=True)
+    class Stack:
+        env_files: tuple[Path, ...]
+
+        @property
+        def identity(self) -> Any:
+            return SimpleNamespace(project_name="mb_demo")
+
+        def environment(self) -> dict[str, str]:
+            return {"MB_DEV_SUBNET_PREFIX": "10.1.2"}
+
+        def compose(self, *arguments: str) -> Any:
+            files = [a for each in self.env_files for a in ("--env-file", str(each))]
+            return SimpleNamespace(argv=("docker", "compose", *files, *arguments))
+
+    return Stack(env_files)
+
+
+@pytest.mark.parametrize("app", [False, True])
+def test_the_sender_is_opened_for_jobs_alone_and_only_with_the_app(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    app: bool,
+) -> None:
+    demo_stack = script()
+    password = "0123456789abcdef" * 3
+    lines = "version=0.5.40\nport=18790\n"
+    if app:
+        lines += f"app_origin={APP}\napp_port=18791\n"
+        (tmp_path / "sender.env").write_text(f"DEMO_SENDER_PASSWORD={password}\n")
+    (tmp_path / "stack.env").write_text(lines)
+    (tmp_path / "project").mkdir()
+    ran: list[tuple[list[str], dict[str, str]]] = []
+
+    def run(argv: list[str], cwd: Path, env: dict[str, str] | None = None) -> str:
+        ran.append((argv, env or {}))
+        return "c0ffee\n" if "ps" in argv else ""
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(demo_stack, "existing_stack", lambda *a: stand_in_stack())
+    monkeypatch.setattr(demo_stack, "workspace_here", lambda: None)
+    monkeypatch.setattr(demo_stack, "run", run)
+    monkeypatch.setattr(demo_stack, "check_sender", lambda *a: None)
+
+    override = tmp_path / "demo.override.json"
+    demo_stack.recreate(tmp_path / "project", override, ["api", "anfra", "jobs"])
+
+    written = override.read_text()
+    services = json.loads(written)["services"]
+    argvs = [" ".join(argv) for argv, _ in ran]
+    assert password not in written + " ".join(argvs) + capsys.readouterr().out
+    if not app:
+        assert set(services) == {"api", "anfra", "jobs"}
+        assert "SYNC_GRANT_DATABASE_URL" not in written
+        assert argvs == [argvs[0]] and argvs[0].endswith("--no-deps api anfra jobs")
+        assert "sender.env" not in argvs[0]
+        return
+    assert services["postgres"] == {"environment": {"MB_DELIVERY_ROLES": "consumer"}}
+    url = services["jobs"]["environment"]["SYNC_GRANT_DATABASE_URL"]
+    assert url.startswith("postgres://sync_grant_consumer:${DEMO_SENDER_PASSWORD:?}@")
+    assert "SYNC_GRANT_DATABASE_URL" not in services["api"]["environment"]
+    # The role takes connections, then its login opens, then jobs gets the URL.
+    assert argvs[0].endswith("--no-deps postgres")
+    assert argvs[2] == (
+        "docker exec --user postgres --env SYNC_GRANT_CONSUMER_PASSWORD c0ffee "
+        "bash /docker-entrypoint-initdb.d/activate_sender"
+    )
+    assert ran[2][1] == {"SYNC_GRANT_CONSUMER_PASSWORD": password}
+    assert argvs[3].endswith(" ".join(["jobs", *demo_stack.MONITORS]))
+    assert f"--env-file {tmp_path / 'sender.env'}" in argvs[3]
+
+
+def test_a_build_stops_when_jobs_runs_no_action_worker_and_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo_stack = script()
+    monkeypatch.setattr(demo_stack, "SENDER_SECONDS", 0)
+    monkeypatch.setattr(
+        demo_stack.subprocess,
+        "run",
+        lambda *a, **k: SimpleNamespace(returncode=0, stdout="not running\n"),
+    )
+    log = "jobs | sync_startup_refused (OperationalError)\njobs | later line\n"
+    monkeypatch.setattr(demo_stack, "run", lambda *a, **k: log)
+
+    with pytest.raises(SystemExit, match=r"not up.*sync_startup_refused"):
+        demo_stack.check_sender(stand_in_stack(), tmp_path)
+
+
+def test_monitoring_is_credentialed_and_its_stores_prepared_before_it_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo_stack = script()
+    project = sample(tmp_path, monkeypatch)
+    demo_stack.prepare(project, app=True)
+    # mb dev up has made this folder, for its passwords.
+    (project / demo_stack.PROFILE_STATE).parent.mkdir(parents=True, exist_ok=True)
+    done: list[str] = []
+
+    def run(argv: list[str], cwd: Path, env: dict[str, str] | None = None) -> str:
+        if argv[-2:] == ["victoriametrics", "gatus"]:
+            done.append("create")
+        elif "-I" in argv:
+            done.append(f"prepare {argv[-1]}")
+        return "c" * 64
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(demo_stack, "existing_stack", lambda *a: stand_in_stack())
+    monkeypatch.setattr(demo_stack, "workspace_here", lambda: None)
+    monkeypatch.setattr(demo_stack, "run", run)
+    monkeypatch.setattr(
+        demo_stack, "provision_monitoring", lambda *a: done.append("credentials")
+    )
+
+    demo_stack.start_monitoring(project)
+
+    assert done == [
+        "credentials",
+        "create",
+        "prepare victoriametrics",
+        "prepare gatus",
+    ]
+    # What makes mb dev reset, at retire, reach the monitoring containers.
+    state = project / demo_stack.PROFILE_STATE
+    assert state.read_text() == "restarts_only\n"
+
+
+def test_the_monitors_are_the_monitoring_profile_less_alertmanager() -> None:
+    core = SCRIPT.parents[1] / "compose.yml"
+    services = yaml.safe_load(core.read_text())["services"]
+    profile = {
+        name
+        for name, service in services.items()
+        if "restarts_only" in service.get("profiles", [])
+    }
+
+    assert set(script().MONITORS) == profile - {"alertmanager"}
+    # Every one of them is on internal networks alone and publishes nothing.
+    networks = yaml.safe_load(core.read_text())["networks"]
+    for name in script().MONITORS:
+        assert "ports" not in services[name]
+        assert all(networks[each]["internal"] for each in services[name]["networks"])
+
+
+def test_the_demo_with_the_app_can_send_to_that_app_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo_stack = script()
+    project = sample(tmp_path, monkeypatch)
+
+    demo_stack.prepare(project, app=True)
+
+    loaded = load_project(project)
+    assert not loaded.syncs and not loaded.stack.notifications
+    assert not list((project / "connections").glob("*.yml"))
+    # One action sends; every other writes a record that stays in the stack.
+    sends = [
+        (each.name, app_target(each.document))
+        for each in read_writes(project, "actions")
+        if "records" not in each.document["target"]
+    ]
+    assert sends == [("app_starter_send_order", "app_starter")]
+    assert connection_names(project) == ("CONNECTION__APP_STARTER__SIGNING_KEY",)
+    # So provisioning would open the consumer role and no other.
+    assert [each.role for each in delivery_logins(loaded)] == ["sync_grant_consumer"]
 
 
 class Visitor:

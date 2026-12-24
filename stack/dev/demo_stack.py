@@ -36,9 +36,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from metrics_book.assets import ASSETS
 from metrics_book.commands.dev import executor, workspace_here
-from metrics_book.dev.monitoring import PREVIEW_ENV_FILE
-from metrics_book.dev.stack import existing_stack
+from metrics_book.dev.monitoring import (
+    PREVIEW_ENV_FILE,
+    check_declarations,
+    provision_monitoring,
+)
+from metrics_book.dev.stack import PROFILE_STATE, Stack, existing_stack
 
 DATASET = "ecommerce_sales"
 ORDERS = "explore { measures { number_of_orders } }"
@@ -62,6 +67,37 @@ APP = "app_starter"
 ACTION = f"{APP}_send_order"
 GUEST_COOKIE = "__Host-mb_guest"
 PRESS_SECONDS = 120
+# With the app, the monitoring a sender asks for before it starts: what
+# mb dev up --with-monitoring starts, less Alertmanager. Every receiver that
+# names needs an address outside the stack, and the demo has none.
+MONITORS = (
+    "victoriametrics",
+    "vmalert",
+    "node_exporter",
+    "postgres_exporter",
+    "gatus",
+)
+# The password of the sender's login, beside the project. Compose reads it for
+# the jobs service's URL; no service is given the file.
+SENDER_ENV = "sender.env"
+SENDER_PASSWORD = "DEMO_SENDER_PASSWORD"
+SENDER_SECONDS = 180
+# Run inside jobs, with the password that container holds: the gauge the action
+# lane writes once its login is in and it holds the lane.
+WORKER_GAUGE = """
+import base64, json, os, urllib.parse, urllib.request
+query = 'last_over_time(metrics_book_action_lane_stopped{job="actions"}[2m])'
+password = os.environ["VICTORIAMETRICS_PASSWORD"]
+call = urllib.request.Request(
+    os.environ["VICTORIAMETRICS_URL"] + "/api/v1/query?"
+    + urllib.parse.urlencode({"query": query}),
+    headers={"Authorization": "Basic "
+             + base64.b64encode(f"metrics_book:{password}".encode()).decode()},
+)
+with urllib.request.urlopen(call, timeout=10) as answer:
+    found = json.load(answer)["data"]["result"]
+print("running" if found and float(found[0]["value"][1]) == 0 else "not running")
+"""
 
 
 def status(stage: str, **details: object) -> None:
@@ -145,6 +181,87 @@ def prepare(project: Path, app: bool = False) -> None:
     run(["git", "commit", "--quiet", "--message", "Open the sample demo"], project)
 
 
+def start_monitoring(project: Path) -> None:
+    """The stack's own monitoring credentials, made as mb dev up makes them. It
+    needs the dev sign-in, so it runs before the demo's settings shut that."""
+    from metrics_book.monitoring_config import monitoring_content
+    from metrics_book.monitoring_paths import check_bind_directories
+    from metrics_book.perf.format import format_rules
+
+    check_declarations(project)
+    monitoring_content(project, verify_rules=False)
+    check_bind_directories(project, create_textfiles=True)
+    # What makes every later compose command of this stack, mb dev reset among
+    # them, reach the profile's containers.
+    private_file(project / PROFILE_STATE, "restarts_only\n")
+    os.chdir(project)
+    provision_monitoring(existing_stack(workspace_here(), executor), executor)
+    format_rules(project, write=True)
+    # Read again, now with the credentials' own env file.
+    stack = existing_stack(workspace_here(), executor)
+    stores = ("victoriametrics", "gatus")
+    compose(stack, project, "create", *stores)
+    for service in stores:
+        found = compose(stack, project, "ps", "--all", "--quiet", service)
+        script = str(ASSETS / "stack/monitoring/prepare_store.py")
+        run([sys.executable, "-I", script, found.strip(), service], project)
+
+
+def compose(stack: Stack, project: Path, *arguments: str) -> str:
+    return run(list(stack.compose(*arguments).argv), project, stack.environment())
+
+
+def open_sender(stack: Stack, project: Path, override: Path) -> None:
+    """Postgres takes the delivery role's connections, then a person's script
+    opens its login: the operator who set DEMO_APP_ORIGIN is that person."""
+    up = ("--file", str(override), "up", "--detach", "--wait", "--no-deps")
+    compose(stack, project, *up, "postgres")
+    container = compose(stack, project, "ps", "--quiet", "postgres").strip()
+    lines = (override.parent / SENDER_ENV).read_text().split()
+    password = dict(line.split("=", 1) for line in lines)[SENDER_PASSWORD]
+    # --env takes the value from this process, so no command line holds it.
+    name = "SYNC_GRANT_CONSUMER_PASSWORD"
+    script = "/docker-entrypoint-initdb.d/activate_sender"
+    argv = ["docker", "exec", "--user", "postgres", "--env", name]
+    run([*argv, container, "bash", script], project, {name: password})
+    status("sender_login_opened", role="sync_grant_consumer")
+
+
+def check_sender(stack: Stack, project: Path) -> None:
+    """Stops the build when jobs does not run the action worker, saying why."""
+    ask = [
+        *stack.compose("exec", "-T", "jobs", "python", "-I", "-c", WORKER_GAUGE).argv
+    ]
+    deadline = time.monotonic() + SENDER_SECONDS
+    while True:
+        # It fails while jobs restarts, so a failure is asked again.
+        done = subprocess.run(
+            ask,
+            cwd=project,
+            env={**os.environ, **stack.environment()},
+            capture_output=True,
+            text=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+        if done.returncode == 0 and done.stdout.strip() == "running":
+            status("sender", worker="running")
+            return
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(3)
+    log = compose(stack, project, "logs", "--no-color", "--tail", "200", "jobs")
+    why = [
+        line
+        for line in log.splitlines()
+        if re.search(r"sync_startup_refused|action_worker|sync\.[a-z_]+|mbr:", line)
+    ]
+    raise SystemExit(
+        f"the sender is not up: jobs runs no action worker after {SENDER_SECONDS} s. "
+        + (why[-1] if why else "Its log names no refusal; read the jobs service's log.")
+    )
+
+
 def recreate(project: Path, override: Path, services: list[str]) -> None:
     """Recreates services with the demo's settings over the dev overlay, through
     the same compose command mb dev uses."""
@@ -153,14 +270,33 @@ def recreate(project: Path, override: Path, services: list[str]) -> None:
     # mb dev up wrote the preview key for jobs; keep handing it over.
     if (project / PREVIEW_ENV_FILE).is_file():
         stack = replace(stack, with_previews=True)
+    # A stack built with the app has a sender; any other stays as it was.
+    sender = override.parent / SENDER_ENV
+    opened = sender.is_file()
+    if opened:
+        stack = replace(stack, env_files=(*stack.env_files, sender))
+        services = [*services, *MONITORS]
     prefix = stack.environment()["MB_DEV_SUBNET_PREFIX"]
     public = origin()
     app = settings_of(override.parent).get("app_origin")
     apps = {"APP_ORIGINS": f"{APP}={app}"} if app else {}
+    # The login's URL is jobs' alone. Compose fills in the password, so this
+    # file holds only its name.
+    login = (
+        f"postgres://sync_grant_consumer:${{{SENDER_PASSWORD}:?}}"
+        "@postgres:5432/metrics_book"
+    )
+    sending = {"SYNC_GRANT_DATABASE_URL": login} if opened else {}
+    roles = (
+        {"postgres": {"environment": {"MB_DELIVERY_ROLES": "consumer"}}}
+        if opened
+        else {}
+    )
     override.write_text(
         json.dumps(
             {
                 "services": {
+                    **roles,
                     "api": {
                         "deploy": {"resources": {"limits": {"cpus": "2"}}},
                         "environment": {
@@ -184,18 +320,24 @@ def recreate(project: Path, override: Path, services: list[str]) -> None:
                         },
                     },
                     "anfra": {"deploy": {"resources": {"limits": {"cpus": "4"}}}},
-                    "jobs": {"environment": {"PUBLIC_BASE_URL": public, **apps}},
+                    "jobs": {
+                        "environment": {"PUBLIC_BASE_URL": public, **apps, **sending}
+                    },
                 }
             },
             indent=2,
         )
     )
+    if opened:
+        open_sender(stack, project, override)
     # --no-deps: compose would otherwise also recreate a changed dependency.
     command = stack.compose(
         "--file", str(override), "up", "--detach", "--wait", "--no-deps", *services
     )
     run(list(command.argv), project, stack.environment())
     status("recreated", services=services, project=stack.identity.project_name)
+    if opened:
+        check_sender(stack, project)
 
 
 def build(version: str, folder: str, port: str) -> None:
@@ -213,6 +355,9 @@ def build(version: str, folder: str, port: str) -> None:
     status("project", root=str(project))
     up = json.loads(run([mb, "dev", "up", "--json"], project))
     status("up", port=up.get("port"), previews=up.get("previews"))
+    if "app_origin" in settings_of(root):
+        start_monitoring(project)
+        private_file(root / SENDER_ENV, f"{SENDER_PASSWORD}={secrets.token_hex(24)}\n")
     # This stops the chain mb dev up asked for, seconds into its load; the
     # chain below runs with the demo's settings from its start.
     recreate(project, root / "demo.override.json", ["api", "anfra", "jobs"])

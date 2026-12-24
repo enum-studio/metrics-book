@@ -33,7 +33,8 @@
 #   DEMO_CODE_OWNER   the project's CODEOWNERS reviewer (@mbrummerstedt)
 #   DEMO_APP_ORIGIN   the public address of the Orders app, such as
 #                     https://orders.example.com; a deploy with it starts the app
-#                     beside the stack (none)
+#                     beside the stack, the stack's monitoring and its sender,
+#                     which can send to that app and to nothing else (none)
 #
 # A stack holds only the shipped sample: mb init, the ecommerce template,
 # access/anonymous.yml with the viewer role and no search provider, as the
@@ -203,7 +204,10 @@ start_app() {
 
 deploy() {
   local version=$1 dir port stamp app_port=''
-  [ -z "$app_origin" ] || check_app_origin
+  if [ -n "$app_origin" ]; then
+    check_app_origin
+    say "Setting DEMO_APP_ORIGIN opens the sender on the demo's stack: it can send to the Orders app and to nothing else."
+  fi
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
     say "VERSION is a release such as 0.5.26, not $version"
     exit 2
@@ -232,8 +236,10 @@ deploy() {
       die "the app's image did not build; $dir/deploy.log says why. The live demo is unchanged. Retire it with: $0 retire $dir"
   fi
   say "building $dir on port $port"
-  in_tools -c "uv venv --quiet --python 3.13 $dir/venv && uv pip install --quiet --python $dir/venv/bin/python metrics-book==$version && $dir/venv/bin/python -I $here/demo_stack.py build $version $dir $port" >> "$dir/deploy.log" 2>&1 ||
+  in_tools -c "uv venv --quiet --python 3.13 $dir/venv && uv pip install --quiet --python $dir/venv/bin/python metrics-book==$version && $dir/venv/bin/python -I $here/demo_stack.py build $version $dir $port" >> "$dir/deploy.log" 2>&1 || {
+    grep '^the sender is not up' "$dir/deploy.log" >&2 || true
     die "the stack in $dir did not start; $dir/deploy.log says why. The live demo is unchanged. Retire it with: $0 retire $dir"
+  }
   if [ -n "$app_origin" ]; then
     start_app "$dir" "$port" "$app_port" ||
       die "the app of $dir did not start; docker logs $(app_name "$dir") says why. The live demo is unchanged. Retire it with: $0 retire $dir"
