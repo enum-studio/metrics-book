@@ -63,6 +63,15 @@ screen offers (`actions.no_button`) and gives the line to add.
 | explains a follow-up (`target.explanation`) | the Inbox, for the follow-ups of an alert's `follow_up.records` |
 | sends to an app's operation | `actions: [name]` in the app's file |
 
+**Fields may start from the row.** A table's `fill` says which of its columns a button's
+fields start from, `fill: {hold_order: {comment: owner}}`, by action, then field, a column
+as `columns` names it. It is for an action with a handler that a row offers, and for one on
+an app's operation; the rules for columns and values are those under "An operation of your
+own app" below. A handler's action names no policy tags, so a tagged column is refused and
+left out of the panel. An action that sends one operation, writes a record or starts from
+nothing has no `fill`. Where the person changes a filled value, the panel says under that
+field what it started from and what stands there now, such as `100 to 120`.
+
 An app's page asks for one that starts from nothing with `mb.action(name, {fields})`, and
 for any other with the `key` of its row. An action meant for the API and `mb` alone keeps
 the warning: nothing is wrong with it, and no key turns the warning off.
@@ -752,7 +761,26 @@ of an app in `apps/` (`mb help apps`, "A write that matters").
 - **A page's table offers it from a row** when the operation has an `entity` in the app's
   file and the table's `rows` are that entity. List it under `actions:` of the table. The
   button opens the same panel as any action, which says "Goes to Purchasing" and always asks
-  once more before it sends. The row gives the key alone; the person types the fields.
+  once more before it sends. The row gives the key; the person types the fields, unless the
+  table's `fill` says which of its columns they start from.
+- `fill:` on the table starts a field from a column of the pressed row, such as
+  `fill: {approve_order: {comment: owner}}`: by action, then field, a column as `columns`
+  names it. Nothing is matched by name. The person sees each value and may change it, and
+  the api takes what is posted, as for a typed field. Where the person changes a filled
+  value, the panel says so under the field, such as `100 to 120`. A column masked for the person or empty
+  on the row leaves the field empty, as does a value a `choice` field does not list or a
+  `date` field's value that is not a plain date, and a `number` field's value that would be
+  rounded on the way. A number fills as the row holds it, so a percentage fills as its ratio:
+  a cell that shows 12.3% fills 0.123. A column with a policy tag, dimension or metric, fills
+  only where the operation's `unmask` names every one of its tags and the person sees them in
+  the clear; a tag added by a later run counts too, and the field then opens empty. The values
+  are taken when the panel opens. When data has loaded or been rebuilt since the row was
+  read, the panel says as of when it was. `mb check`
+  and `mb build` refuse an action not in `actions` or that no row can offer, such as an
+  operation with no `entity`, a field the action does not declare, a
+  `bool`, a `number` fed by something not numeric, and a column that is live, a change, a
+  record, limited by `where`, the row's key, named twice, given several values for one row
+  by `segments`, or tagged beyond the operation's `unmask` (`pages.app_action`).
 - With an `entity`, each press is held to the rows the person may see, from the app's own page
   and `mb actions run` too, and they need the right to query the entity's datasets. A key
   column with a policy tag leaves only where the operation's `unmask` names the tag and the

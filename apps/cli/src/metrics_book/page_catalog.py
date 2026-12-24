@@ -478,6 +478,10 @@ def page_catalog_json(project_root: Path) -> str:
             elif key == "breakdown" and "metrics" in value:
                 # Each metric above carries its own.
                 continue
+            elif key == "fill":
+                # Action, field and column names: a field may be called `text`
+                # or `hint`, so nothing inside is read as a page key.
+                resolved[key] = item
             elif key == "lines" and isinstance(item, list):
                 # A profit and loss statement's lines, nested ones included.
                 resolved[key] = [

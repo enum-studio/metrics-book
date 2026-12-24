@@ -1,8 +1,9 @@
 /*
  * What names a part's rows leaves the browser for an app (D17), and so does the
- * key a table's row opens one by (D8) or acts on (D5). `mb check` holds the file to
- * the tags the project declares; this holds the answer to the tags the column carries
- * now, which a run may have added since the build.
+ * key a table's row opens one by (D8) or acts on (D5), with the columns an
+ * action's fields start from. `mb check` holds the file to the tags the project
+ * declares; this holds the answer to the tags the column carries now, which a run
+ * may have added since the build.
  */
 import type { Authorizer } from "../access/authorize.js";
 import { decideTags } from "../access/policy-tags.js";
@@ -15,7 +16,7 @@ import type { Principal } from "../access/principal.js";
 import type { Logger } from "../log.js";
 import { openApps } from "./apps.js";
 import type { ReadPool } from "./catalog.js";
-import { dimensionTags } from "./query-masking.js";
+import { dimensionTags, metricTags } from "./query-masking.js";
 import { readSnapshot } from "./read-snapshot.js";
 
 type Provided = NonNullable<ProjectApp["provides"]>[string];
@@ -200,6 +201,132 @@ export async function heldOpens(
           if (block.table?.open === undefined) return block;
           const { open, ...table } = block.table;
           return (await mayOpen(open)) ? block : { ...block, table };
+        }),
+      ),
+    })),
+  );
+}
+
+type TableInputs = NonNullable<Sections[number]["blocks"][number]["table"]>;
+type Unmask = readonly string[];
+
+/**
+ * True where the column `ref` names may leave: a dimension as a part's `by`
+ * does, a metric by the same rule on the tags it carries. A column that is not
+ * one plain dimension or metric of the table never does.
+ */
+async function columnMayLeave(
+  deps: RowDeps,
+  principal: Principal,
+  { rows, columns }: TableInputs,
+  ref: string,
+  unmask: Unmask,
+): Promise<boolean> {
+  // Every column of that name: the browser takes the first.
+  const named = (Array.isArray(columns) ? columns : []).flatMap(
+    (column): { dimension?: string; metric?: string; dataset?: string }[] => {
+      if (typeof column === "string")
+        return column === ref ? [{ dimension: column }] : [];
+      if ("dimension" in column)
+        return column.dimension === ref ? [column] : [];
+      if (!("metric" in column) || column.where !== undefined) return [];
+      return column.metric === ref ||
+        `${column.dataset}.${column.metric}` === ref
+        ? [column]
+        : [];
+    },
+  );
+  if (named.length === 0) return false;
+  for (const { dimension, metric, dataset } of named) {
+    if (dimension !== undefined) {
+      // A bare name is a field of the rows' model.
+      const by =
+        dimension.includes(".") || typeof rows !== "string"
+          ? dimension
+          : `${rows.slice(0, rows.lastIndexOf(".") + 1)}${dimension}`;
+      if (!(await keysMayLeave(deps, principal, { by, unmask: [...unmask] })))
+        return false;
+      continue;
+    }
+    if (metric === undefined || dataset === undefined) return false;
+    const tags = await readSnapshot(deps.pool, (db) =>
+      metricTags(db, dataset, metric),
+    );
+    if (tags === null || tags.some((tag) => !unmask.includes(tag)))
+      return false;
+    const { masked } = await decideTags(deps.authorizer, principal, [...tags]);
+    if (masked.size > 0) return false;
+  }
+  return true;
+}
+
+/**
+ * The tags a column may carry and still start a field of this action: those an
+ * app's operation lists under `unmask`. An action with a handler takes them from
+ * its own `unmask`, which no action has yet, so it is none. Undefined for an
+ * action whose fields start from no row.
+ */
+function fillTags(
+  action: Pick<CatalogAction, "target" | "starts_from"> & {
+    unmask?: readonly string[] | undefined;
+  },
+): readonly string[] | undefined {
+  const { target } = action;
+  if ("app" in target) return target.unmask ?? [];
+  if (!("handler" in target) || action.starts_from === "nothing")
+    return undefined;
+  return action.unmask ?? [];
+}
+
+/**
+ * The sections with a table's `fill` holding only the fields whose column may
+ * leave through its action: every tag it carries now is among `fillTags`, and
+ * this person sees it in the clear. A field left out opens empty. An action not
+ * offered here, and a check that fails, keep none.
+ */
+export async function heldFill(
+  deps: RowDeps,
+  principal: Principal,
+  actions: readonly Pick<CatalogAction, "name" | "target" | "starts_from">[],
+  sections: Sections,
+): Promise<Sections> {
+  const fillOf = async (table: TableInputs) =>
+    Object.fromEntries(
+      await Promise.all(
+        Object.entries(table.fill ?? {}).map(async ([action, fields]) => {
+          const offered = actions.find(({ name }) => name === action);
+          const unmask = offered && fillTags(offered);
+          if (unmask === undefined) return [action, {}] as const;
+          const kept = await Promise.all(
+            Object.entries(fields).map(async ([field, ref]) => {
+              const may = await columnMayLeave(
+                deps,
+                principal,
+                table,
+                ref,
+                unmask,
+              ).catch((error: unknown) => {
+                deps.logger?.warn("what a row hands an action is not checked", {
+                  action,
+                  error: error instanceof Error ? error.message : "failed",
+                });
+                return false;
+              });
+              return may ? [[field, ref] as const] : [];
+            }),
+          );
+          return [action, Object.fromEntries(kept.flat())] as const;
+        }),
+      ),
+    );
+  return Promise.all(
+    sections.map(async (section) => ({
+      ...section,
+      blocks: await Promise.all(
+        section.blocks.map(async (block) => {
+          const { table } = block;
+          if (table?.fill === undefined) return block;
+          return { ...block, table: { ...table, fill: await fillOf(table) } };
         }),
       ),
     })),

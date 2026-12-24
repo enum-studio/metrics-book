@@ -15275,6 +15275,22 @@ sync lane signs and sends it. None of the three trusts the one before it for all
     with the code that draws the menu (`appVersion` in `services/pages.ts`) and refuses another
     one. It is a guard against acting on an old screen and no right: a caller may leave it out,
     and every check above still holds.
+  - *Fields from the row.* A table's `fill` is prefill in the browser, for an action on an
+    app's operation or with a handler, of what the person already
+    sees, never of a masked value; the api trusts only what is sent, and is not told where it
+    came from. A value a person may see is still not one the app may have: a column fills only
+    where every tag it carries stands under the operation's `unmask`, as for the key. A handler's
+    action leaves for its connections and has no reviewed place that names tags, so none of its
+    fields starts from a tagged column, whoever asks. `mb check`
+    holds the file to the tags the project declares (`semantic_rules/row_fill.py`), and the
+    page's answer holds each field to the tags the column carries now and to this person
+    (`heldFill` in `services/part-keys.ts`: a dimension by `keysMayLeave`, a metric by
+    `metricTags`). What cannot be told is left out, as a metric is between a served run and the
+    catalog's sync of it. It bounds what the panel starts with, not what a person types.
+    Accepted: a tag added after the page was answered counts from the next answer, and a
+    metric's definition a deploy changed counts once its catalog job has run. A metric's
+    published tags do not name a tagged key it only joins on, so its total can fill a field
+    for a person who sees that tag; the total is sent, never the key.
   - *The page.* Its answer marks an action whose key is held back, and the table then draws words
     and no button, as for a masked key and a paused app. The browser decides nothing.
   - *Blocks' scripts.* A `custom` block or a drawn block is given no name of an action whose

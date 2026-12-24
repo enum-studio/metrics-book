@@ -149,7 +149,11 @@ def test_the_projects_styles_are_staged_as_the_check_read_them(acme: Path) -> No
     (acme / "styles.css").write_text("/* ours */ .panel { gap: var(--mb-space-2); }\n")
     folder = stage_brand(acme)
     written = (folder / "project.css").read_bytes()
-    assert b".own-panel { gap: var(--mb-space-2); }" in written
+    # Written again inside the core's scope: a page's own part, never a sealed one.
+    assert b"@scope ([data-mb-page]) to ([data-mb-sealed]) {\n" in written
+    assert (
+        b".own-panel:where(:scope, :scope *) { gap: var(--mb-space-2); }\n" in written
+    )
     assert b"ours" not in written
     digest = hashlib.sha256(written).hexdigest()
     assert json.loads((folder / "brand.json").read_text())["styles"] == {

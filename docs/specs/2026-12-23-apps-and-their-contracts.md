@@ -461,8 +461,41 @@ confirm: true
     yet: its frame ends when the version changes, and the shell reads the menu before each send.
   - **A paused app** has words in place of the button, and a panel that stood open sends nothing.
   - It uses the panel every action has, which says "Goes to Purchasing" and always asks once more.
-  - **Next, not built:** fields that start from the row's visible columns, never from a masked one.
-    Today the row gives its key alone and the person types the fields. Assistants follow with D14.
+  - **Fields may start from the row.** A table says which column each field starts from, `fill:
+    {approve_order: {comment: owner}}`, by action, field and a column as `columns` names it.
+    Nothing is matched by name. The person sees each value and may change it. The api takes what
+    was posted, as for a typed field, and is not told that a value came from a row.
+    - An action with a handler that a row offers takes `fill` too, with the same rules for
+      columns and values. It has no reviewed place that names tags, so a tagged column is
+      refused and left out. An `unmask` on the action would be read as an operation's is
+      (`fill_tags` in `row_fill.py`, `fillTags` in `part-keys.ts`). An action that sends one
+      operation or writes a record has no `fill`.
+    - Where the person changes a filled value, the panel says so under the field, from what it
+      started as to what stands there, `100 to 120`, with numbers compared as numbers and
+      written unrounded. It says nothing once the value is changed back.
+    - `mb check` and `mb build` refuse, with the fix (`pages.app_action`): an action not in
+      `actions`, neither on an app's operation nor with a handler, or one no row can offer
+      (`does: create`, `does: read` without `entity`, an app's operation without `entity`);
+      a field the action does not declare, or a `bool`;
+      a column that is not one plain metric or dimension column of the table (a live, change or
+      record column, one limited by `where`, the row's key, or a name that stands twice); a
+      column that segments give several values for one row; and a `number` field fed by a
+      column that is not numeric. A table with a breakdown offers no action at all.
+    - A column masked or withheld for this person, or empty on the row, leaves its field empty,
+      never with the masked value. So does a value a `choice` field does not list, or a `date`
+      field's value that is not a plain date. A number stands as the row holds it, so a
+      percentage fills as its ratio, and a `number` field stays empty where `Number()` would
+      round the value.
+    - A tagged column, dimension or metric, needs `unmask`: every tag it carries under the
+      operation's list, as for the key. `mb check` and `mb build` refuse the column
+      otherwise. The page's answer asks again with the tags the column carries now and whether
+      this person sees them in the clear, and leaves the field out of `fill` where not, or
+      where it cannot tell. In a project with policy tags a metric cannot be told between a
+      served run and the catalog's sync of it, so it is left out for that time.
+    - The values are taken when the panel opens. A later read of the table changes nothing.
+    - Where the row was read before a data load or a rebuild the page knows of, also one that lands while
+      the panel is open, the panel says "Filled from the row, as of" the time of the read.
+    - Without `fill`, the row gives its key alone. Assistants follow with D14.
 - **The permission is the operation's own,** named in the app's file. The action has no
   `roles:`, so a second action cannot open the same operation to more people. Cerbos is
   asked `app_permission: hold` where it is asked `run` for another action, in every place
@@ -1014,7 +1047,7 @@ refusal has a code, the value, the rule and a suggestion.
 | `apps.open_key` | that entry's path has no `{key}` | refused |
 | `apps.open_conflict` | a table's `open` beside `link`, `filter`, `draw` or a list of rows | refused |
 | `pages.app_open` | an HTML report writes `open` | refused |
-| `pages.app_action` | an action on an app's operation stands anywhere but on a table whose rows are the operation's `entity` | refused, with where it works |
+| `pages.app_action` | an action on an app's operation stands anywhere but on a table whose rows are the operation's `entity`, or a table's `fill` cannot give an action's field or names an action no row offers | refused, with where it works or the fix |
 | `apps.secret_missing` | the secret of a feed, or the signing key of an operation, is not in `secrets.yml` | refused |
 | `apps.masked_filter` | a read has a tagged column as key, filter or sort without `unmask` | refused |
 | `apps.feed_untagged_personal` | a column that reads like personal data has no tag | refused |

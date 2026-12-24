@@ -1084,6 +1084,18 @@
           },
           "description": "Actions a reader may run here, by the name of their file in actions/. One that starts on a row stands on every row. One that starts from nothing (does: create, or does: read without entity) stands above the table at the right, the first that is no lookup filled."
         },
+        "fill": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+          "additionalProperties": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+            "additionalProperties": { "type": "string", "minLength": 1 }
+          },
+          "description": "What an action's fields start with when a row's button is pressed, for an action on an app's operation or with a handler: by action, then by field, a column as columns names it. A metric or dimension column only; a masked or empty value leaves its field empty, and the person may change each field. The api takes what is posted. mb check refuses an action not in actions, one that sends a single operation or writes a record, one no row offers, a field the action does not declare, a bool field, a number field fed by something not numeric, the row's key, a change, record, live or where column, segments that give a row several values of the column, and a column with a policy tag the operation's unmask does not name, which for a handler's action is every tag.",
+          "examples": [{ "approve_order": { "comment": "owner" } }]
+        },
         "csv": {
           "type": "boolean",
           "default": true
