@@ -450,7 +450,7 @@ def report_connection_origins(root: "Path") -> None:
             load_connection_operation(
                 root, definition.name, definition.document["allow"][0]["operation"]
             )
-        except ValueError as error:
+        except (ProjectError, ValueError) as error:
             sys.stderr.write(f"mbr: CONNECTION_ORIGINS: {definition.name}: {error}\n")
 
 

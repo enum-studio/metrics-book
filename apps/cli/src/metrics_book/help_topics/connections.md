@@ -137,7 +137,7 @@ path.
   to the file's origin in its place.
 - A queued send is bound to the origins in use for the connections its action may call.
   Where the api and `jobs` hold different ones, or the value changed while it waited or
-  before it was continued, it ends as `connection_changed` with nothing sent. So changing
+  before it was continued, it ends as `connection_changed` and nothing more is sent. So changing
   or removing the variable refuses what is queued: press again. What is already in Sent
   counts as sent by a changed action, as after an edit of the connection's file.
 - A token address on the connection's own origin moves with it. One on another host, such

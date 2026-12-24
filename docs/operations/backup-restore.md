@@ -775,6 +775,7 @@ docker run --detach --name "$RECOVERY_API" --network "$RECOVERY_NETWORK_ID" \
   --env OIDC_ISSUER --env OIDC_PROVIDER_ID --env OIDC_CLIENT_ID --env OIDC_CLIENT_SECRET \
   --env MICROSOFT_TENANT_ID --env MICROSOFT_CLIENT_ID --env MICROSOFT_CLIENT_SECRET \
   --env GOOGLE_CLIENT_ID --env GOOGLE_CLIENT_SECRET \
+  --env APP_ORIGINS --env CONNECTION_ORIGINS \
   --env PROJECT_ROOT=/project --env LOG_LEVEL=info \
   --env ANFRA_URL=http://anfra:7878 --env CERBOS_URL=http://recovery-cerbos:3592 \
   --entrypoint=node "$RECOVERY_API_IMAGE" dist/main.js
@@ -882,7 +883,9 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    an app or a connection paused after the backup was made runs again. Pause it
    again before you open traffic or start a sender. Verify provider sign-in,
    audit writes and a recorded job, then direct the reverse proxy to the recovered
-   loopback API and resume scheduled jobs.
+   loopback API and resume scheduled jobs. The recovered `jobs` needs the api's
+   `APP_ORIGINS` and `CONNECTION_ORIGINS`: with other values no action is sent, and with
+   neither set anywhere a restored staging sends to production.
 
 The dump excludes `action_send_result`, `action_send_row`, `action_send_wait`, `app_visit`, `query_execution`, all three `query_result*` tables,
 `report_preview`, `session`, `verification`, `oauth_access_token`,

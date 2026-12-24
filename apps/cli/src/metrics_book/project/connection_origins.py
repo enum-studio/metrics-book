@@ -1,5 +1,5 @@
 """Where this deployment sends for each connection of connections/:
-CONNECTION_ORIGINS where it names one, else the file's origin.
+CONNECTION_ORIGINS, which names every one once it is set, else the file's origin.
 
 The api reads the variable when it starts (apps/api/src/access/connection-origins.ts),
 and stack/tests/fixtures/connection_origins.json holds the cases both must answer
