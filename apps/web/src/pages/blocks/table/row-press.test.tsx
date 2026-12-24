@@ -95,7 +95,7 @@ const buttons = (row: Element | undefined) =>
   );
 const submit = () => {
   const found = document.querySelector<HTMLButtonElement>(
-    "dialog button[type=submit]",
+    "dialog[data-side-sheet] button[type=submit]",
   );
   if (!found) throw new Error("No button");
   return found;
@@ -112,9 +112,9 @@ it("sends the row's key and the menu's version to the app it names, once confirm
   expect(rows()).toHaveLength(2);
   expect(rows().map((row) => buttons(row).length)).toEqual([1, 0]);
   await open();
-  expect(document.querySelector("dialog")?.textContent).toContain(
-    "Goes to Purchasing",
-  );
+  expect(
+    document.querySelector("dialog[data-side-sheet]")?.textContent,
+  ).toContain("Goes to Purchasing");
   await press(submit());
   expect(submit().textContent).toBe("Confirm Approve order");
   expect(posted).toEqual([]);
@@ -175,10 +175,12 @@ it("sends nothing from a panel whose app stopped while it stood open", async () 
     holdStopped(client, "purchasing", "paused");
   });
   expect(submit().disabled).toBe(true);
-  expect(document.querySelector("dialog")?.textContent).toContain(
-    "Purchasing is paused, so nothing is sent.",
+  expect(
+    document.querySelector("dialog[data-side-sheet]")?.textContent,
+  ).toContain("Purchasing is paused, so nothing is sent.");
+  const form = document.querySelector<HTMLFormElement>(
+    "dialog[data-side-sheet] form",
   );
-  const form = document.querySelector<HTMLFormElement>("dialog form");
   await act(() => {
     form?.requestSubmit();
     form?.requestSubmit();
