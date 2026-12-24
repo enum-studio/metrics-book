@@ -446,6 +446,35 @@ it("waits until the person scrolls near it", async () => {
   });
   expect(frame()).not.toBeNull();
   expect(frame()).not.toBe(first);
+  // The new frame has said nothing: the old one's silence is not its own.
+  expect(box()?.style.height).toBe("300px");
+  expect(said()).not.toContain("isn't answering");
+  // The focus stayed on the view's box as Try again went.
+  expect(document.activeElement).toBe(box());
+});
+
+it("says so where the page may not show the app", async () => {
+  await show();
+  await drawn();
+  const blocked = () => {
+    act(() => {
+      document.dispatchEvent(
+        Object.assign(new Event("securitypolicyviolation"), {
+          disposition: "enforce",
+          effectiveDirective: "frame-src",
+          blockedURI: ORIGIN,
+        }),
+      );
+    });
+  };
+  // The first time the page is read again by itself, once for the app.
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  blocked();
+  blocked();
+  expect(said()).toContain("This page may not show Purchasing");
+  expect(block()?.querySelector("[data-mb-live=source]")?.textContent).toBe(
+    "Purchasing",
+  );
 });
 
 it.each([
@@ -723,6 +752,8 @@ it.each([
       expect(frames()).toHaveLength(drawnAfter);
       expect(buttons()).toHaveLength(offeredAfter);
     });
+    // The button went with the line: the focus is on the view it opened.
+    if (listed) expect(document.activeElement).toBe(box());
   },
 );
 

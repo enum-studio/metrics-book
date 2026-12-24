@@ -387,3 +387,24 @@ it("is not in a file", async () => {
   expect(sentToApps(app)).toEqual([]);
   expect(token).not.toHaveBeenCalledWith(TOKEN, expect.anything());
 });
+
+it("keeps the focus on a tile's button through a Try again", async () => {
+  let fail = true;
+  const app = vi.fn<typeof fetch>(() =>
+    Promise.resolve(Response.json(fail ? [] : { rows: { "": { today: 5 } } })),
+  );
+  await show({ app });
+  await vi.waitFor(() => {
+    expect(tiles()[0]?.textContent).toContain("Try again");
+  });
+  const again = tiles()[0]?.querySelector("button");
+  again?.focus();
+  fail = false;
+  act(() => {
+    again?.click();
+  });
+  await vi.waitFor(() => {
+    expect(values()).toEqual(["5"]);
+  });
+  expect(document.activeElement).toBe(again);
+});

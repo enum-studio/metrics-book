@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   liveAnswer,
   liveBatches,
@@ -49,17 +49,15 @@ it("reads an empty text as nothing said", () => {
 });
 
 it("writes a moment in the reader's own time", () => {
-  const moment = "2027-01-08T10:42:00+01:00";
-  expect(liveShown(moment, "timestamp")).toBe(
-    new Intl.DateTimeFormat("en-GB", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).format(Date.parse(moment)),
-  );
+  // A zone far from UTC: a fixed one in the code would show.
+  vi.stubEnv("TZ", "Asia/Tokyo");
+  try {
+    expect(liveShown("2027-01-08T10:42:00+01:00", "timestamp")).toBe(
+      "8 Jan 2027, 18:42",
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it("writes a date in words, with its year only when it is far off", () => {

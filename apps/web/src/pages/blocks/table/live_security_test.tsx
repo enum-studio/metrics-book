@@ -16,6 +16,7 @@ import { pageQuery } from "../../data";
 import { pageFilters } from "../../filters";
 import { close, csvWritten, openAt, PAGE, SHELL, TODAY } from "../../test-open";
 import { actionSendQuery, ActionSendStatus } from "./action-send";
+import { LIVE_MS } from "./live-ask";
 import { tableQuery } from "./data";
 
 const FILTERS = pageFilters(
@@ -68,6 +69,9 @@ async function show({
     { "shop.name": "A-1", sales: 20 },
     { "shop.name": null, sales: 10 },
   ],
+  sections,
+  read,
+  post,
 }: {
   app: (url: string | URL | Request, init?: RequestInit) => Promise<Response>;
   live?: object;
@@ -81,20 +85,33 @@ async function show({
   /** The api's own file of the rows; without one the browser writes it. */
   csv?: string | null;
   rows?: Record<string, string | number | null>[];
+  /** Sections by these titles, each with the table. */
+  sections?: string[];
+  /** The table's own read stays unanswered, or fails. */
+  read?: "loading" | "failed";
+  /** What the api answers a POST, in place of signing a token. */
+  post?: (path: string, asked: { signal?: AbortSignal }) => Promise<unknown>;
 }) {
   vi.stubGlobal("fetch", app);
-  const token = vi.spyOn(api, "POST").mockImplementation((() =>
+  const signs = () =>
     Promise.resolve({
       data: { token: "part-token", expires_at: expires, permissions: [] },
       response: new Response(),
-    })) as never);
+    });
+  const token = vi
+    .spyOn(api, "POST")
+    .mockImplementation((post ?? signs) as never);
   const page = {
     ...PAGE,
     ...live,
-    sections: [{ blocks: [{ table: inputs }] }],
+    sections: sections?.map((title) => ({
+      title,
+      blocks: [{ table: inputs }],
+    })) ?? [{ blocks: [{ table: inputs }] }],
   };
   const { client } = await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, page);
+    if (read !== undefined) return;
     client.setQueryData(
       tableQuery(inputs, FILTERS, null, undefined, "person:viewer").queryKey,
       {
@@ -127,6 +144,8 @@ const sentToApps = (app: ReturnType<typeof answered>) =>
 const TOKEN = "/api/v1/apps/{name}/token";
 const table = () => document.querySelector("[data-block=table]");
 const said = () => table()?.textContent ?? "";
+/** What is read aloud of the apps. */
+const aloud = () => document.querySelector("[data-live-said]")?.textContent;
 const cells = () =>
   [...(table()?.querySelectorAll("[data-live-cell]") ?? [])].map(
     (cell) => cell.textContent,
@@ -204,8 +223,10 @@ it("says it once, in the band, and leaves the cells empty", async () => {
     expect(said()).toContain("Purchasing isn't answering");
   });
   expect(table()?.querySelectorAll("[data-live-silent]")).toHaveLength(1);
-  // One thing to hear for the app, and nothing for a cell.
-  expect(table()?.querySelectorAll('[role="status"]')).toHaveLength(1);
+  // One thing to hear for the app, from a region outside the table.
+  expect(table()?.querySelectorAll('[role="status"]')).toHaveLength(0);
+  expect(document.querySelectorAll("[data-live-said]")).toHaveLength(1);
+  expect(aloud()).toBe("Purchasing isn't answering");
   expect(cells()).toEqual(["", "", "", ""]);
 });
 
@@ -667,4 +688,187 @@ it("says some of an app is left out where the page shows the rest", async () => 
     },
   });
   expect(said()).toContain("Some of what comes from Purchasing is left out");
+});
+
+const LEFT_OUT = {
+  live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+};
+const NONE_OF_IT =
+  "What comes from Purchasing is left out here: you don't have access to it.";
+
+it("says what is left out under a section on the screen, not a folded one", async () => {
+  await show({
+    app: answered({ rows: {} }),
+    live: LEFT_OUT,
+    sections: ["First", "Second"],
+  });
+  const [first, second] = [...document.querySelectorAll("[data-block=table]")];
+  expect(first?.textContent).toContain(NONE_OF_IT);
+  expect(second?.textContent).not.toContain(NONE_OF_IT);
+  act(() => {
+    document
+      .querySelector<HTMLButtonElement>(".report-section-toggle")
+      ?.click();
+  });
+  expect(first?.textContent).not.toContain(NONE_OF_IT);
+  expect(second?.textContent).toContain(NONE_OF_IT);
+});
+
+it("does not stay loading when a search finds no row", async () => {
+  await show({
+    app: answered({ rows: { "A-1": { units: 3 } } }),
+    inputs: { ...INPUTS, search: true } as typeof INPUTS,
+  });
+  await vi.waitFor(() => {
+    expect(said()).toMatch(/Purchasing live/u);
+  });
+  const search = table()?.querySelector<HTMLInputElement>(
+    'input[type="search"]',
+  );
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(search, "nothing by this name");
+    search?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  // The rows that are gone are asked about no longer once they have settled.
+  await vi.waitFor(() => {
+    expect(cells()).toEqual([]);
+    expect(said()).not.toContain("Purchasing loading");
+    // Nothing is asked about, so nothing is called live.
+    expect(said()).not.toContain("Purchasing live");
+    expect(table()?.querySelector('button[aria-disabled="true"]')).toBeNull();
+  });
+});
+
+it("says 'some of' only where something of the app is on the screen", async () => {
+  await show({
+    app: answered({ rows: {} }),
+    masked: ["shop.name"],
+    inputs: {
+      ...INPUTS,
+      live: [...INPUTS.live, { from: "purchasing.costs", column: "cost" }],
+    },
+    live: { ...HELD, ...LEFT_OUT },
+  });
+  expect(said()).toContain(NONE_OF_IT);
+  expect(said()).not.toContain("Some of");
+});
+
+it.each(["loading", "failed"] as const)(
+  "says what is left out while the table's read is %s",
+  async (read) => {
+    await show({
+      app: answered({ rows: {} }),
+      live: LEFT_OUT,
+      read,
+      post: () =>
+        read === "loading"
+          ? new Promise(() => undefined)
+          : Promise.resolve({
+              error: { error: "unavailable", message: "The read failed." },
+              response: new Response(null, { status: 400 }),
+            }),
+    });
+    await vi.waitFor(() => {
+      if (read === "failed")
+        expect(table()?.querySelector('[role="alert"]')).not.toBeNull();
+      expect(said()).toContain(NONE_OF_IT);
+    });
+  },
+);
+
+it("tells two parts' columns of one name apart", async () => {
+  await show({
+    app: answered({ rows: {} }),
+    live: {
+      live_parts: {
+        "purchasing.on_order": {
+          ...PART,
+          columns: { units: { type: "integer", label: "Units" } },
+        },
+        "purchasing.in_stock": {
+          ...PART,
+          part: "in_stock",
+          url: `${PART.origin}/metrics-book/provides/in_stock`,
+          columns: { units: { type: "integer", label: "Units" } },
+        },
+      },
+    },
+    inputs: {
+      ...INPUTS,
+      live: [
+        { from: "purchasing.on_order", column: "units" },
+        { from: "purchasing.in_stock", column: "units" },
+      ],
+    },
+  });
+  const heads = [
+    ...(table()?.querySelectorAll('th[data-mb-live="cell"]') ?? []),
+  ].map((head) => head.textContent);
+  expect(heads.join("|")).toContain("Units, On order");
+  expect(heads.join("|")).toContain("Units, In stock");
+});
+
+it("gives the token and the answer ten seconds together", async () => {
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout"],
+    shouldAdvanceTime: true,
+  });
+  try {
+    const app = answered({ rows: {} });
+    await show({
+      app,
+      live: {
+        live_parts: { "purchasing.on_order": { ...PART, part: "slow" } },
+      },
+      // The api never signs; the call ends when the page gives up.
+      post: (_path, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        }),
+    });
+    expect(said()).toContain("Purchasing loading");
+    await act(() => vi.advanceTimersByTimeAsync(LIVE_MS));
+    await vi.waitFor(() => {
+      expect(said()).toContain("Purchasing isn't answering");
+    });
+    expect(sentToApps(app)).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("leaves a running Refresh to finish when pressed twice", async () => {
+  let first = true;
+  const app = vi.fn<typeof fetch>(() => {
+    if (!first) return new Promise<Response>(() => undefined);
+    first = false;
+    return Promise.resolve(Response.json({ rows: { "A-1": { units: 3 } } }));
+  });
+  await show({
+    app,
+    expires: Date.now() / 1000 + 60,
+    live: {
+      live_parts: { "purchasing.on_order": { ...PART, part: "refreshed" } },
+    },
+  });
+  await vi.waitFor(() => {
+    expect(cells()).toContain("3");
+  });
+  const refresh = button("Refresh Purchasing");
+  act(() => {
+    refresh?.click();
+  });
+  // The call has left, and the line has not yet heard that it is running.
+  for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+  expect(sentToApps(app)).toHaveLength(2);
+  act(() => {
+    refresh?.click();
+  });
+  await settle();
+  expect(sentToApps(app)).toHaveLength(2);
 });
