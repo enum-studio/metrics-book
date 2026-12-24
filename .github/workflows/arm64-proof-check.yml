@@ -10,7 +10,7 @@ on:
 permissions: {}
 
 env:
-  TARGET: c9ae2d1357ffc443480f31a5e7b803796dfd27e5
+  TARGET: 82053589b5f8819a2d70f556a1bdb3f2171ecd5d
 
 jobs:
   arm64:
