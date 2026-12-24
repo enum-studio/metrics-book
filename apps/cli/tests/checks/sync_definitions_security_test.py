@@ -1043,6 +1043,11 @@ def test_a_stylesheet_that_is_built_needs_a_trusted_owner(project: Path) -> None
     git(project, "add", "styles.css")
     git(project, "commit", "-m", "Add the stylesheet")
     [finding] = check_root(project, adapters=(ADAPTER,))
+    # Before a merge every ownership refusal has the sync's code; the build has its own.
+    assert (finding["code"], finding["value"]) == ("sync.review_required", "styles.css")
+    assert "Add /styles.css @<owner>" in str(finding["suggestion"])
+    git(project, "commit", "--allow-empty", "-m", "Merge")
+    [finding] = check_build_root(project, adapters=(ADAPTER,))
     assert (finding["code"], finding["value"]) == ("codeowners.coverage", "styles.css")
 
 
