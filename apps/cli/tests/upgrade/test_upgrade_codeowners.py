@@ -130,3 +130,15 @@ def test_secrets_review_still_refuses_and_says_to_move_the_file(
     for each in refused.value.refusals:
         assert each.code == codes.SECRETS_REFUSED
         assert str(each.suggestion).startswith(f"Move {location} to {GITHUB} first")
+
+
+def test_the_placeholder_refusal_names_the_file_github_does_not_read(
+    tmp_path: Path,
+) -> None:
+    files = {GITHUB: "/secrets/ @your-github-handle\n", "CODEOWNERS": HOUSE}
+
+    with pytest.raises(RefusalError) as refused:
+        check_review_owner(project(tmp_path, files))
+
+    (refusal,) = refused.value.refusals
+    assert "no owner named in CODEOWNERS:" in str(refusal.suggestion)
