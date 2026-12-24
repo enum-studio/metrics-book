@@ -1147,6 +1147,17 @@ describe("a send that waits", () => {
       roles: ["account_manager", "viewer"],
       attributes: { markets: ["DK"] },
     });
+    // Its sends leave only while the key it asks with is live.
+    await migrator.query(
+      "insert into service_account(name,api_keys_allowed) values($1,true) on conflict(name) do update set api_keys_allowed=true",
+      [declared.name],
+    );
+    const { rows: keys } = await migrator.query<{ id: string }>(
+      "insert into service_account_api_key(account,slot,key_digest,created_by,expires_at) values($1,1,$2,'fixture',now()+interval '1 day') returning id",
+      [declared.name, randomUUID().replaceAll("-", "").repeat(2)],
+    );
+    const key = keys[0]?.id;
+    if (key === undefined) throw new Error("missing key");
     const queue = async () => {
       const { send_id } = await serve().service.run(
         {
@@ -1156,6 +1167,7 @@ describe("a send that waits", () => {
           attributes: declared.attributes,
           via: "api",
           client_id: `sa:${declared.name}`,
+          connection: { kind: "api_key", id: key },
         },
         randomUUID(),
         "refund_deal",
@@ -1177,6 +1189,14 @@ describe("a send that waits", () => {
     const kept = await queue();
     expect(await drain([declared])).toEqual(["released"]);
     expect(await take(kept)).toBe(kept);
+    const revoked = await queue();
+    expect(await drain([declared])).toEqual(["released"]);
+    await migrator.query(
+      "update service_account_api_key set revoked_at=now() where id=$1",
+      [key],
+    );
+    expect(await take(revoked)).toBeNull();
+    expect(await state(revoked)).toMatchObject({ reason: "access_changed" });
     for (const now of [
       [],
       [{ ...declared, attributes: { markets: ["SE"] } }],
