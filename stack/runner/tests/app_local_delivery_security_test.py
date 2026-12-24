@@ -44,6 +44,8 @@ class Backend(ThreadingHTTPServer):
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), Handler)
         self.status = 200
+        # Bytes the answer's Content-Length promises and never sends.
+        self.missing = 0
         self.received: list[tuple[str, dict[str, str], bytes]] = []
 
 
@@ -62,7 +64,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(self.server.status)
         if self.server.status == 302:
             self.send_header("Location", "http://192.0.2.1/elsewhere")
-        self.send_header("Content-Length", str(len(said)))
+        self.send_header("Content-Length", str(len(said) + self.server.missing))
         self.end_headers()
         self.wfile.write(said)
 
@@ -152,6 +154,7 @@ def test_a_press_is_delivered_once_signed_and_ends_as_done(
     [call] = record(queue, send_id)["calls"]
     assert call["local"] is True
     assert (call["status"], call["started"]) == (200, True)
+    assert call["unclear"] is False
     for secret in (SECRET.removeprefix("whsec_"), headers["webhook-signature"][3:]):
         assert secret.rstrip("=") not in json.dumps([made, call])
 
@@ -185,6 +188,20 @@ def test_an_answer_means_what_it_means_to_the_sender(
     assert ended(queue, send_id) == ("failed", reason)
     assert delivery.round().ended == ()
     assert len(backend.received) == 1
+
+
+def test_a_2xx_cut_off_before_its_length_is_nobody_can_tell(
+    root: Path, queue: Connection, backend: Backend, delivery: Delivery
+) -> None:
+    backend.missing = 8
+    send_id = enqueue(queue, root)
+    [made] = delivery.round().ended
+
+    assert (made["outcome"], made["status"]) == ("unknown", 200)
+    assert ended(queue, send_id) == ("failed", "sender_failed")
+    # Without the mark, Sent would read the 2xx as a part that was done.
+    [call] = record(queue, send_id)["calls"]
+    assert call["unclear"] is True
 
 
 def test_an_app_that_does_not_run_is_said_to_be_not_reached(

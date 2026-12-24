@@ -363,7 +363,8 @@ def new(
         "app the same value as METRICS_BOOK_SIGNING_KEY: it signs what "
         f"actions/{made.action_name}.yml sends to the app",
         f"Deliver what you press on a development stack with mb apps try {name} "
-        "--queued --watch: the stack itself never reaches an app on this machine. "
+        f"--queued --watch --app {_local_app(name)}: the stack itself never reaches "
+        "an app on this machine. "
         f"mb apps try {name} lists the command that tries an operation with no press",
         *(
             []
@@ -573,6 +574,38 @@ def verify(
     )
 
 
+def _local_app(name: str) -> str:
+    """--app for an app where it runs on this machine: its file names a deployed one."""
+    return f"{name}=http://{name.replace('_', '-')}.localhost:5174"
+
+
+def _send_checks(sends: list[dict[str, Any]]) -> tuple[Check, ...]:
+    """One check for each send that is this app's to end."""
+    return tuple(
+        Check(
+            codes.APPS_TRY_UNEXPECTED,
+            each["id"],
+            each["outcome"],
+            "a queued send ends as done",
+            each["outcome"] == "done",
+            "Run it again while the stack's api runs."
+            if each["outcome"] == "waiting"
+            else "Read its reason and answer under sends, and Sent on the stack.",
+        )
+        for each in sends
+        if each["outcome"] != "left_waiting"
+    )
+
+
+def _sends_result(where: dict[str, str], sends: list[dict[str, Any]]) -> Result:
+    checks = _send_checks(sends)
+    return Result(
+        checks=checks,
+        refusals=tuple(check.refusal() for check in checks if not check.passed),
+        details={**where, "sends": sends},
+    )
+
+
 def _deliver_queued(
     root: Path, declared: AppFile, origin: str | None, *, watch: bool, json_output: bool
 ) -> NoReturn:
@@ -614,9 +647,9 @@ def _deliver_queued(
         )
         try:
             with terminate_interrupts():
-                for send in delivery.watch():
+                for send in delivery.watch(lambda text: typer.echo(text, err=True)):
                     typer.echo(
-                        json.dumps({"command": "apps try", **where, "send": send})
+                        json.dumps(_sends_result(where, [send]).document("apps try"))
                         if json_output
                         else lines([send])[0]
                     )
@@ -632,29 +665,14 @@ def _deliver_queued(
         ),
         *map(elsewhere, made.left),
     ]
-    checks = tuple(
-        Check(
-            codes.APPS_TRY_UNEXPECTED,
-            each["id"],
-            each["outcome"],
-            "a queued send ends as done",
-            each["outcome"] == "done",
-            "Run it again while the stack's api runs."
-            if each["outcome"] == "waiting"
-            else "Read its reason and answer under sends, and Sent on the stack.",
-        )
-        for each in sends
-        if each["outcome"] != "left_waiting"
-    )
+    said = "\n".join(lines(sends)) or f"Nothing waits for {declared.name}."
     emit(
         "apps try",
-        Result(
-            checks=checks,
-            refusals=tuple(check.refusal() for check in checks if not check.passed),
-            details={**where, "sends": sends},
-        ),
+        _sends_result(where, sends),
         json_output=json_output,
-        text="\n".join(lines(sends)) or f"Nothing waits for {declared.name}.",
+        text=said,
+        # A failed send is told by the same lines, not by the checks' one rule.
+        complaint=said,
     )
 
 
@@ -677,6 +695,7 @@ class Expect(StrEnum):
         codes.DEV_STACK_STOPPED,
         codes.USAGE_CONFLICT,
     ),
+    stream="watch",
 )
 def try_command(
     name: str,
@@ -729,7 +748,14 @@ def try_command(
             help="With --queued: go on delivering each press until stopped.",
         ),
     ] = False,
-    json_output: JsonOption = False,
+    json_output: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="Print one JSON document to stdout and nothing else. With --watch, "
+            "one a line, for each send.",
+        ),
+    ] = False,
 ) -> None:
     """Send an app's operation to the app running on this machine, as an action would.
 
@@ -751,7 +777,8 @@ def try_command(
     it does for the sender, so a pause, a lost role or ten minutes of waiting end it
     unsent. Each is delivered once: 2xx is done, 4xx is refused, and anything else
     reads as nobody can tell. A send to a connection is left waiting. --watch goes on
-    until stopped, and with --json prints one JSON object a line, for each send.
+    until stopped, and with --json prints one result document a line, for each send,
+    with ok false and its refusal where the send is not done.
 
     Example: mb apps try purchasing receive_order --object PO-1042 --json
 
@@ -773,7 +800,8 @@ def try_command(
                 "--queued takes the operation, the object and the fields from what was "
                 "pressed, and --watch goes with it alone",
                 field="--queued",
-                suggestion=f"mb apps try {name} --queued --watch",
+                suggestion=f"mb apps try {name} --queued --watch "
+                f"--app {_local_app(name)}",
                 exit_code=2,
             )
         _deliver_queued(root, declared, origin, watch=watch, json_output=json_output)

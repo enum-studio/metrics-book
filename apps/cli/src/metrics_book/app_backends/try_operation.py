@@ -7,11 +7,14 @@ this machine alone, signs with the key of the development stack alone, and
 neither the key nor a signature is part of anything it returns."""
 
 import base64
+import contextlib
 import http.client
 import json
 import os
 import re
 import secrets
+import socket
+import threading
 import time
 import uuid
 from collections.abc import Mapping, Sequence
@@ -41,6 +44,8 @@ _ORIGIN = re.compile(
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.localhost)(?::(?P<port>[1-9][0-9]{0,4}))?"
 )
 _SIGNING_KEY = re.compile(r"whsec_[A-Za-z0-9+/]{32,}={0,2}")
+# The longest one POST may take once connected, its answer included. An app that
+# trickles must not hold a send past when the database's recovery ends it.
 _SECONDS = 10.0
 _ANSWER_BYTES = 32 * 1024
 _SHOWN = 2048
@@ -333,6 +338,13 @@ class Exchange:
     error: str = ""
 
 
+def _cut(connected: socket.socket, late: threading.Event) -> None:
+    """Ends a read that waits, from the deadline's thread."""
+    late.set()
+    with contextlib.suppress(OSError):
+        connected.shutdown(socket.SHUT_RDWR)
+
+
 def exchange(address: Address, request: Signed, *, answer_bytes: int) -> Exchange:
     """One POST to this machine. http.client reads no proxy from the environment
     and follows no redirect."""
@@ -349,11 +361,17 @@ def exchange(address: Address, request: Signed, *, answer_bytes: int) -> Exchang
 
     for host in address.hosts:
         connection = http.client.HTTPConnection(host, address.port, timeout=_SECONDS)
+        late = threading.Event()
+        deadline: threading.Timer | None = None
         try:
             try:
                 connection.connect()
             except OSError:
                 continue
+            # The socket's own limit starts over with every read.
+            deadline = threading.Timer(_SECONDS, _cut, (connection.sock, late))
+            deadline.daemon = True
+            deadline.start()
             connection.putrequest(
                 "POST", request.target, skip_host=True, skip_accept_encoding=True
             )
@@ -368,14 +386,17 @@ def exchange(address: Address, request: Signed, *, answer_bytes: int) -> Exchang
             connection.endheaders(request.body)
             response = connection.getresponse()
             status = response.status
-            until = time.monotonic() + _SECONDS
-            while len(body) <= answer_bytes:
+            while not late.is_set() and len(body) <= answer_bytes:
                 part = response.read1(answer_bytes + 1 - len(body))
                 if not part:
                     break
                 body += part
-                if time.monotonic() > until:
-                    raise TimeoutError
+            # A cut socket reads as an answer that ended.
+            if late.is_set():
+                raise TimeoutError
+            # read1 says nothing where the connection closed short of Content-Length.
+            if len(body) <= answer_bytes and response.length not in (None, 0):
+                return ended("network", "IncompleteRead")
             if 300 <= status < 400:
                 return ended("redirect")
             if len(body) > answer_bytes:
@@ -384,8 +405,12 @@ def exchange(address: Address, request: Signed, *, answer_bytes: int) -> Exchang
         except TimeoutError:
             return ended("timeout", "TimeoutError")
         except (OSError, http.client.HTTPException) as error:
+            if late.is_set():
+                return ended("timeout", "TimeoutError")
             return ended("network", type(error).__name__)
         finally:
+            if deadline is not None:
+                deadline.cancel()
             connection.close()
     return ended("network", "nothing listens there")
 

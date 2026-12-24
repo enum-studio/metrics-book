@@ -35,7 +35,7 @@ from metrics_book.dev.stack import existing_stack, local_docker_environment
 from metrics_book.dev.workspace import Workspace
 from metrics_book.handlers.host import CallRecord
 from metrics_book.output import codes
-from metrics_book.output.refusal import refuse
+from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.project import ProjectError
 from metrics_book.project.action_result import MAX_ANSWER_BYTES
 from metrics_book.project.action_sends import (
@@ -53,6 +53,8 @@ _COMMAND_SECONDS = 30.0
 # How long a send may wait for the api to answer for it again, which takes a moment.
 _RELEASE_SECONDS = 10.0
 _POLL_SECONDS = 1.0
+# How often in a row a watch asks what waits before it gives up.
+_POLL_TRIES = 4
 
 # The role is the deployed sender's, held to what sync_startup.py asks of its login.
 SESSION: Final = r"""
@@ -287,12 +289,14 @@ class Delivery:
             return None
         return bound
 
-    def round(self) -> Round:
+    def round(self, waiting: Callable[[], list[dict[str, str]]] | None = None) -> Round:
+        """`waiting` stands in for the queue's own poll of what waits."""
         queue = self.stack.queue
+        waiting = waiting or queue.waiting
         ended: list[dict[str, Any]] = []
         left: list[dict[str, str]] = []
         untaken: list[dict[str, str]] = []
-        for send in queue.waiting():
+        for send in waiting():
             bound = self._bound(send)
             if bound is None:
                 left.append(send)
@@ -302,7 +306,7 @@ class Delivery:
                 untaken.append(send)
         held: list[dict[str, str]] = []
         if untaken:
-            still = {send["id"] for send in queue.waiting()}
+            still = {send["id"] for send in waiting()}
             held = [send for send in untaken if send["id"] in still]
             # The database says why to whoever reads Sent, not to the sender's role.
             ended += [
@@ -331,7 +335,10 @@ class Delivery:
         )
         if taken is None:
             return None
-        # From here it is this command's to end, and nothing sends it a second time.
+        # From here it is this command's to end, and nothing sends it a second time. A
+        # run that stops before the finish below is through, by Ctrl-C too, can leave
+        # the send as sending, delivered or not. Recovery then ends it as nobody can
+        # tell, without the mark that it was delivered here.
         reason: str | None = "sender_failed"
         made: Exchange | None = None
         request: Signed | None = None
@@ -355,6 +362,10 @@ class Delivery:
                 made.elapsed_ms,
                 write=True,
                 started=made.began,
+                # Else Sent reads a 2xx as a part that was done.
+                unclear=reason == "sender_failed"
+                and made.status is not None
+                and 200 <= made.status < 300,
             )
             # Beside the call and not the run, so everyone's list has it too.
             run = {"calls": [{**vars(call), "local": True}]}
@@ -430,11 +441,23 @@ class Delivery:
                 return Round(tuple(ended), made.held, made.left)
             time.sleep(_POLL_SECONDS)
 
-    def watch(self) -> Iterator[dict[str, Any]]:
-        """Each send as it ends, until stopped. One that goes elsewhere is told once."""
+    def _polled(self, say: Callable[[str], None]) -> list[dict[str, str]]:
+        """What waits, for a watch. Asking again is safe, so a few failures in a row
+        are borne. A take and a finish are never tried again."""
+        for failed in range(1, _POLL_TRIES):
+            try:
+                return self.stack.queue.waiting()
+            except RefusalError as error:
+                say(f"{error.message} Asking again ({failed} of {_POLL_TRIES - 1}).")
+                time.sleep(_POLL_SECONDS)
+        return self.stack.queue.waiting()
+
+    def watch(self, say: Callable[[str], None]) -> Iterator[dict[str, Any]]:
+        """Each send as it ends, until stopped. One that goes elsewhere is told once.
+        `say` takes what is no send."""
         told: set[str] = set()
         while True:
-            made = self.round()
+            made = self.round(lambda: self._polled(say))
             yield from made.ended
             for send in made.left:
                 if send["id"] not in told:

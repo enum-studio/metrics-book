@@ -1640,7 +1640,7 @@ mb apps try [OPTIONS] NAME [OPERATION]
 - `--app VALUE`: Where the app runs here, as mb dev up takes it: NAME=http://NAME.localhost:PORT, or the origin alone.
 - `--queued`: Deliver what was pressed on this checkout's development stack and still waits for this app. Default: `false`.
 - `--watch`: With --queued: go on delivering each press until stopped. Default: `false`.
-- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. With --watch, one a line, for each send. Default: `false`.
 
 **Example**
 

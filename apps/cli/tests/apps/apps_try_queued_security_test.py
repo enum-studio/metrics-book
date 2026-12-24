@@ -5,6 +5,7 @@ the runner."""
 import base64
 import json
 import re
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,6 +36,12 @@ PLAIN = base64.b64encode(b"synthetic-signing-key-of-32-byte").decode()
 HERE = "http://purchasing.localhost:5174"
 QUEUED = ("purchasing", "--queued", "--app", HERE)
 CRM = {"id": "s-2", "action": "create_task", "connection": "crm", "operation": "add"}
+MINE = {
+    "id": "s-1",
+    "action": "receive_order",
+    "connection": "purchasing",
+    "operation": "receive_order",
+}
 
 
 class Docker:
@@ -45,6 +52,10 @@ class Docker:
         self.running = "postgres\njobs\napi\n"
         self.mark = "1\nhttp://localhost:3999"
         self.waiting: list[dict[str, str]] = []
+        # What the first polls find, one each, before `waiting`.
+        self.polls: list[list[dict[str, str]]] = []
+        # How many polls fail first.
+        self.failing = 0
         self.commands: list[tuple[str, ...]] = []
         self.environments: list[dict[str, str]] = []
         self.statements: list[str] = []
@@ -68,7 +79,12 @@ class Docker:
             return self.mark
         assert stdin is not None
         self.statements.append(stdin)
-        return json.dumps(self.waiting) if stdin.endswith(WAITING) else ""
+        if not stdin.endswith(WAITING):
+            return ""
+        if self.failing:
+            self.failing -= 1
+            raise DevError("synthetic private text")
+        return json.dumps(self.polls.pop(0) if self.polls else self.waiting)
 
 
 @pytest.fixture
@@ -293,23 +309,92 @@ def test_what_was_pressed_is_never_replaced(
     document, _ = run(*arguments, exit_code=2)
 
     assert refused(document)[0] == codes.USAGE_CONFLICT
+    [refusal] = document["refusals"]
+    assert "--app purchasing=http://purchasing.localhost:5174" in refusal["suggestion"]
     assert docker.commands == []
+
+
+def stop_after(monkeypatch: pytest.MonkeyPatch, sleeps: int) -> None:
+    """Ctrl-C in the given wait."""
+    waited: list[float] = []
+
+    def stopped(seconds: float) -> None:
+        waited.append(seconds)
+        if len(waited) == sleeps:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(time, "sleep", stopped)
+
+
+def watched(exit_code: int = 0) -> tuple[dict[str, Any], str]:
+    """The one line a watch printed, and what it said beside it."""
+    result = CliRunner().invoke(app, ["apps", "try", *QUEUED, "--watch", "--json"])
+    assert result.exit_code == exit_code, result.output
+    [line] = result.stdout.splitlines()
+    return json.loads(line), result.stderr
 
 
 def test_watch_prints_a_line_a_send_and_ends_well_when_stopped(
     root: Path, docker: Docker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     docker.waiting = [CRM]
-    rounds: list[float] = []
+    stop_after(monkeypatch, 2)
+    document, _ = watched()
 
-    def stopped(seconds: float) -> None:
-        rounds.append(seconds)
-        if len(rounds) == 2:
-            raise KeyboardInterrupt
+    assert document["ok"] is True
+    [send] = document["sends"]
+    assert send["outcome"] == "left_waiting"
 
-    monkeypatch.setattr(local_delivery.time, "sleep", stopped)
-    result = CliRunner().invoke(app, ["apps", "try", *QUEUED, "--watch", "--json"])
 
-    assert result.exit_code == 0, result.output
-    [line] = result.stdout.splitlines()
-    assert json.loads(line)["send"]["outcome"] == "left_waiting"
+def test_a_watched_send_that_is_not_done_carries_its_refusal(
+    root: Path, docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # It waits, the database does not let it go, and then it waits no more.
+    docker.polls = [[MINE], []]
+    stop_after(monkeypatch, 1)
+    document, _ = watched()
+
+    assert document["ok"] is False
+    assert refused(document) == (codes.APPS_TRY_UNEXPECTED, "s-1")
+    assert document["sends"][0]["outcome"] == "not_sent"
+
+
+def test_a_failed_send_is_told_by_its_line_without_json(
+    root: Path, docker: Docker
+) -> None:
+    docker.polls = [[MINE], []]
+    result = CliRunner().invoke(app, ["apps", "try", *QUEUED])
+
+    assert result.exit_code == 1, result.output
+    assert "s-1  receive_order: ended without being sent" in result.stderr
+
+
+def test_a_watch_bears_a_few_failed_polls(
+    root: Path, docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker.waiting = [CRM]
+    docker.failing = 3
+    stop_after(monkeypatch, 4)
+    document, said = watched()
+
+    assert document["sends"][0]["outcome"] == "left_waiting"
+    assert said.count("Asking again") == 3
+    assert "synthetic private text" not in said
+
+
+def test_a_watch_gives_up_after_several_failed_polls_in_one_line(
+    root: Path, docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker.failing = 100
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    document, _ = watched(exit_code=1)
+
+    assert refused(document) == (codes.DEV_REFUSED, "stack")
+    assert docker.failing == 96
+    assert all(each.endswith(WAITING) for each in docker.statements)
+
+
+def test_the_printed_watch_names_where_a_new_app_runs(root: Path) -> None:
+    made = CliRunner().invoke(app, ["apps", "new", "stock_count", "--json"])
+
+    assert "--app stock_count=http://stock-count.localhost:5174" in made.stdout
