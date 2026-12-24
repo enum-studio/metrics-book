@@ -54,6 +54,7 @@ const NEVER_KEPT = new Set([
   "answer-cache",
   "viewing-as",
   "access",
+  "ai-spending",
   "alert-recipient-directory",
   "audit",
   "own-fonts",

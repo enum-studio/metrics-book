@@ -94,6 +94,26 @@ def changed_files(root: Path) -> list[Path]:
     return _paths(root, changed, untracked)
 
 
+def changed_since_base(home: Path, folder: str) -> dict[str, str | None]:
+    """Each file under `folder` of `home` that differs from the change base, by
+    its path from `home`, with the text the base held there; None for a file
+    the base did not hold."""
+    base = change_base(partial(_git, home))
+    within = ("--", folder)
+    changed = _git(
+        home, "diff", "--name-only", "--no-renames", "--relative", "-z", base, *within
+    )
+    untracked = _git(home, "ls-files", "--others", "--exclude-standard", "-z", *within)
+    held = set(
+        _git(home, "ls-tree", "-r", "--name-only", "-z", base, *within).split("\0")
+    )
+    return {
+        name: _git(home, "show", f"{base}:./{name}") if name in held else None
+        for name in (changed + untracked).split("\0")
+        if name
+    }
+
+
 def staged_files(root: Path) -> list[Path]:
     """Files the commit being made changes: the index against HEAD.
 

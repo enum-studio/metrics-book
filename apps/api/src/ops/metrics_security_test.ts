@@ -275,6 +275,12 @@ it("viewer cannot scrape while ops reader sees the exact check value", async () 
     values (date_trunc('month',now()),'openai','sample',1,9007199254740993,'query',false,1,$1)`,
     [id],
   );
+  await migrator.query(
+    `insert into ask_in_search_use (at,person_id,provider,model,request_id,hold_micro_usd,cost_micro_usd)
+    values (date_trunc('month',now()),'sample','anthropic','sample',$1,5,3),
+           (date_trunc('month',now()),'sample','anthropic','sample',$1,5,null)`,
+    [id],
+  );
   const observation = (await budgets.measure(new Date())).find(
     (entry) => entry.field === "spend",
   );
@@ -313,6 +319,7 @@ it("viewer cannot scrape while ops reader sees the exact check value", async () 
   expect(text).toContain(
     "metrics_book_embedding_month_micro_usd 9007199254740993\n",
   );
+  expect(text).toContain("metrics_book_ask_month_micro_usd 8\n");
   expect(samples(text, "metrics_book_query_duration_ms")).toEqual([]);
   expect(samples(text, "metrics_book_step_peak_rss_bytes")).toEqual([]);
   expect(

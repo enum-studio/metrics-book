@@ -1,0 +1,48 @@
+/* Wide enough that the people stay a table beside the rail at 1280. */
+.resource-settings.ai-spending {
+  max-width: 64rem;
+}
+
+.ai-amount input[type="text"] {
+  width: 8rem;
+}
+
+/* The shared form sizes every input; a checkbox keeps its own. */
+.ai-amount input[type="checkbox"] {
+  width: 1rem;
+}
+
+.ai-amount {
+  flex-wrap: wrap;
+}
+
+.ai-amount label {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.4rem;
+}
+
+/* A limit that is close is a warning, not yet a stop. */
+.resource-usage progress.ai-close::-webkit-progress-value {
+  background: var(--mb-warning);
+}
+
+.resource-usage progress.ai-close::-moz-progress-bar {
+  background: var(--mb-warning);
+}
+
+/* "Saved", or why not, sits beside the button. */
+.ai-actions {
+  align-items: center;
+}
+
+.resource-field input.ai-email {
+  width: min(18rem, 100%);
+}
+
+/* Under its label it takes the whole line, to the panel's edge. */
+@media (width < 640px) {
+  .resource-field input.ai-email {
+    width: 100%;
+  }
+}

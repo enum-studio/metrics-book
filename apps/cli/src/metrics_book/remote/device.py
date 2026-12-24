@@ -62,7 +62,8 @@ def login_scope(scopes: str | None) -> str:
         ):
             raise refuse(
                 codes.USAGE,
-                "Request ops:write, access:write or secrets:read separately.",
+                "Request ops:write, access:write, secrets:read or limits:write "
+                "separately.",
                 field="scopes",
                 suggestion="Run mb login --scopes ops:write.",
                 exit_code=2,
@@ -317,6 +318,7 @@ def _preview(origin: str, *, remove: bool) -> Result:
     others: tuple[tuple[WriteScope, str], ...] = (
         ("access:write", "access_write_grant"),
         ("secrets:read", "secrets_read_grant"),
+        ("limits:write", "limits_write_grant"),
     )
     for scope, name in others:
         if _stored(scope):
@@ -343,11 +345,13 @@ def _preview(origin: str, *, remove: bool) -> Result:
             str(ops_write_path()),
             str(write_token_path("access:write")),
             str(write_token_path("secrets:read")),
+            str(write_token_path("limits:write")),
         ),
     )
     result.details["write_grant_path"] = str(ops_write_path())
     result.details["access_write_grant_path"] = str(write_token_path("access:write"))
     result.details["secrets_read_grant_path"] = str(write_token_path("secrets:read"))
+    result.details["limits_write_grant_path"] = str(write_token_path("limits:write"))
     return result
 
 

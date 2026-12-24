@@ -24,6 +24,8 @@ import {
 import { roleUrl } from "../../test/database.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { deadlinedPool } from "../services/deadlined-pool.js";
+import { createAskLimits } from "../ask/limits.js";
+import { createAsk } from "../ask/service.js";
 import { createOpsAction } from "../services/ops-action.js";
 import { createGoalsService } from "../services/goals.js";
 import { createMyMetrics } from "../services/my-metrics.js";
@@ -47,6 +49,7 @@ type Scheme = "sessionCookie" | "cliToken" | "oauth2" | "bearerAuth";
 const METHODS = ["get", "post", "put", "patch", "delete"] as const;
 const OPS_WRITE = "ops:write";
 const ACCESS_WRITE = "access:write";
+const LIMITS_WRITE = "limits:write";
 
 const account = declaration({
   credential_kinds: ["api_key"],
@@ -65,6 +68,22 @@ const act = createOpsAction({
 // check comes before any of their other dependencies, so these stand in for
 // the rest.
 const extra = {
+  askLimits: createAskLimits({
+    pool: deadlinedPool(roleUrl("api_rw")),
+    authorizer,
+    audit,
+    baseUrl: new URL(BASE),
+    provider: "anthropic",
+  }),
+  // The claim is which credentials get through, so the policy allows here and
+  // no key is held: a question that passes is answered without a call.
+  ask: createAsk({
+    pool: deadlinedPool(roleUrl("api_rw")),
+    authorizer: { ...authorizer, authorize: () => Promise.resolve([true]) },
+    audit,
+    settings: { provider: "anthropic", model: "claude-sonnet-5-6" },
+    provider: null,
+  } as unknown as Parameters<typeof createAsk>[0]),
   goals: createGoalsService({
     audit,
     authorizer,
@@ -142,6 +161,30 @@ const ROUTES: Route[] = [
     method: "POST",
     path: "/sync/orders/discard",
     body: { expect: randomUUID(), dry_run: true },
+  },
+  {
+    id: "set_ask_limits",
+    method: "PUT",
+    path: "/ask-in-search/limits",
+    body: { project_month_micro_usd: 10_000_000 },
+  },
+  {
+    id: "ask",
+    method: "POST",
+    path: "/ask-in-search/ask",
+    body: { question: "How much did we sell?" },
+  },
+  {
+    id: "read_ask_block",
+    method: "POST",
+    path: "/ask-in-search/ask/read",
+    body: {},
+  },
+  {
+    id: "rate_ask",
+    method: "POST",
+    path: `/ask-in-search/${randomUUID()}/rating`,
+    body: { right: true },
   },
 ];
 
@@ -233,6 +276,13 @@ const KINDS: Kind[] = [
     scopes: ["metrics:read", ACCESS_WRITE],
     headers: async (cookie) =>
       bearer(await cliToken(cookie, `metrics:read ${ACCESS_WRITE}`)),
+  },
+  {
+    name: "CLI token with limits:write",
+    scheme: "cliToken",
+    scopes: ["metrics:read", LIMITS_WRITE],
+    headers: async (cookie) =>
+      bearer(await cliToken(cookie, `metrics:read ${LIMITS_WRITE}`)),
   },
   {
     name: "declared app holding metrics:read",

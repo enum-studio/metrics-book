@@ -51,17 +51,18 @@ export const runBlockAction = (
   );
 
 /**
- * A block's inputs as its script reads them: without the script itself, and
- * with the catalog's pairs of settings as the map the page file holds. The
- * `metrics` it names are no input either: the script reads them with
- * `mb.metric`, which tells it of none the reader may not see, so a list of
- * names here would say what a withheld metric is called.
+ * A block's inputs as its script reads them: without the script itself and the
+ * questions written on the block, which the frame shows, and with the catalog's
+ * pairs of settings as the map the page file holds. The `metrics` it names are
+ * no input either: the script reads them with `mb.metric`, which tells it of
+ * none the reader may not see, so a list of names here would say what a
+ * withheld metric is called.
  */
 export function scriptInputs(inputs: BlockProps["inputs"]) {
   const { settings } = inputs;
   return Object.fromEntries(
     Object.entries(inputs)
-      .filter(([key]) => key !== "code" && key !== "metrics")
+      .filter(([key]) => !["about", "code", "metrics"].includes(key))
       .map(([key, value]): [string, unknown] =>
         key === "settings" && Array.isArray(settings)
           ? [

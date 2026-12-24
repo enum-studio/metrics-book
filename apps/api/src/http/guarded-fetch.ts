@@ -20,6 +20,12 @@ export type GuardedFetchOptions = {
   lookup?: LookupFunction;
   ca?: string | Buffer;
   maxBytes?: number;
+  /**
+   * The deadline of the whole request. Every caller keeps 5 s but the one that
+   * waits for a model's answer (docs/specs/2026-12-23-ask-in-search.md,
+   * decision 9). Connecting has 5 s whatever this is.
+   */
+  timeoutMs?: number;
   dial?: (
     vetted: VettedAddress,
     port: number,
@@ -32,6 +38,7 @@ export const GUARDED_FETCH_LIMITS = {
 } as const;
 const { timeoutMs, maxBytes } = GUARDED_FETCH_LIMITS;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+const MAX_TIMEOUT_MS = 30_000;
 
 /** IANA's special-purpose IPv4 ranges that are not globally reachable, and more. */
 const REFUSED_IPV4: [network: string, prefix: number][] = [
@@ -253,6 +260,13 @@ function createFetcher(options: GuardedFetchOptions) {
     throw new RangeError(
       "maxBytes must be a positive safe integer up to 8 MiB",
     );
+  const deadlineMs = options.timeoutMs ?? timeoutMs;
+  if (
+    !Number.isSafeInteger(deadlineMs) ||
+    deadlineMs < 1 ||
+    deadlineMs > MAX_TIMEOUT_MS
+  )
+    throw new RangeError("timeoutMs must be a positive integer up to 30 s");
   const dispatcher = new Agent({
     connect: connector(options),
     maxOrigins: 64,
@@ -268,7 +282,7 @@ function createFetcher(options: GuardedFetchOptions) {
     if (target.port !== "") {
       throw new GuardedFetchError("address", `${target.host} is not port 443`);
     }
-    const timeout = AbortSignal.timeout(timeoutMs);
+    const timeout = AbortSignal.timeout(deadlineMs);
     const signals =
       init.signal === undefined ? [timeout] : [timeout, init.signal];
     const signal = AbortSignal.any(signals);
@@ -308,7 +322,11 @@ function createFetcher(options: GuardedFetchOptions) {
       if (init.signal?.aborted === true) throw init.signal.reason;
       const host = target.host;
       if (timeout.aborted) {
-        throw new GuardedFetchError("timeout", `${host} took over 5 s`, error);
+        throw new GuardedFetchError(
+          "timeout",
+          `${host} took over ${String(deadlineMs / 1000)} s`,
+          error,
+        );
       }
       throw new GuardedFetchError("network", `${host} did not answer`, error);
     }

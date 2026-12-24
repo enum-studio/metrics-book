@@ -492,6 +492,7 @@ function useSettingsLinks() {
       me?.may_admin === true || me?.kind === "anonymous",
       me?.kind === "anonymous",
       me?.may_open_secrets === true,
+      me?.ask_in_search === true,
     )
       .map((group) => ({
         ...group,

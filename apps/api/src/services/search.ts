@@ -8,8 +8,10 @@ import {
   EmbeddingUnavailable,
   type QueryEmbedder,
   type Usage,
+  normalise,
 } from "../embedding/embedder.js";
 import { recordQueryUsage } from "../embedding/usage.js";
+import { createAskLedger } from "../ask/ledger.js";
 import type { ReadPool } from "./catalog.js";
 import { aliasLookup, distinctionOf, shortTextFor } from "./metric-text.js";
 import { nodeAttrs, summaryOf } from "./catalog-shapes.js";
@@ -22,6 +24,10 @@ import {
 } from "./reports.js";
 import { visibleDatasets, visiblePages } from "./visibility.js";
 import { mergeHits, searchPages } from "./search-pages.js";
+import { readerBlocks, searchBlocks, type SeenBlock } from "./search-blocks.js";
+import { createWordStems } from "./search-words.js";
+import { catalogGraph } from "./catalog-graph.js";
+import type { MaskingAudit } from "../access/policy-tags.js";
 import { createNameSearch, namesFirst } from "./search-names.js";
 import { readableValueNames } from "./value-names.js";
 import type { PageCatalog } from "../access/page-catalog.js";
@@ -47,6 +53,8 @@ const KIND_MAP: Record<string, string[]> = {
   page: [],
   // The entities of entity pages, which createNameSearch finds by name.
   entity: [],
+  // The charts and tables of pages, which searchBlocks finds.
+  block: [],
   model: ["dbt_model", "model"],
   column: ["dbt_column", "raw_column"],
   source: ["source", "resource", "raw_table"],
@@ -78,9 +86,18 @@ export type SearchDeps = {
   audit: AuditLog;
   limiter: RateLimiter;
   embedder: QueryEmbedder | null;
+  /**
+   * The project has Ask AI on, so its limits cover search embeddings too
+   * (decision 10): only the start of a search text is embedded, and at a limit,
+   * or at search's share of one, a search matches on words.
+   */
+  aiLimited?: boolean;
   /** Warns when a search miss cannot be counted; the warning never holds the query. */
   logger?: Logger;
 };
+/** What of a search text is embedded where its spend is limited. */
+const EMBEDDED_WITH_LIMITS = 500;
+
 type SearchRow = {
   id: string;
   kind: string;
@@ -242,6 +259,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
     pages === undefined || queries === undefined
       ? undefined
       : createNameSearch(pages, queries, limiter);
+  const stems = createWordStems();
 
   async function search(
     principal: Principal,
@@ -254,6 +272,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
       status: string,
       reason?: string,
       rows?: number,
+      masking?: MaskingAudit,
     ) => {
       try {
         await audit.record({
@@ -265,6 +284,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
           status,
           ...(reason !== undefined && { reason }),
           ...(rows !== undefined && { rows }),
+          ...(masking !== undefined && { masking }),
         });
       } catch (cause) {
         throw unavailable(cause);
@@ -272,6 +292,8 @@ export function createSearchService(deps: SearchDeps): SearchService {
     };
     let answer: SearchAnswer;
     let reason: string | undefined;
+    let masking: MaskingAudit | undefined;
+    let undecided = false;
     try {
       const allowed = await visibleDatasets(authorizer, catalog, principal);
       const resolvedReports =
@@ -344,10 +366,19 @@ export function createSearchService(deps: SearchDeps): SearchService {
       const wants = (kind: string) =>
         input.kinds === undefined || input.kinds.includes(kind);
       const openPages =
-        pages !== undefined && (wants("page") || wants("entity"))
+        pages !== undefined &&
+        (wants("page") || wants("entity") || wants("block"))
           ? await visiblePages(authorizer, pages, principal)
           : [];
       const query = input.query.trim();
+      // The datasets whose rows the reader may read, decided once for both the
+      // search by name and the blocks.
+      const queryable =
+        pages !== undefined && (wants("entity") || wants("block"))
+          ? new Set(
+              await visibleDatasets(authorizer, catalog, principal, "query"),
+            )
+          : new Set<string>();
       // Before a connection is held: each list is a query of its own.
       let named: Awaited<ReturnType<NonNullable<typeof searchNames>>> = {
         anchors: [],
@@ -355,9 +386,6 @@ export function createSearchService(deps: SearchDeps): SearchService {
         unsearched: [],
       };
       if (searchNames !== undefined && pages !== undefined && wants("entity")) {
-        const queryable = new Set(
-          await visibleDatasets(authorizer, catalog, principal, "query"),
-        );
         named = await searchNames(principal, {
           query,
           visible: openPages,
@@ -368,6 +396,24 @@ export function createSearchService(deps: SearchDeps): SearchService {
           requestId,
           signal,
         });
+      }
+      // Before a connection is held, as the figures a reader may not have are
+      // read on one of their own.
+      let seen: SeenBlock[] = [];
+      if (pages !== undefined && wants("block")) {
+        const view = await readerBlocks(
+          { pool, authorizer, catalog, logger: deps.logger },
+          principal,
+          {
+            visible: openPages,
+            datasets: new Set(allowed),
+            queryable,
+            labels,
+          },
+        );
+        seen = view.blocks;
+        masking = view.masking;
+        undecided = view.undecided === true;
       }
       const kinds = [
         ...new Set(
@@ -458,10 +504,24 @@ export function createSearchService(deps: SearchDeps): SearchService {
           reason = "documents_not_embedded";
           notice =
             "The documents are not embedded yet; search used words only.";
+        } else if (
+          deps.aiLimited === true &&
+          !(await createAskLedger(client).searchOpen())
+        ) {
+          reason = "ai_budget";
+          notice =
+            "The project's AI budget is used up; search used words only.";
         } else {
           let vector: number[] | null = null;
           try {
-            const embedded = await embedder.embed(input.query);
+            const embedded = await embedder.embed(
+              deps.aiLimited === true
+                ? // Spaces go first, so that they cannot fill the start.
+                  Array.from(normalise(input.query))
+                    .slice(0, EMBEDDED_WITH_LIMITS)
+                    .join("")
+                : input.query,
+            );
             if (!embedded.cached)
               billed = {
                 provider: embedder.provider,
@@ -520,14 +580,46 @@ export function createSearchService(deps: SearchDeps): SearchService {
             };
           }),
         );
+        const rank = (position: number) => 1 / (RRF_K + position);
+        const pageHits = await searchPages(
+          client,
+          wants("page") ? openPages : [],
+          { query: input.query.trim(), labels, limit, rank },
+        );
+        const blockHits = await searchBlocks(
+          client,
+          seen,
+          {
+            nodes:
+              seen.length === 0
+                ? new Map()
+                : new Map(
+                    (await catalogGraph(client))
+                      .visible([allowed, resolvedReports])
+                      .map((node) => [node.id, node]),
+                  ),
+            text,
+            valueNames:
+              pages === undefined
+                ? {}
+                : readableValueNames(pages, catalog, queryable),
+          },
+          {
+            query: input.query.trim(),
+            limit,
+            // Only a search for blocks alone may be all blocks.
+            capped: input.kinds?.every((kind) => kind === "block") !== true,
+            rank,
+            stems,
+          },
+        );
         const found = mergeHits(
           { anchors: catalogHits, truncated: result.truncated },
-          await searchPages(client, wants("page") ? openPages : [], {
-            query: input.query.trim(),
-            labels,
-            limit,
-            rank: (position) => 1 / (RRF_K + position),
-          }),
+          // A page stays before a block of the same score.
+          {
+            anchors: [...pageHits.anchors, ...blockHits.anchors],
+            truncated: pageHits.truncated || blockHits.truncated,
+          },
           { limit, templates: input.include_templates === true },
         );
         answer = searchAnswer.parse({
@@ -566,10 +658,17 @@ export function createSearchService(deps: SearchDeps): SearchService {
       }
     } catch (cause) {
       const error = cause instanceof ServiceError ? cause : unavailable(cause);
-      await record("deny", error.code, error.code);
+      await record("deny", error.code, error.code, undefined, masking);
       throw error;
     }
-    await record("allow", answer.mode, reason, answer.anchors.length);
+    await record(
+      "allow",
+      answer.mode,
+      [reason, undecided && "figures_undecided"].filter(Boolean).join(",") ||
+        undefined,
+      answer.anchors.length,
+      masking,
+    );
     // A verified answer that matched is a hit: the reader found something.
     if (answer.anchors.length === 0 && (answer.answers ?? []).length === 0)
       await recordMiss(pool, input.query, principal, deps.logger);

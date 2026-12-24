@@ -39,6 +39,7 @@ def found(root: Path, names: str) -> list[Finding]:
         "products.category: {tv: 'Skærme <stort> \"4K\"'}",
         f"products.category: {{tv: {'n' * 40}}}",
         "products.is_gift: {true: Gifts, false: Own use}",
+        "products.category: {meta_ads: {name: Meta Ads, also_called: [Facebook]}}",
     ],
 )
 def test_a_name_is_any_plain_text(tmp_path: Path, names: str) -> None:
@@ -71,6 +72,31 @@ def test_a_name_is_any_plain_text(tmp_path: Path, names: str) -> None:
             "schema",
             "value_names.products.category.present",
             "schema",
+        ),
+        (
+            "products.category: {tv: {name: TV}}",
+            "schema",
+            "value_names.products.category.tv",
+            "schema",
+        ),
+        (
+            "products.category: {tv: {also_called: [Telly]}}",
+            "schema",
+            "value_names.products.category.tv",
+            "schema",
+        ),
+        (
+            "products.category: {tv: {name: TV, also_called: []}}",
+            "schema",
+            "value_names.products.category.tv",
+            "schema",
+        ),
+        (
+            "products.category: {gift_card: Gifts, present: {name: GIFTS, "
+            "also_called: [Presents]}}",
+            "value_name_shared",
+            "value_names.products.category.present",
+            "Give gift_card or present another name",
         ),
         (
             "products.category: {gift_card: Gifts, present: GIFTS}",
@@ -155,6 +181,23 @@ def test_an_order_travels_with_its_field_whatever_the_type(tmp_path: Path) -> No
         ("products.launched", ["2026"]),
     ]
     assert [each.get("tones") for each in fields] == [{"tv": "bad"}, None]
+
+
+def test_other_words_travel_beside_the_names(tmp_path: Path) -> None:
+    (tmp_path / "products.model.aml").write_text(AML)
+    values = {
+        "value_names": {
+            "products.category": {
+                "tv": "TV",
+                "meta_ads": {"name": "Meta Ads", "also_called": ["Facebook"]},
+            }
+        }
+    }
+
+    (field,) = named_fields(values, read_repo(tmp_path))
+
+    assert field["names"] == {"tv": "TV", "meta_ads": "Meta Ads"}
+    assert field["also_called"] == {"meta_ads": ["Facebook"]}
 
 
 def test_a_dimension_over_the_keys_column_is_a_key_too(tmp_path: Path) -> None:

@@ -185,3 +185,23 @@ def test_core_alerts_name_and_role_are_reserved(tmp_path: Path, content: str) ->
     assert finding["code"] == "access.role_reserved"
     assert finding["value"] == "alerts"
     assert finding["field"] and finding["rule"] and finding["suggestion"]
+
+
+def test_ask_ai_needs_a_policy_that_lets_someone_use_it(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    testkit.project(root, "guard_test")
+    stack = root / "stack.yml"
+    stack.write_text(
+        stack.read_text()
+        + "ask_in_search:\n  provider: anthropic\n  model: claude-sonnet-5-6\n"
+    )
+
+    [finding] = check_admin_guard(root)
+    assert finding["code"] == "access_ask_policy"
+    policy = str(finding["suggestion"]).split(":\n", 1)[1]
+
+    path = root / "access/policies/ask_in_search.yaml"
+    path.write_text(policy.replace("EFFECT_ALLOW", "EFFECT_DENY"))
+    assert check_admin_guard(root)[0]["code"] == "access_ask_policy"
+    path.write_text(policy)
+    assert check_admin_guard(root) == []

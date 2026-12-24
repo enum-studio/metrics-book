@@ -103,8 +103,8 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
             closing: closing(block),
             parts: Array.from(block.querySelectorAll('[data-column-part]'))
               .map(part => part.getAttribute('data-column-part')),
-            title: text(block.querySelector(
-              '[data-kpi-title], [data-table-dates]')),
+            title: Array.from(block.querySelectorAll(
+              '[data-block-title], [data-table-dates]')).map(text).join(' · '),
             note: note(block.querySelectorAll(
               '[data-tiles-left-out], [data-reach-note] > p')),
             more_rows: Array.from(block.querySelectorAll('button'))

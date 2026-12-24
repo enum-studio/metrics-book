@@ -34,6 +34,8 @@ from metrics_book_runner.context import JobContext
 
 TABLES = frozenset(
     [
+        "ask_in_search_use",
+        "ask_in_search_limit",
         "home_preference",
         "recent_visit",
         "record_type",
@@ -162,6 +164,15 @@ TABLES = frozenset(
 )
 FUNCTIONS = frozenset(
     [
+        "ask_in_search_since",
+        "ask_in_search_project_spent",
+        "ask_in_search_search_spent",
+        "ask_in_search_search_open",
+        "ask_in_search_forget",
+        "ask_in_search_reserve",
+        "ask_in_search_settle",
+        "ask_in_search_rate",
+        "ask_in_search_limit_apply",
         "recent_visit_trim",
         "secret_report_write",
         "record_refuse",
@@ -1295,6 +1306,10 @@ def restore(
 
 INDEXES = frozenset(
     [
+        "ask_in_search_limit_default_key",
+        "ask_in_search_limit_person_key",
+        "ask_in_search_use_at_idx",
+        "ask_in_search_use_person_at_idx",
         "recent_visit_user_at_idx",
         "warehouse_resource_reservation_day_idx",
         "warehouse_resource_pipeline_day_idx",
@@ -1611,6 +1626,15 @@ CONSTRAINTS = frozenset(
         "team_home_positive_revision_check",
         "team_home_role_check",
         "user_email_unique",
+        "ask_in_search_use_provider_check",
+        "ask_in_search_use_purpose_check",
+        "ask_in_search_use_money_check",
+        "ask_in_search_use_tokens_check",
+        "ask_in_search_use_outcome_check",
+        "ask_in_search_limit_scope_check",
+        "ask_in_search_limit_person_check",
+        "ask_in_search_limit_amount_check",
+        "ask_in_search_limit_person_id_user_id_fk",
     }
 ) | {f"{table}_pkey" for table in TABLES}
 

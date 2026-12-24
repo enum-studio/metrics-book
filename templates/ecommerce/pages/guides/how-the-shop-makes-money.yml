@@ -32,6 +32,9 @@ sections:
             then takes off each cost in turn.
             Each line shows its share of the start, so you see what is left of every euro.
       - bridge:
+          about:
+            - question: How do we get from sales to the profit the shop keeps?
+            - question: Which cost takes the biggest bite out of each euro?
           metric: total_expected_contribution_profit_excl_vat
   - title: Orders and order value move sales
     blocks:
@@ -43,6 +46,8 @@ sections:
       - equation:
           metric: total_net_sales_excl_vat
       - drivers:
+          about:
+            - question: What drives our sales, the number of orders or what each is worth?
           metric: total_net_sales_before_refunds_excl_vat
   - title: Eight areas each answer one question
     blocks:

@@ -5,6 +5,10 @@ description: Query metrics, manage personal alerts and find the equivalent REST 
 
 The MCP connector and REST API use the same services, authorization and audit. The connector reads governed data, lets you manage alerts for your own account and ask a question of a resource's owner. Shared definitions change in git. REST also has administrative credential routes, which require a person's permission and are not MCP tools.
 
+## Search finds what a page already shows
+
+A search hit of the kind `block` is one chart or table on a page. `name` is what the block is called, `summary` the first question it answers or else its metrics, and `page` the page it is on. Its id is `block:<path>/<section>.<block>-<key>`: the place counted from 0 as you see the page, and the start of the block's key. Without `kinds`, at most five blocks come back and two of one page.
+
 ## Tools and data routes
 
 All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.

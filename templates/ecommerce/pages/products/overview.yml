@@ -12,6 +12,13 @@ sections:
     hint: Switch between categories and brands. Compare the share of sales with the change on the comparison period.
     blocks:
       - table:
+          about:
+            - question: Which categories bring in the most sales?
+            - question: Which brands are growing or shrinking?
+              opens: { split: dim_products_base__products.brand }
+            - question: How big a share of sales does each brand have?
+              opens: { split: dim_products_base__products.brand }
+            - question: Which categories have the highest share of items returned?
           rows:
             - dimension: dim_products_base__products.product_category
               button: Category
@@ -30,6 +37,10 @@ sections:
   - title: Products
     blocks:
       - table:
+          about:
+            - question: What are our best-selling products?
+            - question: How much has a certain product sold?
+            - question: What has the buyer noted on a product?
           rows: dim_products_base__products.product
           label: dim_products_base__products.product_title
           columns:

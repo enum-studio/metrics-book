@@ -13,6 +13,7 @@ from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import ProjectError, find_root
 from metrics_book.quality import score
 from metrics_book.quality.build import manifest_for, quality_document
+from metrics_book.quality.questions import ask_questions, questions_text
 from metrics_book.remote.client import execute_read
 from metrics_book.remote.options import UrlOption
 
@@ -72,7 +73,7 @@ def _local(
             )
     else:
         manifest = manifest_for(root)
-    document = quality_document(root, manifest)
+    document = quality_document(root, manifest, count_blocks=True)
     scored = score.resource_scores(document)
     roll = score.rollup(document, scored)
     ranked = _narrow(score.gaps(document, scored), kind, area, fixable)
@@ -256,6 +257,14 @@ def command(
             "dbt parse.",
         ),
     ] = None,
+    questions: Annotated[
+        bool,
+        typer.Option(
+            "--questions",
+            help="Ask each block's own questions of the search of mb dev on this "
+            "machine, and say where each block came. No score is read.",
+        ),
+    ] = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
@@ -271,7 +280,11 @@ def command(
     type, over the type's total weight, times the type's share of the project
     (metrics 40, dbt models 25, datasets 20, sources 15 and pages 15 of 115), to
     two decimals. The project score divides by the shares of the types it has. A
-    page is a report: it scores on what its about: answers.
+    page is a report: it scores on what its about: answers. With --local, a page
+    also has one check more, on the share of its data blocks that have every
+    section asked of them, so its local score can differ from the one the api
+    serves, which counts no blocks. The check names the first blocks that lack a
+    section; mb check names each.
     Each gap groups its missing checks by resource, and each check carries the
     refusal fields: code, field, value, rule, suggestion, plus who fixes it
     (git: a pull request; app: a person in the app; measured: fix the data) and
@@ -279,6 +292,15 @@ def command(
 
     A project sets its documentation templates under documentation: in
     conventions.yml.
+
+    With --questions it shows whether search can tell the project's blocks
+    apart. It asks only a stack on this machine, mb dev: run mb dev up, sign in
+    there with mb login, and pass --url. Sign in as someone who sees every page;
+    it refuses where a question is not served to you. It asks every question
+    with kinds=block and says for each where its own block came (1 to 5, or not
+    in the top 5). It makes one search per question, so it waits where the api
+    says to. It prints and stores nothing else, and the score is as it was. A
+    pass does not show that people ask that way.
 
     Example: mb quality --fixable --type metric --json
     """
@@ -293,6 +315,21 @@ def command(
         raise _usage(
             "manifest", str(manifest), "--manifest belongs to --local.", "Add --local."
         )
+    if questions:
+        if local or fixable or kind is not None or area is not None:
+            raise _usage(
+                "questions",
+                "true",
+                "--questions asks the api's search and reads no score, so it "
+                "takes only --url and --json.",
+                "Use mb quality --questions alone.",
+            )
+        try:
+            root = find_root()
+        except ProjectError as error:
+            raise project_unusable(error) from error
+        asked = ask_questions(root, url)
+        emit("quality", asked, json_output=json_output, text=questions_text(asked))
     result = (
         _local(manifest, kind, area, fixable)
         if local

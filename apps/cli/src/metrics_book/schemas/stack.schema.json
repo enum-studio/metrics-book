@@ -447,6 +447,72 @@
         }
       }
     },
+    "ask_in_search": {
+      "description": "Turns on Ask AI in search and its spending limits, which also cover search embeddings. Without it there are no limits and nothing of Ask AI is served. Nobody may ask until an access policy for ask_in_search allows use. The limits themselves are set with mb ask limits or in the app, never here.",
+      "type": "object",
+      "required": ["provider", "model"],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "description": "Whose models answer.",
+          "enum": ["anthropic", "openai", "gemini"]
+        },
+        "model": {
+          "description": "A model the core has a price for.",
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "anthropic"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "model": {
+                "enum": ["claude-sonnet-5-6", "claude-haiku-5-5"]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "openai"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "model": {
+                "enum": ["gpt-6-luna"]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "gemini"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "model": {
+                "enum": ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+              }
+            }
+          }
+        }
+      ]
+    },
     "brand": {
       "description": "What this project changes of the product's look and language. Every key is optional; what is left out is Metrics Book's own. mb check holds each value to its rule.",
       "type": "object",

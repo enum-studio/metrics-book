@@ -46,6 +46,7 @@ from metrics_book.project.row_columns import (
     way_from_counted,
     way_to,
 )
+from metrics_book.project.value_names import split_names
 from metrics_book.semantic_roots import semantic_root_of
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, AmlReadError, read_repo
 from metrics_book.semantic_rules.rules import same_name
@@ -162,14 +163,15 @@ def check_root(root: Path) -> list[Finding]:
                 f"Remove {setting}; a number or a date is shown as it is",
             )
         named: dict[str, list[str]] = {}
-        for value, name in names.items():
+        read = split_names(names)[0]
+        for value, name in read.items():
             named.setdefault(same_name(name), []).append(value)
         for values in named.values():
             if len(values) > 1:
                 refuse(
                     "value_name_shared",
                     f"{setting}.{values[1]}",
-                    names[values[1]],
+                    read[values[1]],
                     "Two values of one field need two names: "
                     f"{' and '.join(values)} would read the same",
                     f"Give {' or '.join(values)} another name",
