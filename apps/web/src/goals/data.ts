@@ -41,9 +41,10 @@ export function goalsSearch(search: Record<string, unknown>): GoalsSearch {
   };
 }
 
-export function periods(today = new Date()) {
-  const year = String(today.getUTCFullYear());
-  const month = today.getUTCMonth() + 1;
+/** The choices around the project's day, `YYYY-MM-DD` (the shell's `days.today`). */
+export function periods(today: string) {
+  const year = today.slice(0, 4);
+  const month = Number(today.slice(5, 7));
   return [
     { key: `${year}-${String(month).padStart(2, "0")}`, label: "This month" },
     { key: `${year}-Q${String(Math.ceil(month / 3))}`, label: "This quarter" },

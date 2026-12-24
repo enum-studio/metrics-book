@@ -123,6 +123,11 @@ The planner turns blocks into asks and merges asks that one explore answers:
   row-plan proof accepts only a plain filtered select, so filtered measures
   are not used there; each window is its own query, as goals does.
 
+- **Measures that count the same thing by different joins do not merge.** anfra
+  would answer the second one wrong (`docs/decisions/semantic.md`, "Measures that
+  count the same thing by different joins"). The extra queries do not count
+  toward the limit of 40, and the split plan holds at most 120.
+
 A merge never crosses datasets, date fields or dimension filters, and never
 joins asks of different priority bands (D3) when that would make a top
 query larger.
@@ -182,7 +187,9 @@ refuses with the usual codes (`page.not_found`, `page.too_many_queries`,
 ### D7. Bounds
 
 A read runs at most 40 queries; a page that needs more is refused with
-`page.too_many_queries` naming the blocks to split. `mb check` counts the plan
+`page.too_many_queries` naming the blocks to split. Queries over the complete
+days of a running period (`readsCompleteDays`) do not count, since a reader's
+period adds them and no author can take them away. `mb check` counts the plan
 from the page file (`metrics_book.page_plan`), row rules included, and refuses
 the same page. It warns with `page.many_queries` from 32 queries up, since a
 few are not in the file. Both sides count the pages of `page-plan-cases.json`

@@ -6,6 +6,7 @@ import type { AuditEvent } from "../audit/audit-log.js";
 import { demoRefusal } from "../http/anonymous-refusals.js";
 import { createBookService } from "./book.js";
 import { MAX_VALUE_DATASETS, readBookValues } from "./book-values.js";
+import type { MeasureGroups } from "./shared-lists.js";
 import { metricAnswer } from "./catalog-shapes.js";
 import type { CatalogTree, CatalogTreeWithDates } from "./catalog-tree.js";
 import type { QueryAnswer, QueryService } from "./query.js";
@@ -492,10 +493,10 @@ it("lists the visible book guides in shell order and the visible areas in their 
     },
   ]);
   expect(answer.period).toEqual({
-    from: "2026-09-02",
-    to: "2026-11-30",
-    comparison_from: "2025-09-02",
-    comparison_to: "2025-11-30",
+    from: "2026-09-01",
+    to: "2026-11-29",
+    comparison_from: "2025-09-01",
+    comparison_to: "2025-11-29",
   });
   expect(answer.values_truncated).toBe(false);
   expect(answer.team).toBeNull();
@@ -704,8 +705,8 @@ it("reads each dataset's values once per range, all its metrics as measures", as
       /measures \{ m0: net_sales, m1: refund_rate, m2: aov \}/u,
     );
   expect(sales.map((entry) => entry.aql)).toEqual([
-    `explore { measures { m0: net_sales, m1: refund_rate, m2: aov } filters { ${DATE} >= @2026-09-02, ${DATE} <= @2026-11-30 } }`,
-    `explore { measures { m0: net_sales, m1: refund_rate, m2: aov } filters { ${DATE} >= @2025-09-02, ${DATE} <= @2025-11-30 } }`,
+    `explore { measures { m0: net_sales, m1: refund_rate, m2: aov } filters { ${DATE} >= @2026-09-01, ${DATE} <= @2026-11-29 } }`,
+    `explore { measures { m0: net_sales, m1: refund_rate, m2: aov } filters { ${DATE} >= @2025-09-01, ${DATE} <= @2025-11-29 } }`,
   ]);
   // Each read is linked to the book's own request.
   expect(fake.asked.every((entry) => entry.requestId === "request-1")).toBe(
@@ -876,6 +877,50 @@ it("reads no value for a metric without a values date", async () => {
   expect(answer.areas[0]?.headline.every((entry) => entry.value === null)).toBe(
     true,
   );
+});
+
+it("reads metrics apart that one query would answer wrong, and none past the cap", async () => {
+  const fake = fakeQueries();
+  const refs = ["profit", "net_sales", "orders"].map((metric) => ({
+    dataset: "sales",
+    metric,
+  }));
+  const ranges = {
+    current: { start: "2026-09-02", end: "2026-11-30" },
+    comparison: null,
+  };
+  const looked: string[] = [];
+  const queries = {
+    ...fake.queries,
+    measureGroups: ((dataset) => {
+      looked.push(dataset);
+      return Promise.resolve((measures) => [
+        measures.filter((each) => each !== "profit"),
+        measures.filter((each) => each === "profit"),
+      ]);
+    }) satisfies MeasureGroups,
+  };
+  const dates = Object.fromEntries(
+    refs.map((ref) => [`${ref.dataset}.${ref.metric}`, DATE]),
+  );
+  const read = await readBookValues(
+    queries,
+    person(["viewer"]),
+    refs,
+    dates,
+    ranges,
+    undefined,
+  );
+  expect(
+    fake.asked
+      .map(({ aql }) => /measures \{ ([^}]*) \}/u.exec(aql)?.[1])
+      .sort(),
+  ).toEqual(["m0: net_sales, m1: orders", "m0: profit"]);
+  expect([...read.values.values()].every(({ value }) => value !== null)).toBe(
+    true,
+  );
+  expect(read.truncated).toBe(false);
+  expect(looked).toEqual(["sales"]);
 });
 
 it("reads at most MAX_VALUE_DATASETS datasets and says it left the rest out", async () => {

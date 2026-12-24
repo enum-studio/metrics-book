@@ -387,9 +387,12 @@ to change them:
   destinations the wait can still pass ten minutes. The database counts them,
   since sends arrive together.
 
-A person's send leaves only while they are not suspended and still hold every
-role they queued it with. The database checks that when the lane takes the send,
-so suspending a person or taking a role away needs to cancel nothing. This stops being right when a project queues sends in bulk, or
+A person's send leaves only while they are not suspended, still hold every role
+they queued it with, have the same row attributes, and have not ended the
+sign-in they asked with: by signing out everywhere, a new password or a revoked
+`mb`. A service account's leaves only while the key it asked with is not
+revoked. The database checks that when the lane takes the send, so none of these
+needs to cancel anything. This stops being right when a project queues sends in bulk, or
 when more than one lane sends.
 
 Delivery activation is explicit operator work. `mb secrets provision

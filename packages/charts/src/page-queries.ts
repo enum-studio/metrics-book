@@ -7,11 +7,15 @@ import {
   type NumberBrand,
 } from "@metrics-book/charts";
 import {
+  filtersFor,
   guideRanges,
+  metricKey,
   pageFilters,
   rangeFilter,
   tableSplitsOf,
+  type DataDays,
   type PageFilters,
+  type PeriodFilters,
   type Range,
   type ShellFilter,
   type TrendGrain,
@@ -105,7 +109,7 @@ export function railRequests(
     filters: readonly ShellFilter[];
   },
   dateOf: (badge: RailBadge) => string | null,
-  context: { today: string; weekStarts: string },
+  context: DataDays & { weekStarts: string },
 ) {
   const filters = pageFilters(shell.filters, {}, context);
   return railBadges(shell).flatMap((badge) => {
@@ -352,20 +356,29 @@ export const entitiesAql = (dimension: string, label: string | null) =>
 
 /**
  * The ranges a guide figure reads: the page's own on a page with a filter bar
- * (`filtered`), else the guide period, the last 90 days against the same days
- * a year before.
+ * (`filtered`), else the guide period, 90 days against the same days a year
+ * before.
  */
 export function figureRanges(
-  page: { range: Range; comparison: Range | null },
+  page: PageFilters,
   filtered: boolean,
-  today: string,
-): { range: Range; comparison: Range | null } {
-  if (filtered) return { range: page.range, comparison: page.comparison };
-  return guideRanges(today);
+  days: DataDays,
+  ref: { dataset: string; metric: string },
+): { range: Range; comparison: Range | null; whole?: Range | undefined } {
+  const metrics = [metricKey(ref)];
+  if (!filtered) return guideRanges(days, metrics);
+  const { range, comparison, whole } = filtersFor(page, metrics);
+  return { range, comparison, whole };
 }
 
 /** A period of a metric's part in a page read. */
-export type PartPeriod = "current" | "comparison" | "spark" | "previous_spark";
+export type PartPeriod =
+  | "current"
+  | "comparison"
+  /** The complete days of the current period, which a change sets against the comparison (`PageFilters.whole`). */
+  | "whole"
+  | "spark"
+  | "previous_spark";
 
 /**
  * The names a page read gives a block's parts. The planner names its asks
@@ -394,6 +407,10 @@ export const partNames = {
   tableCompared: (dataset: string) => `table_comparison:${dataset}`,
   /** The comparison period's Total of them. */
   tableTotalCompared: (dataset: string) => `table_total_comparison:${dataset}`,
+  /** The same columns over the period's complete days (`PageFilters.whole`). */
+  tableWhole: (dataset: string) => `table_whole:${dataset}`,
+  /** The Total of those. */
+  tableTotalWhole: (dataset: string) => `table_total_whole:${dataset}`,
   statement: "statement",
   /** The dimensions an entity page's header shows of the open entity. */
   entity: "entity",
@@ -413,6 +430,16 @@ export const partNames = {
   /** One period of a metric's part. */
   period: (prefix: string, period: PartPeriod) => `${prefix}:${period}`,
 } as const;
+
+/**
+ * Whether a part reads the complete days of a period that is still running
+ * (`PageFilters.whole`). They depend on the period a reader picks, so they do
+ * not count towards the queries a page may need.
+ */
+export const readsCompleteDays = (part: string) =>
+  /^(?:(?:tile|figure|profit_and_loss|map):.+:whole$|waterfall:whole:|table_whole:|table_total_whole:)/u.test(
+    part,
+  );
 
 /** The page read's name for an entity page's header, beside the blocks' `<section>.<block>`. */
 export const HEADER_BLOCK = "header";
@@ -1891,6 +1918,12 @@ export type TableCompared = {
   rows: TableRows;
   /** The answer reached its row limit, so a key it lacks may still have a value. */
   cut: boolean;
+  /**
+   * The same columns over the period's complete days (`PageFilters.whole`): a
+   * change sets these against `rows`, not the shown number. None where the
+   * shown number is over complete days itself.
+   */
+  whole?: { rows: TableRows; cut: boolean } | undefined;
 };
 
 /**
@@ -1992,7 +2025,13 @@ export function withTableChanges(
     compared.map((each) => {
       const found = new Map(each.rows.map((row) => [rowId(row, key), row]));
       if (found.size !== each.rows.length) throw severalRows();
-      return [each.dataset, { found, cut: each.cut }];
+      const whole = each.whole && {
+        found: new Map(each.whole.rows.map((row) => [rowId(row, key), row])),
+        cut: each.whole.cut,
+      };
+      if (whole && whole.found.size !== each.whole?.rows.length)
+        throw severalRows();
+      return [each.dataset, { found, cut: each.cut, whole }];
     }),
   );
   if (
@@ -2016,20 +2055,30 @@ export function withTableChanges(
     const filled: Record<string, unknown> = { ...row };
     for (const { name, change, facts, earlier } of changes) {
       const metric = change.of.name;
-      const match = earlier?.found.get(rowId(row, key));
-      if (earlier === undefined || (match === undefined && earlier.cut)) {
+      const id = rowId(row, key);
+      const match = earlier?.found.get(id);
+      const done = earlier?.whole?.found.get(id);
+      if (
+        earlier === undefined ||
+        (match === undefined && earlier.cut) ||
+        (done === undefined && earlier.whole?.cut === true)
+      ) {
         filled[name] = null;
         continue;
       }
       const missingValue = countsUp(facts.tags) ? 0 : null;
       const ids = present.get(change.of.dataset ?? main);
       const currentPresent =
-        ids === undefined
-          ? Object.hasOwn(row, metric)
-          : ids.has(rowId(row, key));
+        ids === undefined ? Object.hasOwn(row, metric) : ids.has(id);
       const value = currentPresent ? row[metric] : missingValue;
       const then = match === undefined ? missingValue : match[metric];
-      filled[name] = tableChange(change, value, then, facts);
+      const over =
+        earlier.whole === undefined
+          ? value
+          : done === undefined
+            ? missingValue
+            : done[metric];
+      filled[name] = tableChange(change, over, then, facts);
       if (!currentPresent && match !== undefined) filled[metric] = value;
     }
     return filled;

@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 from metrics_book.cli import app
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError
-from metrics_book.project.pages import load_pages
+from metrics_book.project.pages import load_pages, load_shell
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.pages import check_pages
 
@@ -187,3 +187,51 @@ def test_page_list_names_the_filter_an_agent_must_pass(page_project: Path) -> No
     listed = CliRunner().invoke(app, ["page", "list", "--json"])
     pages = {p["path"]: p for p in json.loads(listed.stdout)["pages"]}
     assert pages["partners/overview"]["needed_filters"] == []
+
+
+def test_a_dimension_filter_may_take_one_value_at_a_time(page_project: Path) -> None:
+    path = page_project / "shell.yml"
+    shell = yaml.safe_load(path.read_text())
+    named = {entry["name"]: entry for entry in shell["filters"]}
+    named["country"].update(pick="one", default="AE")
+    path.write_text(yaml.safe_dump(shell))
+    write(page_project, ["period", "country"])
+    assert problems(page_project) == []
+    compiled_shell = json.loads(page_catalog_json(page_project))["shell"]
+    kept = {entry["name"]: entry for entry in compiled_shell["filters"]}
+    assert kept["country"]["pick"] == "one"
+    listed = CliRunner().invoke(app, ["page", "list", "--json"])
+    pages = {p["path"]: p for p in json.loads(listed.stdout)["pages"]}
+    assert pages["partners/overview"]["pick_one_filters"] == [
+        {"name": "country", "dimension": "partners.country"}
+    ]
+
+    write(page_project, [{"name": "country", "needed": "several"}])
+    assert problems(page_project) == [
+        (
+            "pages.filter_conflict",
+            "filters.0.needed",
+            "Use {name: country, needed: one}, or remove pick: one from country "
+            "in shell.yml",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "wrong", "field"),
+    [
+        ("period", {"pick": "one"}, ""),
+        ("country", {"pick": "one", "default": ["AE", "QA"]}, ".default"),
+    ],
+)
+def test_pick_takes_a_dimension_filter_and_one_default(
+    page_project: Path, name: str, wrong: dict[str, Any], field: str
+) -> None:
+    path = page_project / "shell.yml"
+    shell = load_shell(page_project)
+    names = [entry["name"] for entry in shell["filters"]]
+    shell["filters"][names.index(name)].update(wrong)
+    path.write_text(yaml.safe_dump(shell))
+    with pytest.raises(ProjectError) as refused:
+        load_shell(page_project)
+    assert refused.value.field == f"shell.yml:filters[{names.index(name)}]{field}"

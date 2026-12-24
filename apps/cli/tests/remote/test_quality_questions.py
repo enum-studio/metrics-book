@@ -65,6 +65,7 @@ def served(*questions: str) -> dict[str, Any]:
         "kind": "dashboard",
         "layout_definition": LAYOUT,
         "parameter": None,
+        "days": {"today": "2026-10-25", "through": "2026-10-24"},
         "filters": [],
         "exports": [],
         "csv": False,

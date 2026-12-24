@@ -13,7 +13,7 @@ import { sampleBrand } from "../../../shell/sample-look.fixture";
 import { meQuery } from "../../../shell/theme";
 import { viewingQuery } from "../../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../../data";
-import { pageFilters } from "../../filters";
+import { lastCompleteDay, pageFilters } from "../../filters";
 import { tileQuery, trendQuery } from "../data";
 import { mapQuery } from "./data";
 import { streetsQuery } from "./streets";
@@ -26,10 +26,13 @@ import { FILL_LAYOUT, STANDARD_LAYOUT } from "../../test-layouts";
  * `?fill` the map is the whole page. Only phone-browser.test.ts serves it.
  */
 const FILL = new URLSearchParams(location.search).has("fill");
-const TODAY = new Date().toISOString().slice(0, 10);
+// A fixed day inside a month, so the running month always has complete days.
+const TODAY = "2026-10-30";
+const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const VISITS = { metric: "store_visits", dataset: "shop" };
 const SALES = { metric: "net_sales", dataset: "shop" };
 const SHELL: Shell = {
+  days: DAYS,
   guides: [],
   guide_jobs: [],
   groups: [
@@ -86,6 +89,7 @@ const MAP = {
   ],
 };
 const PAGE: Page = {
+  days: DAYS,
   path: "stores/map",
   title: "Store map",
   family: null,
@@ -171,8 +175,11 @@ function seed(client: QueryClient) {
     names: [],
     credits: [{ label: "Made-up streets", url: "https://example.com" }],
   });
+  // The running month's complete days too: the map waits for them before it
+  // shows a change.
   for (const [period, scale] of [
     ["current", 1],
+    ["whole", 0.98],
     ["comparison", 0.93],
   ] as const)
     client.setQueryData(

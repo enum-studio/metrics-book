@@ -71,12 +71,22 @@ export function usePageFilters(
       shell.data.filters,
       applied ?? pagesSearch({ ...search }),
       {
-        today: new Date().toISOString().slice(0, 10),
+        // Of the page's own answer, so the browser and the api's page read
+        // end on the same day; elsewhere the shell's.
+        ...(page?.days ?? shell.data.days),
         weekStarts,
         shown: shownOverride ?? page?.filters,
       },
     );
-  }, [shell.data, brand.data, search, applied, page?.filters, shownOverride]);
+  }, [
+    shell.data,
+    brand.data,
+    search,
+    applied,
+    page?.days,
+    page?.filters,
+    shownOverride,
+  ]);
 }
 
 /** Clears the open page's filters, or undefined where nothing may be cleared. */

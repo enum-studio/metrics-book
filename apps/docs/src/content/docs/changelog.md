@@ -7,6 +7,30 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.38 (2026-12-24)
+
+Project format 4. To upgrade: `mb upgrade 0.5.38`.
+
+There is a database migration, which the api applies when it starts.
+
+**Before you upgrade: the numbers of a running period change**
+
+- A change on a period that is still running now compares complete days only. The number itself still includes today so far. A few hours of today used to be compared with a whole day a year ago, so every change looked worse than it was. An example: on the morning of 10 May a shop reads Month to date. It shows 646 orders for 1 to 10 May, as before. It compared them with 720 for 1 to 10 May last year, down 10.3%. Only 6 of the 646 came from the 10th, so it now compares the 640 of 1 to 9 May with the 650 of 1 to 9 May last year, down 1.5%, and says "to 9 May" beside the change. Tell your readers before you deploy.
+- Today, a month, quarter or year on its first day, and a week on its first day hold no complete day yet. They show the day so far and no change.
+- A day is complete once every source behind a number was read after that day ended. A load at noon does not complete today. Where one source is behind, the changes that read it stop at an earlier day and say which, or say that there is no complete day to compare.
+- Look for sources that would hold their changes back. A file that never changes again needs `frozen` in its `pipeline.yml`. A resource that looks at a file, finds it unchanged and knows that it is still current must yield an empty page (`yield []`); one that yields nothing at all counts as not read. [A load that brings nothing](https://github.com/enum-studio/metrics-book/blob/main/docs/standards/pipelines.md) has the cases.
+- Set `time_zone` under `brand` in `stack.yml` if your days do not end at midnight UTC: `mb brand locale en-GB --time-zone Europe/Copenhagen`. With markets in several time zones, name the one whose day ends last.
+- A drawing script that works out a change itself must set the comparison against `whole` where it is there: a tile's, a statement's and a map's data carry it beside `value` and `comparison` while the shown number holds an unfinished day. `whole ?? value` is right in both cases. `filters.whole` holds its days. A script that reads the clock keeps its own days; use `filters.through` for the last complete day and `filters.days.today` for the project's date.
+
+**To upgrade**
+
+1. Run `mb upgrade 0.5.38` and commit the result. It also writes the two new topic files for agents.
+2. Set `time_zone` if your days do not end at midnight UTC, and look for sources that would hold their changes back. Both are described above.
+3. Run `mb check` with this version, then deploy.
+4. Ask again for sends to a connection that were waiting while the api restarted. They stop as `access_changed`.
+
 **Added**
 
 - Search finds the chart or table a page already shows: `search` answers it as kind `block`, with its page, among the blocks its reader may see. A hit is `strong` when the block holds at least half of the asked words, and beside a strong one the app's All view lists no weak one.
@@ -19,6 +43,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - The panel behind a report's (?) lists its charts and tables under their titles, with the questions each one answers.
 - ⌘K lists up to three charts and tables that answer what you type, above its pages.
 - `documentation.block` in `conventions.yml` sets what a block documents, `mb conventions show` lists the sections of every documentation type, and `mb conventions apply` writes a project's block sections into its agent files.
+- An entry of `schedules` in `stack.yml` can name its `sources`, such as `job: load` with `sources: [shopify]`. The load then reads these sources and no other, so one source can load each hour while the chain loads all of them at night. A job of the project's own gets the list as `ctx.args["sources"]`. `mb check` refuses a name that is no package in `pipelines/` (`schedule_source_unknown`), and `sources` on any other core job (`schedule_sources_job`). By hand: `mbr run load --args '{"sources": ["shopify"]}'`.
+- `time_zone` under `brand` in `stack.yml` says when the project's days end. The default is UTC. `mb brand locale --time-zone` sets it, and `mb check` refuses a name that is no IANA time zone (`time_zone_unknown`).
+- The API's page and shell answers, `get_page` and the last line of a page read carry `days`: the project's date, the last complete day, and the last complete day of each metric whose source is behind.
+- A dimension filter in `shell.yml` may say `pick: one`: a reader picks one value at a time, and none still means all. A read, an export or a `get_page` call with several values is refused with `pages.filter_takes_one`. A link or saved view with several shows the choice instead of the page. `mb check` refuses it beside `needed: several`.
 - A pipeline's setting in `secrets.yml` can list its `plain_values`, such as `[full, recent]`. Jobs treated each declared value as a secret, so a value that is part of a model's name stopped the build. Only a value equal to a listed one is left alone; any other, such as a key put there by mistake, stays a secret. For `SOURCES__` names, and never together with `hint` or `generate`.
 
 **Changed**
@@ -26,13 +54,41 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - The app draws a block's `title` above every data block that has one, the same whatever draws the block. Only key numbers drawn by the app showed theirs before. A saved block in your space does not repeat the name its card shows.
 - The sample shop's blocks say which questions they answer, and those a section's title does not already name have a title.
 - `mb quality --local` has one more check for each page: the share of its blocks that say what they answer. Its page scores fall until you write the lines. The score the app and the API show counts no blocks.
+- Tiles, tables, statements, waterfalls, maps, exports, previews and `get_page` compare the same complete days. Tiles and statements read them in the query they already sent; a table that shows changes, a map, and a number under a row rule send one more query for each query of their comparison. On a running period the CSV file of tiles, a statement or a waterfall has the value over the complete days in `complete_days` and their last day in `complete_to`; tiles drawn by a script leave the day out where a source of theirs is behind. That of a trend that compares and of a table with changes has `complete_to` alone. The queries over the complete days do not count toward a page's 40, so no page is refused for the period a reader picks or for a source that is behind; a page read may hold 120 with them. A trend draws today as its unfinished last point, and the comparison line stops at the last complete day. Home, a metric's page, Goals and guides show complete days only. There were four rules before: today, yesterday, the last date in the data, and today in the reader's own browser.
+- A number on Home says which day it ends on, such as "Last 90 days to 22 Dec, vs last year". Home shows complete days only, so its number can differ from the same metric on a page, which holds today so far.
+- A trend's table shows no change for a step that is not over.
+- A long change on a tile breaks onto a second line, such as "↓ €124,207.06 (35.2%)" over "to 23 Dec". It ran past the tile's edge on a laptop.
+- On a screen narrower than 1280 px, a page whose period has no complete day yet says "No complete day to compare yet" under its title. The filter bar has no room for it there.
+- The `ecommerce` template's drawing of what moved net sales (`blocks/net_sales_walk.js`) compares complete days too, and says when there is none yet. `mb templates install ecommerce` brings it to a project that has not edited its copy.
+- `completed_days: true` on a waterfall draws the complete days alone, in the project's time zone, and leaves the bridge out while a period has none. Without it the bridge includes today so far.
+- A query that the data source stops for lack of memory is run once more, in another anfra process. If there is none, or it fails too, the reader and the API get 503 `engine_out_of_memory`, "The query engine is too busy right now. Try again in a moment.", with the cause in `detail`. It was 400 `engine_query_failed`, "The data source failed to run the query", which reads like a missing table. The metric `metrics_book_anfra_out_of_memory_total` counts the second tries and the refusals.
+- A page filtered to one value, such as one team, needs less memory and time where its metrics are several joins away from the filtered field. A wide table could run out of memory with a filter and pass without one. The numbers stay the same. It covers filters on text fields, for readers without a row rule. With several values picked at once, nothing changes.
+- Two of the topic files that `mb upgrade` writes for agents were too long to be read whole. Page tiles now have their own, `.metrics_book/agents/page-tiles.md`, and so do the sidebar and the home, `sidebar-and-home.md`. The text is the same, and the table in `AGENTS.md` names both.
+
+**Known fault, not new in this version**
+
+- A metric that the chosen field cannot split, such as ad spend by order, repeats its total in every row. Asked for together with two or more metrics that the field does split, that total can be empty in a few rows, and a metric worked out from it, such as a variance from plan, is then wrong there. Metrics that the field splits stay right, and so do metrics asked for one at a time. **Until it is fixed:** ask for a metric that the field cannot split in a query of its own.
 
 **Security**
 
 - A job's log and errors no longer show the password of a `scheme://user:password@host` URL that a program prints without the URL. Only the whole URL was hidden. The password is hidden as it is written in the URL and with its percent codes decoded. One under 12 characters with only lowercase letters, digits and underscores is still hidden only inside its URL, since a model's name could contain it: use a longer one. A build now stops with `artifact bundle contains a secret value` if its models, SQL or descriptions contain the password: change the password then.
+- An unused set-password link now ends when somebody revokes the `access:write` sign-in it was made with, and when the admin who made it signs out everywhere, sets a new password or is suspended. It does not work while that admin has no access at all. It still outlasts that sign-in's hour, for up to 24 hours, and the approval page now says so. A link made before the upgrade does not name its sign-in, so revoking that alone does not end it.
+- A send that waits for a connection also stops, as `access_changed`, when the person who asked for it signed out everywhere, set a new password, got other row attributes or had that sign-in of `mb` revoked, and when the service account's key it was asked with was revoked. Sends that wait during the upgrade stop too: ask for them again.
+- The approval pages say that a signing key ends at its account's age limit, and that an app which reads also reads the person's own alerts, the metrics they follow and notes.
 
 **Fixed**
 
+- Two metrics that count the same thing, such as days or shops, by different joins no longer spoil
+  each other's number. Asked for in one query under a filter, the second one was worked out from
+  the first one's days or shops, and could be too low or empty without a warning. A Page now reads
+  them in queries of their own. A direct query, from an AI tool, the CLI or a Page's own script, is
+  refused with `measures_not_together`, and the refusal lists the queries to send instead. So is a
+  table with two such columns or a profit and loss statement with two such lines. A metric built from two such parts is refused with
+  `measure_counts_two_ways`, and a goal on one shows as unavailable. **What to do:** ask any answer that held two such metrics under a
+  filter again.
+- An answer now says when a filter has no effect on a metric that switches its joins with `relationship(...)`. Before, it said only that this was not checked. In a dataset with a join over a range it says so once the catalog job has run on this version.
+- An answer no longer says that a filter has no effect on a metric when it has one. That happened where one condition of the metric compares fields of two models, such as `where(dates.month == 'a' and orders.channel == 'b')`, and where it groups by fields of two. It also happened where a metric lists rows by one model, such as an average per month, and the query adds a filter or a breakdown on another. A rank, a running total or a share of the total is no longer said to miss a filter beside a breakdown either, since the filter can change which rows it is worked out from. The number was right. The answer now says that this was not checked.
+- The check for filters without an effect reads each definition once, not once for every column and filter, and its work has a limit. A query with 100 columns and 300 filters could hold the api for about half a second. Beyond the limit the answer says that this was not checked.
 - In a project with policy tags, a restart that stops the run serving a saved target no longer keeps
   that target back. The run that starts again by itself used to refuse with
   `policy_tags.new_locks_held`, and the target waited for the next chain. A run that had named the
@@ -44,7 +100,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
   points shrank to a spot. A single point keeps about 3 km around it.
 - Opening a point on such a map without a `link` or a `mix` shows a small card with its name, number
   and category. It used to be an empty panel over the whole height of the map.
-- A PDF and a PowerPoint show every month of a `profit_and_loss` block and every column of a `pivot`. A year by month showed no month at all in a PDF, and in a PowerPoint the first months beside the Total of all of them. What does not fit now goes on in a next part, on a slide of its own, with the row names and the Total repeated and a line that says which columns it holds.
+- A PDF and a PowerPoint show every month of a `profit_and_loss` block and every column a `pivot` shows, which is at most 30. A year by month showed no month at all in a PDF, and in a PowerPoint the first months beside the Total of all of them. What does not fit now goes on in a next part, on a slide of its own, with the row names and the Total repeated and a line that says which columns it holds. The Total of a part reads "Total, all months" or "Total, all columns". A `table` too wide for a PDF is drawn smaller, so no column runs off the paper.
+- A table too wide for its slide no longer has every heading twice in a PowerPoint.
+- A stored compile that was refused and then compiled again keeps its new row. The delete of the refused
+  row could land late and take the new one with it, which cost one more compile.
 
 ## 0.5.37 (2026-12-23)
 

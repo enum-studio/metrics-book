@@ -2,7 +2,7 @@ import type { ValuesAnswer } from "@metrics-book/charts";
 import {
   heldDays,
   unfinishedWords,
-  type PageFilters,
+  type StepPage,
   type TrendGrain,
 } from "@metrics-book/charts/page-filters";
 import { calendarDate } from "../shell/dates";
@@ -12,7 +12,13 @@ export type ToDate = {
   category: string;
   /** Follows the step's own date: "to date", "to 30 Nov 2026", "only" or "(1 of 7 days)". */
   words: string;
+  /** The first unfinished step, where a source days behind leaves several. */
+  from?: string;
 };
+
+/** Whether a step holds a day that is not complete, so no change can be shown of it. */
+export const isUnfinished = (date: string, toDate: ToDate | undefined) =>
+  toDate !== undefined && date >= (toDate.from ?? toDate.category);
 
 /** Every step of a line that is not whole: at most its first and its last. */
 export type PartSteps = ToDate | readonly ToDate[] | undefined;
@@ -33,12 +39,11 @@ export function withToDate(date: string, category: string, steps: PartSteps) {
  */
 export function valuesPartSteps(
   answer: Pick<ValuesAnswer, "from" | "to" | "grain" | "series">,
-  today: string,
 ): readonly ToDate[] {
   const points =
     answer.series.find((each) => each.name === "current")?.points ?? [];
   const first = points[0];
-  const last = valuesToDate(answer, today);
+  const last = valuesToDate(answer);
   const cut =
     first?.partial === true &&
     points.length > 1 &&
@@ -60,19 +65,20 @@ export function valuesPartSteps(
 }
 
 /**
- * The last step of a metric's values where the api marks it as not whole. Its
- * data can end before today, as for a metric that matures after 90 days. Where
- * it ends on the step's own first day, a day is whole and says nothing, and a
- * week, already written as that day, says "only".
+ * The last step of a metric's values where the api marks it as not whole, with
+ * the last complete day it holds. That can be long before today, as for a
+ * metric that matures after 90 days. Where it is the step's own first day, a
+ * day is whole and says nothing, and a week, already written as that day, says
+ * "only".
  */
-export function valuesToDate(
-  { to, grain, series }: Pick<ValuesAnswer, "to" | "grain" | "series">,
-  today: string,
-): ToDate | undefined {
+export function valuesToDate({
+  to,
+  grain,
+  series,
+}: Pick<ValuesAnswer, "to" | "grain" | "series">): ToDate | undefined {
   const last = series.find((each) => each.name === "current")?.points.at(-1);
   if (last?.partial !== true) return undefined;
   const category = last.start;
-  if (to >= today) return { category, words: "to date" };
   if (to === category && grain === "day") return undefined;
   const oneDay = to === category && grain === "week";
   return { category, words: oneDay ? "only" : `to ${calendarDate(to)}` };
@@ -87,10 +93,18 @@ export function valuesToDate(
 export function lastToDate(
   steps: readonly { date: string }[],
   grain: TrendGrain,
-  filters: Pick<PageFilters, "period" | "range">,
+  filters: StepPage,
 ): ToDate | undefined {
   const category = steps.at(-1)?.date;
   if (category === undefined) return undefined;
   const words = unfinishedWords(category, grain, filters);
-  return words === null ? undefined : { category, words };
+  if (words === null) return undefined;
+  const from = steps.find(
+    ({ date }) => unfinishedWords(date, grain, filters) !== null,
+  )?.date;
+  return {
+    category,
+    words,
+    ...(from !== undefined && from !== category && { from }),
+  };
 }

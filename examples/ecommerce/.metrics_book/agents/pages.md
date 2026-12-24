@@ -1,7 +1,7 @@
 # Pages
 
 mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
-Read it before you add or change a page, a sub page, a filter, a trend, the sidebar, the home or a hint.
+Read it before you add or change a page, a sub page, a filter, a trend or a hint.
 
 ### Pages
 
@@ -142,6 +142,10 @@ chosen filters on the same rows (its model, or one reached many to one);
 would narrow each other, set `under: category` on the subcategory filter: it then
 never narrows the category's list, nor any above it, and `mb check` refuses a
 parent that cannot narrow it. Queries and `get_page` are not changed by either.
+`pick: one` on a dimension filter in `shell.yml` lets a reader pick one value at
+a time; none still means all. Several in a read, an export or a link are refused
+(`pages.filter_takes_one`), and `mb page list --json` gives the page's
+`pick_one_filters`.
 A page's `filters` entry may be a name or `{name: market, show: always}`, which
 keeps that dimension on the bar without a value, or `{name: customer, needed: one}`
 (or `several`), which the page reads nothing without. Show the one to three
@@ -161,6 +165,13 @@ step the metric opens by on its own page, and the finest step a page's trend
 offers for it. So `grain: month` takes day and week off every trend that holds
 the metric, though never the step the page file sets. `grain_switch: false` on a
 trend offers no other step.
+A running period's number includes today so far; its change compares complete days
+only and says to which day. The last complete day is the last one that every source
+behind the number was read after, in `brand.time_zone`. `today`, and a period on its
+first day, compare nothing. A `draw` script never reads the clock: `filters.range`
+holds the number's days, `filters.whole` the complete ones where those are fewer,
+`filters.comparison` the days before, and `filters.days.today` the project's date.
+`filters.soFar` is true where no day is complete yet, so the script can say that.
 Over a period that is over (yesterday, last month, quarter or year), a trend or
 a tile's sparkline draws whole weeks and months only, so its points can add up
 to less than the tile's number; a `window` ends on its last whole step. Where
@@ -180,52 +191,6 @@ The MCP tool `get_page` reads the same Markdown and page link. Call it without a
 entity page carries `parameter`: query `dimension`, with `choices.label` for the
 names, on `choices.dataset`, then pass a key as `parameter`.
 Run `mb check` to validate shell filters, pages and every block reference.
-Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:
-`{page: partners/cost, icon: coins, badge: number_of_orders}`. The value is a
-lucide.dev icon name in kebab-case from the list in
-`metrics_book/assets/shell_icons.json`; a page without `icon` keeps the icon
-guessed from its path. `mb check` refuses another name with `pages.unknown_icon`
-and the nearest allowed names.
-List the home's key numbers under `home: {metrics: [...]}` in `shell.yml`,
-as `dataset.metric` names in the order they show, at most 8. The home shows
-each as a tile with its value, change on last year and trend, skipping one
-the reader may not see. Without the list it shows the `tier:north_star`
-metrics. `mb check` refuses an unknown or hidden metric
-(`shell.home_metric_unknown`, with the nearest name), a repeat
-(`shell.home_metric_repeated`) and more than 8
-(`shell.home_metrics_too_many`).
-A team's own key numbers go under `home.teams` in `shell.yml`:
-`teams: [{team: partnerships, metrics: [dataset.metric, ...]}]`, one entry per
-team, with the same rules and refusals as `home.metrics` at the team's path.
-The team is a role named on `teams:` of a group; `mb check` refuses another
-(`shell.home_team_unknown`, with a close team name or how to declare it) and
-a team listed twice (`shell.home_team_repeated`). A team's list leads the home
-of whoever picks the team in the sidebar. With no team picked, the person's
-first team in `shell.yml`'s order leads, never another team. The title names
-the team, and each number is one the reader may see. Before it comes a list an admin
-curated on the team's home (`mb curation teams view ROLE`), and before that a
-person's own pins. `home.metrics` is for a reader in no team, a team with no
-list and the demo's visitor. `mb curation home --json` gives each curated team's
-`key_numbers`. Declaring a team's list in `shell.yml` is a definition change;
-changing its curated list is curation: only when a person tells you.
-`shell.yml`'s `ui` block says which web app sections are served. Edit it with
-`mb shell ui on|off`, `mb shell sections off|on <section>...` and
-`mb shell links set <kind> <https template>|--none` (also `unset`); `--dry-run`
-shows the diff and `--json` the before and after. A section that is off
-hides screens only: groups and the home stay valid, and a link into it goes to
-the kind's template or nowhere. A refusal (`shell.link_placeholder`,
-`shell.link_not_https`) names what to change. `mb shell --help` lists the
-sections and link kinds.
-
-Set how long the web app shows an answer it already read, after a reload or
-a return to the page, without asking the API again: `cache: {fresh_seconds:
-300}` in `shell.yml`, 0 to 3600, default 300. Each answer is kept per page,
-filter values and reader, in that browser tab only. A publish, a catalog
-sync, a deploy or a change to the reader's own access ends the window
-within a minute: the tab checks `GET /api/v1/cache` every minute and on
-returning to it. A screen with a window of its own asks again after every
-reload. Lower it for numbers people watch move; 0 asks every time.
-`mb check` refuses a value outside the range.
 `query_together` on a `kpi_tiles` block is kept for compatibility: an
 existing page with it stays valid, and a new page leaves it out. The page read
 (`POST /api/v1/pages/{path}/read`) merges the numbers one query can answer on
@@ -238,7 +203,9 @@ use `--parameter P-1` as for export. A page over 40 queries is refused with
 `mb check` counts the same plan from the page file and refuses such a page before
 it is deployed. On a dataset with row rules each number, sparkline and trend
 reads its comparison in a query of its own, so a page there needs up to twice as
-many. The count leaves out what the file does not show, such as a guide block's
+many. While a period is still running, a number there, a table with changes and a
+map also read its complete days. Those queries depend on the period a reader
+picks, so neither the limit nor the count includes them. The count leaves out what the file does not show, such as a guide block's
 figures, so from 32 queries up `mb check` warns with `page.many_queries`: run
 `mb pages plan`, which gives the exact number.
 The api reuses a query's compiled SQL with a date bound only while every

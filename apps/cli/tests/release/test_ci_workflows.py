@@ -8,6 +8,7 @@ import yaml
 WORKFLOWS = Path(__file__).resolve().parents[4] / ".github/workflows"
 CI = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())
 CHECKS = yaml.safe_load((WORKFLOWS / "release-checks.yml").read_text())
+CHANGED = (WORKFLOWS.parent / "changed-files.sh").read_text()
 # PyYAML reads the bare key `on` as True.
 ON = True
 
@@ -53,13 +54,7 @@ def test_the_light_gate_leaves_the_heavy_checks_to_the_release():
     # The one pytest the light gate runs: ten file checks that take seconds.
     assert runs.count("pytest") == 1
     assert LIGHT_PYTEST in runs
-    for heavy in (
-        "mypy",
-        "pnpm lint",
-        "typecheck",
-        "test:unit",
-        "astro sync",
-    ):
+    for heavy in ("mypy", "pnpm lint", "test:unit", "astro sync"):
         assert heavy not in runs
 
 
@@ -76,6 +71,20 @@ def test_the_light_gate_builds_the_page_preview_bundle():
     ) in runs
 
 
+def test_the_light_gate_checks_the_types_of_the_web_app_and_the_api():
+    # Neither ran before a merge, so a type error could sit on main until a release.
+    job = CI["jobs"]["typescript"]
+    assert [entry["app"] for entry in job["strategy"]["matrix"]["include"]] == [
+        "web",
+        "api",
+    ]
+    run = job["steps"][-1]["run"]
+    assert 'pnpm --dir "apps/$APP" exec tsc --noEmit' in run
+    assert 'exit "$failed"' in run
+    # The names a pull request picks never become an option of ESLint.
+    assert re.search(r"xargs -0 .*pnpm exec eslint --no-warn-ignored -- ", run)
+
+
 def test_no_expression_reaches_a_light_run_script():
     runs = [step["run"] for step in steps(CI) if "run" in step]
     assert runs
@@ -83,9 +92,11 @@ def test_no_expression_reaches_a_light_run_script():
 
 
 def test_the_light_gate_reads_file_names_nul_separated():
-    runs = " ".join(step.get("run", "") for step in steps(CI))
-    assert "git diff -z" in runs
-    assert "xargs -0" in runs
+    assert "git diff -z" in CHANGED
+    assert "git ls-files -z" in CHANGED
+    reads = [step["run"] for step in steps(CI) if "xargs" in step.get("run", "")]
+    assert len(reads) == 2
+    assert [run for run in reads if "xargs -0 -r " not in run] == []
 
 
 def test_no_changed_file_name_can_become_a_prettier_option():
@@ -96,11 +107,12 @@ def test_no_changed_file_name_can_become_a_prettier_option():
 
 
 def test_a_push_checks_every_commit_it_carries():
-    changed = next(step for step in steps(CI) if step.get("id") == "changed")
-    assert changed["env"]["BEFORE"] == "${{ github.event.before }}"
-    assert '"$BEFORE" HEAD' in changed["run"]
-    # Without the commit before the push, every matching file is checked.
-    assert "git ls-files -z" in changed["run"]
+    changed = [step for step in steps(CI) if step.get("id") == "changed"]
+    assert len(changed) == 2
+    for step in changed:
+        assert step["env"]["BEFORE"] == "${{ github.event.before }}"
+        assert step["run"].startswith(".github/changed-files.sh ")
+    assert '("$BEFORE" HEAD)' in CHANGED
 
 
 def test_both_workflows_pin_every_action_and_drop_credentials():

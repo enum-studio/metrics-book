@@ -46,6 +46,7 @@ const page = (path: string, badge: typeof ORDERS | null) => ({
   icon: null,
 });
 const SHELL = {
+  days: { today: DAY.today, through: "2026-11-23" },
   groups: [
     {
       name: "Sales",

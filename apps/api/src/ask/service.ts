@@ -5,12 +5,14 @@ import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { createWindowCounter } from "../http/window-counter.js";
+import { clockDays, type DataDaysReader } from "../services/clock-days.js";
 import type { Logger } from "../log.js";
 import type {
   createPageRead,
   PageRead,
   PageReadInput,
 } from "../services/page-read.js";
+import { pageDatasets } from "../services/pages.js";
 import { unavailable } from "../services/query.js";
 import { notFound, ServiceError } from "../services/service-error.js";
 import { blockOf, type Answer, type Project, resolve } from "./build.js";
@@ -256,12 +258,15 @@ export type AskDependencies = {
   provider: AskProvider | null;
   /** The page read, over the one page this answers. */
   pageRead: (pages: ReadPages) => PageRead;
+  /** The days a new block's numbers end on, as a page takes them. */
+  days?: DataDaysReader;
   now?: () => Date;
   ledger?: AskLedger;
 };
 
 export function createAsk(deps: AskDependencies) {
   const { pool, authorizer, audit, logger, pages, view, settings } = deps;
+  const dataDays = deps.days ?? clockDays(deps.now);
   const ledger = deps.ledger ?? createAskLedger(pool);
   const price = askPrice(settings);
   const now = deps.now ?? (() => new Date());
@@ -590,9 +595,17 @@ export function createAsk(deps: AskDependencies) {
         input[each.name] = compare;
     }
     for (const { own, values } of narrowing) input[own.name] = values;
+    // As a page does for its own blocks: the days follow the sources these
+    // metrics are read from.
+    const days = await dataDays.read({
+      datasets: new Set(pageDatasets([{ blocks: [built.block] }])),
+      // Every one is a metric this reader named from their own list.
+      named: built.selection.metrics,
+    });
     const reader = deps.pageRead({
       getPage: () =>
         Promise.resolve({
+          days,
           sections: [{ blocks: [built.block] }],
           filter_definitions: definitions,
           filters: definitions.map((each) => each.name),

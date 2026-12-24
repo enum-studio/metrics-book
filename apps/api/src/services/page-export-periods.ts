@@ -1,3 +1,4 @@
+import { filtersOfBlock } from "@metrics-book/charts/drawn-refs";
 import { figureAql } from "@metrics-book/charts/page-queries";
 import {
   waterfallOf,
@@ -5,8 +6,10 @@ import {
   waterfallRequests,
 } from "@metrics-book/charts/waterfall";
 import {
+  filtersFor,
+  metricKey,
   sparkRanges,
-  type PageFilters,
+  type PeriodFilters,
   type Range,
 } from "@metrics-book/charts/page-filters";
 import type { Principal } from "../access/principal.js";
@@ -52,18 +55,29 @@ export type TrendPeriods = {
  */
 export function sparkPeriods(
   sections: PageAnswer["sections"],
-  filters: Parameters<typeof sparkRanges>[0] & Partial<PageFilters>,
+  filters: PeriodFilters,
 ): TrendPeriods[] {
-  const weeks = sparkRanges(filters);
-  const ranges = [weeks.range, ...(weeks.comparison ? [weeks.comparison] : [])];
   return sections.flatMap(({ blocks }) =>
     blocks.flatMap(({ kpi_tiles }) =>
       kpi_tiles?.sparkline === true && kpi_tiles.period !== false
-        ? [{ metrics: kpi_tiles.metrics ?? [], ranges }]
+        ? (kpi_tiles.metrics ?? []).map((ref) => ({
+            metrics: [ref],
+            ranges: rangesOf(
+              sparkRanges(filtersFor(filters, [metricKey(ref)])),
+            ),
+          }))
         : [],
     ),
   );
 }
+
+const rangesOf = ({
+  range,
+  comparison,
+}: {
+  range: Range;
+  comparison: Range | null;
+}): Range[] => [range, ...(comparison ? [comparison] : [])];
 
 const uniqueRanges = (ranges: readonly Range[]) => [
   ...new Map(
@@ -86,7 +100,7 @@ export async function pageExportPeriods(
   sections: PageAnswer["sections"],
   ranges: readonly Range[],
   trends: readonly TrendPeriods[],
-  pagePeriod?: { range: Range; comparison: Range | null; today: string },
+  pagePeriod?: PeriodFilters,
 ) {
   const dates = new Map<string, Set<string>>();
   const details = new Map<string, Promise<string | null>>();
@@ -156,7 +170,11 @@ export async function pageExportPeriods(
         if (!waterfall) continue;
         const spec = waterfallOf(waterfall);
         const periods =
-          spec && waterfallRanges(spec, pagePeriod, pagePeriod.today);
+          spec &&
+          waterfallRanges(
+            spec,
+            filtersOfBlock("waterfall", waterfall, pagePeriod),
+          );
         if (!spec || !periods) continue;
         const groups = new Map<
           string,

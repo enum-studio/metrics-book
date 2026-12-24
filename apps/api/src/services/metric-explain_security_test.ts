@@ -558,9 +558,11 @@ it("reads a guide's last 90 days against the same days a year before without dat
     headers.viewer,
   );
   expect(response.status).toBe(200);
-  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
   expect(await response.json()).toMatchObject({
-    period: { to: today, comparison_from: expect.any(String) as unknown },
+    period: { to: yesterday, comparison_from: expect.any(String) as unknown },
   });
   const half = await get(
     `/metrics/${String(dataset)}/${String(metric)}/bridge?from=2026-01-01`,
@@ -866,6 +868,7 @@ it("writes get_page Markdown for equation, bridge and drivers without a hidden t
   const [dataset, metric] = ROOT.split(".");
   const ref = { dataset: String(dataset), metric: String(metric) };
   const page: PageAnswer = {
+    days: { today: "2026-11-01", through: ranges.current.end },
     path: "guides/start",
     title: "Start",
     subtitle: "A guide.",
@@ -970,7 +973,8 @@ function valuedBook(refuseQuery?: string, masking: Masking = {}) {
     catalog: services.catalog,
     queries: services.queries,
     audit,
-    now: () => new Date(`${ranges.current.end}T12:00:00Z`),
+    // The day after, so that its last complete day is the data's last.
+    now: () => new Date("2026-11-01T12:00:00Z"),
   });
   return { ...services, book };
 }

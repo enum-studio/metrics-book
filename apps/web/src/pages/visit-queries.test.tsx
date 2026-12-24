@@ -9,7 +9,7 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { metricQuery } from "../catalog/values/queries";
 import { pageQuery, type Page } from "./data";
-import { close, openAt, PAGE, SHELL, TODAY } from "./test-open";
+import { close, openAt, OVER, PAGE, SHELL, TODAY } from "./test-open";
 
 // The browser's half of one list. The api warms and compiles ahead what
 // pageReadRequest and railRequests build and what a page's read says it left
@@ -102,6 +102,7 @@ it("asks nothing the warm-up and the compile ahead do not, on opening a page and
   };
   const page: Page = {
     ...PAGE,
+    days: OVER,
     metric_descriptors: {
       viewer: "person:viewer",
       items: {

@@ -349,6 +349,7 @@ lake.setting_out_of_range
 lane.arguments_invalid
 load.disk_floor
 load.scratch_ceiling
+load_sources_invalid
 local_uri_invalid
 locale_invalid
 map_tiles.archive_invalid
@@ -670,6 +671,8 @@ saved.name_taken
 saved.person_required
 saved.restore_conflict
 saved.target_unavailable
+schedule_source_unknown
+schedule_sources_job
 secrets.already_set
 secrets.backup_keygen_required
 secrets.backup_pair_incomplete
@@ -826,6 +829,7 @@ template.package_seed_enabled
 template.refused
 template.sample_not_installed
 template.unknown
+time_zone_unknown
 transaction.busy
 transaction.rollback_failed
 transform_full_refresh_invalid

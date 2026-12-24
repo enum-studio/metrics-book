@@ -1381,22 +1381,26 @@ it("says which columns stand short by their kind and largest number, and keeps e
   );
 });
 
-it("heads a change in the CSV after the metric it belongs to", () => {
-  expect(
-    tableCsv({
-      rows: [
-        { "orders.country": "Denmark", net_sales: 12, "change:net_sales": 0.2 },
-        { "orders.country": "Malta", net_sales: 3, "change:net_sales": null },
-      ],
-      types: {
-        "orders.country": null,
-        net_sales: "number",
-        "change:net_sales": "number",
-      },
-    }),
-  ).toBe(
+it("heads a change in the CSV after the metric it belongs to, and names its last day where today is left out", () => {
+  const answer = {
+    rows: [
+      { "orders.country": "Denmark", net_sales: 12, "change:net_sales": 0.2 },
+      { "orders.country": "Malta", net_sales: 3, "change:net_sales": null },
+    ],
+    types: {
+      "orders.country": null,
+      net_sales: "number",
+      "change:net_sales": "number",
+    },
+  };
+  expect(tableCsv(answer)).toBe(
     "country,net_sales,net_sales_change\r\nDenmark,12,0.2\r\nMalta,3,\r\n",
   );
+  expect(tableCsv(answer, undefined, "2026-12-22")).toBe(
+    "country,net_sales,net_sales_change,complete_to\r\nDenmark,12,0.2,2026-12-22\r\nMalta,3,,2026-12-22\r\n",
+  );
+  const plain = { rows: [{ net_sales: 12 }], types: { net_sales: "number" } };
+  expect(tableCsv(plain, undefined, "2026-12-22")).toBe("net_sales\r\n12\r\n");
 });
 
 describe("maskedColumns", () => {

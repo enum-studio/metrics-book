@@ -14,6 +14,8 @@ export {
   valuesAql,
 } from "./metric-values-data.js";
 import { type NumberBrand } from "@metrics-book/charts";
+import { lastCompleteDay } from "@metrics-book/charts/page-filters";
+import { clockDays, type DataDaysReader } from "./clock-days.js";
 import { fileURLToPath } from "node:url";
 import {
   BOTTLE_ROLES,
@@ -147,13 +149,15 @@ export function createMetricValuesService(deps: {
   /** Adds the metric's notes on the answered window; left out, the answer has none. */
   notes?: Pick<RecordService, "metricNotes">;
   now?: () => Date;
+  /** The days every number ends on. Without it, those of the clock in UTC. */
+  days?: DataDaysReader;
 }) {
   const {
     catalog,
     queries,
     publicBaseUrl,
     notes,
-    now = () => new Date(),
+    days = clockDays(deps.now),
   } = deps;
   const weekStart = WEEK_STARTS.findIndex((day) => day === queries.weekStarts);
   if (weekStart < 0)
@@ -206,7 +210,15 @@ export function createMetricValuesService(deps: {
 
       const length = Number(period.slice(0, -1));
       const inMonths = period.endsWith("m");
-      const today = day(now());
+      // The last day that is complete: an unfinished one is left out, so the
+      // period compares with as many whole days.
+      const complete = lastCompleteDay(
+        await days.read({
+          datasets: new Set([dataset]),
+          named: [`${dataset}.${metric.name}`],
+        }),
+        [`${dataset}.${metric.name}`],
+      );
       // One bounded lookup serves both freshness and colours. It has no range
       // filter, so a quiet member keeps its place when the visible range changes.
       const freshnessDate = values.freshness_date ?? values.date;
@@ -249,7 +261,7 @@ export function createMetricValuesService(deps: {
         const first = metadataDate(row[sinceColumn]);
         if (first !== null && (since === null || first < since)) since = first;
         if (date !== null) {
-          const end = date > today ? today : date;
+          const end = date > complete ? complete : date;
           if (through === null || end > through) through = end;
         }
         if (field !== null) {
@@ -270,8 +282,11 @@ export function createMetricValuesService(deps: {
       if (input.member !== undefined && !memberValues.has(input.member))
         throw notOffered("member", input.member, members);
       const start = inMonths
-        ? addMonths(bucketOf(through ?? today, "month", weekStart), 1 - length)
-        : addDays(through ?? today, 1 - length);
+        ? addMonths(
+            bucketOf(through ?? complete, "month", weekStart),
+            1 - length,
+          )
+        : addDays(through ?? complete, 1 - length);
       const grain: Grain =
         grainChoice !== "auto"
           ? grainChoice
@@ -299,7 +314,7 @@ export function createMetricValuesService(deps: {
         field,
         grain,
         start,
-        end: through ?? today,
+        end: through ?? complete,
       };
       const aql = valuesAql({ ...view, shift });
       const member =
@@ -431,7 +446,7 @@ export function createMetricValuesService(deps: {
         own.set(start, pairAt(row, ""));
         cells.set(member, own);
       }
-      const buckets = bucketsOf(start, through ?? today, grain, weekStart);
+      const buckets = bucketsOf(start, through ?? complete, grain, weekStart);
       const points = (members.length + 2) * buckets.length;
       if (points > 20_000)
         throw new ServiceError(
@@ -467,14 +482,14 @@ export function createMetricValuesService(deps: {
               bucket === buckets[0] &&
               start !== bucket) ||
             (bucket === current &&
-              // The maturity cutoff's day must end before its bucket is closed.
-              (through === addDays(today, -values.matures_after_days) ||
-                (grain === "week"
-                  ? new Date(through ?? today).getUTCDay() !==
-                    (weekStart + 6) % 7
-                  : grain === "month" &&
-                    addDays(through ?? today, 1).slice(0, 7) ===
-                      (through ?? today).slice(0, 7)))),
+              // Its last day is complete, so a day is, and a week or a month
+              // is once that day ends it.
+              (grain === "week"
+                ? new Date(through ?? complete).getUTCDay() !==
+                  (weekStart + 6) % 7
+                : grain === "month" &&
+                  addDays(through ?? complete, 1).slice(0, 7) ===
+                    (through ?? complete).slice(0, 7))),
         })),
       });
       const direction = tagged(metric.tags, "direction");

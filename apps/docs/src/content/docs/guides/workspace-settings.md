@@ -13,7 +13,7 @@ description: Find settings for a running workspace and set DuckDB profiling limi
 | What readers can see in the catalog | Set the SQL publishing switches and preview column lists in `stack.yml`. [Document metrics and models](/docs/guides/catalog/) |
 | Where alerts go | Operators enable delivery providers for the deployment. Each person chooses their channels, quiet hours and digest in **Settings > Notifications**. [Alerts and notifications](/docs/guides/notifications/) |
 | How long the web app shows an answer again without asking | Set `cache: {fresh_seconds: 300}` in `shell.yml`, from 0 to 3600. A publish, a catalog sync, a deploy or a change to the reader's access ends it at once. [Keep answers between page loads](#keep-answers-between-page-loads) |
-| Job schedules and performance alerts | Edit `schedules` in `stack.yml` and thresholds in `perf/budgets.yml`. The ecommerce project's chain runs at the start of each hour. [Operating the stack](/docs/guides/operating/) |
+| Job schedules and performance alerts | Edit `schedules` in `stack.yml` (`sources` on a `load` names the sources it loads) and thresholds in `perf/budgets.yml`. The ecommerce project's chain runs at the start of each hour. [Operating the stack](/docs/guides/operating/) |
 | How many runs people may start by hand in a day | Set `manual_runs_per_day` in `stack.yml`, from 0 to 100. The default is 10 for everyone together, and 0 turns it off. [Start a run now](/docs/guides/operating/#start-a-run-now) |
 
 The anonymous demo shows example settings. Use a signed-in deployment to change account preferences or administer the workspace.

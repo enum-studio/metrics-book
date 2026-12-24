@@ -130,6 +130,7 @@ def test_a_busy_engine_is_not_reported_as_a_broken_query(
         (502, "engine_unavailable", "preview_query_unavailable"),
         (500, "engine_unavailable", "preview_query_unavailable"),
         (503, "unavailable", "preview_query_unavailable"),
+        (503, "engine_out_of_memory", "preview_query_unavailable"),
         (429, "rate_limited", "preview_query_rate_limited"),
         (502, None, "preview_query_unavailable"),
     ],
@@ -146,6 +147,7 @@ def test_the_api_code_tells_a_failed_query_from_a_busy_engine(
     "body,error",
     [
         (b'{"error": "engine_query_failed", "message": "x"}', "engine_query_failed"),
+        (b'{"error": "engine_out_of_memory"}', "engine_out_of_memory"),
         (b"<html>502 Bad Gateway</html>", None),
         (b"\xff\xfe", None),
         (b'["engine_query_failed"]', None),

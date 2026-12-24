@@ -22,6 +22,9 @@ from reverse_etl_support import (
 from metrics_book.project import FORMAT, load_project
 from metrics_book.sizing import API_MEMORY_MAX_MIB
 
+# sync_sender.py gives one send this long in all before it counts as unanswered.
+SEND_SECONDS = 5
+
 TEST_WAREHOUSES = {
     "test_no_sync_project_keeps_build_and_query_available": ("duckdb",),
     "test_no_sync_cli_refusal_leaves_next_publish_available": ("duckdb",),
@@ -714,6 +717,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             mode(stack, "hold")
             request = queue(stack, "replay", source_run_id=original)
             wait_puts(stack, count + 1)
+            first_seen = time.monotonic()
             (handoff,) = stack.sql(
                 "migrator",
                 "metrics_book",
@@ -734,8 +738,17 @@ def test_crash_preserves_renderer_publish_and_replay(
             assert peer in lanes["1002"] and len(lanes["1003"]) == 1, lanes
             assert_private_child(stack, lanes["1003"][0])
             lane_pids(stack, "kill")
+            held_seconds = time.monotonic() - first_seen
             failed = wait_sync(stack, request)
             assert failed["status"] == "failed", failed
+            # The recipient answers nothing while it holds. After SEND_SECONDS
+            # the sender gives up and dlt sends the same record again, so a
+            # slow machine reaches the kill with more than one send. Each must
+            # be the first one again: same key, value and generation.
+            held = puts(stack)[count:]
+            assert all(put == held[0] for put in held), held
+            assert 1 <= len(held) <= 1 + held_seconds // SEND_SECONDS, held_seconds
+            count += len(held)
             assert peer in lane_pids(stack)["1002"]
         finally:
             try:
@@ -768,7 +781,7 @@ def test_crash_preserves_renderer_publish_and_replay(
         else "no preview steps"
     )
     assert stack.jobs_restarts() == restarts
-    assert len(puts(stack)) == count + 1
+    assert len(puts(stack)) == count
     _, observation = _observed_status(stack, "replay")
     assert observation.get("data", {}).get("observed") is True, json.dumps(observation)
     assert observation["data"]["pending"] is True
@@ -797,7 +810,7 @@ def test_crash_preserves_renderer_publish_and_replay(
         refused = wait_sync(stack, queue(stack, "replay", resume=failed["id"]))
         assert refused["status"] == "failed", refused
         assert refused["detail"]["code"] == "sync.quota_exceeded", refused
-        assert len(puts(stack)) == count + 1
+        assert len(puts(stack)) == count
         decisions = stack.sql(
             "migrator",
             "metrics_book",

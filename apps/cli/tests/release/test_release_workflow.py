@@ -351,8 +351,11 @@ def test_local_release_proof_loads_and_scans_before_pushing() -> None:
     ]
     assert (
         build.index('"--load"')
-        < build.index('"metrics_book.checks.image_scan"')
+        < build.index("scan_image(tag, scans)")
         < build.index('"push", tag')
     )
+    scan = script[script.index("def scan_image(") : script.index("def build_image(")]
+    assert '"metrics_book.checks.image_scan", "--require-images"' in scan
+    assert scan.index("if done.returncode:") < scan.index("raise DryRunError(")
     assert "pushed_digest == digest" in build
     assert "push-by-digest=true" not in build

@@ -156,11 +156,11 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
       opens: ["change_access"],
     },
     {
-      text: "Make one-time links that set a new password for a person",
+      text: "Make one-time links that set a new password for a person. A link not used yet keeps working after the hour, for up to 24 hours, unless this access is revoked first",
       opens: ["issue_password_link"],
     },
     {
-      text: "Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it",
+      text: "Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until its account's age limit, or until someone removes it",
       opens: [
         "add_service_account_key",
         "create_service_account_api_key",
@@ -232,6 +232,10 @@ export const APP_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
     },
     {
       text: "If you may read operations, see when each data source was loaded, and how each load and the build after it went",
+      opens: [],
+    },
+    {
+      text: "Read your own alerts, the metrics you follow, and the notes people wrote on what you may read",
       opens: [],
     },
     {

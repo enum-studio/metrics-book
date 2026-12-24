@@ -14,7 +14,7 @@ import { sampleBrand } from "../../shell/sample-look.fixture";
 import { meQuery } from "../../shell/theme";
 import { viewingQuery } from "../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../data";
-import { pageFilters } from "../filters";
+import { lastCompleteDay, pageFilters } from "../filters";
 import { trendQuery } from "./data";
 import { presentQuery } from "../present";
 import { pivotPartQuery } from "./pivot/data";
@@ -29,8 +29,10 @@ import { STANDARD_LAYOUT } from "../test-layouts";
  * large-view-browser.test.ts serves it.
  */
 const TODAY = new Date().toISOString().slice(0, 10);
+const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const VIEWER = "person:viewer";
 const SHELL: Shell = {
+  days: DAYS,
   guides: [],
   guide_jobs: [],
   groups: [
@@ -139,6 +141,7 @@ const NAMES: Record<string, string> = {
   gross_profit: "Gross profit",
 };
 const PAGE: Page = {
+  days: DAYS,
   path: "sales/overview",
   title: "Sales overview",
   family: null,

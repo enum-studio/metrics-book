@@ -93,6 +93,66 @@ Stops being right when anfra compiles several queries at once in one
 process (its worker pool, holistics/anfra#199): then one process per host,
 sized by anfra itself, is simpler.
 
+### The exception for a full memory
+
+23 December 2026. A read that anfra has taken is never sent to another process, because it may
+still run in the first. (After a sidecar reset the api asks the same process once more:
+"The api now retries one 500", below.) There is one exception. DuckDB answers a query that finds no memory left
+with `run query: Out of Memory Error:`. That query has ended and nothing of it runs on.
+So the api sends it to one other process, under all of these conditions:
+
+- anfra gave exactly that answer, as 422 `query_failed`. A query that filled its scratch
+  disk gets the same error with `max_temp_directory_size` in it. It would fill it
+  again, so it is not repeated.
+- No row or column has reached the reader.
+- There is another process, also after the pause before the second try. The same one would
+  be as full, so a host with one process repeats nothing, and neither does a call meant for
+  one process.
+- Once for each read, within its deadline, its place in the queue and the cap on all
+  retries.
+
+If there is no second try, or it fails too, the reader gets 503 `engine_out_of_memory`: "The query engine is too
+busy right now. Try again in a moment." `metrics_book_anfra_out_of_memory_total` counts
+by `outcome`: `retried` for each query given a second process, `refused` for each that
+ended as out of memory. Many of either mean that each process has too
+little memory for this project's queries, not that a table is missing.
+
+This stops being right when anfra itself waits for memory, or answers with a code of its
+own for a full one.
+
+### One picked value goes to anfra as a condition
+
+23 December 2026. A page sends its filters beside the AQL, in `input.filters`. For a filter there,
+anfra 0.28.0 and 0.29.0 write `LEFT JOIN` all the way to the filtered field. The same filter as
+`==`, in the AQL or in `input.conditions`, gets `INNER JOIN`. The answers are the same, but with the
+first DuckDB joins and adds up the rows of every other value too, and drops them at the end.
+
+Measured on a made-up model, five measures by market with one team picked, DuckDB with 4 threads and
+no scratch disk:
+
+| Sent as | LEFT and INNER joins | Memory limit it passes with | It fails with |
+|---|---|---|---|
+| `input.filters` | 54 and 23 | 280 MiB | 190 MiB |
+| `input.conditions` | 14 and 63 | 130 MiB | 90 MiB |
+
+So the api sends an `is` filter with one value as a condition
+(`apps/api/src/semantic/one-value-filter.ts`), under all of these conditions:
+
+- The field is declared `type: 'text'`, so the value can only be compared as text.
+- The value has an AQL literal. `aqlLiteral` writes it, with its escapes.
+  A stored name with a line end is found in neither form: anfra 0.28 indents the SQL it writes,
+  inside the quoted text too.
+- The gate before anfra takes the condition: at most 4,096 bytes, and nothing that reads like
+  a call that can grow without a limit. "Open space (large)" stays a filter for that.
+- No row rule applies to the reader. A rule is a filter too, and its proof reads the joins.
+
+Several values keep the `LEFT JOIN` as a condition too, so they stay a filter. So does every other
+operator. Every check, warning and mask reads the filter as it was asked. Only what anfra is
+sent changes, and the keys of its kept SQL and answers with it.
+
+This stops being right when anfra writes the same joins for both. A test in
+`query-one-value-filter_security_test.ts` compiles both and fails then, and the file can go.
+
 ### What goes when the worker pool ships
 
 On 15 December 2026 anfra's maintainers advised against running the compiler
@@ -663,7 +723,8 @@ warning (`semantic.md`, Field warnings), so neither retry applies.
 
 anfra 0.22.0 tells a broken query from a broken engine by code, not status.
 A query its data source could not run (a mart not built yet, a dropped table,
-SQLSTATE 53100) is 422 `query_failed`; the API answers it as 400
+SQLSTATE 53100) is 422 `query_failed`. One that DuckDB stopped for lack of memory
+is told apart ("The exception for a full memory", above). The API answers the others as 400
 `engine_query_failed` and passes none of anfra's message, which can carry the
 source's cause. Other anfra 4xx answers stay 400 `invalid_query`. Its 500
 `internal_server_error` covers both the sidecar resets above and the 580
@@ -1553,7 +1614,9 @@ What the core does:
    is called, all fields of one request under one step budget, and the
    refusal names the field (`input.conditions[0].expr`). A filter's `values`
    are data anfra compares with, so they are not read as AQL: a value may
-   hold quotes or the word "space". `/core.query.compile` is not scanned: it
+   hold quotes or the word "space". The one value the api itself moves into a
+   condition ("One picked value goes to anfra as a condition") is scanned, and
+   stays a filter where the scan would refuse it. `/core.query.compile` is not scanned: it
    builds SQL and never runs it. A field added to the input schema is read
    too, because the test lists every string field.
 

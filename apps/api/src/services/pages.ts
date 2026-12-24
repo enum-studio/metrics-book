@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { ValueNames } from "@metrics-book/charts";
+import { metricsOfBlock } from "@metrics-book/charts/drawn-refs";
 import {
+  type DataDays,
   segmentKey,
   tableSplitKeys,
   tableSplitsOf,
@@ -39,6 +41,7 @@ import type {
 import type { PageDataFreshness } from "./page-freshness.js";
 import { invalidName } from "./audit-name.js";
 import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
+import { clockDays, type DataDaysReader } from "./clock-days.js";
 import { auditedRead } from "./audited-read.js";
 import { withoutAbout, withoutWords } from "./block-about.js";
 import { catalogTag } from "./catalog-tree.js";
@@ -142,6 +145,8 @@ export type PageDeps = {
    * entity page opens for any key, as a plan of the pages does.
    */
   entities?: EntityLookup;
+  /** The days a page's periods and changes follow. Without it, those of the clock in UTC. */
+  days?: DataDaysReader;
 };
 
 /** A shell filter as one page offers it. */
@@ -180,6 +185,8 @@ export type PageAnswer = Omit<
     PageCatalog["record_types"][number],
     "name" | "entity" | "key" | "fields" | "attach" | "labels"
   >[];
+  /** The days its numbers end on: every reader of the page takes them from here. */
+  days: DataDays;
   reference_date?: string;
   metric_descriptors?: {
     viewer: string;
@@ -608,6 +615,7 @@ export function createPageService({
   logger,
   hidden,
   entities,
+  days = clockDays(),
 }: PageDeps) {
   const byPath = new Map(pages.pages.map((page) => [page.path, page]));
   // The menu and the pages are one build, so this is empty. When it is not,
@@ -985,6 +993,15 @@ export function createPageService({
               needed !== undefined && opens === undefined,
           );
     },
+    /** The page's filters that take one value: an agent passes no second one. */
+    pickOneFiltersOf: (path: string, queryable: ReadonlySet<string>) => {
+      const page = byPath.get(path);
+      return page === undefined
+        ? []
+        : filterDefinitions(page, queryable).filter(
+            ({ pick }) => pick === "one",
+          );
+    },
     /** What an entity page at this path is read for, or null for any other page. */
     entityOf: (path: string, queryable: ReadonlySet<string>) => {
       const page = byPath.get(path);
@@ -1095,7 +1112,7 @@ export function createPageService({
      * and the version that ends it early. Reads no data: not audited.
      */
     getCache: async (principal: Principal) => ({
-      version: await answerVersion(pool, principal, digest),
+      version: await answerVersion(pool, principal, digest, days.today()),
       fresh_seconds: pages.shell.cache?.fresh_seconds ?? FRESH_SECONDS,
     }),
     /**
@@ -1218,6 +1235,7 @@ export function createPageService({
                       throw unavailable(cause);
                     })
                 ).rows;
+          const dataDays = await days.read({ datasets });
           const guides = guidesOf(visible, groups);
           const guide_jobs = guideJobsOf(guides);
           const { filters, exports, csv } = pages.shell;
@@ -1291,6 +1309,7 @@ export function createPageService({
           return {
             // ui says what the stack serves, so it does not vary by principal.
             answer: {
+              days: dataDays,
               groups,
               ...(named.length > 0 && {
                 team_names: Object.fromEntries(
@@ -1586,6 +1605,7 @@ export function createPageService({
             labels,
             drawn,
             shown,
+            dataDays,
           ] = inOrder(
             await Promise.allSettled([
               needsAreas ? catalogService.catalogTree(principal) : null,
@@ -1618,6 +1638,18 @@ export function createPageService({
                     },
                   ),
               entityFound,
+              pins === undefined
+                ? days.read({
+                    datasets,
+                    named: measured.flatMap(({ blocks }) =>
+                      blocks.flatMap((block) =>
+                        Object.entries(block).flatMap(([kind, inputs]) =>
+                          metricsOfBlock(kind, inputs),
+                        ),
+                      ),
+                    ),
+                  })
+                : (pins.days ?? { today: pins.reference_date }),
             ]),
           );
           // The answer a missing page gets, after the same reads.
@@ -1633,6 +1665,7 @@ export function createPageService({
           const entity = entityParameter(page, pages.record_types, queryable);
           const value_names = readableValueNames(pages, catalog, queryable);
           const answer: PageAnswer = {
+            days: dataDays,
             ...(Object.keys(value_names).length > 0 && { value_names }),
             ...(freshness !== undefined && { data_freshness: freshness }),
             ...(descriptors !== undefined && {

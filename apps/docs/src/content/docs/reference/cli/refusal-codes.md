@@ -139,6 +139,7 @@ and add a line under Changes. Do not delete the row.
 | `pipelines.source_database` | current |
 | `pipelines.store_moved` | current |
 | `load.scratch_ceiling` | current |
+| `load_sources_invalid` | current |
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
 | `step.out_of_memory` | current |
@@ -187,6 +188,8 @@ and add a line under Changes. Do not delete the row.
 | `areas.unknown_domain` | current |
 | `areas.unknown_metric` | current |
 | `run.failed` | current |
+| `schedule_source_unknown` | current |
+| `schedule_sources_job` | current |
 | `semantic.ai_context_unread` | current |
 | `semantic.breakdown_metric` | current |
 | `semantic.file_linked` | current |
@@ -826,6 +829,7 @@ and add a line under Changes. Do not delete the row.
 | `template.refused` | current |
 | `template.sample_not_installed` | current |
 | `template.unknown` | current |
+| `time_zone_unknown` | current |
 | `transaction.busy` | current |
 | `transaction.rollback_failed` | current |
 | `transform_full_refresh_invalid` | current |
@@ -1295,6 +1299,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   block's `title` and `about:`. All warn; `pages.block_about_missing` refuses for
   a section the project requires. `pages.about_unknown_section` and
   `pages.about_repeated` also cover a block's `about:`.
+- 2026-12-24: `schedule_source_unknown`, `schedule_sources_job` and
+  `load_sources_invalid` added. An entry of `schedules` in `stack.yml` may list
+  `sources`: `mb check` refuses a name that is no package in `pipelines/`, and the
+  list on a core job other than `load`. A load started by hand refuses the same.
 - 2026-12-23: `policy_tags.source_column_undeclared` added. A source column that a
   model reads and no YAML declares carries no tag, and nothing said so.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an

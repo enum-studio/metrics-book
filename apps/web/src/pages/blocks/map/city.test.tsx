@@ -11,11 +11,12 @@ import { brandQuery, parseBrand } from "../../../shell/brand";
 import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
 import { pageQuery, type Page } from "../../data";
 import { BlockChoicesContext } from "../../block-choices";
-import { BlockIdContext } from "../../page-read";
+import { BlockIdContext, pageReadQuery } from "../../page-read";
 import { PreviewIdentity } from "../../preview-context";
 import { previewRoot } from "../../preview-root";
 import { pageFilters } from "../../filters";
-import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
+import { close, openAt, OVER, PAGE, SHELL } from "../../test-open";
+import { personViewer } from "../../viewer";
 import { City, type CityProps } from "./city";
 import { mapQuery, type MapAnswer } from "./data";
 import MapBlock from "./index";
@@ -99,6 +100,7 @@ beforeEach(() => {
 afterEach(() => {
   close();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const VISITS = { dataset: "shop", metric: "number_of_store_visits" };
@@ -165,7 +167,7 @@ const STREETS = {
 const FILTERS = pageFilters(
   SHELL.filters,
   {},
-  { today: TODAY, weekStarts: "monday" },
+  { ...OVER, weekStarts: "monday" },
 );
 
 const settle = async () => {
@@ -209,6 +211,7 @@ const show = async (
   const opened = await openAt(`/pages/sales/overview${address}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      days: OVER,
       sections: [{ blocks: [{ map: inputs }] }] as Page["sections"],
       ...(names && { value_names: names }),
     });
@@ -892,6 +895,79 @@ it("opens a point beside the map with a way to its own page, and goes back", asy
   expect(map.shown.at(-1)).toBe("back");
   // The keyboard goes on from the card it left.
   expect(document.activeElement?.textContent).toContain("Cedar Gym");
+});
+
+it("reads nothing for a point whose page takes one value while the address holds two", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => undefined));
+  const key = pageReadQuery("stores/3", {}, null, null).queryKey.slice(0, 3);
+  const open = async (teams: string[]) => {
+    const { client } = await show(VISITED, {
+      address: `?team=${encodeURIComponent(JSON.stringify(teams))}`,
+      seed: (each) => {
+        // The harness reads nothing by itself; the panel's read may start.
+        each.setQueryDefaults(key, { enabled: true });
+        each.setQueryData(pageQuery("stores/3").queryKey, {
+          ...PAGE,
+          path: "stores/3",
+          sections: [],
+          filters: ["team"],
+          filter_definitions: [
+            {
+              name: "team",
+              kind: "dimension",
+              dimension: "orders.team",
+              pick: "one",
+            },
+          ],
+        });
+      },
+    });
+    await act(async () => {
+      document
+        .querySelectorAll<HTMLButtonElement>("[data-map-list] button")[1]
+        ?.click();
+      await Promise.resolve();
+    });
+    const reads = () => client.getQueryCache().findAll({ queryKey: key });
+    return {
+      // The panel holds its read for the person: from here on it would start.
+      ready: () =>
+        reads().some(
+          (query) =>
+            query.queryKey.includes(personViewer("viewer")) &&
+            query.getObserversCount() > 0,
+        ),
+      started: () =>
+        reads().filter(
+          ({ state }) =>
+            state.fetchStatus !== "idle" || state.status !== "pending",
+        ).length,
+    };
+  };
+  const until = (check: () => void) =>
+    vi.waitFor(
+      async () => {
+        await settle();
+        check();
+      },
+      { timeout: 20_000 },
+    );
+  const words = () => document.querySelector(".city-page p")?.textContent;
+  const one = await open(["North"]);
+  await until(() => {
+    expect(one.started()).toBe(1);
+  });
+  expect(words()).toBeUndefined();
+  close();
+  const two = await open(["North", "South"]);
+  await until(() => {
+    expect(words()).toBe(
+      "This page shows one team at a time. Open the full page to choose.",
+    );
+    expect(two.ready()).toBe(true);
+  });
+  await settle();
+  expect(two.started()).toBe(0);
 });
 
 it("keeps the plain map without stored streets, and in a browser that cannot draw them", async () => {

@@ -8,7 +8,15 @@ import { meQuery } from "../../../shell/theme";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
 import { useDialogs } from "../../../shell/dialog-test";
-import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "../../test-open";
+import {
+  close,
+  DAYS,
+  openAt,
+  PAGE,
+  seedRead,
+  SHELL,
+  TODAY,
+} from "../../test-open";
 import { tileQuery } from "../data";
 import { barsOf } from "../bridge";
 import { pointsText } from "../../../shell/text";
@@ -21,6 +29,7 @@ useDialogs();
 afterEach(close);
 
 const GUIDE: Page = {
+  days: DAYS,
   path: "guides/how",
   title: "How it works",
   subtitle: "",
@@ -34,7 +43,7 @@ const GUIDE: Page = {
   family: null,
 };
 const SALES = { dataset: "shop", metric: "net_sales" };
-const ranges = () => guideRanges(TODAY);
+const ranges = () => guideRanges(DAYS);
 const PERIOD = () => ({
   from: ranges().range.start,
   to: ranges().range.end,

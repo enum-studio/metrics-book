@@ -97,7 +97,7 @@ export function WaterfallFigure({
     closing.current !== null && opening.current !== null
       ? waterfallDifference(closing.current, opening.current)
       : null;
-  const closingChange = waterfallChange(closing.current, closing.comparison);
+  const closingChange = waterfallChange(closing.base, closing.comparison);
   const netFormat = formats.at(-1) ?? null;
   const amount = (value: WaterfallRow["current"], index: number) => {
     if (value === null) return rows[index]?.withheld ? "Not available" : "—";
@@ -133,16 +133,13 @@ export function WaterfallFigure({
               )}
               {prior &&
                 closingChange !== null &&
-                closing.current !== null &&
+                closing.base !== null &&
                 closing.comparison !== null && (
                   <span>
                     <strong
                       data-tone={direction(
                         Number(
-                          waterfallDifference(
-                            closing.current,
-                            closing.comparison,
-                          ),
+                          waterfallDifference(closing.base, closing.comparison),
                         ),
                         closing.better,
                       )}
@@ -219,15 +216,13 @@ export function WaterfallFigure({
             </thead>
             <tbody>
               {rows.map((row, index) => {
-                const change = waterfallChange(row.current, row.comparison);
+                const change = waterfallChange(row.base, row.comparison);
                 const tone =
-                  row.current !== null &&
+                  row.base !== null &&
                   row.comparison !== null &&
                   change !== null
                     ? direction(
-                        Number(
-                          waterfallDifference(row.current, row.comparison),
-                        ),
+                        Number(waterfallDifference(row.base, row.comparison)),
                         row.better,
                       )
                     : undefined;

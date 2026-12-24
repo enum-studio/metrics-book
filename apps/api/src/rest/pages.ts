@@ -35,6 +35,7 @@ import {
   pageMetricDescriptor,
 } from "../services/catalog-shapes.js";
 import { ServiceError } from "../services/service-error.js";
+import { dataDays } from "../services/clock-days.js";
 import { pageDataFreshness } from "../services/page-freshness.js";
 import { uiSchema } from "../services/ui.js";
 import { valueNamesAnswer } from "../services/value-names.js";
@@ -62,6 +63,7 @@ const exportsAnswer = z.array(
   z.enum(["present", "markdown", "pdf", "pptx", "png"]),
 );
 const shellAnswer = z.object({
+  days: dataDays,
   /** What a person reads for a stored value of a text dimension. Left out when nothing is named. */
   value_names: valueNamesAnswer.optional(),
   groups: z.array(
@@ -94,6 +96,8 @@ const shellAnswer = z.object({
       kind: z.enum(["period", "compare", "currency", "dimension"]),
       dimension: z.string().optional(),
       default: z.json().optional(),
+      /** A reader picks one value of this dimension filter at a time. */
+      pick: z.literal("one").optional(),
       /** False where the filter's list is never narrowed by the other chosen filters. */
       narrowed: z.boolean().optional(),
       /** The filter this one is under: it never narrows that one, nor anything above it. */
@@ -195,6 +199,7 @@ const cacheAnswer = z.object({
   fresh_seconds: z.number().int().min(0).max(3600),
 });
 const pageAnswer = z.object({
+  days: dataDays,
   reference_date: z.iso.date().optional(),
   /** When the inputs of the page's metrics the viewer may see last loaded; `behind` after 36 hours. */
   data_freshness: pageDataFreshness.optional(),
@@ -491,7 +496,7 @@ export function pageRoutes(
           },
           200: {
             description:
-              'With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}; a part whose metric is withheld from the reader, a policy tag masked for them denying every aggregate of it, carries withheld: true, and no query asks for that metric. For a signed-in reader, an alerts block sends {block, part: "alerts", alerts}, the rules as GET /api/v1/alerts answers them, or its refusal. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. For a signed-in browser read with "inline_complete": true, an answer within 4 MiB of rows arrives whole, unless its part needs a stored result (a drawn pivot): result.records holds every row, past page_size too, and next_cursor is null; its result_id names the stored result its CSV link reads, which can still be publishing (csv_status "pending"). A larger answer, or one the api has no room to hold, arrives as its first page with a cursor. A planned table answer can include table_layout with its dataset, key and field aliases, and withheld: the metric columns left out of its queries for this reader, each with its refusal. The final line is {done: true, queries, timings}, with unapplied when a figure does not follow the page: each {block, dataset, metric, field, kind, filter} names a metric that a filter with a value or the open entity (kind "filter"), the period ("period") or what the block groups by ("rows", which has no filter: every row repeats one total) does not reach. A metric withheld from the reader is not named. For a field the reader sees masked, field and filter are left out. A figure the api cannot decide is left out; mb check decides those. For a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes.',
+              'With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}; a part whose metric is withheld from the reader, a policy tag masked for them denying every aggregate of it, carries withheld: true, and no query asks for that metric. For a signed-in reader, an alerts block sends {block, part: "alerts", alerts}, the rules as GET /api/v1/alerts answers them, or its refusal. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. For a signed-in browser read with "inline_complete": true, an answer within 4 MiB of rows arrives whole, unless its part needs a stored result (a drawn pivot): result.records holds every row, past page_size too, and next_cursor is null; its result_id names the stored result its CSV link reads, which can still be publishing (csv_status "pending"). A larger answer, or one the api has no room to hold, arrives as its first page with a cursor. A planned table answer can include table_layout with its dataset, key and field aliases, and withheld: the metric columns left out of its queries for this reader, each with its refusal. The final line is {done: true, queries, days, timings}, where days are those the periods end on, as in the answer of the page itself, with unapplied when a figure does not follow the page: each {block, dataset, metric, field, kind, filter} names a metric that a filter with a value or the open entity (kind "filter"), the period ("period") or what the block groups by ("rows", which has no filter: every row repeats one total) does not reach. A metric withheld from the reader is not named. For a field the reader sees masked, field and filter are left out. A figure the api cannot decide is left out; mb check decides those. For a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes.',
             content: {
               "application/json": { schema: resolver(pagePlanAnswer) },
               "application/x-ndjson": { schema: resolver(z.string()) },

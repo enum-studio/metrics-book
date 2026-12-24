@@ -86,6 +86,26 @@ models:
         description: The country the order ships to, in upper case.
         meta:
           unfilled: The invented source supplies only order headers and totals.
+      - name: shipping_city_id
+        data_type: varchar
+        description: The country code and city the order was shipped to.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: shipping_city
+        data_type: varchar
+        description: The city the order was shipped to.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: shipping_latitude
+        data_type: double precision
+        description: The shipping city's latitude.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: shipping_longitude
+        data_type: double precision
+        description: The shipping city's longitude.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
       - name: financial_status
         data_type: varchar
         description:

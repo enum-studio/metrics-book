@@ -298,7 +298,8 @@ class ApiClient:
                 sink=sink,
                 byte_cap=5 * 1024 * 1024
                 if operation_id in {"get_report_preview", "get_page_preview"}
-                # A page read runs at most 40 queries, each one page of rows.
+                # A page read runs at most 40 queries, each one page of rows, and
+                # those it splits further hold one row each.
                 else 64 * 1024 * 1024
                 if operation_id == "read_page"
                 else 512 * 1024 * 1024,

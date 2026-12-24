@@ -12,6 +12,7 @@ import {
   AnswerTooLarge,
   createAnfraSender,
   createAnfraStreamSender,
+  anfraProcesses,
   createSemanticEngine,
   type SemanticEngine,
 } from "./engine.js";
@@ -353,6 +354,13 @@ const TYPECHECK =
 const SIDECAR_EOF =
   'compile AQL for dataset "ecommerce_sales": rpc aql.compile_to_sql: EOF';
 
+const OUT_OF_MEMORY =
+  "run query: Out of Memory Error: failed to pin block of size 256.0 KiB (427.8 MiB/428.0 MiB used)";
+const SCRATCH_FULL =
+  "run query: Out of Memory Error: failed to offload data block of size 256.0 KiB (4.7 MiB/5.0 MiB used).\nThis limit was set by the 'max_temp_directory_size' setting.";
+const QUOTED_OUT_OF_MEMORY =
+  "run query: Invalid Input Error: run query: Out of Memory Error: x";
+
 test.each([
   ["/core.query", 500, "internal_server_error", 200, 2],
   ["/core.query", 503, "sidecar_unavailable", 200, 2],
@@ -371,6 +379,12 @@ test.each([
   ["/core.query", 500, "internal_server_error", 200, 1, TYPECHECK],
   ["/core.query.compile", 500, "internal_server_error", 200, 2, SIDECAR_EOF],
   ["/core.query", 503, "sidecar_unavailable", 200, 2, SIDECAR_EOF],
+  // Out of memory, and no other process to try (anfra-processes_security_test.ts).
+  ["/core.query", 422, "query_failed", 200, 1, OUT_OF_MEMORY],
+  // A stored value that holds the same words is no such refusal.
+  ["/core.query", 422, "query_failed", 200, 1, QUOTED_OUT_OF_MEMORY],
+  // A full scratch disk is full again on the next try.
+  ["/core.query", 422, "query_failed", 200, 1, SCRATCH_FULL],
 ] as const)(
   "%s retries only one sidecar blip (%s %s, then %s, %s calls)",
   async (operation, status, code, secondStatus, count, message?: string) => {
@@ -482,6 +496,7 @@ test.each([
   "other",
   "http",
   "refused",
+  "memory",
 ])(
   "stream retry respects delivery and the shared attempt for %s",
   async (mode) => {
@@ -507,13 +522,15 @@ test.each([
         ],
       },
     ];
-    const status = mode === "503" ? 503 : 500;
+    const status = mode === "503" ? 503 : mode === "memory" ? 422 : 500;
     const code =
       mode === "503"
         ? "sidecar_unavailable"
-        : mode === "other"
-          ? "other_error"
-          : "internal_server_error";
+        : mode === "memory"
+          ? "query_failed"
+          : mode === "other"
+            ? "other_error"
+            : "internal_server_error";
     const server = createServer((request, response) => {
       let body = "";
       request.setEncoding("utf8");
@@ -526,7 +543,8 @@ test.each([
           response.writeHead(500).end(JSON.stringify({ error: { code } }));
           return;
         }
-        const prefix = ["header", "rows", "collected"].includes(mode)
+        // DuckDB runs out while it runs, after the columns are known.
+        const prefix = ["header", "rows", "collected", "memory"].includes(mode)
           ? header
           : [{ type: "start" }];
         const failed = received.length === 1 || mode === "http";
@@ -544,6 +562,7 @@ test.each([
                     status,
                     code,
                     ...(mode === "refused" && { message: TYPECHECK }),
+                    ...(mode === "memory" && { message: OUT_OF_MEMORY }),
                   },
                 },
               ]
@@ -563,14 +582,23 @@ test.each([
         );
       });
     });
-    server.listen(0, "127.0.0.1");
+    // A second process on one port, as two replicas have.
+    const replicas = mode === "memory" ? ["127.0.0.1", "127.0.0.2"] : [];
+    server.listen(0, replicas.length > 0 ? "0.0.0.0" : "127.0.0.1");
     await once(server, "listening");
     const address = server.address();
     if (!address || typeof address === "string")
       throw new Error("No test port");
+    const anfraUrl = new URL(
+      `http://${replicas.length > 0 ? "anfra-stream-memory.test" : "127.0.0.1"}:${String(address.port)}`,
+    );
+    if (replicas.length > 0)
+      await anfraProcesses(anfraUrl, () =>
+        Promise.resolve(replicas),
+      ).addresses();
     try {
       const answer = createAnfraStreamSender({
-        anfraUrl: new URL(`http://127.0.0.1:${String(address.port)}`),
+        anfraUrl,
         weekStarts: "monday",
         timeoutMs: 2000,
         logger: createLogger("warn", (line) => logs.push(line)),
@@ -581,7 +609,7 @@ test.each([
         mode === "collected" ? undefined : batches,
         columns,
       );
-      const succeeds = ["500", "503", "header"].includes(mode);
+      const succeeds = ["500", "503", "header", "memory"].includes(mode);
       if (succeeds)
         await expect(answer).resolves.toMatchObject({ sql: "select 1" });
       else await expect(answer).rejects.toMatchObject({ status, code });

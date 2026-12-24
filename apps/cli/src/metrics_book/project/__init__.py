@@ -181,6 +181,8 @@ class Schedule:
     job: str
     cron: str
     max_wait_seconds: int
+    # The packages in pipelines/ this entry is for; empty means all of them.
+    sources: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -527,7 +529,12 @@ def parse_stack(text: str, *, allow_missing_search: bool = False) -> StackConfig
         warehouse=WarehouseConfig(warehouse["type"], dict(warehouse["settings"])),
         secrets_provider=document["secrets"]["provider"],
         schedules=tuple(
-            Schedule(entry["job"], entry["cron"], entry["max_wait_seconds"])
+            Schedule(
+                entry["job"],
+                entry["cron"],
+                entry["max_wait_seconds"],
+                tuple(entry.get("sources", ())),
+            )
             for entry in document["schedules"]
         ),
         search_provider=search["provider"],

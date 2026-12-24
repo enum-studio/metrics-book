@@ -103,8 +103,8 @@ describe.each([
               return changes;
             });
           expect(found.map(({ text }) => text)).toEqual([
-            "vs prior period",
-            "vs prior period",
+            "vs prior period, to 29 Oct",
+            "vs prior period, to 29 Oct",
           ]);
           for (const { head, values } of found)
             for (const value of values)
