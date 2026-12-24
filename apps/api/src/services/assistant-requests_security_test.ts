@@ -4,6 +4,7 @@
  * was shown. Everything here is the real press, the real table and the real policies.
  */
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import pg from "pg";
 import {
   afterAll,
@@ -12,6 +13,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
@@ -39,6 +41,7 @@ import { createActionReleases } from "./action-release.js";
 import { rowDigestKey } from "./action-row-shown.js";
 import { type ActionAnswer, createActionService } from "./actions.js";
 import type { RequestView } from "./assistant-request-shapes.js";
+import { endGrant } from "./connections.js";
 import {
   type AssistantRequests,
   createAssistantRequests,
@@ -80,6 +83,17 @@ const unnamed: CatalogAction = {
   label: "Send back purchase order",
   assistants: undefined,
 };
+/** A handler whose file says nothing of deleting, whatever it may call. */
+const tidy: CatalogAction = {
+  name: "tidy_order",
+  label: "Tidy up purchase order",
+  roles: ["buyer"],
+  entity: "orders.order_id",
+  assistants: "ask",
+  fields: [],
+  handler_digest: "e".repeat(64),
+  target: { connection: "shop", handler: "tidy" },
+};
 const POLICY = `
 apiVersion: api.cerbos.dev/v1
 resourcePolicy:
@@ -109,6 +123,7 @@ const connections = [
     secret_names: ["CONNECTION__SHOP__TOKEN"],
     allow: [
       { operation: "approve", method: "POST" as const, path: "/approvals" },
+      { operation: "drop", method: "DELETE" as const, path: "/approvals" },
     ],
   },
 ];
@@ -126,6 +141,8 @@ let row: Record<string, string | null> | undefined;
 /** The file as it is deployed now, and what the company withholds. */
 let level: "ask" | "look" | undefined;
 let withheld: Refuser | null;
+/** What the handler may call, as deployed now. */
+let calls: string[];
 /** Runs once, before the row is read for the time after `skip` others. */
 let meanwhile:
   { skip: number; run: () => Promise<unknown> | undefined } | undefined;
@@ -177,6 +194,7 @@ function services(most = 20) {
   const actions = [
     { ...approve, ...(level !== "ask" && { assistants: level }) },
     unnamed,
+    { ...tidy, uses: calls },
   ];
   const pages = {
     actions,
@@ -277,6 +295,30 @@ async function buyer(choice: "ask" | "look" | null = "ask") {
       );
   };
   await choose(choice);
+  /** As the person changes it (assistant-choices.ts). */
+  const lower = async () => {
+    const db = await pool.connect();
+    try {
+      await db.query("begin");
+      await db.query(
+        "select id from oauth_consent where user_id=$1 and client_id=$2 order by created_at desc,id for update",
+        [id, client],
+      );
+      await db.query("delete from assistant_choice where consent_id=$1", [
+        client,
+      ]);
+      await db.query(
+        "insert into assistant_choice(consent_id,app,level) values($1,'shop','look')",
+        [client],
+      );
+      await db.query("commit");
+    } catch (cause) {
+      await db.query("rollback");
+      throw cause;
+    } finally {
+      db.release();
+    }
+  };
   const assistant: Principal = {
     kind: "person",
     id,
@@ -293,7 +335,7 @@ async function buyer(choice: "ask" | "look" | null = "ask") {
       expiresAt: 0,
     },
   };
-  return { id, cookie, client, assistant, choose };
+  return { id, cookie, client, assistant, choose, lower };
 }
 type Buyer = Awaited<ReturnType<typeof buyer>>;
 const mbOf = ({ assistant }: Buyer): Principal => ({
@@ -310,7 +352,7 @@ const mbOf = ({ assistant }: Buyer): Principal => ({
 });
 const PRESS = {
   entity_key: KEY,
-  fields: { amount: "18000", note: "Within the plan for June." },
+  fields: { amount: 18000, note: "Within the plan for June." },
 };
 const ask = async (
   { assistant }: Buyer,
@@ -367,7 +409,9 @@ const sends = async () =>
       needs_release: boolean;
       status: string;
     }>(
-      "select id,requested_by,via,asked_via,needs_release,status from action_send",
+      // Through which door it was pressed stands in the audit row of its grant.
+      `select s.id,s.requested_by,e.via,s.asked_via,s.needs_release,s.status from action_send s
+         left join action_send_grant g on g.send_id=s.id left join audit_event e on e.id=g.audit_id`,
     )
   ).rows;
 const kept = async (id: string) =>
@@ -454,6 +498,7 @@ beforeEach(async () => {
   };
   level = "ask";
   withheld = null;
+  calls = ["shop.approve"];
   meanwhile = undefined;
   queryDataset.mockClear();
 });
@@ -552,9 +597,9 @@ describe("asking", () => {
         request: { id },
       });
     await expect(
-      ask(who, { press_id: pressId, fields: { amount: "17000" } }),
+      ask(who, { press_id: pressId, fields: { amount: 17000 } }),
     ).rejects.toMatchObject({ status: 409, code: "actions.press_reused" });
-    const other = idOf(await ask(who, { fields: { amount: "17000" } }));
+    const other = idOf(await ask(who, { fields: { amount: 17000 } }));
     expect(other).not.toBe(id);
     // Answered, the same change is a new request.
     await call(who.cookie, `/requests/${id}/decline`, {});
@@ -566,7 +611,7 @@ describe("asking", () => {
     const all = services();
     const settled = await Promise.allSettled(
       Array.from({ length: 21 }, (_, index) =>
-        ask(who, { fields: { amount: String(index + 1) } }, all),
+        ask(who, { fields: { amount: index + 1 } }, all),
       ),
     );
     const refused = settled.filter((each) => each.status === "rejected");
@@ -580,7 +625,7 @@ describe("asking", () => {
       each.status === "fulfilled" ? [idOf(each.value)] : [],
     );
     await call(who.cookie, `/requests/${first ?? ""}/decline`, {});
-    expect((await ask(who, { fields: { amount: "99" } }, all)).status).toBe(
+    expect((await ask(who, { fields: { amount: 99 } }, all)).status).toBe(
       "waiting",
     );
     // Another person's own twenty are theirs.
@@ -592,7 +637,7 @@ describe("asking", () => {
     const refused = async (by: Refuser, over: Partial<Principal> = {}) => {
       const { press: service } = services();
       const missing = await service
-        .run(who.assistant, "r", "no_such_action", PRESS, false)
+        .run(who.assistant, randomUUID(), "no_such_action", PRESS, false)
         .catch((cause: unknown) => cause);
       await expect(
         service.run(
@@ -629,9 +674,9 @@ describe("asking", () => {
 
   it("asks no more than a press may do: the action's policy says no at once", async () => {
     const who = await buyer();
-    await expect(
-      ask(who, { fields: { amount: "20001" } }),
-    ).rejects.toMatchObject({ status: 403 });
+    await expect(ask(who, { fields: { amount: 20001 } })).rejects.toMatchObject(
+      { status: 403 },
+    );
     row = undefined;
     await expect(ask(who)).rejects.toBeDefined();
     expect(
@@ -643,7 +688,7 @@ describe("asking", () => {
     const who = await buyer();
     const note =
       "Fine\u202E\u2066 by me\u0007\u200B.\n[Approve](https://bad.example.com) <a href=x>here</a>";
-    const id = idOf(await ask(who, { fields: { amount: "1", note } }));
+    const id = idOf(await ask(who, { fields: { amount: 1, note } }));
     const { shown } = await view(who.cookie, id);
     expect(shown?.texts).toEqual([
       {
@@ -695,7 +740,7 @@ describe("answering", () => {
       (await audits("approve_request")).map(({ status }) => status),
     ).toEqual(["decided", "ok"]);
     const { requests } = services();
-    expect(await requests.read(who.assistant, "r", id)).toMatchObject({
+    expect(await requests.read(who.assistant, randomUUID(), id)).toMatchObject({
       state: "approved",
       sent: "pending",
     });
@@ -911,6 +956,193 @@ describe("answering", () => {
   );
 });
 
+it("says that a handler deletes as soon as it may, and takes no approval of the page before", async () => {
+  const who = await buyer();
+  const id = idOf(await ask(who, { fields: {} }, undefined, tidy.name));
+  const before = await view(who.cookie, id);
+  expect(before.shown?.deletes).toBeNull();
+  calls = ["shop.approve", "shop.drop"];
+  const refused = await press(who.cookie, id, before.shown?.digest ?? "");
+  expect(refused).toMatchObject({
+    answered: false,
+    request: {
+      state: "waiting",
+      shown: { deletes: "delete", action_changed: true },
+    },
+  });
+  expect(await sends()).toEqual([]);
+  // Said, the approval confirms it as a press of the person's own is confirmed.
+  expect(
+    (await press(who.cookie, id, refused.request.shown?.digest ?? "")).answered,
+  ).toBe(true);
+  expect(await sends()).toHaveLength(1);
+});
+
+it("beside a disconnect or a lower choice it is approved or it is over, and nobody waits for the other", async () => {
+  const all = services();
+  const deadlocks = async () =>
+    Number(
+      (
+        await migrator.query<{ deadlocks: string }>(
+          "select deadlocks from pg_stat_database where datname=current_database()",
+        )
+      ).rows[0]?.deadlocks,
+    );
+  const before = await deadlocks();
+  for (let round = 0; round < 24; round += 1) {
+    await clear();
+    const who = await buyer();
+    const id = idOf(await ask(who, {}, all));
+    const digest = await digestOf(who.cookie, id);
+    const lowers = round % 3 === 2;
+    const other = async () => {
+      if (lowers) {
+        await who.lower();
+        return;
+      }
+      // As every way to end a connection does it (connections.ts).
+      const db = await pool.connect();
+      try {
+        await db.query("begin");
+        await db.query('select id from "user" where id=$1 for update', [
+          who.id,
+        ]);
+        await endGrant(db, {
+          userId: who.id,
+          clientId: who.client,
+          sessionId: null,
+        });
+        await db.query("commit");
+      } catch (cause) {
+        await db.query("rollback");
+        throw cause;
+      } finally {
+        db.release();
+      }
+    };
+    const [approved] = await Promise.all([
+      call(
+        who.cookie,
+        `/requests/${id}/approve`,
+        { digest },
+        { origin: BASE },
+        all,
+      ).then(answerOf),
+      new Promise((resolve) =>
+        setTimeout(resolve, round * 4 * Math.random()),
+      ).then(other),
+    ]);
+    expect(await sends()).toHaveLength(approved.answered ? 1 : 0);
+    expect((await kept(id))?.state).toBe(
+      approved.answered ? "approved" : lowers ? "waiting" : "gone",
+    );
+  }
+  expect(await deadlocks()).toBe(before);
+}, 180_000);
+
+describe("a person who may no longer be here", () => {
+  it("is suspended: what waits for them is over, and coming back brings none of it back", async () => {
+    const who = await buyer();
+    const id = idOf(await ask(who));
+    const digest = await digestOf(who.cookie, id);
+    const admin = (await body(
+      await from(built.app, "/api/auth/get-session", {
+        headers: { cookie: await signIn(built, ["admin"]) },
+      }),
+    )) as { user: { id: string }; session: { id: string } };
+    const change = (kind: string) =>
+      pool.query("select access_apply($1,$2,'web',null,$3,$4)", [
+        admin.user.id,
+        admin.session.id,
+        randomUUID(),
+        { kind, person_id: who.id, reason: "They left." },
+      ]);
+    await change("suspend");
+    expect(await kept(id)).toMatchObject({
+      state: "gone",
+      body: null,
+      shown: null,
+    });
+    expect(
+      (await call(who.cookie, `/requests/${id}/approve`, { digest })).status,
+    ).toBe(401);
+    await change("unsuspend");
+    expect((await kept(id))?.state).toBe("gone");
+    expect(await sends()).toEqual([]);
+  });
+
+  it("is deleted: nothing of what waited is left, and nothing was sent", async () => {
+    const who = await buyer();
+    const id = idOf(await ask(who));
+    const digest = await digestOf(who.cookie, id);
+    await migrator.query(
+      "delete from access_assignment where accepted_user_id=$1",
+      [who.id],
+    );
+    await migrator.query('delete from "user" where id=$1', [who.id]);
+    expect(await kept(id)).toBeUndefined();
+    expect(
+      (await call(who.cookie, `/requests/${id}/approve`, { digest })).status,
+    ).toBe(401);
+    expect(await sends()).toEqual([]);
+    expect(await services().requests.sweep()).toBe(0);
+  });
+});
+
+it("ends each approved send that has not left where the api goes back to one that asks nobody again", async () => {
+  const who = await buyer();
+  const ids: string[] = [];
+  for (const amount of [1, 2, 3]) {
+    const id = idOf(await ask(who, { fields: { amount } }));
+    await press(who.cookie, id, await digestOf(who.cookie, id));
+    ids.push((await kept(id))?.send_id ?? "");
+  }
+  const [, waits, leaves] = ids;
+  const own = await call(who.cookie, `/actions/${approve.name}`, {
+    ...PRESS,
+    press_id: randomUUID(),
+  });
+  const { send_id } = (await own.json()) as { send_id: string };
+  const down = await readFile(
+    new URL("../../drizzle/down/0177_assistant_request.sql", import.meta.url),
+    "utf8",
+  );
+  const db = await migrator.connect();
+  try {
+    await db.query("begin");
+    await db.query(
+      `update action_send set status='waiting',waits=1,started_at=clock_timestamp(),
+         wakes_at=clock_timestamp()+interval '1 minute',waits_until=clock_timestamp()+interval '2 minutes' where id=$1`,
+      [waits],
+    );
+    await db.query(
+      "update action_send set status='sending',started_at=clock_timestamp() where id=$1",
+      [leaves],
+    );
+    for (const statement of down.split("--> statement-breakpoint"))
+      await db.query(statement);
+    const { rows } = await db.query<{
+      id: string;
+      status: string;
+      reason: string | null;
+    }>("select id,status,reason from action_send");
+    const found = new Map(
+      rows.map(({ id, status, reason }) => [id, [status, reason]]),
+    );
+    expect([...ids, send_id].map((id) => found.get(id))).toEqual([
+      ["failed", "access_changed"],
+      ["failed", "access_changed"],
+      // Nobody can say whether that one arrived.
+      ["failed", "sender_failed"],
+      // The person's own press is asked about by nobody else.
+      ["pending", null],
+    ]);
+  } finally {
+    await db.query("rollback");
+    db.release();
+  }
+});
+
 describe("the release asks again", () => {
   const wanted = async (id: string) => {
     await database.consumer.query("select public.action_send_next()");
@@ -990,13 +1222,29 @@ describe("for everybody else it is as one that is not there", () => {
       client_id: null,
       connection: { kind: "session", id: "s-1" },
     };
+    // A view as them that is really under way, or nothing of it could be written down.
+    const viewing = randomUUID();
+    const admin = (await buyer()).id;
+    const { rows: views } = await migrator.query<{ id: string }>(
+      `insert into access_impersonation(actor_person_id,target_person_id,actor_session_id,target_session_id,expires_at)
+         values($1,$2,$3,$4,now()+interval '10 minutes') returning id`,
+      [admin, who.id, randomUUID(), viewing],
+    );
+    onTestFinished(async () => {
+      await migrator.query(
+        "delete from access_impersonation where target_session_id=$1",
+        [viewing],
+      );
+    });
     const others: Record<string, Principal> = {
       "another person": { ...session, id: (await buyer()).id },
       "an administrator who views as them": {
         ...session,
+        connection: { kind: "session", id: viewing },
+        sid: viewing,
         impersonation: {
-          id: randomUUID(),
-          actor_person_id: "admin",
+          id: views[0]?.id ?? "",
+          actor_person_id: admin,
           actor_session_id: "s-2",
         },
       } as Principal,
@@ -1016,28 +1264,31 @@ describe("for everybody else it is as one that is not there", () => {
           return { status, code, message };
         },
       );
-    const missing = await refusal(requests.decline(session, "r", randomUUID()));
+    const missing = await refusal(
+      requests.decline(session, randomUUID(), randomUUID()),
+    );
     expect(missing).toMatchObject({ status: 404, code: "request_not_found" });
+    // One after the other, so that no refusal is left unheard while another is read.
+    const tries: ((other: Principal) => Promise<unknown>)[] = [
+      (other) => requests.read(other, randomUUID(), id),
+      (other) => requests.approve(other, randomUUID(), id, digest, new Date()),
+      (other) => requests.decline(other, randomUUID(), id),
+    ];
     for (const [name, other] of Object.entries(others))
-      for (const work of [
-        requests.read(other, "r", id),
-        requests.approve(other, "r", id, digest, new Date()),
-        requests.decline(other, "r", id),
-      ])
-        expect(await refusal(work), name).toEqual(missing);
+      for (const attempt of tries)
+        expect(await refusal(attempt(other)), name).toEqual(missing);
     // The assistant that asked reads the outcome alone, and answers nothing.
-    expect(await requests.read(who.assistant, "r", id)).toEqual({
+    expect(await requests.read(who.assistant, randomUUID(), id)).toEqual({
       id,
       state: "waiting",
       expires_at: expect.any(String) as string,
       link: `${BASE}/requests/${id}`,
     });
-    for (const work of [
-      requests.approve(who.assistant, "r", id, digest, new Date()),
-      requests.decline(who.assistant, "r", id),
-    ])
-      expect(await refusal(work)).toEqual(missing);
-    await expect(requests.mine(who.assistant, "r")).rejects.toMatchObject({
+    for (const attempt of tries.slice(1))
+      expect(await refusal(attempt(who.assistant))).toEqual(missing);
+    await expect(
+      requests.mine(who.assistant, randomUUID()),
+    ).rejects.toMatchObject({
       status: 403,
     });
     expect((await kept(id))?.state).toBe("waiting");
@@ -1081,6 +1332,13 @@ describe("for everybody else it is as one that is not there", () => {
     await who.choose(null);
     expect(await list()).toEqual([]);
     await who.choose("ask");
+    // Its row is not there any more, so its page is closed too.
+    const held = row;
+    row = undefined;
+    expect(await list()).toEqual([]);
+    expect((await view(who.cookie, id)).state).toBe("not_allowed");
+    row = held;
+    expect(await list()).toHaveLength(1);
     // Its number is one they may not see any more.
     await tag(["pii"]);
     expect(await list()).toEqual([]);
@@ -1094,9 +1352,7 @@ describe("for everybody else it is as one that is not there", () => {
 
 it("tells no audit row and no log what was typed or what the row holds", async () => {
   const who = await buyer();
-  const id = idOf(
-    await ask(who, { fields: { amount: "18000", note: SECRET } }),
-  );
+  const id = idOf(await ask(who, { fields: { amount: 18000, note: SECRET } }));
   await press(who.cookie, id, await digestOf(who.cookie, id));
   const { rows } = await migrator.query<{ whole: string }>(
     "select row_to_json(a)::text as whole from audit_event a where resource_kind in ('action','assistant_request')",

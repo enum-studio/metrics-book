@@ -36,7 +36,7 @@ import type { Principal } from "../access/principal.js";
 import { createApp } from "../app.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createLogger } from "../log.js";
-import { createActionService } from "./actions.js";
+import { type ActionDeps, createActionService } from "./actions.js";
 import type { QueryService } from "./query.js";
 import { createRecordStore } from "./record-store.js";
 
@@ -132,35 +132,43 @@ const queryDataset = vi.fn(
     });
   },
 );
-const serve = (declared: CatalogAction[] = actions) =>
+const pressing = (
+  declared: CatalogAction[] = actions,
+  assistants: ActionDeps["assistants"] = "run_at_once",
+) =>
+  createActionService({
+    assistants,
+    pool,
+    logger,
+    authorizer,
+    audit,
+    actions: declared,
+    connections,
+    recordTypes: [],
+    records: createRecordStore(pool, authorizer, {
+      actions: declared,
+      record_types: [],
+    }),
+    limiter: noLimit,
+    queries: { queryDataset } as unknown as Pick<
+      QueryService,
+      "queryDataset" | "metricReading"
+    >,
+    catalog: {
+      names: () => ["sales"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+    },
+  });
+const serve = (
+  declared?: CatalogAction[],
+  assistants?: ActionDeps["assistants"],
+) =>
   createApp({
     pool,
     auth: built.auth,
     logger,
     gitSha: "test",
-    actionService: createActionService({
-      assistants: "run_at_once",
-      pool,
-      logger,
-      authorizer,
-      audit,
-      actions: declared,
-      connections,
-      recordTypes: [],
-      records: createRecordStore(pool, authorizer, {
-        actions: declared,
-        record_types: [],
-      }),
-      limiter: noLimit,
-      queries: { queryDataset } as unknown as Pick<
-        QueryService,
-        "queryDataset" | "metricReading"
-      >,
-      catalog: {
-        names: () => ["sales"],
-        attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
-      },
-    }),
+    actionService: pressing(declared, assistants),
   });
 let app: ReturnType<typeof createApp>;
 
@@ -425,6 +433,62 @@ describe("what a person confirms", () => {
       });
     expect(await sends()).toBe(1);
   });
+});
+
+it("is continued by the person's own browser and by nothing they gave their sign-in to", async () => {
+  const cookie = await person();
+  const id = await stopped(cookie);
+  const { user } = (await body(
+    await from(app, "/api/auth/get-session", { headers: { cookie } }),
+  )) as { user: { id: string } };
+  const ask = vi.fn(() => Promise.reject(new Error("nothing is asked for")));
+  const guarded = pressing(actions, { ask });
+  // The row's digest is one service's own, so the same one shows it and is pressed.
+  const served = serve(actions, { ask });
+  const { row: shown } = (await body(
+    await go(cookie, id, {}, "?dry_run=true", served),
+  )) as unknown as Asked;
+  const signIn = (client: string, via: "mcp" | "api"): Principal => ({
+    kind: "person",
+    id: user.id,
+    roles: ["buyer", "viewer"],
+    attributes: { markets: ["DK"] },
+    via,
+    client_id: client,
+    connection: {
+      kind: "oauth",
+      id: client,
+      sessionId: null,
+      issuedAt: 0,
+      expiresAt: 0,
+    },
+  });
+  const press = { press_id: randomUUID(), row_digest: shown.digest };
+  for (const [client, via] of [
+    ["https://assistant.example.com/client.json", "mcp"],
+    ["mb-cli", "api"],
+    ["another-client", "api"],
+  ] as const) {
+    await expect(
+      guarded.continueSend(signIn(client, via), randomUUID(), id, press, false),
+      client,
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "assistants.press_required",
+    });
+    expect([await sends(), await held()]).toEqual([1, { states: 1, rows: 1 }]);
+  }
+  expect(ask).not.toHaveBeenCalled();
+  const { rows } = await migrator.query(
+    "select distinct decision,status from audit_event where resource_kind='action' and status='assistants.press_required'",
+  );
+  expect(rows).toEqual([
+    { decision: "deny", status: "assistants.press_required" },
+  ]);
+  // The same press from the person's own browser goes on.
+  const answer = await go(cookie, id, press, "", served);
+  expect([answer.status, (await body(answer)).error]).toEqual([202, undefined]);
+  expect(await sends()).toBe(2);
 });
 
 describe("a send that is continued", () => {

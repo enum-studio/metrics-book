@@ -147,6 +147,13 @@ export type Principal = {
    */
   nobody_calls?: true;
   /**
+   * The connector's grant behind a dry run that is worked out for the person alone
+   * (services/assistant-requests.ts). The database takes no record without a live
+   * credential, also one it undoes, and a connector may have no browser session left. It
+   * decides nothing about who asks. Credentials never set it.
+   */
+  rests_on?: Connection;
+  /**
    * The door a person's assistant asked through, set where the person approves what it
    * asked for (services/assistant-requests.ts) and where that send is asked about again.
    * The person is then the person alone, at their own door, and a policy still reads who

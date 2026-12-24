@@ -277,7 +277,7 @@ export function matchedOwnerRoles(
  * browser and the CLI write only on their live session.
  */
 function credential(principal: Principal): [string | null, string | null] {
-  const { connection } = principal;
+  const connection = principal.connection ?? principal.rests_on;
   if (principal.kind === "person")
     return connection?.kind === "oauth" && needsConsent(connection.id)
       ? ["oauth_grant", connection.id]

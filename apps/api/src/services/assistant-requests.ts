@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
@@ -269,7 +270,9 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
       .record({
         principal,
         requestId,
-        action: verb,
+        // Whoever views as somebody may only look, and the database takes no other word
+        // from them. Whatever they tried here, they are told of nothing.
+        action: principal.impersonation === undefined ? verb : "view",
         resource: { kind: "assistant_request", id: row?.id ?? "(unknown)" },
         decision,
         status,
@@ -602,12 +605,17 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
       type === undefined
         ? await actionKeyDimension(pool, entity)
         : (type.key ?? null);
-    const keys = new Set(
-      group.flatMap(({ row: { entity_key } }) =>
-        entity_key === null ? [] : [entity_key],
+    const keysOf = (some: typeof group) => [
+      ...new Set(
+        some.flatMap(({ row: { entity_key } }) =>
+          entity_key === null ? [] : [entity_key],
+        ),
       ),
-    );
-    const [rows, clear, reads] = await Promise.all([
+    ];
+    // A press of these reads the row, and stops where it is gone.
+    const needed = keysOf(group.filter(({ action }) => readsRow(action)));
+    const [dataset] = datasets;
+    const [rows, clear, reads, there] = await Promise.all([
       visibleActionRows(
         pool,
         catalog,
@@ -615,7 +623,7 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
         person,
         datasets,
         dimension,
-        [...keys],
+        keysOf(group),
       ),
       inTheClear(pool, authorizer, person, [
         ...new Set([entity, dimension ?? entity]),
@@ -625,13 +633,29 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
             { type, datasets },
           ]).then(({ allowed }) => allowed[0] === true)
         : true,
+      needed.length > 0 &&
+      deps.queries !== undefined &&
+      dataset !== undefined &&
+      dimension !== null
+        ? readRowNames(
+            pool,
+            deps.queries,
+            person,
+            randomUUID(),
+            { dataset, keyDimension: dimension },
+            needed,
+            dimension,
+          )
+        : new Map<string, ShownName>(),
     ]);
+    const isNeeded = new Set(needed);
     return (row) => {
       const { entity_key: key } = row;
       const theirs =
         clear &&
         key !== null &&
         rows.has(key) &&
+        (!isNeeded.has(key) || there.has(key)) &&
         (reads || !changesRecord(row));
       return { theirs, key: theirs ? key : null };
     };
@@ -723,6 +747,8 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     };
   }
 
+  const readsRow = ({ decide_on, from_row }: CatalogAction) =>
+    (decide_on?.row?.length ?? 0) > 0 || from_row !== undefined;
   /** It changes a record that is there, which its person then has to be able to read. */
   const changesRecord = ({ body }: Asked) =>
     typeof body === "object" && body !== null && "record_id" in body;
@@ -1210,7 +1236,11 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     );
     // Then as the person alone: what they would have been shown now, for the page to say
     // what changed since. None of it goes back to the assistant.
-    const person: Principal = { ...alone(principal), asked_via: door };
+    const person: Principal = {
+      ...alone(principal),
+      asked_via: door,
+      ...(principal.connection && { rests_on: principal.connection }),
+    };
     let now: Seen;
     try {
       ({ now } = await look(person, requestId, action, body));
