@@ -2469,10 +2469,10 @@ export function queryLists(
  * one budget; once that is spent, every answer left is that nobody can tell.
  * `asked` holds the fields all of it is narrowed by, and those it is broken down
  * by, or that nobody can name those. anfra finds the rows a metric lists together
- * with both, through whatever connects them. So for such a metric a filter is
- * ruled out only where it is the one thing asked about a model outside the list.
- * Beside a breakdown none is ruled out for a metric worked out over the rows of
- * the answer, such as a rank.
+ * with a breakdown, through whatever connects them, so beside one outside the
+ * list no filter is ruled out. Another filter counts as a condition around the
+ * metric. Beside any breakdown no filter is ruled out for a metric worked out
+ * over the rows of the answer, such as a rank.
  */
 export function filterCheck(
   definition: ShowDataset,
@@ -2486,17 +2486,12 @@ export function filterCheck(
   budget = new WorkBudget(FILTERS_WORK),
 ) {
   const { breakdowns = [] } = asked;
-  const filters = [...new Set(asked.filters)];
   const modelOf = (field: string) => field.slice(0, field.indexOf("."));
-  const narrowing = new Set(filters.map(modelOf));
-  const withOthers = (listed: ReadonlySet<string>, overRows: boolean) => {
-    if (overRows && breakdowns.length > 0) return true;
+  const narrowing = new Set((asked.filters ?? []).map(modelOf));
+  const withOthers = (listed: ReadonlySet<string>) => {
     const outside = (field: string) => !listed.has(modelOf(field));
     return (
-      listed.size > 0 &&
-      (breakdowns === "unknown" ||
-        breakdowns.some(outside) ||
-        filters.filter(outside).length > 1)
+      listed.size > 0 && (breakdowns === "unknown" || breakdowns.some(outside))
     );
   };
   let spent = false;
@@ -2517,6 +2512,8 @@ export function filterCheck(
     excluded: Set<string>;
     /** It lists rows across several models, so no filter is ruled out. */
     acrossModels: boolean;
+    /** Its number is worked out over the rows a breakdown gives (`LeavesFound`). */
+    overRows: boolean;
     /** By the filter's model, or by its field where a leaf excludes that. */
     answers: Map<string, boolean | undefined>;
   };
@@ -2534,9 +2531,10 @@ export function filterCheck(
       known = {
         leaves: unknown ? undefined : [...leaves.values()],
         excluded,
+        overRows,
         acrossModels:
           listed.size > 1 ||
-          withOthers(listed, overRows) ||
+          withOthers(listed) ||
           narrowsList(listed, new Set([...compared, ...narrowing]), [
             { relationships, uncatalogued },
             ...leaves.values(),
@@ -2691,6 +2689,24 @@ export function filterCheck(
       ? undefined
       : false;
   };
+  /** `alone`: asked of the one breakdown itself, not of a filter beside it. */
+  const decide = (metric: string, field: string, alone: boolean) =>
+    within<boolean | undefined>(() => {
+      budget.spend(1);
+      if (!isDimension(field)) return undefined;
+      const { leaves, excluded, acrossModels, overRows, answers } =
+        readMetric(metric);
+      if (!leaves) return undefined;
+      const source = field.slice(0, field.indexOf("."));
+      const key = excluded.has(field) ? field : source;
+      if (!answers.has(key)) answers.set(key, answer(leaves, source, field));
+      const reaches = answers.get(key);
+      const undecided =
+        acrossModels || (overRows && !alone && breakdowns.length > 0);
+      return undecided && reaches === false ? undefined : reaches;
+    }, undefined);
+  const reaches = (metric: string, field: string) =>
+    decide(metric, field, false);
   return {
     /**
      * Whether a filter on `field` reaches `metric`. Undefined when the field is
@@ -2699,18 +2715,16 @@ export function filterCheck(
      * (`uncatalogued`): how anfra carries a filter through one is not modelled.
      * Such a join that is off for the metric carries nothing.
      */
-    reaches: (metric: string, field: string): boolean | undefined =>
-      within(() => {
-        budget.spend(1);
-        if (!isDimension(field)) return undefined;
-        const { leaves, excluded, acrossModels, answers } = readMetric(metric);
-        if (!leaves) return undefined;
-        const source = field.slice(0, field.indexOf("."));
-        const key = excluded.has(field) ? field : source;
-        if (!answers.has(key)) answers.set(key, answer(leaves, source, field));
-        const reaches = answers.get(key);
-        return acrossModels && reaches === false ? undefined : reaches;
-      }, undefined),
+    reaches,
+    /**
+     * Whether a breakdown by `field` splits `metric`, as `reaches` says of a
+     * filter. A rank or a share is worked out over the breakdown's own rows, so
+     * only another breakdown leaves that undecided.
+     */
+    splits: (metric: string, field: string): boolean | undefined =>
+      breakdowns !== "unknown" && breakdowns.every((each) => each === field)
+        ? decide(metric, field, true)
+        : reaches(metric, field),
     /**
      * Whether anfra may hand one of `metrics` the days a filter chose for
      * another. anfra 0.28.0 works a filter's days out once per query, so where
@@ -3265,12 +3279,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
         },
       );
     const answers = new Map<string, Map<string, boolean | undefined>>();
-    const decided = (metric: string, field: string) => {
+    const decided = (
+      metric: string,
+      field: string,
+      by: "reaches" | "splits" = "reaches",
+    ) => {
       if (!check) return undefined;
+      const asked = `${by} ${metric}`;
       const known =
-        answers.get(metric) ?? new Map<string, boolean | undefined>();
-      answers.set(metric, known);
-      if (!known.has(field)) known.set(field, check.reaches(metric, field));
+        answers.get(asked) ?? new Map<string, boolean | undefined>();
+      answers.set(asked, known);
+      if (!known.has(field)) known.set(field, check[by](metric, field));
       const reaches = known.get(field);
       if (reaches === undefined) state.refused = true;
       return reaches === undefined ? undefined : { reaches };
@@ -3321,7 +3340,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         });
       }
       for (const field of plan.breakdowns) {
-        const decision = decided(metric, field);
+        const decision = decided(metric, field, "splits");
         if (!decision || decision.reaches) continue;
         if (!relationships?.value) continue;
         if (scope.regrouped) {

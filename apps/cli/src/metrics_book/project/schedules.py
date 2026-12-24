@@ -1,16 +1,20 @@
 """UTC recurrence bounds shared by project checks and the runner."""
 
+import difflib
 import json
 import sys
 from calendar import monthrange
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from pathlib import Path
 
 import croniter
 
 from metrics_book.output import codes
 from metrics_book.project import Schedule
+from metrics_book.project.jobs import JOB_NAMES
+from metrics_book.project.pipelines import FOLDER, find_packages
 
 
 def next_occurrence(cron: str, after: datetime) -> datetime:
@@ -83,6 +87,15 @@ def _schedule_heartbeat_seconds_walk(
     return maximum + max_wait_seconds + 60
 
 
+# The core schedules these itself, unless stack.yml says when.
+DEFAULTS = (
+    Schedule("backup", "0 2 * * *", 600),
+    Schedule("restore_test", "0 3 1 * *", 600),
+    Schedule("retention", "30 2 * * *", 600),
+    Schedule("anonymous_prune", "0 3 * * *", 600),
+)
+
+
 def maintenance_refusal(schedule: Schedule, index: int) -> dict[str, str] | None:
     if schedule.job == "sync":
         return {
@@ -101,6 +114,9 @@ def maintenance_refusal(schedule: Schedule, index: int) -> dict[str, str] | None
             "it, so a person starts it after reading its plan",
             "suggestion": "Remove this schedule; run mbr run copy_raw in jobs instead",
         }
+    # With them the job would refuse every request, and the default would be gone.
+    if schedule.sources and schedule.job in {entry.job for entry in DEFAULTS}:
+        return sources_job_refusal(schedule, index)
     if schedule.job not in {"backup", "retention"}:
         return None
     if schedule.max_wait_seconds > 86400:
@@ -125,13 +141,45 @@ def maintenance_refusal(schedule: Schedule, index: int) -> dict[str, str] | None
     }
 
 
+def sources_job_refusal(schedule: Schedule, index: int) -> dict[str, str]:
+    return {
+        "code": codes.SCHEDULE_SOURCES_JOB,
+        "field": f"schedules[{index}].sources",
+        "value": schedule.job,
+        "rule": "Only load and the project's own jobs take sources; "
+        f"{schedule.job} does not",
+        "suggestion": "Remove sources here, or schedule the job load with them",
+    }
+
+
+def sources_refusal(
+    schedule: Schedule, index: int, project_root: Path
+) -> dict[str, str] | None:
+    """Why the entry's `sources` cannot do what they say: a core job that would
+    not read them, or a name that is no package in pipelines/."""
+    if not schedule.sources:
+        return None
+    if schedule.job in JOB_NAMES - {"load"}:
+        return sources_job_refusal(schedule, index)
+    packages = find_packages(project_root / FOLDER)
+    unknown = [source for source in schedule.sources if source not in packages]
+    if not unknown:
+        return None
+    near = difflib.get_close_matches(unknown[0], packages, n=1)
+    return {
+        "code": codes.SCHEDULE_SOURCE_UNKNOWN,
+        "field": f"schedules[{index}].sources",
+        "value": ", ".join(unknown),
+        "rule": f"Each source is a package in {FOLDER}/; there is none by this name",
+        "suggestion": f"Use {near[0]}"
+        if near
+        else f"Use one of: {', '.join(packages)}"
+        if packages
+        else f"Add {FOLDER}/{unknown[0]}/__init__.py, or remove sources",
+    }
+
+
 def effective_schedules(schedules: Sequence[Schedule]) -> tuple[Schedule, ...]:
-    defaults = (
-        Schedule("backup", "0 2 * * *", 600),
-        Schedule("restore_test", "0 3 1 * *", 600),
-        Schedule("retention", "30 2 * * *", 600),
-        Schedule("anonymous_prune", "0 3 * * *", 600),
-    )
     accepted = []
     for index, entry in enumerate(schedules):
         refusal = maintenance_refusal(entry, index)
@@ -140,4 +188,4 @@ def effective_schedules(schedules: Sequence[Schedule]) -> tuple[Schedule, ...]:
         else:
             accepted.append(entry)
     explicit = {entry.job for entry in accepted}
-    return (*accepted, *(entry for entry in defaults if entry.job not in explicit))
+    return (*accepted, *(entry for entry in DEFAULTS if entry.job not in explicit))

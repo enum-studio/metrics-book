@@ -1,4 +1,3 @@
-import { SAMPLE_DAY } from "./sample-day.ts";
 // Screenshots every route of the spec's table at 1920, 1280, 768 and 375 px
 // (wide monitor, laptop, tablet, phone), in light and
 // dark, into test-results/check-ui/. It starts the api from this checkout's
@@ -18,19 +17,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
-import type {
-  Page,
-  Request,
-  Response as BrowserResponse,
-} from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import { tsImport } from "tsx/esm/api";
 import { declaredRoutes } from "./declared-routes.ts";
 import { lowContrast } from "./check-ui-contrast.ts";
-import {
-  isPageDeclaration,
-  queryLimitWaitMs,
-  watchFailures,
-} from "./check-ui-errors.ts";
+import { queryLimitWaitMs, watchFailures } from "./check-ui-errors.ts";
 import {
   cardOverflows,
   declaredDimensions,
@@ -96,6 +87,30 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "/pages/$": "/pages/operations/orders",
   "/book/areas/$area": "/book/areas/sales",
 };
+
+/**
+ * Brings each of a page's drawings into view until it has drawn: Chrome holds
+ * a sandboxed frame back while it is outside the window. Says whether there
+ * were any.
+ */
+async function drawAll(page: Page): Promise<boolean> {
+  const frames = page.locator("iframe[data-custom-settled]");
+  const count = await frames.count();
+  for (let at = 0; at < count; at += 1) {
+    const frame = frames.nth(at);
+    await frame.evaluate((element) => {
+      element.scrollIntoView({ block: "center" });
+    });
+    await frame.and(page.locator(":not([data-loading])")).waitFor();
+  }
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+  return count > 0;
+}
+
+/** A page's table: cards on a phone, a matrix on a wider screen. */
+const PAGE_TABLE = ":is(.data-table, .data-matrix)";
 
 function addressOf(route: string): string {
   const sample = SAMPLES[route];
@@ -301,8 +316,10 @@ async function phoneStates(
   await page.locator(`[data-filter-option=${dimensions[0] ?? ""}]`).click();
   // On a phone the popover is a <dialog class="pop"> with no role attribute,
   // so the panel is found by its class, not by [role=dialog].
+  // "Loading values" is a note. The list's other status, for a screen reader,
+  // is always there (narrowed-line.tsx).
   await page.waitForFunction(
-    () => document.querySelector(".pop [role=status]") === null,
+    () => document.querySelector(".pop .pop-note[role=status]") === null,
   );
   if ((await page.locator(".pop input[type=checkbox]").count()) === 0)
     failures.push(`${name}: the open dimension list offers no values`);
@@ -341,15 +358,6 @@ async function shoot(
   });
   context.setDefaultTimeout(STEP_MS);
   const page = await context.newPage();
-  if (route === "/pages/$")
-    await page.clock.setFixedTime(new Date(`${SAMPLE_DAY}T12:00:00Z`));
-  const answers: { shell?: BrowserResponse; page?: BrowserResponse } = {};
-  page.on("response", (response) => {
-    const path = new URL(response.url()).pathname;
-    if (path === "/api/v1/shell") answers.shell = response;
-    if (isPageDeclaration(response.request().method(), path))
-      answers.page = response;
-  });
   const catalogRequests: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
@@ -369,11 +377,13 @@ async function shoot(
         : (sample ?? addressOf(route));
     await page.goto(address);
     await settled();
+    if (route === "/pages/$" && (await drawAll(page))) await settled();
     if (sample === `/pages/operations/${String(stack.orderKey)}`) {
-      await page.locator("[data-record] summary").first().click();
-      await page.getByText("Version 1", { exact: false }).waitFor();
+      const note = page.locator("[data-record]").first();
+      await note.locator("summary").click();
+      await note.getByText("Version 1", { exact: false }).waitFor();
     }
-    if (route === "/pages/$" && sample === undefined && viewport.width < 1024) {
+    if (route === "/pages/$" && sample === undefined && viewport.width < 640) {
       const layout = await page
         .locator(".data-table .data-row")
         .first()
@@ -524,16 +534,12 @@ async function shoot(
         failures.push(`${name}: ${problem}`);
     for (const low of await page.evaluate(lowContrast))
       failures.push(`${name}: ${low}`);
-    // Data tables are cards on a phone and table rows on a wide screen. The
-    // orders page holds one; the guides no longer hold a reading list.
-    if (
-      route === "/pages/$" &&
-      sample === undefined &&
-      (viewport.width < 1024 || viewport.width === 1920)
-    ) {
-      const expected = viewport.width < 1024 ? "grid" : "table-row";
+    // A page's table is cards on a phone and a matrix of rows from 640 px
+    // (shell/data-table.tsx). The orders page holds one.
+    if (route === "/pages/$" && sample === undefined) {
+      const expected = viewport.width < 640 ? "grid" : "table-row";
       const displays = await page
-        .locator(".data-table .data-row")
+        .locator(`${PAGE_TABLE} .data-row`)
         .evaluateAll((rows) =>
           rows.map((row) => getComputedStyle(row).display),
         );
@@ -551,7 +557,7 @@ async function shoot(
     if (route === "/pages/$" && sample === undefined) {
       expectedFiles.add(`${name}-drawer.png`);
       await page
-        .locator(".data-table")
+        .locator(PAGE_TABLE)
         .getByRole("button", { name: "Add order note", exact: true })
         .first()
         .click();
@@ -575,12 +581,18 @@ async function shoot(
         .click();
     }
     if (route === "/pages/$" && viewport.width === 375) {
-      if (answers.shell === undefined || answers.page === undefined)
-        throw new Error(
-          "The screenshot did not receive the shell and page declarations",
-        );
-      const shell: unknown = await answers.shell.json();
-      const declaration: unknown = await answers.page.json();
+      // Asked for here: the page itself takes its definition from its HTML.
+      const [shell, declaration] = await Promise.all(
+        [
+          "/api/v1/shell",
+          `/api/v1/pages/${encodeURIComponent(new URL(page.url()).pathname.slice("/pages/".length))}`,
+        ].map(async (path): Promise<unknown> => {
+          const answer = await context.request.get(path);
+          if (!answer.ok())
+            throw new Error(`${path} answered ${String(answer.status())}`);
+          return answer.json();
+        }),
+      );
       failures.push(
         ...(await phoneStates(
           page,

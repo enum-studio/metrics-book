@@ -129,6 +129,11 @@ writeProjectCatalog(
         tags: ["domain:customers"],
         template: "ecommerce@1",
       },
+      {
+        name: "ecommerce_inventory",
+        tags: ["domain:inventory"],
+        template: "ecommerce@1",
+      },
       { name: "open_sales", tags: ["domain:sales"], template: "ecommerce@1" },
       {
         name: "restricted_finance",
@@ -2100,6 +2105,45 @@ it("claims no missed filter where a metric lists rows beside a breakdown", async
       AbortSignal.timeout(30_000),
     );
     expect(page).toEqual([]);
+  } finally {
+    fixture.close();
+  }
+}, 300_000);
+
+it("names what misses a metric over rows beside a month filter", async () => {
+  // Found by the warning oracle: nearly every query has a month filter, and a
+  // share still repeats under a breakdown that does not split it.
+  const fixture = queryFixture();
+  const STOCK = "latest_total_stock_value_at_cost_excl_vat";
+  const ORDERED = "fct_orders_base__order_lines.sales_channel";
+  const SHARE = "share_of_total_net_sales_excl_vat";
+  const SERIES = "fct_planning_base__daily_targets.series";
+  try {
+    const queries = service(fixture.engine);
+    const warnings = async (dataset: string, aql: string) =>
+      (await completedQuery(queries, { dataset, aql })).warnings;
+    const stock = await warnings(
+      "ecommerce_inventory",
+      `explore { measures { ${STOCK} } filters { ${AUGUST}, ${ORDERED} == 'web' } }`,
+    );
+    expect(stock).toContainEqual(
+      expect.objectContaining({
+        code: "filter_not_applied",
+        field: ORDERED,
+        metric: STOCK,
+      }),
+    );
+    const share = await warnings(
+      "ecommerce_sales",
+      `explore { dimensions { ${SERIES} } measures { ${SHARE} } filters { ${AUGUST} } }`,
+    );
+    expect(share).toContainEqual(
+      expect.objectContaining({
+        code: "breakdown_not_applied",
+        field: SERIES,
+        metric: SHARE,
+      }),
+    );
   } finally {
     fixture.close();
   }

@@ -75,10 +75,13 @@ def read_sources(
     records = warehouse.source_tables(packages)
     if not isinstance(records, list) or len(records) != len(packages):
         raise malformed(records)
-    plans = refresh_schedules(schedules, datetime.now(UTC))
+    now = datetime.now(UTC)
+    plans = {entry: refresh_schedules((entry,), now) for entry in schedules}
     named: dict[str, str] = {}
     for package, tables in zip(packages, records, strict=True):
-        timings = [entry.cron for entry in schedules if entry.job in ("chain", "load")]
+        # An entry that names its sources says nothing about the others.
+        own = [e for e in schedules if not e.sources or package in e.sources]
+        timings = [entry.cron for entry in own if entry.job in ("chain", "load")]
         try:
             settings = load_pipeline_settings(project_root, package)
         except ProjectError as unreadable:
@@ -94,7 +97,9 @@ def read_sources(
                 "source",
                 package,
                 attrs={
-                    "refresh_schedules": plans,
+                    "refresh_schedules": [
+                        plan for entry in own for plan in plans[entry]
+                    ],
                     **({"schedule": ", ".join(timings) + " UTC"} if timings else {}),
                     **({"frozen": True} if frozen else {}),
                     **(

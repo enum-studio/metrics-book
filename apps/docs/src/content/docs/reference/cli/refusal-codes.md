@@ -132,6 +132,7 @@ and add a line under Changes. Do not delete the row.
 | `pipelines.source_database` | current |
 | `pipelines.store_moved` | current |
 | `load.scratch_ceiling` | current |
+| `load_sources_invalid` | current |
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
 | `step.out_of_memory` | current |
@@ -180,6 +181,8 @@ and add a line under Changes. Do not delete the row.
 | `areas.unknown_domain` | current |
 | `areas.unknown_metric` | current |
 | `run.failed` | current |
+| `schedule_source_unknown` | current |
+| `schedule_sources_job` | current |
 | `semantic.ai_context_unread` | current |
 | `semantic.breakdown_metric` | current |
 | `semantic.file_linked` | current |
@@ -1291,6 +1294,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `schedule_source_unknown`, `schedule_sources_job` and
+  `load_sources_invalid` added. An entry of `schedules` in `stack.yml` may list
+  `sources`: `mb check` refuses a name that is no package in `pipelines/`, and the
+  list on a core job other than `load`. A load started by hand refuses the same.
 - 2026-12-24: `benchmark_warehouse_bills` added: `mb ops bench` says that a
   warehouse that bills each query has no place for a benchmark, where it said
   `ops.request_failed` before.

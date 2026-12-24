@@ -1,4 +1,5 @@
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import psycopg
 import pytest
@@ -6,7 +7,11 @@ from runner_support import GIT_SHA, mbr, write_project
 from testkit.postgres import Database
 
 from metrics_book.project import Schedule
-from metrics_book_runner.schedule import render_crontab
+from metrics_book_runner.schedule import (
+    render_crontab,
+    request_scheduled_job,
+    scheduled_requests,
+)
 
 
 @pytest.mark.parametrize(
@@ -46,5 +51,35 @@ def test_worker_reports_crontab_refusal_without_a_traceback(
     assert child.returncode == 2, output
     assert output.strip().endswith("schedules[0].cron cannot schedule safely")
     assert "Traceback" not in output
+    with psycopg.connect(database.url("jobs_rw")) as connection:
+        assert connection.execute("select count(*) from job_request").fetchone() == (0,)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        # stack.yml has the entry load:1 alone, so a load of everything is not on it.
+        "load",
+        "load:0",
+        "load:01",
+        "load:11111",
+        "load:1:1",
+        "load:",
+        'load:1 {"sources":["other"]}',
+        "chain:1",
+    ],
+)
+def test_the_socket_admits_only_the_entries_of_stack_yml(
+    database: Database, asked: str
+) -> None:
+    with TemporaryDirectory(prefix="mb-schedule-", dir="/tmp") as folder:
+        path = str(Path(folder) / "request.sock")
+        with (
+            scheduled_requests(
+                path, database.url("jobs_rw"), {"load:1": 60}, {"load:1": ("shop",)}
+            ),
+            pytest.raises(ValueError, match="scheduled request refused"),
+        ):
+            request_scheduled_job(path, asked)
     with psycopg.connect(database.url("jobs_rw")) as connection:
         assert connection.execute("select count(*) from job_request").fetchone() == (0,)

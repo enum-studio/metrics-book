@@ -230,10 +230,10 @@ agent. It answers these, in writing, in the pull request:
     fixed-host map tile archive
     (`stack/runner/src/metrics_book_runner/map_tiles/archive.py`: ranged GETs
     to `https://build.protomaps.com` alone, no redirects, no credential, every
-    size bounded). A project that builds in BigQuery adds the step that copies its
-    marts to the server
-    (`stack/runner/src/metrics_book_runner/warehouses/marts_copy_child.py`): Google's
-    clients to `oauth2.googleapis.com`, `bigquery.googleapis.com` and
+    size bounded). A project that builds in BigQuery adds the steps that copy its
+    marts, and before a move to DuckDB its raw tables, to the server
+    (`stack/runner/src/metrics_book_runner/warehouses/marts_copy_child.py` and
+    `raw_copy_child.py` beside it): Google's clients to `oauth2.googleapis.com`, `bigquery.googleapis.com` and
     `bigquerystorage.googleapis.com` alone, with the owner's credential from a pipe
     and the bytes bounded before a row is read. The runner itself makes and reads
     that project's datasets and follows its jobs (`warehouses/bigquery.py` and
