@@ -66,13 +66,17 @@ const said = () =>
     each.classList.contains("primary"),
   ]);
 
+/** Opening the page notes the visit, which is no press. */
+const isVisit = (request: Request) =>
+  new URL(request.url).pathname === "/api/v1/me/recents";
+
 /** The api of one action: a send for each press, and what each gave back. */
 function serve(result: (press: number) => object) {
   const posted: Record<string, unknown>[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
     const { pathname } = new URL(request.url);
     const headers = { "x-answered-for": "person:viewer:v1" };
-    if (request.method === "POST") {
+    if (request.method === "POST" && !isVisit(request)) {
       posted.push((await request.json()) as Record<string, unknown>);
       return Response.json(
         { status: "pending", send_id: `s${String(posted.length)}` },
@@ -320,7 +324,8 @@ it("keeps a lookup's fields over its answer, asks no confirmation, and asks agai
 it("asks a lookup with a press of its own once its values differ from those last asked", async () => {
   const posted: Record<string, unknown>[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
-    if (request.method !== "POST") return Response.json({}, { status: 404 });
+    if (request.method !== "POST" || isVisit(request))
+      return Response.json({}, { status: 404 });
     posted.push((await request.json()) as Record<string, unknown>);
     // The first answer is lost on the way, the next ones are refused for now.
     return posted.length === 1
@@ -357,7 +362,8 @@ it("takes a lookup edited while it was asked as another one", async () => {
   const posted: Record<string, unknown>[] = [];
   let lose: () => void = () => undefined;
   vi.stubGlobal("fetch", async (request: Request) => {
-    if (request.method !== "POST") return Response.json({}, { status: 404 });
+    if (request.method !== "POST" || isVisit(request))
+      return Response.json({}, { status: 404 });
     posted.push((await request.json()) as Record<string, unknown>);
     if (posted.length === 1)
       await new Promise<void>((resolve) => {

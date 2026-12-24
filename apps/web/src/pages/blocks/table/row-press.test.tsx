@@ -39,6 +39,9 @@ const answering = (status: number, body: unknown) => {
   answer = [status, body];
   vi.stubGlobal("fetch", async (request: Request) => {
     if (request.method === "GET") return Response.json({}, { status: 404 });
+    // Opening the page notes the visit, and nothing else may be posted unseen.
+    if (new URL(request.url).pathname === "/api/v1/me/recents")
+      return Response.json({}, { status: 404 });
     posted.push(await request.json());
     return Response.json(answer[1], { status: answer[0] });
   });

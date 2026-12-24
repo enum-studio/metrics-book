@@ -81,7 +81,7 @@ it("gives no block's script an action on an app's operation, which the table's r
   });
   const sent: string[] = [];
   vi.stubGlobal("fetch", (request: Request) => {
-    sent.push(request.method);
+    sent.push(`${request.method} ${new URL(request.url).pathname}`);
     return Promise.resolve(Response.json({}, { status: 404 }));
   });
   await openAt("/pages/sales/overview", (client) => {
@@ -147,5 +147,10 @@ it("gives no block's script an action on an app's operation, which the table's r
       ({ textContent }) => textContent === APPROVE.label,
     ),
   ).toHaveLength(1);
-  expect(sent).not.toContain("POST");
+  // Opening the page notes the visit; no script and no row posted anything.
+  expect(
+    sent.filter(
+      (each) => !each.startsWith("GET ") && each !== "POST /api/v1/me/recents",
+    ),
+  ).toEqual([]);
 });
