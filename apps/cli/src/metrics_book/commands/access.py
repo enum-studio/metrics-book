@@ -560,8 +560,10 @@ def password_link(
 def pauses(url: UrlOption = None, json_output: JsonOption = False) -> None:
     """List the project's apps and connections, and which are paused by whom and why.
 
-    waiting counts the sends still pending that a pause ends as not sent, 0 for an
-    app. A connection also shows its host and the actions that go through it.
+    waiting counts the sends still pending that a pause ends as not sent: for an app
+    those of the actions on it, for a connection its own and those of every handler
+    that may call it. A connection also shows its host and the actions that go
+    through it.
 
     Example: mb access pauses --json
     """
@@ -615,8 +617,9 @@ def pause(
     Needs an admin and the person's explicit access:write grant (mb login
     --scopes access:write). A paused app opens for nobody, its server is refused,
     what waits in it is not shown or told, and its feeds keep their last rows. A
-    paused connection takes no new action, and what waits for it ends as failed
-    with the reason paused: nothing was sent. What is being sent already goes on.
+    paused app or connection takes no new action, and what waits to be sent to it
+    ends as failed with the reason paused: nothing was sent. What is being sent
+    already goes on.
     It changes no file, and a deploy keeps it. A restore keeps the pauses of its
     backup. Other people are told at most who made it, by display name, never
     --reason. To change a reason, resume and pause again. Agents run this only

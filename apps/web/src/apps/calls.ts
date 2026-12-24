@@ -378,6 +378,10 @@ export function appCalls({
         toPerson((message) => {
           onRefused(action.label, message);
         }),
+        // Who paused it is for the person: the app gets none of the sentence.
+        (error) => {
+          throw error;
+        },
       );
       const id = answer.send_id;
       // A record write is done; a send is still on its way.

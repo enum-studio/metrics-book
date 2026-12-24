@@ -254,7 +254,7 @@ export interface paths {
     };
     /**
      * List what can be paused, and what is
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. waiting counts the sends still pending that a pause ends as not sent: for a connection its own and those of every handler action that may call it, and 0 for an app. A connection also says the host its file points at and the labels of the actions that go through it.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. waiting counts the sends still pending that a pause ends as not sent: for an app those of the actions on it, and for a connection its own and those of every handler action that may call it. A connection also says the host its file points at and the labels of the actions that go through it.
      */
     get: operations["list_access_pauses"];
     put?: never;
@@ -275,7 +275,7 @@ export interface paths {
     get?: never;
     /**
      * Pause an app or a connection
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told, its feeds are not read, and an action on it is refused, with what waits to be sent to it ended as failed with the reason paused and nothing sent. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.
      */
     put: operations["pause_access"];
     post?: never;
@@ -4247,7 +4247,7 @@ export interface components {
         };
         reason: string | null;
       } | null;
-      /** @description The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app. */
+      /** @description The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it. */
       waiting: number;
     };
     PausableConnection: {
@@ -4263,7 +4263,7 @@ export interface components {
         };
         reason: string | null;
       } | null;
-      /** @description The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app. */
+      /** @description The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it. */
       waiting: number;
     };
     PauseRequest: {

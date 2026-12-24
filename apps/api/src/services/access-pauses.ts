@@ -39,7 +39,7 @@ export const pausableResult = z
       .int()
       .min(0)
       .describe(
-        "The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app.",
+        "The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it.",
       ),
   })
   .meta({ id: "Pausable" });
@@ -88,9 +88,10 @@ export function createPauses(
         .sort((a, b) => a.localeCompare(b)),
     })),
   };
-  // A handler's sends stand under its first connection, and may call the others.
+  // What a pause ends for a name: the sends that stand under it, an app's own name among
+  // them, and a handler's, which stand under its first connection and may call the others.
   const handlers = JSON.stringify(
-    connections.map(({ name }) => ({
+    [...apps, ...connections].map(({ name }) => ({
       name,
       actions: through(name)
         .filter(({ target }) => "handler" in target)

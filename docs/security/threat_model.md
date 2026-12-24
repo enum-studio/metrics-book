@@ -15397,7 +15397,8 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
   app's page or server, a service account or a script in a frame:
   `apps.paused` never holds one, since the web app hands it on to the app's page, a service
   account's refusal has none, and the web app takes it out of what a custom block or an HTML app
-  is told. A sign-in without a name stores the address as one, so a name holding `@` is said as
+  is told. An app's page gets one fixed sentence for any refused action, and the api's own,
+  with the name, is shown by the shell to the person alone. A sign-in without a name stores the address as one, so a name holding `@` is said as
   an administrator. The address and the reason are read
   only under the `pauses` route and `access_pause`, both Cerbos's `admin` actions, and from the
   audit log. The query that tells others reads neither.
@@ -15406,7 +15407,8 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
   the direction of text.
 - **An app.** No token, no work, no people, no reads, no call for its feeds: the job asks again
   before each page and before the load. Without an answer from Postgres the token route signs
-  nothing.
+  nothing. No action on it either: the press, the release and `action_send_take` each ask by the
+  app's name, which its send holds, so a queued send ends before its grant is spent.
 - **A connection.** `action_send_take` refuses a queued send before it spends the grant, so a
   sender that is wrong or taken over gets no authorized send from it. `action_send_pause`, which
   the sender calls for a handler's further connections, can only end a send, and only for a name

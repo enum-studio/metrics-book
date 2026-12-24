@@ -84,7 +84,10 @@ export async function refusePausedApp(
   });
 }
 
-/** Every connection a run of the action may call; none for one that writes a record. */
+/**
+ * The names a pause stops the action by: the app it is sent to, or every connection a run
+ * may call; none for one that writes a record.
+ */
 export function actionConnections({
   target,
 }: Pick<CatalogAction, "target">): readonly string[] {
@@ -95,8 +98,8 @@ export function actionConnections({
 }
 
 /**
- * The refusal of an action that one of its connections is paused for, or null. A person
- * is told who paused it, a service account is not.
+ * The refusal of an action whose app, or one of whose connections, is paused, or null. A
+ * person is told who paused it, a service account is not.
  */
 export async function pausedAction(
   principal: Principal,
@@ -104,6 +107,7 @@ export async function pausedAction(
   connections: PageCatalog["connections"],
   action: Pick<CatalogAction, "target">,
 ): Promise<ServiceError | null> {
+  const { target } = action;
   const names = actionConnections(action);
   const held = await pausedNames(pool, names);
   for (const name of names) {
@@ -112,10 +116,10 @@ export async function pausedAction(
       return new ServiceError(
         409,
         "actions.paused",
-        `${serviceName(connections, name)} is paused${byWhom(principal, stop)}, so nothing is sent to it.`,
+        `${"app" in target ? target.label : serviceName(connections, name)} is paused${byWhom(principal, stop)}, so nothing is sent to it.`,
         undefined,
         {
-          field: "connection",
+          field: "app" in target ? "app" : "connection",
           value: name,
           rule: RULE,
           suggestion:

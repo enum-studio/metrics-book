@@ -277,6 +277,26 @@ it("shows the api's refusal to the person, and tells the app its code alone", as
   expect(onRefused).toHaveBeenCalledWith("Receive order", said);
 });
 
+it("shows the person who paused what an action uses, and tells the app no name", async () => {
+  signedInAs("p-1");
+  const said =
+    "Purchasing is paused by Example Admin, so nothing is sent to it.";
+  vi.spyOn(api, "POST").mockRejectedValue(
+    new ApiError(409, "actions.paused", said),
+  );
+  const { run, onRefused, onSent } = calls();
+  const error = await run("action", receive).then(
+    () => undefined,
+    (thrown: unknown) => thrown as { code: string; message: string },
+  );
+  expect(error?.message).toBe(
+    "Metrics Book did not confirm this action. The person reads why on the screen.",
+  );
+  expect(JSON.stringify({ ...error })).not.toContain("Example Admin");
+  expect(onRefused).toHaveBeenCalledWith("Receive order", said);
+  expect(onSent).not.toHaveBeenCalled();
+});
+
 it("writes out the marks that would hide or reorder what a person confirms", () => {
   expect(spelled("a\u202eb\u200bc\u0000")).toBe("a<U+202E>b<U+200B>c<U+0000>");
   expect(spelled("one\ntwo")).toBe("one<U+000A>two");

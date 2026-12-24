@@ -61,6 +61,20 @@ const service = createAccessManagement({
         label: "Book order",
         target: { connections: ["books", "shop_api"], handler: "book_order" },
       },
+      {
+        name: "approve_order",
+        label: "Approve order",
+        target: {
+          app: "purchasing",
+          operation: "approve_order",
+          label: "Purchasing",
+          object: "purchase_order",
+          permission: "edit_orders",
+          roles: ["buyer"],
+          sensitive: false,
+          digest: "a".repeat(64),
+        },
+      },
     ],
   },
 });
@@ -265,6 +279,20 @@ describe("a person who manages access", () => {
       ["books", 2],
     ]);
     expect(await ok(await send("PUT", "connection/shop_api"))).toMatchObject({
+      waiting: 2,
+    });
+  });
+
+  it("is told how many waiting sends a pause of an app ends", async () => {
+    await queued("approve_order", "purchasing");
+    await queued("approve_order", "purchasing");
+    await queued("approve_order", "purchasing", "sending");
+    // Another name's send is none of its.
+    await queued("hide_product", "shop_api");
+    expect(await ok(await send("GET", ""))).toMatchObject({
+      apps: [{ name: "purchasing", waiting: 2 }],
+    });
+    expect(await ok(await send("PUT", "app/purchasing"))).toMatchObject({
       waiting: 2,
     });
   });

@@ -91,6 +91,7 @@ async function post(
   body: ActionBody,
   signal: AbortSignal,
   confirm: Confirm | undefined,
+  unnaming: (error: unknown) => never,
 ) {
   const saved = JSON.stringify([name, body]);
   const kept = lost.get(saved);
@@ -110,7 +111,7 @@ async function post(
               },
         signal,
       }),
-    ).catch(unnamed);
+    ).catch(unnaming);
   try {
     const answer = await send().catch(async (error: unknown) => {
       if (
@@ -204,6 +205,8 @@ export async function runAction(
   arrived: () => boolean,
   /** How the api's refusal reaches the script: its own words, unless said. */
   told: <T>(call: Promise<T>) => Promise<T> = refusal,
+  /** Takes who paused it out of a refusal, unless `told` keeps the words from the script. */
+  unnaming: (error: unknown) => never = unnamed,
 ) {
   if (
     !record(request) ||
@@ -225,7 +228,7 @@ export async function runAction(
     signal.throwIfAborted();
     // The api's own words reach the script, as a refused query's do, save
     // where the caller keeps them.
-    return await told(post(request.name, body, signal, confirm));
+    return await told(post(request.name, body, signal, confirm, unnaming));
   } finally {
     requestAnimationFrame(releaseActivation);
   }

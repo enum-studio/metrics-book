@@ -162,7 +162,7 @@ const ADVICE: Record<Reason, string> = {
   token_changes:
     "The service gives a new refresh token at each use, which a connection cannot keep yet.",
   handler_failed: "The action's code failed. Nothing was changed.",
-  paused: "Nothing was sent: a connection it uses was paused first.",
+  paused: "Nothing was sent: an app or a connection it uses was paused first.",
 };
 
 export const sendRun = z.object({

@@ -431,7 +431,10 @@ reason. The app itself is told no name.
 
 While an app is paused it opens for nobody and its columns and views on our pages show
 nothing. Its server gets 409 `apps.paused` from the work, people and read routes, its work is
-not listed, counted or sent, and its feeds keep the last load. Nothing is deleted: open work
+not listed, counted or sent, and its feeds keep the last load. A press or a dry run of an
+action on the app is refused (`actions.paused`), and a send that waits ends as failed with the
+reason `paused`, with nothing sent. It ends when the sender or the api next reaches it, so
+until then it can still show as pending. Nothing is deleted: open work
 is listed again when the app is resumed. A message that was due meanwhile is not sent later.
 A token given before the pause works for the rest of its minute, and what the app does in
 sessions of its own goes on. The metrics its service account may query as any account are not

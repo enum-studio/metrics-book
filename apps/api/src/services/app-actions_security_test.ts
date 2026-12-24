@@ -166,6 +166,7 @@ const change = async (roles: string[] | null, attributes: object | null) => {
   expect(rowCount).toBe(1);
 };
 const clear = async () => {
+  await migrator.query("delete from paused");
   await migrator.query("delete from action_send_grant");
   await migrator.query("delete from action_send");
   await migrator.query("delete from audit_event where resource_kind='action'");
@@ -419,6 +420,87 @@ describe("between the click and the send", () => {
       if (outcome === "refused") await change(["viewer"], null);
       expect(await drain()).toEqual([outcome]);
     }
+  });
+});
+
+describe("a paused app", () => {
+  const pause = (by = "gone") =>
+    migrator.query(
+      "insert into paused(name,paused_by) values('purchasing',$1)",
+      [by],
+    );
+  const drain = () =>
+    createActionReleases({
+      actions,
+      connections: [],
+      pool,
+      listener: () => pool.connect(),
+      decision: serve().decision,
+      access: built.access,
+      audit,
+      logger,
+    }).drain();
+
+  it("is refused at the press, by its label, and a person is told who paused it", async () => {
+    const buyer = await person(["buyer"]);
+    const admin = await person(["admin"]);
+    const { id } = (await body(
+      await from(appOf(), "/api/v1/me", { headers: admin }),
+    )) as { id: string };
+    await migrator.query(`update "user" set name='Example Admin' where id=$1`, [
+      id,
+    ]);
+    await pause(id);
+    for (const answer of [
+      await press(appOf(), buyer),
+      await press(appOf(), buyer, approve.name, { query: "?dry_run=true" }),
+      await from(appOf(), "/api/v1/actions/approve_order", { headers: buyer }),
+    ]) {
+      expect(answer.status).toBe(409);
+      expect(await body(answer)).toMatchObject({
+        error: "actions.paused",
+        message:
+          "Purchasing is paused by Example Admin, so nothing is sent to it.",
+        field: "app",
+        value: "purchasing",
+      });
+    }
+    // Who may not run it still learns nothing of it.
+    const viewer = await person(["viewer"]);
+    expect((await press(appOf(), viewer)).status).toBe(404);
+    expect(await sends()).toEqual([]);
+    await migrator.query("delete from paused");
+    expect((await press(appOf(), buyer)).status).toBe(202);
+  });
+
+  it("ends a send that waits for its release as paused", async () => {
+    const buyer = await person(["buyer"]);
+    const answer = await press(appOf(), buyer, limited.name, {
+      fields: { amount: 900 },
+    });
+    expect(answer.status).toBe(202);
+    await database.consumer.query("select public.action_send_next()");
+    await pause();
+    expect(await drain()).toEqual(["refused"]);
+    expect(await sends()).toEqual([{ status: "failed", reason: "paused" }]);
+    const { rows } = await migrator.query(
+      "select decision,status,reason from audit_event where resource_kind='action' and action='release'",
+    );
+    expect(rows).toEqual([
+      { decision: "deny", status: "paused", reason: "paused" },
+    ]);
+  });
+
+  it("is not handed to the sender: the take ends it unsent, its grant unspent", async () => {
+    const buyer = await person(["buyer"]);
+    expect((await press(appOf(), buyer)).status).toBe(202);
+    await pause();
+    expect((await take())?.id).toBeNull();
+    expect(await sends()).toEqual([{ status: "failed", reason: "paused" }]);
+    const { rows } = await migrator.query(
+      "select s.started_at,g.consumed_at from action_send s join action_send_grant g on g.send_id=s.id",
+    );
+    expect(rows).toEqual([{ started_at: null, consumed_at: null }]);
   });
 });
 

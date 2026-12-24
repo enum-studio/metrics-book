@@ -204,6 +204,27 @@ def test_the_app_gets_the_contracts_claims_signed_and_no_address(
     assert len(transport.requests) == 1
 
 
+def test_a_send_to_a_paused_app_ends_unsent_and_the_next_one_leaves(
+    root: Path, queue: Connection, transport: Receiver
+) -> None:
+    waiting = enqueue(queue, root)
+    queue.execute("insert into paused(name,paused_by) values ('purchasing','operator')")
+    try:
+        assert not deliver_pending(queue, root, waiting, {KEY: SECRET})
+        assert transport.requests == []
+        assert queue.execute(
+            "select s.status,s.reason,g.consumed_at from action_send s "
+            "join action_send_grant g on g.send_id=s.id where s.id=%s",
+            (waiting,),
+        ).fetchone() == ("failed", "paused", None)
+        queue.execute("delete from paused")
+        following = enqueue(queue, root)
+        assert deliver_pending(queue, root, following, {KEY: SECRET})
+        assert len(transport.requests) == 1
+    finally:
+        queue.execute("delete from paused")
+
+
 @pytest.mark.parametrize(
     "change",
     [

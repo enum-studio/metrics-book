@@ -157,7 +157,8 @@ accepts is checked and not run.
   web app hands it on to the app's page, and a service account is told no name. The reason is
   written for those who manage access, and may say what a suspicion is.
 - **The api counts what waits for a handler.** Which actions may call a connection stands in
-  the deployed files, not in the send, so the api names them to `action_send_waiting`.
+  the deployed files, not in the send, so the api names them to `action_send_waiting`. A send
+  to an app stands under the app's name, so the same function counts it.
 - **It is asked at each use and kept nowhere,** so it holds from the next request on. A token
   given before lives out its minute. Without an answer from Postgres nothing is signed.
 - **The frame's address stays in the page's policy.** The web app decides to show the pause, and
