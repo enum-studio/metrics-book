@@ -26,6 +26,7 @@ There is a database migration, which the api applies when it starts.
 
 **Changed**
 
+- What agents read about a data block's title and questions has a topic file of its own, `.metrics_book/agents/block-questions.md`, so `pages.md` stays short enough to be read whole. `mb upgrade` writes both.
 - The app draws a block's `title` above every data block that has one, the same whatever draws the block. Only key numbers drawn by the app showed theirs before. A saved block in your space does not repeat the name its card shows.
 - The sample shop's blocks say which questions they answer, and those a section's title does not already name have a title.
 - `mb quality --local` has one more check for each page: the share of its blocks that say what they answer. Its page scores fall until you write the lines. The score the app and the API show counts no blocks.
