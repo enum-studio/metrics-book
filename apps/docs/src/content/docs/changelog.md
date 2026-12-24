@@ -9,8 +9,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Added**
 
-- Search finds the chart or table a page already shows: `search` answers it as kind `block`, with its page, among the blocks its reader may see. A hit is `strong` when the block holds at least half of the asked words.
-- Every data block on a page takes `title` and `about:`, the questions it answers. `mb check` warns about what is missing or repeated (`pages.block_about_missing`, `pages.block_title_missing`, `pages.block_title_repeated`, `pages.block_question_repeated`); it refuses only for a section your project marks `required`.
+- Search finds the chart or table a page already shows: `search` answers it as kind `block`, with its page, among the blocks its reader may see. A hit is `strong` when the block holds at least half of the asked words, and beside a strong one the app's All view lists no weak one.
+- Every data block on a page takes `title` and `about:`, the questions it answers. `mb check` warns about what is missing or repeated (`pages.block_about_missing`, `pages.block_title_missing`, `pages.block_title_repeated`, `pages.block_question_repeated`); it refuses only for a section your project marks `required`. A title is your choice: `off: [pages.block_title_missing]` in `conventions.yml` turns that warning off.
 - A block's question can carry `opens: {split: ...}` where a table answers it only after a button. Search answers that press with the hit, and `mb check` refuses a split the table does not offer (`pages.about_opens_not_offered`).
 - `mb check` warns when what a block shows changed since the merge base with `main` and its questions did not (`pages.block_question_stale`).
 - `mb quality --questions` asks each block's own questions of the search of `mb dev` and says where each block came.
@@ -24,6 +24,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Changed**
 
 - The app draws a block's `title` above every data block that has one, the same whatever draws the block. Only key numbers drawn by the app showed theirs before. A saved block in your space does not repeat the name its card shows.
+- The sample shop's blocks say which questions they answer, and those a section's title does not already name have a title.
 - `mb quality --local` has one more check for each page: the share of its blocks that say what they answer. Its page scores fall until you write the lines. The score the app and the API show counts no blocks.
 
 **Security**

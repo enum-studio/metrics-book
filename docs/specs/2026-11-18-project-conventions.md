@@ -104,6 +104,7 @@ only in the top-level `off` list. Setting a value for a rule that is also in
 | `semantic.label_folds` | none | a map from a letter to its ASCII spelling | no | `semantic_rules`, term file check |
 | `semantic.label_stop_words` | none | extra words two labels may share | no | `semantic_rules` |
 | `pages.prose_blocks` | `anywhere` | `anywhere`, `guides_only` | no | `semantic_rules` (15 December 2026: text between a dashboard's blocks goes in a `hint:`) |
+| `pages.block_title_missing` | on | nothing, only off | yes | `semantic_rules` |
 
 The SQL values are the ones SQLFluff 4.4.0, the pinned version, accepts. SQLFluff
 reads compiled SQL, so output from dbt macros and packages is judged too. That
@@ -344,6 +345,7 @@ a `rule`, a `reason`, and one exact target. There are no wildcards.
 | `metrics.*`, `semantic.look_alike_links` | `name`: `<dataset>.<metric>` |
 | `semantic.label_matches_name` | `name`: `<model>.<dimension>` or `<dataset>.<metric>` |
 | `sql.*`, except `sql.line_length` | `path`: the source file |
+| `pages.block_title_missing` | `path`: the page's file |
 
 `reason` is one line of at most 200 characters with no Markdown.
 

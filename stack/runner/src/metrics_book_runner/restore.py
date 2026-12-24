@@ -171,6 +171,7 @@ FUNCTIONS = frozenset(
         "ask_in_search_forget",
         "ask_in_search_reserve",
         "ask_in_search_settle",
+        "ask_in_search_rate",
         "ask_in_search_limit_apply",
         "recent_visit_trim",
         "secret_report_write",

@@ -30,7 +30,8 @@ address and a CSV keep the stored value. Name a value yourself in the same file:
 `value_names: {dim_products.category: {gift_card: Gifts & Cards, tv: TV}}`, one
 name per value of a text or true/false field without a policy tag. Where people call a value
 something else, give the words with the name, `meta_ads: {name: Meta Ads, also_called: [Facebook]}`:
-search finds it by them, and no screen draws them. `get_page` shows names and
+search finds it by them, and no screen draws them. Give words that mean the
+same, not a part of it, and as the name the one a screen already writes. `get_page` shows names and
 ends with "Stored values", the codes to filter by.
 A value's meaning is written once, where the value is made: on the dbt column,
 `meta: {value_descriptions: {shipped: "Every line has left the warehouse."}}`,

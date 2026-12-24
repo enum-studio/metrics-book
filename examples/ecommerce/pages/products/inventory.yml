@@ -11,6 +11,11 @@ sections:
   - title: Stock at period end
     blocks:
       - kpi_tiles:
+          about:
+            - question: How much money is tied up in stock?
+            - question: How much stock is just sitting there not selling?
+            - question: Are many sizes and colours sold out?
+            - question: How many weeks will the stock last?
           query_together: true
           metrics:
             - latest_total_stock_value_at_cost_excl_vat
@@ -21,6 +26,9 @@ sections:
     hint: What the stock on hand cost to buy in on each month's last day. The latest month is as of its last loaded day.
     blocks:
       - trend:
+          about:
+            - question: Is our pile of stock growing or shrinking?
+            - question: How much stock did we hold at the end of each month?
           metrics:
             - latest_total_stock_value_at_cost_excl_vat
           grain: month
@@ -29,11 +37,19 @@ sections:
   - title: Stockouts and estimated lost sales
     blocks:
       - trend:
+          title: Stockouts over time
+          about:
+            - question: How much do we lose in sales by running out of stock?
+            - question: Are we running out of stock more often lately?
           metrics:
             - total_estimated_lost_net_sales_excl_vat
             - number_of_variant_days_out_of_stock
           grain: month
       - table:
+          title: Stockouts by category
+          about:
+            - question: Which categories lose the most sales when they run out?
+            - question: Which categories are sold out most often?
           rows: dim_products_base__variants.product_category
           columns:
             - metric: total_estimated_lost_net_sales_excl_vat
@@ -42,6 +58,10 @@ sections:
   - title: How well stock sells
     blocks:
       - trend:
+          about:
+            - question: Is stock selling faster or slower than before?
+            - question: How much of the stock sells without a markdown?
+            - question: What profit does the money we put into stock earn?
           metrics:
             - sell_through_rate
             - full_price_sell_through_rate

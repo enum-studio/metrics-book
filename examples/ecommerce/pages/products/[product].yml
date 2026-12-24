@@ -19,11 +19,18 @@ sections:
   - title: Sales
     blocks:
       - kpi_tiles:
+          title: Product sales figures
+          about:
+            - question: How much has this product sold?
+            - question: How many orders included this product?
           query_together: true
           metrics:
             - total_net_sales_excl_vat
             - number_of_orders
       - trend:
+          title: Product sales over time
+          about:
+            - question: Is this product selling more or less than it used to?
           metrics:
             - total_net_sales_excl_vat
   - title: Notes and history

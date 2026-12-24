@@ -316,7 +316,17 @@ export default function SearchPage() {
     best === undefined &&
     !named &&
     hits?.some((hit) => hit.kind === "page" || hit.strong === true) !== true;
-  const others = hits?.filter((hit) => hit.id !== best?.id) ?? [];
+  // In All, a chart that shares little is noise beside one that answers. Its
+  // own tab still lists it.
+  const answered =
+    type === undefined &&
+    hits?.some((hit) => hit.kind === "block" && hit.strong === true) === true;
+  const others =
+    hits?.filter(
+      (hit) =>
+        hit.id !== best?.id &&
+        !(answered && hit.kind === "block" && hit.strong !== true),
+    ) ?? [];
   const more = others.filter((hit) => MORE.includes(groupType(hit)));
   // Nothing is folded away from a reader who picked its type, or who has
   // nothing else to read.

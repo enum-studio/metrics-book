@@ -128,11 +128,28 @@ async function held(who: Principal, holdMicroUsd: number) {
   return answer.useId;
 }
 
+/** A call that came back with no usage: settled, and its hold counts as spent. */
+async function unknownCost(who: Principal, holdMicroUsd: number) {
+  await ledger.settle(await held(who, holdMicroUsd), {
+    costMicroUsd: null,
+    outcome: "unavailable",
+    durationMs: 20_000,
+  });
+}
+
+/** Makes what a person holds older than a question can still be running. */
+async function age(who: Principal, seconds: number) {
+  await owner.query(
+    "update ask_in_search_use set at = at - make_interval(secs => $2) where person_id=$1",
+    [who.id, seconds],
+  );
+}
+
 /** Spend that was, written as the owner so it can be at any time. */
 async function spent(who: Principal, microUsd: number, at: string) {
   await owner.query(
-    `insert into ask_in_search_use(at,person_id,provider,model,request_id,hold_micro_usd,cost_micro_usd)
-     values (${at},$1,'anthropic','claude-sonnet-5-6',$2,$3,$3)`,
+    `insert into ask_in_search_use(at,person_id,provider,model,request_id,hold_micro_usd,cost_micro_usd,outcome)
+     values (${at},$1,'anthropic','claude-sonnet-5-6',$2,$3,$3,'found')`,
     [who.id, randomUUID(), microUsd],
   );
 }
@@ -161,7 +178,6 @@ it("starts with USD 1 a day, 10 a month and 2 a month for each person", async ()
 });
 
 it.each([
-  ["person_month", 2_000_000],
   ["project_month", 10_000_000],
   ["project_day", 1_000_000],
 ])(
@@ -169,8 +185,14 @@ it.each([
   async (scope, amount) => {
     for (const other of ["project_day", "project_month", "person_month"])
       await set(other, other === scope ? amount : null);
+    // Eight people, since one person has one question in flight.
     const answers = await Promise.all(
-      Array.from({ length: 8 }, () => reserve(alex, Math.ceil(amount / 3))),
+      Array.from({ length: 8 }, (_, at) =>
+        reserve(
+          { ...alex, id: `ask-many-${String(at)}` },
+          Math.ceil(amount / 3),
+        ),
+      ),
     );
     expect(answers.filter((answer) => "useId" in answer)).toHaveLength(2);
     expect(answers.filter((answer) => "refused" in answer)).toEqual(
@@ -179,6 +201,76 @@ it.each([
     expect(await rows()).toHaveLength(2);
   },
 );
+
+it("lets a person have one question in flight, however many are asked at once", async () => {
+  const answers = await Promise.all(
+    Array.from({ length: 8 }, () => reserve(alex, 100)),
+  );
+  expect(answers.filter((answer) => "useId" in answer)).toHaveLength(1);
+  expect(answers.filter((answer) => "refused" in answer)).toEqual(
+    Array.from({ length: 7 }, () => ({ refused: "in_flight" })),
+  );
+  expect(await rows()).toHaveLength(1);
+  await expect(reserve(sam, 100)).resolves.toHaveProperty("useId");
+
+  const [first] = answers.flatMap((answer) =>
+    "useId" in answer ? [answer.useId] : [],
+  );
+  await ledger.settle(first ?? "", {
+    costMicroUsd: 90,
+    outcome: "none",
+    durationMs: 5,
+  });
+  await expect(reserve(alex, 100)).resolves.toHaveProperty("useId");
+});
+
+it("stops blocking a person when their question is older than its deadline", async () => {
+  // The person's month is the limit under test; the project's day is smaller.
+  await set("project_day", null);
+  await held(alex, 1_900_000);
+  await age(alex, 25);
+  await expect(reserve(alex, 100)).resolves.toEqual({ refused: "in_flight" });
+  await age(alex, 6);
+  // A process that died: nobody waits for it, and its hold still counts.
+  await expect(reserve(alex, 200_000)).resolves.toEqual({
+    refused: "person_month",
+  });
+  await expect(reserve(alex, 100)).resolves.toHaveProperty("useId");
+});
+
+it("holds a person to their limit over several questions", async () => {
+  await set("project_day", null);
+  await unknownCost(alex, 1_500_000);
+  await expect(reserve(alex, 500_001)).resolves.toEqual({
+    refused: "person_month",
+  });
+  await expect(reserve(alex, 500_000)).resolves.toHaveProperty("useId");
+});
+
+it("takes a rating from the person who asked, once their question is settled", async () => {
+  const use = await held(alex, 100);
+  await expect(ledger.rate(use, alex.id, true)).resolves.toBe(false);
+  await ledger.settle(use, {
+    costMicroUsd: 90,
+    outcome: "found",
+    whole: true,
+    durationMs: 5,
+  });
+  await expect(ledger.rate(use, sam.id, false)).resolves.toBe(false);
+  await expect(ledger.rate(randomUUID(), alex.id, false)).resolves.toBe(false);
+  const marked = async () => {
+    const { rows } = await owner.query<{ marked_right: boolean | null }>(
+      "select marked_right from ask_in_search_use where id=$1",
+      [use],
+    );
+    return rows[0]?.marked_right;
+  };
+  await expect(marked()).resolves.toBeNull();
+  await expect(ledger.rate(use, alex.id, true)).resolves.toBe(true);
+  await expect(marked()).resolves.toBe(true);
+  await expect(ledger.rate(use, alex.id, false)).resolves.toBe(true);
+  await expect(marked()).resolves.toBe(false);
+});
 
 it("names the limit that lasts longest", async () => {
   await set("person_month", 0);
@@ -240,7 +332,7 @@ it("counts what was spent since 00:00 UTC against a day, and since the 1st again
     "public.ask_in_search_since(clock_timestamp(),'month') - interval '1 microsecond'";
   await spent(alex, 900_000, day);
   await spent(alex, 1_900_000, month);
-  await expect(reserve(alex, 100_000)).resolves.toHaveProperty("useId");
+  await unknownCost(alex, 100_000);
   await spent(
     alex,
     900_000,
@@ -253,13 +345,8 @@ it("counts what was spent since 00:00 UTC against a day, and since the 1st again
 
 it("keeps the hold of a call that never came back, or reported no usage", async () => {
   await held(alex, 700_000);
-  const unknown = await held(alex, 200_000);
-  await ledger.settle(unknown, {
-    costMicroUsd: null,
-    outcome: "unavailable",
-    durationMs: 30_000,
-  });
-  await expect(reserve(alex, 200_000)).resolves.toEqual({
+  await unknownCost(sam, 200_000);
+  await expect(reserve(sam, 200_000)).resolves.toEqual({
     refused: "project_day",
   });
 });

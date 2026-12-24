@@ -92,8 +92,11 @@ $$;
 --> statement-breakpoint
 -- Checks every limit and holds the most a call can cost, in one transaction.
 -- Calls wait for each other on the project's day row, so together they cannot
--- pass a limit one alone could not. The refusal named is the one that lasts
--- longest.
+-- pass a limit one alone could not. A person has one question in flight: a row
+-- with no outcome, younger than the call's 20 second deadline and a margin for
+-- settling it. An older one is a process that died, and blocks nobody. It is
+-- named before the limits, because what it holds counts against them until it
+-- settles. Of the limits, the one that lasts longest is named.
 CREATE FUNCTION public.ask_in_search_reserve(
   person text, vendor text, asked text, hold bigint, request uuid,
   OUT use_id uuid, OUT refused text
@@ -114,6 +117,10 @@ BEGIN
     WHERE l.scope='project_day' AND l.person_id IS NULL FOR UPDATE;
   IF NOT FOUND THEN refused:='project_day'; RETURN; END IF;
   observed := clock_timestamp();
+  IF EXISTS(SELECT FROM public.ask_in_search_use u WHERE u.person_id=person
+      AND u.at>observed-interval '30 seconds' AND u.outcome IS NULL) THEN
+    refused:='in_flight'; RETURN;
+  END IF;
   month_start := public.ask_in_search_since(observed,'month');
   SELECT l.micro_usd INTO person_limit FROM public.ask_in_search_limit l
     WHERE l.person_id=person;
@@ -157,6 +164,16 @@ BEGIN
     output_tokens=output, cost_micro_usd=cost, outcome=result,
     whole=was_whole, duration_ms=took
   WHERE u.id=held AND u.outcome IS NULL;
+  RETURN FOUND;
+END $$;
+--> statement-breakpoint
+-- The person's Yes or No under an answer: on their own settled row only.
+CREATE FUNCTION public.ask_in_search_rate(held uuid, person text, was_right boolean)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+  IF was_right IS NULL THEN RAISE invalid_parameter_value; END IF;
+  UPDATE public.ask_in_search_use u SET marked_right=was_right
+  WHERE u.id=held AND u.person_id=person AND u.outcome IS NOT NULL;
   RETURN FOUND;
 END $$;
 --> statement-breakpoint
@@ -236,13 +253,15 @@ REVOKE ALL ON FUNCTION public.ask_in_search_since(timestamptz,text),
   public.ask_in_search_search_spent(timestamptz),public.ask_in_search_search_open(),
   public.ask_in_search_reserve(text,text,text,bigint,uuid),
   public.ask_in_search_settle(uuid,text,int,int,int,int,bigint,text,boolean,int),
+  public.ask_in_search_rate(uuid,text,boolean),
   public.ask_in_search_limit_apply(text,text,text,text,uuid,jsonb)
   FROM PUBLIC,api_rw,jobs_rw,backup_reader;
 GRANT EXECUTE ON FUNCTION public.ask_in_search_since(timestamptz,text),
   public.ask_in_search_project_spent(timestamptz),
   public.ask_in_search_search_spent(timestamptz),public.ask_in_search_search_open(),
   public.ask_in_search_reserve(text,text,text,bigint,uuid),
-  public.ask_in_search_settle(uuid,text,int,int,int,int,bigint,text,boolean,int)
+  public.ask_in_search_settle(uuid,text,int,int,int,int,bigint,text,boolean,int),
+  public.ask_in_search_rate(uuid,text,boolean)
   TO api_rw;
 GRANT CREATE ON SCHEMA public TO access_owner;
 ALTER FUNCTION public.ask_in_search_limit_apply(text,text,text,text,uuid,jsonb) OWNER TO access_owner;

@@ -14,6 +14,11 @@ sections:
     hint: Failed orders never reached the customer. Late orders came after the promised day. A status you save shows here and on the order.
     blocks:
       - table:
+          about:
+            - question: Which late or failed orders do I still need to chase?
+            - question: Which parcels never reached the customer?
+            - question: Has anyone already contacted the customer about a late order?
+            - question: How much is each delayed or undelivered order worth?
           rows: fct_orders_base__orders.order
           label: fct_orders_base__orders.order_number
           dataset: ecommerce_operations

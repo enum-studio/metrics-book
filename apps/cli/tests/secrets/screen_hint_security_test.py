@@ -21,6 +21,7 @@ ENTRY = (
 )
 # The vendor generates each of these and lists its last characters.
 CORE_HINTS = {
+    "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
     "GEMINI_API_KEY",
     "GITHUB_REVIEW_TOKEN",

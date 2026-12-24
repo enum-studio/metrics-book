@@ -212,6 +212,7 @@ const deps = {
   },
   alertEditors: { list: unreachable, change: unreachable },
   alertPreview: { preview: unreachable },
+  askLimits: { ownUse: unreachable, get: unreachable, set: unreachable },
   personalAlerts: {
     admit: unreachable,
     recipients: unreachable,
@@ -830,6 +831,8 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/alerts/preview",
   "/api/v1/answers/:id",
   "/api/v1/answers/:id/verify",
+  "/api/v1/ask-in-search/limits",
+  "/api/v1/ask-in-search/use",
   "/api/v1/book",
   "/api/v1/book/areas/:area",
   "/api/v1/brand.schema.json",
@@ -1034,7 +1037,10 @@ describe("every REST endpoint", () => {
     // 154: /api/v1/ops/chain, the newest run of the whole chain and its start.
     // The walk above proves it refuses without a credential, and
     // ops/chain-routes_security_test.ts who may read it and who may start one.
-    expect(paths.size).toBe(154);
+    // 156: the limits of Ask AI and your own use of it. The walk above proves
+    // they refuse without a credential, and
+    // rest/ask-in-search_security_test.ts who may read and change them.
+    expect(paths.size).toBe(156);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1180,6 +1186,7 @@ it("walks every route group mounted by app.ts", () => {
     reportRoutes: "/api/v1/reports",
     alertRoutes: "/api/v1/alerts",
     alertPreviewRoutes: "/api/v1/alerts/preview",
+    askInSearchRoutes: "/api/v1/ask-in-search/use",
     pageRoutes: "/api/v1/shell",
     recordRoutes: "/api/v1/records/:type",
     actionRoutes: "/api/v1/actions/:name",

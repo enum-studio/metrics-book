@@ -3018,6 +3018,7 @@ const ASK_FUNCTIONS = [
   ["ask_in_search_forget", "migrator", true, ["jobs_rw"]],
   ["ask_in_search_limit_apply", "access_owner", true, ["api_rw"]],
   ["ask_in_search_project_spent", "migrator", false, ["api_rw"]],
+  ["ask_in_search_rate", "migrator", true, ["api_rw"]],
   ["ask_in_search_reserve", "migrator", true, ["api_rw"]],
   ["ask_in_search_search_open", "migrator", false, ["api_rw"]],
   ["ask_in_search_search_spent", "migrator", false, ["api_rw"]],

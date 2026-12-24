@@ -133,7 +133,8 @@ async function open(
     truncated: false,
     catalog: { git_sha: "abc", synced_at: "2026-10-30T10:00:00Z" },
   });
-  const key = ["search", "sales", undefined];
+  const type = new URL(path, "http://test").searchParams.get("type");
+  const key = ["search", "sales", type ?? undefined];
   if (data instanceof ApiError) {
     client.setQueryData(key, answer);
     client
@@ -580,3 +581,33 @@ it("keeps saying there is no strong match above a chart that shares little", asy
   expect(text()).toContain("No strong match");
   expect(text()).toContain("Net sales by market");
 });
+
+it.each([
+  ["All", "/search?q=sales", ["On your pages1"], false],
+  ["their own tab", "/search?q=sales&type=block", ["On your pages2"], true],
+])(
+  "lists a weak chart beside one that answers only in %s",
+  async (_, path, listed, shown) => {
+    const block = (at: number, name: string, strong: boolean) => ({
+      kind: "block" as const,
+      id: `block:sales/week/0.${String(at)}-0123456789ab`,
+      name,
+      score: 0.016,
+      summary: "",
+      strong,
+      page: { path: "sales/week", title: "Weekly sales" },
+      aliases: [],
+      from_template: false,
+    });
+    const anchors = [
+      block(0, "Return reasons", true),
+      block(1, "Sales by city", false),
+    ];
+    await open({ ...answer, truncated: false, anchors }, path);
+    await tick();
+    expect(groups()).toEqual(listed);
+    expect(text()).toContain("Return reasons");
+    if (shown) expect(text()).toContain("Sales by city");
+    else expect(text()).not.toContain("Sales by city");
+  },
+);
