@@ -195,8 +195,9 @@ def refuse_the_key_outside_jobs(stack: E2eStack) -> None:
     values = private_values(os.environ)
     holders = set()
     for process in stack.containers():
-        (found,) = json.loads(run(["docker", "inspect", process["ID"]]))
-        if any(v in each for each in found["Config"]["Env"] or [] for v in values):
+        # Its environment, command, labels and mounts.
+        found = run(["docker", "inspect", process["ID"]])
+        if any(json.dumps(value)[1:-1] in found for value in values):
             holders.add(process["Service"])
     assert holders == {"jobs"}
 

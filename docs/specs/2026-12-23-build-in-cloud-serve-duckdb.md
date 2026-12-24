@@ -793,11 +793,11 @@ two passing runs, before and after the change of the copies.
   running job unanswered, and the job monitor took that for a failure. It now asks again, for up
   to 30 seconds. At least 3,800 questions afterwards were all answered.
 - **The whole stack.** `stack/e2e_real/test_real_account.py` passed on 24 December 2026, in
-  Docker on a laptop, with the example at scale 0.1. A chain took 8 minutes and billed
+  Docker on a laptop, with the example at scale 0.1. A chain took 6 to 8 minutes and billed
   6.1 GiB. anfra, which has no route to Google and no key, gave the recorded answer to all
   120 golden questions, and BigQuery billed nothing for them. 110 answers were equal to the last
   decimal. In the other ten an amount differed by less than a millionth of itself. A second chain
-  with other data changed the answers, and a rollback brought the first ones back in 8 seconds.
+  with other data changed the answers, and a rollback brought the first ones back in 7 seconds.
 - A failed test, a rollback, the refusal of a dataset somebody was let into, BigQuery's own
   refusal over `maximum_bytes_billed` and pruning did what D3, D8 and D9 say. A materialized
   view whose base view dbt replaced had the right rows after both runs.
@@ -807,7 +807,8 @@ has no billed number and costs nothing. A cancelled query, one past its deadline
 script that failed or was cancelled after a billed step each have their number at once.
 
 The first test last ran with the side by side copies, but before the test's marts declared
-their types and before the fixes of 24 December. The second ran on all of them.
+their types and before the fixes of 24 December. The second passed twice, the last time on
+commit `0c08bdb9`.
 
 The two tests also found faults that no stand-in had, each fixed with a test. Under a daily
 warehouse limit the first load could not settle, because BigQuery gives a query that failed

@@ -190,6 +190,7 @@ class BigQueryPipeline:
         self.terminal: set[str] = set()
         self.next_sample = 0
         self.unanswered: dict[str, float] = {}
+        self.silent_since: float | None = None
 
     @property
     def environment(self) -> Mapping[str, str]:
@@ -244,8 +245,9 @@ class BigQueryPipeline:
         return job
 
     def _unanswered(self, key: str, error: Exception) -> None:
-        """Lets a lost answer about one job pass, and raises it when none came for too
-        long. Each job has its own byte cap meanwhile."""
+        """Lets a lost answer about one job pass, and raises it when that job, or every
+        job asked about, went unanswered for too long. Each has its own byte cap
+        meanwhile."""
         if not (
             if_transient_error(error)
             # Google's sign-in marks its own passing errors so.
@@ -254,13 +256,16 @@ class BigQueryPipeline:
         ):
             raise error
         now = monotonic()
+        if self.silent_since is None:
+            self.silent_since = now
         if not self.unanswered:
             print(
                 "mbr: BigQuery did not say how a job is doing "
                 f"({type(error).__name__}); asking again",
                 file=sys.stderr,
             )
-        if now - self.unanswered.setdefault(key, now) > PATIENCE_SECONDS:
+        since = min(self.silent_since, self.unanswered.setdefault(key, now))
+        if now - since > PATIENCE_SECONDS:
             raise error
 
     def _pending(self) -> list[Submission]:
@@ -285,6 +290,7 @@ class BigQueryPipeline:
                     complete = False
                     continue
                 self.unanswered.pop(item.key, None)
+                self.silent_since = None
                 if job is None or job.state in ACTIVE_STATES:
                     complete = False
                 if job is None:

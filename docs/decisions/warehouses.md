@@ -15,7 +15,7 @@ This is the evidence for a support claim. The claim, with the heading the site's
 look for, comes with the change of the guides and the site (the spec's phase 6).
 
 Date: 2026-12-24
-Commit: c9dbf46d
+Commit: 0c08bdb9
 
 `stack/e2e_real/test_real_account.py` on a disposable project, in Docker on a laptop, with the
 e-commerce example at scale 0.1.
@@ -24,11 +24,11 @@ e-commerce example at scale 0.1.
 {
   "result": "passed",
   "steps": {
-    "first_chain": {"seconds": 503.2, "billed_bytes": 6547308544},
+    "first_chain": {"seconds": 437.1, "billed_bytes": 6547308544},
     "golden_questions": {"asked": 120, "right": 120, "to_the_last_decimal": 110, "billed_bytes": 0},
-    "second_chain": {"seconds": 381.1, "billed_bytes": 6566182912},
-    "rollback": {"seconds": 7.5, "billed_bytes": 0},
-    "prune": {"seconds": 6.1, "billed_bytes": 0}
+    "second_chain": {"seconds": 358.9, "billed_bytes": 6566182912},
+    "rollback": {"seconds": 6.5, "billed_bytes": 0},
+    "prune": {"seconds": 4.9, "billed_bytes": 0}
   }
 }
 ```

@@ -570,8 +570,7 @@ def test_a_table_a_failed_selection_wrote_may_hold_any_tag(
 
 # Another branch once its own table is there, which only the SQL that ran shows.
 LOOKS_FOR_ITSELF = """\
-{{ config(materialized="table") }}
-select order_id, net_sales_excl_vat_eur,
+select {{ day }}
 {% if adapter.get_relation(this.database, this.schema, this.identifier) is none %}
 order_id
 {% else %}
@@ -582,23 +581,34 @@ from {{ ref("stg_orders") }}
 BY_YEAR = """\
 {{ config(materialized="incremental", incremental_strategy="microbatch",
     event_time="day", begin="2026-01-01", batch_size="year") }}
-select net_sales_excl_vat_eur, date '2026-12-21' as day from {{ ref("stg_orders") }}
 """
+DAY = "date '2026-12-21' as day,"
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
-@pytest.mark.parametrize("why", ["a microbatch model beside it", "a selection"])
+@pytest.mark.parametrize("why", ["a microbatch model beside it", "a selection", "own"])
 def test_a_mart_is_judged_on_the_sql_that_ran_though_dbt_compiles_again(
     chained: Project, runs: Runs, why: str
 ) -> None:
     declare(chained, CLEAR)
     marts = chained.root / "transform/models/marts"
-    (marts / "marts.yml").unlink()
-    (marts / "fct_orders.sql").write_text(LOOKS_FOR_ITSELF)
-    if why == "a selection":
-        chosen = {"select": "fct_orders stg_orders"}
+    chosen = {"select": "fct_first stg_orders"} if why == "a selection" else {}
+    looks = LOOKS_FOR_ITSELF.replace("{{ day }}", DAY)
+    if why == "own":
+        # dbt keeps none of the SQL it ran for it, so the check locks what it may hold.
+        (marts / "fct_first.sql").write_text(BY_YEAR + looks)
     else:
-        chosen = {}
-        (marts / "fct_orders__by_year.sql").write_text(BY_YEAR)
+        (marts / "fct_first.sql").write_text(
+            '{{ config(materialized="table") }}\n' + looks
+        )
+    if why == "a microbatch model beside it":
+        (marts / "fct_by_year.sql").write_text(
+            BY_YEAR + f"select {DAY} 1 as one from {{{{ ref('stg_orders') }}}}"
+        )
+    # No served run has this mart, so its first build finds no table.
     flags = flagged(runs, chain(chained, **chosen))
-    assert flags["dbt_column:fct_orders.contact"] == ["pii"]
+    # An undeclared column of SQL nobody has takes every tag there is.
+    every = ["health", "pii", "salary"]
+    expected = every if why == "own" else ["pii"]
+    assert flags["dbt_column:fct_first.contact"] == expected
+    assert not any(id.startswith("dbt_column:fct_by_year.") for id in flags)

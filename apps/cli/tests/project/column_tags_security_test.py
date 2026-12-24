@@ -511,6 +511,27 @@ def test_a_model_branching_on_production_state_is_untraced(branch: str) -> None:
     assert gaps(found) == {("dim.id", "pii")}
 
 
+@pytest.mark.parametrize(
+    ("raw", "left_out", "known"),
+    [
+        ("{% if load_relation(this) is none %}, email{% endif %}", True, False),
+        ("{% if load_relation(this) is none %}, email{% endif %}", False, True),
+        ("", True, True),
+    ],
+)
+def test_a_model_whose_sql_dbt_left_out_is_traced_only_without_other_jinja(
+    raw: str, left_out: bool, known: bool
+) -> None:
+    """Compiled after its first build, it shows a branch that build did not take."""
+    raw = "{{ config(materialized='incremental') }} select id " + raw + f" from {SRC}"
+    dim = model("dim", [SOURCE], raw, column("id"))
+    dim["compiled_code"] = f"select id from {REL}"
+    dim["sql_left_out"] = left_out
+
+    found = gaps(manifest({"model.t.dim": dim}))
+    assert found == (set() if known else {("dim.id", "pii"), ("dim.*", "pii")})
+
+
 def test_a_model_without_production_branches_is_traced() -> None:
     """A hook's macro runs beside the query, so its env_var changes no column;
     config() and the words inside a string are left out too."""

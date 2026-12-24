@@ -245,6 +245,24 @@ def production_branch(model: Artifact, manifest: Artifact) -> str:
     )
 
 
+# The key the runner sets on a model whose SQL the build did not leave.
+SQL_LEFT_OUT = "sql_left_out"
+
+
+def unknown_branch(model: Artifact, manifest: Artifact) -> str:
+    """Why the SQL of a model may not be what its build ran: dbt leaves the SQL of a
+    microbatch model out, and compiled again, any Jinja but `ref`, `source` and
+    `config` may answer another way. Empty for every other model."""
+    if not model.get(SQL_LEFT_OUT) or model_sql(
+        {**model, "compiled_code": None}, manifest
+    ):
+        return ""
+    return (
+        "its SQL holds Jinja, and dbt does not keep the SQL it ran for a microbatch "
+        "model, so that SQL may have read other columns"
+    )
+
+
 # A hook a model may run without becoming untraced: a grant on the model
 # itself, which changes who reads it and no value in it.
 _GRANT = re.compile(
@@ -744,7 +762,7 @@ def trace_lineage(
             )
             reads += run.relations
             unlisted_reads.update(run.undeclared)
-        branch = production_branch(model, manifest)
+        branch = production_branch(model, manifest) or unknown_branch(model, manifest)
         hooked = hook_reason(model, manifest, everywhere)
         if sql is None or branch or hooked:
             reason = (

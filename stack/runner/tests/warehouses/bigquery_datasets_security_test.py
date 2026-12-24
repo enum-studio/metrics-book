@@ -338,6 +338,8 @@ def test_a_stop_cancels_the_copies_that_run(
     add_run(warehouse, RUN)
     warehouse.cloud.polls_until_done = 10_000
     monkeypatch.setattr(bigquery, "COPY_POLL_SECONDS", 0.01)
+    # The deadline of a copy, which cancels it too, is out of reach.
+    monkeypatch.setattr(bigquery, "monotonic", lambda: 0.0)
 
     def stop_once_all_run(*_: Any) -> None:
         while len(warehouse.cloud.sent("POST", "/jobs")) < warehouse.threads:

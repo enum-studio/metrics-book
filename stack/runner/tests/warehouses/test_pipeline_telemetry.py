@@ -337,7 +337,7 @@ def test_one_lost_answer_does_not_end_a_load(
         assert capsys.readouterr().err.count("offline") == 0
 
         # An answer starts the count again: two hiccups far apart are not one.
-        now = [0.0]
+        now = [1e9]
         monkeypatch.setattr(bigquery_pipeline, "monotonic", lambda: now[0])
         running = bigquery.LoadJob.from_api_repr(
             {**job.to_api_repr(), "status": {"state": "RUNNING"}}, client
@@ -348,6 +348,7 @@ def test_one_lost_answer_does_not_end_a_load(
             assert not meter.observe(final=False).settled
             now[0] += bigquery_pipeline.PATIENCE_SECONDS
         meter.unanswered.clear()
+        meter.silent_since = None
 
         # Nothing for too long, or an answer that is no hiccup, still ends it.
         answers[:] = [error, error]
@@ -358,6 +359,36 @@ def test_one_lost_answer_does_not_end_a_load(
         answers[:] = [Forbidden("offline")]
         with pytest.raises(Forbidden):
             meter.observe(final=False)
+
+
+@pytest.mark.parametrize(("pending", "every"), [(1, None), (20, None), (1, 3)])
+def test_a_silent_bigquery_ends_the_load_however_many_jobs_wait(
+    monkeypatch: pytest.MonkeyPatch, pending: int, every: int | None
+) -> None:
+    """Each question uses up a sample, so the jobs are asked in turn."""
+    now = [0.0]
+    monkeypatch.setattr(bigquery_pipeline, "monotonic", lambda: now[0])
+
+    def details(name: str, *, timeout: float, **_: Any) -> Any:
+        now[0] += timeout
+        raise ReadTimeout("offline")
+
+    def submitted() -> list[Submission]:
+        count = pending + (int(now[0]) // every if every else 0)
+        return [Submission(f"{i}", "offline", LOCATION, None) for i in range(count)]
+
+    with bigquery.Client(
+        project="offline", credentials=AnonymousCredentials()
+    ) as client:
+        monkeypatch.setattr(client, "get_job", details)
+        meter = bigquery_pipeline.BigQueryPipeline(
+            lambda: client, "offline", LOCATION, INVOCATION, 100, submitted
+        )
+        with pytest.raises(ReadTimeout):
+            while now[0] < 60:
+                meter.observe(final=False)
+                now[0] += 1
+    assert now[0] < 60
 
 
 def test_snowflake_missing_receipt_requires_exact_marker_and_terminal_status() -> None:

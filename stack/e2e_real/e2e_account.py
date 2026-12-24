@@ -101,8 +101,13 @@ class Account:
                     self.client.cancel_job(job.job_id, location=job.location)
                 except Exception as error:
                     failed.append(f"a running job ({type(error).__name__})")
-        names = []
-        for name in sorted(self.datasets()):
+        names: list[str] = []
+        try:
+            there = sorted(self.datasets())
+        except Exception as error:
+            there = []
+            failed.append(f"the list of datasets ({type(error).__name__})")
+        for name in there:
             try:
                 if self._is_ours(name):
                     names.append(name)

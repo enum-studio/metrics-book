@@ -14,7 +14,7 @@ import logging
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
 from threading import Event, Lock
@@ -352,7 +352,9 @@ class GoogleBigQueryDriver:
             job = taken
         while not job.done(timeout=self.job_timeout_seconds, retry=self.retry):
             if stopped():
-                job.cancel(timeout=COPY_CANCEL_SECONDS, retry=None)
+                # What stopped the run is the error to show, not a cancel that failed.
+                with suppress(Exception):
+                    job.cancel(timeout=COPY_CANCEL_SECONDS, retry=None)
                 return
             if monotonic() >= deadline:
                 job.cancel(timeout=self.job_timeout_seconds, retry=self.retry)

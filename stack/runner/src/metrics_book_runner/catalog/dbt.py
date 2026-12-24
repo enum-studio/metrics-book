@@ -28,6 +28,7 @@ from metrics_book.column_lineage import (
     column_edges,
 )
 from metrics_book.dbt_profile import write_profile
+from metrics_book.project.column_tags import SQL_LEFT_OUT
 from metrics_book.project.labels import meta_labels
 from metrics_book.project.profile_settings import (
     column_profile,
@@ -212,7 +213,7 @@ def generate_artifacts(
         # Most of a project's nodes, and only the public demo publishes their
         # SQL (model_sql.py). They stay in the manifest, uncompiled.
         argv.append(GENERIC_TESTS)
-    ran: dict[str, str] = {}
+    ran: dict[str, str | None] = {}
     if (
         built is not None
         and built[0] == context.git_sha
@@ -235,8 +236,9 @@ def generate_artifacts(
             same = (
                 metadata.get("adapter_type") == context.warehouse.dbt_target()["type"]
             )
-            if same and not failed and (partial or _leaves_out_sql(manifest)):
-                ran = _model_sql(manifest)
+            left = _model_sql(manifest)
+            if same and not failed and (partial or None in left.values()):
+                ran = left
             elif same:
                 if failed:
                     # dbt leaves the key out of a model it skipped. One it
@@ -270,37 +272,31 @@ def generate_artifacts(
         _put_back(out_dir, ran)
 
 
-def _leaves_out_sql(manifest: Mapping[str, object]) -> bool:
-    """Whether a build's manifest lacks the SQL of a microbatch model: dbt compiles
-    one for each batch, and writes none of them on the model."""
+def _model_sql(manifest: Mapping[str, object]) -> dict[str, str | None]:
+    """The SQL a build ran for each model it left it for, by unique id. None for a
+    microbatch model: dbt compiles one SQL for each batch, and keeps none of them."""
     nodes = manifest["nodes"]
     assert isinstance(nodes, dict)
-    return any(
-        node["resource_type"] == "model"
-        and node["config"].get("incremental_strategy") == "microbatch"
-        and node.get("compiled_code") is None
-        for node in nodes.values()
-    )
-
-
-def _model_sql(manifest: Mapping[str, object]) -> dict[str, str]:
-    """The SQL a build ran for each model it left it for, by unique id."""
-    nodes = manifest["nodes"]
-    assert isinstance(nodes, dict)
+    models = {id: n for id, n in nodes.items() if n["resource_type"] == "model"}
     return {
-        id: node["compiled_code"]
-        for id, node in nodes.items()
-        if node["resource_type"] == "model"
-        and isinstance(node.get("compiled_code"), str)
+        id: node.get("compiled_code")
+        for id, node in models.items()
+        if isinstance(node.get("compiled_code"), str)
+        or node["config"].get("incremental_strategy") == "microbatch"
     }
 
 
-def _put_back(out_dir: Path, ran: Mapping[str, str]) -> None:
-    """Gives each model of the manifest dbt just wrote the SQL its build ran."""
+def _put_back(out_dir: Path, ran: Mapping[str, str | None]) -> None:
+    """Gives each model of the manifest dbt just wrote the SQL its build ran, and marks
+    each one whose SQL is not known."""
     manifest = read_json(out_dir / MANIFEST)
     nodes = fields(manifest, {"nodes": dict})["nodes"]
     for id, sql in ran.items():
-        if id in nodes:
+        if id not in nodes:
+            continue
+        if sql is None:
+            nodes[id][SQL_LEFT_OUT] = True
+        else:
             nodes[id]["compiled_code"] = sql
     whole = out_dir / f"{MANIFEST}.ran"
     with whole.open("x") as output:

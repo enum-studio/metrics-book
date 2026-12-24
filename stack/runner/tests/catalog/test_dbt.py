@@ -1557,6 +1557,8 @@ def test_the_sql_dbt_leaves_out_of_a_microbatch_model_is_compiled_anew(
     # policy tag check reads it, and compiled again it may take another branch.
     assert described["model.beside"]["compiled_code"] == "select email as contact"
     assert (described["model.fct"].get("compiled_code") == "compiled anew") is anew
+    # And says so, for the policy tag check cannot know that it is what ran.
+    assert described["model.fct"].get("sql_left_out", False) is anew
 
 
 GENERIC_ORDER_TESTS = """
