@@ -27,7 +27,8 @@ import { STANDARD_LAYOUT } from "../test-layouts";
  */
 /** With #long, the first tile is a north star with a value of many digits. */
 const LONG = location.hash === "#long";
-const TODAY = new Date().toISOString().slice(0, 10);
+// Fixed there, so its period has complete days to compare on any date.
+const TODAY = LONG ? "2026-11-24" : new Date().toISOString().slice(0, 10);
 const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const SHELL: Shell = {
   days: DAYS,

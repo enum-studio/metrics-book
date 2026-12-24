@@ -122,6 +122,49 @@ it("makes a north star's long value smaller in a narrow tile, and cuts it in non
   expect(narrower.size).toBeLessThan(narrow.size);
 }, 30_000);
 
+it("keeps a change inside its tile at every width, broken only between its parts", async () => {
+  if (!browser || !vite) throw new Error("No browser");
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 900 },
+  });
+  await page.goto(`${vite.origin}${path}#long`);
+  const tile = page.locator("[data-kpi-tile][data-hero]");
+  await tile.locator("[data-kpi-until]").first().waitFor();
+  const at = (width: number) =>
+    tile.evaluate((element, px) => {
+      if (!(element instanceof HTMLElement)) throw new Error("No tile");
+      element.style.flex = "none";
+      element.style.width = `${String(px)}px`;
+      const change = element.querySelector("[data-kpi-change]");
+      if (change === null) throw new Error("No change");
+      const style = getComputedStyle(element);
+      // The verdict is for a screen reader only.
+      const parts = [
+        ...change.querySelectorAll(":scope > :not([data-kpi-verdict])"),
+      ];
+      return {
+        past:
+          change.getBoundingClientRect().right -
+          (element.getBoundingClientRect().right -
+            Number.parseFloat(style.paddingRight) -
+            Number.parseFloat(style.borderRightWidth)),
+        lines: new Set(
+          parts.map((part) => Math.round(part.getBoundingClientRect().top)),
+        ).size,
+        // One box a part: no part is broken over two lines.
+        whole: parts.every((part) => part.getClientRects().length === 1),
+      };
+    }, width);
+  expect(await at(600)).toMatchObject({ lines: 1, whole: true });
+  // Wider than the 12rem where a tile's value steps down.
+  for (const width of [240, 226, 210]) {
+    const shown = await at(width);
+    expect(shown.past).toBeLessThanOrEqual(0.5);
+    expect(shown.whole).toBe(true);
+  }
+  expect((await at(226)).lines).toBeGreaterThan(1);
+}, 30_000);
+
 it.each([1280, 375])(
   "opens a page from a tile's number and keeps the tile's size in a window %i px wide",
   async (width) => {
