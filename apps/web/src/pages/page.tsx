@@ -7,6 +7,7 @@ import { ApiError } from "../api/client";
 import { ErrorState, Loading, RefusalState } from "../shell/states";
 import { useRecordVisit } from "../home/record-visit";
 import { meQuery, useShownTheme } from "../shell/theme";
+import { useBlockArrival } from "./arrival";
 import { BLOCKS } from "./blocks";
 import { inputsOf } from "./blocks/types";
 import { figureFilters, periodWords } from "./blocks/guide/value";
@@ -98,6 +99,7 @@ export default function PageScreen() {
   const { _splat: path = "" } = route.useParams();
   const shell = useQuery(shellQuery);
   const page = useQuery(pageQuery(path));
+  useBlockArrival(page.data?.block_keys);
   const parameter = page.data?.parameter ?? null;
   const choosing = noEntity(parameter);
   useRecordVisit("page", path, page.isSuccess && !choosing);

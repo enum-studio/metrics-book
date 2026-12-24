@@ -13393,6 +13393,11 @@ not know exists.
   and `about` from that cut view only (`services/page-markdown-words.ts`). Where
   a project marks a block documentation section `required`, a reader who sees a
   block with no words can tell that something was cut from it.
+- **A block's key is of the view served.** A key is a hash of what the block
+  names, so a key of the whole block would let a reader test guesses about a
+  hidden metric. A search hit and the page answer's `block_keys` both hash the
+  cut block (`addressKey`), and a reader's key does not change when only the
+  hidden part does.
 - **A press names only what the reader is offered.** A question's `opens:`
   names a table split. It is part of the block's words, so a trimmed block,
   paper, a preview and a script get none. Search and the Markdown say it only
