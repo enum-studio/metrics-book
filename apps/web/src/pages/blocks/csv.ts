@@ -23,6 +23,30 @@ function cell(value: unknown) {
     : written;
 }
 
+/**
+ * A written CSV with one empty column for each sentence, which heads it: how a
+ * file says what it does not hold (D17), with every line as wide as its
+ * headings and no line added for a reader to take as data.
+ */
+export function csvWithNotes(text: string, notes: readonly string[]) {
+  if (notes.length === 0) return text;
+  // A line break inside quotes is part of a cell, not the end of a line.
+  let quoted = false;
+  let headed = false;
+  return (text.endsWith("\n") ? text : `${text}\r\n`).replace(
+    /"|\r?\n/gu,
+    (found) => {
+      if (found === '"') quoted = !quoted;
+      if (found === '"' || quoted) return found;
+      const added = headed
+        ? ",".repeat(notes.length)
+        : notes.map((note) => `,${cell(note)}`).join("");
+      headed = true;
+      return added + found;
+    },
+  );
+}
+
 /** Lines of cells as a CSV file, the first of them its headings. */
 export const csvText = (lines: readonly (readonly unknown[])[]) =>
   lines.map((line) => `${line.map(cell).join(",")}\r\n`).join("");

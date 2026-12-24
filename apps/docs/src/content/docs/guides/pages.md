@@ -680,7 +680,7 @@ A table can show, beside its numbers, facts that only an [app with its own backe
 ```
 
 - The table is read first and stands without the app. The person's browser then asks the app for the keys of the rows shown.
-- A live column has no sort, filter, total or comparison. It is not in a CSV, the Markdown export, `get_page`, a PDF or a scheduled message.
+- A live column has no sort, filter, total or comparison. It is not in a CSV, the Markdown export, `get_page`, a PDF or a scheduled message. A CSV, the Markdown export, `get_page` and a PDF say which app's columns are missing: a table's CSV in the heading of an empty column after its own, the CSV of tiles in a line after them.
 - Who lacks the app's permission sees the table without it. So do an assistant, an API key, a demo visitor and an admin viewing as someone.
 - The table keeps at least one metric column. A table with `draw` takes live columns as any table, and its drawing gets them in its data. A table with a list of `rows` takes none yet, and neither do drawn tiles, a chart or a header.
 

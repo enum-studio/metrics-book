@@ -1,4 +1,5 @@
 import { PictureChoice } from "../block-image";
+import { csvWithNotes } from "../csv";
 import { DownloadCsv, DownloadText } from "../download-csv";
 import { NoValue } from "../no-value";
 import { Select } from "../../../shell/page";
@@ -899,14 +900,16 @@ function SplitTable({
   // A drawing reads its rows' file as a link: written once for an answer,
   // not again on every render of the table.
   const answered = answer.data;
+  // One string, so that an answer's CSV is written again only when it changes.
+  const unsaid = liveColumns.missing.join("\n");
   const drawnCsv = useMemo(
     () =>
       script === undefined || answered === undefined
         ? undefined
         : typeof answered.csv === "string"
           ? answered.csv
-          : `data:text/csv;charset=utf-8,${encodeURIComponent(tableCsv(answered))}`,
-    [script, answered],
+          : `data:text/csv;charset=utf-8,${encodeURIComponent(csvWithNotes(tableCsv(answered), unsaid === "" ? [] : unsaid.split("\n")))}`,
+    [script, answered, unsaid],
   );
   if (error instanceof TableJoinError)
     return without(
@@ -2529,7 +2532,9 @@ function SplitTable({
       stale !== undefined ? (
       <DownloadText
         name={`${label(text(inputs.rows))}.csv`}
-        text={() => tableCsv(answer.data, openedCsv)}
+        text={() =>
+          csvWithNotes(tableCsv(answer.data, openedCsv), liveColumns.missing)
+        }
         waits={
           stale !== undefined ||
           (openedCsv !== undefined &&
@@ -2537,7 +2542,12 @@ function SplitTable({
         }
       />
     ) : (
-      <DownloadCsv csv={answer.data.csv} />
+      <DownloadCsv
+        csv={answer.data.csv}
+        name={`${label(text(inputs.rows))}.csv`}
+        // A picture's hidden link stays the server's.
+        notes={preview === undefined ? liveColumns.missing : []}
+      />
     );
   const view = (whole: boolean) => {
     // A phone has room for one row of these, with the first action in it.

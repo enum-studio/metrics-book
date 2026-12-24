@@ -61,6 +61,8 @@ async function show({
   masked,
   key = "shop.name",
   expires = 0,
+  types = {},
+  csv = null,
   rows = [
     { "shop.name": "A-1", sales: 20 },
     { "shop.name": null, sales: 10 },
@@ -73,6 +75,9 @@ async function show({
   key?: string;
   /** When the token ends, in seconds; a token long gone is asked for again. */
   expires?: number;
+  types?: Record<string, string>;
+  /** The api's own file of the rows; without one the browser writes it. */
+  csv?: string | null;
   rows?: Record<string, string | number | null>[];
 }) {
   vi.stubGlobal("fetch", app);
@@ -93,10 +98,10 @@ async function show({
       {
         rows,
         key,
-        types: {},
+        types,
         data: { columns: [], rows: [] },
         formats: {},
-        csv: null,
+        csv,
         capped: false,
         ...(masked && { masked }),
       },
@@ -264,6 +269,53 @@ it("offers no sort by a live column and leaves it out of the CSV", async () => {
     expect(head.getAttribute("aria-sort")).toBeNull();
   }
   expect(await csvWritten()).not.toContain("On order");
+});
+
+const NOT_HERE = "Live columns from Purchasing are not in this file.";
+
+it("says in the CSV the browser writes that the live columns are not in it", async () => {
+  await show({
+    app: answered({ rows: { "A-1": { units: 3 } } }),
+    types: { "shop.name": "string", sales: "number" },
+  });
+  const [head, ...lines] = (await csvWritten())?.split("\r\n") ?? [];
+  expect(head?.endsWith(`,sales,${NOT_HERE}`)).toBe(true);
+  expect(lines).toEqual(["A-1,20,", ",10,", ""]);
+});
+
+it("says it in the api's own CSV too, from the same request", async () => {
+  await show({
+    app: answered({ rows: {} }),
+    csv: "/api/v1/query-results/r1.csv",
+  });
+  const got = vi.spyOn(api, "GET").mockImplementation((() =>
+    Promise.resolve({
+      data: new TextEncoder().encode('name,sales\r\n"A\r\n1",20\r\n').buffer,
+      response: new Response(),
+    })) as never);
+  let file: Blob | undefined;
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    file = blob instanceof Blob ? blob : undefined;
+    return "blob:test";
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    () => undefined,
+  );
+  act(() => {
+    document.querySelector<HTMLButtonElement>("[data-download]")?.click();
+  });
+  act(() => {
+    document.querySelector<HTMLButtonElement>("button[data-csv]")?.click();
+  });
+  await vi.waitFor(() => {
+    expect(file).toBeDefined();
+  });
+  expect(await file?.text()).toBe(`name,sales,${NOT_HERE}\r\n"A\r\n1",20,\r\n`);
+  expect(got).toHaveBeenCalledWith(
+    "/api/v1/query-results/{id}.csv",
+    expect.objectContaining({ params: { path: { id: "r1" } } }),
+  );
 });
 
 it("asks the app again when a send from the page ends", async () => {
