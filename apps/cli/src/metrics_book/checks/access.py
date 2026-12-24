@@ -515,6 +515,64 @@ def _reserved_role(
     )
 
 
+ASK_POLICY = """\
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: ask_in_search
+  version: default
+  rules:
+    - actions: [use]
+      effect: EFFECT_ALLOW
+      roles: [admin]
+      condition:
+        match:
+          expr: P.attr.principal_kind == "person"
+"""
+
+
+def _ask_policy_findings(root: Path) -> list[dict[str, object]]:
+    """Ask AI turned on with no policy that lets anyone use it."""
+    try:
+        stack = parse_yaml(str(root / "stack.yml"), (root / "stack.yml").read_text())
+        if not isinstance(stack, dict) or "ask_in_search" not in stack:
+            return []
+        for path in sorted((root / "access/policies").rglob("*")):
+            if not path.is_file() or path.suffix not in (".yaml", ".yml", ".json"):
+                continue
+            document = parse_yaml(str(path), path.read_text())
+            policy = document.get("resourcePolicy") if document else None
+            if (
+                isinstance(policy, dict)
+                and policy.get("resource") == "ask_in_search"
+                and any(
+                    isinstance(rule, dict)
+                    and rule.get("effect") == "EFFECT_ALLOW"
+                    and "use" in (rule.get("actions") or [])
+                    for rule in policy.get("rules") or []
+                )
+            ):
+                return []
+    except (ProjectError, OSError, ValueError, RecursionError):
+        # The checks of the files themselves say what is wrong with them.
+        return []
+    rule = "Ask AI in search is on, and no policy lets anyone use it"
+    return [
+        dict(
+            file=str(root / "stack.yml"),
+            line=0,
+            what=rule,
+            code="access_ask_policy",
+            field="ask_in_search",
+            value="no policy",
+            rule=rule,
+            suggestion=(
+                "Add access/policies/ask_in_search.yaml, with the roles that "
+                "may ask:\n" + ASK_POLICY
+            ),
+        )
+    ]
+
+
 def check_admin_guard(root: Path) -> list[dict[str, object]]:
     policies = root / "access/policies"
     admin_policies = []
@@ -656,7 +714,7 @@ def check_admin_guard(root: Path) -> list[dict[str, object]]:
                 ),
             )
         ]
-    return []
+    return _ask_policy_findings(root)
 
 
 def main() -> int:

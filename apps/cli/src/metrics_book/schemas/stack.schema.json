@@ -436,7 +436,7 @@
       }
     },
     "ask_in_search": {
-      "description": "Turns on Ask AI in search and its spending limits, which also cover search embeddings. Without it there are no limits and nothing of Ask AI is served. The limits themselves are set with mb ask limits or in the app, never here.",
+      "description": "Turns on Ask AI in search and its spending limits, which also cover search embeddings. Without it there are no limits and nothing of Ask AI is served. Nobody may ask until an access policy for ask_in_search allows use. The limits themselves are set with mb ask limits or in the app, never here.",
       "type": "object",
       "required": ["provider", "model"],
       "additionalProperties": false,

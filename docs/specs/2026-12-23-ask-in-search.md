@@ -417,8 +417,9 @@ call them supported before that.
 
 **The key is the operator's own.** It is declared in `core.yml`, and only its name
 is in the project (rule 12). Only the chosen provider's key reaches the api
-container. An `only_when` in `core.yml` needs every condition to hold today. The
-two shared keys need "search or Ask AI uses this provider".
+container. An `only_when` in `core.yml` needs every condition to hold. The two shared
+keys also have an `also_when` for the api alone: Ask AI uses this provider. So
+`jobs` never starts with a key that only Ask AI uses.
 
 **The call** goes through the guarded fetcher to the one host, in one try, with no
 redirect and at most 2,000 output tokens. It joins the named exceptions of
@@ -470,6 +471,9 @@ matters only near a limit and for questions asked at the same moment.
   kind, cost, purpose and request id. Never the question's text.
 - The core also fixes 5 questions per person a minute and 500 characters a
   question.
+- **One question in flight per person,** held by the database: the reserve
+  refuses while the person has a row with no outcome that is younger than 30
+  seconds, the call's deadline and a margin.
 
 **The project limit covers all AI spend,** Ask AI and the search embeddings in
 `embedding_usage`. When it is reached, Ask AI stops and search matches on words.
