@@ -443,7 +443,7 @@ describe("a send that is continued", () => {
     );
     expect(rows.map(({ id }) => id)).toEqual([first, second, third]);
     expect(rows[0]?.grants).toBe(3);
-    expect(rows[0]?.after).not.toHaveProperty("continues");
+    expect(rows[0]?.after ?? {}).not.toHaveProperty("continues");
     expect(rows[1]?.after).toMatchObject({
       continues: { send: first, first },
     });
@@ -628,7 +628,7 @@ describe("a Continue is refused", () => {
   });
 
   it("where a value is another one or a role is gone", async () => {
-    const cookie = await person();
+    const cookie = await person("no_permissions");
     const id = await stopped(cookie);
     const { id: who } = await body(
       await from(built.rest, "/api/v1/whoami", { headers: { cookie } }),
@@ -639,11 +639,12 @@ describe("a Continue is refused", () => {
         [who, roles, JSON.stringify(attributes)],
       );
     // One role the action does not ask for: they still may press it, and not continue.
+    const all = ["buyer", "viewer", "no_permissions"];
     for (const [roles, attributes] of [
-      [["buyer", "viewer"], { markets: ["SE"] }],
+      [all, { markets: ["SE"] }],
       // One market more is refused as well: it is not what the first send was asked with.
-      [["buyer", "viewer"], { markets: ["DK", "SE"] }],
-      [["buyer"], { markets: ["DK"] }],
+      [all, { markets: ["DK", "SE"] }],
+      [["buyer", "viewer"], { markets: ["DK"] }],
     ] as const) {
       await holds([...roles], attributes);
       expect(await refused(await go(cookie, id))).toEqual(not("access"));
@@ -651,10 +652,12 @@ describe("a Continue is refused", () => {
       expect(await read(cookie, id)).not.toHaveProperty("continue_until");
       expect(await line(cookie, id)).not.toHaveProperty("continue_until");
     }
-    // Without the action's own role it is refused as any press of it is.
-    await holds(["viewer"], { markets: ["DK"] });
-    expect([403, 404]).toContain((await go(cookie, id)).status);
-    await holds(["buyer", "viewer"], { markets: ["DK"] });
+    // Without the action's own role, or the one that reads the row, as any press of it is.
+    for (const role of ["viewer", "buyer"]) {
+      await holds([role], { markets: ["DK"] });
+      expect([403, 404], role).toContain((await go(cookie, id)).status);
+    }
+    await holds(all, { markets: ["DK"] });
     await continued(cookie, id);
   });
 
@@ -767,7 +770,9 @@ describe("a Continue is refused", () => {
     expect([await sends(), await held()]).toEqual([1, { states: 1, rows: 1 }]);
     // Its words may change: a label is not what it does.
     const words = serve([{ ...launch, label: "Put in the shop" }, pay]);
-    const { row: shown } = await asked(cookie, id);
+    const { row: shown } = (await body(
+      await go(cookie, id, {}, "?dry_run=true", words),
+    )) as unknown as Asked;
     expect(
       (await go(cookie, id, { row_digest: shown.digest }, "", words)).status,
     ).toBe(202);
