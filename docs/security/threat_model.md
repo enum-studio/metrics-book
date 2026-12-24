@@ -15471,7 +15471,10 @@ Residual risks:
 - A page open at the pause. The shell takes the frame away when a token or a read is refused
   with `apps.paused`, and reads the menu before it answers `records`, `open` or `action`, for an
   action again after the person confirms. So nothing of the project is read, opened or sent
-  through the shell after the pause. Calls that do not read the menu (`sent`, `can`, `title`,
+  through the shell after the pause. Once the api or the menu has said paused or gone, the tab
+  draws no frame of the app until it has read the menu again, so a failed read leaves it closed.
+  A view is stopped by a paused answer or a `404`; a `403` on its token is a lost permission and
+  reads the page again. Calls that do not read the menu (`sent`, `can`, `title`,
   `path`, `notice`, `unsaved`) are answered until the shell learns of it, `sent` with where the
   person's own send stands. A page that makes no call which tells the shell can stay on screen
   until the tab reads its menu again. It can talk to its own backend on Metrics Book's word for

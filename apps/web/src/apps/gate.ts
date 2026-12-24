@@ -2,15 +2,49 @@
  * What stops the page of a paused app. The api refuses its token and its
  * reads, but a page that is open keeps its port and may never ask for either.
  * So the shell reads the menu before it answers for itself, and once the app
- * is paused or gone, the frame's port and the frame end.
+ * is paused or gone, the frame's port and the frame end. No frame of the app
+ * is drawn again until the menu has been read since.
  */
+import type { QueryClient } from "@tanstack/react-query";
 import { api, ApiError, read } from "../api/client";
+import { shellQueryKey } from "../pages/shell-key";
 import { CallRefused } from "./bridge";
 
 /** The api's code for what a paused app asks. */
 export const APP_PAUSED = "apps.paused";
 
 export type Stopped = "paused" | "gone";
+
+type Heard = { why: Stopped; reads: number; failures: number };
+
+/** Outlives the page that heard it: coming back to the app draws nothing. */
+const heard = new WeakMap<QueryClient, Map<string, Heard>>();
+
+const menuReads = (client: QueryClient) => {
+  const state = client.getQueryState(shellQueryKey);
+  return {
+    reads: state?.dataUpdateCount ?? 0,
+    failures: state?.errorUpdateCount ?? 0,
+  };
+};
+
+/** Remembers that the api or the menu said the app is paused or gone. */
+export function holdStopped(client: QueryClient, name: string, why: Stopped) {
+  const apps = heard.get(client) ?? new Map<string, Heard>();
+  heard.set(client, apps.set(name, { why, ...menuReads(client) }));
+}
+
+/**
+ * What was said of the app, while the menu has not been read since. `unread`
+ * says that a read was tried and failed.
+ */
+export function heldStop(client: QueryClient, name: string) {
+  const stop = heard.get(client)?.get(name);
+  if (stop === undefined) return undefined;
+  const now = menuReads(client);
+  if (now.reads > stop.reads) return undefined;
+  return { why: stop.why, unread: now.failures > stop.failures };
+}
 
 export type Gate = {
   /** Aborted once the app is stopped: what waits for the person closes. */

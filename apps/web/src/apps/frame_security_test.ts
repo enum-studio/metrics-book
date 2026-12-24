@@ -47,7 +47,7 @@ const page = (origin: string) => `<!doctype html><title>Shell</title>
   createRoot(document.getElementById("root")).render(createElement(AppFrame, {
     app, person: "p-1", address: "/orders", onRetry: tell("retry"), onTitle: () => {}, onPath: tell("path"),
     onUnsaved: () => {}, onNotice: tell("notice"), onOpen: tell("open"), onToken: () => {}, onPermissions: tell("permissions"),
-    onFailure: tell("failure")}));
+    onFailure: tell("failure"), onStopped: tell("stopped")}));
 </script></body>`;
 
 it("gives a port to the app's own page alone, shows it nothing of ours, and gives none once the frame has moved", async () => {

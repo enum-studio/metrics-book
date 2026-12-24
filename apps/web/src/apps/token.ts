@@ -54,9 +54,10 @@ export function tokenCall({
       if (signal.aborted || !(error instanceof ApiError)) throw error;
       if (error.status === 409)
         onFailure(error.kind === APP_PAUSED ? "paused" : "changed");
-      // A part is refused once its permission or what may leave for it is gone.
-      if (error.status === 404 || (part !== undefined && error.status === 403))
-        onFailure("gone");
+      if (error.status === 404) onFailure("gone");
+      // A part is refused once its permission or what may leave for it is
+      // gone, which says nothing about the app.
+      if (part !== undefined && error.status === 403) onFailure("changed");
       throw new CallRefused(error.kind, error.message);
     }
   };
