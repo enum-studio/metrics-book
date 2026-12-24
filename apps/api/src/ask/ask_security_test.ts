@@ -68,8 +68,7 @@ const COUNTRY_FIELD = `${ORDERS}.shipping_country_code`;
 /** A plain sum the row-plan proof accepts, unlike net sales. */
 const GROSS = "ecommerce_sales.total_gross_sales_excl_vat";
 const TAGGED = `${ORDERS}.customer_id`;
-/** The column net sales adds up. */
-const NET_COLUMN = "fct_orders_base__order_lines.net_sales_excl_vat_eur";
+
 const ROLES = ["viewer", "finance_viewer", "admin"];
 
 const page = (
@@ -373,10 +372,9 @@ resourcePolicy:
   );
   await migrator.query(
     `insert into catalog_node (id, kind, layer, name, attrs, datasets)
-     values ($1,'model','semantic',$2,'{}','{ecommerce_sales}'),
-            ($3,'dimension','semantic','net_sales_excl_vat_eur','{}','{ecommerce_sales}')
+     values ($1,'model','semantic',$2,'{}','{ecommerce_sales}')
      on conflict (id) do nothing`,
-    [`model:${ORDERS}`, ORDERS, `dimension:${NET_COLUMN}`],
+    [`model:${ORDERS}`, ORDERS],
   );
   await migrator.query(
     `insert into catalog_edge (child_id, parent_id, level, edge_type)
@@ -453,7 +451,6 @@ afterAll(async () => {
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
     [
       `model:${ORDERS}`,
-      `dimension:${NET_COLUMN}`,
       `dimension:${CHANNEL}`,
       `dimension:${TAGGED}`,
       `dimension:${COUNTRY_FIELD}`,
@@ -1055,22 +1052,43 @@ describe("reading a new block", () => {
         )
       ).rows[0]?.n,
     );
-  it("runs as the reader, and audits each query as theirs", async () => {
-    const cookie = await signIn(claude, ["viewer"]);
-    const me = await idOf(cookie);
-    const audited = await queryRows(me);
-    const response = await post(claude, "/ask/read", selection(), { cookie });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe("application/x-ndjson");
-    const lines = (await response.text())
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
-    expect(lines.filter((line) => "error" in line)).toEqual([]);
-    expect(lines.some((line) => "answer" in line)).toBe(true);
-    expect(lines.at(-1)).toMatchObject({ done: true });
-    expect(await queryRows(me)).toBeGreaterThan(audited);
-  });
+  /**
+   * A filtered or compared sum needs the lineage of its columns, and this
+   * catalog has none: unplaced, they carry every tag it knows, so the fixture's
+   * one tagged field would refuse them. These reads run with no tag at all.
+   */
+  async function untagged(work: () => Promise<void>) {
+    const field = `dimension:${TAGGED}`;
+    await migrator.query(
+      "update catalog_node set attrs = attrs - 'policy_tags' where id = $1",
+      [field],
+    );
+    try {
+      await work();
+    } finally {
+      await migrator.query(
+        `update catalog_node set attrs = attrs || '{"policy_tags":["pii"]}'::jsonb where id = $1`,
+        [field],
+      );
+    }
+  }
+  it("runs as the reader, and audits each query as theirs", () =>
+    untagged(async () => {
+      const cookie = await signIn(claude, ["viewer"]);
+      const me = await idOf(cookie);
+      const audited = await queryRows(me);
+      const response = await post(claude, "/ask/read", selection(), { cookie });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("application/x-ndjson");
+      const lines = (await response.text())
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(lines.filter((line) => "error" in line)).toEqual([]);
+      expect(lines.some((line) => "answer" in line)).toBe(true);
+      expect(lines.at(-1)).toMatchObject({ done: true });
+      expect(await queryRows(me)).toBeGreaterThan(audited);
+    }));
 
   /** What a read of this selection answers, part by part. */
   const answers = async (built: Built, over: Record<string, unknown>) => {
@@ -1221,22 +1239,24 @@ describe("reading a new block", () => {
       "a value with a quote and a dollar sign",
       { values: [{ field: CHANNEL, values: [`o'$ne "two"`] }] },
     ],
-  ])("reads %s", async (_what, over) => {
-    const cookie = await signIn(claude, ["viewer"]);
-    const response = await post(
-      claude,
-      "/ask/read",
-      selection({ ...overYear, ...over }),
-      { cookie },
-    );
-    expect(response.status).toBe(200);
-    const lines = (await response.text())
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
-    expect(lines.filter((line) => "error" in line)).toEqual([]);
-    expect(lines.some((line) => "answer" in line)).toBe(true);
-  });
+  ])("reads %s", (_what, over) =>
+    untagged(async () => {
+      const cookie = await signIn(claude, ["viewer"]);
+      const response = await post(
+        claude,
+        "/ask/read",
+        selection({ ...overYear, ...over }),
+        { cookie },
+      );
+      expect(response.status).toBe(200);
+      const lines = (await response.text())
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(lines.filter((line) => "error" in line)).toEqual([]);
+      expect(lines.some((line) => "answer" in line)).toBe(true);
+    }),
+  );
 
   it.each<[string, Record<string, unknown>]>([
     ["a metric of a dataset the reader may not query", { metrics: [COGS] }],
