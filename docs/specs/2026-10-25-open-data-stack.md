@@ -64,7 +64,9 @@ that builds it, maintains it and answers from it:
 - Scheduled report delivery, alerts on metric values, comments, Q&A threads.
 - Multi-tenancy. One deployment serves one organisation.
 - More than one template. The structure allows more; only `ecommerce` ships.
-- A built-in assistant. The connector is the assistant's door.
+- A chat assistant. The connector is the assistant's door. Search has one narrow
+  exception, off by default: it finds or draws one block for a typed question
+  (`docs/decisions/ask_in_search.md`).
 - Grafana, OTel tracing, a log store. Run records, metrics and per-step log
   tails cover v1 (Operate).
 - Passkey sign-in. Later work: v1 signs people in through Google, Microsoft

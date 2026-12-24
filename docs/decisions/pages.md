@@ -1041,7 +1041,9 @@ the kind `block`, one chart or table that a page shows.
   and `get_page`. The author wrote them for the whole block, and nothing can
   tell which line is about the part that is gone.
 - **Words only.** Block text goes to no embedding provider, as page text does
-  not.
+  not. Ask AI, when a project turns it on, sends page titles, block titles and
+  block questions to that project's model provider, and only when a person
+  presses its button. A page's own `about` rows are not sent.
 
 This stops being right when a project has so many blocks that reading their
 words on each search is too slow; then they need an index of their own.
