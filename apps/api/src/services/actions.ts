@@ -54,6 +54,7 @@ import { createSentList } from "./action-sent.js";
 import {
   rowValues,
   rowWords,
+  type ShownColumn,
   shownRow,
   type ShownRow,
 } from "./action-row-shown.js";
@@ -67,6 +68,7 @@ import {
 } from "./query.js";
 import type { QueryService } from "./query.js";
 import { actionConnections, pausedAction } from "./pauses.js";
+import { isAssistant } from "./assistant-alerts.js";
 import { ACTION_RATE_LIMIT, type RateLimiter } from "./rate-limit.js";
 import { refuseQualifiedMetric } from "./records.js";
 import {
@@ -87,7 +89,55 @@ import {
 import { outOfBounds, serviceName } from "./action-words.js";
 import { editDistance, recordRefusal } from "./record-refusal.js";
 
+/** What a press is about to do, as far as its person can be shown it. */
+export type PressFacts = {
+  action: CatalogAction;
+  /** What the action or what it goes to is bound to, besides its file. */
+  binding: string | null;
+  /** The press as it was read, with each list in the order of its options. */
+  body: Readonly<Record<string, unknown>>;
+  /** Its name, and what leaves of it. */
+  row: ShownRow | undefined;
+  /** The columns its policy decided on, as they were read for this person. */
+  decidedOn: readonly ShownColumn[];
+  /** What each number counts, by field. */
+  units: Readonly<Record<string, string>>;
+  /** What a delete is confirmed with. */
+  confirm: string | undefined;
+};
+/**
+ * A press for a request of a person's assistant (assistant-requests.ts). `decided` hears
+ * what it is about to do once everything was asked, and `settle` runs in the transaction
+ * that queues the send or saves the record. Either stops it by throwing, and then nothing
+ * is sent or saved.
+ */
+export type ForRequest = {
+  decided: (facts: PressFacts) => void;
+  settle?: (
+    client: PoolClient,
+    became: { send: string } | { written: unknown },
+  ) => Promise<void>;
+  /** What a dry run of a record would have written. */
+  tried?: (written: unknown) => void;
+};
+/** Where a change that somebody's assistant sends goes instead of happening. */
+export type AsksPerson = {
+  ask: (
+    principal: Principal,
+    requestId: string,
+    action: CatalogAction,
+    raw: unknown,
+    asked: Date,
+  ) => Promise<ActionAnswer>;
+};
+
 export type ActionDeps = {
+  /**
+   * What becomes of a change that a sign-in sends which its person gave away: a connector,
+   * `mb`, another client. It is kept as a request the person answers in their own browser.
+   * `run_at_once` is for a development stack alone (config.ts), and lets it happen.
+   */
+  assistants: AsksPerson | "run_at_once";
   /** The project's apps, for what the page of one may follow. */
   apps?: readonly ProjectApp[];
   actions: CatalogAction[];
@@ -218,7 +268,17 @@ export const budgetReplaced = budgetItem
   .extend({ id: z.string(), value: z.string() });
 
 export const actionAnswer = z.object({
-  status: z.enum(["done", "dry_run", "pending"]),
+  /** `waiting`: nothing has happened. The person answers `request` in their browser. */
+  status: z.enum(["done", "dry_run", "pending", "waiting"]),
+  /** What a person's assistant asked for, beside `waiting`. */
+  request: z
+    .object({
+      id: z.string(),
+      /** The page where the person sees what it does and approves or declines it. */
+      link: z.string(),
+      expires_at: z.string(),
+    })
+    .optional(),
   send_id: z.string().optional(),
   /** This press had already queued the send, and nothing more was queued. */
   repeated: z.boolean().optional(),
@@ -432,6 +492,19 @@ const nothingShown = ({ name }: CatalogAction) =>
   );
 
 type SendBody = z.infer<typeof sendBody>;
+const pressRequired = () =>
+  new ServiceError(
+    403,
+    "assistants.press_required",
+    "Only the person themselves continues a send, in their own browser.",
+    undefined,
+    {
+      field: "credential",
+      rule: "the person's own browser session",
+      suggestion:
+        "Ask the person to open Sent and press Continue there. A dry run shows what it would do.",
+    },
+  );
 /** One press as it was sent, on a connection or on a record. */
 type Body = SendBody | z.infer<typeof singleActionBody>;
 
@@ -666,6 +739,7 @@ const accountKey = ({ connection }: Principal): string | null =>
  * row's transaction; connections are queued with one bound grant.
  */
 export function createActionService({
+  assistants,
   actions,
   connections = [],
   apps = [],
@@ -1310,6 +1384,7 @@ export function createActionService({
       if (may.refused !== undefined)
         return refuseOrRepeat(hold, may.refused, may.reason, may.submitted);
       const { submitted, units } = may;
+      const decidedRow = made.row;
       const confirm =
         sends && actionDeletes(connections, action)
           ? confirmation(
@@ -1367,6 +1442,7 @@ export function createActionService({
         verb,
         confirm,
         row,
+        decidedRow,
         submitted,
         units,
       };
@@ -1584,8 +1660,15 @@ export function createActionService({
       /** When the request came: a sign-in ended since then stops its send. */
       asked: Date,
       continued?: Continuing,
+      bound?: ForRequest,
     ): Promise<ActionAnswer> {
-      const settle = hold && ((client: PoolClient) => hold.settle(client));
+      const settle =
+        hold === undefined && bound?.settle === undefined
+          ? undefined
+          : async (client: PoolClient, written: unknown) => {
+              await hold?.settle(client);
+              await bound?.settle?.(client, { written });
+            };
       if (typeof raw === "object" && raw !== null && "items" in raw) {
         try {
           const parsed = z
@@ -1663,6 +1746,17 @@ export function createActionService({
             } catch (error) {
               throw batchRefusal(error, index);
             }
+          const [first] = checked;
+          if (first !== undefined)
+            bound?.decided({
+              action: first.action,
+              binding: null,
+              body: parsed.data,
+              row: undefined,
+              decidedOn: [],
+              units: {},
+              confirm: undefined,
+            });
           const { changes, replaced } = await records.setBudgetBatch(
             principal,
             requestId,
@@ -1673,6 +1767,7 @@ export function createActionService({
             settle,
             checked[0]?.action,
           );
+          if (dryRun) bound?.tried?.({ changes, replaced });
           return {
             status: dryRun ? "dry_run" : "done",
             record: null,
@@ -1736,6 +1831,16 @@ export function createActionService({
         };
       const { action, declared, dataset, datasets, keyDimension, verb } =
         prepared;
+      if (bound !== undefined)
+        bound.decided({
+          action,
+          binding: actionBinding(connections, action)?.digest ?? null,
+          body: prepared.body,
+          row: prepared.row,
+          decidedOn: await decision.decidedOn(action, prepared.decidedRow),
+          units: prepared.units ?? {},
+          confirm: prepared.confirm,
+        });
       if (!("records" in action.target)) {
         const binding = actionBinding(connections, action);
         if (binding === undefined) throw notFound("action_not_found");
@@ -1779,6 +1884,7 @@ export function createActionService({
         let open =
           dryRun ||
           hold !== undefined ||
+          bound !== undefined ||
           leaving !== undefined ||
           unnamed ||
           action.steps !== undefined ||
@@ -1871,6 +1977,7 @@ export function createActionService({
             ]);
           if (!dryRun && open) {
             await hold?.settle(client, id);
+            await bound?.settle?.(client, { send: id });
             mayBeQueued = true;
             await client.query("commit");
             open = false;
@@ -2065,6 +2172,7 @@ export function createActionService({
         await refusedAfter(principal, requestId, name, dryRun, accepted, error);
         throw recordAnswer(error, dryRun);
       }
+      if (dryRun) bound?.tried?.(written);
       return dryRun
         ? { status: "dry_run", record: null }
         : {
@@ -2082,6 +2190,7 @@ export function createActionService({
     dryRun: boolean,
     asked: Date,
     continued?: Continuing,
+    bound?: ForRequest,
   ): Promise<ActionAnswer> {
     const action = byName.get(name);
     const hold =
@@ -2099,6 +2208,7 @@ export function createActionService({
         accepted,
         asked,
         continued,
+        bound,
       );
     } catch (error) {
       await refusedAfter(principal, requestId, name, dryRun, accepted, error);
@@ -2114,7 +2224,28 @@ export function createActionService({
     }
   }
 
+  /**
+   * Whether somebody's assistant is about to change something. It is read from the
+   * sign-in the request came with, and never from what the request says of itself.
+   */
+  const byAssistant = (principal: Principal) =>
+    assistants !== "run_at_once" && isAssistant(authorizer, principal);
+
   return {
+    /**
+     * A press for a request, already counted where it was asked for: as the person, once
+     * more with every question, and bound to what they were shown.
+     */
+    forRequest: (
+      principal: Principal,
+      requestId: string,
+      name: string,
+      raw: unknown,
+      dryRun: boolean,
+      asked: Date,
+      bound: ForRequest,
+    ): Promise<ActionAnswer> =>
+      attempt(principal, requestId, name, raw, dryRun, asked, undefined, bound),
     limits,
     /** The press's own questions, which a release asks again (action-release.ts). */
     decision,
@@ -2141,6 +2272,15 @@ export function createActionService({
       asked = new Date(),
     ): Promise<ActionAnswer> {
       await counted(principal, requestId, name, dryRun ? "dry_run" : "run");
+      const action = byName.get(name);
+      if (
+        !dryRun &&
+        action !== undefined &&
+        action.does !== "read" &&
+        assistants !== "run_at_once" &&
+        byAssistant(principal)
+      )
+        return assistants.ask(principal, requestId, action, raw, asked);
       return attempt(principal, requestId, name, raw, dryRun, asked);
     },
     /**
@@ -2180,6 +2320,12 @@ export function createActionService({
       };
       if (stopped === undefined)
         throw await refuse(notFound("action_not_found"), invalidName(id));
+      if (
+        !dryRun &&
+        byAssistant(principal) &&
+        byName.get(stopped.action)?.does !== "read"
+      )
+        throw await refuse(pressRequired(), stopped.action);
       const continued: Continuing = {
         send: id,
         first: stopped.first,
@@ -2232,5 +2378,5 @@ export function createActionService({
 /** What the routes call. The decision is for the release service alone. */
 export type ActionService = Omit<
   ReturnType<typeof createActionService>,
-  "decision"
+  "decision" | "forRequest"
 >;

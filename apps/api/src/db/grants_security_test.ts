@@ -3896,6 +3896,41 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["api_rw"],
   ],
   [
+    "assistant_request_answer",
+    ["uuid", "text", "boolean", "uuid", "uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "assistant_request_ask",
+    [
+      "text",
+      "text",
+      "text",
+      "text",
+      "text",
+      "text",
+      "jsonb",
+      "jsonb",
+      "uuid",
+      "uuid",
+      "interval",
+      "integer",
+    ],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "assistant_request_expire",
+    ["text", "integer"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  ["assistant_request_gone", [], true, "pg_catalog, pg_temp", []],
+  [
     "declared_fields_problem",
     ["text", "jsonb", "jsonb"],
     false,
@@ -4077,7 +4112,7 @@ async function pageDeliveryFunctionPrivileges(session: pg.PoolClient) {
           from aclexplode(coalesce(proacl,acldefault('f',proowner)))
           where privilege_type='EXECUTE' and grantee<>proowner order by 1) as grantees
         from pg_proc where pronamespace='public'::regnamespace and
-          (starts_with(proname,'action_send_') or starts_with(proname,'action_total_') or starts_with(proname,'app_visit_') or starts_with(proname,'app_work_') or starts_with(proname,'alert_channel_') or starts_with(proname,'alert_message_') or starts_with(proname,'notification_')
+          (starts_with(proname,'action_send_') or starts_with(proname,'action_total_') or starts_with(proname,'app_visit_') or starts_with(proname,'app_work_') or starts_with(proname,'assistant_request_') or starts_with(proname,'alert_channel_') or starts_with(proname,'alert_message_') or starts_with(proname,'notification_')
           or starts_with(proname,'page_export_') or proname in ('alert_follow_up_explain','alert_personal_limit','alert_rule_reset','record_apply_unchecked','page_preview_observe_catalog','declared_fields_problem','delivery_reconcile','expire_page_exports','record_fields_problem'))
         order by proname,pronargs,proargtypes`,
     )
@@ -4111,6 +4146,14 @@ it.each([
     "assistant_choice",
     [
       ["api_rw", ["DELETE", "INSERT", "SELECT"]],
+      ["backup_reader", ["MAINTAIN"]],
+    ],
+  ],
+  // Its functions alone write it, and it is in no backup.
+  [
+    "assistant_request",
+    [
+      ["api_rw", ["SELECT"]],
       ["backup_reader", ["MAINTAIN"]],
     ],
   ],
@@ -4231,6 +4274,7 @@ async function pageDeliveryColumns(
 
 const ACTION_STATUS_COLUMNS = [
   "action",
+  "asked_via",
   "chain_id",
   "continue_until",
   "continued",

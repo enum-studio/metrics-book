@@ -12,6 +12,8 @@ import {
   readAppServerReadsPerMinute,
   readAppReadKeys,
   readAppReadRows,
+  readAssistantRequests,
+  readAssistantsRunAtOnce,
   readAssistantTools,
   readAppMessagesPerDay,
   readAppMessagesPerDayTotal,
@@ -348,6 +350,8 @@ describe("loadConfig", () => {
       appOpenWork: 10_000,
       appReadKeys: 200,
       assistantTools: 40,
+      assistantRequests: 20,
+      assistantsRunAtOnce: false,
       appReadRows: 1000,
       anonymousDiskPath: "/",
       docsDir: undefined,
@@ -642,6 +646,38 @@ describe("the dev sign-in's three locks", () => {
       expect(config.devSignIn).toBe(open);
     },
   );
+});
+
+describe("what an assistant's change does", () => {
+  const LOCAL = "http://localhost:3000";
+  const read = (writes?: string, mode = "development", url = LOCAL) =>
+    readAssistantsRunAtOnce(
+      { NODE_ENV: mode, MB_ASSISTANT_WRITES: writes },
+      new URL(url),
+    );
+  it("asks the person unless a development stack says otherwise", () => {
+    for (const asks of [undefined, "", "ask"])
+      for (const mode of ["development", "production"])
+        expect(read(asks, mode)).toBe(false);
+    expect(read("run")).toBe(true);
+    expect(read("run", "test")).toBe(true);
+  });
+  it("does not start anywhere else with it, nor with another word", () => {
+    expect(() => read("run", "production")).toThrow("development stack");
+    expect(() => read("run", "staging")).toThrow("development stack");
+    expect(() =>
+      read("run", "development", "https://metrics.example.com"),
+    ).toThrow("development stack");
+    expect(() => read("true")).toThrow("ask, run or unset");
+  });
+  it("lets twenty requests wait for one person, or as many as the operator says", () => {
+    expect(readAssistantRequests({})).toBe(20);
+    expect(readAssistantRequests({ MB_ASSISTANT_REQUESTS: "200" })).toBe(200);
+    for (const value of ["0", "201", "many"])
+      expect(() =>
+        readAssistantRequests({ MB_ASSISTANT_REQUESTS: value }),
+      ).toThrow("MB_ASSISTANT_REQUESTS must be an integer from 1 to 200");
+  });
 });
 
 describe("developing", () => {

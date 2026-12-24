@@ -29,7 +29,7 @@ def test_show_says_what_a_role_gets_and_what_holds_back_the_rest(api: ApiStub) -
                 {
                     "role": "buyer",
                     "tools": [
-                        tool("approve_order", "not_served", "ask"),
+                        tool("approve_order", "file", None),
                         tool("find_cost", "ceiling"),
                         tool("find_note", "file", None),
                         tool("find_order", None),
@@ -44,7 +44,7 @@ def test_show_says_what_a_role_gets_and_what_holds_back_the_rest(api: ApiStub) -
     assert api.calls == [("GET", "/api/v1/admin/assistants?role=buyer", None)]
     lines = result.output.splitlines()
     assert lines[:2] == ["buyer", "  find_order, look (The shop)"]
-    assert "approve_order, ask (The shop). No (not_served): " in lines[2]
+    assert "approve_order, no level (The shop). No (file): " in lines[2]
     assert "find_cost, look (The shop). No (ceiling): " in lines[3]
     assert "find_note, no level (The shop). No (file): " in lines[4]
 

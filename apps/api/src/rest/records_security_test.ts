@@ -815,6 +815,7 @@ it.each([
       gitSha: "test",
       apiKeys: apiKeyRuntime(pool),
       actionService: createActionService({
+        assistants: "run_at_once",
         limiter: noLimit,
         actions,
         recordTypes: types,
@@ -2013,6 +2014,7 @@ it("names a conflicting budget by id, grain and dates, never by any record's spl
     apiKeys: apiKeyRuntime(pool),
     recordService: maskedService(types, open, values),
     actionService: createActionService({
+      assistants: "run_at_once",
       limiter: noLimit,
       actions,
       recordTypes: types,

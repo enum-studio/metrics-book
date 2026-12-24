@@ -2,6 +2,7 @@ import { ANONYMOUS_ANSWER_BYTES } from "./http/anonymous-refusals.js";
 import {
   ALERT_PREVIEW_MULTIPLE,
   APP_READ_KEY_LIMIT,
+  ASSISTANT_REQUEST_LIMIT,
   ASSISTANT_TOOL_LIMIT,
   APP_SERVER_READ_LIMIT,
   APP_MESSAGE_LIMIT,
@@ -67,6 +68,10 @@ export type Config = {
   appReadKeys: number;
   /** The most tools of the project one assistant's list holds. */
   assistantTools: number;
+  /** MB_ASSISTANT_REQUESTS: what assistants may ask of one person at once. */
+  assistantRequests: number;
+  /** MB_ASSISTANT_WRITES=run, on a development stack: a change of an assistant's happens at once. */
+  assistantsRunAtOnce: boolean;
   /** MB_APP_READ_ROWS: the rows one app read answers. */
   appReadRows: number;
   databaseUrl: string;
@@ -139,6 +144,8 @@ export function loadConfig(
     appMessagesPerDayTotal: readAppMessagesPerDayTotal(environment),
     appReadKeys: readAppReadKeys(environment),
     assistantTools: readAssistantTools(environment),
+    assistantRequests: readAssistantRequests(environment),
+    assistantsRunAtOnce: readAssistantsRunAtOnce(environment, publicBaseUrl),
     appReadRows: readAppReadRows(environment),
     anonymousDiskPath: readAnonymousDiskPath(environment, publicBaseUrl),
     databaseUrl: readDatabaseUrl(environment, "DATABASE_URL"),
@@ -482,6 +489,29 @@ function readDevSignIn(environment: Environment, publicBaseUrl: URL): boolean {
 }
 
 /**
+ * Whether what somebody's assistant sends happens at once, with nobody asked. Two locks
+ * hold it to a development stack: NODE_ENV and a loopback PUBLIC_BASE_URL. Anywhere else
+ * the setting stops the start, so nobody believes it is on or off by mistake.
+ */
+export function readAssistantsRunAtOnce(
+  environment: Environment,
+  publicBaseUrl: URL,
+): boolean {
+  const said = environment.MB_ASSISTANT_WRITES;
+  if (said === undefined || said === "" || said === "ask") return false;
+  if (said !== "run")
+    throw new Error("MB_ASSISTANT_WRITES must be ask, run or unset");
+  if (
+    !["development", "test"].includes(environment.NODE_ENV ?? "") ||
+    !isLoopback(publicBaseUrl)
+  )
+    throw new Error(
+      "MB_ASSISTANT_WRITES=run is for a development stack: NODE_ENV development or test and a loopback PUBLIC_BASE_URL",
+    );
+  return true;
+}
+
+/**
  * Required in production: with no proxy named, no client has an address of
  * its own, so every one shares a rate-limit bucket, and one can lock out all.
  */
@@ -676,6 +706,8 @@ export const readAppReadKeys = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_READ_KEYS", APP_READ_KEY_LIMIT);
 export const readAssistantTools = (environment: Environment) =>
   readPerMinute(environment, "MB_ASSISTANT_TOOLS", ASSISTANT_TOOL_LIMIT);
+export const readAssistantRequests = (environment: Environment) =>
+  readPerMinute(environment, "MB_ASSISTANT_REQUESTS", ASSISTANT_REQUEST_LIMIT);
 export const readAppReadRows = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_READ_ROWS", APP_READ_ROW_LIMIT);
 export const HTTP_TIMEOUTS = {

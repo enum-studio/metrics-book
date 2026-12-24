@@ -119,6 +119,8 @@ NOT_SECRETS = {
     "MB_APP_READ_KEYS": "how many keys one read of an app may name",
     "MB_APP_READ_ROWS": "how many rows one read of an app answers",
     "MB_ASSISTANT_TOOLS": "how many of the project's tools an assistant lists",
+    "MB_ASSISTANT_REQUESTS": "how many requests may wait for one person",
+    "MB_ASSISTANT_WRITES": "whether a development stack asks before a change",
     "MB_APP_SERVER_READS_PER_MINUTE": "how many reads one app's server may send",
     "MB_APP_WORK_PER_MINUTE": "how many pieces of work one app may set or end",
     "MB_APP_OPEN_WORK": "how many pieces of work one app may have open",

@@ -126,6 +126,7 @@ function application(
       audit,
     }),
     actionService: createActionService({
+      assistants: "run_at_once",
       limiter: noLimit,
       actions,
       connections: [
@@ -322,6 +323,7 @@ it.each([
     });
     const by = createAuthorizer(lower.url);
     const service = createActionService({
+      assistants: "run_at_once",
       limiter: noLimit,
       actions,
       connections: [],
@@ -954,6 +956,7 @@ it("refuses a narrow on a masked key before the row rule, so a value inside the 
   const digest = "e".repeat(64);
   onTestFinished(await publishRecordRowPolicy(migrator, "orders", digest));
   const scoped = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     actions,
     recordTypes: types,

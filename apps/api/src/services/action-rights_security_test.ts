@@ -316,6 +316,7 @@ const readerOf = (
 ) => {
   const pages = { actions, connections, record_types: [] };
   const made = createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer: asked,

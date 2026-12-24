@@ -139,7 +139,7 @@ export interface paths {
     put?: never;
     /**
      * Run a declared action
-     * @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. It takes press_id, a UUID new for each press: the same press_id with the same values answers with the first send (repeated: true) and queues nothing, so repeat a request whose answer was lost with it; with other values it is refused (actions.press_reused). A create, and a read about something new, takes no entity_key. A value in a field with `within` must be one the caller was given (actions.outside_within). An action with a policy of its own is decided on the values and the row too, and a refusal carries the rule's sentence (actions.refused). Where it has running totals, the rule is asked with each total as it would be with this press, over every door together, and a batch counts as a whole. A send of such an action, or of one with a field of type row or with `within` or `options_from`, is asked about again just before it leaves. A delete is refused until it carries `confirm`, the value the refusal or a dry run gives for exactly these values (actions.unconfirmed). An action on an app's operation with an entity is held to the caller's rows as any action on an entity is, and is refused where the key's column carries a tag that the operation does not unmask or the caller does not see in the clear (actions.key_held). The key of a row picked in a field of type row is held alike, for a connection by the action's own unmask. A choice of a field with options_from is one of the caller's own newest answer of that read with no field typed, for the same row and at most 24 hours old (actions.choice_not_fetched). app_version is the app's version in the shell the press was drawn from: where that is no longer the caller's, nothing is sent (actions.app_changed). A caller that drew no menu leaves it out. An action with from_row sends columns of its row to an outside service. The api reads them itself, at the press, as the caller, and takes none from the request. Where the project's pages name the row, get_action_limits, a dry run and both refusals below give its `name` as the caller sees it, and the digest covers it: an action with confirm: true is refused without it, any action with one from before a rename, and a press of an action that does not ask to confirm runs without one. A key that no row has is `not_in_data: true` with a null `text`, where no row rule is on any dataset of the entity and the action needs nothing of the row (`from_row`, `decide_on: row`): the action goes on with the key, and the digest covers that state. With a rule, or where that cannot be told, a missing row and one that is not the caller's answer alike, as a missing action. A read that failed answers 503, and nothing is sent. Where the row has arrived since, a press with the old digest is 409 actions.row_changed with the name. The press carries row_digest, the digest get_action_limits gives beside the values for that row: without it the answer is 409 actions.row_unconfirmed, and where the api now reads something else 409 actions.row_changed, both with the values and their digest in `row`, and nothing is sent. A dry run gives the same `row`. A repeat of a press with from_row carries the same row_digest: another one, or none, is 409 actions.press_reused. A value with a NUL character cannot be sent and is refused (actions.row_unsendable). A column the caller sees masked, or whose policy tag the action does not unmask, refuses the press and is named (actions.row_held), in `columns` with the label the catalog has for it. A record action ignores press_id: where nobody can tell whether its write was saved, the answer is 500 actions.outcome_unknown, and the row has to be looked at before it is sent again. Agents run it against a production project only when a person tells them to.
+     * @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A change that is not sent from the person's own browser session, but by mb, an assistant or another client they signed in, does not happen: the answer is 202 with status `waiting` and `request`, whose `link` opens the page where the person approves or declines it. A service account's call and one of a frontend that people use directly happen as asked. A connection action queues one bound, single-use grant and answers 202 with a send_id. It takes press_id, a UUID new for each press: the same press_id with the same values answers with the first send (repeated: true) and queues nothing, so repeat a request whose answer was lost with it; with other values it is refused (actions.press_reused). A create, and a read about something new, takes no entity_key. A value in a field with `within` must be one the caller was given (actions.outside_within). An action with a policy of its own is decided on the values and the row too, and a refusal carries the rule's sentence (actions.refused). Where it has running totals, the rule is asked with each total as it would be with this press, over every door together, and a batch counts as a whole. A send of such an action, or of one with a field of type row or with `within` or `options_from`, is asked about again just before it leaves. A delete is refused until it carries `confirm`, the value the refusal or a dry run gives for exactly these values (actions.unconfirmed). An action on an app's operation with an entity is held to the caller's rows as any action on an entity is, and is refused where the key's column carries a tag that the operation does not unmask or the caller does not see in the clear (actions.key_held). The key of a row picked in a field of type row is held alike, for a connection by the action's own unmask. A choice of a field with options_from is one of the caller's own newest answer of that read with no field typed, for the same row and at most 24 hours old (actions.choice_not_fetched). app_version is the app's version in the shell the press was drawn from: where that is no longer the caller's, nothing is sent (actions.app_changed). A caller that drew no menu leaves it out. An action with from_row sends columns of its row to an outside service. The api reads them itself, at the press, as the caller, and takes none from the request. Where the project's pages name the row, get_action_limits, a dry run and both refusals below give its `name` as the caller sees it, and the digest covers it: an action with confirm: true is refused without it, any action with one from before a rename, and a press of an action that does not ask to confirm runs without one. A key that no row has is `not_in_data: true` with a null `text`, where no row rule is on any dataset of the entity and the action needs nothing of the row (`from_row`, `decide_on: row`): the action goes on with the key, and the digest covers that state. With a rule, or where that cannot be told, a missing row and one that is not the caller's answer alike, as a missing action. A read that failed answers 503, and nothing is sent. Where the row has arrived since, a press with the old digest is 409 actions.row_changed with the name. The press carries row_digest, the digest get_action_limits gives beside the values for that row: without it the answer is 409 actions.row_unconfirmed, and where the api now reads something else 409 actions.row_changed, both with the values and their digest in `row`, and nothing is sent. A dry run gives the same `row`. A repeat of a press with from_row carries the same row_digest: another one, or none, is 409 actions.press_reused. A value with a NUL character cannot be sent and is refused (actions.row_unsendable). A column the caller sees masked, or whose policy tag the action does not unmask, refuses the press and is named (actions.row_held), in `columns` with the label the catalog has for it. A record action ignores press_id: where nobody can tell whether its write was saved, the answer is 500 actions.outcome_unknown, and the row has to be looked at before it is sent again. Agents run it against a production project only when a person tells them to.
      */
     post: operations["run_action"];
     delete?: never;
@@ -1786,6 +1786,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/me/requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List what your assistants ask you for
+     * @description What waits for your answer, the first to run out first. Your own signed-in browser session alone. One you may no longer do is not in it.
+     */
+    get: operations["list_own_requests"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/me/saved": {
     parameters: {
       query?: never;
@@ -2906,6 +2926,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/requests/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read what an assistant asked a person for
+     * @description In the person's own browser session: what it would do now, worked out as a press of theirs is, what changed since it was asked, and the `digest` an approval names. The sign-in that asked reads only `state`, `sent` and, while it waits, the `link` to give the person. To anybody else, an administrator who views as the person included, it answers as one that is not there.
+     */
+    get: operations["get_request"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/requests/{id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approve what an assistant asked you for
+     * @description Your own signed-in browser session alone, from our own pages. It counts for what the page showed, which `digest` names: every question is asked again, and where the row, a value, a right or the action is another one now, nothing is sent, `answered` is false and `request` says how it stands. It counts once. What is sent is an ordinary send of yours, under Sent.
+     */
+    post: operations["approve_request"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/requests/{id}/decline": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Decline what an assistant asked you for
+     * @description Your own signed-in browser session alone, from our own pages. Nothing is sent, and the assistant is told so. `answered` is false where it was answered or over before.
+     */
+    post: operations["decline_request"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/search": {
     parameters: {
       query?: never;
@@ -3472,6 +3552,106 @@ export interface components {
       verified_at: string | null;
       verified_by: string | null;
     };
+    AssistantRequest: {
+      answered_at: string | null;
+      asked_at: string;
+      asked_by: {
+        host: string | null;
+        /** @enum {string} */
+        kind: "assistant" | "cli" | "app";
+        name: string;
+        not_checked: boolean;
+      };
+      blocked?: {
+        code: string;
+        message: string;
+      };
+      expires_at: string;
+      id: string;
+      key: string | null;
+      label: string | null;
+      open: {
+        label: string;
+        link: string;
+      } | null;
+      sent?: {
+        advice: string | null;
+        done: string | null;
+        goes_to: string[];
+        id: string | null;
+        /** @enum {string} */
+        status:
+          "pending" | "sending" | "waiting" | "done" | "failed" | "unknown";
+      };
+      shown?: {
+        action_changed: boolean;
+        changed: string[];
+        deletes: ("delete" | "hide") | null;
+        digest: string;
+        fields: {
+          from?: components["schemas"]["__schema0"];
+          name: string;
+          options?: string[];
+          type: string;
+          unit: string | null;
+          value: components["schemas"]["__schema0"];
+        }[];
+        goes_to: string[];
+        metric: string | null;
+        periods: {
+          from: string;
+          grain: string;
+          metric: string;
+          narrow: {
+            [key: string]: string;
+          };
+          new: string | null;
+          old: string | null;
+          to: string;
+        }[];
+        texts: {
+          name: string;
+          text: string;
+        }[];
+        thing: {
+          columns: {
+            format?: string;
+            label?: string;
+            leaves: boolean;
+            name: string;
+            type: string | null;
+            value: string | boolean | null;
+            was?: string | boolean | null;
+          }[];
+          name: {
+            dimension: string;
+            hidden: boolean;
+            key_label?: string;
+            /** @constant */
+            not_in_data?: true;
+            text: string | null;
+          } | null;
+          word: string;
+        } | null;
+      };
+      /** @enum {string} */
+      state:
+        | "waiting"
+        | "approved"
+        | "declined"
+        | "expired"
+        | "gone"
+        | "not_allowed";
+    };
+    AssistantRequestOutcome: {
+      expires_at: string;
+      id: string;
+      link?: string;
+      /** @enum {string} */
+      sent?: "pending" | "sending" | "waiting" | "done" | "failed" | "unknown";
+      /** @enum {string} */
+      state: "waiting" | "approved" | "declined" | "expired" | "gone";
+    };
     AuditPage: {
       events: {
         action: string;
@@ -3744,6 +3924,11 @@ export interface components {
           at: string;
           /** @enum {string} */
           outcome: "ok" | "refused" | "failed";
+          request?: {
+            id: string;
+            /** @enum {string} */
+            state: "waiting" | "approved" | "declined" | "expired" | "gone";
+          };
           what: string;
           where: string | null;
         }[];
@@ -4559,9 +4744,8 @@ export interface components {
         tools: {
           /** @description The app, the services or our records it is in. */
           about: string;
-          /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), choice (what the person chose for the connection), or not_served (it asks for a change, which assistants cannot do yet). */
-          held_back_by:
-            ("person" | "file" | "ceiling" | "choice" | "not_served") | null;
+          /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), or choice (what the person chose for the connection). */
+          held_back_by: ("person" | "file" | "ceiling" | "choice") | null;
           /** @enum {string} */
           kind: "action" | "read";
           label: string;
@@ -4581,9 +4765,8 @@ export interface components {
       tools: {
         /** @description The app, the services or our records it is in. */
         about: string;
-        /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), choice (what the person chose for the connection), or not_served (it asks for a change, which assistants cannot do yet). */
-        held_back_by:
-          ("person" | "file" | "ceiling" | "choice" | "not_served") | null;
+        /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), or choice (what the person chose for the connection). */
+        held_back_by: ("person" | "file" | "ceiling" | "choice") | null;
         /** @enum {string} */
         kind: "action" | "read";
         label: string;
@@ -4889,10 +5072,15 @@ export interface components {
         | "app_not_found"
         | "app_read_not_found"
         | "app_part_not_found"
+        | "request_not_found"
         | "ambiguous_name"
         | "apps.paused"
         | "assistants.answer_late"
         | "assistants.choice_refused"
+        | "assistants.press_required"
+        | "assistants.request_answered"
+        | "assistants.request_changed"
+        | "assistants.requests_open"
         | "app_changed"
         | "app_token_refused"
         | "app_work_limit"
@@ -5088,9 +5276,8 @@ export interface components {
         tools: {
           /** @description The app, the services or our records it is in. */
           about: string;
-          /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), choice (what the person chose for the connection), or not_served (it asks for a change, which assistants cannot do yet). */
-          held_back_by:
-            ("person" | "file" | "ceiling" | "choice" | "not_served") | null;
+          /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), or choice (what the person chose for the connection). */
+          held_back_by: ("person" | "file" | "ceiling" | "choice") | null;
           /** @enum {string} */
           kind: "action" | "read";
           label: string;
@@ -6194,6 +6381,11 @@ export interface operations {
               };
               value: string;
             }[];
+            request?: {
+              expires_at: string;
+              id: string;
+              link: string;
+            };
             row?: {
               columns: {
                 format?: string;
@@ -6215,7 +6407,7 @@ export interface operations {
             };
             send_id?: string;
             /** @enum {string} */
-            status: "done" | "dry_run" | "pending";
+            status: "done" | "dry_run" | "pending" | "waiting";
           };
         };
       };
@@ -6283,6 +6475,11 @@ export interface operations {
               };
               value: string;
             }[];
+            request?: {
+              expires_at: string;
+              id: string;
+              link: string;
+            };
             row?: {
               columns: {
                 format?: string;
@@ -6304,7 +6501,7 @@ export interface operations {
             };
             send_id?: string;
             /** @enum {string} */
-            status: "done" | "dry_run" | "pending";
+            status: "done" | "dry_run" | "pending" | "waiting";
           };
         };
       };
@@ -6733,6 +6930,11 @@ export interface operations {
               };
               value: string;
             }[];
+            request?: {
+              expires_at: string;
+              id: string;
+              link: string;
+            };
             row?: {
               columns: {
                 format?: string;
@@ -6754,7 +6956,7 @@ export interface operations {
             };
             send_id?: string;
             /** @enum {string} */
-            status: "done" | "dry_run" | "pending";
+            status: "done" | "dry_run" | "pending" | "waiting";
           };
         };
       };
@@ -6822,6 +7024,11 @@ export interface operations {
               };
               value: string;
             }[];
+            request?: {
+              expires_at: string;
+              id: string;
+              link: string;
+            };
             row?: {
               columns: {
                 format?: string;
@@ -6843,7 +7050,7 @@ export interface operations {
             };
             send_id?: string;
             /** @enum {string} */
-            status: "done" | "dry_run" | "pending";
+            status: "done" | "dry_run" | "pending" | "waiting";
           };
         };
       };
@@ -22193,6 +22400,116 @@ export interface operations {
       };
     };
   };
+  list_own_requests: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            requests: {
+              asked_by: {
+                host: string | null;
+                /** @enum {string} */
+                kind: "assistant" | "cli" | "app";
+                name: string;
+                not_checked: boolean;
+              };
+              expires_at: string;
+              id: string;
+              in: {
+                label: string;
+                name: string;
+              };
+              key: string | null;
+              label: string;
+            }[];
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   list_saved: {
     parameters: {
       query?: never;
@@ -33228,6 +33545,384 @@ export interface operations {
       };
       /** @description Missing or unavailable to this caller. */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["AssistantRequest"]
+            | components["schemas"]["AssistantRequestOutcome"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  approve_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The `digest` of what the page showed. */
+          digest: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            answered: boolean;
+            request: components["schemas"]["AssistantRequest"];
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  decline_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            answered: boolean;
+            request: components["schemas"]["AssistantRequest"];
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
         headers: {
           [name: string]: unknown;
         };

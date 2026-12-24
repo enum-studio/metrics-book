@@ -112,6 +112,19 @@ export const APP_SERVER_READ_LIMIT = {
  * many, and choose worse among more. The operator sets it with MB_ASSISTANT_TOOLS.
  */
 export const ASSISTANT_TOOL_LIMIT = { default: 40, min: 1, max: 200 } as const;
+/**
+ * What assistants may ask of one person at once, all of theirs together. The operator
+ * sets it with MB_ASSISTANT_REQUESTS.
+ */
+export const ASSISTANT_REQUEST_LIMIT = {
+  default: 20,
+  min: 1,
+  max: 200,
+} as const;
+/** How often one reader may read or answer requests in a minute. A page and `mb` both ask again and again. */
+const ASSISTANT_REQUEST_CALLS = { limit: 120, windowSeconds: 60 } as const;
+export const assistantRequestLimiter = (pool: Pool) =>
+  createRateLimiter(pool, ASSISTANT_REQUEST_CALLS);
 /** Keys one read may name. The operator sets it with MB_APP_READ_KEYS. */
 export const APP_READ_KEY_LIMIT = { default: 200, min: 1, max: 1000 } as const;
 /**

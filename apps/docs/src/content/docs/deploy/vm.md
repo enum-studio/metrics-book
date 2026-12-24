@@ -430,6 +430,10 @@ the person's own query rate.
 default 40, from 1 to 200. The operator owns it. Set it the same way. An app whose tools do
 not all fit is left out whole, and the list tells the assistant which app that is.
 
+`MB_ASSISTANT_REQUESTS` says how many changes the assistants of one person may ask them for at
+once: default 20, from 1 to 200. The operator owns it. Set it the same way. Each waits for the
+person for a day, under Alerts, and one more is refused until some are answered.
+
 ## App work allowance
 
 An app's server says what waits for its people. `MB_APP_WORK_PER_MINUTE` says how many pieces

@@ -141,6 +141,8 @@ def run(context: JobContext) -> None:
                         "--exclude-table-data=app_visit",
                         # A restore ends every connection, and its choices with it.
                         "--exclude-table-data=assistant_choice",
+                        # And with them whatever an assistant asked for.
+                        "--exclude-table-data=assistant_request",
                         "--exclude-table-data=compiled_sql",
                         "--exclude-table-data=kept_answer",
                         "--exclude-table-data=secret_report",

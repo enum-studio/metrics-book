@@ -329,6 +329,7 @@ def recreate(project: Path, override: Path, services: list[str]) -> None:
                             # TRUSTED_PROXIES is required.
                             "NODE_ENV": "production",
                             "ALLOW_DEV_SIGN_IN": "0",
+                            "MB_ASSISTANT_WRITES": "ask",
                             "PUBLIC_BASE_URL": public,
                             # Caddy reaches the api through the published
                             # loopback port, so the api sees the edge

@@ -3557,6 +3557,12 @@ export const actionSend = pgTable(
      * address it came from, which the hour's cap counts by. The api cannot read it.
      */
     guestAddress: text("guest_address"),
+    /**
+     * The door a person's assistant asked through, where the person approved this send
+     * for it (assistant_request). Such a send leaves only once all that an assistant is
+     * asked about was asked again. Null for a press of somebody's own.
+     */
+    askedVia: text("asked_via"),
   },
   (t) => [
     check(
@@ -3616,6 +3622,10 @@ export const actionSend = pgTable(
     check(
       "action_send_waits_check",
       sql`(${t.waits} = 0 and ${t.wakesAt} is null and ${t.waitsUntil} is null and ${t.wokenAt} is null) or (${t.waits} >= 1 and ${t.waits} <= 60 and ${t.startedAt} is not null and ${t.wakesAt} is not null and ${t.waitsUntil} is not null and ${t.wakesAt} > ${t.startedAt} and ${t.wakesAt} <= ${t.waitsUntil} and ${t.waitsUntil} <= ${t.startedAt} + interval '1 hour' and (${t.wokenAt} is null or (isfinite(${t.wokenAt}) and ${t.wokenAt} >= ${t.startedAt})))`,
+    ),
+    check(
+      "action_send_asked_via_check",
+      sql`${t.askedVia} is null or (${t.askedVia} in ('assistant','cli','api') and ${t.requestedByKind} = 'person' and ${t.needsRelease})`,
     ),
     check(
       "action_send_paused_name_check",
@@ -4057,6 +4067,90 @@ export const assistantChoice = pgTable(
       sql`${t.app} ~ '^(@records|[a-z][a-z0-9_]{0,126})$'`,
     ),
     check("assistant_choice_level_check", sql`${t.level} in ('look','ask')`),
+  ],
+);
+
+/**
+ * A change a person's assistant asked for, which waits until the person answers it in
+ * their own browser (docs/specs/2026-12-23-what-an-assistant-may-do.md, M3). `body` is
+ * the whole press and `shown` what the person would have seen when it was asked. Both
+ * go the moment it is answered or over. An approval is an ordinary send or record of the
+ * person's, which the row names. Only the functions of migration 0177 write it.
+ */
+export const assistantRequest = pgTable(
+  "assistant_request",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    personId: text("person_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** The OAuth client it came from. A client's name is read when it is shown. */
+    clientId: text("client_id").notNull(),
+    /** The door it came through, which stays what a policy reads as `asked_via`. */
+    door: text("door").notNull(),
+    action: text("action").notNull(),
+    /** What the action's file gave an assistant then; null for one that is no tool. */
+    level: text("level"),
+    /** The key of its row or, for a record on a metric, the metric. */
+    entityKey: text("entity_key"),
+    body: jsonb("body"),
+    bodyDigest: text("body_digest").notNull(),
+    shown: jsonb("shown"),
+    /** The press the assistant named: sent again it answers with this request. */
+    pressId: uuid("press_id"),
+    /** The api request it was asked with, for its rows in audit_event. */
+    requestId: uuid("request_id").notNull(),
+    state: text("state").notNull().default("waiting"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    sendId: uuid("send_id").references(() => actionSend.id),
+    recordId: uuid("record_id"),
+  },
+  (t) => [
+    check(
+      "assistant_request_names_check",
+      sql`${t.action} ~ '^[a-z][a-z0-9_]{0,62}$' and length(${t.clientId}) >= 1 and length(${t.clientId}) <= 2048 and ${t.door} in ('assistant','cli','api') and (${t.level} is null or ${t.level} = 'ask') and (${t.entityKey} is null or (length(${t.entityKey}) >= 1 and length(${t.entityKey}) <= 1024))`,
+    ),
+    check(
+      "assistant_request_state_check",
+      sql`(${t.state} = 'waiting' and ${t.body} is not null and ${t.shown} is not null and ${t.answeredAt} is null) or (${t.state} in ('approved','declined','expired','gone') and ${t.body} is null and ${t.shown} is null and ${t.answeredAt} is not null)`,
+    ),
+    check(
+      "assistant_request_became_check",
+      sql`(${t.state} = 'approved' or (${t.sendId} is null and ${t.recordId} is null)) and (${t.sendId} is null or ${t.recordId} is null)`,
+    ),
+    check(
+      "assistant_request_size_check",
+      sql`octet_length(${t.body}::text) <= 262144 and octet_length(${t.shown}::text) <= 524288`,
+    ),
+    check(
+      "assistant_request_digest_check",
+      sql`${t.bodyDigest} ~ '^[a-f0-9]{64}$'`,
+    ),
+    check(
+      "assistant_request_times_check",
+      sql`isfinite(${t.createdAt}) and isfinite(${t.expiresAt}) and ${t.expiresAt} > ${t.createdAt}`,
+    ),
+    uniqueIndex("assistant_request_waiting_idx")
+      .on(t.personId, t.clientId, t.action, t.bodyDigest)
+      .where(sql`${t.state} = 'waiting'`),
+    uniqueIndex("assistant_request_press_idx")
+      .on(t.personId, t.clientId, t.pressId)
+      .where(sql`${t.pressId} is not null`),
+    uniqueIndex("assistant_request_send_idx")
+      .on(t.sendId)
+      .where(sql`${t.sendId} is not null`),
+    index("assistant_request_expires_idx")
+      .on(t.expiresAt)
+      .where(sql`${t.state} = 'waiting'`),
+    index("assistant_request_client_idx").on(
+      t.personId,
+      t.clientId,
+      t.createdAt,
+    ),
   ],
 );
 

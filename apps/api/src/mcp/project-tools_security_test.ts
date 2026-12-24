@@ -32,6 +32,7 @@ const tool = (name: string): ProjectTool => ({
   name,
   title: "Find an order (The shop)",
   description: "Find one order.",
+  reads: true,
   inputSchema: z.strictObject({ number: z.string().max(20) }),
   run: (input) => {
     given.push(input);

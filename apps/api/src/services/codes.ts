@@ -31,6 +31,7 @@ export const NOT_FOUND_CODES = [
   "app_not_found",
   "app_read_not_found",
   "app_part_not_found",
+  "request_not_found",
 ] as const;
 
 export type NotFoundCode = (typeof NOT_FOUND_CODES)[number];
@@ -182,6 +183,12 @@ export const NOT_FOUND_REFUSALS: Record<
     field: "part",
     suggestion:
       "Use a name under provides in apps/<name>.yml, as mb apps show lists them.",
+  },
+  request_not_found: {
+    message: "No request with that id is available to you.",
+    field: "id",
+    suggestion:
+      "Use the id a tool or mb actions run gave. The person answers it in their own browser.",
   },
   ops_not_found: {
     message:
@@ -336,6 +343,10 @@ export const SERVICE_CODES = [
   "apps.paused",
   "assistants.answer_late",
   "assistants.choice_refused",
+  "assistants.press_required",
+  "assistants.request_answered",
+  "assistants.request_changed",
+  "assistants.requests_open",
   "app_changed",
   "app_token_refused",
   "app_work_limit",

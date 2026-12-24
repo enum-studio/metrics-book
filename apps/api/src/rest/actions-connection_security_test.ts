@@ -62,6 +62,7 @@ const makeActions = (
   configured = connections,
 ) =>
   createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer,

@@ -33,7 +33,7 @@ reads:
 |---|---|---|
 | left out | anything | no tool |
 | `look` | an action with `does: read`, or a read of an app | a tool that answers at once |
-| `ask` | an action that changes something | listed for people as "asks". It is no tool yet |
+| `ask` | an action that changes something | a tool that asks the person, and changes nothing itself |
 
 `run`, an assistant that changes something without a press, does not exist
 (`assistants.run_not_allowed`).
@@ -89,6 +89,31 @@ One list holds at most 40 tools of the project (`MB_ASSISTANT_TOOLS`, which the 
 sets). An app whose tools do not all fit is left out whole. `tools_left_out` then tells the
 assistant which app that is and where the person switches another one off. An app or a
 service that is paused lists nothing.
+
+## Asking for a change
+
+An `ask` tool answers `waiting` with a link and changes nothing. The person finds it under Alerts
+too. They see what would happen now, worked out as for a press of their own, and approve or decline
+it in their own signed-in browser. No connector, `mb`, key or app can answer it, and to anybody else
+it does not exist.
+
+- An approval counts for exactly what the page showed. Where the row, a total, a unit or the action
+  itself changed, nothing is sent and the page shows what is new.
+- All four answers are asked again at the approval, and once more before the send leaves. The
+  action's own policy sees `via: assistant`.
+- `get_request` tells the assistant how it stands: `waiting`, `approved` with how far it came,
+  `declined`, `expired` after a day, or `gone` where the person ended the connection. That ends all
+  it asked for, and connecting again starts with none.
+- The same change asked again while it waits is the same request. At most 20 wait for one person
+  (`MB_ASSISTANT_REQUESTS`, which the operator sets); one more is refused with
+  `assistants.requests_open`.
+- The audit log has `ask_person`, `approve_request`, `decline_request` and `expire_request`, with the
+  client, the level and which of the four said no.
+
+`mb actions run` asks in the same way, also for an action whose file names no level: it prints the
+link and waits for the answer. A service account runs what its roles allow. On a development stack
+of `mb dev up` a change happens at once (`MB_ASSISTANT_WRITES=run`), which the api refuses anywhere
+else.
 
 An action on a record of ours goes under Records, and one on a service under that service's
 `label`. One that calls two services needs both switched on.

@@ -156,7 +156,7 @@ export const connectionList = z
         /**
          * The last three things it did, newest first, in the project's own words: what it
          * read (metrics, a page, an app), an alert it made or removed, a question it
-         * asked. An app or a page is named if you may use it now. Only under /me.
+         * asked, a change it asked for and how that stands. An app or a page is named if you may use it now. Only under /me.
          */
         recent: z
           .array(
@@ -165,6 +165,18 @@ export const connectionList = z
               where: z.string().nullable(),
               outcome: z.enum(["ok", "refused", "failed"]),
               at: z.string(),
+              request: z
+                .strictObject({
+                  id: z.string(),
+                  state: z.enum([
+                    "waiting",
+                    "approved",
+                    "declined",
+                    "expired",
+                    "gone",
+                  ]),
+                })
+                .optional(),
             }),
           )
           .optional(),

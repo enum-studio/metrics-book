@@ -273,6 +273,7 @@ const tags = [
   "0174_guest_sends",
   "0175_list_fields",
   "0176_assistant_choice",
+  "0177_assistant_request",
 ];
 // Numbers another branch holds, so a later one keeps its own until that branch
 // is merged. Take a number out when its migration arrives: the check of each

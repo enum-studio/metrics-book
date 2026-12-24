@@ -595,6 +595,34 @@ export function createActionDecision({
     columnsHeld,
 
     /**
+     * The columns the action's policy decided on, as this person was read them, with the
+     * catalog's words: what stands behind the decision, for whoever answers a request.
+     */
+    async decidedOn(
+      action: CatalogAction,
+      row: Readonly<Record<string, AttributeValue>>,
+    ): Promise<ShownColumn[]> {
+      const found = (action.decide_on?.row ?? []).flatMap((name) => {
+        const value = row[name.slice(name.indexOf(".") + 1)];
+        return typeof value === "string" ||
+          typeof value === "boolean" ||
+          typeof value === "number"
+          ? [
+              {
+                name,
+                value: typeof value === "number" ? String(value) : value,
+                type: typeof value === "number" ? "number" : null,
+              },
+            ]
+          : [];
+      });
+      if (found.length === 0) return [];
+      return labelled(found).catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
+    },
+
+    /**
      * The row as the person is shown it before a press: its name, and what the action
      * would give its handler of it, read now through their own governed query. Undefined
      * where nothing names the row and nothing leaves. It throws a refusal for a column

@@ -70,34 +70,40 @@ function levelOf(action: CatalogAction): AssistantLevel | null {
     : null;
 }
 
+/** One action as a tool, by the name it has or would have. */
+export function toolOf(
+  { connections }: Pick<Declared, "connections">,
+  action: CatalogAction,
+): AssistantTool & { kind: "action" } {
+  const { target } = action;
+  const switches =
+    "app" in target
+      ? [target.app]
+      : "records" in target
+        ? [RECORDS]
+        : "connections" in target
+          ? [...target.connections]
+          : [target.connection];
+  return {
+    kind: "action",
+    action,
+    name: "app" in target ? `${target.app}_${action.name}` : action.name,
+    level: levelOf(action),
+    switches,
+    label: action.label,
+    about:
+      "app" in target
+        ? target.label
+        : switches.map((each) => switchLabel(connections, each)).join(", "),
+    description: action.summary ?? action.label,
+  };
+}
+
 /** Every action and every read of an app, by the name its tool has or would have. */
 export function assistantTools(pages: Declared): AssistantTool[] {
-  const { actions, connections } = pages;
+  const { actions } = pages;
   const found: AssistantTool[] = [
-    ...actions.map((action): AssistantTool => {
-      const { target } = action;
-      const switches =
-        "app" in target
-          ? [target.app]
-          : "records" in target
-            ? [RECORDS]
-            : "connections" in target
-              ? [...target.connections]
-              : [target.connection];
-      return {
-        kind: "action",
-        action,
-        name: "app" in target ? `${target.app}_${action.name}` : action.name,
-        level: levelOf(action),
-        switches,
-        label: action.label,
-        about:
-          "app" in target
-            ? target.label
-            : switches.map((each) => switchLabel(connections, each)).join(", "),
-        description: action.summary ?? action.label,
-      };
-    }),
+    ...actions.map((action): AssistantTool => toolOf(pages, action)),
     ...servedApps(pages).flatMap((app) =>
       Object.entries(app.reads ?? {}).map(
         ([read, declared]): AssistantTool => ({
@@ -227,10 +233,37 @@ export function createAssistantAccess(deps: {
     }
   }
 
+  /**
+   * Whether this assistant may ask its person for an action, before what they chose for
+   * it: who says no first, or null. A connector is held to the action's file. Any other
+   * sign-in, such as `mb`, may ask for an action that names no level: it is no tool, and
+   * the press is asked for all the same.
+   */
+  async function mayAsk(
+    principal: Principal,
+    action: CatalogAction,
+  ): Promise<Exclude<Refuser, "choice"> | null> {
+    const tool = toolOf(pages, action);
+    try {
+      const [mine, theirs] = await Promise.all([
+        may(alone(principal), tool),
+        may(principal, tool),
+      ]);
+      if (!mine) return "person";
+      if (principal.via === "mcp" && tool.level !== "ask") return "file";
+      return theirs ? null : "ceiling";
+    } catch (cause) {
+      throw unavailable(cause);
+    }
+  }
+
   return {
     tools,
     labelOf,
     verdicts,
+    mayAsk,
+    /** What a person switches on for an action, and what it is in. */
+    toolOf: (action: CatalogAction) => toolOf(pages, action),
     /**
      * What this person may switch on for this assistant: each app, service or our
      * records where at least one tool would be theirs, and whether one of them asks.
@@ -258,3 +291,5 @@ export function createAssistantAccess(deps: {
   };
 }
 export type AssistantAccess = ReturnType<typeof createAssistantAccess>;
+/** What a list of tools and a person's choice are made from. */
+export type AssistantOffers = Omit<AssistantAccess, "mayAsk" | "toolOf">;

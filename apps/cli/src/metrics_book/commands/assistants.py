@@ -26,8 +26,9 @@ def show(
 ) -> None:
     """List every tool the assistants of a role get, with its level.
 
-    A tool that is held back says by which of the answers: person, file, ceiling
-    (access/policies/assistant.yaml), or not_served for one that asks for a change.
+    A tool that is held back says by which of the answers: person, file or ceiling
+    (access/policies/assistant.yaml). One at the level ask never changes anything
+    itself: the person approves each change in their own browser.
     It is said of somebody who holds the role alone, with no value of their own and
     every app switched on. A help and never the decision: each call asks again.
 

@@ -12,7 +12,6 @@ HELD_BACK = {
     "file": "its file names no level that fits, under assistants:",
     "ceiling": "access/policies/assistant.yaml withholds it from assistants",
     "choice": "the person has not switched it on for this connection",
-    "not_served": "it asks for a change, which an assistant cannot do yet",
 }
 
 

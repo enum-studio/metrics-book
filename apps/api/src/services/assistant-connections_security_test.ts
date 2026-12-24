@@ -43,7 +43,10 @@ beforeEach(() => {
   rights = () => Promise.resolve();
   open = ["sales", "margin"];
   pageRights = () => Promise.resolve();
+  askable = true;
 });
+/** Whether the person may still do what was asked for. */
+let askable = true;
 let offered: () => Promise<Switch[]> = () =>
   Promise.resolve([{ name: "purchasing", label: "Purchasing", asks: true }]);
 const service = createAssistantConnections({
@@ -81,7 +84,18 @@ const service = createAssistantConnections({
       { path: "sales", title: "Sales" },
       { path: "margin", title: "Margin by supplier" },
     ],
+    actions: [
+      { name: "approve_order", label: "Approve purchase order" },
+    ] as PageCatalog["actions"],
   } as PageCatalog,
+  requests: {
+    refuser: () => Promise.resolve(askable ? null : "person"),
+    rowOf: (_, __, key) =>
+      Promise.resolve({
+        theirs: key !== "PO-9",
+        key: key === "PO-9" ? null : key,
+      }),
+  },
   openPages: async (_, paths) => {
     await pageRights();
     return new Set(paths.filter((path) => open.includes(path)));
@@ -298,6 +312,65 @@ it("says that it made an alert or asked a question, and nothing of what was writ
     ["Made an alert", null, "refused"],
     ["Asked a question", null, "ok"],
   ]);
+});
+
+it("tells what it asked for and how that stands, only of a row the person may see today", async () => {
+  const held = await connected();
+  const requested = async (key: string, state: string, by = held) => {
+    const id = randomUUID();
+    const waits = state === "waiting";
+    await owner.query(
+      `insert into assistant_request(id,person_id,client_id,door,action,level,entity_key,body,body_digest,shown,request_id,state,expires_at,answered_at)
+         values($1,$2,$3,'assistant','approve_order','ask',$4,$5,$6,$5,$1,$7,clock_timestamp()+interval '1 day',$8)`,
+      [
+        id,
+        by.person.id,
+        by.clientId,
+        key,
+        waits ? "{}" : null,
+        "0".repeat(64),
+        state,
+        waits ? null : new Date(),
+      ],
+    );
+    await held.did({
+      action: "ask_person",
+      resource: { kind: "assistant_request", id },
+      status: "asked",
+    });
+    return id;
+  };
+  const waiting = await requested("PO-1042", "waiting");
+  const declined = await requested("PO-1038", "declined");
+  await requested("PO-9", "approved");
+  const recent = async () =>
+    (await service.own(held.person, [held.connection]))[0]?.recent?.map(
+      ({ what, outcome, request }) => [what, outcome, request],
+    );
+  const known = [
+    [
+      "Asked to approve purchase order PO-1038",
+      "ok",
+      { id: declined, state: "declined" },
+    ],
+    [
+      "Asked to approve purchase order PO-1042",
+      "ok",
+      { id: waiting, state: "waiting" },
+    ],
+  ];
+  expect(await recent()).toEqual([["Used an app", "ok", undefined], ...known]);
+  askable = false;
+  expect(await recent()).toEqual(
+    Array.from({ length: 3 }, () => ["Used an app", "ok", undefined]),
+  );
+  askable = true;
+  // Another person's request by its id is not told, whatever a row says.
+  await owner.query(
+    "delete from audit_event where resource_kind='assistant_request'",
+  );
+  await requested("PO-1042", "waiting", await connected());
+  expect(await recent()).toEqual([["Used an app", "ok", undefined]]);
 });
 
 it("tells nobody what another person's assistant did, nor what the person did themselves", async () => {

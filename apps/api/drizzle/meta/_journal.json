@@ -1240,6 +1240,13 @@
       "when": 1798160400000,
       "tag": "0176_assistant_choice",
       "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1798164000000,
+      "tag": "0177_assistant_request",
+      "breakpoints": true
     }
   ]
 }

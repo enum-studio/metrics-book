@@ -62,6 +62,7 @@ const store = createRecordStore(api, authorizer, {
   record_types: RECORD_TYPES,
 });
 const service = createActionService({
+  assistants: "run_at_once",
   limiter: noLimit,
   logger,
   actions,
@@ -261,6 +262,7 @@ it("refuses reads and writes when only a second dataset of the entity is queryab
     audit: createAuditLog(auditPool, api),
   });
   const write = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions: [action],
@@ -352,6 +354,7 @@ it("requires the metric dataset for both attachment reads and action writes", as
     audit,
   });
   const write = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions: [action],
@@ -390,6 +393,7 @@ it("requires the metric dataset for both attachment reads and action writes", as
     attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
   };
   const permitted = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions: [action],
@@ -447,6 +451,7 @@ it("requires the metric dataset for both attachment reads and action writes", as
   });
   const scopedMember = { ...member, attributes: { countries: ["DK"] } };
   const scoped = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions: [action],
@@ -520,6 +525,7 @@ it("rechecks the stored entity key before editing a record under a row rule", as
     Promise.reject(new Error("Warehouse unavailable")),
   );
   const scoped = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions,
@@ -562,6 +568,7 @@ it("counts a batch as one call, and refuses past the limit before anything else"
   let left = 1;
   const takes: unknown[] = [];
   const limited = createActionService({
+    assistants: "run_at_once",
     logger,
     actions,
     recordTypes: RECORD_TYPES,
@@ -593,6 +600,7 @@ it("counts a batch as one call, and refuses past the limit before anything else"
 
 it("asks the policy of an action that writes a record, before it writes", async () => {
   const decided = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions: [
@@ -638,6 +646,7 @@ it("asks the policy of an action that writes a record, before it writes", async 
 it("tells the policy whether the request adds, changes or hides a record", async () => {
   const asked: Question[] = [];
   const decided = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions: [

@@ -330,6 +330,7 @@ it("hides no budget that the action's own policy was not asked about", async () 
   try {
     const asked: Question[] = [];
     const own = createActionService({
+      assistants: "run_at_once",
       limiter: noLimit,
       logger,
       actions: fixture.actions.map((each) => ({

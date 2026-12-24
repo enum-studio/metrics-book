@@ -40,6 +40,9 @@ services:
       # The dev sign-in opens only when both of these say so.
       NODE_ENV: development
       ALLOW_DEV_SIGN_IN: "1"
+      # Here mb and an assistant change something at once, with no page to approve it on.
+      # The api refuses to start with it anywhere else (apps/api/src/config.ts).
+      MB_ASSISTANT_WRITES: run
       PUBLIC_BASE_URL: http://localhost:${MB_API_PORT:?mb dev up sets MB_API_PORT}
       DATABASE_URL: postgres://api_rw:${API_RW_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book
       MIGRATOR_DATABASE_URL: postgres://migrator:${MIGRATOR_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book

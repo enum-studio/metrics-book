@@ -139,6 +139,7 @@ const serve = (declared: CatalogAction[] = actions) =>
     logger,
     gitSha: "test",
     actionService: createActionService({
+      assistants: "run_at_once",
       pool,
       logger,
       authorizer,

@@ -61,7 +61,7 @@ it("asks for each role as an assistant of somebody who holds it alone", async ()
   asked.length = 0;
   const { roles } = await rights.ofRoles();
   expect(roles.map(({ role, tools: rows }) => [role, held(rows)])).toEqual([
-    ["buyer", { find: null, approve: "not_served", stock: null, note: "file" }],
+    ["buyer", { find: null, approve: null, stock: null, note: "file" }],
     [
       "viewer",
       { find: "person", approve: "person", stock: "person", note: "person" },
@@ -88,11 +88,7 @@ it("says for each connection of a person what the four answer", async () => {
       held(rows),
     ]),
   ).toEqual([
-    [
-      "on",
-      true,
-      { find: null, approve: "not_served", stock: "choice", note: "file" },
-    ],
+    ["on", true, { find: null, approve: null, stock: "choice", note: "file" }],
     [
       "off",
       true,

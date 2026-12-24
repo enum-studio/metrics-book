@@ -301,6 +301,7 @@ const deals = ({
   log = audit,
 }: Reads = {}) =>
   createActionService({
+    assistants: "run_at_once",
     pool: db,
     logger,
     authorizer: by,
@@ -328,6 +329,7 @@ const budgetActions = (
   log: ActionDeps["audit"] = audit,
 ) =>
   createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer,

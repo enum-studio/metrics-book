@@ -254,6 +254,9 @@ PROJECT_RESERVED_NAMES = (
     "MB_APP_SERVER_READS_PER_MINUTE",
     # How many tools of the project's own one assistant's list holds, likewise.
     "MB_ASSISTANT_TOOLS",
+    # What assistants may ask of one person at once, likewise, and whether a development
+    # stack lets a change of theirs happen with nobody asked.
+    *("MB_ASSISTANT_REQUESTS", "MB_ASSISTANT_WRITES"),
     # What an app's work may take, likewise: calls, open pieces and messages.
     *("MB_APP_WORK_PER_MINUTE", "MB_APP_OPEN_WORK", "MB_APP_MESSAGES_PER_DAY"),
     "MB_APP_MESSAGES_PER_DAY_TOTAL",

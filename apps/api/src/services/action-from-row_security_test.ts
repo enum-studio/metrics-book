@@ -216,6 +216,7 @@ const queryDataset = vi.fn(
 );
 const service = (over: { digestKey?: Buffer; audit?: AuditLog } = {}) =>
   createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer,

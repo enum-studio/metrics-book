@@ -184,6 +184,7 @@ describe("writes", () => {
       [`metric:${run}`],
     );
     const actions = createActionService({
+      assistants: "run_at_once",
       limiter: noLimit,
       actions: CATALOG.actions,
       recordTypes: CATALOG.record_types,

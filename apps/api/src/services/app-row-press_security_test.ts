@@ -160,6 +160,7 @@ const queryDataset = (
 let menu: string | undefined = VERSION;
 const service = () =>
   createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer,

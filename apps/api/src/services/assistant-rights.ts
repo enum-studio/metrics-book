@@ -31,10 +31,10 @@ const toolShape = z.object({
     .nullable()
     .describe("What its file gives an assistant, or null where it gives none."),
   held_back_by: z
-    .enum(["person", "file", "ceiling", "choice", "not_served"])
+    .enum(["person", "file", "ceiling", "choice"])
     .nullable()
     .describe(
-      "Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), choice (what the person chose for the connection), or not_served (it asks for a change, which assistants cannot do yet).",
+      "Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), or choice (what the person chose for the connection).",
     ),
 });
 export const roleAssistants = z
@@ -97,7 +97,7 @@ export function createAssistantRights(deps: {
     about: tool.about,
     kind: tool.kind,
     level: tool.level,
-    held_back_by: by ?? (tool.level === "ask" ? ("not_served" as const) : null),
+    held_back_by: by,
   });
   return {
     /** Somebody who holds the role alone, with no value of their own and every app switched on. */

@@ -9,6 +9,8 @@ import {
   type AssistantChoices,
   type OfferedApp,
 } from "./assistant-choices.js";
+import { plain } from "./assistant-request-shapes.js";
+import type { AssistantRequests } from "./assistant-requests.js";
 import type { AssistantAccess, AssistantLevel } from "./assistant-tools.js";
 import type { CatalogService } from "./catalog.js";
 import type { Connection } from "./connections.js";
@@ -28,6 +30,11 @@ export type Did = {
   where: string | null;
   outcome: "ok" | "refused" | "failed";
   at: string;
+  /** What it asked the person for, and how that stands. */
+  request?: {
+    id: string;
+    state: "waiting" | "approved" | "declined" | "expired" | "gone";
+  };
 };
 const SHOWN = 3;
 /** Rows read for the three: one question of an app is a row here and one for each query. */
@@ -53,6 +60,7 @@ const MADE: Record<string, string> = {
 };
 /** Where one request left several rows, the one that says what was asked for. */
 const WEIGHT: Record<string, number> = {
+  ask_person: 4,
   use_assistant_tool: 3,
   create: 3,
   remove: 3,
@@ -65,18 +73,23 @@ export function createAssistantConnections(deps: {
   access: Pick<AssistantAccess, "tools" | "labelOf" | "verdicts">;
   choices: Pick<AssistantChoices, "switches">;
   catalog: { forPrincipal(principal: Principal): CatalogService };
-  pages: Pick<PageCatalog, "pages">;
+  pages: Pick<PageCatalog, "pages" | "actions">;
   /** Which of these pages the person may open, as every link to a page asks it. */
   openPages: (
     principal: Principal,
     paths: readonly string[],
   ) => Promise<ReadonlySet<string>>;
+  /** Who may still do what was asked for, and whether its row may be named to them. */
+  requests: Pick<AssistantRequests, "rowOf" | "refuser">;
   logger: Logger;
 }) {
   const { pool, access } = deps;
   const tools = new Map(access.tools.map((tool) => [tool.name, tool]));
   const pages = new Map(
     deps.pages.pages.map((page) => [`page:${page.path}`, page]),
+  );
+  const declared = new Map(
+    deps.pages.actions.map((action) => [action.name, action]),
   );
   const mayChoose = ({ kind, scopes }: Connection) =>
     kind === "oauth_client" && scopes.includes(APPS_USE_SCOPE);
@@ -105,6 +118,56 @@ export function createAssistantConnections(deps: {
   const usedTool = ({ action }: Row) => action === "use_assistant_tool";
   const toolOf = ({ resource_id }: Row) => tools.get(resource_id);
 
+  /**
+   * What these requests asked for, in the project's words, with the key of the row: only
+   * those the person may still do, on a row they may still see. The rest say no more than
+   * a tool that is withheld from them.
+   */
+  async function askedFor(
+    principal: Principal,
+    ids: readonly string[],
+  ): Promise<Map<string, Pick<Did, "what" | "where" | "request">>> {
+    if (ids.length === 0) return new Map();
+    const { rows } = await pool.query<{
+      id: string;
+      action: string;
+      client_id: string;
+      door: "assistant" | "cli" | "api";
+      entity_key: string | null;
+      state: NonNullable<Did["request"]>["state"];
+    }>(
+      `select id,action,client_id,door,entity_key,
+          case when state='waiting' and expires_at<=clock_timestamp() then 'expired' else state end as state
+        from public.assistant_request where person_id=$1 and id::text=any($2)`,
+      [principal.id, ids],
+    );
+    const found = await Promise.all(
+      rows.map(async (row) => {
+        const action = declared.get(row.action);
+        if (
+          action === undefined ||
+          (await deps.requests.refuser(principal, row, action)) === "person"
+        )
+          return [];
+        const { label } = action;
+        const { theirs, key } = await deps.requests.rowOf(
+          principal,
+          action,
+          row.entity_key,
+        );
+        if (!theirs) return [];
+        const what = `Asked to ${label.charAt(0).toLowerCase()}${label.slice(1)}${key === null ? "" : ` ${plain(key)}`}`;
+        return [
+          [
+            row.id,
+            { what, where: null, request: { id: row.id, state: row.state } },
+          ] as const,
+        ];
+      }),
+    );
+    return new Map(found.flat());
+  }
+
   async function did(
     principal: Principal,
     connections: readonly Connection[],
@@ -117,6 +180,7 @@ export function createAssistantConnections(deps: {
           select * from audit_event a
            where a.principal_id=$1 and a.client_id=client.id and a.via='mcp'
              and (a.action='export'
+               or a.action='ask_person' and a.decision='allow' and a.status='asked'
                or a.action='query' and a.status is distinct from 'decided'
                or a.action='use_assistant_tool' and a.resource_id=any($4::text[])
                  and coalesce(a."after"#>>'{assistant_tool,refused_by}','') not in ('person','file')
@@ -168,7 +232,16 @@ export function createAssistantConnections(deps: {
       ),
     ];
     // As this person may use them today. What cannot be answered is not named.
-    const [words, theirs, open] = await Promise.all([
+    const [asks, words, theirs, open] = await Promise.all([
+      orNothing(
+        "what assistants asked for",
+        askedFor(
+          principal,
+          shown.flatMap((row) =>
+            row.action === "ask_person" ? [row.resource_id] : [],
+          ),
+        ),
+      ),
       metrics.length === 0
         ? undefined
         : orNothing(
@@ -196,7 +269,11 @@ export function createAssistantConnections(deps: {
         return said !== undefined && said !== "person";
       }),
     );
-    const told = (row: Row): Pick<Did, "what" | "where"> => {
+    const told = (row: Row): Pick<Did, "what" | "where" | "request"> => {
+      if (row.action === "ask_person")
+        return (
+          asks?.get(row.resource_id) ?? { what: "Used an app", where: null }
+        );
       if (usedTool(row)) {
         const tool = toolOf(row);
         return tool !== undefined && may.has(tool)
@@ -232,7 +309,9 @@ export function createAssistantConnections(deps: {
         done.map((row): Did => ({
           ...told(row),
           outcome:
-            row.status === "ok" || row.status === "decided"
+            row.status === "ok" ||
+            row.status === "decided" ||
+            row.status === "asked"
               ? "ok"
               : row.decision === "deny"
                 ? "refused"

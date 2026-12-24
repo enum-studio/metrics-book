@@ -494,8 +494,50 @@ Decided 24 December 2026 (the same spec, step M2). An action or a read of an app
 - **At most 40 tools of a project in one list** (`MB_ASSISTANT_TOOLS`), whole apps only, and a tool
   that says which app is left out.
 
-This stops being right when tools change something (M3), or when a client can be told that its list
-changed while it is connected.
+This stops being right when a client can be told that its list changed while it is connected.
+
+## An assistant asks, and the person presses
+
+Decided 24 December 2026 (the same spec, step M3). A change that any sign-in which counts as an
+assistant sends is never made. The action service itself keeps it in `assistant_request` and
+answers `waiting` with a link (`services/assistant-requests.ts`), so there is no route or tool
+around it. A person's own browser session, a service account and a guest press as before.
+
+- **The whole press is kept, and nothing of it is read twice.** `body` is what was sent, checked as
+  a dry run of the assistant's and then of the person's. So every kind of action can be asked for:
+  on a row, a record, several targets at once. Texts lose control characters and direction marks
+  as they are kept, so what the page shows is what goes.
+- **The page is a press that is undone.** `GET /requests/{id}` runs the press as the person, dry, and
+  shows what it was decided on: the row's name and values, the units, what the record holds now.
+  Its `digest` names all of it, with the action's definition and what it goes to, keyed with the
+  server's secret.
+- **An approval names that digest, and is held to the values themselves.** The page is worked out
+  again. The press then gets the same facts as it is decided, and throws where one of them is not
+  what was shown. The request is marked in the transaction that queues the send or saves the
+  record (`assistant_request_answer`), with its row locked, so two presses, or a press and a
+  decline, count once.
+- **Only the person's own browser session answers it,** not impersonated, from our own pages. The
+  assistant that asked reads the outcome with `get_request`: the state and how far a send came.
+  For everybody else there is no such request, in the same words.
+- **The four are asked when it is asked for, shown, listed, answered and released.** A person who
+  may no longer do it, or see its row, reads one sentence with no name in it. `audit_event` says
+  which of the four said no.
+- **Approved, it is a send of the person's,** `via` the browser and `asked_via` the assistant, which
+  policies read as `via: assistant`. It always waits for a release, whatever its action needs, so
+  the four are asked once more before it leaves.
+- **A connection that ends takes its open requests with it.** They become `gone`, by a trigger on the
+  consent and on every revocation, whoever ended it. Connecting again starts with none. They are
+  in no backup, for the same reason.
+- **`mb` asks for any action its person may run,** also one whose file names no level: it is no list
+  of tools, and nobody loses a command. A connector needs `assistants: ask`.
+- **A development stack may let it happen at once,** `MB_ASSISTANT_WRITES=run`. The api refuses to
+  start with it unless `NODE_ENV` is development or test and the address is loopback.
+- **No elicitation.** The connector keeps no session, so it does not know at a call whether the client
+  can open a link by itself, and the answer that asks a client to do so makes it call the tool
+  again, which would ask twice. The link is in every answer.
+
+This stops being right when an assistant may change something by itself (M4), or when the connector
+keeps sessions.
 
 ## Cerbos keeps no decision log
 

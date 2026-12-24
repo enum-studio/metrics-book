@@ -50,4 +50,6 @@ Ask what you would ask a colleague. [Ask your agent about the numbers](/docs/use
 
 ## See and end its access
 
+What an assistant wants to change waits for you under Alerts. You see what it does and approve or decline it, and the assistant cannot do either.
+
 "My connected apps" lists every app you allowed, with its permissions, when it last asked and when its access ends. "Disconnect" ends it at once.

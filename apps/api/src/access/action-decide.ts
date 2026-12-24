@@ -410,7 +410,7 @@ export async function questionOf(
       ? doesToRecord(type, typed)
       : (action.does ?? "update"),
     principal,
-    { email: await email(), via, asked_via: via },
+    { email: await email(), via, asked_via: principal.asked_via ?? via },
     typed.fields ?? {},
     row,
     totals,

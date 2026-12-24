@@ -132,6 +132,7 @@ let authorizer: Authorizer;
 
 const serve = (by = authorizer, declared: readonly CatalogAction[] = actions) =>
   createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer: by,

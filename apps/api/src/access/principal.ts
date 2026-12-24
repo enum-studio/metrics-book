@@ -146,6 +146,13 @@ export type Principal = {
    * taken for their assistant (access/action-question.ts). Credentials never set it.
    */
   nobody_calls?: true;
+  /**
+   * The door a person's assistant asked through, set where the person approves what it
+   * asked for (services/assistant-requests.ts) and where that send is asked about again.
+   * The person is then the person alone, at their own door, and a policy still reads who
+   * began it in `asked_via`. Credentials never set it.
+   */
+  asked_via?: "assistant" | "cli" | "api";
   impersonation?: {
     id: string;
     actor_person_id: string;

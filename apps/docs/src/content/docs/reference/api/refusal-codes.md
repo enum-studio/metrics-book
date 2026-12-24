@@ -84,6 +84,10 @@ An ambiguous name lists only visible candidates.
 | `apps.paused` | 409 | Somebody who manages access paused the app. Wait until it is resumed. |
 | `assistants.answer_late` | 503 | The service has not answered an assistant's `look` yet. It only reads, so try again in a minute. |
 | `assistants.choice_refused` | 400 | Read what the connection may be given with `GET /api/v1/me/connections`, and send one of those levels for one of those apps. |
+| `assistants.press_required` | 403 | Only the person continues a send, in their own browser. Ask them to open Sent. |
+| `assistants.request_answered` | 409 | The request does not wait any more. Read it with `GET /api/v1/requests/{id}`. |
+| `assistants.request_changed` | 409 | What it does is not what the page showed, so nothing was sent. Read it again and show the person what it says. |
+| `assistants.requests_open` | 429 | Too many requests wait for this person. Ask them to answer some under Alerts, then ask again. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
 | `chain_limit` | 409 | The day's runs by hand are used up. Wait until 00:00 UTC, or raise the setting `field` names in `stack.yml`. |
 | `chain_limit_unset` | 409 | The build worker has not written the day's limit. Check that it runs the current release. |
@@ -242,6 +246,7 @@ An ambiguous name lists only visible candidates.
 | `records.type_retired` | 409 | The project no longer declares this type. Write to a type it declares. |
 | `records.type_unknown` | 404 | Write to a record type the project declares. |
 | `report_not_found` | 404 | List reports, then use a returned path including `.html`. |
+| `request_not_found` | 404 | Use the id a tool or `mb actions run` gave. The person answers it in their own browser. |
 | `reserved_source_check` | 400 | Rename the field, metric or alias in `field` so it does not contain `mb_source_` in any case, which the core keeps for its alert source check. |
 | `result_pending` | 503 | The answer arrived and its stored result is still being published. Retry the CSV link or the next page after the `Retry-After` interval. |
 | `result_publication_failed` | 409 | Storing the answer failed after its first page was sent. Run the query again for a new CSV link. |

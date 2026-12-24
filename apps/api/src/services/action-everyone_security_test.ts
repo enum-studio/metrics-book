@@ -129,6 +129,7 @@ const authorizers = {} as Record<Shared, Authorizer>;
 const serve = (shared: Shared = "shipped", actions = [ask, listed, own]) => {
   const authorizer = authorizers[shared];
   const service = createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer,

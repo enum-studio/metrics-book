@@ -16709,15 +16709,47 @@ connector causes a call to an outside service, and reads what an app's page read
   `MB_APP_READS_PER_MINUTE`, refused ones too. A call then counts against the limits a person's own
   press or read counts against. A list holds at most `MB_ASSISTANT_TOOLS`.
 
+- **An assistant changes something by itself.** The action service asks who is calling from the
+  sign-in alone. A change from anything but the person's own browser session, a service account or a
+  guest becomes a row in `assistant_request` (`services/assistant-requests.ts`), whatever route or
+  tool sent it, and so does nothing. To continue a send is refused too (`assistants.press_required`).
+  `MB_ASSISTANT_WRITES=run` lifts this on a development stack, and stops the start of any other.
+- **An assistant answers its own request.** `approve` and `decline` need the person's own browser
+  session, not impersonated, from our own origin. A connector, `mb`, a declared app, a key, another
+  person and an administrator who views as them get `request_not_found`, in the words for a request
+  that does not exist. The page is not framed and not kept by a browser (`no-store`). An assistant
+  that drives the person's signed-in browser is the person to us.
+- **The person approves something else than they saw.** The approval carries a digest of all the page
+  showed. The press is held to those values as it is decided, in the transaction that marks the
+  request, and throws where the row, a total, a unit, the action's definition, what it goes to or the
+  text is another one. Nothing is sent then, and the answer is the new page.
+- **It counts twice.** The request's row is locked as it is answered, in the transaction of the send or
+  the record. An answer that is not the first undoes that transaction.
+- **A right ends while it waits.** The person, the file, the ceiling and the choice are read anew when
+  it is shown, listed, answered, and once more before the send leaves. The end of a connection ends
+  what it asked for, in the same transaction, by a trigger.
+- **What the assistant wrote passes for ours, or for a link.** It stands apart under the client's name,
+  as plain text, without control characters or direction marks. Headings and buttons come from the
+  project's files. A client's name is marked "not checked" where nobody vouches for it.
+- **A request tells what is withheld.** One the person may no longer do, or whose row they may not see,
+  is not listed and not counted, and its page is one sentence without a name. The assistant reads a
+  state, never a value, a reason or which of the four said no.
+- **A flood of requests.** At most `MB_ASSISTANT_REQUESTS` wait for a person, 20 by default, counted
+  under one lock. The same change asked twice while it waits is one. Each ends after a day.
+- **Values stay behind.** What was typed and shown is deleted as the request ends, and is in no backup
+  and no audit row.
+
 What is left. A client that a person allowed the same scopes before is not asked again, and keeps
 its choices: they are in view under Settings. An api that stops after the provider took a consent and
 before the choices are stored leaves that consent, with no level the person had not chosen both
-before and now. A send that waits in the queue is asked again only
+before and now. A `look` that waits in the queue is asked again only
 where its action already is; the choice is asked again before its answer is given, not before it
-leaves. That is seconds. The words of `tools_left_out` tell an assistant the names of apps its
+leaves. That is seconds. A person can approve without reading. The words of `tools_left_out` tell an assistant the names of apps its
 person switched on for it, and no others.
 
-Tests: `services/assistant-choices_security_test.ts`, `services/assistant-tools_security_test.ts`,
+Tests: `services/assistant-requests_security_test.ts`,
+`services/assistant-requests-records_security_test.ts`, `services/assistant-requests.test.ts`,
+`services/assistant-choices_security_test.ts`, `services/assistant-tools_security_test.ts`,
 `services/assistant-calls_security_test.ts`, `services/assistant-access_security_test.ts`,
 `services/assistant-connections_security_test.ts`,
 `auth/consent-choices_security_test.ts` and `mcp/project-tools_security_test.ts` (api),

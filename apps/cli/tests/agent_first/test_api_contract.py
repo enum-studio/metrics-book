@@ -80,6 +80,9 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     }
     assert curation_operations <= operations
     screen_operations = {
+        "approve_request",
+        "decline_request",
+        "list_own_requests",
         "choose_assistant_app",
         "context_impersonation",
         "list_own_connections",
@@ -94,6 +97,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     sync_operations = {"list_syncs", "sync_status", "sync_run", "sync_discard"}
     assert sync_operations <= operations
     action_operations = {
+        "get_request",
         "run_action",
         "get_action_limits",
         "get_action_send",

@@ -13,8 +13,9 @@ import { APP_READ_PERIODS, appReadInput } from "./app-read-shapes.js";
 import type { AppReads } from "./app-reads.js";
 import { fieldSchema } from "./assistant-fields.js";
 import { choicesOf, chosen } from "./assistant-choices.js";
+import type { AssistantRequests } from "./assistant-requests.js";
 import {
-  type AssistantAccess,
+  type AssistantOffers,
   type AssistantTool,
   type Refuser,
   ROW_KEY,
@@ -34,6 +35,8 @@ import { ServiceError, unavailable } from "./service-error.js";
  * checks, limits, masks and rows in audit_event, and gets one row of its own.
  */
 
+/** How an assistant reads what became of what it asked for. */
+export const GET_REQUEST = "get_request";
 /** Stands in the list for what did not fit in it. */
 export const TOOLS_LEFT_OUT = "tools_left_out";
 /** How long a call waits for a service to answer, under the minute clients wait. */
@@ -43,6 +46,8 @@ export type ProjectTool = {
   name: string;
   title: string;
   description: string;
+  /** False for a tool that asks the person for a change. */
+  reads: boolean;
   inputSchema: z.ZodObject;
   run: (
     input: Record<string, unknown>,
@@ -114,23 +119,25 @@ const noLonger = (label: string) =>
   );
 
 export function createAssistantCalls(deps: {
-  access: AssistantAccess;
+  access: AssistantOffers;
   pool: Pick<Pool, "query">;
   audit: AuditLog;
   logger: Logger;
   actions: Pick<ActionService, "run" | "status">;
   reads: Pick<AppReads, "read">;
+  /** What became of a change the person was asked for (assistant-requests.ts). */
+  requests: Pick<AssistantRequests, "outcome">;
   /** Counts every list and call of one person, refused ones too. */
   calls: Pick<RateLimiter, "take">;
   /** The most tools of the project in one list (MB_ASSISTANT_TOOLS). */
   most: number;
   patienceMs?: number;
 }) {
-  const { access, pool, audit, actions, reads, most } = deps;
+  const { access, pool, audit, actions, reads, requests, most } = deps;
   const { tools } = access;
   const patience = deps.patienceMs ?? PATIENCE_MS;
-  /** Asking waits for the page a person presses on, so only looking is served. */
-  const looks = tools.filter(({ level }) => level === "look");
+  const served = tools.filter(({ level }) => level !== null);
+  const asking = tools.some(({ level }) => level === "ask");
   const named = new Map(tools.map((tool) => [tool.name, tool]));
 
   /** The connection of a person's assistant that may have choices at all, else null. */
@@ -154,7 +161,7 @@ export function createAssistantCalls(deps: {
     called?: AssistantTool,
   ) {
     const choices = await choicesOf(pool, grant);
-    const on = looks.filter((tool) => chosen(choices, tool));
+    const on = served.filter((tool) => chosen(choices, tool));
     const extra =
       called !== undefined && !on.includes(called)
         ? called
@@ -311,7 +318,54 @@ export function createAssistantCalls(deps: {
     });
   }
 
-  function served(
+  /**
+   * Asks the person for a change. The action service keeps it as a request whatever calls
+   * it, so there is no way here to make the change itself.
+   */
+  async function ask(
+    principal: Principal,
+    requestId: string,
+    tool: AssistantTool & { kind: "action" },
+    { [ROW_KEY]: key, ...fields }: Record<string, unknown>,
+  ) {
+    const { status, request, repeated } = await actions.run(
+      principal,
+      requestId,
+      tool.action.name,
+      {
+        ...(key !== undefined && { entity_key: key }),
+        fields,
+        press_id: randomUUID(),
+      },
+      false,
+    );
+    // On a development stack it happened at once (MB_ASSISTANT_WRITES).
+    if (request === undefined) return { status };
+    return {
+      status,
+      request: request.id,
+      link: request.link,
+      expires_at: request.expires_at,
+      ...(repeated === true && { repeated }),
+      advice: `Nothing has changed yet. Give the person the link: they see exactly what will happen and approve or decline it in their own browser. Read what they said with ${GET_REQUEST}. Only they can answer.`,
+    };
+  }
+
+  const outcome = (principal: Principal, requestId: string): ProjectTool => ({
+    name: GET_REQUEST,
+    title: "What the person answered",
+    description:
+      "Says what became of a change you asked this person for: waiting, approved, declined, expired after a day, or gone where they ended the connection. After an approval `sent` says how far it came. Ask when they say that they answered, and not in a loop.",
+    reads: true,
+    inputSchema: z.strictObject({
+      request: z.uuid().describe("The request id the tool answered with."),
+    }),
+    run: async ({ request }) => ({
+      ...(await requests.outcome(principal, requestId, String(request))),
+    }),
+  });
+
+  function offered(
     principal: Principal,
     requestId: string,
     tool: AssistantTool,
@@ -319,22 +373,31 @@ export function createAssistantCalls(deps: {
     return {
       name: tool.name,
       title: `${tool.label} (${tool.about})`,
-      description: `${tool.description} Reads from ${tool.about} as this person, and changes nothing.`,
+      description:
+        tool.level === "ask"
+          ? `${tool.description} Asks this person to approve it in ${tool.about}: nothing changes until they press in their own browser.`
+          : `${tool.description} Reads from ${tool.about} as this person, and changes nothing.`,
+      reads: tool.level !== "ask",
       inputSchema: inputOf(tool),
       run: async (input, signal) => {
         try {
           const answer =
             tool.kind === "read"
               ? await read(principal, requestId, tool, input)
-              : await look(principal, requestId, tool, input, signal);
+              : tool.level === "ask"
+                ? await ask(principal, requestId, tool, input)
+                : await look(principal, requestId, tool, input, signal);
           await recorded(
             principal,
             requestId,
             tool.name,
             tool,
-            "status" in answer && answer.status !== "done"
-              ? "assistants.not_answered"
-              : "ok",
+            // Asked for, which is all the assistant did. Who answers is another row.
+            tool.level === "ask"
+              ? "ok"
+              : "status" in answer && answer.status !== "done"
+                ? "assistants.not_answered"
+                : "ok",
           );
           return answer;
         } catch (cause) {
@@ -349,6 +412,7 @@ export function createAssistantCalls(deps: {
   const leftOut = (labels: readonly string[]): ProjectTool => ({
     name: TOOLS_LEFT_OUT,
     title: "Tools that are left out",
+    reads: true,
     description: `This list holds at most ${String(most)} tools of the person's apps, so those of ${labels.join(", ")} are left out. To use them, the person switches off another app for this assistant under Settings, My connected apps. Tell them so if they ask for something in ${labels.join(" or ")}.`,
     inputSchema: z.strictObject({}),
     run: () => Promise.resolve({ left_out: labels, most }),
@@ -369,12 +433,15 @@ export function createAssistantCalls(deps: {
       requestId: string,
     ): Promise<ProjectTool[]> {
       const grant = grantOf(principal);
-      if (grant === null || looks.length === 0) return [];
+      if (grant === null || served.length === 0) return [];
       try {
         await counted(principal);
         const { listed, left } = await stand(principal, grant);
         return [
-          ...listed.map((tool) => served(principal, requestId, tool)),
+          ...listed.map((tool) => offered(principal, requestId, tool)),
+          ...(listed.some(({ level }) => level === "ask")
+            ? [outcome(principal, requestId)]
+            : []),
           ...(left.length > 0 ? [leftOut(left)] : []),
         ];
       } catch (cause) {
@@ -396,8 +463,10 @@ export function createAssistantCalls(deps: {
       name: string,
     ): Promise<ProjectTool | null> {
       const grant = grantOf(principal);
-      if (grant === null || looks.length === 0) return null;
+      if (grant === null || served.length === 0) return null;
       await counted(principal);
+      // Also where the tool it asked with is off by now: it is told how its own ended.
+      if (name === GET_REQUEST && asking) return outcome(principal, requestId);
       const tool = named.get(name);
       const now = await stand(principal, grant, tool);
       if (name === TOOLS_LEFT_OUT && now.left.length > 0)
@@ -405,17 +474,14 @@ export function createAssistantCalls(deps: {
       if (tool !== undefined && now.open.includes(tool))
         // What is paused says so itself, to who may use it.
         if (now.listed.includes(tool) || !now.running.includes(tool))
-          return served(principal, requestId, tool);
+          return offered(principal, requestId, tool);
       await recorded(
         principal,
         requestId,
         name,
         tool,
         "unknown_tool",
-        tool === undefined
-          ? undefined
-          : (now.refuser(tool) ??
-              (tool.level === "ask" ? "not_served" : "limit")),
+        tool === undefined ? undefined : (now.refuser(tool) ?? "limit"),
       );
       return null;
     },

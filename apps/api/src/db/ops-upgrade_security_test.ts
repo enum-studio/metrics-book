@@ -624,6 +624,7 @@ it("upgrades populated 0025 with flood and compact access while preserving peopl
     "0174_guest_sends",
     "0175_list_fields",
     "0176_assistant_choice",
+    "0177_assistant_request",
   ]);
   await upgrade(
     async (db) => {

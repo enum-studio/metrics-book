@@ -632,6 +632,7 @@ beforeAll(async () => {
   const audit = createAuditLog(auditPool, pool);
   store = createRecordStore(pool, authorizer, pages);
   service = createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer,

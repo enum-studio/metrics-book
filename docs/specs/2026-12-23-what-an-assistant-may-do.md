@@ -98,8 +98,8 @@ choose by, or the same as another one, is a warning.
    the request does not exist.
 4. The assistant reads the outcome with `get_request`.
 
-The link opens a page of ours. Where a client supports it, the connector sends it as an MCP
-elicitation of the kind `url`, so the client offers to open it. The answer to "may this run"
+The link opens a page of ours. The connector does not send it as an MCP
+elicitation of the kind `url`, since it keeps no session to know which clients take one. The answer to "may this run"
 is never taken from the client, since it could be the assistant that says yes.
 
 **What a press is bound to:** the action's definition, the person, the assistant, the key, the
@@ -230,8 +230,8 @@ It needs actions with a kind (A2), fine rights (A5) and apps with operations (7)
 in round 2, before the branch lands. Each step gets a security review.
 **M1 is built** (`docs/decisions/access.md`, "A person's assistant is asked about twice"), and
 so is **M2** (the same file, "What a person lets their assistant do hangs on their consent" and
-"An assistant's tool is a press or a read"). M3 and M4 are not: "Look and ask" can be chosen,
-and gives what Look gives until M3.
+"An assistant's tool is a press or a read") and **M3** (there, "An assistant asks, and the person
+presses", which says what became of the elicitation). M4 is not.
 A rule of the ceiling reads the thing's own `kind` and `name`, and the action a question is for
 as `action`, `""` where there is none.
 

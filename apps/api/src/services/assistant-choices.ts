@@ -5,8 +5,8 @@ import { APPS_USE_SCOPE } from "../auth/requested-scope.js";
 import { createOwnActions, guarded } from "./admin-action.js";
 import { ownBrowserSession } from "./apps.js";
 import type {
-  AssistantAccess,
   AssistantLevel,
+  AssistantOffers,
   Switch,
 } from "./assistant-tools.js";
 import { endClient } from "./connections.js";
@@ -22,11 +22,18 @@ import { ServiceError, unavailable } from "./service-error.js";
 
 /** By app, service or `@records`. One that is not there is Off. */
 export type Choices = ReadonlyMap<string, AssistantLevel>;
-/** Every service that one handler calls has to be switched on. */
+/** Every service that one handler calls has to be switched on, and to Look and ask for a change. */
 export const chosen = (
   choices: Choices,
-  { switches }: { switches: readonly string[] },
-): boolean => switches.every((name) => choices.has(name));
+  {
+    switches,
+    level,
+  }: { switches: readonly string[]; level: AssistantLevel | null },
+): boolean =>
+  switches.every((name) => {
+    const given = choices.get(name);
+    return level === "ask" ? given === "ask" : given !== undefined;
+  });
 type Grant = { personId: string; clientId: string };
 /** An app a person may switch on for an assistant, and how it is set. */
 export type OfferedApp = Switch & { level: AssistantLevel | "off" };
@@ -161,7 +168,7 @@ const record = (choices: Choices) =>
 export function createAssistantChoices(deps: {
   pool: Pool;
   audit: AuditLog;
-  access: AssistantAccess;
+  access: AssistantOffers;
 }) {
   const { pool, audit, access } = deps;
   const ownActions = createOwnActions(audit);

@@ -117,6 +117,7 @@ const ask = (question: Question) => {
 };
 const serve = (by: Partial<Authorizer> = {}, declared = actions) =>
   createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer: { ...authorizer, ...by },
@@ -956,6 +957,7 @@ describe("budgets", () => {
    */
   const planner = (asked: number[] = [], held: number[] = []) =>
     createActionService({
+      assistants: "run_at_once",
       limiter: noLimit,
       logger,
       actions: batches.actions.map((each) => ({

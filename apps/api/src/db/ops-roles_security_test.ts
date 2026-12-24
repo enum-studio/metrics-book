@@ -216,6 +216,7 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           { relation: "action_send_wait" },
           { relation: "app_visit" },
           { relation: "assistant_choice" },
+          { relation: "assistant_request" },
           { relation: "catalog_demo_profile_binding" },
           { relation: "catalog_model_preview" },
           { relation: "catalog_model_profile" },
@@ -262,6 +263,8 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           "select * from app_visit",
           // What people let their assistants do: over with the connections.
           "select * from assistant_choice",
+          // What their assistants asked for, with what they would have seen.
+          "select * from assistant_request",
           "select * from query_execution",
           "select * from query_result",
           "select * from query_result_row",
@@ -317,6 +320,7 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           "--exclude-table-data=action_send_wait",
           "--exclude-table-data=app_visit",
           "--exclude-table-data=assistant_choice",
+          "--exclude-table-data=assistant_request",
           "--exclude-table-data=jwks",
           "--exclude-table-data=verification",
           "--exclude-table-data=oauth_access_token",

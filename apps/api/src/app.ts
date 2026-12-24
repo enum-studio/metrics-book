@@ -76,6 +76,8 @@ import {
 import type { AdminPeople } from "./services/admin-people.js";
 import type { AssistantCalls } from "./services/assistant-calls.js";
 import { assistantChoiceRoutes } from "./rest/assistant-choices.js";
+import { assistantRequestRoutes } from "./rest/assistant-requests.js";
+import type { AssistantRequests } from "./services/assistant-requests.js";
 import {
   type AssistantChoices,
   readAnswer,
@@ -349,6 +351,11 @@ export type AppDeps = {
   adminPeople?: AdminPeople;
   /** What a person lets each connected assistant do; absent, the consent page asks nothing of it. */
   assistantChoices?: AssistantChoices;
+  /** What assistants ask of people, and their answers. */
+  assistantRequests?: Pick<
+    AssistantRequests,
+    "read" | "mine" | "approve" | "decline"
+  >;
   /** The project's own tools for a person's assistant; absent, the connector has none. */
   assistantCalls?: AssistantCalls;
   accessManagement?: AccessManagement;
@@ -963,6 +970,16 @@ export function createApp(
       ),
     );
 
+  if (deps.assistantRequests !== undefined)
+    app.route(
+      "/api/v1",
+      assistantRequestRoutes(
+        authenticate,
+        resources.api,
+        deps.assistantRequests,
+        crossSite,
+      ),
+    );
   if (deps.assistantChoices !== undefined)
     app.route(
       "/api/v1",

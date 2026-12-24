@@ -304,8 +304,12 @@ export function recordProblem(error: unknown) {
   return refusalDetail.parse(JSON.parse(parsed.data.detail));
 }
 
-/** What a write keeps of its action's totals, last in the write's transaction. */
-type Settle = (client: PoolClient) => Promise<void>;
+/**
+ * What else a write keeps, last in the write's transaction: its share of its action's
+ * totals, and the answer to the request it was approved for. It is told what was written,
+ * and undoes the write by throwing.
+ */
+type Settle = (client: PoolClient, written: unknown) => Promise<void>;
 
 /** The lock Postgres takes to order writers of one metric's period records. */
 async function lockMetric(client: PoolClient, type: string, metric: string) {
@@ -483,7 +487,7 @@ export function createRecordStore(
       const result = await client.query<Row>(text, values);
       await client.query("set constraints all immediate");
       if (!dryRun) {
-        await settle?.(client);
+        await settle?.(client, result.rows[0]);
         await client.query("commit");
       }
       return result;
@@ -849,7 +853,7 @@ export function createRecordStore(
           }
         }
         await completeDays(client, "budget");
-        if (!dryRun) await settle?.(client);
+        if (!dryRun) await settle?.(client, { changes, replaced });
         await client.query(dryRun ? "rollback" : "commit");
         completed = true;
         return { changes, replaced };

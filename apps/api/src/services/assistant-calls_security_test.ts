@@ -4,9 +4,13 @@ import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
 import { createLogger } from "../log.js";
-import { createAssistantCalls, TOOLS_LEFT_OUT } from "./assistant-calls.js";
 import {
-  type AssistantAccess,
+  createAssistantCalls,
+  GET_REQUEST,
+  TOOLS_LEFT_OUT,
+} from "./assistant-calls.js";
+import {
+  type AssistantOffers,
   type AssistantTool,
   assistantTools,
 } from "./assistant-tools.js";
@@ -131,7 +135,7 @@ const access = {
       ),
     );
   },
-} as AssistantAccess;
+} satisfies AssistantOffers;
 const calls = (over: object = {}) =>
   createAssistantCalls({
     access,
@@ -160,6 +164,14 @@ const calls = (over: object = {}) =>
         });
       },
     } as never,
+    requests: {
+      outcome: (_principal, _request, id) =>
+        Promise.resolve({
+          id,
+          state: "declined",
+          expires_at: "2027-01-02T13:02:00.000Z",
+        }),
+    },
     calls: { take: () => Promise.resolve({ allowed: true, retryAfter: 0 }) },
     most: 40,
     patienceMs: 250,
@@ -198,12 +210,21 @@ it("lists what the four all say yes to, and opens exactly what it lists", async 
       () => (choices = { purchasing: "ask" }),
       ["purchasing_stock", "purchasing_late"],
     ],
+    [
+      "asking for a change needs Look and ask",
+      () => (choices = { shop: "ask" }),
+      ["find_order", "cancel_order"],
+    ],
   ];
   for (const [what, set, expected] of cases) {
     choices = { purchasing: "look", returns: "look", shop: "look" };
     refusals = {};
     set();
-    expect(await names(), what).toEqual(expected);
+    expect(await names(), what).toEqual([
+      ...expected,
+      // What became of a request is asked for where something can be.
+      ...(expected.includes("cancel_order") ? [GET_REQUEST] : []),
+    ]);
     for (const { name } of tools)
       expect(
         (await calls().open(assistant, "r-1", name)) !== null,
@@ -236,7 +257,7 @@ it("says in the audit log which of the four said no, and nothing to the caller",
     ],
   ];
   refusals = { purchasing_stock: "person", purchasing_late: "ceiling" };
-  choices = { purchasing: "look", shop: "ask" };
+  choices = { purchasing: "look", shop: "look" };
   expect(await no("purchasing_stock")).toEqual(
     row("purchasing_stock", "look", "person"),
   );
@@ -247,9 +268,9 @@ it("says in the audit log which of the four said no, and nothing to the caller",
   expect(await no("returns_open")).toEqual(
     row("returns_open", "look", "choice"),
   );
-  // Asking is not served yet, whatever was chosen.
+  // They chose Look for the shop, and this one asks for a change.
   expect(await no("cancel_order")).toEqual(
-    row("cancel_order", "ask", "not_served"),
+    row("cancel_order", "ask", "choice"),
   );
   // What somebody typed is not kept.
   const [unknown] = await no("robin@example.com");
@@ -330,6 +351,62 @@ it("keeps the connector's own tools where nobody can say what is allowed", async
   await expect(
     calls(down).open(assistant, "r-1", "purchasing_stock"),
   ).rejects.toThrow();
+});
+
+it("asks the person for a change, says that nothing has changed, and never makes it", async () => {
+  choices = { shop: "ask" };
+  const id = "11111111-1111-4111-8111-111111111111";
+  const waiting = {
+    status: "waiting",
+    record: null,
+    request: {
+      id,
+      link: `https://metrics.example.com/requests/${id}`,
+      expires_at: "2027-01-02T13:02:00.000Z",
+    },
+  };
+  const over = {
+    actions: {
+      run: (...args: unknown[]) => {
+        ran.push(args);
+        return Promise.resolve(waiting);
+      },
+      status: () => Promise.reject(new Error("nothing was sent")),
+    } as never,
+  };
+  const tool = await calls(over).open(assistant, "r-1", "cancel_order");
+  expect(tool?.reads).toBe(false);
+  expect(tool?.description).toContain("nothing changes until they press");
+  const said = await tool?.run({ number: "1001" });
+  expect(said).toMatchObject({
+    status: "waiting",
+    request: id,
+    link: waiting.request.link,
+    advice: expect.stringContaining("Nothing has changed yet") as string,
+  });
+  expect(ran).toHaveLength(1);
+  // The same tool list that looks says so of itself.
+  const looks = await calls().open(assistant, "r-1", "find_order");
+  expect(looks?.reads).toBe(true);
+  // Switched back to Look, or withheld, meanwhile: it is not asked for either.
+  choices = { shop: "look" };
+  await expect(tool?.run({ number: "1001" })).rejects.toMatchObject({
+    status: 403,
+  });
+  expect(ran).toHaveLength(1);
+});
+
+it("tells an assistant how its request ended, also once the app is off", async () => {
+  choices = {};
+  const tool = await calls().open(assistant, "r-1", GET_REQUEST);
+  expect(tool?.reads).toBe(true);
+  const id = "11111111-1111-4111-8111-111111111111";
+  expect(await tool?.run({ request: id })).toEqual({
+    id,
+    state: "declined",
+    expires_at: "2027-01-02T13:02:00.000Z",
+  });
+  expect(tool?.inputSchema.safeParse({ request: "1" }).success).toBe(false);
 });
 
 describe("a call", () => {

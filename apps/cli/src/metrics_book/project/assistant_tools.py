@@ -45,6 +45,7 @@ CORE_TOOLS: Final = frozenset(
         "get_policy_tag",
         "get_query_page",
         "get_report",
+        "get_request",
         "get_term",
         "list_alert_recipients",
         "list_labels",

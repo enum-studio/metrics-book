@@ -326,6 +326,7 @@ const serve = (
   rules: Partial<DatasetCatalog> = {},
 ) =>
   createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer,

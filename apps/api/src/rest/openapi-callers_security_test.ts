@@ -27,6 +27,7 @@ import { deadlinedPool } from "../services/deadlined-pool.js";
 import { createOpsAction } from "../services/ops-action.js";
 import { createApps } from "../services/apps.js";
 import { createAssistantChoices } from "../services/assistant-choices.js";
+import { createAssistantRequests } from "../services/assistant-requests.js";
 import { createAppReads } from "../services/app-reads.js";
 import { createAppHolders } from "../services/app-holders.js";
 import { createAppWork } from "../services/app-work.js";
@@ -70,6 +71,14 @@ const act = createOpsAction({
 // check comes before any of their other dependencies, so these stand in for
 // the rest.
 const extra = {
+  // What it is asked of comes after whose browser session it is.
+  assistantRequests: createAssistantRequests({
+    pool,
+    audit,
+    authorizer,
+    calls: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
+    pages: { actions: [], connections: [], record_types: [] },
+  } as unknown as Parameters<typeof createAssistantRequests>[0]),
   assistantChoices: createAssistantChoices({
     pool,
     audit,
@@ -208,6 +217,19 @@ const ROUTES: Route[] = [
     method: "PUT",
     path: "/me/connections/consent_missing/apps/purchasing",
     body: { level: "off" },
+  },
+  { id: "list_own_requests", method: "GET", path: "/me/requests" },
+  { id: "get_request", method: "GET", path: `/requests/${randomUUID()}` },
+  {
+    id: "approve_request",
+    method: "POST",
+    path: `/requests/${randomUUID()}/approve`,
+    body: { digest: "0".repeat(64) },
+  },
+  {
+    id: "decline_request",
+    method: "POST",
+    path: `/requests/${randomUUID()}/decline`,
   },
   {
     id: "sign_out_everywhere",

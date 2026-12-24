@@ -69,8 +69,15 @@ type Services = ToolServices & {
   links: QueryResultLinks;
 };
 
-/** What a project's tool reaches is a service or an app of theirs, so its world is open. */
-const PROJECT_ANNOTATIONS = { readOnlyHint: true, openWorldHint: true };
+/**
+ * What a project's tool reaches is a service or an app of theirs, so its world is open.
+ * One that asks for a change says that it is no read, though it waits for the person.
+ */
+const projectAnnotations = ({ reads }: ProjectTool) => ({
+  readOnlyHint: reads,
+  openWorldHint: true,
+  ...(!reads && { destructiveHint: true, idempotentHint: true }),
+});
 
 const asksForList = (body: unknown) =>
   (Array.isArray(body) ? body : [body]).some((each) => {
@@ -268,7 +275,7 @@ export function mcpEndpoint(
                 title: tool.title,
                 description: tool.description,
                 inputSchema: tool.inputSchema,
-                annotations: PROJECT_ANNOTATIONS,
+                annotations: projectAnnotations(tool),
               },
               (input) => tool.run(input, responseSignal),
             );

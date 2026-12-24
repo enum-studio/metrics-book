@@ -682,6 +682,9 @@ What a waiting action kept for its next look (`action_send_wait`) is in no backu
 woken after a restore: the sender ends one it finds as `sender_failed`. The same table holds what
 an action kept for its Continue, so no send from before the backup can be continued after it.
 
+Taking migration 0177 down drops what waits for people's answers (`assistant_request`) and ends
+each send they approved for an assistant that has not left yet. What was sent stays.
+
 Taking migration 0176 down drops what people let their assistants do (`assistant_choice`) and takes
 the scope `apps:use` from every connected app. Each connection stays, without tools.
 
@@ -891,7 +894,7 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    neither set anywhere a restored staging sends to production.
 
 The dump excludes `action_send_result`, `action_send_row`, `action_send_wait`, `app_visit`,
-`assistant_choice`, `query_execution`, all three `query_result*` tables,
+`assistant_choice`, `assistant_request`, `query_execution`, all three `query_result*` tables,
 `report_preview`, `session`, `verification`, `oauth_access_token`,
 `oauth_refresh_token`, `device_code`, `jwks`, `access_impersonation`,
 `sync_caller`, `password_credential` and `password_link` data.

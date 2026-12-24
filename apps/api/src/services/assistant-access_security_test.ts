@@ -7,7 +7,7 @@ import { logger } from "../../test/log-sink.js";
 import { noLimit } from "../../test/no-limit.js";
 import { policiesBefore } from "../../test/policies-before.js";
 import { createAuthorizer } from "../access/authorize.js";
-import type { PageCatalog } from "../access/page-catalog.js";
+import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createActionDecision } from "./action-decision.js";
@@ -89,9 +89,12 @@ const policies = policiesBefore({
     "assistant.yaml": withheld('R.attr.action == "find_order"'),
   },
   no_app: { "assistant.yaml": withheld('R.attr.app == "purchasing"') },
+  no_asking: { "assistant.yaml": withheld('"buyer" in P.roles', "ask") },
   no_level: { "assistant.yaml": withheld('R.attr.level == "look"') },
 });
-const by = (name: "shipped" | "no_actions" | "no_app" | "no_level") => {
+const by = (
+  name: "shipped" | "no_actions" | "no_app" | "no_asking" | "no_level",
+) => {
   const authorizer = createAuthorizer(policies.url(name));
   const access = createAssistantAccess({
     authorizer,
@@ -104,6 +107,7 @@ const by = (name: "shipped" | "no_actions" | "no_app" | "no_level") => {
     }),
   });
   return {
+    access,
     rights: createAssistantRights({
       pool: api,
       access,
@@ -117,6 +121,7 @@ const by = (name: "shipped" | "no_actions" | "no_app" | "no_level") => {
       logger,
       actions: {} as never,
       reads: {} as never,
+      requests: {} as never,
       calls: noLimit,
       most: 40,
     }),
@@ -317,4 +322,34 @@ describe("a tool is there while all four say yes", () => {
           expect(await refusedBy(assistant, tool), tool).toBe(held_back_by);
     },
   );
+});
+
+it("lets an assistant ask for a change only where the person, the file and the company all allow it", async () => {
+  const { assistant } = await connected(["buyer"]);
+  const mb: Principal = { ...assistant, via: "api" };
+  const cancel = {
+    name: "cancel_order",
+    label: "Cancel order",
+    roles: ["buyer"],
+    starts_from: "nothing",
+    fields: [],
+    target: { connection: "shop", operation: "cancel_order" },
+    assistants: "ask",
+  } as unknown as CatalogAction;
+  const mayAsk = (
+    who: Principal,
+    action = cancel,
+    policy: Parameters<typeof by>[0] = "shipped",
+  ) => by(policy).access.mayAsk(who, action);
+  expect(await mayAsk(assistant)).toBeNull();
+  expect(await mayAsk({ ...assistant, roles: ["viewer"] })).toBe("person");
+  expect(await mayAsk(assistant, cancel, "no_asking")).toBe("ceiling");
+  expect(await mayAsk(mb, cancel, "no_asking")).toBe("ceiling");
+  const unnamed: CatalogAction = { ...cancel, assistants: undefined };
+  // Only a connector is held to the file: `mb` has no tools, and its person presses.
+  expect(await mayAsk(assistant, unnamed)).toBe("file");
+  expect(await mayAsk(assistant, { ...cancel, assistants: "look" })).toBe(
+    "file",
+  );
+  expect(await mayAsk(mb, unnamed)).toBeNull();
 });

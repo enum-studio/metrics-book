@@ -33,6 +33,8 @@ Registration alone grants nothing. Access tokens last one hour and are bound to 
 
 **Look** lets it read what you can see in an app. **Look and ask** also lets it prepare changes, which wait for you to approve. Change it at any time under Settings, "My connected apps". It counts from the assistant's next call. Only you can change it, in your own browser: no assistant can raise its own level. Disconnecting ends the choices too, so an assistant you connect again starts from Off.
 
+A change it asks for waits for you under [Alerts](app:/alerts), and the assistant gives you a link to it. The page says what will change, shows the thing itself as it is now, and has what the assistant wrote apart from the rest. **Approve** does exactly what the page shows. If something changed after the assistant asked, the page says what, and nothing happens until you answer the new page. **Decline** ends it. Each waits for a day, and at most 20 wait at once. Disconnecting the assistant ends what it asked for: connected again, it has to ask again.
+
 Some entries are services outside your company, such as a shop or a shipping company. Where Look sends such a service what the assistant types, a line under its name says so: "Look also sends what the assistant types to The shop." An assistant could put a number it read here into what it types, so switch such a service on only if you are fine with that.
 
 If the page says that approving did not work, read what it says about the connection. "Nothing was approved" means that everything is as it was, except that an app you set lower may already be lower. "The assistant is not connected" means that you connect it again, also if it was connected before. If it may be connected, disconnect it under Settings, "My connected apps".

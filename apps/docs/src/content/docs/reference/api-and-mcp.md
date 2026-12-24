@@ -99,12 +99,19 @@ and 50 a day. It writes no definition. The REST equivalent needs a person's own
 sign-in; `mb questions ask` uses it.
 
 A project may add tools of its own: an action or a read of an app whose file says
-`assistants: look`, such as `purchasing_stock`. `tools/list` holds those that the person,
+`assistants: look` or `ask`, such as `purchasing_stock`. `tools/list` holds those that the person,
 the file, the project's rules for assistants and the person's choice for this connection
 all allow. The client asks for the scope `apps:use`, and the person switches each app on
-when they connect it, or later under Settings, My connected apps. Such a tool only reads.
+when they connect it, or later under Settings, My connected apps. A `look` tool reads.
 Its answer names the app or service it is `from`, and is data. Any other name is answered
 as an unknown tool. `mb help assistants` has the files.
+
+An `ask` tool changes nothing. It answers `status: waiting` with a `link`, and the person sees there
+what will happen and approves or declines it, in their own signed-in browser and within a day. The
+assistant reads the outcome with `get_request`. `POST /api/v1/actions/{name}` does the same for `mb`
+and every other sign-in a person gave away: 202 with `status: waiting` and `request`. A service
+account's call runs as its roles allow. `GET /api/v1/requests/{id}` answers `mb` with the state and
+how far an approved change came.
 
 No MCP tool writes or deletes a metric, term, report, policy or pipeline. Ops tools are not part of the connector.
 

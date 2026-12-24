@@ -69,8 +69,14 @@ export const TAGS: readonly {
   {
     name: "Notifications",
     description:
-      "A person's notifications, how they are delivered, and what waits for them in the project's apps.",
-    prefixes: ["/me/notifications", "/me/notification-settings", "/me/work"],
+      "A person's notifications, how they are delivered, what waits for them in the project's apps and what their assistants ask them for.",
+    prefixes: [
+      "/me/notifications",
+      "/me/notification-settings",
+      "/me/work",
+      "/me/requests",
+      "/requests",
+    ],
   },
   {
     name: "Metrics",

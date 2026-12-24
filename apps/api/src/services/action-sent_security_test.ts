@@ -149,6 +149,7 @@ const serviceOf = (
   limiter: Pick<RateLimiter, "take"> = noLimit,
 ) =>
   createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer: by,

@@ -86,6 +86,7 @@ function services(
   return {
     records: createRecordService({ ...shared, store }),
     actions: createActionService({
+      assistants: "run_at_once",
       limiter: noLimit,
       ...shared,
       actions: fixture.actions,

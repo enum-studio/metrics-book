@@ -187,6 +187,7 @@ import { createActionReleases } from "./services/action-release.js";
 import { createActionService } from "./services/actions.js";
 import { createAssistantCalls } from "./services/assistant-calls.js";
 import { createAssistantChoices } from "./services/assistant-choices.js";
+import { createAssistantRequests } from "./services/assistant-requests.js";
 import { createAssistantConnections } from "./services/assistant-connections.js";
 import { createAssistantRights } from "./services/assistant-rights.js";
 import { createAssistantAccess } from "./services/assistant-tools.js";
@@ -203,7 +204,11 @@ import {
   createReportPreviewPool,
 } from "./services/report-previews.js";
 import { createQueryResultStore } from "./services/query-results-store.js";
-import { createRateLimiter, QUERY_RATE_LIMIT } from "./services/rate-limit.js";
+import {
+  assistantRequestLimiter,
+  createRateLimiter,
+  QUERY_RATE_LIMIT,
+} from "./services/rate-limit.js";
 import { loadOpsBudgets } from "./ops/load-budgets.js";
 import { createEventLoopDelayWindow } from "./ops/event-loop-delay.js";
 import { createOpsBudgets } from "./services/ops-budgets.js";
@@ -618,6 +623,9 @@ const guestLimiter = guestTokenLimiter(
   config.appGuestTokensPerMinute,
 );
 const actionService = createActionService({
+  assistants: config.assistantsRunAtOnce
+    ? "run_at_once"
+    : { ask: (...asked) => assistantRequests.ask(...asked) },
   maskingKey: maskingKey(config.authSecret),
   digestKey: rowDigestKey(config.authSecret),
   queries,
@@ -645,6 +653,26 @@ const assistantChoices = createAssistantChoices({
   audit,
   access: assistantAccess,
 });
+// Presses go through the one action service, which hands what an assistant sends here.
+const assistantRequests = createAssistantRequests({
+  pool: limiterPool,
+  audit,
+  logger,
+  authorizer,
+  catalog,
+  queries,
+  pages,
+  apps: servedApps(pages),
+  access: assistantAccess,
+  press: actionService.forRequest,
+  status: actionService.status,
+  history: (...asked) => recordService.history(...asked),
+  digestKey: rowDigestKey(config.authSecret),
+  baseUrl: config.publicBaseUrl,
+  most: config.assistantRequests,
+  calls: assistantRequestLimiter(limiterPool),
+});
+assistantRequests.start();
 // Asks again before a send leaves, for the actions that need it. A send of an
 // action that no longer does may still wait, so any action that sends starts it.
 const actionReleases = createActionReleases({
@@ -656,6 +684,7 @@ const actionReleases = createActionReleases({
   access: config.access,
   audit,
   logger,
+  refuser: assistantRequests.refuser,
 });
 if (pages.actions.some(({ target }) => !("records" in target)))
   actionReleases.start();
@@ -1051,6 +1080,7 @@ const assistantConnections = createAssistantConnections({
   catalog: catalogService,
   pages,
   openPages: openPages(authorizer, pages),
+  requests: assistantRequests,
   logger,
 });
 // An app's own page and its server read by it, and so do a person's assistants.
@@ -1359,7 +1389,9 @@ const app = createApp({
   accessManagement,
   metricOwners,
   assistantChoices,
+  assistantRequests,
   assistantCalls: createAssistantCalls({
+    requests: assistantRequests,
     access: assistantAccess,
     pool: limiterPool,
     audit,
@@ -1544,6 +1576,7 @@ function shutDown(signal: NodeJS.Signals): void {
       proofWarm.stop(),
       alertChecks.stop(),
       actionReleases.stop(),
+      assistantRequests.stop(),
       savedPrune.stop(),
       deliveryReconciliation.stop(),
       notificationDelivery.stop(),

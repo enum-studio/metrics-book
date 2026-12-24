@@ -280,6 +280,7 @@ const serve = (
   on: pg.Pool = pool,
 ) => {
   const service = createActionService({
+    assistants: "run_at_once",
     pool: on,
     logger,
     authorizer: by,

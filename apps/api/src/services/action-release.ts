@@ -14,6 +14,7 @@ import {
 } from "./action-decision.js";
 import { actionBinding } from "./action-send.js";
 import { totalsOfSend } from "./action-totals.js";
+import type { AssistantRequests } from "./assistant-requests.js";
 import { actionConnections, pausedNames } from "./pauses.js";
 
 const SCAN_MS = 2000;
@@ -42,6 +43,10 @@ type Wanted = {
   request_id: string;
   /** Its handler has run before and waited, so what it kept is from that code. */
   waited: boolean;
+  /** The door of the assistant the person approved it for; null for a press of theirs. */
+  asked_via: "assistant" | "cli" | "api" | null;
+  /** The client that asked, and the action's name as it was asked. Null without a request. */
+  asked_by: string | null;
 };
 /** `unused`: decided, and the answer changed nothing, since it came too late. */
 export type ReleaseOutcome = "released" | "refused" | "unused" | "undecided";
@@ -55,6 +60,11 @@ export type ActionReleaseDeps = {
   access: Pick<ProjectAccess, "serviceAccounts">;
   audit: AuditLog;
   logger: Logger;
+  /**
+   * Which of the four answers says no to an assistant now (assistant-requests.ts). A send
+   * a person approved for one leaves only with a yes, so without this none does.
+   */
+  refuser?: AssistantRequests["refuser"];
   now?: () => number;
 };
 
@@ -82,6 +92,7 @@ export function createActionReleases(deps: ActionReleaseDeps) {
       ...(send.session_id !== null && { sid: send.session_id }),
       // Pressed in their own browser, so asked again as the person alone.
       ...(send.via === "browser" && { nobody_calls: true as const }),
+      ...(send.asked_via !== null && { asked_via: send.asked_via }),
     };
     if (principal.kind === "person") {
       // Nobody who is gone or suspended has a role here.
@@ -121,6 +132,19 @@ export function createActionReleases(deps: ActionReleaseDeps) {
       (action.starts_from === "nothing") !== (send.entity_key === null)
     )
       return { reason: "action_changed", changed: true };
+    // Approved for an assistant: the file, the ceiling and the person's choice have to say
+    // yes still, beside the person's own rights below. Without its request nobody can ask.
+    if (send.asked_via !== null) {
+      const no =
+        send.asked_by === null || deps.refuser === undefined
+          ? "choice"
+          : await deps.refuser(
+              principal,
+              { client_id: send.asked_by, door: send.asked_via },
+              action,
+            );
+      if (no !== null) return { reason: `assistant_${no}` };
+    }
     const calls = actionConnections(action);
     if ((await pausedNames(pool, calls)).size > 0)
       return { reason: "paused", paused: calls };
@@ -256,8 +280,10 @@ export function createActionReleases(deps: ActionReleaseDeps) {
   /** Starts a decision for every send that waits; one that is slow holds up no other. */
   async function scan(): Promise<Promise<ReleaseOutcome>[]> {
     const { rows } = await pool.query<Wanted>(
-      `select w.*,s.waits>0 as waited from public.action_send_release_wanted() w
-         join public.action_send s on s.id=w.id`,
+      `select w.*,s.waits>0 as waited,s.asked_via,r.client_id as asked_by
+         from public.action_send_release_wanted() w
+         join public.action_send s on s.id=w.id
+         left join public.assistant_request r on r.send_id=s.id`,
     );
     const waiting = new Set(rows.map((row) => row.id));
     for (const id of taken.keys()) if (!waiting.has(id)) taken.delete(id);

@@ -98,6 +98,12 @@ const deps = {
       signOut: unreachable,
     }),
   },
+  assistantRequests: {
+    read: unreachable,
+    mine: unreachable,
+    approve: unreachable,
+    decline: unreachable,
+  },
   assistantChoices: {
     switches: unreachable,
     choices: unreachable,
@@ -916,6 +922,10 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/me/connections",
   "/api/v1/me/connections/:id",
   "/api/v1/me/connections/:id/apps/:app",
+  "/api/v1/me/requests",
+  "/api/v1/requests/:id",
+  "/api/v1/requests/:id/approve",
+  "/api/v1/requests/:id/decline",
   "/api/v1/me/follows",
   "/api/v1/me/follows/:metric",
   "/api/v1/me/home",
@@ -1121,7 +1131,11 @@ describe("every REST endpoint", () => {
     // assistants of a role and of one person get. The walk above proves they refuse
     // without a credential, and rest/admin-people_security_test.ts that only an admin
     // reads them.
-    expect(paths.size).toBe(170);
+    // 174: /api/v1/me/requests and /api/v1/requests/:id with its approve and decline, what
+    // a person's assistant asks of them. The walk above proves they refuse without a
+    // credential, and services/assistant-requests_security_test.ts that only the person's
+    // own browser session sees or answers one.
+    expect(paths.size).toBe(174);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1250,6 +1264,7 @@ it("walks every route group mounted by app.ts", () => {
     goalsRoutes: "/api/v1/goals",
     accessManagementRoutes: "/api/v1/admin/access/changes",
     adminPeopleRoutes: "/api/v1/admin/people",
+    assistantRequestRoutes: "/api/v1/requests/:id/approve",
     assistantChoiceRoutes: "/api/v1/me/connections/:id/apps/:app",
     meRoutes: "/api/v1/me",
     contractRoutes: "/api/v1/openapi.json",

@@ -66,6 +66,7 @@ const shapeOf = (action: CatalogAction): ResultShape =>
       : { name: each.name, type: each.type },
   );
 
+export type ActionStatus = ReturnType<typeof createActionStatus>;
 export function createActionStatus({
   actions,
   connections = [],

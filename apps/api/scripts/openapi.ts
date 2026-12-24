@@ -308,6 +308,12 @@ export const openApiApp = createApp({
     policyTagPeople: notCalled,
     own: () => ({ list: notCalled, revoke: notCalled, signOut: notCalled }),
   },
+  assistantRequests: {
+    read: notCalled,
+    mine: notCalled,
+    approve: notCalled,
+    decline: notCalled,
+  },
   assistantChoices: {
     switches: notCalled,
     choices: notCalled,
@@ -575,6 +581,12 @@ export const contractDependencies = {
       revoke: invalidInput,
       signOut: invalidInput,
     }),
+  },
+  assistantRequests: {
+    read: invalidInput,
+    mine: invalidInput,
+    approve: invalidInput,
+    decline: invalidInput,
   },
   assistantChoices: {
     switches: invalidInput,

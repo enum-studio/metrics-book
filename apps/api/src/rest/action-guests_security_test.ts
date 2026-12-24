@@ -192,6 +192,7 @@ function demo({
       sign: (body) => auth.api.signAppToken({ body }),
     }),
     actionService: createActionService({
+      assistants: "run_at_once",
       actions,
       apps: servedApps(pages),
       recordTypes: [],
