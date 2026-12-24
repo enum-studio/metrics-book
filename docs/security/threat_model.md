@@ -15418,15 +15418,12 @@ nothing. The preview job and its sealed browser take no part and gain no network
   doubled length is refused. Beside it, `--host-resolver-rules` maps every name to
   nothing, QUIC and WebRTC over UDP outside the proxy are off, and service workers and
   downloads are blocked. Route interception is not relied on, since it sees no redirect
-  hop. `apps_preview_security_test.py` proves the two WebRTC switches by what the
-  browser does with and without them, all else the same: with them gathering ends with
-  no candidate and no packet leaves, without them it does not end so. On Linux in our
-  test container Chromium sends no WebRTC packet either way, most likely because it may
-  not open the netlink socket it lists networks with, so there the proof is that the
-  browser has nothing to gather with our switches. That they hold a packet back is shown
-  only where the run without them sends one; the test warns where gathering alone is
-  the proof. Both runs have Chromium's local network checks off, so what is proven is
-  the switches. The preview itself leaves those checks on.
+  hop. `apps_preview_security_test.py` proves the two WebRTC switches on Linux, in a
+  container of the runner image, which has the headless shell the preview pins: the
+  same page sends a UDP packet to a listener without them and none with them, all else
+  the same. It runs with Chromium's local network checks as the preview has them, and
+  turns them off in both runs only where the run without the switches sends nothing
+  otherwise, with a warning that says so. Nothing is proven for macOS or Windows.
 - **The session.** It signs in through the dev sign-in, which only a development stack
   has, as the dev admin, or with `--role` as a dev person whom an assignment already gives
   that role. It reads the assignments as the dev admin and changes none. The session
