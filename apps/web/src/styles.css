@@ -838,6 +838,14 @@
       border-top: 1px solid var(--mb-border);
     }
 
+    /* A second app's part follows the first with its rule alone, no gap. */
+    .data-table
+      tr.data-row
+      > .data-cell[data-mb-live]:has([data-live-cell]:not(:empty))
+      ~ .data-cell[data-band-start] {
+      margin-top: -0.375rem;
+    }
+
     /* The last value the app said something of closes the card. */
     .data-table
       tr.data-row
@@ -847,6 +855,28 @@
       margin-bottom: calc(-1 * var(--density-pad));
       padding-bottom: var(--density-pad);
       border-radius: 0 0 var(--mb-radius-card) var(--mb-radius-card);
+    }
+
+    /* An empty first value still opens the part: its rule and its room. */
+    .data-table
+      tr.data-row
+      > .data-cell[data-band-start]:has(
+        > .data-value > [data-live-cell]:empty
+      ):has(~ .data-cell [data-live-cell]:not(:empty)) {
+      display: block;
+      padding-block: 0.5625rem 0;
+    }
+
+    .data-table
+      tr.data-row
+      > .data-cell[data-band-start]:has(
+        > .data-value > [data-live-cell]:empty
+      )::before,
+    .data-table
+      tr.data-row
+      > .data-cell[data-band-start]
+      > .data-value:has(> [data-live-cell]:empty) {
+      display: none;
     }
 
     /* A value the app said nothing of takes no line, and no part of its own. */

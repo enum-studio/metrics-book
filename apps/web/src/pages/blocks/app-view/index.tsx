@@ -12,6 +12,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import {
   accountQueryReference,
@@ -81,7 +82,7 @@ export default function AppView({ inputs, filters, parameter }: BlockProps) {
         line={`A view from ${label} is left out: what names this page could not be checked. Reload the page to try again.`}
       />
     ) : (
-      <Lost id={`permission ${label}`} line={noAccess(label)} />
+      <Lost id={`permission ${label}`} line={noAccess(label, page)} />
     );
   const address = drawableOrigin(view.origin, window.location)
     ? viewAddress(view, parameter, filters)
@@ -99,7 +100,8 @@ export default function AppView({ inputs, filters, parameter }: BlockProps) {
   );
 }
 
-type ViewState = "loading" | "live" | "silent";
+/** "off": the app is named and no more. */
+type ViewState = "loading" | "live" | "silent" | "off";
 type Phase = ReturnType<typeof useBridgedFrame>["phase"];
 
 /** A view's title: its name in the app's file, in words. */
@@ -107,8 +109,22 @@ const titleOf = (name: string) =>
   (name.charAt(0).toUpperCase() + name.slice(1)).replaceAll("_", " ");
 
 /** What is left out, said once for all that lost the same. */
-function Lost({ id, line }: { id: string; line: string }) {
-  return useFirstLost([id]).has(id) ? said(line) : null;
+function Lost({
+  id,
+  line,
+  children,
+}: {
+  id: string;
+  line: string;
+  children?: ReactNode;
+}) {
+  if (!useFirstLost([id]).has(id)) return null;
+  return (
+    <>
+      {said(line)}
+      {children}
+    </>
+  );
 }
 
 /** For a person on their own account alone: an app would show that person's own work. */
@@ -143,7 +159,6 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
     ? `A view from ${props.view.label} is left out: its app is paused.`
     : `A view from ${props.view.label} is left out: you can no longer open its app.`;
   const lost = `${paused ? "paused" : "gone"} view ${props.view.label}`;
-  const first = useFirstLost(paused || gone ? [lost] : []);
   if (me.data !== undefined && me.data.kind !== "person") return null;
   if (viewing !== undefined && viewing !== null) return null;
   const person = viewing === null ? me.data?.id : undefined;
@@ -154,10 +169,8 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
       held === undefined
         ? listed !== undefined && listed.paused === undefined
         : held.unread;
-    if (!first.has(lost)) return null;
     return (
-      <>
-        {said(closed)}
+      <Lost id={lost} line={closed}>
         {again && (
           <button
             type="button"
@@ -175,7 +188,7 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
             Try again
           </button>
         )}
-      </>
+      </Lost>
     );
   }
   return (
@@ -254,7 +267,17 @@ function ViewBox({
   const retry = () => {
     setAttempt((before) => before + 1);
   };
-  const [frame, setFrame] = useState<Phase>("waiting");
+  // One frame per person, app, view and address: any change is a new one.
+  const frameKey = JSON.stringify([view, address, attempt]);
+  // A frame's phase says nothing of the next one.
+  const [held, setHeld] = useState<{ key: string; phase: Phase }>();
+  const frame = held?.key === frameKey ? held.phase : "waiting";
+  const setFrame = useCallback(
+    (phase: Phase) => {
+      setHeld({ key: frameKey, phase });
+    },
+    [frameKey],
+  );
   const tryAgain = useTryAgain();
   const shown = near && person !== undefined && !otherReader;
   // The key and the filters stand in the frame's address, and a tab left open
@@ -312,7 +335,9 @@ function ViewBox({
     ? "silent"
     : framed && frame === "open"
       ? "live"
-      : "loading";
+      : framed && frame === "blocked"
+        ? "off"
+        : "loading";
   useEffect(() => {
     onState(state);
   }, [state, onState]);
@@ -324,6 +349,8 @@ function ViewBox({
     <div
       ref={box}
       data-app-view
+      // Takes the focus when its Try again goes away.
+      tabIndex={-1}
       className="relative w-full overflow-hidden"
       style={{ height: down ? "auto" : (asked ?? height) }}
     >
@@ -339,6 +366,7 @@ function ViewBox({
             type="button"
             className="mb-button"
             onClick={() => {
+              box.current?.focus();
               tryAgain(view.app);
             }}
           >
@@ -348,8 +376,7 @@ function ViewBox({
       )}
       {framed && (
         <ViewFrame
-          // One frame per person, app, view and address: any change is a new one.
-          key={JSON.stringify([view, address, attempt])}
+          key={frameKey}
           view={view}
           address={address}
           person={person}

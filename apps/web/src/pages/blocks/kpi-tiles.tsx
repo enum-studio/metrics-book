@@ -1036,10 +1036,17 @@ export default function KpiTiles(props: BlockProps) {
   }, [report, block, count]);
   if (metrics.length === 0)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
-  if (brandError !== null) return <BlockFailure error={brandError} />;
+  // What is left out is said while the tiles load or fail too.
+  const without = (state: ReactNode) => (
+    <>
+      {state}
+      {live.under}
+    </>
+  );
+  if (brandError !== null) return without(<BlockFailure error={brandError} />);
   if (viewer === null && viewerFailure !== null)
-    return <BlockFailure error={viewerFailure} />;
-  if (brand === undefined) return <Loading what="the tiles" />;
+    return without(<BlockFailure error={viewerFailure} />);
+  if (brand === undefined) return without(<Loading what="the tiles" />);
   const title = props.inputs.title;
   const layout = brand.components.kpi_tiles.layout;
   const row = (
@@ -1123,9 +1130,7 @@ export default function KpiTiles(props: BlockProps) {
           )}
         </p>
       )}
-      {live.under !== null && (
-        <div className="tiles-left-out">{live.under}</div>
-      )}
+      {live.under}
     </>
   );
   if (typeof title !== "string")

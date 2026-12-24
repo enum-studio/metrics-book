@@ -572,7 +572,10 @@ function SplitTable({
     <LargeBlock {...frame}>
       {(whole) =>
         (buttons === null || !reach) && (whole || starts.length === 0) ? (
-          state
+          <>
+            {state}
+            {liveColumns.left}
+          </>
         ) : (
           <div className="space-y-3" style={{ minHeight: height }}>
             <div
@@ -593,6 +596,7 @@ function SplitTable({
               )}
             </div>
             {state}
+            {liveColumns.left}
           </div>
         )
       }
@@ -855,6 +859,7 @@ function SplitTable({
       withheld(declared[0]) !== undefined,
     file: print !== null || pdf || preview !== undefined,
     unseen: inputs.screen === "collapsed" && !viewing,
+    headings: declared.map(heading),
   });
   const actions =
     privateViewer === null || pictured !== undefined
@@ -2490,7 +2495,8 @@ function SplitTable({
   // A drawing has no headings to sort by, so its table sorts here at any width.
   const sortBy = (
     <label
-      className={`flex min-w-0 items-center gap-2 whitespace-nowrap ${drawing === null ? "sm:hidden" : ""}`}
+      // A table with a band is cards below 1024, not only on a phone.
+      className={`flex min-w-0 items-center gap-2 whitespace-nowrap ${drawing !== null ? "" : liveColumns.head.length > 0 ? "lg:hidden" : "sm:hidden"}`}
     >
       Sort by
       <Select
@@ -2826,7 +2832,8 @@ function SplitTable({
             )}
           </DataTable>
         )}
-        {liveColumns.under}
+        {/* A folded table's lines stand outside the fold. */}
+        {(whole || !collapsed) && liveColumns.under}
         {drawing === null && loadingRecords && <Loading what="row records" />}
         {/* One page needs no pager, only its count. */}
         {drawing !== null ? null : last === 0 ? (
@@ -2889,6 +2896,7 @@ function SplitTable({
               >
                 {view(whole)}
               </div>
+              {viewing ? liveColumns.under : liveColumns.left}
             </div>
           ) : (
             view(whole)

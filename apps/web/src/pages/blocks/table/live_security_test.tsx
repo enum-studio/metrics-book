@@ -559,3 +559,112 @@ it("asks once for rows that change again within a moment", async () => {
     vi.useRealTimers();
   }
 });
+
+const button = (name: string) =>
+  [...(table()?.querySelectorAll("button") ?? [])].find(
+    (each) =>
+      each.textContent === name || each.getAttribute("aria-label") === name,
+  );
+
+it("sends one call for two quick presses, and keeps the focus on the button", async () => {
+  let fail = true;
+  const app = vi.fn<typeof fetch>(() =>
+    fail
+      ? Promise.resolve(Response.json([]))
+      : new Promise<Response>(() => undefined),
+  );
+  const { token } = await show({
+    app,
+    live: {
+      live_parts: { "purchasing.on_order": { ...PART, part: "twice" } },
+    },
+  });
+  await vi.waitFor(() => {
+    expect(said()).toContain("Purchasing isn't answering");
+  });
+  const again = button("Try again");
+  again?.focus();
+  fail = false;
+  act(() => {
+    again?.click();
+    again?.click();
+  });
+  await settle();
+  act(() => {
+    again?.click();
+  });
+  await settle();
+  expect(sentToApps(app)).toHaveLength(2);
+  // Signed once for each call that left, and none for a press on a running one.
+  const signed = token.mock.calls as unknown as [string][];
+  expect(signed.filter(([path]) => path === TOKEN)).toHaveLength(2);
+  expect(document.activeElement).toBe(again);
+  expect(again?.getAttribute("aria-disabled")).toBe("true");
+});
+
+it("tries again only the part that did not answer", async () => {
+  const app = vi.fn<typeof fetch>((url) =>
+    Promise.resolve(
+      Response.json(
+        typeof url === "string" && url.endsWith("stock") ? [] : { rows: {} },
+      ),
+    ),
+  );
+  await show({
+    app,
+    live: {
+      live_parts: {
+        "purchasing.on_order": PART,
+        "purchasing.stock": {
+          ...PART,
+          part: "stock",
+          url: `${PART.origin}/metrics-book/provides/stock`,
+          columns: { note: PART.columns.note },
+        },
+      },
+    },
+    inputs: {
+      ...INPUTS,
+      live: [
+        { from: "purchasing.on_order", column: "units" },
+        { from: "purchasing.stock", column: "note" },
+      ],
+    },
+  });
+  await vi.waitFor(() => {
+    expect(said()).toContain("Purchasing isn't answering");
+  });
+  act(() => {
+    button("Try again")?.click();
+  });
+  await vi.waitFor(() => {
+    expect(sentToApps(app)).toHaveLength(3);
+  });
+  expect(sentToApps(app)[2]?.[0]).toBe(
+    `${PART.origin}/metrics-book/provides/stock`,
+  );
+});
+
+it("says what a missing permission leaves out where no row is drawn", async () => {
+  await show({
+    app: answered({ rows: {} }),
+    live: { live_left_out: [{ app: "purchasing", label: "Purchasing" }] },
+    rows: [],
+  });
+  expect(said()).toContain("What comes from Purchasing is left out here");
+});
+
+it("says some of an app is left out where the page shows the rest", async () => {
+  await show({
+    app: answered({ rows: {} }),
+    inputs: {
+      ...INPUTS,
+      live: [...INPUTS.live, { from: "purchasing.costs", column: "cost" }],
+    },
+    live: {
+      ...HELD,
+      live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+    },
+  });
+  expect(said()).toContain("Some of what comes from Purchasing is left out");
+});

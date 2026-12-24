@@ -59,6 +59,7 @@ export function useLiveColumns({
   file,
   unseen,
   drawing,
+  headings,
 }: {
   /** The table's `live`, as the page file built it. */
   live: unknown;
@@ -73,6 +74,8 @@ export function useLiveColumns({
   unseen: boolean;
   /** A script draws the rows: it holds these columns, the table has none. */
   drawing: boolean;
+  /** The table's own column headings, as shown. */
+  headings: readonly string[];
 }) {
   const { page, partOf, given } = useLivePage();
   const refs = liveRefs(live);
@@ -80,7 +83,10 @@ export function useLiveColumns({
   const drawn = file || masked ? [] : found;
   const froms = [...new Set(drawn.map(({ ref }) => ref.from))];
   const parts = froms.flatMap((from) => partOf(from) ?? []);
-  const keys = useSettled(drawn.length === 0 ? [] : liveKeys(rows, keyName));
+  const present = drawn.length === 0 ? [] : liveKeys(rows, keyName);
+  const keys = useSettled(present);
+  // Rows that are not there yet, or whose keys are about to be asked.
+  const asking = keys.length > 0 || present.length > 0 || rows.length === 0;
   const answers = useLiveAnswers(
     parts.map((part) => ({ part, keys })),
     unseen,
@@ -100,7 +106,7 @@ export function useLiveColumns({
     const state = liveState(
       label,
       parts.flatMap((part, at) => (part.app === app ? [answers[at]] : [])),
-      keys.length > 0,
+      asking,
     );
     return (
       <LiveSource
@@ -132,7 +138,7 @@ export function useLiveColumns({
     // A card has no band over its value: a name two columns share says whose.
     const shared =
       names.filter((other) => other === name).length > 1 ||
-      rows.some((row) => Object.hasOwn(row, name));
+      headings.includes(name);
     const said = shared ? `${name}, ${part.label}` : name;
     return {
       label: said,
@@ -223,10 +229,13 @@ export function useLiveColumns({
     }),
   });
   // A drawing has no band, so each app's line stands under it.
-  const under = liveUnder([
-    ...notes,
-    ...(drawing ? apps.map((app) => <div key={app}>{source(app)}</div>) : []),
-  ]);
+  const under = liveUnder({
+    lost: notes.lost,
+    lines: [
+      ...notes.lines,
+      ...(drawing ? apps.map((app) => <div key={app}>{source(app)}</div>) : []),
+    ],
+  });
 
   return {
     head: drawing ? [] : head,
@@ -234,6 +243,8 @@ export function useLiveColumns({
     /** The live cells of a row no app was asked about, such as the Total. */
     blank: drawing ? [] : grouped.map((): ReactNode => ""),
     under,
+    /** What is left out alone, where the table's rows are not drawn. */
+    left: liveUnder(notes),
     /** What a CSV of the table says, since it holds none of these columns. */
     missing: liveMissing(page, refs),
     /** The live columns as a drawing's data names them, beside its metrics. */
