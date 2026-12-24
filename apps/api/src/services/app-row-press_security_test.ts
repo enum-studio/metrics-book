@@ -465,6 +465,7 @@ describe("a column an action's fields start from", () => {
   const NOTE = "purchase_orders.note";
   const METRIC = "metric:sales.order_value";
   const NOTE_NODE = `dimension:${NOTE}`;
+  const COLUMN = "dbt_column:purchase_orders.note";
   const fields = { comment: NOTE, amount: "order_value" };
   const both = { approve_order: fields, approve_tagged: fields };
   let served: Awaited<ReturnType<typeof serveFlaggedRun>>;
@@ -506,6 +507,8 @@ describe("a column an action's fields start from", () => {
         actions,
         connections,
         record_types: [],
+        alert_rules: [],
+        goals: [],
       } as unknown as PageCatalog,
       pool,
       authorizer,
@@ -561,13 +564,26 @@ describe("a column an action's fields start from", () => {
        on conflict(id) do update set attrs=excluded.attrs`,
       [NOTE_NODE, METRIC],
     );
+    // The column the note reads: without it a dimension takes every tag.
+    await migrator.query(
+      "insert into catalog_node(id,kind,layer,name,datasets) values($1,'dbt_column','mart','note',array['sales']) on conflict do nothing",
+      [COLUMN],
+    );
+    await migrator.query(
+      "insert into catalog_edge(child_id,parent_id,level,edge_type) values($1,$2,'column','reads') on conflict do nothing",
+      [NOTE_NODE, COLUMN],
+    );
     await synced();
   });
   afterEach(async () => {
+    await migrator.query("delete from catalog_edge where child_id=$1", [
+      NOTE_NODE,
+    ]);
     await migrator.query("delete from catalog_sync where git_sha='row-fill'");
-    await migrator.query("delete from catalog_node where id in ($1,$2)", [
+    await migrator.query("delete from catalog_node where id in ($1,$2,$3)", [
       NOTE_NODE,
       METRIC,
+      COLUMN,
     ]);
   });
   afterAll(() => served.drop());
