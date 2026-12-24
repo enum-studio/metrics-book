@@ -222,8 +222,9 @@ def test_restore_timezone_predicate_matches_real_database(database: Database) ->
         assert connection.execute(query).fetchone() == migrated
         assert connection.execute(
             "select public.notification_timezone_valid('Europe/Copenhagen'),"
-            "public.notification_timezone_valid('forged/timezone')"
-        ).fetchone() == (True, False)
+            "public.notification_timezone_valid('forged/timezone'),"
+            "public.notification_timezone_valid('UTC')"
+        ).fetchone() == (True, False, True)
 
 
 def test_action_checks_roundtrip_without_weakening_bounds(database: Database) -> None:
