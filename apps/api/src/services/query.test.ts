@@ -129,6 +129,11 @@ writeProjectCatalog(
         tags: ["domain:customers"],
         template: "ecommerce@1",
       },
+      {
+        name: "ecommerce_inventory",
+        tags: ["domain:inventory"],
+        template: "ecommerce@1",
+      },
       { name: "open_sales", tags: ["domain:sales"], template: "ecommerce@1" },
       {
         name: "restricted_finance",
