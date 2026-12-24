@@ -62,6 +62,7 @@ actions.list_invalid
 actions.no_button
 actions.not_continued
 actions.options_from_invalid
+actions.options_from_tagged
 actions.outcome_unknown
 actions.outside_within
 actions.owners_not_owned

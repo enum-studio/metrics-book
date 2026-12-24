@@ -85,7 +85,9 @@ from metrics_book.secrets.manifest import read_entries
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField
 from metrics_book.semantic_rules.from_row import (
     app_rule,
+    choice_rule,
     filled,
+    held_choices,
     held_picks,
     held_tags,
     listed_by_apps,
@@ -1195,6 +1197,14 @@ def check_writes(
                 key,
                 *pick_rule(key, held, d.document["target"]),
             )
+        for name, column, held in held_fetched(d):
+            refuse(
+                d,
+                "options_from_tagged",
+                f"fields.{name}.options_from",
+                column,
+                *choice_rule(column, held, d.document["target"]),
+            )
         for field in d.document["fields"]:
             if field["type"] == "list":
                 check_list(d, field)
@@ -1221,6 +1231,13 @@ def check_writes(
                 for each in held_picks(root.parent, blocks, d.document)
                 if each[1] in dimensions
             ]
+        except ProjectError:
+            return []
+
+    def held_fetched(d: WriteDefinition) -> list[tuple[str, str, str]]:
+        """As held_picked, for the choices of a read."""
+        try:
+            return list(held_choices(root.parent, d.document))
         except ProjectError:
             return []
 

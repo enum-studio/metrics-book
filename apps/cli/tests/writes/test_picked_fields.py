@@ -216,6 +216,58 @@ def test_a_key_with_a_policy_tag_leaves_only_where_a_file_says_so(
         assert says in str(each.suggestion)
 
 
+TAGGED = {
+    "result": [
+        {
+            **TABLE,
+            "columns": [
+                {"name": "id", "type": "text", "policy_tags": ["pii"]},
+                {"name": "title", "type": "text"},
+            ],
+        }
+    ]
+}
+
+
+@pytest.mark.parametrize(
+    ("options_from", "changes", "refused"),
+    [
+        ("list_lists", {}, "list_lists.id"),
+        ({"action": "list_lists", "value": "id"}, {}, "list_lists.id"),
+        ({"action": "list_lists", "value": "title"}, {}, None),
+        ("list_lists", {"unmask": ["pii"]}, None),
+        (
+            "list_lists",
+            {"target": {"app": "desk", "operation": "assign"}},
+            "list_lists.id",
+        ),
+    ],
+)
+def test_a_choice_with_a_policy_tag_leaves_only_where_a_file_says_so(
+    declared: Path, options_from: object, changes: dict[str, Any], refused: str | None
+) -> None:
+    write(declared, "actions/list_lists.yml", {**READ, **TAGGED})
+    document = picking(fields=[choice(options_from)], **changes)
+    write(declared, "actions/create_task.yml", document)
+    blocks = read_repo(declared / "semantic")
+
+    found = [
+        each
+        for each in check_writes(declared / "semantic", blocks)
+        if each.path.name == "create_task.yml"
+        and each.code in ("actions.options_from_tagged", "actions.invalid")
+    ]
+    built = build_refusals(declared, blocks, "create_task", document)
+
+    expected = [] if refused is None else [refused]
+    assert [each.value for each in found] == expected
+    assert [each.value for each in built] == expected
+    for each in built:
+        assert each.code == "actions.options_from_tagged"
+        assert each.field == "actions/create_task.yml:fields.list.options_from"
+        assert "add unmask: [pii]" in str(each.suggestion)
+
+
 def test_a_record_keeps_a_picked_key_here(declared: Path) -> None:
     document = picking(target={"records": "note"})
 

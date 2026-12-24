@@ -216,7 +216,7 @@ export function createSentList({
 
   /**
    * The action of a send the person may still run, or why not. One that cannot be
-   * decided takes no other line with it: it says so, and the fault is logged.
+   * decided takes no other line with it, and the fault is logged. A line about a row says so.
    */
   const runnable = (principal: Principal, requestId: string, row: Row) =>
     access.runnable(principal, row).catch((cause: unknown) => {

@@ -13784,14 +13784,14 @@ A missing row, an answer that could not be read, a mask that could not be checke
 that are not published yet are told apart: only the first refuses, and the others leave the send
 undecided, so it is asked about again. What a send rests on is asked in the same way for its status
 and the Sent list (`services/action-rests.ts`), so neither shows a row to someone who may no longer
-press it. One send that cannot be decided is said to be so in that list, is logged, and takes no
-other line with it.
+press it. One send that cannot be decided takes no other line of that list with it and is logged;
+where it is about a row, its line says so.
 
 The key of a picked row leaves for the service (24 December 2026). So each tag its column carries now
 stands under `unmask`, of the action or of the app's operation, and the caller sees it in the clear
 (`keyHeld` in `services/action-decision.ts`), at the press and at every release. It is asked of the
 column and before the row, so the refusal is the same for every key. `mb check` and `mb build` refuse
-a tagged key without `unmask` (`actions.row_of_tagged`), and no app lists an action that has one. A
+a tagged key without `unmask` (`actions.row_of_tagged`), and no app lists an action with an `unmask` of its own. A
 key that may leave is kept with the send (`action_send.fields`) and in backups for good, as the key
 of the action's own row is: the reviewed `unmask` accepts that. An action on a record keeps the key
 in Postgres, so nothing leaves and it is not asked.
@@ -13799,7 +13799,9 @@ in Postgres, so nothing leaves and it is not asked.
 The choices are an outside service's text, read from the sender's cleaned result with masked columns
 left out. They are drawn as text and never as markup, with the characters that draw nothing or turn
 the text around written out, and before a press each choice of a list stands on a line of its own, as
-it is. `mb` removes unprintable characters from what it prints of them.
+it is. `mb` removes unprintable characters from what it prints of them. A choice leaves and is kept as
+a picked key is, so `mb check` and `mb build` refuse one from a column with `policy_tags` that
+`unmask` does not name (`actions.options_from_tagged`); who sees it is held at every reading.
 Of a `list`, every choice is held to the same, and to `within`, at the press and again before the
 send first leaves; Postgres holds its shape, count and options (migration 0175). A handler's call
 of a create or a read is narrowed by any one of the chosen values and may carry no other under

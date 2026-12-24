@@ -275,7 +275,9 @@ Anywhere, a JSON array works: `--json-field 'days=["mon","tue"]'`.
 `options_from: list_lists` alone takes the first column as the value and the second as the
 label. The read has `does: read`, no required field, no `from_row`, no `options_from` of its
 own, one result of type `table`, and starts from nothing or from the same `entity`. At most
-1,000 choices, each value at most 200 characters.
+1,000 choices, each value at most 200 characters. The value leaves for the service and is kept
+with the send, so one from a column with `policy_tags` needs `unmask`, as a picked key does
+(`actions.options_from_tagged`).
 
 The form runs the read when it opens, under the read's own roles, limits, pauses and audit, and
 uses an answer of the last 10 minutes again until you press Refresh. At the press the value

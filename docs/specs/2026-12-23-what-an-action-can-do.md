@@ -566,6 +566,7 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.unknown_app`, `actions.unknown_operation` | the target names an app or an operation that no file has | refused, with the nearest |
 | `actions.from_row_tagged` | a column under `from_row` has a policy tag that `unmask` does not name | refused, also by `mb build` |
 | `actions.row_of_tagged` | the key of a `row` field has a policy tag that `unmask` does not name | refused, also by `mb build` |
+| `actions.options_from_tagged` | the column a choice is taken from has a policy tag that `unmask` does not name | refused, also by `mb build` |
 | `actions.unmask_in_app` | an app lists an action with `unmask` | refused, also by `mb build` and by the api's start |
 | `actions.from_row_filled` | the same column is under `from_row` and in a table's `fill` for the action | refused |
 | `actions.app_unlisted` | the app's file has `actions:` and leaves this one out | refused |

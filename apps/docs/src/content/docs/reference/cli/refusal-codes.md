@@ -55,6 +55,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.list_invalid` | current |
 | `actions.not_continued` | current |
 | `actions.options_from_invalid` | current |
+| `actions.options_from_tagged` | current |
 | `actions.outcome_unknown` | current |
 | `actions.key_held` | current |
 | `actions.outside_within` | current |
@@ -1492,6 +1493,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `actions.options_from_tagged` added: the column whose values `options_from` offers has a
+  policy tag that `unmask` does not name. `mb build` refuses it too.
 - 2026-12-24: `actions.row_of_tagged` added: the key of a `type: row` field has a policy tag that
   `unmask` does not name, in the action or on the app's operation. `mb build` refuses it too.
   `actions.key_held` now also covers a picked key, for a connection as well as for an app.
