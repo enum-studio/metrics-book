@@ -804,6 +804,15 @@ copy each file to the same path in your project and add its secret to `secrets.y
 `mb actions run add_product --field title="Red mug" --json`. Leave out `--entity-key` for one
 that starts from nothing.
 
+**You approve it in your browser.** An action that changes something prints a link and waits. The
+page behind it shows what would change now, and you approve or decline it there, for a day. Nobody
+answers it from the command line, so an agent passes the link on. The link goes to stderr, and the
+answer to stdout: `request.state` is `approved` and `sent` says how far it came. Declined, run out
+or ended with its sign-in is refused (`actions.not_approved`), and nothing was changed.
+`--no-wait` prints the link and how it stands now, and the same command with `--press-id` comes back
+to it. `mb budgets set` asks in the same way. A service account, and a development stack of
+`mb dev up`, change at once.
+
 **One press sends once.** A run is one press, named by a UUID, `press_id`, and the database
 holds one send per press. `mb actions run` makes the id and prints it; over the API
 the caller sends a new one. The same press with the same values answers with the first send
@@ -1179,7 +1188,9 @@ panel over an app's page. They see what goes again, confirm, and the handler run
   handler that never reads `action.state` (`actions.handler_resume_invalid`).
 
 `mb actions status` and `mb actions sent` say with `continue_until` that a send can be continued,
-and `mb actions continue <send_id> --dry-run` shows what would go. The page of an app is told
+and `mb actions continue <send_id> --dry-run` shows what would go. The person presses Continue under
+Sent in their own browser: from `mb` it runs on a development stack alone, and is refused elsewhere
+(`assistants.press_required`). The page of an app is told
 nothing of it: the button is in our own screens alone.
 
 **It computes and calls, and nothing else.** It has no network, file, environment,

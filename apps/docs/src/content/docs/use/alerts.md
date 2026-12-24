@@ -35,6 +35,8 @@ The bell in the left column opens [Alerts](app:/inbox): what fired for you, newe
 
 An app of your company's own can say that something waits for you, such as an order to approve. It stands under **Waiting for you**, above your alerts, by app and with the day it is due. Open it to go to the app's own screen. It leaves the list when it is done there. The number beside an app in the left column is how many wait. A page that stays open catches up within a minute or so.
 
+What an assistant asks you to approve waits there too, with who asks and when it runs out. Open it to see what would change, and approve or decline it. The number on the bell counts what is unread and what an assistant asks for, so "Mark all read" leaves those until you answer them or their time is over.
+
 ## Choose how alerts reach you
 
 In Settings, under Notifications, pick your default channels: the inbox, email or Slack. Each alert rule can use your defaults, or be muted.

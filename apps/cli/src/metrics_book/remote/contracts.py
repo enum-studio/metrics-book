@@ -75,6 +75,7 @@ _ALLOWED = {
     "get_action_limits",
     "get_action_send",
     "continue_action_send",
+    "get_request",
     "list_action_sends",
     "read_sync_review",
     "list_syncs",

@@ -53,6 +53,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
 | `actions.list_invalid` | current |
+| `actions.not_approved` | current |
 | `actions.not_continued` | current |
 | `actions.options_from_invalid` | current |
 | `actions.options_from_tagged` | current |
@@ -2122,3 +2123,6 @@ Metric reading metadata refuses these forms:
   and two warnings, `assistants.hard_to_choose` and `assistants.sends_out`.
 - 2026-12-24: `assistants.tool_unknown` added. `mb assistants can` answers it for a name
   that no action and no read of an app has.
+- 2026-12-24: `actions.not_approved` added. `mb actions run` and `mb budgets set` answer it
+  where the person did not approve the change in their browser, and `value` says whether it was
+  `declined`, `expired` or `gone`. Nothing was changed.

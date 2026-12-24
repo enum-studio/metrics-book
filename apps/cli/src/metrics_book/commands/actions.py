@@ -31,6 +31,7 @@ from metrics_book.remote import JsonObject
 from metrics_book.remote.client import remote_client
 from metrics_book.remote.contracts import WireReply, json_value
 from metrics_book.remote.options import DryRunOption, JsonOption, UrlOption
+from metrics_book.remote.requests import answered, asked, stands_text
 from metrics_book.remote.results import remote_result
 
 app = typer.Typer(
@@ -714,6 +715,14 @@ def run(
             "or `mb actions show`, printed."
         ),
     ] = None,
+    wait: Annotated[
+        bool,
+        typer.Option(
+            "--wait/--no-wait",
+            help="Wait until the person answers in their browser, or say how it "
+            "stands now.",
+        ),
+    ] = True,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -721,6 +730,16 @@ def run(
     """Run an action with your own sign-in, if its roles and its policy let you.
 
     Agents run it against a production project only when a person tells them to.
+
+    An action that changes something asks first. The command prints a link and waits:
+    you see what would change on that page, and approve or decline it in your own
+    browser, for a day. Give the person the link; nobody approves it from here. The
+    link goes to stderr, and stdout has the outcome: `request.state` is `approved`,
+    and `sent` how far it came. Declined, run out or ended with its sign-in is
+    refused (actions.not_approved), and nothing was changed. --no-wait prints the
+    link and how it stands now; the same command with --press-id comes back to it.
+    A service account, and a development stack of `mb dev up`, change at once.
+
     No access:write grant is needed. Dry-run calls the server and is audited.
     Never retries a write. An action on a connection, a handler or an app is one
     press: the output carries its press_id, and the same command with --press-id
@@ -815,6 +834,25 @@ def run(
             name_the_press(error, press)
         confirm_the_row(error, entity_key, json_output)
         raise
+    if (request := asked(reply.data)) is not None:
+        again = (
+            "The same command comes back to it while it waits."
+            if press is None
+            else f"The same command with --press-id {press} comes back to it."
+        )
+        try:
+            stands = answered(client, request, wait=wait, again=again)
+        except RefusalError as error:
+            if press is not None:
+                error.details["press_id"] = press
+            raise
+        data = {"status": stands["state"], "record": None, "request": stands}
+        result = remote_result(
+            data, status_code=reply.status_code, request_id=reply.request_id
+        )
+        if press is not None:
+            result = replace(result, details={**result.details, "press_id": press})
+        emit("actions run", result, json_output=json_output, text=stands_text(stands))
     answer_the_press("actions run", reply, press, entity_key, json_output)
 
 
@@ -940,6 +978,9 @@ def continue_send(
     """Go on with your own send that stopped halfway, from where it stopped.
 
     Agents run it against a production project only when a person tells them to.
+    Outside a development stack the person presses Continue under Sent in their own
+    browser, and here it is refused (assistants.press_required); --dry-run still says
+    what would go.
     `mb actions status` and `mb actions sent` say with `continue_until` that a send can
     be continued, and until when: 24 hours after it stopped. What is done is not done
     again. The action, the row and the values are those of the first send, and cannot

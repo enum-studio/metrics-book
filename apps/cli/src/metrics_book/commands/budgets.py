@@ -27,6 +27,7 @@ from metrics_book.remote import JsonObject
 from metrics_book.remote.client import remote_client
 from metrics_book.remote.display import cell
 from metrics_book.remote.options import DryRunOption, UrlOption
+from metrics_book.remote.requests import answered, asked, stands_text
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.semantic_rules.writes import nearest, target_metrics
 
@@ -510,6 +511,9 @@ def set_budgets(
     mb budgets set number_of_orders --file past.csv --backfill --dry-run
     Writes go through the declared
     set_budget action. Agents write production only when a person asks.
+    Without --dry-run it prints a link and waits: you approve the change in your
+    own browser. Not approved is refused (actions.not_approved). A service account
+    and a development stack write at once.
     """
     if (
         (file is None) == (values is None)
@@ -543,7 +547,8 @@ def set_budgets(
                 else f"{year:04d}"
             )
             items.append(budget_item(metric, period, value, None, None, grain))
-    reply = remote_client(url).call(
+    client = remote_client(url)
+    reply = client.call(
         "run_action",
         path_parameters={"name": "set_budget"},
         parameters={"dry_run": str(dry_run).lower()},
@@ -554,6 +559,19 @@ def set_budgets(
         },
     )
     assert isinstance(reply.data, dict)
+    if (request := asked(reply.data)) is not None:
+        stands = answered(
+            client,
+            request,
+            wait=True,
+            again="The same command comes back to it while it waits.",
+        )
+        emit(
+            "budgets set",
+            Result(details={"status": stands["state"], "request": stands}),
+            json_output=json_output,
+            text=stands_text(stands),
+        )
     changes = reply.data["changes"]
     assert isinstance(changes, list)
     for change in changes:

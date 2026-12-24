@@ -1293,6 +1293,7 @@ ACTIONS_CHOICE_NOT_FETCHED: Final = "actions.choice_not_fetched"
 ACTIONS_ROW_UNKNOWN: Final = "actions.row_unknown"
 ACTIONS_PRESS_ID_REQUIRED: Final = "actions.press_id_required"
 ACTIONS_PRESS_REUSED: Final = "actions.press_reused"
+ACTIONS_NOT_APPROVED: Final = "actions.not_approved"
 ACTIONS_NOT_CONTINUED: Final = "actions.not_continued"
 ACTIONS_OUTCOME_UNKNOWN: Final = "actions.outcome_unknown"
 ACTIONS_REFUSED: Final = "actions.refused"
@@ -1354,6 +1355,7 @@ ACTIONS_CODES: Final = (
     ACTIONS_CONNECTION_NOT_YET,
     ACTIONS_PRESS_ID_REQUIRED,
     ACTIONS_PRESS_REUSED,
+    ACTIONS_NOT_APPROVED,
     ACTIONS_NOT_CONTINUED,
     ACTIONS_OUTCOME_UNKNOWN,
     ACTIONS_OUTSIDE_WITHIN,

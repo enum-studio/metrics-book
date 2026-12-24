@@ -60,6 +60,7 @@ actions.key_held
 actions.label_long
 actions.list_invalid
 actions.no_button
+actions.not_approved
 actions.not_continued
 actions.options_from_invalid
 actions.options_from_tagged
