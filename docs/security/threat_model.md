@@ -15215,6 +15215,7 @@ stack alone. The sender still refuses every address that is not public.
   suspended person and a lost role or value end the send with the same reasons, and an
   action with a `policy:` waits for the api's release. What is signed and what the answer
   means come from the sender's own functions (`metrics_book/project/action_sends.py`).
+  An answer that ends before its headers have ended is no answer, as it is for the sender.
 - **Once.** The take is committed before the POST. A run that breaks off after it ends as
   "nobody can tell", at once or by `action_send_recover` in the next run, and is never sent
   again.

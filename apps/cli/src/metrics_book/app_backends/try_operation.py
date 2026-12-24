@@ -345,6 +345,39 @@ def _cut(connected: socket.socket, late: threading.Event) -> None:
         connected.shutdown(socket.SHUT_RDWR)
 
 
+class _Lines:
+    """The lines of an answer's head, and the last of them."""
+
+    def __init__(self, stream: Any) -> None:
+        self.stream = stream
+        self.last = b""
+
+    def readline(self, limit: int) -> bytes:
+        self.last = self.stream.readline(limit)
+        return self.last
+
+    def close(self) -> None:
+        self.stream.close()
+
+
+class _Response(http.client.HTTPResponse):
+    """http.client takes the end of the connection as the end of the headers, so an
+    app that died there would read as one that answered."""
+
+    def begin(self) -> None:
+        stream: Any = self.fp
+        lines: Any = _Lines(stream)
+        self.fp = lines
+        try:
+            super().begin()
+        finally:
+            # A status line http.client refuses has closed it already.
+            if self.fp is lines:
+                self.fp = stream
+        if lines.last not in (b"\r\n", b"\n"):
+            raise http.client.IncompleteRead(lines.last)
+
+
 def exchange(address: Address, request: Signed, *, answer_bytes: int) -> Exchange:
     """One POST to this machine. http.client reads no proxy from the environment
     and follows no redirect."""
@@ -361,6 +394,7 @@ def exchange(address: Address, request: Signed, *, answer_bytes: int) -> Exchang
 
     for host in address.hosts:
         connection = http.client.HTTPConnection(host, address.port, timeout=_SECONDS)
+        connection.response_class = _Response
         late = threading.Event()
         deadline: threading.Timer | None = None
         try:
