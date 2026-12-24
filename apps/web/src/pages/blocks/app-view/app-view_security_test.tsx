@@ -740,8 +740,9 @@ it.each([
       expect(frames()).toHaveLength(0);
     });
     await answer();
+    // Two views left out for one reason say it once, with one button.
     await shows(() => {
-      expect(buttons()).toHaveLength(2);
+      expect(buttons()).toHaveLength(1);
     });
     expect(frames()).toHaveLength(0);
     signs();
