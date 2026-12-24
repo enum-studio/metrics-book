@@ -187,6 +187,8 @@ NOT_SETTINGS = {
         *("ABORT_DETACHED_QUERY", "QUERY_TAG", "INFORMATION_SCHEMA"),
         *("STATEMENT_TIMEOUT_IN_SECONDS", "STATEMENT_QUEUED_TIMEOUT_IN_SECONDS"),
         *("TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS"),
+        # BigQuery's kind of a table, and DuckLake's order of a sort.
+        *("MATERIALIZED_VIEW", "NULLS_LAST"),
         *("O_PATH", "STREET_ZOOMS"),
         # The pin step.out_of_memory tells the operator to set; jobs never reads it.
         "MB_JOBS_MEMORY",
