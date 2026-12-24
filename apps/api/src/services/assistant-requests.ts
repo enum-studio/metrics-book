@@ -245,6 +245,8 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     authorizer,
     ...(deps.queries && { queries: deps.queries }),
   });
+  const typeOf = ({ target }: CatalogAction) =>
+    "records" in target ? types.get(target.records) : undefined;
   const linkOf = (id: string) => new URL(`/requests/${id}`, deps.baseUrl).href;
 
   type Verb =
@@ -272,7 +274,9 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
         requestId,
         // Whoever views as somebody may only look, and the database takes no other word
         // from them. Whatever they tried here, they are told of nothing.
-        action: principal.impersonation === undefined ? verb : "view",
+        ...(principal.impersonation === undefined
+          ? { action: verb }
+          : { action: "view", reason: verb }),
         resource: { kind: "assistant_request", id: row?.id ?? "(unknown)" },
         decision,
         status,
@@ -359,15 +363,9 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
         latest === undefined || each.version > latest.version ? each : latest,
       undefined,
     );
-    // A value that narrows it may be withheld from them altogether, and then so is what
-    // the record is about.
-    if (
-      newest === undefined ||
-      newest.masked_fields?.some(
-        ({ field }) =>
-          !Object.hasOwn(newest.narrow, field.replace(/^narrow\./u, "")),
-      ) === true
-    )
+    // A mask on a value that narrows it withholds what the record is about: two of them
+    // may read the same.
+    if (newest === undefined || (newest.masked_fields?.length ?? 0) > 0)
       return null;
     const about = attached.parse(newest);
     return {
@@ -420,10 +418,11 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
 
   /**
    * What the catalog calls the dimensions that narrow these. A word less hides nothing:
-   * the dimension's own name stands in its place.
+   * the dimension's own name stands in its place, and beside a word that another one
+   * which may narrow such a record goes by too.
    */
   async function dimensionsOf(
-    split: boolean,
+    type: CatalogRecordType | undefined,
     narrowed: readonly {
       metric: string | null;
       narrow: Readonly<Record<string, string>>;
@@ -433,10 +432,17 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     if (by.length === 0) return {};
     try {
       const field = new Map<string, string>();
+      const others = new Set(
+        type?.attach !== undefined && "narrow_by" in type.attach
+          ? type.attach.narrow_by
+          : [],
+      );
       for (const metric of new Set(by.map((each) => each.metric))) {
-        const bound = split
+        const bound = holdsTargets(type)
           ? await splitBindings(pool, metric)
           : new Map<string, Set<string>>();
+        for (const each of [...bound.values()].flatMap((names) => [...names]))
+          others.add(each);
         for (const each of by)
           if (each.metric === metric)
             for (const key of Object.keys(each.narrow)) {
@@ -449,13 +455,21 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
       }
       const { rows } = await pool.query<{ id: string; label: string | null }>(
         "select id,label from catalog_node where kind='dimension' and id=any($1::text[])",
-        [[...new Set(field.values())].map((each) => `dimension:${each}`)],
+        [
+          [...new Set([...field.values(), ...others])].map(
+            (each) => `dimension:${each}`,
+          ),
+        ],
       );
       const labels = new Map(rows.map(({ id, label }) => [id, label]));
+      const shared = (label: string) =>
+        rows.filter((each) => each.label === label).length > 1;
       return Object.fromEntries(
         [...field].flatMap(([at, each]) => {
           const label = labels.get(`dimension:${each}`);
-          return label ? [[at, label]] : [];
+          return label
+            ? [[at, shared(label) ? `${label} (${each})` : label]]
+            : [];
         }),
       );
     } catch (cause) {
@@ -478,13 +492,14 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
   ): Promise<{ now: Seen; facts: PressFacts }> {
     let facts: PressFacts | undefined;
     const sent = z.record(z.string(), z.unknown()).parse(body);
+    const type = typeOf(action);
     let written: ReturnType<typeof writtenOf> | undefined;
     await deps.press(person, requestId, action.name, body, true, new Date(), {
       decided: (found) => {
         facts = found;
       },
       tried: (found) => {
-        written = writtenOf(found, sent);
+        written = writtenOf(found, sent, holdsTargets(type));
       },
     });
     if (facts === undefined) throw unavailable();
@@ -512,10 +527,10 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
         ...decidedPart(facts),
         record,
         periods,
-        dimensions: await dimensionsOf(
-          "records" in target && holdsTargets(types.get(target.records)),
-          [...periods, ...(record?.about ? [record.about] : [])],
-        ),
+        dimensions: await dimensionsOf(type, [
+          ...periods,
+          ...(record?.about ? [record.about] : []),
+        ]),
       },
       facts,
     };
@@ -584,6 +599,29 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
             ),
           ]),
     ]);
+    // Somebody may have hidden the record since, and then no press changes it.
+    const changing = asked.flatMap((row) => {
+      const id = recordOf(row);
+      return id === undefined ? [] : [[row.id, id] as const];
+    });
+    if (changing.length > 0) {
+      const live = await pool
+        .query<{ id: string }>(
+          `select r.id from public.record r cross join lateral (select hidden from public.record_version where record_id=r.id order by version desc limit 1) v
+            where r.id::text=any($1::text[]) and not v.hidden`,
+          [[...new Set(changing.map(([, id]) => id))]],
+        )
+        .then(({ rows }) => new Set(rows.map(({ id }) => id)))
+        .catch((cause: unknown) => {
+          logger.error("the record of a request could not be checked", {
+            error: errorName(cause),
+          });
+          return new Set<string>();
+        });
+      for (const [row, id] of changing)
+        if (!live.has(id.toLowerCase()))
+          found.set(row, { theirs: false, key: null });
+    }
     return found;
   }
 
@@ -750,8 +788,9 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
   const readsRow = ({ decide_on, from_row }: CatalogAction) =>
     (decide_on?.row?.length ?? 0) > 0 || from_row !== undefined;
   /** It changes a record that is there, which its person then has to be able to read. */
-  const changesRecord = ({ body }: Asked) =>
-    typeof body === "object" && body !== null && "record_id" in body;
+  const recordOf = ({ body }: Asked) =>
+    z.object({ record_id: z.string() }).safeParse(body).data?.record_id;
+  const changesRecord = (row: Asked) => recordOf(row) !== undefined;
 
   /**
    * How these stand with their person now, for a list: which of the four says no, whether
@@ -864,11 +903,12 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     const declared = new Map(action.fields.map((each) => [each.name, each]));
     const isText = (name: string) => declared.get(name)?.type === "text";
     const { target } = action;
-    const type = "records" in target ? types.get(target.records) : undefined;
+    const type = typeOf(action);
     const explains = "records" in target && target.explanation !== undefined;
-    // A column by the name of a field is what stands there now.
+    // A column by the name of a field is what stands there now. A record of ours says
+    // itself what it holds, and a column beside it is of the row it is on.
     const byField = new Map(
-      now.columns.flatMap((each) => {
+      ("records" in target ? [] : now.columns).flatMap((each) => {
         const name = each.name.slice(each.name.indexOf(".") + 1);
         return Object.hasOwn(typed, name) && !isText(name)
           ? [[name, each] as const]
@@ -913,6 +953,12 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     const asText = (name: string, value: unknown) =>
       described(name).type === "text" &&
       (typeof value === "string" || typeof over[name] === "string");
+    const replaced =
+      holdsTargets(type) &&
+      now.periods.length === 1 &&
+      typeof held.value === "string"
+        ? held.value
+        : null;
     const word = thingOf(action);
     const columns = now.columns
       .filter(({ name }) => !beside.has(name))
@@ -939,7 +985,9 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
           };
         }),
       texts: Object.entries(changes).flatMap(([name, value]) =>
-        asText(name, value) && !(empty(value) && empty(over[name]))
+        asText(name, value) &&
+        // One that is sent empty goes too, so it is said.
+        (Object.hasOwn(typed, name) || !(empty(value) && empty(over[name])))
           ? [
               {
                 name,
@@ -953,6 +1001,8 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
       goes_to: goesTo(action),
       periods: now.periods.map((each) => ({
         ...each,
+        // A single write does not tell what it took the place of. The record does.
+        old: each.old ?? replaced,
         narrow: narrowedBy(each.metric, each.narrow, now),
       })),
       metric:
@@ -1422,7 +1472,11 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
           settle: async (client, made) => {
             const written =
               "written" in made
-                ? writtenOf(made.written, facts.body)
+                ? writtenOf(
+                    made.written,
+                    facts.body,
+                    holdsTargets(typeOf(now.action)),
+                  )
                 : undefined;
             if (
               written !== undefined &&

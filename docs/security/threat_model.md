@@ -16730,7 +16730,8 @@ connector causes a call to an outside service, and reads what an app's page read
   handler with a DELETE operation as well as an action with `does: delete`. The confirmation goes to
   the action only from a page that said it. The records come through their history as the person, with
   its row rules and masks. Who may change a record and not read it cannot approve it, and nobody is
-  asked (`assistants.record_unreadable`). A test holds this for every kind of request.
+  asked (`assistants.record_unreadable`). A mask on a value that narrows it counts as not reading it,
+  since two records would then look the same. A test holds this for every kind of request.
 - **It counts twice.** The request's row is locked as it is answered, in the transaction of the send or
   the record. An answer that is not the first undoes that transaction.
 - **The level is lowered in the middle of an approval.** `assistant_request_answer` locks the consent
@@ -16757,7 +16758,9 @@ What is left. A client that a person allowed the same scopes before is not asked
 its choices: they are in view under Settings. An api that stops after the provider took a consent and
 before the choices are stored leaves that consent, with no level the person had not chosen both
 before and now. A target that is over keeps its metric and not what narrowed it, so "What it did
-last" asks only for the metric then. A `look` that waits in the queue is asked again only
+last" asks only for the metric then. A batch that is over keeps no metric, and is told by its
+action's label and how it ended. Where a value that narrows a waiting target gets a tag that masks
+it, the page is closed at once, and the bell counts the request until it runs out. A `look` that waits in the queue is asked again only
 where its action already is; the choice is asked again before its answer is given, not before it
 leaves. That is seconds. A person can approve without reading. The words of `tools_left_out` tell an assistant the names of apps its
 person switched on for it, and no others.

@@ -123,11 +123,13 @@ const setTo = ({ backfill, ...each }: z.infer<typeof changed>): Period =>
 /**
  * What a write to our records made, or would have made, of one record or of a batch. A
  * single one on a metric says its period as a batch does: from the write, else from what
- * was sent, where `value` is what a target is set to.
+ * was sent, where `value` is what a target is set to. In a record that is no target it is
+ * a field as any other.
  */
 export function writtenOf(
   written: unknown,
   sent: Readonly<Record<string, unknown>>,
+  isTarget: boolean,
 ): {
   record: { id: string; version: number } | null;
   periods: Period[];
@@ -148,9 +150,11 @@ export function writtenOf(
       written,
   );
   const one = changed.safeParse(written);
-  const on = target
-    .extend({ fields: z.object({ value: z.string().optional() }) })
-    .safeParse(sent);
+  const on = target.safeParse(sent);
+  const value = isTarget
+    ? z.object({ fields: z.object({ value: z.string() }) }).safeParse(sent).data
+        ?.fields.value
+    : undefined;
   return {
     record: { id, version },
     periods: one.success
@@ -158,9 +162,9 @@ export function writtenOf(
       : on.success
         ? [
             at(on.data, {
-              change: on.data.fields.value === undefined ? "attach" : "set",
+              change: value === undefined ? "attach" : "set",
               old: null,
-              new: on.data.fields.value ?? null,
+              new: value ?? null,
             }),
           ]
         : [],
@@ -309,7 +313,7 @@ export const narrowedBy = (
 ) =>
   Object.entries(by).map(([key, value]) => ({
     dimension: key,
-    label: dimensions[dimensionOf(metric, key)] ?? columnWords({ name: key }),
+    label: dimensions[dimensionOf(metric, key)] ?? key,
     value,
   }));
 const columnWords = ({ name, label }: Pick<SeenColumn, "name" | "label">) =>

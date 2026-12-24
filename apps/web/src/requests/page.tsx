@@ -31,8 +31,9 @@ function said(
   { type, name, options, unit }: Omit<Field, "value" | "from">,
   value: unknown,
 ) {
-  if (type === "number" && typeof value === "string" && isDecimal(value))
-    return `${exact(value)}${unit === null ? "" : ` ${spelled(unit)}`}`;
+  const digits = typeof value === "number" ? String(value) : value;
+  if (type === "number" && typeof digits === "string" && isDecimal(digits))
+    return `${exact(digits)}${unit === null ? "" : ` ${spelled(unit)}`}`;
   if (type === "date" && typeof value === "string" && value !== "")
     return calendarDate(value);
   return saidValue(
@@ -147,9 +148,13 @@ function Targets({ targets }: { targets: readonly Target[] }) {
   );
 }
 
-/** The value of a single target, which its own line says already. */
-const saidByTarget = ({ name, value }: Field, periods: readonly Target[]) =>
+/** The value of a single target, where its own line says all of it: what comes and what was. */
+const saidByTarget = (
+  { name, value, from }: Field,
+  periods: readonly Target[],
+) =>
   name === "value" &&
+  (from === undefined || from === periods[0]?.old) &&
   periods.length === 1 &&
   periods[0]?.change === "set" &&
   periods[0].new === value;
@@ -295,7 +300,13 @@ function Written({
       >
         <h2 className={HEADING}>
           {spelled(sentence(name))}
-          {on}, {text === "" ? "emptied" : "written"} by <bdi>{asker}</bdi>
+          {on},{" "}
+          {text !== ""
+            ? "written"
+            : from === undefined
+              ? "left empty"
+              : "emptied"}{" "}
+          by <bdi>{asker}</bdi>
         </h2>
         {text === "" ? (
           <p className="text-ink-secondary">Empty</p>
@@ -321,24 +332,9 @@ function Written({
 
 /** A text this short stands on a line, as any other value does. */
 const ON_A_LINE = 60;
-/**
- * The record that is changed or hidden, as it is now: where it is and what it holds.
- * What a value is now stands beside what it becomes, so it is not said here again.
- */
-function TheRecord({
-  record,
-  beside,
-}: {
-  record: Stored;
-  beside: Pick<Shown, "fields" | "texts">;
-}) {
-  const { word, key, name } = record;
-  const above = new Set(
-    [...beside.fields, ...beside.texts].flatMap((each) =>
-      each.from === undefined ? [] : [each.name],
-    ),
-  );
-  const fields = record.fields.filter((field) => !above.has(field.name));
+/** The record that is changed or hidden, as it is now: where it is and what it holds. */
+function TheRecord({ record }: { record: Stored }) {
+  const { word, key, name, fields } = record;
   const long = ({ type, value }: Stored["fields"][number]) =>
     type === "text" &&
     typeof value === "string" &&
@@ -509,7 +505,7 @@ function Waits({
           word={now.record?.word ?? thing?.word}
         />
       )}
-      {now?.record != null && <TheRecord record={now.record} beside={now} />}
+      {now?.record != null && <TheRecord record={now.record} />}
       {(named || about.length > 0 || (thing === null && open !== null)) && (
         <Part
           heading={thing === null ? "Where it is" : `The ${thing.word}`}

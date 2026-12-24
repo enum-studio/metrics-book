@@ -225,10 +225,18 @@ function query(text: string, values: unknown[] = []) {
     return Promise.resolve({
       rows: choice === undefined ? [] : [{ app: "purchasing", level: choice }],
     });
+  if (text.includes("from public.record r"))
+    return Promise.resolve({
+      rows: (values[0] as string[])
+        .filter((id) => !gone.has(id))
+        .map((id) => ({ id })),
+    });
   if (text.includes("from public.action_send"))
     return Promise.resolve({ rows: [{ status: "done", wrote: true }] });
   return Promise.reject(new Error(`Unexpected query: ${text}`));
 }
+/** Records that somebody hid. */
+const gone = new Set<string>();
 const service = (
   other: Partial<Parameters<typeof createAssistantRequests>[0]> = {},
 ): AssistantRequests =>
@@ -746,6 +754,16 @@ describe("the page says all that an approval counts for", () => {
       ],
       edit: "role",
     },
+    {
+      name: "rating",
+      attach: {
+        metrics: "any",
+        date: "range",
+        narrow_by: ["stores.country", "buyers.country"],
+      },
+      fields: [{ name: "value", type: "number" }],
+      edit: "role",
+    },
   ] as unknown as PageCatalog["record_types"];
   const action = (target: object, more: object = {}) =>
     ({
@@ -795,6 +813,8 @@ describe("the page says all that an approval counts for", () => {
   type Kind = {
     action: CatalogAction;
     body: Record<string, unknown>;
+    /** What was decided on beside the body. */
+    decidedOn?: { name: string; value: string; type: string }[];
     /** What a press that writes a record of ours would have written. */
     written?: unknown;
     held?: (id: string) => object;
@@ -953,7 +973,9 @@ describe("the page says all that an approval counts for", () => {
               ? Promise.resolve({
                   rows: [
                     { id: "dimension:orders.country", label: "Ship country" },
-                  ],
+                    { id: "dimension:stores.country", label: "Country" },
+                    { id: "dimension:buyers.country", label: "Country" },
+                  ].filter(({ id }) => (values[0] as string[]).includes(id)),
                 })
               : query(sql, values),
       } as never,
@@ -966,7 +988,7 @@ describe("the page says all that an approval counts for", () => {
           binding: null,
           body: body as Record<string, unknown>,
           row: undefined,
-          decidedOn: [],
+          decidedOn: kind.decidedOn ?? [],
           units: {},
           confirm: kind.confirm,
         });
@@ -1153,6 +1175,97 @@ describe("the page says all that an approval counts for", () => {
     });
   });
 
+  it("says what a single target takes the place of, though the write does not", async () => {
+    // As a single press answers: the record's id and version, and nothing else.
+    const over = (value: string): Kind => ({
+      ...target,
+      written: { id: NOTE, version: 2 },
+      held: () => ({
+        ...note(NOTE),
+        key: null,
+        metric: "net_sales",
+        from: "2027-01-01",
+        to: "2027-01-31",
+        attach_grain: "month",
+        narrow: { country: "DK" },
+        fields: { value },
+      }),
+    });
+    const [one] = await differ(over("100"), over("499"));
+    expect(one.shown.periods).toMatchObject([
+      { change: "set", old: "100", new: "125.50" },
+    ]);
+  });
+
+  it("says the period and the narrowing of a record whose field is called value, and which of two dimensions by one name", async () => {
+    const rating = (more: object, value: unknown = 5): Kind => ({
+      action: action(
+        { records: "rating" },
+        { fields: [{ name: "value", type: "number" }] },
+      ),
+      body: { ...onNet, narrow: {}, fields: { value }, ...more },
+      written: { id: OTHER, version: 1 },
+    });
+    const [one] = await differ(
+      rating({ narrow: { "stores.country": "DK" } }),
+      rating({ narrow: { "buyers.country": "DK" } }),
+    );
+    expect(one.shown.periods).toMatchObject([
+      {
+        change: "attach",
+        from: "2027-01-01",
+        narrow: [{ label: "Country (stores.country)", value: "DK" }],
+      },
+    ]);
+    expect(one.shown.fields).toMatchObject([{ name: "value", value: 5 }]);
+    await differ(rating({}, "5"), rating({ attach_from: "2026-01-01" }, "5"));
+  });
+
+  it("never takes a column of the row for what a record of ours holds", async () => {
+    const [one] = await differ(
+      {
+        ...edited,
+        body: { record_id: NOTE, fields: { text: "New.", priority: "low" } },
+        decidedOn: [{ name: "orders.priority", value: "paid", type: "text" }],
+      },
+      {
+        ...edited,
+        body: { record_id: NOTE, fields: { text: "New.", priority: "low" } },
+        decidedOn: [{ name: "orders.priority", value: "paid", type: "text" }],
+        held: (id) => ({
+          ...note(id),
+          fields: { text: `${OLD} ${id}`, priority: "medium" },
+        }),
+      },
+    );
+    expect(one.shown.fields).toMatchObject([
+      { name: "priority", from: "high", value: "low" },
+    ]);
+  });
+
+  it("says a text that is sent empty, and lists nothing about a record that somebody hid", async () => {
+    const { send } = kinds;
+    if (send === undefined) throw new Error("no kind");
+    const [, none] = await differ(send, {
+      ...send,
+      body: { entity_key: "PO-7", fields: { amount: "18000", text: "" } },
+    });
+    expect(none.shown.texts).toEqual([{ name: "text", text: "" }]);
+    table.length = 0;
+    const { all, id } = await pageOf(hidden);
+    expect((await all.mine(browser, "r")).requests).toMatchObject([{ id }]);
+    gone.add(NOTE);
+    try {
+      expect((await all.mine(browser, "r")).requests).toEqual([]);
+      expect(await all.read(browser, "r", id)).toMatchObject({
+        state: "not_allowed",
+        label: null,
+      });
+    } finally {
+      gone.clear();
+    }
+  });
+
   it("tells a batch that fills a closed period from one that does not", async () => {
     await differ(batch, {
       ...batch,
@@ -1201,6 +1314,16 @@ describe("the page says all that an approval counts for", () => {
         ...note(NOTE),
         narrow: {},
         masked_fields: [{ field: "narrow.country", tag: "pii", mask: "deny" }],
+      }),
+    ],
+    [
+      "with a mask in place of a value that narrows it",
+      () => ({
+        ...note(NOTE),
+        narrow: { country: "(masked)" },
+        masked_fields: [
+          { field: "narrow.country", tag: "pii", mask: "constant" },
+        ],
       }),
     ],
   ] as [string, Kind["held"]][])(

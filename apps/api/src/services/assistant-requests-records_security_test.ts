@@ -462,6 +462,42 @@ describe("what the page says of a record", () => {
     expect(await versions(other)).toHaveLength(1);
   });
 
+  it("says what a target takes the place of, and changes that one", async () => {
+    const { record } = await press.run(
+      me(),
+      randomUUID(),
+      targets.name,
+      fixture.item("300", "09"),
+      false,
+    );
+    const id = await ask(targets, fixture.item("350", "09"));
+    const now = await view(id);
+    expect(now.shown?.periods).toMatchObject([
+      { change: "set", old: "300", new: "350" },
+    ]);
+    expect((await answer(id, now)).answered).toBe(true);
+    expect((await versions(record?.id ?? "")).at(-1)?.fields).toMatchObject({
+      value: 350,
+    });
+  });
+
+  it("lists nothing about a record that somebody hid meanwhile", async () => {
+    const one = await noted("P-1", "Call them");
+    const id = await ask(writes, { record_id: one, fields: { text: "Done" } });
+    const listed = async () =>
+      (await all.mine(me(), randomUUID())).requests.map((each) => each.id);
+    expect(await listed()).toContain(id);
+    await press.run(
+      me(),
+      randomUUID(),
+      writes.name,
+      { record_id: one, hide: true },
+      false,
+    );
+    expect(await listed()).not.toContain(id);
+    expect((await view(id)).state).toBe("not_allowed");
+  });
+
   it("saves an edit as the page said it: what was emptied there is gone", async () => {
     const one = await noted("P-1", "Call them");
     const id = await ask(writes, { record_id: one, fields: { text: "Done" } });

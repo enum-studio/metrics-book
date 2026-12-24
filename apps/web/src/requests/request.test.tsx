@@ -272,19 +272,6 @@ it("shows the record that would be hidden: what it is on and what it holds", asy
   expect(held?.querySelector("button")?.textContent).toBe("Show all of it");
 });
 
-it("says once what a value is now, and still what an edit leaves alone", async () => {
-  await open(
-    onRecord({
-      texts: [{ name: "text", text: "New.", from: NOTE }],
-      record: RECORD,
-    }),
-  );
-  const note = part("The note");
-  expect(note?.querySelector("[data-request-held]")).toBeNull();
-  expect(rowsOf(note)).toContainEqual(["Priority", "high"]);
-  expect(main().split(NOTE.trim())).toHaveLength(2);
-});
-
 it("shows the old text under the new one, each folding, and only the new one as the assistant's", async () => {
   await open(
     onRecord({
@@ -367,6 +354,32 @@ it("says each target with both ends of its period, what narrows it and what it f
     [one, "125.5Fills a closed period."],
     ["Net sales1 Jan 2027 to 31 Dec 2027 (year)Ship country: DK", "100Hidden"],
   ]);
+});
+
+it("never leaves out what a target takes the place of, and says the unit of a bare number", async () => {
+  const value = {
+    name: "value",
+    type: "number",
+    value: "125.50",
+    from: "100",
+    unit: null,
+  };
+  await open(onRecord({ fields: [value], periods: [TARGET] }));
+  expect(rowsOf(part("If you approve"))).toHaveLength(1);
+  close();
+  await open(
+    onRecord({ fields: [value], periods: [{ ...TARGET, old: null }] }),
+  );
+  expect(rowsOf(part("If you approve"))).toContainEqual(["Value", "100125.5"]);
+  close();
+  await open(
+    onRecord({
+      fields: [{ ...value, name: "weight", value: 5, from: 4.5, unit: "kg" }],
+      texts: [{ name: "note", text: "" }],
+    }),
+  );
+  expect(rowsOf(part("If you approve"))).toEqual([["Weight", "4.5 kg5 kg"]]);
+  expect(main()).toContain("left empty by Claude");
 });
 
 it("says where a new record on a metric is put", async () => {
