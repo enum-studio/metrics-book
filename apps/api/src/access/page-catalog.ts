@@ -1602,6 +1602,12 @@ const catalog = z
             ("handler" in target && new Set(steps).size === steps.length),
           "steps names what a handler is on, each once",
         )
+        .refine(
+          ({ waits, target }) =>
+            waits === undefined ||
+            ("handler" in target && waits.pause_seconds <= waits.total_seconds),
+          "waits is what a handler may ask for, and one pause fits its time",
+        )
         .refine(({ decide_on, fields }) => {
           const columns = (decide_on?.row ?? []).map(
             (each) => each.split(".")[1],
