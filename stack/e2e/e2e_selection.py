@@ -36,6 +36,7 @@ MODULE_WAREHOUSES = {
     "demo_flood_test": ("duckdb",),
     "duckdb_scale_test": ("duckdb",),
     "test_e2e_selection": ("duckdb",),
+    "test_navigation_preview": ("duckdb",),
 }
 
 # Main's modules in the order they run, cut in parts so each fits the check
@@ -197,6 +198,9 @@ GROUP_SECONDS = {
     "bootstrap_failure": 450,
     "test_demo_project": 470,  # Observed: 465 s warm on the VM, 25 Nov 2026.
     "test_upgrade_from_wheel": 400,
+    # Planned, not measured: one stack, three rebuilds and four chains at scale
+    # 0.01 with stored previews off, and 28 shots of the navigation.
+    "test_navigation_preview": 1100,
     # Observed: 1,651 s on the test VM at load 20, 12 December 2026, with three
     # chains at scale 0.01, two rollbacks and three golden captures; one capture
     # was cut since. The upgrade runs without its mb check --all.
@@ -243,6 +247,7 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "bootstrap_failure": (PROJECT_COMPOSE, ()),
     "test_demo_project": ("stack/compose.yml", ()),
     "test_upgrade_from_wheel": ("apps/api/test/compose.yml", ()),
+    "test_navigation_preview": (PROJECT_COMPOSE, ()),
     "format_upgrade_duckdb": (PROJECT_COMPOSE, ()),
     # Each case builds on the shared testkit Postgres; no stack of its own.
     "test_own_source": None,
@@ -406,11 +411,13 @@ def chain_scale(group: str) -> str:
     # These groups prove that a chain publishes, not what it computes, and
     # operations groups prove what an operation does to whatever was published.
     # format_upgrade compares the numbers a project serves before and after
-    # its own publishes, not pinned values.
+    # its own publishes, not pinned values. test_navigation_preview draws the
+    # navigation, which reads no number here.
     if group in {
         "bootstrap_failure",
         "reverse_etl_legacy",
         "format_upgrade",
+        "test_navigation_preview",
         *OPERATIONS_GROUPS,
     }:
         return "0.01"
