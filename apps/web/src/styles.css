@@ -849,6 +849,28 @@
       border-radius: 0 0 var(--mb-radius-card) var(--mb-radius-card);
     }
 
+    /* An empty first value still opens the part: its rule and its room. */
+    .data-table
+      tr.data-row
+      > .data-cell[data-band-start]:has(
+        > .data-value > [data-live-cell]:empty
+      ):has(~ .data-cell [data-live-cell]:not(:empty)) {
+      display: block;
+      padding-block: 0.5625rem 0;
+    }
+
+    .data-table
+      tr.data-row
+      > .data-cell[data-band-start]:has(
+        > .data-value > [data-live-cell]:empty
+      )::before,
+    .data-table
+      tr.data-row
+      > .data-cell[data-band-start]
+      > .data-value:has(> [data-live-cell]:empty) {
+      display: none;
+    }
+
     /* A value the app said nothing of takes no line, and no part of its own. */
     .data-table
       tr.data-row

@@ -155,6 +155,8 @@ export function liveAnswer(
       // A column the row leaves out is nothing said, and not "there is none".
       if (!Object.hasOwn(row, name)) continue;
       const value = row[name];
+      // An empty text is nothing said too.
+      if (value === "") continue;
       if (value === null) values.set(name, null);
       else if (isValue(value, type)) values.set(name, value);
       else throw wrong();
@@ -179,12 +181,29 @@ export function liveText(value: Exclude<LiveValue, null>, type: LiveType) {
 /** A date this near today is written without its year. */
 const NEAR_DAYS = 180;
 
-/** A value as a person reads it on the page: a date in words. */
+/**
+ * A value as a person reads it on the page: a date in words, a moment in the
+ * reader's own time.
+ */
 export function liveShown(
   value: Exclude<LiveValue, null>,
   type: LiveType,
   now = Date.now(),
 ) {
+  if (type === "timestamp" && typeof value === "string") {
+    const at = Date.parse(value);
+    // A leap second names no time here: it is written as it came.
+    return Number.isNaN(at)
+      ? value
+      : new Intl.DateTimeFormat("en-GB", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+        }).format(at);
+  }
   if (type !== "date" || typeof value !== "string" || !isDate(value))
     return liveText(value, type);
   const day = new Date(`${value}T00:00:00Z`);

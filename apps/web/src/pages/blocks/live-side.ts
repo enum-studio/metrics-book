@@ -54,6 +54,7 @@ const STILL: LiveSide = {
       cells: () => [],
       blank: [],
       under,
+      left: under,
       missing,
       columns: [],
       values: () => ({}),

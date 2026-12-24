@@ -39,6 +39,29 @@ it("keeps the app's own null apart from a column it left out", () => {
   expect(rows.get("a")?.has("cost")).toBe(false);
 });
 
+it("reads an empty text as nothing said", () => {
+  const rows = liveAnswer(
+    { rows: { a: { note: "", units: "", expected: "" } } },
+    ["a"],
+    COLUMNS,
+  );
+  expect([...(rows.get("a") ?? [])]).toEqual([]);
+});
+
+it("writes a moment in the reader's own time", () => {
+  const moment = "2027-01-08T10:42:00+01:00";
+  expect(liveShown(moment, "timestamp")).toBe(
+    new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(Date.parse(moment)),
+  );
+});
+
 it("writes a date in words, with its year only when it is far off", () => {
   const now = Date.parse("2026-12-24T12:00:00Z");
   expect(liveShown("2027-01-04", "date", now)).toBe("4 Jan");
@@ -50,7 +73,6 @@ it.each([
   ["units", 3],
   ["cost", 1.5],
   ["cost", "1234567890.000000001"],
-  ["note", ""],
   ["open", false],
   ["expected", "2027-01-08"],
   ["seen", "2027-01-08T10:42:00Z"],

@@ -695,7 +695,13 @@
     overflow: auto;
   }
 
-  .dashboard-section [data-block="table"] .data-matrix thead th {
+  .dashboard-section [data-block="table"] .data-matrix thead th,
+  .dashboard-section
+    [data-block="table"]
+    .data-matrix
+    thead
+    tr.data-bands
+    > td {
     position: sticky;
     top: 0;
     z-index: 2;
@@ -703,5 +709,20 @@
 
   .dashboard-section [data-block="table"] .data-matrix thead tr > :first-child {
     z-index: 3;
+  }
+
+  /* Columns under a band of theirs stick below it, as in the large view. */
+  .dashboard-section [data-block="table"] .data-matrix thead tr.data-bands > * {
+    height: 2.75rem;
+  }
+
+  .dashboard-section
+    [data-block="table"]
+    .data-matrix
+    thead
+    tr.data-bands
+    + tr
+    > th {
+    top: 2.75rem;
   }
 }

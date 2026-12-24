@@ -85,7 +85,7 @@ export function useLiveTiles(
 
   const refresh = useRefresh();
   const tryAgain = useTryAgain();
-  const tiles = drawn.map(({ ref, part, column }) => {
+  const tiles = drawn.map(({ ref, part, column }, index) => {
     const answer = answers[froms.indexOf(ref.from)];
     const failed =
       part.by !== undefined && entity?.isError === true
@@ -100,7 +100,7 @@ export function useLiveTiles(
     const state =
       failed === undefined
         ? liveState(part.label, [answer], key !== undefined)
-        : silent(failed.error, part.label);
+        : { ...silent(failed.error, part.label), busy: failed.isFetching };
     // A key still waiting for the entity's read is loading too.
     const waiting =
       failed === undefined && (key === undefined || answer?.data === undefined);
@@ -144,6 +144,7 @@ export function useLiveTiles(
           )}
         </p>
         <LiveSource
+          at={String(index).padStart(3, "0")}
           label={part.label}
           state={waiting ? { kind: "loading" } : state}
           again={() => {
@@ -151,7 +152,8 @@ export function useLiveTiles(
               refresh(part.app);
               return;
             }
-            if (failed === entity) void entity?.refetch();
+            if (failed === entity)
+              void entity?.refetch({ cancelRefetch: false });
             tryAgain(part.app);
           }}
         />
@@ -175,6 +177,7 @@ export function useLiveTiles(
               why: "this page has no key to ask with",
             },
     }),
+    "tiles-left-out space-y-1",
   );
   return { tiles, under, absent: refs.length - drawn.length };
 }
