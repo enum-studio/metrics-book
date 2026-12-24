@@ -137,6 +137,15 @@ export type ReadAnswer = {
  * `read` also: `app_read_not_found` (the file names no such read, or the
  * person lacks its permission) and the codes of the API's refusal, such as `forbidden`,
  * `rate_limited`, `invalid_body` and `unavailable`, with its message.
+ *
+ * `action` also: `cancelled` (the person closed the dialog), and `forbidden`,
+ * `unauthenticated`, `query_failed`, `internal_server_error` and
+ * `connection_failed`. Where the API refused it, the message is one fixed
+ * sentence: the person reads the API's own on the screen. `forbidden` also
+ * covers an action that is not listed and a call without the person's press.
+ *
+ * `sent` also: `not_found` (no send of this person's for an action of this app)
+ * and the codes of the API's refusal.
  */
 export class CallRefused extends Error {
   readonly code: string;
@@ -146,6 +155,19 @@ export class CallRefused extends Error {
     this.code = code;
   }
 }
+
+/** An action of the app's file that the person may run now. */
+export type AppAction = { name: string; label: string };
+
+/** `unknown`: it may have gone through, so it is not to be done again blindly. */
+export type SendStatus = "pending" | "sending" | "done" | "failed" | "unknown";
+
+/** What a confirmed action came to: a send to follow, or a record written. */
+export type ActionRan =
+  { id: string; status: SendStatus } | { id?: never; status: "done" };
+
+/** Where a send stands. */
+export type SentStatus = { id: string; action: string; status: SendStatus };
 
 export type MetricsBook = {
   /** What the page opens with. Refuses with `not_framed` when it stands alone. */
@@ -190,6 +212,19 @@ export type MetricsBook = {
     type: string,
     keys: string | number | readonly (string | number)[],
   ): Promise<{ records: readonly AppRecord[] }>;
+  /** The actions listed under `actions` that the person may run now. */
+  actions(): Promise<readonly AppAction[]>;
+  /**
+   * Runs a listed action on one object, such as an order by its number. Only on
+   * the person's own press. Metrics Book shows them the values in its own
+   * dialog first, and checks their right again. One press opens one dialog.
+   */
+  action(
+    name: string,
+    what: { key: string; fields?: Readonly<Record<string, unknown>> },
+  ): Promise<ActionRan>;
+  /** Where a send stands, by the id `action` answered. Ask every few seconds. */
+  sent(id: string): Promise<SentStatus>;
   /**
    * The signed statement of the person, for one call to the app's server. It
    * lives a minute, and calls made at the same moment share one. `fetch` sends
@@ -371,6 +406,10 @@ export function connect({
       call("records", { type, keys }) as Promise<{
         records: readonly AppRecord[];
       }>,
+    actions: () => call("actions") as Promise<readonly AppAction[]>,
+    action: (name, what) =>
+      call("action", { ...what, name }) as Promise<ActionRan>,
+    sent: (id) => call("sent", id) as Promise<SentStatus>,
     token,
     async fetch(input, init) {
       const url = new URL(input, location.href);

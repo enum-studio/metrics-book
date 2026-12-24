@@ -9,6 +9,14 @@ export type Config = {
    * in your project. Without it the feed refuses every call.
    */
   feedToken?: string;
+  /**
+   * What Metrics Book signs its calls of an operation with: the value of
+   * CONNECTION__APP_STARTER__SIGNING_KEY in your project. Without it every call
+   * is refused.
+   */
+  signingKey?: string;
+  /** The file that holds what the app keeps; in memory when a test leaves it out. */
+  database?: string;
   /** Where the public keys are, when a test serves its own. */
   keys?: string;
 };
@@ -24,5 +32,7 @@ export function readConfig(environment: NodeJS.ProcessEnv): Config {
     stack: read("METRICS_BOOK_URL", "https://metrics.example.com"),
     origin: read("APP_ORIGIN", "https://app-starter.example.com"),
     feedToken: environment.METRICS_BOOK_FEED_TOKEN,
+    signingKey: environment.METRICS_BOOK_SIGNING_KEY,
+    database: environment.DATABASE_FILE || "orders.db",
   };
 }

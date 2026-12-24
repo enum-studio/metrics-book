@@ -1,6 +1,6 @@
 # App starter
 
-A small app that opens inside Metrics Book and has its own server. It has one screen, a list of orders, with figures from your project above it once you name them. Everyone who may open it sees the list, and people with a second permission can mark an order as received. The orders are in memory, so there is no database to set up.
+A small app that opens inside Metrics Book and has its own server. It has one screen, a list of orders, with figures from your project above it once you name them. Everyone who may open it sees the list, and people with a second permission can receive an order. Receiving is an action of your project: the person confirms it in Metrics Book, which then calls this server. The orders are in memory, and what was received is in one SQLite file, so there is no database to set up.
 
 Copy it with `mb apps new purchasing --starter ../purchasing`, which fills in the name. Then change it into your app.
 
@@ -9,18 +9,20 @@ Copy it with `mb apps new purchasing --starter ../purchasing`, which fills in th
 1. A person opens the app from the sidebar of Metrics Book. Their page loads `/orders` from this server in a frame.
 2. The page calls `connect`, and Metrics Book answers with the theme, the language and the path to show.
 3. For each call to this server, `mb.fetch` asks Metrics Book for a signed statement of the person and sends it along. It lives one minute.
-4. The server checks the statement with `person(request)`, and the permission with `need(who, "edit_orders")`.
+4. The server checks the statement with `person(request)`, and the permission with `need(who, "see_orders")`.
+5. To receive an order, the page calls `mb.action`. Metrics Book shows its own dialog, checks that the person holds `edit_orders`, and calls `/metrics-book/operations/receive_order` with a signature. `operations` in `src/app.ts` checks it and runs the change once.
 
-Nobody signs in here, and the app keeps no session and no cookie. The keys that check a statement are public. The app's one secret is the token its feed is read with, and it runs without one.
+Nobody signs in here, and the app keeps no session and no cookie. The keys that check a statement are public. The app has two secrets: the token its feed is read with, and the key Metrics Book signs its calls with. It starts without them, and refuses both kinds of call until they are set.
 
 | File | What it holds |
 | --- | --- |
 | `src/app.ts` | The routes, the token check, the permissions, the page's headers and the manifest |
 | `src/page.ts` | The screen: what it asks of Metrics Book and of this server |
+| `src/store.ts` | What was received, and the calls carried out, in one SQLite database |
 | `src/index.html`, `src/style.css` | The page and its look, in your project's colours |
-| `src/server.ts`, `src/config.ts` | Node's server, the two addresses and the feed's token |
+| `src/server.ts`, `src/config.ts` | Node's server, the two addresses, the two secrets and the database's file |
 | `src/node.ts` | Node's request handed to the app, and `MAX_BODY_BYTES`, the longest body it may have |
-| `src/app.test.ts` | Every wrong token refused, every permission refused, what a person who holds them gets, the feed closed without its token, the frame allowed |
+| `src/app.test.ts` | Every wrong token refused, every permission refused, what a person who holds them gets, the operation closed to all but a signed call and run once, the feed closed without its token, the frame allowed |
 
 ## Get the package
 
@@ -37,7 +39,7 @@ Commit the `.tgz` with your app, so a server and a colleague install the same by
 
 ## Run it beside a stack on your machine
 
-The app needs its file in your project first: `apps/app_starter.yml`, an owner for `/apps/` in `.github/CODEOWNERS`, and an entry in `shell.yml`. `mb apps new` writes the first and tells you the other two.
+The app needs its files in your project first: `apps/app_starter.yml` and `actions/app_starter_receive_order.yml`, an owner for `/apps/` and `/actions/` in `.github/CODEOWNERS`, and an entry in `shell.yml`. `mb apps new` writes the two files and tells you the other two.
 
 In your project:
 
@@ -56,6 +58,21 @@ METRICS_BOOK_URL=http://localhost:8787 APP_ORIGIN=http://app-starter.localhost:5
 
 Open `http://localhost:8787`, sign in and choose App starter in the sidebar. The app's address on its own shows no data, since only Metrics Book can say who you are.
 
+Receiving an order from the page does not reach your machine: Metrics Book calls an operation over `https` at a public address alone. Send the operation yourself instead. A person adds a signing key to the project's `.env.local`, which is gitignored:
+
+```sh
+printf 'CONNECTION__APP_STARTER__SIGNING_KEY=whsec_%s\n' "$(openssl rand -base64 32)" >> .env.local
+```
+
+Start the app with the same value as `METRICS_BOOK_SIGNING_KEY` beside the two variables above, without printing it. Then, in your project, with the same `MB_DEV_PORT` as the stack:
+
+```sh
+MB_DEV_PORT=8787 mb apps try app_starter receive_order --object PO-1042 \
+  --app app_starter=http://app-starter.localhost:5174 --json
+```
+
+Add `--expect refused` to see the app refuse a wrong key, an old time and another operation, and answer a repeated send as the first. `npm test` signs a call itself and runs the operation without a stack.
+
 After a change to `src/page.ts`, run `npm run build` and reload. The server restarts by itself.
 
 Check it:
@@ -70,7 +87,9 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 
 **Add a route.** Put it in `src/app.ts` below `const who = await person(request)`, and start it with `need(who, "<permission>")`. A button the page hides protects nothing, so the server decides each time.
 
-**Add a permission.** Three places name it: `permissions` in the project's `apps/app_starter.yml`, with the roles that hold it; `need` in `src/app.ts`; and `MANIFEST` in the same file. `mb apps verify` finds the one you forgot.
+**Add a permission.** Three places name it: `permissions` in the project's `apps/app_starter.yml`, with the roles that hold it; `need` or an operation in `src/app.ts`; and `MANIFEST` in the same file. `mb apps verify` finds the one you forgot.
+
+**Add an operation.** For a write that spends money, cannot be undone or an auditor will ask about. Declare it under `operations` in the project's file, with a permission that says `writes: true`, and add an action in `actions/` with `target: {app: app_starter, operation: <name>}`, listed under `actions` in the app's file. In `src/app.ts`, give it a path above `const who = await person(request)` and add its name to `MANIFEST`. Check the state of the object in the change: Metrics Book checked the person, not the order. Keep the change and the call's id in one transaction, as `src/store.ts` does.
 
 **Add a screen.** Add it under `screens` in the project's file, with a path and a permission. In `src/app.ts`, serve the page at that path and at each path below it that the page can show, as it does for `/orders` and `/orders/17`. A reload or a shared link asks the server for that very path. When the person changes screen in the sidebar, Metrics Book does not load the frame again. It says so with `mb.on("path", ...)`, and the page draws the other screen. When the person moves inside the page, tell Metrics Book with `mb.path("/orders/17")`.
 
@@ -90,7 +109,7 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 
 **Put a piece of your screen on a page.** Take the `#` away from `views` in the project's `apps/app_starter.yml` and add `- app: {view: app_starter.open_orders, height: 240}` to a page. The frame loads `/views/open-orders` from this server, with the page's product where the view has `entity`. `src/page.ts` draws it and says how high it is with `mb.height`. Its token is for that view alone, so `/view-data/open_orders` in `src/app.ts` checks it with `part`. A view cannot ask `mb.read` or `mb.records`: ask from your server, or open the app.
 
-**Store data.** Use any database. Keep `who.id` as the person's key, since an address and a name can change.
+**Store data.** Use any database, and keep the handled calls in the same one as your data. Keep `who.id` as the person's key, since an address and a name can change.
 
 **Work on phones.** The page is as wide as its frame, not as the window: beside the sidebar a window of 1280 pixels leaves about 1010. A CSS width such as `min-width: 920px` means the frame's. Below 860 each order is a card, and from there on it is a row, since that is where the columns fit. Keep that when you add a column, move the 860 when the row needs more, and look at the screen in windows of 1920, 1280, 768 and 375.
 
@@ -105,6 +124,8 @@ It needs Node 24 and `https` on a host of its own, not the host of Metrics Book,
 | `METRICS_BOOK_URL` | Your Metrics Book, such as `https://metrics.example.com` |
 | `APP_ORIGIN` | The `origin` in `apps/app_starter.yml`, exactly |
 | `METRICS_BOOK_FEED_TOKEN` | The value of `SOURCES__APP_STARTER__TOKEN` in your project. Left out, the feed refuses every call |
+| `METRICS_BOOK_SIGNING_KEY` | The value of `CONNECTION__APP_STARTER__SIGNING_KEY` in your project. Make one with `echo whsec_$(openssl rand -base64 32)`. Left out, the operation refuses every call |
+| `DATABASE_FILE` | `orders.db` when left out. Keep it on a disk that stays, so a repeat is known after a restart |
 | `HOST` | `0.0.0.0` in a container. Left out, only this machine reaches it |
 | `PORT` | `5174` when left out |
 

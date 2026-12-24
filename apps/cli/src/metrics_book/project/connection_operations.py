@@ -718,8 +718,10 @@ def load_connection_operation(
 
 
 def has_connection_actions(root: Path) -> bool:
+    """Whether any action sends something: to a connection, or to an app."""
     for definition in read_writes(root, "actions"):
         validate(str(definition.path), definition.document, "action")
-        if {"connection", "connections"} & definition.document["target"].keys():
+        # An app's operation is sent by the same process, with a key of its own.
+        if "records" not in definition.document["target"]:
             return True
     return False

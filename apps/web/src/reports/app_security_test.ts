@@ -28,6 +28,7 @@ const APP = `<!doctype html><body><script>
   button("Hide", () => call("hide", save("add_note", {record_id: "r-1", hide: true})));
   button("Open", () => call("open", () => mb.open("A", "people/[member]")));
   button("Send", () => call("send", save("send_crm", {entity_key: "P-6", fields: {}})));
+  button("Order", () => call("order", save("order_stock", {entity_key: "P-7", fields: {note: "Two\\u202eowt"}})));
   button("Elsewhere", () => call("elsewhere", () => mb.open("A", "admin/people")));
   button("Away", () => call("away", () => mb.open("https://example.com")));
   button("Once", () => call("once", save("flag", {entity_key: "P-4", fields: {}})));
@@ -83,6 +84,7 @@ const PAGE = `<!doctype html><body><div id="root"></div><script type="module">
     {name: "add_note", label: "Add note", confirm: false},
     {name: "flag", label: "Flag product", confirm: true},
     {name: "send_crm", label: "Send to the CRM", confirm: false, target: {connection: "crm", operation: "send"}},
+    {name: "order_stock", label: "Order stock", target: {app: "purchasing", operation: "order"}, to: "Purchasing"},
   ];
   new MutationObserver((records) => {
     for (const node of records.flatMap((record) => [...record.addedNodes]))
@@ -93,7 +95,7 @@ const PAGE = `<!doctype html><body><div id="root"></div><script type="module">
     const box = useRef(null);
     const silent = useRef(null);
     const block = useRef(null);
-    const {confirm, dialog} = useActionConfirm(actions);
+    const {confirm, dialog} = useActionConfirm(actions, "Shop floor");
     useEffect(() => {
       const app = mountReport(box.current, ${JSON.stringify(APP).replaceAll("<", "\\u003c")}, {}, "light", "App", false, brand, undefined,
         appPlugin({actions: actions.map(({name}) => name), link: "stores/[store]", links: ["people/[member]"],
@@ -270,6 +272,26 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     await heard(
       "app confirm disabled: true",
       "app send: The person did not confirm this save",
+    );
+    expect(posted).toEqual([saved, flagged, once]);
+
+    // So does one that calls an app, and the dialog says who asks and where
+    // it goes, with the marks in a value written out.
+    await rest();
+    await click("Order");
+    await dialog.waitFor();
+    const ordering = await dialog.textContent();
+    for (const part of [
+      "Asked by",
+      "Shop floor",
+      "This is sent to Purchasing with your access",
+      "Two<U+202E>owt",
+    ])
+      expect(ordering).toContain(part);
+    await answer("Cancel");
+    await heard(
+      "app confirm disabled: true",
+      "app order: The person did not confirm this save",
     );
     expect(posted).toEqual([saved, flagged, once]);
 

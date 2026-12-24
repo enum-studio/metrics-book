@@ -63,7 +63,7 @@ const MAYBE_SAVED =
   "It may have been saved. Look at the row before you send it again.";
 // The body does not say which kind of action it is for.
 const MAYBE_GONE =
-  "It may have gone through. If this writes a record, look at the row first. If it goes to a connection or a handler, the same save again, before the page is reloaded, is sent only once.";
+  "It may have gone through. If this writes a record, look at the row first. If it goes to a connection, a handler or an app, the same save again, before the page is reloaded, is sent only once.";
 // The press of a save whose answer was lost, by what it saved: the same save
 // again is the same press, so the api answers with the first send.
 const lost = new Map<string, string>();
@@ -91,6 +91,7 @@ async function post(
   body: ActionBody,
   signal: AbortSignal,
   confirm: Confirm | undefined,
+  unnaming: (error: unknown) => never,
 ) {
   const saved = JSON.stringify([name, body]);
   const kept = lost.get(saved);
@@ -110,7 +111,7 @@ async function post(
               },
         signal,
       }),
-    ).catch(unnamed);
+    ).catch(unnaming);
   try {
     const answer = await send().catch(async (error: unknown) => {
       if (
@@ -202,6 +203,10 @@ export async function runAction(
   confirm: Confirm | undefined,
   undeclared: () => Error,
   arrived: () => boolean,
+  /** How the api's refusal reaches the script: its own words, unless said. */
+  told: <T>(call: Promise<T>) => Promise<T> = refusal,
+  /** Takes who paused it out of a refusal, unless `told` keeps the words from the script. */
+  unnaming: (error: unknown) => never = unnamed,
 ) {
   if (
     !record(request) ||
@@ -221,8 +226,9 @@ export async function runAction(
     if (confirm && !(await confirm({ name: request.name, body }, signal)))
       throw forbidden("The person did not confirm this save");
     signal.throwIfAborted();
-    // The api's own words reach the script, as a refused query's do.
-    return await refusal(post(request.name, body, signal, confirm));
+    // The api's own words reach the script, as a refused query's do, save
+    // where the caller keeps them.
+    return await told(post(request.name, body, signal, confirm, unnaming));
   } finally {
     requestAnimationFrame(releaseActivation);
   }
@@ -230,7 +236,7 @@ export async function runAction(
 
 // The api's own bounds, so a script's list never makes an endless address.
 const MAX_KEYS = 200;
-const readableKey = (key: unknown): key is string =>
+export const readableKey = (key: unknown): key is string =>
   typeof key === "string" &&
   key.length > 0 &&
   key.length <= 1024 &&

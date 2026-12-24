@@ -73,7 +73,7 @@ export interface paths {
     };
     /**
      * List what was sent
-     * @description What went to a service through an action on a connection or a handler, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives. `on` names the row by its entity and key where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), `unnamed` says which as `hidden`, `changed` or `unread`, and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. No value that was typed is in the answer. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page. Each call takes one token of the caller's query allowance, 60 a minute; over it the answer is 429 rate_limited with Retry-After.
+     * @description What went to a service through an action on a connection, a handler or an app, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives. `on` names the row by its entity and key where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), `unnamed` says which as `hidden`, `changed` or `unread`, and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. No value that was typed is in the answer. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page. Each call takes one token of the caller's query allowance, 60 a minute; over it the answer is 429 rate_limited with Retry-After.
      */
     get: operations["list_action_sends"];
     put?: never;
@@ -254,7 +254,7 @@ export interface paths {
     };
     /**
      * List what can be paused, and what is
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. An app also says its owner and what people can do there: each permission of its file with the roles that the policies give it to now, each with how many people hold the role, or null where only some of them have the permission or there were too many to ask about each. can_change says whether the policies let you pause and resume. waiting counts the sends still pending that a pause ends as not sent: for a connection its own and those of every handler action that may call it, and 0 for an app. A connection also says the host its file points at and the labels of the actions that go through it.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. An app also says its owner and what people can do there: each permission of its file with the roles that the policies give it to now, each with how many people hold the role, or null where only some of them have the permission or there were too many to ask about each. can_change says whether the policies let you pause and resume. waiting counts the sends still pending that a pause ends as not sent: for an app those of the actions on it, and for a connection its own and those of every handler action that may call it. A connection also says the host its file points at and the labels of the actions that go through it.
      */
     get: operations["list_access_pauses"];
     put?: never;
@@ -275,7 +275,7 @@ export interface paths {
     get?: never;
     /**
      * Pause an app or a connection
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told, its feeds are not read, and an action on it is refused, with what waits to be sent to it ended as failed with the reason paused and nothing sent. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.
      */
     put: operations["pause_access"];
     post?: never;
@@ -4249,7 +4249,7 @@ export interface components {
         };
         reason: string | null;
       } | null;
-      /** @description The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app. */
+      /** @description The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it. */
       waiting: number;
     };
     PausableApp: {
@@ -4281,7 +4281,7 @@ export interface components {
         /** @description It changes something. */
         writes: boolean;
       }[];
-      /** @description The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app. */
+      /** @description The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it. */
       waiting: number;
     };
     PausableConnection: {
@@ -4297,7 +4297,7 @@ export interface components {
         };
         reason: string | null;
       } | null;
-      /** @description The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app. */
+      /** @description The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it. */
       waiting: number;
     };
     PauseRequest: {
@@ -27126,6 +27126,12 @@ export interface operations {
                 | {
                     connections: string[];
                     handler: string;
+                  }
+                | {
+                    app: string;
+                    object: string;
+                    operation: string;
+                    permission: string;
                   };
             }[];
             areas?: {
@@ -32209,7 +32215,11 @@ export interface operations {
         content: {
           "application/json": {
             apps?: {
-              actions: string[];
+              actions: {
+                label: string;
+                name: string;
+                to?: string;
+              }[];
               label: string;
               labels: {
                 [key: string]: string;

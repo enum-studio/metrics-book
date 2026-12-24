@@ -1379,18 +1379,23 @@ file and grants no read or write operation.
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
   Before it posts, the host asks the person to confirm every hide and every
-  action with `confirm: true`, every action that calls a connection or runs a
-  handler, and any action it holds no declaration for. A delete is asked about
+  action with `confirm: true`, every action whose target is not a record (a
+  connection, a handler or an app), and any action it holds no declaration for. A delete is asked about
   again in the api's own words of what goes, after the api refused the
   unconfirmed send; only that answer adds `confirm`, so a script cannot supply it
-  (the host builds the body from the fields alone). A connection action posts the script's
+  (the host builds the body from the fields alone). A connection or app action posts the script's
   values to an origin outside the project, the one way out of a frame whose
   `connect-src` is closed, so it is always asked about. A page names each
   action's target, and `mb build` marks such an action `confirm` in an app's
   list. The
   dialog is the host's, outside the frame, and shows the action, the record and
   every value from the one parsed body it then posts, each isolated against
-  text direction. Cancel holds the focus and Confirm takes no press for half a
+  text direction, with control, bidi and zero-width characters written as their
+  code points. An app page's dialog also names the app that asks and, for an
+  action of an app's operation, the app it is sent to. After the confirm it asks
+  `/api/v1/me` and sends nothing where another person has signed in since. A
+  refused `mb.action` gives the app a code and one fixed sentence; the api's own
+  sentence, which can name a personal limit, is shown by the shell alone. Cancel holds the focus and Confirm takes no press for half a
   second, so the second click of a double click in the frame confirms nothing.
   A script that has the person click on one spot for longer than that can still
   place the dialog's Confirm under a click; the dialog dims the page and names
@@ -12459,7 +12464,7 @@ record transaction and persists only action audit rows marked `dry_run`.
 Both real and dry runs record a store refusal in a separate deny audit row
 with its code after rollback, including when the store's own deny audit row
 was rolled back.
-An action whose target is a connection or a handler sends outside the stack: it
+An action whose target is a connection, a handler or an app's operation sends outside the stack: it
 queues one send with its audit row (`action_send_enqueue`), and the isolated jobs lane
 delivers it. A dry run queues nothing. Pages, custom blocks and the CLI share
 this endpoint. No MCP tool runs an action. MCP's own write tools create and
@@ -15122,6 +15127,72 @@ Residual risks:
   not check the signature. It cannot find one that ignores the audience of a well signed
   token, since it holds none.
 
+### An action on an app's operation
+
+`target: {app, operation}` sends one signed request to an app's backend, for a write that
+matters. The api decides and queues it, the database lets it go, and a child process of the
+sync lane signs and sends it. None of the three trusts the one before it for all of it.
+
+- **Who may.** Cerbos: `hold` on the operation's `app_permission`. It is asked for the press,
+  a dry run, the limits, the release, the status, the Sent list and every list that offers
+  actions (`apps/api/src/access/action-runs.ts`). The compiled action has `roles: []`, so a
+  place that asked `run` by mistake would open it to nobody. `admin` is not exempt.
+- **A person alone.** The api refuses every other kind of caller in code before it asks
+  Cerbos, so no policy can let one in. The child reads the kind from the row and refuses
+  again.
+- **What the api believes of an app.** The compiled action copies the operation's permission,
+  its roles and its object. The api refuses to start when the copy differs from the app's
+  file in the same build.
+- **After the click.** `action_send_take` refuses a suspended person, a role or an assigned
+  value that is gone, another operation digest and a send older than ten minutes. The digest covers the
+  app, the operation, its path, permission, contract, origin and attributes, and the
+  permission's roles (in any order), `writes` and `sensitive`, so narrowing who holds it
+  stops a queued send. The child reads the
+  files again and works the digest out itself. An action with a `policy:` also waits for
+  the api's fresh answer.
+- **What is signed.** Contract, this stack's address, the app's origin, the operation, its
+  permission, the send's id, the person's id, the key and the fields, and the assigned
+  values the app's file lists. Those values are the ones the take just checked. A number is
+  never told, and neither is the address. The whole body has the sender's 32 KiB.
+- **The key.** `CONNECTION__<APP>__SIGNING_KEY`, one for each app and environment. The child gets
+  its own app's key and no other. The api, the build and the feeds worker get none. `secrets.yml` takes the
+  name only from an app that an action targets.
+- **Where it goes.** To the declared path at the origin of the file or of `APP_ORIGINS`,
+  through the send's guard: https, public addresses, no redirect. An app on a developer's
+  machine is never called. `PUBLIC_BASE_URL` and `APP_ORIGINS` reach the child in its
+  request, which takes no other name. Neither is a secret.
+- **What comes back.** A status, mapped as for a connection. The app's own words are kept as
+  for every action.
+
+Residual risks:
+
+- We cannot see whether an app checks the signature, the claims or a repeated id.
+  `@metrics-book/app/server` does. The send leaves here once; the app must refuse a copy.
+- The app decides whether this person may touch this object. We check that they hold the
+  permission, not the key they give.
+- Whoever holds an app's signing key can state any person to that app's operations.
+- A right taken away after the take, while the request is on its way, does not stop it.
+
+**`mb apps try`** signs one operation on a developer's machine and sends it there, not
+through the sender, whose public `https` rule is unchanged. It builds the body and the
+signature with the sender's own functions. It signs only with the key in the project's
+`.env.local`, never one from its environment or the secrets provider. It sends only over
+`http` to `localhost`, `127.0.0.1`, `[::1]` or a name under `.localhost`, compared as
+written and dialled as a loopback address with no name looked up, with no redirect and no
+proxy, and refuses a `PUBLIC_BASE_URL` that is not on this machine. The person is invented
+(`mb-apps-try`). Neither the key nor a signature is in its output, also where the app's
+answer repeats one. Whoever can read `.env.local` can sign for that local app without it.
+
+A development stack with no `SYNC_GRANT_DATABASE_URL`, no sync and no notification starts
+its jobs worker with no sender, so nothing an action sends leaves it. It is one only with
+both a loopback `PUBLIC_BASE_URL` and `MB_DEV_STACK=1`, which the dev overlay of `mb dev up`
+alone sets: a deployed stack may have a loopback address, behind a tunnel. Every other
+stack is held to the sender's startup checks.
+
+Proof: `services/app-actions_security_test.ts`, `access/page-catalog.test.ts`,
+`app_action_security_test.py` and `test_apps_try_security.py` (CLI),
+`app_action_lane_security_test.py` and `sync_dev_sender_security_test.py` (runner).
+
 ### The feeds an app gives back
 
 The feeds job calls the project's apps, each hour, with a credential, and loads what they
@@ -15327,7 +15398,8 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
   app's page or server, a service account or a script in a frame:
   `apps.paused` never holds one, since the web app hands it on to the app's page, a service
   account's refusal has none, and the web app takes it out of what a custom block or an HTML app
-  is told. A sign-in without a name stores the address as one, so a name holding `@` is said as
+  is told. An app's page gets one fixed sentence for any refused action, and the api's own,
+  with the name, is shown by the shell to the person alone. A sign-in without a name stores the address as one, so a name holding `@` is said as
   an administrator. The address and the reason are read
   only under the `pauses` route and `access_pause`, both Cerbos's `admin` actions, and from the
   audit log. That route also says which roles give each permission of an app, as Cerbos decides it
@@ -15341,7 +15413,8 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
   the direction of text.
 - **An app.** No token, no work, no people, no reads, no call for its feeds: the job asks again
   before each page and before the load. Without an answer from Postgres the token route signs
-  nothing.
+  nothing. No action on it either: the press, the release and `action_send_take` each ask by the
+  app's name, which its send holds, so a queued send ends before its grant is spent.
 - **A connection.** `action_send_take` refuses a queued send before it spends the grant, so a
   sender that is wrong or taken over gets no authorized send from it. `action_send_pause`, which
   the sender calls for a handler's further connections, can only end a send, and only for a name
@@ -15352,8 +15425,17 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
 
 Residual risks:
 
-- A token given just before the pause works at the app for the rest of its minute, and what the
-  app does with its own sessions is its own.
+- A token given just before the pause works at the app for the rest of its life, at most 60
+  seconds (`APP_TOKEN_SECONDS`), and for up to 30 more where the app allows that much clock
+  leeway. What the app does with its own sessions is its own.
+- A page open at the pause. The shell takes the frame away when a token or a read is refused
+  with `apps.paused`, and reads the menu before it answers `records`, `open` or `action`, for an
+  action again after the person confirms. So nothing of the project is read, opened or sent
+  through the shell after the pause. Calls that do not read the menu (`sent`, `can`, `title`,
+  `path`, `notice`, `unsaved`) are answered until the shell learns of it, `sent` with where the
+  person's own send stands. A page that makes no call which tells the shell can stay on screen
+  until the tab reads its menu again. It can talk to its own backend on Metrics Book's word for
+  at most one token's life, 60 seconds.
 - A send already on its way is not stopped. A handler's further connection that is paused in the
   moment between the sender's check and the take is still called by that one run.
 - A sender that is taken over holds the secrets of its connections and could call them without the

@@ -43,8 +43,8 @@ export function connectionOperationDigest(
 }
 
 /**
- * What a queued send of an action on a connection is bound to, as the sender
- * checks it: its operation, or its handler on the first of its connections.
+ * What a queued send of an action on a connection or an app is bound to, as the
+ * sender checks it: its operation, or its handler on the first of its connections.
  * Undefined for an action on a record, and for one the build left incomplete.
  */
 export function actionBinding(
@@ -53,6 +53,13 @@ export function actionBinding(
 ): { connection: string; operation: string; digest: string } | undefined {
   const { target } = action;
   if ("records" in target) return undefined;
+  // Its digest is the build's: the api reads no path and signs nothing.
+  if ("app" in target)
+    return {
+      connection: target.app,
+      operation: target.operation,
+      digest: target.digest,
+    };
   if ("operation" in target) {
     const digest = connectionOperationDigest(connections, target);
     return digest === undefined ? undefined : { ...target, digest };
@@ -78,7 +85,8 @@ export function actionDeletes(
 ): boolean {
   if (action.does === "delete") return true;
   const { target } = action;
-  if ("records" in target) return false;
+  // An app's operation does not say, and is always asked about first.
+  if ("records" in target || "app" in target) return false;
   const uses =
     action.uses ??
     ("operation" in target ? [`${target.connection}.${target.operation}`] : []);
@@ -154,7 +162,7 @@ const ADVICE: Record<Reason, string> = {
   token_changes:
     "The service gives a new refresh token at each use, which a connection cannot keep yet.",
   handler_failed: "The action's code failed. Nothing was changed.",
-  paused: "Nothing was sent: a connection it uses was paused first.",
+  paused: "Nothing was sent: an app or a connection it uses was paused first.",
 };
 
 export const sendRun = z.object({
@@ -240,13 +248,15 @@ export const sendDid = (
   run: unknown,
   connections?: Connections,
 ): Did => {
-  const operation =
-    action !== undefined && "operation" in action.target
-      ? action.target
-      : undefined;
+  const target = action?.target;
+  const single = target !== undefined && "operation" in target;
   return {
-    single: operation !== undefined,
-    connection: operation?.connection,
+    single,
+    connection: single
+      ? "app" in target
+        ? target.app
+        : target.connection
+      : undefined,
     reads: action?.does === "read",
     run,
     connections,

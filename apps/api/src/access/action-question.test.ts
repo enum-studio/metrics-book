@@ -6,8 +6,9 @@ import {
   refusalSentence,
   submitQuestion,
 } from "./action-question.js";
+import { runResource } from "./action-runs.js";
 import { cerbosPrincipal } from "./authorize.js";
-import { actionResource, type CatalogAction } from "./page-catalog.js";
+import type { CatalogAction } from "./page-catalog.js";
 import type { Principal } from "./principal.js";
 
 const action: CatalogAction = {
@@ -208,8 +209,8 @@ const shared = JSON.parse(
 it.each(shared)("asks what mb actions can asks: $name", (each) => {
   expect({
     principal: cerbosPrincipal(each.principal),
-    resource: actionResource(each.action),
-    action: "run",
+    resource: runResource(each.action),
+    action: "app" in each.action.target ? "hold" : "run",
   }).toEqual(each.run);
   expect(
     submitQuestion(

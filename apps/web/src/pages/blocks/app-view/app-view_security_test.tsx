@@ -12,7 +12,7 @@ import { CONTRACT } from "../../../apps/bridge";
 import { SILENT_AFTER_MS } from "../../../apps/frame";
 import { viewingQuery } from "../../../shell/viewing";
 import { pageQuery } from "../../data";
-import { close, openAt, PAGE } from "../../test-open";
+import { close, openAt, PAGE, SHELL } from "../../test-open";
 
 const ORIGIN = "https://purchasing.example.com";
 const VIEW = {
@@ -71,6 +71,40 @@ const show = async (live: object = LIVE, search = "") =>
 
 const block = () => document.querySelector("[data-block=app]");
 const said = () => block()?.textContent ?? "";
+const PAUSED = { by: "Alex Example", at: "2026-11-02T13:05:00Z" };
+/** The menu as the api answers it now; every other read goes where it did. */
+const menu = (app: object = {}) => {
+  const real = api.GET.bind(api) as (...asked: unknown[]) => unknown;
+  vi.spyOn(api, "GET").mockImplementation(((path: string, init?: unknown) =>
+    path === "/api/v1/shell"
+      ? Promise.resolve({
+          data: {
+            ...SHELL,
+            apps: [
+              {
+                name: "purchasing",
+                label: "Purchasing",
+                origin: ORIGIN,
+                version: "v1",
+                screens: [],
+                permissions: ["see_orders"],
+                labels: {},
+                actions: [],
+                reads: [],
+                records: [],
+                pages: [],
+                opens: {},
+                ...app,
+              },
+            ],
+          },
+          response: new Response(null, {
+            headers: { "x-answered-for": "person:viewer:v1" },
+          }),
+        })
+      : real(path, init)) as never);
+};
+const leftOut = "A view from Purchasing is left out: its app is paused.";
 const box = () => document.querySelector<HTMLElement>("[data-app-view]");
 const frame = () =>
   document.querySelector<HTMLIFrameElement>("iframe.app-frame");
@@ -244,6 +278,7 @@ it("reads nothing and runs nothing for a view", async () => {
 });
 
 it("opens a listed page on the person's press, and no other", async () => {
+  menu();
   const { router } = await show();
   await drawn();
   const port = greet();
@@ -524,6 +559,44 @@ it("keeps its frame when asking again fails, and drops it when refused", async (
   await shows(() => {
     expect(frame()).toBeNull();
   });
+});
+
+it("stands as left out where the api refuses its token for the pause", async () => {
+  vi.mocked(api.POST).mockImplementation((() =>
+    Promise.resolve({
+      error: { error: "apps.paused", message: "Purchasing is paused." },
+      response: new Response(null, { status: 409 }),
+    })) as never);
+  await show();
+  await shows(() => {
+    expect(said()).toContain(leftOut);
+  });
+  expect(frame()).toBeNull();
+  expect(block()?.querySelector("button")).toBeNull();
+});
+
+it("takes its frame away when the menu says at an open that the app is paused", async () => {
+  menu({ paused: PAUSED });
+  const { router } = await show();
+  await drawn();
+  const port = greet();
+  Object.defineProperty(navigator, "userActivation", {
+    configurable: true,
+    value: { isActive: true },
+  });
+  frame()?.focus();
+  await change(() => {
+    port.port.postMessage({
+      id: 1,
+      call: "open",
+      args: { key: "-", page: "products/overview" },
+    });
+  });
+  await shows(() => {
+    expect(said()).toContain(leftOut);
+  });
+  expect(frame()).toBeNull();
+  expect(router.state.location.pathname).toBe("/pages/sales/overview");
 });
 
 // Last: the press on the page is remembered for a few seconds.

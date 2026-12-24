@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { appAddress, drawableOrigin, openedApp, shellAddress } from "./address";
+import {
+  appAddress,
+  drawableOrigin,
+  localOrigin,
+  openedApp,
+  shellAddress,
+} from "./address";
 
 describe("the path of an app", () => {
   it.each([
@@ -107,4 +113,20 @@ it("draws no app from our own host, whatever its port, nor over plain http", () 
     true,
   );
   expect(drawableOrigin("http://localhost:5174", developer)).toBe(false);
+});
+
+// What it says to the person who builds names an mb command, which a deployed
+// stack must never show.
+describe("an app on the developer's own machine", () => {
+  it.each([
+    ["http://purchasing.localhost:5174", true],
+    ["http://localhost:5174", true],
+    ["https://purchasing.example.com", false],
+    ["http://purchasing.example.com", false],
+    ["http://purchasing.localhost.example.com", false],
+    ["https://purchasing.localhost", false],
+    ["not an address", false],
+  ])("%s", (origin, local) => {
+    expect(localOrigin(origin)).toBe(local);
+  });
 });

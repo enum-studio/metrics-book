@@ -53,6 +53,12 @@ def _loopback(host: str) -> bool:
         return False
 
 
+def development_stack(public_base_url: str) -> bool:
+    """Whether the stack at this address is on a developer's own machine."""
+    host = _host(public_base_url)
+    return host is not None and _loopback(host)
+
+
 def _overrides(value: str, known: Sequence[str]) -> dict[str, str]:
     found: dict[str, str] = {}
     if not value.strip():

@@ -20,6 +20,7 @@ access.sensitivity_tag_retired
 access.stale_revision
 access.target_unavailable
 action_not_found
+actions.app_unlisted
 actions.assigned_minimum
 actions.assistant_door
 actions.batch_duplicate
@@ -59,6 +60,7 @@ actions.press_id_required
 actions.press_reused
 actions.read_writes
 actions.refused
+actions.secret_undeclared
 actions.test_failed
 actions.test_invalid
 actions.test_missing
@@ -70,6 +72,7 @@ actions.unit_editable
 actions.unit_missing
 actions.unit_unknown
 actions.unknown
+actions.unknown_app
 actions.unknown_connection
 actions.unknown_dimension
 actions.unknown_operation
@@ -151,6 +154,9 @@ apps.sensitive_for_everyone
 apps.service_account_shared
 apps.starter_folder
 apps.token_accepted
+apps.try_no_key
+apps.try_not_local
+apps.try_unexpected
 apps.unknown_action
 apps.unknown_app
 apps.unknown_column
@@ -506,6 +512,7 @@ pages.about_missing
 pages.about_repeated
 pages.about_too_many
 pages.about_unknown_section
+pages.app_action
 pages.app_guide_too_long
 pages.applies_when
 pages.area_too_long

@@ -1,0 +1,326 @@
+"""An action whose target is an app's operation: what `mb check` refuses, what `mb
+build` writes for the api, and the one key it needs."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from testkit.cerbos import Cerbos
+from testkit.projects import project
+from typer.testing import CliRunner
+from writes_support import write
+
+from metrics_book.action_scenarios import scenarios
+from metrics_book.cli import app as mb
+from metrics_book.page_catalog import page_catalog_json
+from metrics_book.project import ProjectError, validate
+from metrics_book.project.action_kinds import action_facts, load_declared_action
+from metrics_book.project.app_operations import app_operation_digest, load_app_operation
+from metrics_book.project.connection_operations import has_connection_actions
+from metrics_book.project.writes import connection_names
+from metrics_book.secrets import SecretsError, load_manifest
+from metrics_book.semantic_rules.aml import read_repo
+from metrics_book.semantic_rules.writes import check_writes
+
+KEY = "CONNECTION__PURCHASING__SIGNING_KEY"
+APP: dict[str, Any] = {
+    "label": "Purchasing",
+    "owner": "supply@example.com",
+    "contract": "trial-1",
+    "origin": "https://purchasing.example.com",
+    "permissions": {
+        "edit_orders": {"label": "Edit orders", "roles": ["buyer"], "writes": True},
+        "close_books": {"label": "Close books", "roles": ["finance"], "writes": True},
+    },
+    "attributes": ["markets", "seniority"],
+    "screens": {
+        "orders": {"label": "Orders", "path": "/orders", "permission": "edit_orders"}
+    },
+    "operations": {
+        "approve_order": {
+            "path": "/metrics-book/operations/approve_order",
+            "object": "purchase_order",
+            "permission": "edit_orders",
+        }
+    },
+    "actions": ["approve_order"],
+}
+ACTION: dict[str, Any] = {
+    "label": "Approve order",
+    "target": {"app": "purchasing", "operation": "approve_order"},
+}
+
+
+def secret(name: str) -> dict[str, Any]:
+    return {
+        "name": name,
+        "used_by": ["jobs"],
+        "description": "Made up for a test",
+        "required": True,
+        "rotate_days": 90,
+    }
+
+
+@pytest.fixture
+def root(tmp_path: Path) -> Path:
+    made: Path = project(tmp_path / "project", template="ecommerce")
+    write(made, "apps/purchasing.yml", APP)
+    write(made, "actions/approve_order.yml", ACTION)
+    write(made, "secrets.yml", [secret(KEY)])
+    return made
+
+
+def codes(root: Path) -> list[str]:
+    semantic = root / "semantic"
+    return [each.code for each in check_writes(semantic, read_repo(semantic))]
+
+
+def test_a_label_and_a_target_are_a_whole_action(root: Path) -> None:
+    assert codes(root) == []
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "says"),
+    [
+        ("roles", ["buyer"], "has no roles"),
+        ("roles", "everyone", "has no roles"),
+        ("entity", "orders.order_id", "has no entity"),
+        ("reads", ["orders"], "unknown key"),
+        ("uses", ["approve_order"], "do not belong"),
+        ("does", "read", "do not belong"),
+        ("limits", {"calls": 3}, "do not belong"),
+        ("owners", True, "do not belong"),
+        ("result", [{"name": "ok", "type": "bool"}], "do not belong"),
+        ("target", {**ACTION["target"], "handler": "approve"}, "no handler"),
+        ("target", {**ACTION["target"], "connection": "crm"}, "no connection"),
+    ],
+)
+def test_a_key_that_an_app_answers_for_itself_is_refused(
+    key: str, value: object, says: str
+) -> None:
+    with pytest.raises(ProjectError, match=says):
+        validate("actions/approve_order.yml", {**ACTION, key: value}, "action")
+
+
+def test_a_policy_decides_on_fields_and_never_on_a_row() -> None:
+    fields = [{"name": "amount", "type": "number", "required": True, "min": 0}]
+    known = {**ACTION, "fields": fields, "policy": "approve"}
+    validate("a.yml", {**known, "decide_on": {"fields": ["amount"]}}, "action")
+    with pytest.raises(ProjectError, match="decide_on has no row"):
+        validate("a.yml", {**known, "decide_on": {"row": ["a.b"]}}, "action")
+
+
+def test_every_other_action_still_names_its_roles_and_fields() -> None:
+    target = {"connection": "crm", "operation": "create_task"}
+    whole = {"label": "x", "entity": "a.b", "target": target}
+    whole |= {"roles": ["a"], "fields": []}
+    validate("a.yml", whole, "action")
+    for key in ("roles", "fields", "entity"):
+        with pytest.raises(ProjectError):
+            validate("a.yml", {k: v for k, v in whole.items() if k != key}, "action")
+
+
+@pytest.mark.parametrize(
+    ("target", "code"),
+    [
+        ({"app": "purchasin", "operation": "approve_order"}, "actions.unknown_app"),
+        ({"app": "purchasing", "operation": "aprove"}, "actions.unknown_operation"),
+    ],
+)
+def test_an_unknown_app_or_operation_is_named(
+    root: Path, target: dict[str, str], code: str
+) -> None:
+    write(root, "actions/approve_order.yml", {**ACTION, "target": target})
+    assert code in codes(root)
+
+
+def test_an_app_that_lists_actions_lists_this_one(root: Path) -> None:
+    write(root, "apps/purchasing.yml", {**APP, "actions": []})
+    assert codes(root) == ["actions.app_unlisted"]
+    unlisted = {key: value for key, value in APP.items() if key != "actions"}
+    write(root, "apps/purchasing.yml", unlisted)
+    assert codes(root) == []
+
+
+def test_the_key_is_declared_and_no_other_name_of_an_app_is(root: Path) -> None:
+    assert connection_names(root) == (KEY,)
+    assert has_connection_actions(root)
+    grant = "SYNC_GRANT_DATABASE_URL"
+    assert next(s for s in load_manifest(root).secrets if s.name == grant).required
+    write(root, "secrets.yml", [])
+    assert codes(root) == ["actions.secret_undeclared"]
+    write(root, "secrets.yml", [secret("CONNECTION__PURCHASING__TOKEN")])
+    with pytest.raises(SecretsError):
+        load_manifest(root)
+    # Without the action nothing is signed, so nothing holds the key.
+    (root / "actions/approve_order.yml").unlink()
+    write(root, "secrets.yml", [secret(KEY)])
+    with pytest.raises(SecretsError):
+        load_manifest(root)
+
+
+def test_the_build_writes_who_may_run_it_from_the_permission(root: Path) -> None:
+    catalog = json.loads(page_catalog_json(root))
+    [action] = [each for each in catalog["actions"] if each["name"] == "approve_order"]
+    assert action == {
+        "name": "approve_order",
+        "label": "Approve order",
+        "fields": [],
+        "roles": [],
+        "target": {
+            "app": "purchasing",
+            "operation": "approve_order",
+            "label": "Purchasing",
+            "object": "purchase_order",
+            "permission": "edit_orders",
+            "roles": ["buyer"],
+            "sensitive": False,
+            "digest": app_operation_digest("purchasing", APP, "approve_order"),
+        },
+    }
+    declared = load_declared_action(root, "approve_order")
+    assert (
+        declared.operation("purchasing", "approve_order").digest
+        == (action["target"]["digest"])
+    )
+    assert action_facts(ACTION, {}) == {
+        "does": "update",
+        "starts_from": "key",
+        "uses": ["purchasing.approve_order"],
+    }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"origin": "https://other.example.com"},
+        {"attributes": ["markets"]},
+        *(
+            {"operations": {"approve_order": {**APP["operations"][name], key: value}}}
+            for name in ("approve_order",)
+            for key, value in (("path", "/other"), ("permission", "close_books"))
+        ),
+    ],
+)
+def test_any_change_to_the_operation_is_another_digest(change: dict[str, Any]) -> None:
+    before = app_operation_digest("purchasing", APP, "approve_order")
+    assert app_operation_digest("purchasing", {**APP, **change}, "approve_order") != (
+        before
+    )
+
+
+def permitted(**change: Any) -> dict[str, Any]:
+    """The app with its operation's permission changed."""
+    held = {**APP["permissions"]["edit_orders"], **change}
+    return {**APP, "permissions": {**APP["permissions"], "edit_orders": held}}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"roles": []}, {"roles": ["lead"]}, {"writes": False}, {"sensitive": True}],
+)
+def test_who_holds_the_permission_is_in_the_digest(change: dict[str, Any]) -> None:
+    before = app_operation_digest("purchasing", APP, "approve_order")
+    assert app_operation_digest("purchasing", permitted(**change), "approve_order") != (
+        before
+    )
+
+
+def test_the_order_of_the_roles_is_not_in_the_digest() -> None:
+    one, other = (
+        app_operation_digest("purchasing", permitted(roles=roles), "approve_order")
+        for roles in (["buyer", "lead"], ["lead", "buyer"])
+    )
+    assert one == other
+
+
+def test_the_envelope_carries_the_contracts_claims_and_no_address(root: Path) -> None:
+    operation = load_app_operation(root, "purchasing", "approve_order", {})
+    body = operation.envelope(
+        stack="https://metrics.example.com",
+        send_id="send-1",
+        person="person-1",
+        assigned={
+            "markets": ["DK"],
+            "seniority": 3,
+            "region": ["north"],
+            "email": ["ida@example.com"],
+        },
+        key="PO-1042",
+        fields='{"amount": 12345678901234567.89}',
+    )
+    assert b"12345678901234567.89" in body
+    said = json.loads(body)
+    said.pop("fields")
+    assert said == {
+        "contract": "trial-1",
+        "stack": "https://metrics.example.com",
+        "origin": "https://purchasing.example.com",
+        "operation": "approve_order",
+        "permission": "edit_orders",
+        "id": "send-1",
+        # A number is told to no app, and a name its file does not list to nobody.
+        "person": {"id": "person-1", "attributes": {"markets": ["DK"]}},
+        "key": "PO-1042",
+    }
+
+
+def test_a_deployment_names_its_own_origin_and_the_digest_stays(root: Path) -> None:
+    here = load_app_operation(root, "purchasing", "approve_order", {})
+    there = load_app_operation(
+        root,
+        "purchasing",
+        "approve_order",
+        {"APP_ORIGINS": "purchasing=https://staging.example.com"},
+    )
+    assert there.origin == "https://staging.example.com"
+    assert there.digest == here.digest
+
+
+def test_the_cases_nobody_writes_ask_the_permission_and_only_people(
+    root: Path,
+) -> None:
+    write(root, "tests/people.yml", {"buyer": {"roles": ["buyer"]}})
+    case = {
+        "name": "a buyer approves",
+        "who": "buyer",
+        "row": {"key": "PO-1"},
+        "expect": {"outcome": "done"},
+    }
+    write(root, "tests/actions/approve_order.yml", [case])
+    asked, faults, people = scenarios(root, ["approve_order"])
+    assert (faults, people) == ([], [])
+    made = {each.where.partition(" (")[2]: each for each in asked if each.made_from}
+    account = made["by a service account with its roles)"]
+    assert account.case["person"]["kind"] == "service_account"
+    assert "by somebody with none of its roles)" in made
+    assert "apps/purchasing.yml" in made["by somebody with none of its roles)"].says
+
+
+def test_can_asks_for_the_permission_and_refuses_an_account(
+    root: Path, testkit_cerbos: Cerbos, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(root)
+
+    def can(*args: str) -> tuple[int, dict[str, Any]]:
+        result = CliRunner().invoke(
+            mb, ["actions", "can", "approve_order", *args, "--json"]
+        )
+        return result.exit_code, json.loads(result.stdout)
+
+    code, yes = can("--role", "buyer")
+    assert (code, yes["allowed"]) == (0, True)
+    assert [each["action"] for each in yes["questions"]] == ["hold"]
+    # Neither another permission of the app nor the administrator's role opens it.
+    for role in ("finance", "admin"):
+        code, no = can("--role", role)
+        assert (code, no["decided_by"]) == (1, "permission")
+    code, no = can("--role", "buyer", "--service-account")
+    assert (code, no["allowed"]) == (1, False)
+
+
+def test_a_file_that_reads_wrongly_is_no_crash_of_the_secrets(root: Path) -> None:
+    (root / "actions/broken.yml").write_text(yaml.safe_dump({"target": "purchasing"}))
+    assert connection_names(root) == (KEY,)

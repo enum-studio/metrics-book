@@ -1467,3 +1467,88 @@ it.each([
     }
   },
 );
+
+it("takes an action on an app only as the app's file has its permission", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_app_actions_catalog_"));
+  const target = {
+    app: "purchasing",
+    operation: "approve_order",
+    label: "Purchasing",
+    object: "purchase_order",
+    permission: "edit_orders",
+    roles: ["buyer"],
+    sensitive: false,
+    digest: "a".repeat(64),
+  };
+  const approve = {
+    name: "approve_order",
+    label: "Approve order",
+    fields: [],
+    roles: [],
+    target,
+  };
+  const declared = {
+    ...app,
+    permissions: {
+      ...app.permissions,
+      edit_orders: { label: "Edit orders", roles: ["buyer"], writes: true },
+    },
+    operations: {
+      approve_order: {
+        path: "/operations/approve_order",
+        object: "purchase_order",
+        permission: "edit_orders",
+      },
+    },
+  };
+  const load = (action: object, of: object = declared) => {
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({ ...empty, apps: [of], actions: [action] }),
+    );
+    return loadPageCatalog(root);
+  };
+  try {
+    mkdirSync(join(root, "catalog"));
+    expect(load(approve).actions).toEqual([approve]);
+    // What a reader is given says nothing of who holds it or what is signed.
+    expect(offeredAction.strip().parse(approve).target).toEqual({
+      app: "purchasing",
+      operation: "approve_order",
+      object: "purchase_order",
+      permission: "edit_orders",
+    });
+    for (const refused of [
+      { ...approve, roles: ["viewer"] },
+      { ...approve, roles: "everyone", policy: "own" },
+      { ...approve, entity: "orders.order_id" },
+      { ...approve, does: "read" },
+      { ...approve, starts_from: "nothing" },
+      ...[
+        { app: "payroll" },
+        { operation: "pay" },
+        { permission: "see_orders" },
+        { roles: ["buyer", "viewer"] },
+        { object: "invoice" },
+        { sensitive: true },
+        { digest: "" },
+      ].map((other) => ({ ...approve, target: { ...target, ...other } })),
+      {
+        ...approve,
+        entity: "orders.order_id",
+        target: { connection: "crm", operation: "approve_order" },
+      },
+    ])
+      expect(() => load(refused)).toThrow("rebuild the api image");
+    // A permission that does not say it writes opens no operation.
+    const quiet = { label: "Edit orders", roles: ["buyer"] };
+    expect(() =>
+      load(approve, {
+        ...declared,
+        permissions: { ...declared.permissions, edit_orders: quiet },
+      }),
+    ).toThrow("rebuild the api image");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

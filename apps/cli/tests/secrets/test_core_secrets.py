@@ -60,6 +60,8 @@ POSTGRES_NAMES = {
 # What the core's containers read that holds no secret, and why.
 NOT_SECRETS = {
     "MB_LANE": "the non-secret marker limiting lane entry to one exec",
+    "MB_DEV_STACK": "the dev overlay's mark, with which a stack may start no sender",
+    "DESTINATION__REPLACE_STRATEGY": "how dlt replaces a feed's table in one step",
     "RUNNER_MARTS_FD": "the marts root descriptor handed to the store-permission child",
     "RUNNER_MARTS_TRUSTED": "whether root found the marts root already runner-owned",
     "MB_SYNC_ENABLED": "whether the image contains checked sync declarations",

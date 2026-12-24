@@ -174,6 +174,7 @@ export function submitQuestion(
         does,
         ...(action.entity !== undefined && { entity: action.entity }),
         ...(connection !== undefined && { connection }),
+        ...("app" in target && { app: target.app }),
         fields,
         row: rowAsRead(action, row),
         // An action without a total is asked about as before.

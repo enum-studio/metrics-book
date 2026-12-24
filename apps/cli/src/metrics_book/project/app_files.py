@@ -796,8 +796,8 @@ def _dimension_problems(
 
 def _feed_problems(app: AppFile, project: _Known) -> Iterator[AppFileProblem]:
     feeds = app.document.get("feeds", {})
-    # An operation's CONNECTION__<APP>__SIGNING_KEY is asked for by the step that
-    # signs one: secrets.yml takes a CONNECTION__ name only from a connection.
+    # CONNECTION__<APP>__SIGNING_KEY is asked for by the action that sends to one of
+    # the app's operations (semantic_rules/writes.py), and by nothing else.
     secret = f"SOURCES__{app.name.upper()}__TOKEN"
     if feeds and secret not in project.secrets:
         yield AppFileProblem(

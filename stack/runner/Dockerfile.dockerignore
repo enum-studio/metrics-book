@@ -14,6 +14,7 @@
 !examples/app-starter/README.md
 !examples/app-starter/package.json
 !examples/app-starter/project/CODEOWNERS
+!examples/app-starter/project/actions/app_starter_receive_order.yml
 !examples/app-starter/project/apps/app_starter.yml
 !examples/app-starter/src/app.test.ts
 !examples/app-starter/src/app.ts
@@ -22,6 +23,7 @@
 !examples/app-starter/src/node.ts
 !examples/app-starter/src/page.ts
 !examples/app-starter/src/server.ts
+!examples/app-starter/src/store.ts
 !examples/app-starter/src/style.css
 !examples/app-starter/tsconfig.json
 !stack/runner/pyproject.toml

@@ -1,6 +1,13 @@
 import { readFile } from "node:fs/promises";
-import { feed, metricsBook, need, Refused } from "@metrics-book/app/server";
+import {
+  feed,
+  metricsBook,
+  need,
+  operations,
+  Refused,
+} from "@metrics-book/app/server";
 import type { Config } from "./config.ts";
+import { openStore } from "./store.ts";
 
 export type Order = {
   id: number;
@@ -15,7 +22,7 @@ export type Order = {
   change: number;
 };
 
-/** In memory, so the example needs no database: a restart brings them back. */
+/** In memory. What was received since is kept in the store (store.ts). */
 const firstOrders = (): Order[] => [
   {
     id: 1,
@@ -49,6 +56,9 @@ const firstOrders = (): Order[] => [
   },
 ];
 
+/** What an action of the project calls, as `operations` in the app's file has it. */
+const RECEIVE = { name: "receive_order", permission: "edit_orders" };
+
 /**
  * What this server knows, for `mb apps verify` to compare with apps/<name>.yml.
  * Add a permission here when the code below starts to ask for it.
@@ -56,7 +66,7 @@ const firstOrders = (): Order[] => [
 const MANIFEST = {
   contract: "trial-1",
   permissions: ["see_orders", "edit_orders"],
-  operations: [],
+  operations: ["receive_order"],
   feeds: ["orders"],
   // A GET that needs a token: mb apps verify proves that it refuses bad ones.
   protected: "/api/orders",
@@ -113,13 +123,29 @@ const asset = (name: string) => new URL(name, import.meta.url);
 export function createApp(config: Config) {
   const { person, part, provides } = metricsBook(config);
   const feedOrders = feed({ token: config.feedToken });
-  const orders = firstOrders();
+  const store = openStore(config.database ?? ":memory:");
+  const operation = operations({
+    key: config.signingKey,
+    stack: config.stack,
+    origin: config.origin,
+    store,
+  });
+  /** The orders as they are now. */
+  const current = (): Order[] => {
+    const received = store.received();
+    return firstOrders().map((order) => {
+      const change = received.get(order.id);
+      return change === undefined
+        ? order
+        : { ...order, received: true, change };
+    });
+  };
   // Tells people that an order waits, with the key of a service account. Take the
   // // away here and at waiting.done below, import `work` above, and take the #
   // away from `work`, `opens` and `service_account` in the project's file.
   // const key = process.env.METRICS_BOOK_KEY!;
   // const waiting = work({ stack: config.stack, app: "app_starter", key });
-  // for (const { id, product, expected, received } of orders)
+  // for (const { id, product, expected, received } of current())
   //   if (!received)
   //     waiting
   //       .set("order_to_receive", String(id), {
@@ -179,13 +205,15 @@ export function createApp(config: Config) {
     // Book with a token for this part alone, which `provides` checks, with the
     // browser's preflight. Every method comes here: the preflight is OPTIONS.
     if (pathname === "/metrics-book/provides/on_order")
-      return provides(request, "on_order", ({ keys }) => onOrder(orders, keys));
+      return provides(request, "on_order", ({ keys }) =>
+        onOrder(current(), keys),
+      );
 
     // The orders for the warehouse. Metrics Book asks each hour, with the token
     // you set on both sides, which feedOrders checks.
     if (pathname === "/metrics-book/feeds/orders")
       return feedOrders(request, ({ after, limit }) =>
-        ordersFeed(orders, after, limit),
+        ordersFeed(current(), after, limit),
       );
 
     // What that view shows. Its token is for the view alone, so `part` checks
@@ -195,12 +223,32 @@ export function createApp(config: Config) {
       need(viewer, "see_orders");
       const product = new URL(request.url).searchParams.get("product");
       return json({
-        orders: orders.filter(
+        orders: current().filter(
           (order) =>
             !order.received && (product === null || order.product === product),
         ),
       });
     }
+
+    // A person confirmed the action in Metrics Book, which calls with its
+    // signature and no token. `operation` checks it, and runs the change once per
+    // call, in one transaction with the call's id.
+    if (pathname === "/metrics-book/operations/receive_order")
+      return operation(request, RECEIVE, ({ id, person, key }) => {
+        // The person's right was checked. The order's state is the app's to check.
+        const order = current().find((each) => String(each.id) === key);
+        if (order === undefined)
+          return { status: 404, body: { message: "There is no such order" } };
+        if (order.received)
+          return { status: 409, body: { message: "It is received already" } };
+        store.receive(order.id, Math.max(...current().map((o) => o.change)));
+        // waiting.done("order_to_receive", key).catch(console.error);
+        // What a person does here is in this app's log, and in Metrics Book's.
+        console.log(
+          JSON.stringify({ person: person.id, send: id, received: order.id }),
+        );
+        return { body: { received: order.id } };
+      });
 
     // Everything under /api/ is a person's. A new route starts below this line.
     if (!pathname.startsWith("/api/")) return json({ error: "not_found" }, 404);
@@ -208,26 +256,7 @@ export function createApp(config: Config) {
 
     if (asked === "GET /api/orders") {
       need(who, "see_orders");
-      return json({ orders });
-    }
-    const received = /^POST \/api\/orders\/(\d+)\/received$/u.exec(asked);
-    if (received !== null) {
-      need(who, "edit_orders");
-      const order = orders.find(({ id }) => id === Number(received[1]));
-      if (order === undefined) return json({ error: "not_found" }, 404);
-      order.received = true;
-      // One more than any order has, so the feed sends this one again.
-      order.change = Math.max(...orders.map(({ change }) => change)) + 1;
-      // await waiting.done("order_to_receive", String(order.id));
-      // What a person does here is in this app's log, not in Metrics Book's.
-      console.log(
-        JSON.stringify({
-          person: who.id,
-          visit: who.visit,
-          received: order.id,
-        }),
-      );
-      return json({ order });
+      return json({ orders: current() });
     }
     return json({ error: "not_found" }, 404);
   }

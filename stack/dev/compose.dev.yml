@@ -80,6 +80,9 @@ services:
     environment:
       <<: *secrets_from_the_environment
       KIT_PREVIEW_URI: file:///data/kit-preview
+      # Only this overlay sets it: with a loopback PUBLIC_BASE_URL and no sender
+      # login, the worker starts with no sender (sync_startup.py).
+      MB_DEV_STACK: "1"
       # How long a navigation script may hold the preview's page (2 to 60).
       KIT_PREVIEW_SCRIPT_SECONDS: ${KIT_PREVIEW_SCRIPT_SECONDS:-5}
       PUBLIC_BASE_URL: http://localhost:${MB_API_PORT:?mb dev up sets MB_API_PORT}

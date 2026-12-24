@@ -962,7 +962,9 @@ apps:
     links: ["stores/[store]"]
 ```
 
-The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. An action that starts from nothing takes `{fields}` alone. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that calls a connection or runs a handler and every action with `confirm: true`, asks about a delete again in the server's words of what goes, and posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
+A table or a `custom` block cannot list an action of an app (`target: {app, operation}`) yet: `mb check` refuses it. The app's own page calls `mb.action`, and `mb actions run` works.
+
+The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. An action that starts from nothing takes `{fields}` alone. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that sends outside the stack (to a connection, a handler or an app) and every action with `confirm: true`, asks about a delete again in the server's words of what goes, and posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
 
 A `<form>` does not submit inside the frame, so save from a button's click (`type="button"`). A refused save rejects with a message the app can show.
 

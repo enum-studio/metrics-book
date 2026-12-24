@@ -14,6 +14,7 @@ APP_STARTER_FILES = (
     "README.md",
     "package.json",
     "project/CODEOWNERS",
+    "project/actions/app_starter_receive_order.yml",
     "project/apps/app_starter.yml",
     "src/app.test.ts",
     "src/app.ts",
@@ -22,6 +23,7 @@ APP_STARTER_FILES = (
     "src/node.ts",
     "src/page.ts",
     "src/server.ts",
+    "src/store.ts",
     "src/style.css",
     "tsconfig.json",
 )

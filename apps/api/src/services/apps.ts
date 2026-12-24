@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
+import { permissionResource } from "../access/action-runs.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
   catalogUi,
@@ -117,17 +118,9 @@ function resourcesOf(app: ProjectApp): AccessResource[] {
         roles: [...new Set(permissions.flatMap(([, { roles }]) => roles))],
       },
     },
-    ...permissions.map(([permission, { roles, writes, sensitive }]) => ({
-      kind: "app_permission" as const,
-      id: `${app.name}.${permission}`,
-      attr: {
-        app: app.name,
-        permission,
-        roles,
-        writes: writes === true,
-        sensitive: sensitive === true,
-      },
-    })),
+    ...permissions.map(([permission, declared]) =>
+      permissionResource(app.name, permission, declared),
+    ),
   ];
 }
 
@@ -235,19 +228,32 @@ export function shellApp(
   opened: OpenedApp,
   principal: Principal,
   visible: ReadonlySet<string>,
+  /** The project's actions this person may run now, by name. */
+  runnable: ReadonlyMap<string, { label: string; target?: object }>,
   /** What is paused: the shell shows such an app and does not open it. */
   held: ReadonlyMap<string, Held>,
 ) {
   const { app, held: permissions } = opened;
   const paused = held.get(app.name);
   const pages = (app.links ?? []).filter((path) => visible.has(path));
+  const actions = (app.actions ?? []).flatMap((name) => {
+    const found = runnable.get(name);
+    if (found === undefined) return [];
+    // The app an action is sent to, so the shell's dialog can name it.
+    const { target } = found;
+    const to =
+      target !== undefined && "app" in target && "label" in target
+        ? String(target.label)
+        : undefined;
+    return [{ name, label: found.label, ...(to !== undefined && { to }) }];
+  });
   return {
     name: app.name,
     label: app.label,
     origin: app.origin,
-    // The person, what they hold, the values the app is told of them and the
-    // pages it may open for them are in it, so any change of these ends the
-    // frame, as a changed file does, and pausing it does too.
+    // The person, what they hold, the values the app is told of them, and the
+    // pages and actions it may ask for on their behalf are in it, so any change
+    // of these ends the frame, as a changed file does, and pausing it does too.
     version: createHash("sha256")
       .update(
         JSON.stringify([
@@ -256,6 +262,7 @@ export function shellApp(
           permissions,
           attributesFor(app, principal),
           pages,
+          actions,
           ...(paused === undefined ? [] : ["paused"]),
         ]),
       )
@@ -267,7 +274,7 @@ export function shellApp(
     labels: Object.fromEntries(
       Object.entries(app.permissions).map(([name, { label }]) => [name, label]),
     ),
-    actions: app.actions ?? [],
+    actions,
     reads: readsOf(opened),
     records: app.records ?? [],
     pages,

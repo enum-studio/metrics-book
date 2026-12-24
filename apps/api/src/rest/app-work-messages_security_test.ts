@@ -544,9 +544,10 @@ describe("a message that waits", () => {
   it("is not sent to someone suspended", async () => {
     const buyer = await person(["buyer"], ["email"]);
     await set("PO-1");
-    await migrator.query('update "user" set banned=true where id=$1', [
-      buyer.id,
-    ]);
+    await migrator.query(
+      'update "user" set banned=true,ban_reason=$2 where id=$1',
+      [buyer.id, "Test suspension"],
+    );
     expect(await deliver()).toBeNull();
     // Nor is one queued for them.
     ahead += 61_000;

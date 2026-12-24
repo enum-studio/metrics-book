@@ -1,5 +1,6 @@
-"""`mb apps new`: the file that declares an app, and the starter it can begin as
-(examples/app-starter), with the app's own name in place of the example's."""
+"""`mb apps new`: the file that declares an app, the file of its action, and the
+starter it can begin as (examples/app-starter), with the app's own name in place of
+the example's."""
 
 import json
 import os
@@ -30,6 +31,7 @@ from metrics_book.project.app_files import (
 )
 
 DECLARATION = "project/apps/app_starter.yml"
+ACTION = "project/actions/app_starter_receive_order.yml"
 CODEOWNERS = "project/CODEOWNERS"
 EXAMPLE_ORIGIN = "https://app-starter.example.com"
 EXAMPLE_OWNER = "owner@example.com"
@@ -49,11 +51,21 @@ SECRETS = "secrets.yml"
 class NewApp:
     name: str
     declaration: str
+    action: str
     owner_lines: tuple[str, ...]
     starter: dict[str, bytes]
     # As they were given, for the file to be read back against.
     origin: str | None = None
     owner: str | None = None
+
+    @property
+    def action_name(self) -> str:
+        """The action the app's file lists, for its one operation."""
+        return f"{self.name}_receive_order"
+
+    @property
+    def action_path(self) -> str:
+        return f"actions/{self.action_name}.yml"
 
 
 def host_label(name: str) -> str:
@@ -116,7 +128,8 @@ def new_app(name: str, *, origin: str | None, owner: str | None) -> NewApp:
         if not each.startswith("project/")
     }
     lines = tuple(line for line in _source(CODEOWNERS).splitlines() if line)
-    return NewApp(name, declaration, lines, starter, origin, owner)
+    action = named(_source(ACTION))
+    return NewApp(name, declaration, action, lines, starter, origin, owner)
 
 
 def feed_secret(name: str) -> str:
@@ -124,43 +137,76 @@ def feed_secret(name: str) -> str:
     return f"SOURCES__{name.upper()}__TOKEN"
 
 
+def signing_secret(name: str) -> str:
+    """The key calls to an app's operations are signed with, named as a
+    connection's is."""
+    return f"CONNECTION__{name.upper()}__SIGNING_KEY"
+
+
+def _secret_entries(app: str) -> list[dict[str, object]]:
+    """What secrets.yml lists for a new app. The values are a person's to set, here
+    and in the app."""
+    return [
+        {
+            "name": name,
+            "used_by": ["jobs"],
+            "description": description,
+            # An app is declared before it runs: the job that needs one says when
+            # it is missing.
+            "required": False,
+            "rotate_days": 180,
+            "how_to_get": how_to_get,
+        }
+        for name, description, how_to_get in (
+            (
+                feed_secret(app),
+                f"What the feeds of the app {app} are read with",
+                "Make one with openssl rand -hex 32, and give the app the same "
+                "one as METRICS_BOOK_FEED_TOKEN",
+            ),
+            (
+                signing_secret(app),
+                f"What calls to the operations of the app {app} are signed with",
+                "Make one with echo whsec_$(openssl rand -base64 32), and give the "
+                "app the same one as METRICS_BOOK_SIGNING_KEY",
+            ),
+        )
+    ]
+
+
 def _secrets_with(root: Path, app: str) -> str | None:
-    """secrets.yml with the name the app's feed is read with; None when it has it.
-    The value is a person's to set, here and in the app."""
-    path, name = root / SECRETS, feed_secret(app)
+    """secrets.yml with the names of the app's secrets; None when it has them."""
+    path = root / SECRETS
     before = path.read_text(encoding="utf-8") if path.exists() else ""
     listed = parse_yaml(SECRETS, before) or []
-    if any(isinstance(each, dict) and each.get("name") == name for each in listed):
+    held = {each.get("name") for each in listed if isinstance(each, dict)}
+    entries = [each for each in _secret_entries(app) if each["name"] not in held]
+    if not entries:
         return None
-    entry = {
-        "name": name,
-        "used_by": ["jobs"],
-        "description": f"What the feeds of the app {app} are read with",
-        # An app is declared before it runs: the feeds job says when it is missing.
-        "required": False,
-        "rotate_days": 180,
-        "how_to_get": "Make one with openssl rand -hex 32, and give the app the same "
-        "one as METRICS_BOOK_FEED_TOKEN",
-    }
-    lines = [f"{key}: {json.dumps(value)}" for key, value in entry.items()]
     head = before.rstrip()
     if not listed:
         head = head.removesuffix("[]")
     if head and not head.endswith("\n"):
         head += "\n"
-    after = head + "- " + "\n  ".join(lines) + "\n"
+    after = head + "".join(
+        "- "
+        + "\n  ".join(f"{key}: {json.dumps(value)}" for key, value in entry.items())
+        + "\n"
+        for entry in entries
+    )
     try:
-        kept = parse_yaml(SECRETS, after) == [*listed, entry]
+        kept = parse_yaml(SECRETS, after) == [*listed, *entries]
     except ProjectError:
         kept = False
     if not kept:
+        names = " and ".join(str(each["name"]) for each in entries)
         raise refuse(
             codes.APPS_SECRET_MISSING,
             f"{SECRETS} lists its names in a way a new one cannot be added to",
             field=SECRETS,
-            value=name,
-            suggestion=f"Add {name} with used_by: [jobs] to {SECRETS} yourself, then "
-            "run it again.",
+            value=names,
+            suggestion=f"Add {names} with used_by: [jobs] to {SECRETS} yourself, "
+            "then run it again.",
         )
     return after
 
@@ -176,6 +222,16 @@ def _check(root: Path, app: NewApp) -> None:
             field="name",
             value=app.name,
             suggestion=f"Change {relative}, or give the new app another name.",
+        )
+    action = root / app.action_path
+    if action.exists() or action.is_symlink():
+        raise refuse(
+            codes.APPS_EXISTS,
+            f"{app.action_path} is there already, and is not written over",
+            field="name",
+            value=app.name,
+            suggestion=f"Move {app.action_path} away, or give the new app another "
+            "name.",
         )
     try:
         document = parse_yaml(relative, app.declaration)
@@ -210,10 +266,11 @@ def _check(root: Path, app: NewApp) -> None:
             each.suggestion,
         )
         for each in app_file_problems(root, (*existing, made), ())
-        # The name it asks for is written with the file.
+        # The names it asks for, a secret's and its action's, are written with it.
         if each.path == path
         and each.severity == "error"
         and each.code != codes.APPS_SECRET_MISSING
+        and (each.code, each.value) != (codes.APPS_UNKNOWN_ACTION, app.action_name)
     ]
     if refusals:
         raise RefusalError(refusals)
@@ -259,7 +316,10 @@ def write_app(
     folder = None if starter is None else Path(os.path.abspath(starter))
     if folder is not None:
         _check_folder(root, folder, app.name)
-    project = {f"{FOLDER}/{app.name}.yml": app.declaration.encode()}
+    project = {
+        f"{FOLDER}/{app.name}.yml": app.declaration.encode(),
+        app.action_path: app.action.encode(),
+    }
     before = {}
     if (secret := _secrets_with(root, app.name)) is not None:
         project[SECRETS] = secret.encode()

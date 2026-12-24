@@ -1,7 +1,9 @@
-import { generateKeyPairSync, sign } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import vectors from "@metrics-book/app/vectors.json" with { type: "json" };
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { createApp } from "./app.ts";
@@ -24,6 +26,8 @@ const listening = async (listener: RequestListener) => {
 let app: ReturnType<typeof createApp>;
 let keysAt: string;
 const FEED_TOKEN = "synthetic-feed-token";
+const SIGNING = Buffer.from("synthetic-signing-key-of-32-byte");
+const SIGNING_KEY = `whsec_${SIGNING.toString("base64")}`;
 beforeAll(async () => {
   const keys = [
     ...vectors.keys.keys,
@@ -39,14 +43,18 @@ beforeAll(async () => {
   });
   keysAt = `${address}/keys`;
 });
-// A test that marks an order as received changes it for that test alone.
-beforeEach(() => {
-  app = createApp({
+const started = (database?: string) =>
+  createApp({
     stack: vectors.stack,
     origin: vectors.origin,
     keys: keysAt,
     feedToken: FEED_TOKEN,
+    signingKey: SIGNING_KEY,
+    database,
   });
+// A test that marks an order as received changes it for that test alone.
+beforeEach(() => {
+  app = started();
 });
 afterAll(() => {
   for (const server of servers) server.close();
@@ -90,6 +98,38 @@ const ask = (path: string, token?: string, method = "GET") => {
   if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
   return app(new Request(`${vectors.origin}${path}`, { method, headers }));
 };
+/** A call of the operation, signed as Metrics Book signs it. */
+function call(key: string, id = "send-1", changed: object = {}) {
+  const body = JSON.stringify({
+    contract: vectors.contract,
+    stack: vectors.stack,
+    origin: vectors.origin,
+    operation: "receive_order",
+    permission: "edit_orders",
+    id,
+    person: { id: "person-1", attributes: {} },
+    key,
+    fields: {},
+    ...changed,
+  });
+  const at = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac("sha256", SIGNING)
+    .update(`${id}.${at}.${body}`)
+    .digest("base64");
+  return new Request(
+    `${vectors.origin}/metrics-book/operations/receive_order`,
+    {
+      method: "POST",
+      headers: {
+        "webhook-id": id,
+        "webhook-timestamp": at,
+        "webhook-signature": `v1,${signature}`,
+      },
+      body,
+    },
+  );
+}
+
 const ROUTES = [
   ["GET", "/api/orders"],
   ["POST", "/api/orders/1/received"],
@@ -109,34 +149,69 @@ it.each(vectors.vectors.filter(({ valid }) => !valid))(
 );
 
 it("refuses each permission the person lacks, by name", async () => {
-  for (const [method, path, permission] of [
-    ["GET", "/api/orders", "see_orders"],
-    ["POST", "/api/orders/1/received", "edit_orders"],
-  ] as const) {
-    const answer = await ask(path, holding(), method);
-    expect(answer.status).toBe(403);
-    expect(await answer.json()).toMatchObject({
-      error: "missing_permission",
-      permission,
-    });
+  const answer = await ask("/api/orders", holding());
+  expect(answer.status).toBe(403);
+  expect(await answer.json()).toMatchObject({
+    error: "missing_permission",
+    permission: "see_orders",
+  });
+});
+
+/** Whether the app's own screen shows the order as received. */
+async function isReceived(id: number, asked = app) {
+  const answer = await asked(
+    new Request(`${vectors.origin}/api/orders`, {
+      headers: { Authorization: `Bearer ${holding("see_orders")}` },
+    }),
+  );
+  const { orders } = (await answer.json()) as {
+    orders: { id: number; received: boolean }[];
+  };
+  return orders.find((order) => order.id === id)?.received;
+}
+
+it("receives an order on Metrics Book's signed call, once", async () => {
+  expect(await isReceived(1)).toBe(false);
+  const first = await app(call("1"));
+  expect(first.status).toBe(200);
+  expect(await isReceived(1)).toBe(true);
+  // The same send again gets the first answer. Another send finds it done.
+  expect(await (await app(call("1"))).json()).toEqual(await first.json());
+  expect((await app(call("1", "send-2"))).status).toBe(409);
+  expect((await app(call("9", "send-3"))).status).toBe(404);
+});
+
+it("takes no call that is not signed for this app's operation", async () => {
+  const person = holding("see_orders", "edit_orders");
+  const unsigned = await ask(
+    "/metrics-book/operations/receive_order",
+    person,
+    "POST",
+  );
+  expect(unsigned.status).toBe(401);
+  const elsewhere = { origin: "https://other.example.com" };
+  expect((await app(call("1", "send-1", elsewhere))).status).toBe(400);
+  const closed = createApp({ stack: vectors.stack, origin: vectors.origin });
+  expect((await closed(call("1"))).status).toBe(401);
+  expect(await isReceived(1)).toBe(false);
+});
+
+it("remembers what it received after a restart", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "app-starter-"));
+  try {
+    const file = join(folder, "orders.db");
+    const first = await started(file)(call("1"));
+    const said: unknown = await first.json();
+    const restarted = started(file);
+    expect(await (await restarted(call("1"))).json()).toEqual(said);
+    expect(await isReceived(1, restarted)).toBe(true);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });
 
-it("shows the orders, and marks one as received", async () => {
-  const token = holding("see_orders", "edit_orders");
-  const { orders } = (await (await ask("/api/orders", token)).json()) as {
-    orders: { id: number; received: boolean }[];
-  };
-  expect(orders.find(({ id }) => id === 1)?.received).toBe(false);
-  const answer = await ask("/api/orders/1/received", token, "POST");
-  expect(await answer.json()).toMatchObject({ order: { received: true } });
-  expect((await ask("/api/orders/9/received", token, "POST")).status).toBe(404);
-});
-
 it("shows the orders to who may not change them", async () => {
-  const token = holding("see_orders");
-  expect((await ask("/api/orders", token)).status).toBe(200);
-  expect((await ask("/api/orders/1/received", token, "POST")).status).toBe(403);
+  expect((await ask("/api/orders", holding("see_orders"))).status).toBe(200);
 });
 
 it("answers a page's live columns to a token for that part alone", async () => {
@@ -219,7 +294,7 @@ it("gives the warehouse its orders with the feed's token, and nobody else", asyn
   expect(whole.more).toBe(false);
 
   // Then only what changed since.
-  await ask("/api/orders/1/received", everything, "POST");
+  await app(call("1"));
   const since = await ask(`${path}?after=${whole.after}`, FEED_TOKEN);
   const { rows } = (await since.json()) as Page;
   expect(rows).toMatchObject([{ order_id: "1", is_received: true }]);
@@ -270,9 +345,9 @@ it("knows the permissions its code asks for, in the manifest", async () => {
   const manifest = await ask("/.well-known/metrics-book.json");
   const { permissions } = (await manifest.json()) as { permissions: string[] };
   const code = readFileSync(new URL("app.ts", import.meta.url), "utf8");
-  const asked = [...code.matchAll(/need\(who, "([a-z_]+)"\)/gu)].map(
-    ([, name]) => name,
-  );
+  const asked = [
+    ...code.matchAll(/(?:need\(who, |permission: )"([a-z_]+)"/gu),
+  ].map(([, name]) => name);
   expect(new Set(permissions)).toEqual(new Set(asked));
 });
 

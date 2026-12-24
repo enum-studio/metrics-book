@@ -47,9 +47,11 @@ def read_writes(root: Path, folder: str) -> Iterator[WriteDefinition]:
                 f"{relative}: use a different name for this shared alert"
             )
         source = path.read_text(newline="")
-        yield WriteDefinition(
-            folder, path.stem, path, parse_yaml(relative, source), source
-        )
+        document = parse_yaml(relative, source)
+        if folder == "actions" and app_target(document) is not None:
+            # The key alone may be all the app needs.
+            document.setdefault("fields", [])
+        yield WriteDefinition(folder, path.stem, path, document, source)
 
 
 def load_writes(root: Path) -> tuple[WriteDefinition, ...]:
@@ -59,8 +61,28 @@ def load_writes(root: Path) -> tuple[WriteDefinition, ...]:
     return definitions
 
 
+def app_target(document: Any) -> str | None:
+    """The app whose operation an action sends to, if that is its target."""
+    target = document.get("target") if isinstance(document, dict) else None
+    app = target.get("app") if isinstance(target, dict) else None
+    return app if isinstance(app, str) else None
+
+
+def app_signing_key(app: str) -> str:
+    """The secret that signs what an action sends to the app's backend."""
+    return f"CONNECTION__{app.upper()}__SIGNING_KEY"
+
+
+def action_apps(root: Path) -> tuple[str, ...]:
+    """Each app that an action sends to, once."""
+    found = (app_target(each.document) for each in read_writes(root, "actions"))
+    return tuple(sorted({app for app in found if app is not None}))
+
+
 def connection_names(root: Path) -> tuple[str, ...]:
-    names: list[str] = []
+    """The secrets the sender holds: each connection's own, and the signing key of
+    each app that an action sends to."""
+    names = [app_signing_key(app) for app in action_apps(root)]
     for definition in read_writes(root, "connections"):
         validate(str(definition.path), definition.document, "connection")
         names.extend(

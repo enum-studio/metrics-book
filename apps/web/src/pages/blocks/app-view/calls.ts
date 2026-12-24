@@ -5,6 +5,7 @@
  */
 import { bucket, CallRefused, type Call } from "../../../apps/bridge";
 import { appCalls, plainText } from "../../../apps/calls";
+import type { Gate } from "../../../apps/gate";
 import { tokenCall } from "../../../apps/token";
 import { forbidden } from "../../../reports/host";
 import type { LiveView } from "./data";
@@ -48,6 +49,7 @@ export function viewCalls({
   onNotice,
   onHeight,
   onStale,
+  gate,
 }: {
   view: LiveView;
   /** The id of the person on the screen. */
@@ -61,6 +63,8 @@ export function viewCalls({
   onHeight: (height: number) => void;
   /** The api no longer signs what the page's answer says. */
   onStale: () => void;
+  /** Stops the view once its app is paused or gone. */
+  gate: Gate;
 }): Readonly<Record<string, Call>> {
   const signed = tokenCall({
     name: view.app,
@@ -70,7 +74,10 @@ export function viewCalls({
     part: view.view,
     // The view is told of its own permission alone, and that does not change.
     onPermissions: () => undefined,
-    onFailure: onStale,
+    onFailure: (failure) => {
+      if (failure === "paused") gate.stop("paused");
+      else onStale();
+    },
   });
   const { open, notice, token } = appCalls({
     app: {
@@ -79,8 +86,10 @@ export function viewCalls({
       pages: [...(view.links ?? [])],
       reads: [],
       records: [],
+      actions: [],
     },
     person,
+    gate,
     permissions: () => [view.permission],
     arrived,
     onOpen,

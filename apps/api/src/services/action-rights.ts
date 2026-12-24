@@ -1,12 +1,12 @@
 import { randomInt } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
+import { runResource } from "../access/action-runs.js";
 import { questionOf } from "../access/action-decide.js";
 import { type Door, openQuestion } from "../access/action-question.js";
 import type { Authorizer, Plan } from "../access/authorize.js";
 import { grantShape } from "../access/database-access.js";
 import {
-  actionResource,
   type CatalogAction,
   type PageCatalog,
   rolesNamed,
@@ -404,12 +404,14 @@ export function createActionRights(deps: {
   const typeOf = ({ target }: CatalogAction) =>
     "records" in target ? types.get(target.records) : undefined;
   const servicesOf = ({ target }: CatalogAction) =>
-    ("connections" in target
-      ? target.connections
-      : "connection" in target
-        ? [target.connection]
-        : []
-    ).map((name) => serviceName(pages.connections, name));
+    "app" in target
+      ? [target.label]
+      : ("connections" in target
+          ? target.connections
+          : "connection" in target
+            ? [target.connection]
+            : []
+        ).map((name) => serviceName(pages.connections, name));
 
   /** The row rules on what the action is about, and whether they are published. */
   async function rowRules(action: CatalogAction, datasets: readonly string[]) {
@@ -492,8 +494,8 @@ export function createActionRights(deps: {
             throw new Error("the authorizer gives no decision");
           const { allowed } = await authorizer.decide(
             asPerson(holder),
-            "run",
-            actionResource(action),
+            "app" in action.target ? "hold" : "run",
+            runResource(action),
           );
           return allowed;
         }),
@@ -885,7 +887,7 @@ export function createActionRights(deps: {
       const everyone = action.roles === EVERYONE;
       const asked = holdersOf(action, budget);
       const lines = [];
-      for (const role of everyone ? [EVERYONE] : new Set(action.roles)) {
+      for (const role of everyone ? [EVERYONE] : new Set(rolesNamed(action))) {
         const holders = everyone
           ? people
           : people.filter(({ roles }) => roles.includes(role));

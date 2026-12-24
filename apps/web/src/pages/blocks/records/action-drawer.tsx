@@ -56,7 +56,7 @@ export function ActionDrawer({
   // One press until a send is known to have done nothing: saving again after a
   // lost answer finds the first send and sends nothing more.
   const [press, setPress] = useState(pressId);
-  // An action on a connection or a handler sends; one on records writes here.
+  // An action on a connection, a handler or an app sends; one on records writes here.
   const sends = !("records" in action.target);
   const label = hide
     ? "Hide record"

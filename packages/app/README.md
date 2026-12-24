@@ -77,6 +77,60 @@ const all = await figures.read("stock");
 
 `for` takes the `Person` that `person` returned, and reads with the token it came with. That token lives a minute, so read before the work that takes long. A refused read throws `ReadRefused` with `status`, a stable `code` and a `message`.
 
+## Carry out an action
+
+An action of the project can call an operation of your app:
+
+```yaml
+# actions/purchasing_receive_order.yml in the project
+label: Receive order
+target: {app: purchasing, operation: receive_order}
+```
+
+When a person confirms it, Metrics Book sends one signed request to the operation's path, over `https` to a public address. It signs with the value of `CONNECTION__PURCHASING__SIGNING_KEY`, which your server needs too. `operations` checks the request and hands it to your change, once per send.
+
+```ts
+import { operations } from "@metrics-book/app/server";
+
+// Once, when the server starts.
+const operation = operations({
+  // The value a person set in the project as CONNECTION__PURCHASING__SIGNING_KEY.
+  key: process.env.METRICS_BOOK_SIGNING_KEY,
+  stack: "https://metrics.example.com",
+  origin: "https://purchasing.example.com",
+  store, // see below
+});
+
+// At the operation's path, before anything that asks for a person's token:
+return operation(
+  request,
+  { name: "receive_order", permission: "edit_orders" },
+  (call, tx) => ({ body: receive(tx, call.key, call.person.id) }),
+);
+```
+
+`call` has `id`, `person` (`id` and the `attributes` the app's file lists), `key` and `fields`. It has no token and no email address. Metrics Book checked the person's permission when they pressed. Check the state of the object yourself, any limit by row that is yours to keep, and `fields` as any input.
+
+A signature or time that is wrong, or no key, is 401. A signed request for another stack, app, operation or permission is 400. A 2xx answer of yours is done and a 4xx is a refusal. To Metrics Book anything else, a thrown error too, means nobody can tell.
+
+### The store
+
+`store.once(id, change)` runs `change` in one transaction that also records `id` and the answer. A recorded id returns the saved answer and runs nothing, and a change that throws records nothing. The [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter) does it with `node:sqlite`. In Postgres, with `CREATE TABLE operation_done (id text PRIMARY KEY, answer jsonb)`:
+
+```sql
+BEGIN;
+-- A second request with the same id waits here, then inserts nothing.
+INSERT INTO operation_done (id) VALUES ($1)
+  ON CONFLICT (id) DO NOTHING RETURNING id;
+-- A row came back: make your change, then keep the answer.
+UPDATE operation_done SET answer = $2 WHERE id = $1;
+-- No row came back: run nothing, and answer with what was kept.
+SELECT answer FROM operation_done WHERE id = $1;
+COMMIT;
+```
+
+Roll back on any error. The store may be asynchronous: `change` then returns a promise, and `once` awaits it before it commits.
+
 ## Give a table to the warehouse
 
 A feed under `feeds` in the app's file is a table your app gives back, so its rows can become metrics. Metrics Book asks for it each hour with a token that only it and your server have.
@@ -157,6 +211,9 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.open(key, page)` | Opens a page listed under `links`, on the person's own press. `null` for a page without a key |
 | `mb.read(name, ask)` | A read listed under `reads`, with this person's rows and masks. `ask` takes `keys`, `filters` and `period` |
 | `mb.records(type, keys)` | Reads a record type listed under `records` |
+| `mb.actions()` | The actions listed under `actions` that the person may run now, as `{name, label}` |
+| `mb.action(name, {key, fields})` | Runs a listed action on one object, on the person's own press |
+| `mb.sent(id)` | Where the send stands that `mb.action` answered |
 | `mb.token()` | The token itself, for a call `mb.fetch` cannot make |
 | `mb.on(name, listener)` | Later changes of `theme`, `path` and `permissions`. Returns the function that stops it |
 
@@ -174,10 +231,28 @@ A refused call throws `CallRefused` with a `message` and a stable `code`:
 | `app_not_found`, `unauthorized` | For a token: the person may no longer open the app, or is signed out |
 | `unauthenticated`, `query_failed` | For records: the person is signed out, or the read was refused |
 | `app_read_not_found`, `invalid_body`, `forbidden`, `rate_limited`, `unavailable` | For `read`: the file names no such read or the person lacks its permission, or the API's own refusal with its message |
+| `cancelled` | For `action`: the person closed the dialog. Nothing was sent |
+| `not_found` | For `sent`: no send of this person's that it can answer for, see below |
 | `unknown_call`, `not_available` | This version of Metrics Book has no such call |
 | `failed`, `unavailable`, `unreachable`, `connection_failed`, `internal_server_error`, `unknown` | It went wrong. Try again |
 
 Metrics Book hands out up to five tokens at once and then one a second. Calls made at the same moment share one, so load a screen with one call or with several together, not one after the other.
+
+### Actions
+
+```ts
+const actions = await mb.actions(); // [{ name: "receive_order", label: "Receive order" }]
+button.hidden = !actions.some(({ name }) => name === "receive_order");
+
+button.onclick = async () => {
+  const ran = await mb.action("receive_order", { key: "PO-1042" });
+  if (ran.id !== undefined) follow(ran.id); // ask mb.sent(ran.id) every few seconds
+};
+```
+
+`key` names the object, in up to 1024 characters. `fields` holds what else the action's file asks for. Metrics Book shows the person the values in its own dialog and checks their right again. One press opens one dialog. A record write answers `{status: "done"}`. A send answers `{id, status}`.
+
+`mb.sent(id)` answers `{id, action, status}`, never a message, a result or a field. `status` is `pending`, `sending`, `done`, `failed` or `unknown`. `unknown` may have gone through, so do not offer it again without a look. It reads the person's latest 100 sends and answers for an action `mb.actions()` lists. An older id, or an action the person may no longer run, answers `not_found`: that says nothing of whether it was carried out.
 
 ### A view on a page of the project
 

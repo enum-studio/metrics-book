@@ -12,6 +12,11 @@ const numbers = document.querySelector<HTMLElement>("#numbers")!;
 const figures = document.querySelector<HTMLDListElement>("#figures")!;
 const note = document.querySelector<HTMLParagraphElement>("#note")!;
 const root = document.documentElement;
+/** The action of the project that calls this app's `receive_order` operation. */
+const RECEIVE = "app_starter_receive_order";
+/** How often, and how long, the page asks where a send stands. */
+const FOLLOW_MS = 6000;
+const FOLLOW_TIMES = 20;
 /** The read of the project's numbers, as `reads` in the app's file names it. */
 const READ = "sales";
 /** The permissions in the words of the app's file, which the person can ask for. */
@@ -80,6 +85,18 @@ function element(tag: string, text: string, className = "") {
   return made;
 }
 
+/** Where a send ends up, asked every few seconds for two minutes. */
+async function followed(id: string) {
+  for (let asked = 0; asked < FOLLOW_TIMES; asked += 1) {
+    await new Promise((resolve) => setTimeout(resolve, FOLLOW_MS));
+    // The send is queued: a failed ask says nothing of it, so ask again.
+    const sent = await mb.sent(id).catch(() => undefined);
+    if (sent && sent.status !== "pending" && sent.status !== "sending")
+      return sent.status;
+  }
+  return "unknown";
+}
+
 function drawn(order: Order, mayEdit: boolean) {
   const row = element("li", "", "order");
   const units = new Intl.NumberFormat(root.lang).format(order.units);
@@ -91,22 +108,32 @@ function drawn(order: Order, mayEdit: boolean) {
     element("p", order.received ? "Received" : `Expected ${day}`),
   );
   if (mayEdit && !order.received) {
-    const button = element("button", "Mark as received") as HTMLButtonElement;
+    const button = element("button", "Receive order") as HTMLButtonElement;
     button.type = "button";
-    button.setAttribute("aria-label", `Mark ${order.product} as received`);
+    button.setAttribute("aria-label", `Receive order: ${order.product}`);
     button.addEventListener("click", () => {
       button.disabled = true;
-      ask(`/api/orders/${String(order.id)}/received`, { method: "POST" })
-        .then(() => mb.notice(`${order.product} is received`))
-        .then(
-          () => load(),
-          // Read again first: the list may be why it was refused.
-          (error: unknown) =>
-            load().then(() => {
-              button.disabled = false;
-              status.textContent = words(error);
-            }),
-        );
+      // Metrics Book shows the person its own dialog, checks their right and
+      // calls this app's server. The page only says which order.
+      mb.action(RECEIVE, { key: String(order.id) })
+        .then((ran) => (ran.id === undefined ? ran.status : followed(ran.id)))
+        .then(async (came) => {
+          // Read again first: the list may be why it failed.
+          await load();
+          if (came === "done") return mb.notice(`${order.product} is received`);
+          button.disabled = false;
+          status.textContent =
+            came === "failed"
+              ? `${order.product} was not received. Sent in Metrics Book says why.`
+              : `It is not known yet whether ${order.product} is received. Look under Sent in Metrics Book before you try again.`;
+        })
+        .catch(async (error: unknown) => {
+          await load();
+          button.disabled = false;
+          // Closing the dialog is the person's own answer.
+          if (!(error instanceof CallRefused && error.code === "cancelled"))
+            status.textContent = words(error);
+        });
     });
     row.append(button);
   }
