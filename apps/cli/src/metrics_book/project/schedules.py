@@ -87,6 +87,15 @@ def _schedule_heartbeat_seconds_walk(
     return maximum + max_wait_seconds + 60
 
 
+# The core schedules these itself, unless stack.yml says when.
+DEFAULTS = (
+    Schedule("backup", "0 2 * * *", 600),
+    Schedule("restore_test", "0 3 1 * *", 600),
+    Schedule("retention", "30 2 * * *", 600),
+    Schedule("anonymous_prune", "0 3 * * *", 600),
+)
+
+
 def maintenance_refusal(schedule: Schedule, index: int) -> dict[str, str] | None:
     if schedule.job == "sync":
         return {
@@ -96,6 +105,9 @@ def maintenance_refusal(schedule: Schedule, index: int) -> dict[str, str] | None
             "rule": "Sync schedules would overwrite the sync observer's metrics",
             "suggestion": "Remove this schedule; use syncs.yml triggers instead",
         }
+    # With them the job would refuse every request, and the default would be gone.
+    if schedule.sources and schedule.job in {entry.job for entry in DEFAULTS}:
+        return sources_job_refusal(schedule, index)
     if schedule.job not in {"backup", "retention"}:
         return None
     if schedule.max_wait_seconds > 86400:
@@ -120,6 +132,17 @@ def maintenance_refusal(schedule: Schedule, index: int) -> dict[str, str] | None
     }
 
 
+def sources_job_refusal(schedule: Schedule, index: int) -> dict[str, str]:
+    return {
+        "code": codes.SCHEDULE_SOURCES_JOB,
+        "field": f"schedules[{index}].sources",
+        "value": schedule.job,
+        "rule": "Only load and the project's own jobs take sources; "
+        f"{schedule.job} does not",
+        "suggestion": "Remove sources here, or schedule the job load with them",
+    }
+
+
 def sources_refusal(
     schedule: Schedule, index: int, project_root: Path
 ) -> dict[str, str] | None:
@@ -127,16 +150,8 @@ def sources_refusal(
     not read them, or a name that is no package in pipelines/."""
     if not schedule.sources:
         return None
-    field = f"schedules[{index}].sources"
     if schedule.job in JOB_NAMES - {"load"}:
-        return {
-            "code": codes.SCHEDULE_SOURCES_JOB,
-            "field": field,
-            "value": schedule.job,
-            "rule": "Only load and the project's own jobs take sources; "
-            f"{schedule.job} would ignore them",
-            "suggestion": "Remove sources here, or schedule the job load with them",
-        }
+        return sources_job_refusal(schedule, index)
     packages = find_packages(project_root / FOLDER)
     unknown = [source for source in schedule.sources if source not in packages]
     if not unknown:
@@ -144,7 +159,7 @@ def sources_refusal(
     near = difflib.get_close_matches(unknown[0], packages, n=1)
     return {
         "code": codes.SCHEDULE_SOURCE_UNKNOWN,
-        "field": field,
+        "field": f"schedules[{index}].sources",
         "value": ", ".join(unknown),
         "rule": f"Each source is a package in {FOLDER}/; there is none by this name",
         "suggestion": f"Use {near[0]}"
@@ -156,12 +171,6 @@ def sources_refusal(
 
 
 def effective_schedules(schedules: Sequence[Schedule]) -> tuple[Schedule, ...]:
-    defaults = (
-        Schedule("backup", "0 2 * * *", 600),
-        Schedule("restore_test", "0 3 1 * *", 600),
-        Schedule("retention", "30 2 * * *", 600),
-        Schedule("anonymous_prune", "0 3 * * *", 600),
-    )
     accepted = []
     for index, entry in enumerate(schedules):
         refusal = maintenance_refusal(entry, index)
@@ -170,4 +179,4 @@ def effective_schedules(schedules: Sequence[Schedule]) -> tuple[Schedule, ...]:
         else:
             accepted.append(entry)
     explicit = {entry.job for entry in accepted}
-    return (*accepted, *(entry for entry in defaults if entry.job not in explicit))
+    return (*accepted, *(entry for entry in DEFAULTS if entry.job not in explicit))

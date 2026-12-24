@@ -7047,7 +7047,8 @@ DuckDB external access is not a sandbox against a malicious catalog.
   `max_wait_seconds` equals the cron period, jitter can make a fresh tick look
   stale, which costs one lost tick and a gap of about 30 s, and never a double
   run. This bounds
-  fresh pending rows, not requests per minute when the worker takes them
+  fresh pending rows, one for each job and list of sources in `stack.yml`, not
+  requests per minute when the worker takes them
   quickly. A trusted uid 1001 caller can request a configured catalog job and
   spend embedding money; project steps cannot reach the socket.
   Database connections and statements have 2-second bounds. Clients retry a

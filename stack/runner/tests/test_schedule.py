@@ -588,6 +588,10 @@ def test_maintenance_defaults_do_not_duplicate_explicit_schedules() -> None:
         Schedule("anonymous_prune", "0 3 * * *", 600),
     )
     assert schedule.effective_schedules(()) == defaults
+    # An entry that would refuse every request does not take a default's place.
+    for entry in defaults:
+        named = Schedule(entry.job, entry.cron, 600, ("shop",))
+        assert set(schedule.effective_schedules((named,))) == set(defaults)
     override = Schedule("backup", "15 4 * * *", 12)
     effective = schedule.effective_schedules((override,))
     assert effective == (override, *defaults[1:])

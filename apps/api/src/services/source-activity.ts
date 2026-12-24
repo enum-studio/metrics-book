@@ -54,10 +54,14 @@ type Row = {
 /**
  * The sources run `r` was asked to load, or null for all of them. Its request
  * has them even when it never began; one started by hand has no request, and
- * says them as it begins.
+ * says them as it begins. `asked` is ASKED of the runs in question, read once:
+ * job_request keeps every request and has no index on the run.
  */
+const ASKED = (runs: string) => `asked as materialized (
+  select q.run_id, q.args->'sources' as sources from job_request q
+   where q.job='load' and q.args ? 'sources' and q.run_id=any(array(${runs})))`;
 const NAMED = `coalesce(
-  (select q.args->'sources' from job_request q where q.run_id=r.id limit 1),
+  (select asked.sources from asked where asked.run_id=r.id limit 1),
   (select b.detail->'sources' from run_step b where b.run_id=r.id and b.kind='ops'
     and b.name='load_started' and b.detail->'part'='true'::jsonb limit 1))`;
 
@@ -108,7 +112,8 @@ export async function addSourceActivity(
     `with r as materialized (
        select r.id, r.job, r.trigger, r.started_at, r.finished_at, ${RUN_STATUS} as status
          from run r where r.job in ('load','chain') and r.started_at >= $4 and r.started_at < $5
-     ), brought as materialized (
+     ), ${ASKED("select id from r where job='load' and status in ('failed','skipped')")},
+     brought as materialized (
        select n.id as source_id, rs.run_id, sum(rs.rows) as rows
          from run_step rs join catalog_node n on n.id=any($1::text[]) and starts_with(rs.name, n.name||'.')
         where rs.kind='dlt_resource' and rs.status='passed' and rs.name=any($3::text[])
@@ -168,7 +173,8 @@ export async function addSourceActivity(
            from recent join run_step begun on begun.run_id=recent.id
             and begun.kind='ops' and begun.name='load_started'
           where recent.status='running'
-       ), died as materialized (
+       ), ${ASKED("select id from recent where job='load' and status='failed'")},
+       died as materialized (
          select id, started_at, ${NAMED} as named
            from recent r where job='load' and status='failed')
        select n.id, not (n.attrs @> '{"loaded":false}'::jsonb) as loaded,
@@ -234,7 +240,8 @@ export async function addSourceActivity(
         | "died_at"
       >
     >(
-      `select n.id, to_char(good.finished_at at time zone 'UTC',
+      `with ${ASKED("select id from run where job='load' and status in ('failed','running')")}
+       select n.id, to_char(good.finished_at at time zone 'UTC',
                 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at,
               latest.status as latest_status, latest.run_id as latest_run_id,
               latest.started_at as latest_at, died.id as died_run_id, died.started_at as died_at
