@@ -10,6 +10,13 @@ filters:
 sections:
   - blocks:
       - kpi_tiles:
+          title: Shop at a glance
+          about:
+            - question: Are we up or down on last year?
+            - question: How much have we sold?
+            - question: How many orders have come in?
+            - question: Are we still making money after costs and marketing?
+            - question: How many first-time buyers did we get?
           query_together: true
           metrics:
             - total_net_sales_excl_vat
@@ -25,6 +32,10 @@ sections:
     hint: A bar is one month and the line across it is the plan. A full bar reached its plan, a light one did not. Hover a bar for both numbers.
     blocks:
       - trend:
+          about:
+            - question: Are we hitting our sales target?
+            - question: Which months fell short of the sales plan?
+            - question: Are we getting as many orders as we planned?
           grain: month
           annotations: false
           draw: bullet
@@ -39,6 +50,10 @@ sections:
     hint: From net sales in the comparison period to this one, through the number of orders, what an order was worth and refunds. The two total bars are cut short at the left, so the steps between them can be seen.
     blocks:
       - kpi_tiles:
+          about:
+            - question: Why are sales up or down on last year?
+            - question: Is the change in sales from more orders or from bigger baskets?
+            - question: Did refunds drag sales down?
           query_together: true
           sparkline: false
           draw: net_sales_walk
@@ -50,6 +65,14 @@ sections:
   - title: Where sales grow and fall
     blocks:
       - table:
+          about:
+            - question: Which marketing channel grew or shrank the most?
+            - question: Which country is pulling sales down?
+              opens: { split: fct_orders_base__orders.shipping_country_code }
+            - question: Are sales coming from new or returning customers?
+              opens: { split: fct_orders_base__orders.customer_type }
+            - question: Which country has the biggest orders?
+              opens: { split: fct_orders_base__orders.shipping_country_code }
           rows:
             - dimension: fct_orders_base__orders.channel
               button: Channel
