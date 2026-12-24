@@ -38,7 +38,7 @@ function showTheme(theme: Theme) {
 mb.on("theme", showTheme);
 
 const NO_ANSWER = "The orders are not answering. Try again.";
-const ENDED = "That draft is over a day old, so it is gone.";
+const ENDED = "That draft is gone. Start a new order.";
 
 /** The server's refusal, as one sentence for the person. */
 class Refusal extends Error {

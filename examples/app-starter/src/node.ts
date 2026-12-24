@@ -7,7 +7,7 @@ import { ReadableStream } from "node:stream/web";
 
 /**
  * The longest body a request may send, in bytes. A longer one is refused with
- * 413 before the app sees it. Raise it for an app that takes files.
+ * 413 before the app sees it. Raise it, and requestMs, for an app that takes files.
  */
 export const MAX_BODY_BYTES = 1024 * 1024;
 

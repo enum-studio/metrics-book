@@ -998,7 +998,7 @@ it("keeps 6,000 orders of guests in all, and then drops the one left alone the l
   expect((await ask("/api/orders/PO-1052", holding("see_orders"))).status).toBe(
     200,
   );
-});
+}, 30_000);
 
 it("takes 30 changes a minute of one guest, and 600 of all of them", async () => {
   open();

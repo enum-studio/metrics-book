@@ -16123,7 +16123,7 @@ sign-in. It says that they are a guest, and nothing about a person.
   before the token is signed and goes a day later. All guests together get 600 tokens a minute,
   counted in the database, behind the demo's limits of requests, bodies and slots by address. Only
   a token that would be signed counts: a request with the wrong person, origin or app uses up none.
-  Refusals get as many audit rows a minute as there are tokens, and no more.
+  Refusals get as many audit rows a minute as there are tokens, and no more: 1,200 rows in all.
 - **In the app.** The starter keeps a guest's orders in memory for that id alone, and another's
   order is not there in any route or operation. It takes no text, three drafts a guest, 30 changes
   a minute a guest and 600 in all, and counts only a change that is made. It keeps 6,000 orders.
@@ -16144,7 +16144,8 @@ Residual risks:
   (`docs/operations/public-demo.md`, "Harden the edge").
 - A flood that takes every change for ten minutes pushes out the drafts of everyone else, also of
   a visitor who is still there: their saves are among those that read that the demo is busy.
-- A stranger can hold the app server's 50 connections, each for some seconds at a time.
+- A stranger can hold the app server's 50 connections for as long as they keep asking. Others then
+  get no answer from the app, and nor does its health check.
 - The app's server is as open as the demo is.
 
 Tests: `rest/app-guests_security_test.ts`, `auth/anonymous_security_test.ts` and
