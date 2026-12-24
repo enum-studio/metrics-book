@@ -1,7 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { type OwnWork, useOwnWork } from "../apps/work";
 import { BlockFailure } from "../pages/blocks/state";
 import { shellQuery } from "../pages/data";
+import { spelled } from "../reports/unseen";
+import { type OwnRequest, useOwnRequests } from "../requests/data";
+import { dueWords, nameOf } from "../requests/words";
 import { DataGroup, DataRow, DataTable } from "../shell/data-table";
 import { calendarDate } from "../shell/dates";
 import { LINK_CARD_TARGET } from "../shell/link-card";
@@ -9,25 +13,76 @@ import { Loading } from "../shell/states";
 import { AnswerLink } from "../shell/ui";
 
 type Item = OwnWork["items"][number];
+/** One line, whether an app or an assistant put it there. */
+type Line = {
+  group: string;
+  groupLabel: string;
+  title: ReactNode;
+  link: string;
+  /** What kind of work it is, or who asks. */
+  work: ReactNode;
+  /** The name of the work, for a test. */
+  name: string;
+  due: { at: string; words: string } | null;
+};
 
-/** The pieces by app, in the order of the answer: the earliest due first. */
-function byApp(items: readonly Item[]) {
-  const apps = new Map<string, Item[]>();
-  for (const item of items) {
-    const own = apps.get(item.app);
-    if (own) own.push(item);
-    else apps.set(item.app, [item]);
-  }
-  return [...apps];
+const ofWork = (item: Item): Line => ({
+  group: item.app,
+  groupLabel: item.app_label,
+  title: item.title,
+  link: item.link,
+  work: item.label,
+  name: item.work,
+  due:
+    item.due === null ? null : { at: item.due, words: calendarDate(item.due) },
+});
+const ofRequest = (request: OwnRequest): Line => ({
+  group: request.in.name,
+  groupLabel: request.in.label,
+  title: (
+    <>
+      {request.label}
+      {request.key !== null && (
+        <>
+          {" "}
+          <bdi>{spelled(request.key)}</bdi>
+        </>
+      )}
+    </>
+  ),
+  link: `/requests/${request.id}`,
+  work: (
+    <>
+      Asked by <bdi>{nameOf(request.asked_by)}</bdi>
+    </>
+  ),
+  name: "request",
+  due: { at: request.expires_at, words: dueWords(request.expires_at) },
+});
+
+/**
+ * The lines by app, in the order they are given: what an assistant asked for ends within a
+ * day, so it stands first, and an app's work follows with the earliest due first.
+ */
+function byApp(lines: readonly Line[]) {
+  return [...Map.groupBy(lines, ({ group }) => group)];
 }
 
-function List({ work }: { work: OwnWork }) {
-  const all = work.counts.reduce((sum, { count }) => sum + count, 0);
+function List({
+  requests,
+  work,
+}: {
+  requests: readonly OwnRequest[];
+  work: OwnWork | undefined;
+}) {
+  const all = work?.counts.reduce((sum, { count }) => sum + count, 0) ?? 0;
+  const listed = work?.items.length ?? 0;
   return (
     <>
-      {all > work.items.length && (
+      {all > listed && (
         <p data-waiting-cut className="text-meta text-ink-secondary">
-          The first {work.items.length} of {all}, the earliest due first.
+          The first {listed} of {all}
+          {requests.length > 0 && " in your apps"}, the earliest due first.
         </p>
       )}
       <DataTable
@@ -39,9 +94,12 @@ function List({ work }: { work: OwnWork }) {
         ]}
         grouped
       >
-        {byApp(work.items).map(([app, items]) => (
-          <DataGroup key={app} label={items[0]?.app_label ?? app}>
-            {items.map((item, index) => (
+        {byApp([
+          ...requests.map(ofRequest),
+          ...(work?.items ?? []).map(ofWork),
+        ]).map(([app, lines]) => (
+          <DataGroup key={app} label={lines[0]?.groupLabel ?? app}>
+            {lines.map((line, index) => (
               <DataRow
                 // Two pieces may share a title and what they open.
                 key={index}
@@ -50,16 +108,16 @@ function List({ work }: { work: OwnWork }) {
                 cells={[
                   <AnswerLink
                     key="title"
-                    href={item.link}
-                    data-waiting={item.work}
+                    href={line.link}
+                    data-waiting={line.name}
                     className={`link ${LINK_CARD_TARGET}`}
                   >
-                    {item.title}
+                    {line.title}
                   </AnswerLink>,
-                  item.label,
-                  item.due !== null && (
-                    <time key="due" dateTime={item.due}>
-                      {calendarDate(item.due)}
+                  line.work,
+                  line.due !== null && (
+                    <time key="due" dateTime={line.due.at}>
+                      {line.due.words}
                     </time>
                   ),
                 ]}
@@ -73,31 +131,49 @@ function List({ work }: { work: OwnWork }) {
 }
 
 /**
- * What waits for the person in the project's apps, each piece a link to the
- * app's own screen. Absent when nothing waits, and nothing is asked for a
- * person who may open no app.
+ * What waits for the person: what their assistants ask them for, and the work in the
+ * project's apps, for a person who may open one. Undefined parts are not asked for.
  */
-export function Waiting() {
+export function useWaiting(wanted: boolean) {
   const apps = useQuery(shellQuery).data?.apps ?? [];
-  const work = useOwnWork(apps.length > 0);
-  if (work === undefined) return null;
-  const { data, error } = work;
-  if (error === null && data?.items.length === 0) return null;
+  const work = useOwnWork(wanted && apps.length > 0);
+  const requests = useOwnRequests(wanted);
+  return {
+    work,
+    requests,
+    some:
+      (work?.data?.items.length ?? 0) > 0 ||
+      (requests?.data?.requests.length ?? 0) > 0,
+  };
+}
+
+/** Each piece is a link to where it is answered. Absent when nothing waits. */
+export function Waiting({
+  work,
+  requests,
+  some,
+}: ReturnType<typeof useWaiting>) {
+  const asked = [work, requests].filter((each) => each !== undefined);
+  const failed = asked.filter(({ error }) => error !== null);
+  // An app's work alone says that it is read: most people have no assistant that asks.
+  const reading = work?.error === null && work.data === undefined;
+  if (!some && failed.length === 0 && !reading) return null;
   return (
     <section data-inbox-waiting className="mt-6 flex min-w-0 flex-col gap-2">
       <h2 className="section-title">Waiting for you</h2>
-      {error !== null && (
+      {failed.map((query, index) => (
         <BlockFailure
-          error={error}
+          key={index}
+          error={query.error}
           retry={() => {
-            void work.refetch();
+            void query.refetch();
           }}
         />
+      ))}
+      {reading && <Loading what="what waits for you" />}
+      {some && (
+        <List requests={requests?.data?.requests ?? []} work={work?.data} />
       )}
-      {error === null && data === undefined && (
-        <Loading what="what waits for you" />
-      )}
-      {data !== undefined && data.items.length > 0 && <List work={data} />}
     </section>
   );
 }

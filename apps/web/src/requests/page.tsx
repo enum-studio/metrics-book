@@ -121,7 +121,10 @@ const columnRows = (
   columns.map((column) => [
     column.label ?? inWords(column.name),
     column.was === undefined ? (
-      shown(column)
+      // Several lines, such as the products of an order, stand right as one does.
+      <span key={column.name} className="[&_bdi]:text-right">
+        {shown(column)}
+      </span>
     ) : (
       <>
         <strong className="block font-semibold">{shown(column)}</strong>
@@ -203,7 +206,7 @@ function Written({
     <section
       key={name}
       data-request-written={name}
-      className="flex flex-col gap-1 rounded-card bg-sunken px-3 py-2.5"
+      className="flex flex-col gap-1 rounded-control bg-sunken px-3 py-2.5"
     >
       <h2 className={HEADING}>
         {sentence(name)}

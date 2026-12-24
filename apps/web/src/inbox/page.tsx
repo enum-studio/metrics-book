@@ -17,7 +17,7 @@ import { choiceWords, readable, sentence } from "../shell/text";
 import { AnswerLink } from "../shell/ui";
 import { inboxQuery, type Undelivered } from "./data";
 import { NotDelivered } from "./not-delivered";
-import { Waiting } from "./waiting";
+import { useWaiting, Waiting } from "./waiting";
 import { useNameOf } from "../pages/value-names";
 
 type Notification =
@@ -392,6 +392,8 @@ export default function Alerts() {
   const { cursor } = getRouteApi("/shell/notree/inbox").useSearch();
   const client = useQueryClient();
   const query = useQuery(inboxQuery(cursor));
+  // Older alerts are a page of their own, without what waits.
+  const waiting = useWaiting(cursor === undefined);
   const mark = useMutation({
     mutationFn: (id: string | null) =>
       id === null
@@ -471,16 +473,18 @@ export default function Alerts() {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-80">
           <h1 className="page-title">Alerts</h1>
           <p className="page-note">
-            What fired for you, newest first. Your rules and how alerts reach
-            you are in Settings.
+            {waiting.some
+              ? "What waits for you, then what fired, newest first."
+              : "What fired for you, newest first."}{" "}
+            Your rules and how alerts reach you are in Settings.
           </p>
         </div>
         <PageActions actions={actions} />
       </div>
-      {cursor === undefined && <Waiting />}
+      {cursor === undefined && <Waiting {...waiting} />}
       {query.error && <BlockFailure error={query.error} />}
       {mark.error && <BlockFailure error={mark.error} />}
       {query.isPending && <Loading what="alerts" />}

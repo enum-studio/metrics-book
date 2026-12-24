@@ -8,6 +8,7 @@ import {
 } from "../admin/data";
 import { ConfirmButton, Refused, Result } from "../admin/ui";
 import { EmptyState, ErrorState } from "../shell/states";
+import { AnswerLink } from "../shell/ui";
 import { LEVELS } from "./assistant-levels";
 import { SCOPE_LABELS } from "./grants";
 
@@ -110,12 +111,34 @@ const OUTCOMES: Readonly<Record<Did["outcome"], string | null>> = {
   failed: "Did not work",
 };
 
-function DidLast({ what, where, outcome, at }: Did) {
+/** How what it asked for stands, in the person's own words. */
+const ASKED: Readonly<Record<NonNullable<Did["request"]>["state"], string>> = {
+  waiting: "Waiting for you",
+  approved: "You approved",
+  declined: "You declined",
+  expired: "Not answered in time",
+  gone: "Ended with its connection",
+};
+
+function DidLast({ what, where, outcome, at, request }: Did) {
   const below = [where, OUTCOMES[outcome]].filter((each) => each !== null);
   return (
     <li className="flex min-h-12 items-center justify-between gap-4 border-b border-border py-2">
       <span className="min-w-0 [overflow-wrap:anywhere]">
         <span className="block text-ink">{what}</span>
+        {request !== undefined &&
+          (request.state === "waiting" ? (
+            <AnswerLink
+              href={`/requests/${request.id}`}
+              className="link block text-meta"
+            >
+              {ASKED.waiting}
+            </AnswerLink>
+          ) : (
+            <span className="block text-meta text-ink-secondary">
+              {ASKED[request.state]}
+            </span>
+          ))}
         {below.length > 0 && (
           <span className="block text-meta text-ink-secondary">
             {below.join(" · ")}

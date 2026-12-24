@@ -1,6 +1,7 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api, read } from "../api/client";
 import type { operations } from "../api/schema";
+import { useOwnRequests } from "../requests/data";
 
 /** A message of an alert that did not arrive, with the reason in words. */
 export type Undelivered = NonNullable<
@@ -47,6 +48,19 @@ export const alertNotificationsQuery = (rule: string, period: string) =>
     },
     staleTime: 30_000,
   });
+
+/**
+ * What the bell counts: the unread alerts, and what an assistant asks for until it is
+ * answered or over, whether or not it was read.
+ */
+export function useAlertsCount(wanted = true) {
+  // Only ever turned off here: whether a query runs at all is the client's say.
+  const unread =
+    useQuery({ ...inboxCountQuery(), ...(!wanted && { enabled: false }) }).data
+      ?.unread_count ?? 0;
+  const waiting = useOwnRequests(wanted)?.data?.requests.length ?? 0;
+  return { unread, waiting, all: unread + waiting };
+}
 
 export const inboxCountQuery = () =>
   queryOptions({

@@ -23,7 +23,7 @@ import { isAppEntry } from "../apps/contract";
 import { useOwnWork, workCounts } from "../apps/work";
 import { metricQuery } from "../catalog/values/queries";
 import { guidesOf } from "../guides/types";
-import { inboxCountQuery } from "../inbox/data";
+import { useAlertsCount } from "../inbox/data";
 import { badgeQuery, type Badge, type Shell } from "../pages/data";
 import {
   saveRailPreference,
@@ -218,10 +218,7 @@ function useCounts(
         : [...named.values()].map((badge) => badgeQuery(badge, filters)),
   });
   const metrics = useQueries({ queries: names.map(metricQuery) });
-  // Only ever turned off here: whether a query runs at all is the client's say.
-  const unread =
-    useQuery({ ...inboxCountQuery(), ...(!alerts && { enabled: false }) }).data
-      ?.unread_count ?? 0;
+  const behindBell = useAlertsCount(alerts);
   const appEntries =
     nav.compact || nav.panel?.replaces_entries === true
       ? []
@@ -265,12 +262,12 @@ function useCounts(
       says: metric.data.label ?? sentence(badge.metric),
     };
   }
-  if (alerts && unread > 0)
+  if (alerts && behindBell.all > 0)
     counts["alerts"] = {
-      value: unread,
-      short: unread > 99 ? "99+" : String(unread),
-      full: String(unread),
-      says: WORDS.alertsUnread(unread),
+      value: behindBell.all,
+      short: behindBell.all > 99 ? "99+" : String(behindBell.all),
+      full: String(behindBell.all),
+      says: WORDS.alertsUnread(behindBell.unread, behindBell.waiting),
     };
   return counts;
 }

@@ -205,3 +205,41 @@ it("says when in UTC, near days by name", () => {
   expect(whenDone("2026-12-18T15:40:00.000Z", now)).toBe("18 Dec 15:40");
   expect(whenDone("2025-12-18T15:40:00.000Z", now)).toBe("18 Dec 2025 15:40");
 });
+
+it("says how what it asked for stands, with a link to what still waits", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const asked = (key: string, state: "waiting" | "declined") => ({
+    what: `Asked to approve purchase order ${key}`,
+    where: null,
+    outcome: "ok" as const,
+    at: `2026-12-24T1${state === "waiting" ? "4" : "2"}:02:00.000Z`,
+    request: { id, state },
+  });
+  const client = new QueryClient();
+  client.setQueryData(connectionsQuery(true).queryKey, {
+    connections: [
+      {
+        ...claude,
+        recent: [asked("PO-1042", "waiting"), asked("PO-1038", "declined")],
+      },
+    ],
+    service_account_credentials: [],
+    truncated: false,
+  });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <OwnAssistants />
+      </QueryClientProvider>,
+    );
+    await Promise.resolve();
+  });
+  const link = container.querySelector(`a[href="/requests/${id}"]`);
+  expect(link?.textContent).toBe("Waiting for you");
+  expect(container.textContent).toContain(
+    "Asked to approve purchase order PO-1042Waiting for you",
+  );
+  expect(container.textContent).toContain(
+    "Asked to approve purchase order PO-1038You declined",
+  );
+});

@@ -22,10 +22,10 @@ export const requestsQuery = queryOptions({
 });
 
 /** What waits for the person's answer, or undefined where nobody can answer: a guest, a view as someone else. */
-export function useOwnRequests() {
+export function useOwnRequests(wanted = true) {
   const person = usePerson();
   const viewing = useViewing();
-  const reads = person && viewing.data === null;
+  const reads = wanted && person && viewing.data === null;
   // Only ever turned off here: whether a query runs at all is the client's say.
   const query = useQuery({
     ...requestsQuery,

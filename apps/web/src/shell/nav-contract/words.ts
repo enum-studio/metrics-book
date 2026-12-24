@@ -7,7 +7,12 @@ export const WORDS = {
   brandHome: (name: string) => `${name} home`,
   search: "Search",
   alerts: "Alerts",
-  alertsUnread: (unread: number) => `Alerts, ${String(unread)} unread`,
+  alertsUnread: (unread: number, waiting = 0) =>
+    [
+      "Alerts",
+      ...(unread > 0 ? [`${String(unread)} unread`] : []),
+      ...(waiting > 0 ? [`${String(waiting)} waiting for you`] : []),
+    ].join(", "),
   help: "Help for this page",
   resources: "Resources",
   guides: "Guides",

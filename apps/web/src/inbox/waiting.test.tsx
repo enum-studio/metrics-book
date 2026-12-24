@@ -6,7 +6,8 @@ import { type OwnWork, workQuery } from "../apps/work";
 import { shellQuery, type Shell } from "../pages/data";
 import { close, openAt, SHELL } from "../pages/test-open";
 import { viewingQuery } from "../shell/viewing";
-import { inboxQuery } from "./data";
+import { type OwnRequest, requestsQuery } from "../requests/data";
+import { inboxCountQuery, inboxQuery } from "./data";
 
 afterEach(close);
 
@@ -171,4 +172,78 @@ it("is absent without an app, on older alerts and while viewing as someone else"
     client.setQueryData(viewingQuery.queryKey, "ended");
   });
   expect(waiting()).toBeNull();
+});
+
+const REQUEST: OwnRequest = {
+  id: "11111111-1111-4111-8111-111111111111",
+  label: "Approve purchase order",
+  key: "PO-1042",
+  asked_by: {
+    name: "Claude",
+    kind: "assistant",
+    host: "claude.ai",
+    not_checked: false,
+  },
+  expires_at: "2026-11-25T10:02:00.000Z",
+  in: { name: "purchasing", label: "Purchasing" },
+};
+const note = () => document.querySelector("main .page-note")?.textContent;
+
+it("holds what an assistant asks for beside the work of its app, first and due by the hour", async () => {
+  await openInbox((client) => {
+    client.setQueryData(workQuery.queryKey, WORK);
+    client.setQueryData(requestsQuery.queryKey, { requests: [REQUEST] });
+    client.setQueryData(inboxCountQuery().queryKey, { unread_count: 2 });
+  });
+  const [purchasing] = [...(waiting()?.querySelectorAll("tbody") ?? [])];
+  const [first] = [...(purchasing?.querySelectorAll("a") ?? [])];
+  expect([first?.textContent, first?.getAttribute("href")]).toEqual([
+    "Approve purchase order PO-1042",
+    `/requests/${REQUEST.id}`,
+  ]);
+  expect(purchasing?.querySelectorAll("a")).toHaveLength(3);
+  const row = first?.closest("tr")?.textContent;
+  expect(row).toContain("Asked by Claude");
+  expect(row).toMatch(/Tomorrow \d\d:02/u);
+  expect(note()).toBe(
+    "What waits for you, then what fired, newest first. Your rules and how alerts reach you are in Settings.",
+  );
+  // One number behind the bell: what is unread, and what waits for an answer.
+  const bell = document.querySelector("[data-alerts-bell]");
+  expect(bell?.querySelector("[data-inbox-count]")?.textContent).toBe("3");
+  expect(bell?.getAttribute("aria-label")).toBe(
+    "Alerts, 2 unread, 1 waiting for you",
+  );
+});
+
+it("holds it for a person without an app too, and says today's words where nothing waits", async () => {
+  await openInbox((client) => {
+    client.setQueryData(requestsQuery.queryKey, { requests: [REQUEST] });
+  }, SHELL);
+  expect(waiting()?.querySelectorAll("a")).toHaveLength(1);
+  close();
+  await openInbox((client) => {
+    client.setQueryData(requestsQuery.queryKey, { requests: [] });
+    client.setQueryData(inboxCountQuery().queryKey, { unread_count: 0 });
+  }, SHELL);
+  expect(waiting()).toBeNull();
+  expect(note()).toBe(
+    "What fired for you, newest first. Your rules and how alerts reach you are in Settings.",
+  );
+  expect(document.querySelector("[data-inbox-count]")).toBeNull();
+});
+
+it("names a key and a client by the marks that are in them", async () => {
+  await openInbox((client) => {
+    client.setQueryData(requestsQuery.queryKey, {
+      requests: [
+        {
+          ...REQUEST,
+          key: "PO\u202E1",
+          asked_by: { ...REQUEST.asked_by, name: "Cla\u202Eude" },
+        },
+      ],
+    });
+  }, SHELL);
+  expect(waiting()?.textContent).not.toContain("\u202E");
 });
