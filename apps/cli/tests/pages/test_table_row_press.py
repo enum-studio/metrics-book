@@ -164,7 +164,7 @@ def test_the_build_refuses_it_too(project: Path) -> None:
 
 
 FIELDS = [
-    {"name": "text", "type": "text"},
+    {"name": "text", "type": "text", "max": 500},
     {"name": "size", "type": "number"},
     {"name": "done", "type": "bool"},
 ]

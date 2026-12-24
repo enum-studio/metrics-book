@@ -1020,7 +1020,7 @@ refusal has a code, the value, the rule and a suggestion.
 | `apps.open_key` | that entry's path has no `{key}` | refused |
 | `apps.open_conflict` | a table's `open` beside `link`, `filter`, `draw` or a list of rows | refused |
 | `pages.app_open` | an HTML report writes `open` | refused |
-| `pages.app_action` | an action on an app's operation stands anywhere but on a table whose rows are the operation's `entity` | refused, with where it works |
+| `pages.app_action` | an action on an app's operation stands anywhere but on a table whose rows are the operation's `entity`, or the table's `fill` cannot give one of its fields | refused, with where it works or the fix |
 | `apps.secret_missing` | the secret of a feed, or the signing key of an operation, is not in `secrets.yml` | refused |
 | `apps.masked_filter` | a read has a tagged column as key, filter or sort without `unmask` | refused |
 | `apps.feed_untagged_personal` | a column that reads like personal data has no tag | refused |
