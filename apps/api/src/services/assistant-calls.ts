@@ -328,6 +328,11 @@ export function createAssistantCalls(deps: {
     tool: AssistantTool & { kind: "action" },
     { [ROW_KEY]: key, ...fields }: Record<string, unknown>,
   ) {
+    // The person may have switched it off since the call was opened. What keeps the
+    // request asks this too (assistant-requests.ts).
+    const grant = grantOf(principal);
+    if (grant === null || !chosen(await choicesOf(pool, grant), tool))
+      throw noLonger(tool.about);
     const { status, request, repeated } = await actions.run(
       principal,
       requestId,

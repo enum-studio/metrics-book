@@ -363,6 +363,22 @@ const add = (cookie: string, list: string, name = adding.name) =>
   press(cookie, name, { fields: { list } });
 const person = (markets = ["DK"], ...roles: string[]) =>
   signIn(built, ["buyer", "viewer", ...roles], { markets });
+/** What the sender writes down of a read that went well: without it no answer counts. */
+const READ_WELL = {
+  status: "done",
+  cause: null,
+  message: null,
+  error: null,
+  calls: [
+    {
+      operation: "shop.read",
+      status: 200,
+      ms: 1,
+      write: false,
+      started: true,
+    },
+  ],
+};
 /** The read is run and the sender's part is played: it ends with these rows. */
 async function fetched(
   cookie: string,
@@ -378,10 +394,11 @@ async function fetched(
     [id],
   );
   await database.consumer.query(
-    "select public.action_send_finish($1,'done',null,$2::jsonb,'{}'::jsonb)",
+    "select public.action_send_finish($1,'done',null,$2::jsonb,$3::jsonb)",
     [
       id,
       JSON.stringify({ lists: ids.map((each) => ({ id: each, title: each })) }),
+      JSON.stringify(READ_WELL),
     ],
   );
   return id;
