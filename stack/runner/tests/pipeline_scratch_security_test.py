@@ -56,9 +56,12 @@ def test_a_moved_scratch_root_stops_the_load_and_deletes_nothing_outside_it(
             raise RuntimeError("step failed")
 
     job = SimpleNamespace(
+        args={},
         project=load_project(project),
         warehouse=SimpleNamespace(
-            clear_stale_build=lambda: None, refuse_unsafe_build_file=lambda: None
+            clear_stale_build=lambda: None,
+            refuse_unsafe_build_file=lambda: None,
+            prepare_load=lambda _: None,
         ),
         record_step=lambda name, kind, **_: recorded.append((name, kind)),
         run_watched_step=run_watched_step,
@@ -95,9 +98,12 @@ def test_a_load_clears_a_killed_builds_folders_before_it_checks_the_floor(
         return cast(
             JobContext,
             SimpleNamespace(
+                args={},
                 project=load_project(project),
                 warehouse=SimpleNamespace(
-                    clear_stale_build=clear, refuse_unsafe_build_file=lambda: None
+                    clear_stale_build=clear,
+                    refuse_unsafe_build_file=lambda: None,
+                    prepare_load=lambda _: None,
                 ),
                 record_step=lambda *_, **__: None,
                 run_watched_step=run_watched_step,
