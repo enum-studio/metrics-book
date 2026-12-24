@@ -191,7 +191,7 @@ account runs what its roles allow, as today.
 |---|---|
 | `mb assistants show [--role buyer]` | every tool a role's assistant gets, with its level, and which of the four answers holds the rest back |
 | `mb assistants can approve_order --as buyer@example.com` | one case, with the reason |
-| `mb assistants try purchasing` | on a development stack: lists the tools as a client sees them and calls each with sample values |
+| `mb assistants try purchasing` | on a development stack: lists the tools as a client sees them and calls each with sample values; one that asks for a change only with `--changes`, since a development stack runs it at once |
 | `mb apps new` | writes the app's file with `assistants:` explained and left out |
 | `mb verify` | says in a pull request which roles' assistants gain or lose which tool |
 

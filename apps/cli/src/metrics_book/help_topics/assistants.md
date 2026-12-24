@@ -73,6 +73,11 @@ An administrator reads which of them says no with `mb assistants show --role sup
 every tool, and `mb assistants can find_order --as person@example.com`, for one person and
 each assistant they connected. Both only read. Your own rights stay `mb actions list`.
 
+On your own development stack, `mb assistants try purchasing` connects an assistant of a dev person
+the way a client does, lists the tools of that app as the client sees them and calls each. An
+action gets the values of its first test, and any other tool made-up ones. A tool that asks for a
+change is only listed, since a development stack changes things at once: `--changes` calls it too.
+
 A connection needs the scope `apps:use`, which a client asks for when a person connects it.
 One that was connected before has no tools of the project until it is connected again.
 

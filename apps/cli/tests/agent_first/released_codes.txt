@@ -233,6 +233,7 @@ assistants.policies_outdated
 assistants.run_not_allowed
 assistants.sends_out
 assistants.tool_unknown
+assistants.try_failed
 auth.config
 auth.denied
 auth.expired

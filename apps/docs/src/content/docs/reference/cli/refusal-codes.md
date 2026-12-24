@@ -162,6 +162,7 @@ and add a line under Changes. Do not delete the row.
 | `assistants.run_not_allowed` | current |
 | `assistants.sends_out` | current |
 | `assistants.tool_unknown` | current |
+| `assistants.try_failed` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
@@ -2126,3 +2127,5 @@ Metric reading metadata refuses these forms:
 - 2026-12-24: `actions.not_approved` added. `mb actions run` and `mb budgets set` answer it
   where the person did not approve the change in their browser, and `value` says whether it was
   `declined`, `expired` or `gone`. Nothing was changed.
+- 2026-12-24: `assistants.try_failed` added. `mb assistants try` answers it for a tool that
+  refused its call, and for a person whose assistant gets none of the tools.
