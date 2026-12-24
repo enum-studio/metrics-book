@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { paths } from "./schema";
 
 export type Account =
@@ -9,6 +9,15 @@ export const accountQueryReference = queryOptions<Account>({
   queryKey: ["me"],
   staleTime: Infinity,
 });
+
+/**
+ * The person on this screen as `kind:id`, to ask a download's answer against.
+ * From the cache only: the shell asks for the account.
+ */
+export function usePersonOnScreen() {
+  const { data } = useQuery({ ...accountQueryReference, enabled: false });
+  return data && `${data.kind}:${data.id}`;
+}
 
 /** Whom a browser views as, observed without bundling the shell's request. */
 export const viewingQueryReference = queryOptions({

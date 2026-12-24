@@ -171,3 +171,47 @@ it("names a column whose values came masked and never says how", async () => {
   ]);
   expect(JSON.stringify(answer)).not.toContain("sha256");
 });
+
+it.each([
+  { person: "person:viewer", reader: "person:viewer:1", kept: true },
+  // A stack open to everyone exports as anonymous.
+  {
+    person: "anonymous:anonymous",
+    reader: "anonymous:anonymous:1",
+    kept: true,
+  },
+  { person: "person:viewer", reader: "person:other:1", kept: false },
+  { person: "person:viewer", reader: undefined, kept: false },
+])(
+  "exports to $person a file read for $reader: $kept",
+  async ({ person, reader, kept }) => {
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: { ...emptyAnswer, result_id: "stored", total_rows: 0 },
+      error: undefined,
+      response: new Response("{}", { status: 200 }),
+    });
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: new Response("value\n1\n").body as never,
+      error: undefined,
+      response: new Response("", {
+        headers: reader === undefined ? {} : { "x-answered-for": reader },
+      }),
+    });
+    const made = vi.fn(() => "blob:result");
+    URL.createObjectURL = made;
+    URL.revokeObjectURL = () => undefined;
+    const backend = createBackend(undefined, () => person);
+    if (backend.exportQuery === undefined) throw new Error("No export.");
+    const outcome: unknown = await backend
+      .exportQuery(
+        { ...pagedRequest({ page: 1, pageSize: 10 }), format: "csv" },
+        new AbortController().signal,
+      )
+      .catch((error: unknown) => error);
+    expect(made).toHaveBeenCalledTimes(kept ? 1 : 0);
+    if (!kept)
+      expect((outcome as Error).message).toContain(
+        "not read for the person on this screen",
+      );
+  },
+);

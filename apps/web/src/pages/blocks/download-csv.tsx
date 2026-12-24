@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useState } from "react";
 import { materializePageCsv, type PageCsv } from "../page-csv";
 import { PageDefinition } from "../definition-context";
-import { saveFile } from "./block-image";
+import { saveFile } from "../../shell/save-file";
 import { DownloadMenu } from "./download-menu";
 
 /** A block offers its CSV unless it or its page says `csv: false`. */

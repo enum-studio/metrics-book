@@ -27,7 +27,10 @@ it.each(["core.submitQuery", "core.fieldSuggestions", "export.query"])(
   async (name) => {
     const requests: unknown[] = [];
     transport.mockImplementation(async (request: Request) => {
-      if (request.method === "GET") return new Response("value\n1\n");
+      if (request.method === "GET")
+        return new Response("value\n1\n", {
+          headers: { "x-answered-for": "person:viewer:1" },
+        });
       requests.push(await request.json());
       return Response.json({
         columns: [],
@@ -135,7 +138,10 @@ it.each(["core.submitQuery", "core.fieldSuggestions", "export.query"])(
   async (name) => {
     const asked: unknown[] = [];
     transport.mockImplementation(async (request: Request) => {
-      if (request.method === "GET") return new Response("value\n1\n");
+      if (request.method === "GET")
+        return new Response("value\n1\n", {
+          headers: { "x-answered-for": "person:viewer:1" },
+        });
       asked.push(await request.json());
       return Response.json({
         columns: [],

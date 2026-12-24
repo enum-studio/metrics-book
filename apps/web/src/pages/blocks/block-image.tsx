@@ -6,10 +6,11 @@ import {
 } from "@metrics-book/charts/block-view";
 import { createContext, useContext, type ReactNode } from "react";
 import { api, read } from "../../api/client";
+import { readFor } from "../../api/reader";
 import type { operations } from "../../api/schema";
 import type { Theme } from "../../shell/theme";
 import type { Page } from "../data";
-import { exportResult, readFor } from "../export-menu";
+import { exportResult } from "../export-menu";
 import { inFormat } from "../export-formats";
 import type { FilterSearch } from "../filters";
 
@@ -195,17 +196,4 @@ export async function blockPicture(
     );
   }
   return result.file;
-}
-
-/** A file's name from a title, which may hold what no file name does. */
-export const fileName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, " ");
-
-/** Saves a file under a name made safe for every system. */
-export function saveFile(file: Blob, name: string) {
-  const url = URL.createObjectURL(file);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName(name);
-  anchor.click();
-  URL.revokeObjectURL(url);
 }

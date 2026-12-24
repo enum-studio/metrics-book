@@ -24,8 +24,8 @@ import {
   PicturedBlock,
   pictureBox,
   pictureWidth,
-  saveFile,
 } from "./block-image";
+import { saveFile } from "../../shell/save-file";
 
 /** What the menu's CSV item does: write or fetch the file, or follow its link. */
 export type CsvChoice =
