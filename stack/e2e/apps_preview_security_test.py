@@ -214,7 +214,7 @@ def tries_webrtc(image: str, *, locked: bool, extra: list[str]) -> Tried:
         "--rm",
         f"--name={container_name()}_webrtc_{uuid4().hex}",
         "--init",
-        "--pids-limit=256",
+        "--pids-limit=1024",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--env=HOME=/tmp",
