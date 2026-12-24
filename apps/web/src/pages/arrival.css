@@ -2,5 +2,5 @@
 [data-block][data-arrived] {
   outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
   outline-offset: 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
