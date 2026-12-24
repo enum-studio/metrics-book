@@ -2,19 +2,23 @@
 
 import random
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from .history import (
+    ANCHOR,
     COUNTRIES,
     COUNTRY_WEIGHTS,
-    HISTORY_DAYS,
-    PRICE_RISE_OFFSET,
-    STOCK_OUT_DAYS,
-    STOCK_OUT_OFFSET,
-    History,
+    PRICE_RISE,
+    at,
     money,
+    stock_out,
 )
+
+# Products are launched up to this day and discontinued up to the next year's end.
+LAST_LAUNCH = date(2026, 6, 30)
+LAST_DISCONTINUED = date(2026, 9, 30)
+DISCONTINUED_SHARE = 0.22
 
 # subcategory: (products, lowest and highest list price in whole EUR incl VAT)
 CATEGORIES: dict[str, dict[str, tuple[int, int, int]]] = {
@@ -128,12 +132,26 @@ class Product:
     category: str
     subcategory: str
     brand: str
-    created_day: int  # negative when the product predates the history
+    created: date
     created_at: datetime
-    updated_at: datetime
-    discontinued_day: int | None
+    discontinued: date | None
     in_stores: bool
     variants: list["Variant"] = field(default_factory=list)
+
+    def listed(self, day: date) -> bool:
+        return self.created <= day and (
+            self.discontinued is None or day < self.discontinued
+        )
+
+    def updated_at(self, end: date) -> datetime:
+        """The last change on or before the end date: the price rise of a
+        footwear product listed before it, or its discontinuation."""
+        updated = self.created_at
+        if self.category == "footwear" and self.created < PRICE_RISE <= end:
+            updated = at(PRICE_RISE, 6 * 3600)
+        if self.discontinued is not None and self.discontinued <= end:
+            updated = at(self.discontinued, 6 * 3600)
+        return updated
 
 
 @dataclass(slots=True, eq=False)
@@ -144,19 +162,24 @@ class Variant:
     size: str | None
     color: str
     base_price: int  # cents incl VAT; for footwear, the price before the rise
-    price: int  # current list price, cents incl VAT
+    price: int  # list price after the rise, cents incl VAT
     unit_cost: int  # cents excl VAT
     weight: float
-    blocked: range = range(0)  # days it cannot sell: the best seller's stock-out
+    hero: bool = False  # the best seller, out of stock every September
+    # Whether the online warehouse and the stores' stock carry it (inventory.py).
+    carried: tuple[bool, bool] = (True, True)
 
-    def sellable(self, day: int, store: bool) -> bool:
+    def sellable(self, day: date, store: bool) -> bool:
         product = self.product
         return (
-            product.created_day <= day
-            and (product.discontinued_day is None or day < product.discontinued_day)
+            product.listed(day)
             and (product.in_stores or not store)
-            and day not in self.blocked
+            and self.carried[store]
+            and not (self.hero and day.toordinal() in stock_out(day.year))
         )
+
+    def list_price(self, day: date) -> int:
+        return self.price if day >= PRICE_RISE else self.base_price
 
 
 @dataclass(slots=True)
@@ -164,10 +187,6 @@ class Catalog:
     products: list[Product]
     variants: list[Variant]
     hero: Variant
-    rise_day: int
-
-    def list_price(self, variant: Variant, day: int) -> int:
-        return variant.price if day >= self.rise_day else variant.base_price
 
 
 @dataclass(slots=True, eq=False)
@@ -177,12 +196,12 @@ class Customer:
     country_code: str
     accepts_marketing: bool
     repeater: bool
-    orders: int = 0
-    last_order_at: datetime | None = None
+    # The days of the orders after the first, planned when the customer is made.
+    returns_on: list[date] = field(default_factory=list)
 
 
-def build_catalog(history: History, rng: random.Random) -> Catalog:
-    rise_day = history.day_of_offset(PRICE_RISE_OFFSET)
+def build_catalog(rng: random.Random) -> Catalog:
+    """The same catalog for every run: dates are calendar dates."""
     products: list[Product] = []
     hero_product: Product | None = None
     for category, subcategories in CATEGORIES.items():
@@ -194,14 +213,14 @@ def build_catalog(history: History, rng: random.Random) -> Catalog:
             brand = rng.choice(BRANDS)
             title = f"{brand} {rng.choice(MATERIALS)} {rng.choice(NOUNS[subcategory])}"
             number = len(products) + 1
-            product = _product(history, rng, number, category, subcategory, is_hero)
+            product = _product(rng, number, category, subcategory, is_hero)
             product.brand, product.title = brand, title
             products.append(product)
             hero_product = product if is_hero else hero_product
             _, low, high = subcategories[subcategory]
             base = rng.randint(low, high) * 100 - 5
             price = round(base * FOOTWEAR_RISE) if category == "footwear" else base
-            if product.created_day >= rise_day:
+            if product.created >= PRICE_RISE:
                 base = price
             cost = round(price / 1.25 * rng.uniform(0.32, 0.45))
             popularity = 1.0 if is_hero else 1 / (rank + 1) ** 0.9
@@ -220,9 +239,7 @@ def build_catalog(history: History, rng: random.Random) -> Catalog:
                         weight=popularity * size_weight * (0.6, 0.4)[color_rank],
                     )
                     product.variants.append(variant)
-    gift_card = _product(
-        history, rng, len(products) + 1, "gift_card", "gift_card", True
-    )
+    gift_card = _product(rng, len(products) + 1, "gift_card", "gift_card", True)
     gift_card.brand, gift_card.title = BRANDS[0], "Gift card"
     products.append(gift_card)
     for eur in GIFT_CARD_EUR:
@@ -237,9 +254,8 @@ def build_catalog(history: History, rng: random.Random) -> Catalog:
     assert hero_product is not None
     hero = next(v for v in hero_product.variants if v.size == "M")
     hero.weight *= HERO_BOOST
-    stock_out = history.day_of_offset(STOCK_OUT_OFFSET)
-    hero.blocked = range(stock_out, stock_out + STOCK_OUT_DAYS)
-    return Catalog(products, variants, hero, rise_day)
+    hero.hero = True
+    return Catalog(products, variants, hero)
 
 
 def _colors(rng: random.Random, category: str) -> list[str]:
@@ -259,29 +275,27 @@ def _sizes(category: str) -> dict[str | None, float]:
 
 
 def _product(
-    history: History,
     rng: random.Random,
     number: int,
     category: str,
     subcategory: str,
     always_listed: bool,
 ) -> Product:
-    """A product's life: listed before or during the history, maybe discontinued."""
+    """A product's life: listed before ANCHOR or after it, maybe discontinued."""
     if always_listed or rng.random() < 0.7:
-        created_day = -rng.randint(30, 900)
+        created = ANCHOR - timedelta(days=rng.randint(30, 900))
     else:
-        created_day = rng.randint(0, HISTORY_DAYS - 60)
-    discontinued_day = None
-    first_possible = max(created_day, 0) + 120
-    if not always_listed and rng.random() < 0.12 and first_possible < HISTORY_DAYS:
-        discontinued_day = rng.randint(first_possible, HISTORY_DAYS - 1)
-    created_at = history.at(created_day, rng.randrange(7 * 3600, 16 * 3600))
-    updated_at = created_at
-    rise_day = history.day_of_offset(PRICE_RISE_OFFSET)
-    if category == "footwear" and created_day < rise_day:
-        updated_at = history.at(rise_day, 6 * 3600)
-    if discontinued_day is not None:
-        updated_at = history.at(discontinued_day, 6 * 3600)
+        created = ANCHOR + timedelta(days=rng.randint(0, (LAST_LAUNCH - ANCHOR).days))
+    discontinued = None
+    first_possible = max(created, ANCHOR) + timedelta(days=120)
+    if (
+        not always_listed
+        and rng.random() < DISCONTINUED_SHARE
+        and first_possible < LAST_DISCONTINUED
+    ):
+        span = (LAST_DISCONTINUED - first_possible).days
+        discontinued = first_possible + timedelta(days=rng.randint(0, span))
+    created_at = at(created, rng.randrange(7 * 3600, 16 * 3600))
     in_stores = category in ("apparel", "footwear", "home") and not always_listed
     return Product(
         product_id=f"prd_{number:04d}",
@@ -289,18 +303,16 @@ def _product(
         category=category,
         subcategory=subcategory,
         brand="",
-        created_day=created_day,
+        created=created,
         created_at=created_at,
-        updated_at=updated_at,
-        discontinued_day=discontinued_day,
+        discontinued=discontinued,
         in_stores=in_stores and rng.random() < 0.15,
     )
 
 
 def new_customer(
-    history: History,
     rng: random.Random,
-    number: int,
+    customer_id: str,
     first_order_at: datetime,
     in_store: bool,
     repeat_share: float,
@@ -314,7 +326,7 @@ def new_customer(
     else:
         country = rng.choices(COUNTRIES, COUNTRY_WEIGHTS)[0]
     return Customer(
-        customer_id=f"cus_{number:06d}",
+        customer_id=customer_id,
         created_at=created_at,
         country_code=country,
         accepts_marketing=accepts_marketing,
@@ -322,7 +334,7 @@ def new_customer(
     )
 
 
-def product_rows(catalog: Catalog) -> list[dict[str, Any]]:
+def product_rows(catalog: Catalog, end: date) -> list[dict[str, Any]]:
     return [
         {
             "product_id": p.product_id,
@@ -332,13 +344,14 @@ def product_rows(catalog: Catalog) -> list[dict[str, Any]]:
             "brand": p.brand,
             "is_gift_card": p.category == "gift_card",
             "created_at": p.created_at,
-            "updated_at": p.updated_at,
+            "updated_at": p.updated_at(end),
         }
         for p in catalog.products
+        if p.created <= end
     ]
 
 
-def variant_rows(catalog: Catalog) -> list[dict[str, Any]]:
+def variant_rows(catalog: Catalog, end: date) -> list[dict[str, Any]]:
     return [
         {
             "variant_id": v.variant_id,
@@ -346,25 +359,29 @@ def variant_rows(catalog: Catalog) -> list[dict[str, Any]]:
             "sku": v.sku,
             "size": v.size,
             "color": v.color,
-            "price": money(v.price),
+            "price": money(v.list_price(end)),
             "unit_cost": money(v.unit_cost),
-            "is_active": v.product.discontinued_day is None,
+            "is_active": v.product.discontinued is None or v.product.discontinued > end,
             "created_at": v.product.created_at,
-            "updated_at": v.product.updated_at,
+            "updated_at": v.product.updated_at(end),
         }
         for v in catalog.variants
+        if v.product.created <= end
     ]
 
 
-def customer_rows(customers: list[Customer]) -> list[dict[str, Any]]:
+def customer_rows(
+    customers: dict[Customer, datetime],
+) -> list[dict[str, Any]]:
+    """Every customer an order of the window names, with its last order there."""
     return [
         {
             "customer_id": c.customer_id,
             "created_at": c.created_at,
-            "updated_at": c.last_order_at or c.created_at,
+            "updated_at": last_order_at,
             "email": f"customer_{int(c.customer_id.removeprefix('cus_'))}@example.com",
             "country_code": c.country_code,
             "accepts_marketing": c.accepts_marketing,
         }
-        for c in customers
+        for c, last_order_at in customers.items()
     ]

@@ -2,13 +2,12 @@
 counted from the generated rows the way the marts count them. It covers whole
 calendar years, so a period of any length inside them has a plan."""
 
-import random
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from .history import VAT_RATES, History
+from .history import VAT_RATES, History, stream
 
 type Rows = list[dict[str, Any]]
 
@@ -24,14 +23,15 @@ METRICS = (
 NET, ORDERS, PROFIT, SPEND, NEW = METRICS
 
 
-def budget(history: History, rng: random.Random, tables: dict[str, Rows]) -> Rows:
+def budget(history: History, seed: int, tables: dict[str, Rows]) -> Rows:
     """Every month from 1 January of the year before the last day's year to 31
-    December of the last day's year."""
+    December of the last day's year. A month's noise is its own."""
     actual = _actuals(tables)
     rows = []
     for n in range(24):
         month = _add_months(date(history.end.year - 1, 1, 1), n)
         last_year = actual[_add_months(month, -12)]
+        rng = stream(seed, "budget", month)
         for metric in METRICS:
             noise = rng.uniform(1 - NOISE, 1 + NOISE)
             places = Decimal(1 if metric in (ORDERS, NEW) else "0.01")

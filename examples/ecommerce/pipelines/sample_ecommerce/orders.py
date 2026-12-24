@@ -1,26 +1,30 @@
 """Orders and their lines: when they are placed, by whom, and what is in them.
 
-The day's order count comes from the demand curve. Returning customers take
-the slots first when they are due; new customers fill the rest. A returning
-customer's next order is due a gap of 18 to 50 "average days" later, counted
-on the demand curve, so repeat orders follow the seasons instead of crowding
-out new customers in a quiet month.
+A day's first orders, each by a new customer, follow the demand curve. Each
+new customer who comes back has their later orders planned on the day they
+arrive: gaps of 18 to 50 "average days", counted on the demand clock, so
+repeat orders follow the seasons. A day's orders are those first orders, the
+customers due back that day and a few test orders, and every draw about them
+comes from that day's own generators.
+
+Everything an order goes through is drawn whatever the run's end date; only
+what has happened by the end date is written out (order_rows).
 """
 
-import heapq
 import random
 from bisect import bisect_left, bisect_right
-from collections import Counter
-from collections.abc import Iterator
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from itertools import accumulate, count
+from itertools import accumulate
 from typing import Any
 
 from . import marketing
 from .catalog import CATEGORY_WEIGHTS, Catalog, Customer, Variant, new_customer
 from .history import (
-    HISTORY_DAYS,
+    ANCHOR,
+    CLOCK_UNITS,
+    CUSTOMER_LIFETIME_DAYS,
     ONLINE_CHANNEL_WEIGHTS,
     ONLINE_CHANNELS,
     ONLINE_HOURS,
@@ -28,18 +32,26 @@ from .history import (
     SUNDAY_MONDAY_EVENING_BOOST,
     VAT_RATES,
     History,
+    at,
     hour_seconds,
+    is_black_friday,
     money,
     poisson,
+    stream,
 )
 
-REPEAT_SHARE = 0.37
-CHURN = 0.14
+REPEAT_SHARE = 0.34
+CHURN = 0.147
 GAP = (18.0, 50.0, 28.0)  # low, high and mode, in average days
+# A new customer's share of the orders the curve expects; the customers coming
+# back bring the rest.
+NEW_SHARE = 0.305
 TEST_SHARE = 0.005
 TEST_CUSTOMERS = 4
 CANCEL_SHARE = 0.035  # of online orders, so about 3% of all orders
 CANCEL_REASONS = {"customer": 0.60, "fraud": 0.15, "inventory": 0.15, "other": 0.10}
+# A line of a larger online order that could not be picked and is refunded unsent.
+INVENTORY_CANCEL_SHARE = 0.012
 LINES_PER_ORDER = {1: 0.32, 2: 0.27, 3: 0.18, 4: 0.11, 5: 0.07, 6: 0.05}
 QUANTITIES = {1: 0.88, 2: 0.10, 3: 0.02}
 LOCATIONS = {"loc_cph": 0.50, "loc_aar": 0.30, "loc_sto": 0.20}
@@ -64,7 +76,7 @@ class Line:
     original_unit_price: int
     unit_price: int
     total_discount: int = 0
-    refunded: int = 0  # units refunded so far
+    refunded: int = 0  # units refunded, at any time
     fulfillable: bool = True
 
     @property
@@ -78,26 +90,31 @@ class Line:
 
 @dataclass(slots=True, eq=False)
 class Order:
+    """An order and, once service and after_sale have run, everything that
+    ever happens to it. order_rows writes what has happened by the end date."""
+
     order_id: str
     order_number: int
     customer: Customer
     created_at: datetime
-    day: int
+    day: date
     channel: str
     utm: tuple[str | None, str | None, str | None]
     country: str
     is_test: bool
-    updated_at: datetime
     cancelled_at: datetime | None = None
     cancel_reason: str | None = None
     lines: list[Line] = field(default_factory=list)
     codes: list[tuple[str, int, str]] = field(default_factory=list)
     shipping: int = 0
     paid_in_cash: bool = False
-    financial_status: str = "paid"
-    fulfillment_status: str = "unfulfilled"
     location_id: str | None = None
+    city: str = ""
+    city_centre: tuple[float, float] = (0.0, 0.0)
     identified: bool = True
+    # When each parcel ships, and each refund with the units of each line on it.
+    shipped_at: list[datetime] = field(default_factory=list)
+    refunds: list[tuple[datetime, list[tuple[Line, int]]]] = field(default_factory=list)
 
     @property
     def vat_rate(self) -> float:
@@ -127,14 +144,16 @@ class _Picker:
             pool = [
                 v
                 for v in catalog.variants
-                if v.product.category == category and (v.product.in_stores or not store)
+                if v.product.category == category
+                and (v.product.in_stores or not store)
+                and v.carried[store]
             ]
             if pool:
                 self.pools[category] = (pool, list(accumulate(v.weight for v in pool)))
         self.categories = list(self.pools)
         self.weights = [CATEGORY_WEIGHTS[c] for c in self.categories]
 
-    def pick(self, rng: random.Random, day: int) -> Variant | None:
+    def pick(self, rng: random.Random, day: date) -> Variant | None:
         for _ in range(50):
             category = rng.choices(self.categories, self.weights)[0]
             pool, cumulative = self.pools[category]
@@ -144,126 +163,142 @@ class _Picker:
         return None
 
 
+# seconds after midnight, sales channel, customer, and "new", "returning" or "test"
+type Slot = tuple[int, str, Customer, str]
+
+
+def _channel(history: History, rng: random.Random, day: date) -> tuple[int, str]:
+    """When an order of the day is placed and through which channel."""
+    store = history.store_expected(day) / history.expected(day)
+    if rng.random() < store:
+        return hour_seconds(rng, STORE_HOURS), "store"
+    hours = EVENING_HOURS if day.weekday() in (0, 6) else ONLINE_HOURS
+    seconds = hour_seconds(rng, hours)
+    return seconds, rng.choices(ONLINE_CHANNELS, ONLINE_CHANNEL_WEIGHTS)[0]
+
+
+def _new_customers(
+    history: History, seed: int, day: date
+) -> list[tuple[int, str, Customer]]:
+    """The day's first orders, each by a new customer, and when each customer
+    comes back. A cohort depends on its day alone: its size follows the demand
+    curve, and its returns are planned on the demand clock, so repeat orders
+    follow the seasons."""
+    rng = stream(seed, "customers", day)
+    count = poisson(rng, history.expected(day) * NEW_SHARE)
+    slots = sorted(_channel(history, rng, day) for _ in range(count))
+    cohort = []
+    stamp = day.strftime("%Y%m%d")
+    for ordinal, (seconds, channel) in enumerate(slots, 1):
+        customer = new_customer(
+            rng,
+            f"cus_{stamp}{ordinal:04d}",
+            at(day, seconds),
+            channel == "store",
+            REPEAT_SHARE,
+        )
+        if customer.repeater:
+            index = (day - history.planned).days
+            horizon = min(len(history.clock), index + CUSTOMER_LIFETIME_DAYS)
+            while True:
+                gap = round(rng.triangular(*GAP) * CLOCK_UNITS)
+                target = history.clock[index] + gap
+                index = bisect_left(history.clock, target, index + 1, horizon)
+                if index >= horizon:
+                    break
+                customer.returns_on.append(history.planned + timedelta(days=index))
+                if rng.random() < CHURN:
+                    break
+        cohort.append((seconds, channel, customer))
+    return cohort
+
+
 def generate_orders(
-    history: History, catalog: Catalog, rng: random.Random
-) -> tuple[list[Order], list[Customer]]:
+    history: History, catalog: Catalog, seed: int
+) -> tuple[list["Order"], list[Customer]]:
+    """Every order from `history.first` to `history.last`, in time order, and
+    the staff accounts that place the test orders. Customers
+    are planned from `history.planned`, so a returning customer's first order
+    can lie before the days made here."""
     pickers = {store: _Picker(catalog, store) for store in (False, True)}
-    # The curve before the launch ramp: a new store has fewer, not slower, customers.
-    expected = [
-        (online + store) / launch
-        for online, store, launch in zip(
-            history.online_expected,
-            history.store_expected,
-            history.launch,
-            strict=True,
-        )
-    ]
-    average = sum(expected) / len(expected)
-    clock = list(accumulate(e / average for e in expected))
-    customers: list[Customer] = []
-    testers: list[Customer] = []
-    due: list[tuple[int, int, Customer]] = []
-    orders: list[Order] = []
-    line_numbers = count(1)
-    for day in range(HISTORY_DAYS):
-        slots = _slots(history, rng, day)
-        tests = [rng.random() < TEST_SHARE for _ in slots]
-        regular = [i for i, test in enumerate(tests) if not test]
-        returning: list[Customer] = []
-        while due and due[0][0] <= day:
-            _, tiebreak, customer = heapq.heappop(due)
-            if len(returning) < len(regular):
-                returning.append(customer)
-            else:
-                heapq.heappush(due, (day + 1, tiebreak, customer))
-        taken = dict(zip(rng.sample(regular, len(returning)), returning, strict=True))
-        for i, (seconds, channel) in enumerate(slots):
-            at = history.at(day, seconds)
-            if tests[i]:
-                customer = _tester(history, rng, customers, testers, at)
-            elif i in taken:
-                customer = taken[i]
-            else:
-                in_store = channel == "store"
-                number = len(customers) + 1
-                customer = new_customer(
-                    history, rng, number, at, in_store, REPEAT_SHARE
-                )
-                customers.append(customer)
-            number = len(orders) + 1
-            order = Order(
-                order_id=f"ord_{number:07d}",
-                order_number=1000 + number,
-                customer=customer,
-                created_at=at,
-                day=day,
-                channel=channel,
-                utm=(None, None, None),
-                country=customer.country_code,
-                is_test=tests[i],
-                updated_at=at,
-                paid_in_cash=channel == "store" and rng.random() < 0.2,
-            )
-            if channel in ("web", "app"):
-                offset, is_new = history.offset(day), customer.orders == 0
-                order.utm = marketing.landing(rng, offset, is_new, order.country)
-            orders.append(order)
-            _fill(
-                history, catalog, rng, pickers[channel == "store"], order, line_numbers
-            )
-            _discount(history, rng, order, customer.orders == 0)
-            _cancel(history, rng, order)
-            customer.orders += 1
-            customer.last_order_at = at
-            if customer.repeater and (customer.orders == 1 or rng.random() > CHURN):
-                next_day = bisect_left(clock, clock[day] + rng.triangular(*GAP))
-                if next_day < HISTORY_DAYS:
-                    heapq.heappush(due, (next_day, number, customer))
-    return orders, customers
+    returning: dict[date, list[Customer]] = defaultdict(list)
+    first_orders: dict[date, list[tuple[int, str, Customer]]] = {}
+    for day in history.days(history.planned, history.last):
+        cohort = _new_customers(history, seed, day)
+        if day >= history.first:
+            first_orders[day] = cohort
+        for _, _, customer in cohort:
+            for later in customer.returns_on:
+                returning[later].append(customer)
+    staff = testers(seed)
+    made: list[Order] = []
+    for day in history.days(history.first, history.last):
+        slots: list[Slot] = [(s, c, cust, "new") for s, c, cust in first_orders[day]]
+        back = stream(seed, "returning", day)
+        for customer in returning.get(day, []):
+            seconds, channel = _channel(history, back, day)
+            slots.append((seconds, channel, customer, "returning"))
+        tests = stream(seed, "tests", day)
+        for _ in range(poisson(tests, history.expected(day) * TEST_SHARE)):
+            seconds, channel = _channel(history, tests, day)
+            slots.append((seconds, channel, tests.choice(staff), "test"))
+        slots.sort(key=lambda slot: (slot[0], slot[2].customer_id))
+        made += _place(history, catalog, seed, pickers, day, slots)
+    return made, staff
 
 
-def _slots(history: History, rng: random.Random, day: int) -> list[tuple[int, str]]:
-    """The day's orders as (seconds after midnight, sales channel), in time order."""
-    hours = EVENING_HOURS if history.dates[day].weekday() in (0, 6) else ONLINE_HOURS
-    slots = [
-        (
-            hour_seconds(rng, hours),
-            rng.choices(ONLINE_CHANNELS, ONLINE_CHANNEL_WEIGHTS)[0],
-        )
-        for _ in range(poisson(rng, history.online_expected[day]))
-    ]
-    slots += [
-        (hour_seconds(rng, STORE_HOURS), "store")
-        for _ in range(poisson(rng, history.store_expected[day]))
-    ]
-    return sorted(slots)
+def testers(seed: int) -> list[Customer]:
+    """The staff accounts that place the test orders: the shop's first customer
+    records, cus_000001 to cus_000004, made before any window."""
+    rng = stream(seed, "testers", ANCHOR)
+    accounts = []
+    for number in range(1, TEST_CUSTOMERS + 1):
+        made = ANCHOR - timedelta(days=rng.randint(400, 900))
+        moment = at(made, rng.randrange(7 * 3600, 16 * 3600))
+        tester = new_customer(rng, f"cus_{number:06d}", moment, False, 0.0)
+        tester.accepts_marketing = False
+        accounts.append(tester)
+    return accounts
 
 
-def _tester(
-    history: History,
-    rng: random.Random,
-    customers: list[Customer],
-    testers: list[Customer],
-    at: datetime,
-) -> Customer:
-    """Staff accounts that place the test orders."""
-    if len(testers) == TEST_CUSTOMERS:
-        return rng.choice(testers)
-    tester = new_customer(history, rng, len(customers) + 1, at, False, 0.0)
-    tester.accepts_marketing = False
-    customers.append(tester)
-    testers.append(tester)
-    return tester
-
-
-def _fill(
+def _place(
     history: History,
     catalog: Catalog,
-    rng: random.Random,
-    picker: _Picker,
-    order: Order,
-    line_numbers: Iterator[int],
-) -> None:
+    seed: int,
+    pickers: dict[bool, _Picker],
+    day: date,
+    slots: list[Slot],
+) -> list["Order"]:
+    rng = stream(seed, "orders", day)
+    stamp = day.strftime("%Y%m%d")
+    orders = []
+    for ordinal, (seconds, channel, customer, kind) in enumerate(slots, 1):
+        is_new = kind == "new"
+        moment = at(day, seconds)
+        number = int(stamp) * 10_000 + ordinal
+        order = Order(
+            order_id=f"ord_{number}",
+            order_number=number,
+            customer=customer,
+            created_at=moment,
+            day=day,
+            channel=channel,
+            utm=(None, None, None),
+            country=customer.country_code,
+            is_test=kind == "test",
+            paid_in_cash=channel == "store" and rng.random() < 0.2,
+        )
+        if channel in ("web", "app"):
+            order.utm = marketing.landing(rng, day, is_new, order.country)
+        orders.append(order)
+        _fill(rng, pickers[channel == "store"], order)
+        _discount(rng, order, is_new)
+        _cancel(rng, order)
+        _unfulfillable(rng, order)
+    return orders
+
+
+def _fill(rng: random.Random, picker: _Picker, order: Order) -> None:
     wanted = rng.choices(list(LINES_PER_ORDER), list(LINES_PER_ORDER.values()))[0]
     chosen: list[Variant] = []
     for _ in range(wanted * 3):
@@ -272,15 +307,15 @@ def _fill(
             chosen.append(variant)
         if len(chosen) == wanted:
             break
-    for variant in chosen:
+    for number, variant in enumerate(chosen, 1):
         category = variant.product.category
         quantity = 1
         if category != "gift_card":
             quantity = rng.choices(list(QUANTITIES), list(QUANTITIES.values()))[0]
-        original = catalog.list_price(variant, order.day)
-        depth = _sale_depth(rng, history.dates[order.day], category)
+        original = variant.list_price(order.day)
+        depth = _sale_depth(rng, order.day, category)
         line = Line(
-            line_id=f"oli_{next(line_numbers):08d}",
+            line_id=f"oli_{order.order_number}{number:02d}",
             order=order,
             variant=variant,
             quantity=quantity,
@@ -301,14 +336,14 @@ def _sale_depth(rng: random.Random, day: date, category: str) -> int:
     return 20 if rng.random() < 0.05 else 0
 
 
-def _discount(history: History, rng: random.Random, order: Order, is_new: bool) -> None:
+def _discount(rng: random.Random, order: Order, is_new: bool) -> None:
     """Discount codes and the home bundle deal, spread over the lines, then shipping."""
     eligible = [line for line in order.lines if not line.is_gift_card]
     online = order.channel in ("web", "app")
     code: tuple[str, str, int] | None = None
-    if history.black_friday[order.day] and order.channel != "marketplace":
+    if is_black_friday(order.day) and order.channel != "marketplace":
         if rng.random() < 0.78:
-            year = history.dates[order.day].year % 100
+            year = order.day.year % 100
             code = (f"BLACKFRIDAY{year}", "percentage", 20)
     elif online and is_new and order.customer.accepts_marketing and rng.random() < 0.3:
         code = ("WELCOME10", "percentage", 10)
@@ -345,19 +380,28 @@ def _spread(amount: int, values: list[int]) -> list[int]:
     return shares
 
 
-def _cancel(history: History, rng: random.Random, order: Order) -> None:
+def _cancel(rng: random.Random, order: Order) -> None:
+    """Cancelled within a day; order_rows shows it once the end date reaches it."""
     if order.channel == "store" or order.is_test or rng.random() >= CANCEL_SHARE:
         return
-    at = order.created_at + timedelta(seconds=rng.randrange(600, 23 * 3600))
-    if at > history.end_at:
-        return
-    order.cancelled_at = order.updated_at = at
+    order.cancelled_at = order.created_at + timedelta(
+        seconds=rng.randrange(600, 23 * 3600)
+    )
     reasons = list(CANCEL_REASONS)
     order.cancel_reason = rng.choices(reasons, list(CANCEL_REASONS.values()))[0]
-    order.financial_status = "voided"
 
 
-def in_stores(rng: random.Random, orders: list[Order]) -> None:
+def _unfulfillable(rng: random.Random, order: Order) -> None:
+    """One line of a larger online order could not be picked; after_sale refunds
+    it unsent when the first parcel ships, and it never leaves the stock."""
+    if order.channel == "store" or not order.counts:
+        return
+    lines = [line for line in order.lines if not line.is_gift_card]
+    if rng.random() < INVENTORY_CANCEL_SHARE and len(order.lines) >= 2 and lines:
+        rng.choice(lines).fulfillable = False
+
+
+def in_stores(seed: int, orders: list[Order]) -> None:
     """The store of each store order, whose country the order takes, and the
     orders with no customer on them: every marketplace order, and store orders
     paid without a receipt email."""
@@ -365,6 +409,7 @@ def in_stores(rng: random.Random, orders: list[Order]) -> None:
         if order.channel == "marketplace":
             order.identified = False
         elif order.channel == "store":
+            rng = stream(seed, "stores", order.order_id)
             location = rng.choices(list(LOCATIONS), list(LOCATIONS.values()))
             order.location_id = location[0]
             order.country = STORE_COUNTRIES[order.location_id]
@@ -372,7 +417,7 @@ def in_stores(rng: random.Random, orders: list[Order]) -> None:
 
 
 def store_visits(
-    history: History, rng: random.Random, orders: list[Order]
+    history: History, seed: int, orders: list[Order]
 ) -> list[dict[str, Any]]:
     """Visits around the day's expected store orders over the conversion, and
     never fewer than the orders the store took."""
@@ -380,24 +425,53 @@ def store_visits(
         (o.day, o.location_id) for o in orders if o.channel == "store" and not o.is_test
     )
     rows = []
-    for day, d in enumerate(history.dates):
+    for d in history.dates:
+        rng = stream(seed, "store_visits", d)
         for location, share in LOCATIONS.items():
-            visits = history.store_expected[day] * share / STORE_CONVERSION[d.weekday()]
-            visits = max(round(visits * rng.uniform(0.9, 1.1)), sold[day, location])
+            visits = history.store_expected(d) * share / STORE_CONVERSION[d.weekday()]
+            visits = max(round(visits * rng.uniform(0.9, 1.1)), sold[d, location])
             rows.append({"date": d, "location_id": location, "visits": visits})
     return rows
 
 
-def order_rows(orders: list[Order]) -> list[dict[str, Any]]:
+def order_rows(orders: list[Order], end_at: datetime) -> list[dict[str, Any]]:
+    """Each order as it stands at the end of the end date."""
     rows = []
     for o in orders:
+        latitude, longitude = o.city_centre
         total = o.total_price
-        if o.cancelled_at is not None or o.paid_in_cash:
+        cancelled = (
+            o.cancelled_at if o.cancelled_at and o.cancelled_at <= end_at else None
+        )
+        if cancelled is not None or o.paid_in_cash:
             fee = 0
         elif o.channel == "store":
             fee = round(total * 0.009)
         else:
             fee = round(total * 0.014) + 25
+        shipped = [moment for moment in o.shipped_at if moment <= end_at]
+        refunds = [(moment, lines) for moment, lines in o.refunds if moment <= end_at]
+        updated = max([o.created_at, *shipped, *(moment for moment, _ in refunds)])
+        financial = "paid"
+        if cancelled is not None:
+            updated, financial = max(updated, cancelled), "voided"
+        elif refunds:
+            refunded: Counter[Line] = Counter()
+            for _, lines in refunds:
+                for line, quantity in lines:
+                    refunded[line] += quantity
+            whole = all(refunded[line] == line.quantity for line in o.lines)
+            financial = "refunded" if whole else "partially_refunded"
+        if o.channel == "store":
+            fulfillment = "fulfilled" if o.counts else "unfulfilled"
+        elif not shipped:
+            fulfillment = "unfulfilled"
+        elif len(shipped) < len(o.shipped_at) or not all(
+            line.fulfillable for line in o.lines
+        ):
+            fulfillment = "partial"
+        else:
+            fulfillment = "fulfilled"
         source, medium, campaign = o.utm
         rows.append(
             {
@@ -405,7 +479,7 @@ def order_rows(orders: list[Order]) -> list[dict[str, Any]]:
                 "order_number": o.order_number,
                 "customer_id": o.customer.customer_id if o.identified else None,
                 "created_at": o.created_at,
-                "updated_at": o.updated_at,
+                "updated_at": updated,
                 "sales_channel": o.channel,
                 "location_id": o.location_id,
                 "landing_utm_source": source,
@@ -413,10 +487,13 @@ def order_rows(orders: list[Order]) -> list[dict[str, Any]]:
                 "landing_utm_campaign": campaign,
                 "currency": "EUR",
                 "shipping_country_code": o.country,
-                "financial_status": o.financial_status,
-                "fulfillment_status": o.fulfillment_status,
-                "cancelled_at": o.cancelled_at,
-                "cancel_reason": o.cancel_reason,
+                "shipping_city": o.city,
+                "shipping_latitude": latitude,
+                "shipping_longitude": longitude,
+                "financial_status": financial,
+                "fulfillment_status": fulfillment,
+                "cancelled_at": cancelled,
+                "cancel_reason": o.cancel_reason if cancelled else None,
                 "is_test": o.is_test,
                 "subtotal_price": money(o.subtotal),
                 "total_discounts": money(sum(li.total_discount for li in o.lines)),
