@@ -307,6 +307,9 @@ def run_action(project: "Project") -> bool:
 
     import psycopg
 
+    from metrics_book.project.connection_origins import (
+        VARIABLE as CONNECTION_ORIGINS,
+    )
     from metrics_book.project.writes import action_apps
     from metrics_book_runner.action_lane import DEPLOYMENT, next_pending
     from metrics_book_runner.context import action_environment
@@ -332,6 +335,8 @@ def run_action(project: "Project") -> bool:
         request["deployment"] = {
             each: os.environ[each] for each in DEPLOYMENT if each in os.environ
         }
+    elif origins := os.environ.get(CONNECTION_ORIGINS):
+        request["deployment"] = {CONNECTION_ORIGINS: origins}
     ends: dict[str, int] = {}
     handler_seconds = 0
     others: tuple[str, ...] = ()
@@ -422,6 +427,33 @@ def run_notification(project: "Project", state_uri: str) -> None:
             park_lane("sync")
 
 
+def report_connection_origins(root: "Path") -> None:
+    """Says once, as the lane starts, why nothing would leave under
+    CONNECTION_ORIGINS. Each send still reads the variable and ends itself."""
+    from metrics_book.project import ProjectError
+    from metrics_book.project.connection_operations import (
+        connection_origins_in_use,
+        load_connection_operation,
+    )
+    from metrics_book.project.writes import read_writes
+
+    try:
+        moved = connection_origins_in_use(root)
+    except ProjectError as error:
+        # The parser's message holds no address.
+        sys.stderr.write(f"mbr: {error}\n")
+        return
+    for definition in read_writes(root, "connections"):
+        if definition.name not in moved:
+            continue
+        try:
+            load_connection_operation(
+                root, definition.name, definition.document["allow"][0]["operation"]
+            )
+        except ValueError as error:
+            sys.stderr.write(f"mbr: CONNECTION_ORIGINS: {definition.name}: {error}\n")
+
+
 def work_actions(project: "Project") -> None:
     """Send what the api queued for actions, one at a time.
 
@@ -454,6 +486,7 @@ def work_actions(project: "Project") -> None:
         ) as connection,
     ):
         connection.execute("listen action_send")
+        report_connection_origins(project.root)
         while True:
             if take_action_lock(connection):
                 try:

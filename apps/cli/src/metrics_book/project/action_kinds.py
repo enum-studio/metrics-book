@@ -284,6 +284,9 @@ class DeclaredAction:
     # Not in `digest`: a send keeps its own words, and the sender compares them.
     steps: tuple[str, ...] = ()
     waits: ActionWaits | None = None
+    # Stands in for the process's environment where a connection's origin is read;
+    # {} for the files alone.
+    connection_environ: Mapping[str, str] | None = None
 
     def operation(
         self,
@@ -293,7 +296,8 @@ class DeclaredAction:
     ) -> ConnectionOperation:
         """The operation to call, or a refusal. Every call of an action goes through
         here, whichever connection it names, right before it is made. `environ` stands
-        in for the process's own, for an app's address."""
+        in for the process's own, for an app's address; a connection's origin is read
+        from `connection_environ`."""
         if (
             connection not in self.connections
             or (connection, operation) not in self.uses
@@ -301,7 +305,9 @@ class DeclaredAction:
             raise ActionCallRefusedError("action_operation_undeclared")
         if self.app is not None:
             return load_app_operation(self.root, connection, operation, environ)
-        found = load_connection_operation(self.root, connection, operation)
+        found = load_connection_operation(
+            self.root, connection, operation, self.connection_environ
+        )
         if self.reads_only and not found.reads:
             raise ActionCallRefusedError("action_read_writes")
         return found
@@ -339,7 +345,9 @@ def load_declared_action(root: Path, name: str) -> DeclaredAction:
     handler = load_handler(root, document["target"]["handler"])
     # Every operation is read here, so a run whose files do not hold together ends
     # before its first call and not between two of them.
-    operations = [declared.operation(*pair).digest for pair in declared.uses]
+    # A digest is the files' alone, so a deployment's origins have no part in it.
+    files = replace(declared, connection_environ={})
+    operations = [files.operation(*pair).digest for pair in declared.uses]
     return replace(
         declared, handler=handler, digest=handler_digest(document, handler, operations)
     )

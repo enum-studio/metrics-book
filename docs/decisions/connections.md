@@ -472,7 +472,8 @@ and how each is used:
 
 - named headers with a fixed prefix, or Basic auth;
 - the whole webhook URL as the secret (`auth: {url: ...}`): it must be `https`
-  on the declared origin, and only its path and query are used;
+  on the origin in use (the file's, or the operator's `CONNECTION_ORIGINS`), and only its
+  path and query are used;
 - public headers with a fixed value, where `{send_id}` is the send's id;
 - a request signature: an HMAC of the body, or
   [Standard Webhooks](https://www.standardwebhooks.com);

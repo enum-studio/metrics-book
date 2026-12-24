@@ -81,6 +81,19 @@ def test_a_handler_passes_and_shows_every_call(declared: Path) -> None:
     assert '"result": {"task": "t1", "price": "1.1"}' in text
 
 
+@pytest.mark.parametrize("value", ["crm=https://crm.staging.example.com", "nonsense"])
+def test_a_set_connection_origins_is_not_read(
+    declared: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    handler_action(declared, BODY, result=RESULT)
+    test_file(declared, **CASE)
+    monkeypatch.delenv("CONNECTION_ORIGINS", raising=False)
+    unset = ran(declared)
+    monkeypatch.setenv("CONNECTION_ORIGINS", value)
+    assert ran(declared) == unset
+    assert unset[0] == 0
+
+
 @pytest.mark.parametrize(
     "case,field",
     [

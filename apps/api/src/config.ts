@@ -366,6 +366,15 @@ export function readAppOrigins(environment: Environment): string {
   return environment.APP_ORIGINS ?? "";
 }
 
+/**
+ * CONNECTION_ORIGINS: this deployment's origin for a connection of connections/,
+ * as name=https://host, comma separated. access/connection-origins.ts checks it,
+ * and refuses the start on a bad one.
+ */
+export function readConnectionOrigins(environment: Environment): string {
+  return environment.CONNECTION_ORIGINS ?? "";
+}
+
 /** anfra's address on the internal query network. */
 export function readAnfraUrl(environment: Environment): URL {
   return readUrl(environment, "ANFRA_URL", ["http:", "https:"]);

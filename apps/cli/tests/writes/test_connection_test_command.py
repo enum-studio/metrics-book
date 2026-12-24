@@ -280,3 +280,13 @@ def test_the_help_topic_shows_every_way_to_sign_in_and_its_examples_pass(
     for name in names:
         exit_code, document = run(declared, name)
         assert exit_code == 0, document
+
+
+@pytest.mark.parametrize("value", ["shop=https://shop.staging.example.com", "nonsense"])
+def test_a_set_connection_origins_is_not_read(
+    declared: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("CONNECTION_ORIGINS", value)
+    exit_code, document = run(shop(declared, CASE))
+    assert exit_code == 0, document
+    assert document["tests"][0]["request"] == REQUESTS["request"]

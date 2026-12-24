@@ -114,6 +114,42 @@ Certificates, AWS signatures and sign-in scripts are not built yet. Neither are 
 A connection shows nothing by itself. The action on it has the button: see "Where the
 button stands" in `mb help actions`.
 
+## Another origin for a deployment
+
+The file names the production origin. Another deployment, such as staging, names its own
+in `CONNECTION_ORIGINS`, which its operator sets beside `PUBLIC_BASE_URL`, for both the
+`api` and `jobs`. No project file and no screen sets it.
+
+```bash
+CONNECTION_ORIGINS=shop=https://shop.staging.example.com,crm=https://crm.staging.example.com
+```
+
+Unset, empty or blank, each connection is at its file's origin. Once set, it names every
+connection of `connections/`. To send to a file's origin from this deployment on purpose,
+write that origin. Put a comma between two, with only spaces or tabs around them, in at
+most 8 KiB. An origin is `https` and a public host name in lowercase, with no port and no
+path.
+
+- The api refuses to start on a bad value, on a connection that is left out or not
+  declared, and on an origin that lands on a token address's host where an allowed
+  operation could reach it. The sender says why in the `jobs` log. On a value it cannot
+  read it sends nothing for any connection, on such an origin nothing for that one: never
+  to the file's origin in its place.
+- A queued send is bound to the origins in use for the connections its action may call.
+  Where the api and `jobs` hold different ones, or the value changed while it waited or
+  before it was continued, it ends as `connection_changed` with nothing sent. So changing
+  or removing the variable refuses what is queued: press again. What is already in Sent
+  counts as sent by a changed action, as after an edit of the connection's file.
+- A token address on the connection's own origin moves with it. One on another host, such
+  as a login service, cannot be moved, and `claims`, `audience` and headers you wrote out
+  stay as the file says.
+- A signed token keeps its audience, so a deployment that shares another's secret could
+  hand that other one an assertion it accepts. Give each deployment its own secrets.
+- A secret `url` must be on the origin in use, so staging holds its own URL.
+- A `url` a handler gives back is on the origin in use.
+- `mb connections test` reads the files alone, and so does `mb actions test` for a
+  connection.
+
 ## A private key, or a whole key file
 
 The secret may hold line breaks: `mb secrets set NAME < key.pem`. With `key_field` it is

@@ -138,7 +138,8 @@ def _run(
             "A test names one operation of the connection",
             near[0],
         )
-    operation = load_connection_operation(root, definition.name, case["operation"])
+    # A file test shows the requests of the files, whatever a shell has set.
+    operation = load_connection_operation(root, definition.name, case["operation"], {})
     secrets, shown = _secrets(document, case, where)
     try:
         instant = datetime.strptime(case["time"], "%Y-%m-%dT%H:%M:%SZ")
