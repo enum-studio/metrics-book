@@ -501,6 +501,33 @@ it("keeps what a table's row opens in an app, and nothing beside its app and nam
   ])
     expect(() => withOpen(refused)).toThrow("rebuild the api image");
 });
+it("keeps what a row's action fields start from, and only columns by name", () => {
+  const withFill = (fill: unknown) =>
+    load({
+      ...empty,
+      shell: {
+        ...empty.shell,
+        groups: [{ name: "Metrics Book", book: true, pages: ["guides/start"] }],
+      },
+      pages: [
+        {
+          ...guide,
+          sections: [{ blocks: [{ table: { rows: "shop.order", fill } }] }],
+        },
+      ],
+    });
+  const fill = { approve_order: { comment: "shop.note" } };
+  expect(withFill(fill).pages[0]?.sections[0]?.blocks[0]?.table?.fill).toEqual(
+    fill,
+  );
+  for (const refused of [
+    "shop.note",
+    { approve_order: "shop.note" },
+    { approve_order: { comment: ["shop.note"] } },
+    { approve_order: { comment: "" } },
+  ])
+    expect(() => withFill(refused)).toThrow("rebuild the api image");
+});
 it("keeps an app's entries out of the shell's pages, and their places beside", () => {
   const root = mkdtempSync(join(tmpdir(), "mb_apps_shell_"));
   const load = (pages: unknown[]) => {

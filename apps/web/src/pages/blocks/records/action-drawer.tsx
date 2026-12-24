@@ -6,6 +6,8 @@ import { pressId } from "../../../api/press-id";
 import { SideSheet } from "../../../shell/side-sheet";
 import { Refused } from "../../../admin/ui";
 import { sentence } from "../../../shell/text";
+import { utcDateTime } from "../../../shell/dates";
+import { loadTime } from "../../freshness";
 import type { Action, RecordEntry } from "./data";
 import {
   ActionResult,
@@ -45,6 +47,8 @@ export function ActionDrawer({
   viewer,
   onSent,
   appVersion,
+  filled,
+  filledAsOf,
 }: {
   action: Action;
   entityKey: string;
@@ -56,6 +60,10 @@ export function ActionDrawer({
   onSent?: (sendId: string) => void;
   /** The app's version in the menu the button was drawn from, for an app's operation. */
   appVersion?: string | undefined;
+  /** What fields start with from a table's row; the person may change each. */
+  filled?: Readonly<Record<string, string>>;
+  /** When the row was read, where data has loaded since. */
+  filledAsOf?: number | undefined;
 }) {
   const client = useQueryClient();
   const [confirmed, setConfirmed] = useState(false);
@@ -170,7 +178,10 @@ export function ActionDrawer({
     : action.fields.filter((field) => field.type === "number");
   const [typed, setTyped] = useState<Record<string, string>>(() =>
     Object.fromEntries(
-      numbers.map(({ name }) => [name, textOf(record?.fields[name], true)]),
+      numbers.map(({ name }) => [
+        name,
+        textOf(record?.fields[name] ?? filled?.[name], true),
+      ]),
     ),
   );
   // Also with no number field: a used-up count shows before the press.
@@ -513,6 +524,17 @@ export function ActionDrawer({
             available.
           </p>
         )}
+        {filledAsOf !== undefined && (
+          <p className="text-meta text-ink-secondary">
+            Filled from the row, as of{" "}
+            <time
+              dateTime={new Date(filledAsOf).toISOString()}
+              title={utcDateTime(new Date(filledAsOf))}
+            >
+              {loadTime(filledAsOf)}
+            </time>
+          </p>
+        )}
         {!hide &&
           action.fields.map((field) => {
             const { name } = field;
@@ -532,7 +554,7 @@ export function ActionDrawer({
               <ActionField
                 key={name}
                 field={field}
-                current={record?.fields[name]}
+                current={record?.fields[name] ?? filled?.[name]}
                 error={error}
                 markOptional
                 number={

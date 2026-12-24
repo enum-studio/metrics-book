@@ -383,6 +383,8 @@ const inputs = z
       .optional(),
     /** The entry of an app's `opens` a table row opens by its key (D8). */
     open: z.strictObject({ app: name, name }).optional(),
+    /** A table's `fill`: by action, the column each field starts from (D5). */
+    fill: z.record(name, z.record(name, name)).optional(),
     /**
      * What a table's links said its rows are, where one was left out for this
      * reader (`keepLinks`). No page file writes it.

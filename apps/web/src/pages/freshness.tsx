@@ -29,6 +29,9 @@ const shortTime = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
+/** A load's time, and any moment compared with one, as the page writes it. */
+export const loadTime = (at: string | number) => shortTime.format(new Date(at));
+
 /**
  * The inputs whose age says how fresh the numbers are: a frozen one brings no
  * new rows, so it counts only where every input is frozen.
@@ -327,7 +330,7 @@ export function FreshnessPill({
                     dateTime={input.loaded_at}
                     title={utcDateTime(input.loaded_at)}
                   >
-                    {shortTime.format(new Date(input.loaded_at))}
+                    {loadTime(input.loaded_at)}
                   </time>
                 </>
               )}
