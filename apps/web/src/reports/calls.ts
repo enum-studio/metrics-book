@@ -9,7 +9,12 @@ import { ApiError, api, type LeavingRow, read, readSave } from "../api/client";
 import { pressId } from "../api/press-id";
 import type { operations } from "../api/schema";
 import { forScript } from "../pages/blocks/records/data";
-import { asksForRow, askedAgain } from "../pages/blocks/records/leaving-words";
+import {
+  askedAgain,
+  asksForRow,
+  rowStays,
+  rowStaysWords,
+} from "../pages/blocks/records/leaving-words";
 import { entityPagePath } from "../pages/filters";
 import { forbidden, refusal, type Plugin } from "./host";
 
@@ -52,7 +57,7 @@ function actionBody(value: unknown): ActionBody {
 
 /** What the api says of a save before the person is asked, for the dialog alone. */
 export type Look = {
-  /** Why no value could pass: the api's sentence. Nothing can be confirmed. */
+  /** Why no value could pass, or nothing of the row may leave. Nothing can be confirmed. */
   refused?: string;
   /** The row's name for this person, and every value of it that leaves. */
   row?: LeavingRow | undefined;
@@ -438,6 +443,11 @@ export async function runAction(
       (looking ??= told(
         lookAt(name, keyed, signal, again).catch((error: unknown): Look => {
           if (again && !signal.aborted) return {};
+          // Nothing of this row may leave: the person reads why, and not the script.
+          if (error instanceof ApiError && rowStays(error)) {
+            const { why, advice } = rowStaysWords(error);
+            return { refused: `${why} ${advice}` };
+          }
           return unnaming(error);
         }),
       ).then((found) => {

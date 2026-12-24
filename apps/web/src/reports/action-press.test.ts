@@ -503,3 +503,33 @@ it("lets a repeat ask the save itself where the api refuses to say", async () =>
   await expect(listing(drawn, body)).resolves.toEqual(pending);
   expect(wire.sent).toHaveLength(1);
 });
+
+it("says in the dialog, and not to the script, that a column of the row is hidden", async () => {
+  wire.says = new ApiError(
+    403,
+    "actions.row_held",
+    "products.cost may not be sent.",
+    undefined,
+    undefined,
+    {
+      field: "from_row",
+      value: "products.cost",
+      rule: null,
+      suggestion: null,
+      columns: [{ name: "products.cost", label: "Purchase price" }],
+    },
+  );
+  let refused: string | undefined;
+  const error: unknown = await listing(
+    async (save) => {
+      refused = (await save.look?.())?.refused;
+      return false;
+    },
+    { entity_key: "P-48", fields: {} },
+  ).catch((reason: unknown) => reason);
+  expect(refused).toBe(
+    "This needs the purchase price, which is hidden from you. Ask someone who may see it to do it, or ask for access.",
+  );
+  expect(String(error)).not.toMatch(/purchase price|products\.cost/iu);
+  expect(wire.sent).toEqual([]);
+});

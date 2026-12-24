@@ -877,30 +877,25 @@ it("leaves an emoji whole, and writes out its marks anywhere else", () => {
 });
 
 it("says in the person's words that a column of the row is hidden, and tells the app no name of it", async () => {
-  const post = queued();
-  readsRow(() =>
-    Promise.reject(
-      new ApiError(
-        403,
-        "actions.row_held",
-        "orders.unit_cost may not be sent by Receive order for you.",
-        undefined,
-        undefined,
-        {
-          field: "from_row",
-          value: "orders.unit_cost",
-          rule: null,
-          suggestion: null,
-          columns: [{ name: "orders.unit_cost", label: "Purchase price" }],
-        },
-      ),
+  signedInAs("p-1");
+  // It got its tag after the dialog had read the row.
+  vi.spyOn(api, "POST").mockRejectedValue(
+    new ApiError(
+      403,
+      "actions.row_held",
+      "orders.unit_cost may not be sent by Receive order for you.",
+      undefined,
+      undefined,
+      {
+        field: "from_row",
+        value: "orders.unit_cost",
+        rule: null,
+        suggestion: null,
+        columns: [{ name: "orders.unit_cost", label: "Purchase price" }],
+      },
     ),
   );
-  const { run, confirm, onRefused } = calls();
-  confirm.mockImplementationOnce((async ({ look }: Save) => {
-    await look?.();
-    return true;
-  }) as never);
+  const { run, onRefused } = calls();
   const error = await run("action", receive).then(
     () => undefined,
     (thrown: unknown) => thrown as { message: string },
@@ -912,5 +907,4 @@ it("says in the person's words that a column of the row is hidden, and tells the
   expect(`${error?.message ?? ""} ${JSON.stringify(error)}`).not.toMatch(
     /unit_cost|purchase price/iu,
   );
-  expect(post).not.toHaveBeenCalled();
 });
