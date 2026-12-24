@@ -90,7 +90,7 @@ const untilItWakes = (send: Send | undefined) =>
  */
 async function lineInList(id: string, person: string | undefined) {
   const answer = await api.GET("/api/v1/action-sends", {
-    params: { query: {} },
+    params: { query: { limit: 100 } },
   });
   const { sends } = await read(Promise.resolve(answer));
   if (answer.response.headers.has(ANSWERED_FOR_HEADER))

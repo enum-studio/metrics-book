@@ -1211,7 +1211,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
               `select to_regclass('public.action_send_wait') as relation,
                   (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
                     and (proname in ('action_send_wait','action_send_wake','action_send_wait_drop','action_send_release_changed')
-                      or prosrc like '%waits_until%' or prosrc like '%paused_name%' or prosrc like '%s.wrote%')) as functions,
+                      or prosrc like '%waits_until%' or prosrc like '%paused_name%' or prosrc like '%s.wrote%' or prosrc like '%s.waits%')) as functions,
                   (select count(*)::int from pg_trigger where tgname='action_send_wait_drop') as triggers,
                   (select count(*)::int from information_schema.columns where table_schema='public' and table_name='action_send'
                     and column_name in ('waits','wakes_at','waits_until','woken_at','wrote','paused_name')) as columns,

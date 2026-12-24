@@ -235,9 +235,7 @@ def handler_problems(
                 str(after),
                 f"action.again waits a whole number of seconds from {least} to {most}, "
                 "as waits in the action's file says",
-                f"after={min(max(after, least), most)}, or change waits."
-                if type(after) is int
-                else f"after={least}, or change waits.",
+                f"after={least}, or change waits.",
             )
             for after in afters
             if type(after) is not int or not least <= after <= most

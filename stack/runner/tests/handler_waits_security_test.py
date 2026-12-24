@@ -649,13 +649,12 @@ def test_only_the_sender_keeps_and_reads_a_state_and_it_is_small_json(
             connection.execute(wait, given)
     assert stands(connection, send_id) == ("sending", None, 0)
     # Too late for even a first wait: what the run may have written counts all the same.
-    started = "update action_send set started_at=clock_timestamp()-%s::interval"
-    connection.execute(started, ("1 hour",))
+    later(connection, send_id, 3600)
     assert connection.execute(wait, (*good[:5], True, good[6])).fetchone() == (None,)
     assert one(
         connection, "select status,waits,wrote from action_send where id=%s", send_id
     ) == ("sending", 0, True)
-    connection.execute(started, ("1 second",))
+    later(connection, send_id, -3600)
     connection.execute("update action_send set wrote=false")
     connection.execute(wait, good)
     assert stands(connection, send_id) == ("waiting", None, 1)

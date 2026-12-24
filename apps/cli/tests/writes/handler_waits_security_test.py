@@ -97,7 +97,7 @@ def test_the_check_names_each_wait_the_file_does_not_allow(declared: Path) -> No
         (4, "700"),
     ]
     handler_action(declared, body)
-    assert [(each.line, each.value) for each in found(declared)] == [
+    assert sorted((each.line, each.value) for each in found(declared)) == [
         (3, "action.again"),
         (4, "action.again"),
     ]
@@ -292,6 +292,28 @@ def test_every_call_of_a_chain_is_tried_with_a_lost_and_a_wrong_answer(
         "nonsense from call 3, crm.find",
     ]
     assert tests[1].status == "unknown"
+
+
+def test_in_a_long_wait_the_first_and_last_call_of_each_operation_are_tried(
+    declared: Path,
+) -> None:
+    handler_action(declared, LOOKS, waits={**WAITS, "wakes": 6}, steps=STEPS)
+    test_file(
+        declared,
+        responses=[MADE],
+        wakes=[*[{"responses": [RUNNING]}] * 5, {"responses": [READY]}],
+        expect={"result": {}, "requests": SENT},
+    )
+    tests = run_action_tests(declared, NAME, unwritten=True)
+    assert [test.name for test in tests[1:]] == [
+        "no answer to call 1, crm.create_task",
+        "an error from call 1, crm.create_task",
+        "nonsense from call 1, crm.create_task",
+        "an error from call 2, crm.find",
+        "nonsense from call 2, crm.find",
+        "an error from call 7, crm.find",
+        "nonsense from call 7, crm.find",
+    ]
 
 
 @pytest.mark.parametrize(
