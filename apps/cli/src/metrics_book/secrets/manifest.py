@@ -593,6 +593,12 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
                 raise ManifestNameError(
                     path, number, f"fails the pattern rule {json.dumps(name_pattern)}"
                 )
+            if not core and re.fullmatch(
+                r"WAREHOUSE_[A-Z0-9]+_READER_(CREDENTIALS_JSON|PRIVATE_KEY)", name
+            ):
+                raise ManifestNameError(
+                    path, number, "reader credential names belong to core.yml only"
+                )
             if not core and name in WAREHOUSE_DBT_SECRETS:
                 raise ManifestNameError(
                     path,

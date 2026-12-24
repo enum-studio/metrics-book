@@ -18,7 +18,7 @@ from metrics_book_runner.context import (
 from metrics_book_runner.identity import SYNC_PUBLIC_NAMES, sync_credentials
 
 DESTINATION = "DESTINATION__CONTACTS__API_KEY"
-WAREHOUSE_PASSWORD = "DESTINATION__POSTGRES__CREDENTIALS__PASSWORD"
+WAREHOUSE_PASSWORD = "DESTINATION__DUCKDB__CREDENTIALS__PASSWORD"
 pytestmark = pytest.mark.usefixtures("registered_sync_adapter")
 
 
@@ -94,7 +94,7 @@ def test_sync_receives_its_declared_destination_name(
     "name",
     [
         WAREHOUSE_PASSWORD,
-        "DESTINATION__POSTGRES__TOKEN",
+        "DESTINATION__DUCKDB__TOKEN",
         "DESTINATION__CREDENTIALS__TOKEN",
         "DESTINATION__CONTACTS__PASSWORD",
         "DESTINATION__",
