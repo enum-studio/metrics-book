@@ -145,12 +145,15 @@ function service(
     header,
     valueNames,
     entities,
+    pageActions,
   }: {
     filters?: string[];
     header?: object;
     valueNames?: PageCatalog["value_names"];
     /** Whether the reader sees an entity page's key; without it any key opens. */
     entities?: EntityLookup;
+    /** What the overview's file lists under its own `actions`. */
+    pageActions?: string[];
   } = {},
 ) {
   const warned: string[] = [];
@@ -197,7 +200,12 @@ function service(
       csv: true,
     },
     pages: [
-      { ...overview, sections, filters },
+      {
+        ...overview,
+        sections,
+        filters,
+        ...(pageActions && { actions: pageActions }),
+      },
       header === undefined
         ? product
         : { ...product, sections, filters, header },
@@ -1231,4 +1239,34 @@ it("answers an entity page as a missing page, asking nothing, where the reader m
     ),
   ).toStrictEqual(missing);
   expect(asked).toEqual([]);
+});
+
+it("names the page's own actions the reader may run, in the file's order, and no other", async () => {
+  const outside = {
+    label: "Create",
+    fields: [],
+    roles: ["viewer"],
+    unscoped: "The same for everyone.",
+    target: { records: "note" },
+  };
+  const { pageService } = service(
+    new Set(["run close_books"]),
+    new Set(),
+    [
+      { ...outside, name: "close_books", starts_from: "nothing" },
+      { ...outside, name: "look_up", starts_from: "nothing", does: "read" },
+      { ...outside, name: "create", starts_from: "nothing", does: "create" },
+      { ...outside, name: "on_a_row", entity: "order" },
+      { ...outside, name: "unlisted", starts_from: "nothing" },
+    ],
+    [],
+    [],
+    undefined,
+    undefined,
+    undefined,
+    { pageActions: ["create", "close_books", "on_a_row", "gone", "look_up"] },
+  );
+  const answer = await pageService.getPage(person, "overview");
+  expect(answer.page_actions).toEqual(["create", "look_up"]);
+  expect(JSON.stringify(answer)).not.toContain("close_books");
 });

@@ -587,6 +587,7 @@ const actionService = createActionService({
   pool,
   actions: pages.actions,
   connections: pages.connections,
+  apps: pages.apps,
   authorizer,
   catalog,
   audit,

@@ -530,6 +530,7 @@ pages.about_missing
 pages.about_repeated
 pages.about_too_many
 pages.about_unknown_section
+pages.action_needs_row
 pages.app_action
 pages.app_guide_too_long
 pages.applies_when

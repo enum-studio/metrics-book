@@ -1,0 +1,7 @@
+label: Create product
+does: create
+fields:
+  - { name: title, type: text, max: 200, required: true }
+target: { connection: shop, operation: create_product }
+unscoped: Every buyer may add a product to the shop.
+roles: [admin]

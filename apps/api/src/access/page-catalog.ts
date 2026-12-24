@@ -672,6 +672,8 @@ const page = z
     class: classList.optional(),
     /** The page's layout at desktop, tablet and phone widths, resolved by mb build. */
     layout_definition: layoutDefinition,
+    /** The page's own actions, by name: `mb check` lists none that needs a row. */
+    actions: z.array(name).optional(),
     parameter: name.nullable(),
     dimension: name.nullable(),
     entity_datasets: z.array(name).optional(),

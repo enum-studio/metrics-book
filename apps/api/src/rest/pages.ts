@@ -434,6 +434,12 @@ const pageAnswer = z.object({
     })
     .optional(),
   actions: z.array(offeredAction).optional(),
+  /**
+   * The names in `actions` that the page's file lists as its own, in its order:
+   * those the person may run, each starting from nothing. Left out when there are
+   * none, and in a print and a preview.
+   */
+  page_actions: z.array(z.string()).optional(),
   record_types: z
     .array(
       z.object(recordType.shape).pick({
