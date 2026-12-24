@@ -94,6 +94,11 @@ def action_from_row(document: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(document.get("from_row", ()))
 
 
+def action_steps(document: Mapping[str, Any]) -> tuple[str, ...]:
+    """What the run of a handler can be on, in the words a person reads."""
+    return tuple(document.get("steps", ()))
+
+
 def _declared_operation(
     connections: Mapping[str, Mapping[str, Any]], connection: str, operation: str
 ) -> Mapping[str, Any] | None:
@@ -253,6 +258,8 @@ class DeclaredAction:
     app: str | None = None
     # The columns of the row the handler is given, read by the api at the press.
     from_row: tuple[str, ...] = ()
+    # Not in `digest`: a send keeps its own words, and the sender compares them.
+    steps: tuple[str, ...] = ()
 
     def operation(
         self,
@@ -300,6 +307,7 @@ def load_declared_action(root: Path, name: str) -> DeclaredAction:
         action_scope(document),
         app=app,
         from_row=action_from_row(document),
+        steps=action_steps(document),
     )
     if "handler" not in document["target"]:
         return declared

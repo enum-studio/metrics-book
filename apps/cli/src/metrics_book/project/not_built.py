@@ -14,8 +14,6 @@ _SIGN_IN = (
 )
 # By schema and the way to the key or the value; "*" stands for any list item.
 _KEYS: dict[tuple[str, tuple[str, ...]], str] = {
-    ("action", ("steps",)): "Leave steps out. In a handler, end with action.fail "
-    "and a sentence that says what was already done.",
     ("action", ("saves",)): "Leave saves out. Write the record with an action of "
     "its own, target: {records: <type>}, and give back what to keep in result.",
     ("action", ("rows",)): "Leave rows out. Each press is one row: press, or run "

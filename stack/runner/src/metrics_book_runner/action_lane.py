@@ -148,6 +148,7 @@ def deliver_pending(
         elif descriptor is None:
             if channel is None:
                 raise RuntimeError("action_handler_process")
+            _same_steps(connection, send_id, declared.steps)
             ending = deliver_handler(
                 channel,
                 declared,
@@ -160,6 +161,7 @@ def deliver_pending(
                     "person": _person(requested_by, person),
                 },
                 credentials=credentials,
+                stepped=lambda step: _keep_step(connection, send_id, step),
             )
         else:
             if isinstance(descriptor, AppOperation):
@@ -284,6 +286,28 @@ def _leaving_row(
     if not isinstance(given, dict) or given.keys() != set(columns):
         raise ValueError("action_send_row_columns")
     return given
+
+
+def _same_steps(connection: Connection, send_id: str, steps: tuple[str, ...]) -> None:
+    """A step is kept by its place in the file. A send queued with other words than the
+    deployed file has is not sent, or a place would stand for another word."""
+    if not steps:
+        return
+    row = connection.execute(
+        "select public.action_send_steps_read(%s)", (send_id,)
+    ).fetchone()
+    if row is None or row[0] != list(steps):
+        raise ValueError("action_send_steps")
+
+
+def _keep_step(connection: Connection, send_id: str, step: int) -> None:
+    """Written down before the next call leaves, so it stands also where this process
+    dies in that call. A send this sender no longer holds takes none, and it stops."""
+    row = connection.execute(
+        "select public.action_send_step(%s,%s)", (send_id, step)
+    ).fetchone()
+    if row is None or row[0] is not True:
+        raise RuntimeError("action_send_step")
 
 
 def _person(requested_by: str, person: object) -> dict[str, Any]:

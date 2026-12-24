@@ -26,6 +26,9 @@ from metrics_book.project.action_result import ResultRefusedError, ResultTooLarg
 from metrics_book.project.connection_operations import ConnectionOperation, Verdict
 
 MAX_MESSAGE_CHARACTERS = 500
+# How often a run may say which step it is on, a loop included. The database holds the
+# same bound (action_send_step).
+MAX_STEPS_NAMED = 1000
 _CONTENT_TYPES = {
     "json": "application/json",
     "form": "application/x-www-form-urlencoded",
@@ -52,6 +55,9 @@ Cause = Literal[
     "call_refused",
     "call_limit",
     "call_unanswered",
+    "step_limit",
+    # Which step it is on could not be written down.
+    "step_unkept",
     "result_refused",
     # It ended with `done`, but every write was refused, and not all as it named.
     "refusal_unnamed",
@@ -265,14 +271,17 @@ def run_handler(
     finish: Callable[[Any], Mapping[str, Any]],
     deadline: float,
     clean: Callable[[str], str] = str,
+    stepped: Callable[[int], object] = lambda _: None,
 ) -> HandlerEnding:
     """`send` makes one call before the deadline it is given. `finish` holds what the
     handler gives back to the declared result. `clean` takes the run's secrets out of
-    the handler's sentence."""
+    the handler's sentence. `stepped` keeps which step the run is on, by its place in
+    the action's file from 1, before anything else is asked of this side."""
     handler = declared.handler
     if handler is None:
         raise ValueError("action_handler_missing")
     calls: list[CallRecord] = []
+    steps = 0
     # How many went out, the ones a sender made again included.
     spent = 0
     # A call left, and no status proves that the service did nothing with it. A failed
@@ -301,6 +310,7 @@ def run_handler(
                 "source": handler.source,
                 "name": handler.name,
                 "action": action,
+                "steps": declared.steps,
             },
             deadline,
         )
@@ -384,6 +394,19 @@ def run_handler(
                     },
                     deadline,
                 )
+            elif kind == "step" and message.keys() == {"type", "step"}:
+                step = message["step"]
+                # A number the file has a word for, and nothing else, is ever kept.
+                if type(step) is not int or not 1 <= step <= len(declared.steps):
+                    raise ProtocolError
+                if steps >= MAX_STEPS_NAMED:
+                    return ended("step_limit", "sender_failed")
+                steps += 1
+                try:
+                    stepped(step)
+                except Exception:
+                    # A later call could leave with nobody knowing how far it came.
+                    return ended("step_unkept", "sender_failed")
             elif kind == "done" and message.keys() == {"type", "values"}:
                 try:
                     result = finish(message["values"])

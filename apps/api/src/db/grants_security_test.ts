@@ -3430,6 +3430,27 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["api_rw"],
   ],
   [
+    "action_send_step",
+    ["uuid", "integer"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
+    "action_send_steps_keep",
+    ["uuid", "text[]"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "action_send_steps_read",
+    ["uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
     "action_send_take",
     ["uuid", "text", "text", "text", "text"],
     true,
@@ -4002,6 +4023,10 @@ const ACTION_STATUS_COLUMNS = [
   "row_not_in_data",
   "started_at",
   "status",
+  "step_before",
+  "step_counts",
+  "step_names",
+  "step_now",
 ];
 
 it("limits action status readers and renderer writes to their exact columns", async () => {

@@ -171,7 +171,9 @@ Under the heading stands the handler's own message, else the api's advice. Where
 effect is `part` or `unknown` the advice always stands, since it says where to look, the
 message below it. After `part` or `unknown` the panel has no button that sends again. For a handler, whoever sent it also
 sees the calls that write as steps, each with its operation and connection in words, for
-24 hours. The panel names the connections it goes to under its title. A connection is named
+24 hours. Where the action's file has `steps`, those stand there in place of the calls, also after
+24 hours, and below them only the calls that did not go through. While it is sent the panel says
+which step it is on. The panel names the connections it goes to under its title. A connection is named
 by its `label` (`mb help connections`), else by its file's name put in words.
 
 The api writes the advice after `part` and `unknown` from the handler's calls, so the panel
@@ -757,7 +759,9 @@ The effect is kept with the send, so it reads the same after 24 hours, when the 
 forgotten. A send whose calls were gone before that, as from an earlier version, and that was
 refused, partly done or did not reach the service reads `unknown`. The
 person who asked also sees each call of a handler in `run`, with `write`, `started`,
-`expected`, `refused` and `unclear`. `advice` is there whenever the effect is `part` or
+`expected`, `refused` and `unclear`. An action with `steps` gives those the run came to, each with
+`state` (`finished`, `running` or `stopped`) and how many times it `finished`, and `last_finished`
+where the run did not do all of it. `advice` is there whenever the effect is `part` or
 `unknown`, also for a done run.
 
 **What was sent.** `mb actions sent` lists your own sends, newest first, and the page Sent shows
@@ -894,6 +898,7 @@ def run(action, call):
 | `action.id` | this run's own id, for a service that takes an idempotency key |
 | `call(operation, path=, query=, json= or form=, expect=)` | one operation under `uses`. `path` fills every `{name}` of its path. `expect` lists the refusals you reckon with |
 | `.status`, `.ok`, `.json`, `.text` | the answer. A 4xx or 5xx is an answer too, so ask `.ok`. It is false for a 200 that holds a refusal, or cannot be read for one, where the connection has `refused_at` |
+| `action.step("Add the pictures")` | what the run is on now, by a name under `steps` ("Say what it is on" below) |
 | `return action.done(name=value)` | the end, with the values `result` declares |
 | `return action.fail("...")` | the end, with a sentence for the person |
 
@@ -920,6 +925,38 @@ that call alone. After `action.done`, a refusal you did not name makes the run:
 | none was taken, one refusal was not named, and each was a 4xx other than 408 | failed (`destination_refused`), `none`, and what it held is given back. `cause` in `run` is `refusal_unnamed` |
 | none was taken, and one was a 408, a 5xx or a refusal inside a 200 | done, `unknown`, and what it held counts |
 
+**Say what it is on.** A run of several calls takes a while, so list its `steps` and name each
+as it begins:
+
+```yaml
+# actions/add_product.yml
+steps: [Create the product, Add the pictures, Publish]
+```
+
+```py
+action.step("Create the product")
+made = call("shop.create_product", json={"title": title})
+for picture in pictures:
+    action.step("Add the pictures")
+    call("shop.add_picture", path={"id": made.json["id"]}, json={"url": picture})
+```
+
+The panel and the page Sent then say what is finished and what is running, and of a run that
+failed, was partly done or is unknown the last step that finished. `mb actions status` and
+`mb actions sent` give the same as `steps` and `last_finished`. A step is finished when the
+next one is named, or when the run ends with `action.done`. One named in a loop shows once, with
+how often it finished. A step the run has not come to is not shown.
+
+- 1 to 20 steps of 1 to 60 characters, each on one line, and only with a handler. The person
+  reads the words as they stand here, also in Sent long after: a send keeps those it was queued
+  with. A send that waits over a deployment that changes them is not sent (`connection_changed`).
+- A name the file does not list ends the run, as any mistake of the handler does. `mb check`
+  finds one that is written out (`actions.handler_step_undeclared`), not one the handler puts
+  together.
+- At most 1,000 times in a run, a loop included. After that the run ends (`step_limit`).
+- What was done at the service is for `effect` alone. The steps say where the handler was. So
+  name the next one only when you have looked at the answer of the last.
+
 **It computes and calls, and nothing else.** It has no network, file, environment,
 process or secret. It imports only modules that compute, such as `json`, `datetime`, `re`,
 `decimal` and `hashlib` (`actions.handler_import` lists them). Secrets and tokens are taken
@@ -928,7 +965,7 @@ out of every answer before the handler reads it. It prints nothing: a `print` fa
 **Not built yet.** `action.again`, `action.state`, `action.chain_id`,
 `action.fail(..., resume=True)`, `action.save` and `.file` on an answer say so in the
 handler's test and at a run, with what to do instead. `mb check` says the same of the
-keys `steps`, `saves` and `rows`, a field's `options_from`, the
+keys `saves` and `rows`, a field's `options_from`, the
 field types `list` and `row` and a result of type `file`.
 
 **Another row is not reached by its key.** `{entity_key}` in a path takes only the key of
@@ -999,6 +1036,10 @@ changed.
     - {operation: shop.find_product, json: {products: [{id: p1}]}}
   expect: {fail: The shop has a product with that title.}
 ```
+
+`steps: [Create the product, Publish]` under `expect` holds every step the handler names, in its
+order, one named in a loop each time. Left out, the test asks nothing of them. The answer of
+`mb actions test` lists them as `steps`.
 
 `responses` are in the order the handler calls. `requests` may leave out a call that only
 reads, and names every one that writes. `entity_key` and `person: {id, email, roles}`

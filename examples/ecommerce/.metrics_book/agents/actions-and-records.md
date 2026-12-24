@@ -186,6 +186,7 @@ and values: show them to the person, and send `--confirm-row` with the digest it
 prints only when they say yes. `mb actions status SEND_ID --wait` says how it ended; `unknown`
 means look at the service before doing it again. `effect` says what was done there:
 `none`, `part`, `all` or `unknown`. Only `none` is safe to do again as it was.
+`steps` and `last_finished` say where a handler's run is or stopped, never what was done there.
 `run.result` is what a handler said, which its calls do not bear out: never report it as done.
 `mb actions sent --json` lists what you sent, newest first; an administrator adds
 `--everyone`. A row the person may no longer see is not named there.

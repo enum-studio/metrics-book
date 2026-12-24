@@ -554,10 +554,12 @@ secret. This spec adds what trying real integrations showed was missing.
   permanent token since January 2026, and many services never had one. [What an action can
   do](2026-12-23-what-an-action-can-do.md) gives the common methods a
   name, leaves the rest to a short script, and lets one action use several services.
-- **Named steps.** An action lists `steps: [Create the product, Add the pictures,
-  Publish]` and the handler says which one it is on. The person sees where it is,
-  and a failure says what was already done. The names come from git, so nothing
-  from the destination reaches the screen by this route.
+- **Named steps.** Built. An action lists `steps: [Create the product, Add the pictures,
+  Publish]` and the handler says which one it is on, with `action.step("Add the pictures")`.
+  The person sees what is finished and what is running, in the panel and on Sent, and a run
+  that did not do all of it says the last step that finished. The names come from git: only
+  a step's place in the list leaves the handler, so no word of a destination
+  reaches the screen by this route. [How it is built](../decisions/connections.md).
 - **Continue after a failure.** `action.fail(message, resume=True)` keeps the
   handler's state for 24 hours and gives the person a Continue button. Continuing
   is a new send with its own check, audit row and grant. It works for the same

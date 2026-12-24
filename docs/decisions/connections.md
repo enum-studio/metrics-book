@@ -196,6 +196,7 @@ worker that has it, so that no other ends it.
 - `call(operation, path=, query=, json= or form=, expect=)`: one declared operation. It
   returns the status, the JSON or the bytes. A 4xx or 5xx is an answer the
   handler reads, not a failure.
+- `action.step(name)`: what the run is on, by a name under `steps` ("Named steps" below).
 - `action.done(...)`, `action.fail(message)` and, not built, `action.again(seconds=, ...)`.
 
 `again` holds no process while it waits and survives a restart. An action ends
@@ -691,12 +692,49 @@ name, then its key, and so does the page Sent.
 **Reconsider when** a project with row rules needs its apps to act on things newer than the last
 load, or a project needs another name in the dialog than its pages show.
 
+## Named steps
+
+24 December 2026. A run of several calls takes a minute, and a person who waits, or reads that
+only part was done, wants to know how far it came. The action's file lists `steps`, and the
+handler says which one it is on.
+
+- **Only a number leaves the handler.** `action.step` looks the name up in its own process and
+  hands over its place in the list. The sender refuses anything else on the pipe, so neither the
+  handler nor a service it read from can put a word on the screen this way. The price: a step
+  cannot say "picture 3 of 7". How often it finished is counted instead.
+- **The words are kept with the send,** as the api read them from the deployed file when it queued
+  the send (`action_send.step_names`). Read from the file at each look, an edit would rename what
+  was done last week. They are not part of what a send is bound to: that would close the status of
+  every earlier send for a changed word. The sender compares the two lists before its first call
+  instead, and sends nothing where they differ, or a number would stand for another word.
+- **Written before the next call leaves,** in a transaction of its own
+  (`action_send_step`). The handler gets no answer to a step. Its next message is read only once
+  the step is kept. Where it cannot be kept the run ends (`step_unkept`), since a call after it
+  would leave with nobody knowing how far it came. The price is one short write for each step, and at
+  most 1,000 in a run.
+- **Finished means that the next one was named,** or that the run ended `done`. The handler
+  has no call that says "finished", which it could forget. The step it named last is running until
+  the run ends, and afterwards it is where the run stopped.
+- **`effect` alone says what was done.** A step is the handler's word for where it was. The
+  heading, the advice and what a send held of a total come from the calls, as before. So "Nothing
+  was done" can stand over a step that finished, such as a lookup.
+- **Counts, not a list of every report.** Each step has a count, beside which one is now and which
+  was before. That answers what is shown, and holds less of what a handler could hide in an order.
+- **For good, and in backups,** as the effect is. A line that says "Only part of it was done" is
+  read long after a day. What stands there is words from git and counts.
+- **Whoever may read the status sees them,** an administrator too. On Sent also the
+  person whose send it was, where the action is another one now: the words are those of the day
+  they pressed. The page of an app and a script are told nothing.
+
+This stops being right when a person needs to read what differs from run to run, such as which
+picture failed. That is text of the handler's own, with the rules of `action.fail`.
+
 ## Not in this design
 
 Client certificates, AWS signing, a sign-in script, a refresh token that changes,
 sending files. [What an action
-can do](../specs/2026-12-23-what-an-action-can-do.md) proposes them, and the [apps spec](../specs/2026-12-23-apps-and-their-contracts.md) (D6) proposes named
-steps and continuing after a failure.
+can do](../specs/2026-12-23-what-an-action-can-do.md) proposes them, and the [apps spec](../specs/2026-12-23-apps-and-their-contracts.md) (D6) proposes
+continuing after a failure.
 
 ## Built in steps
 

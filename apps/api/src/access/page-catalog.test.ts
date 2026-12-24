@@ -230,6 +230,7 @@ it("serves every kind of action, with what it does and may call", () => {
       limits,
       handler_digest: "a".repeat(64),
       from_row: ["products.product_name"],
+      steps: ["Hide the product"],
     };
     const served = load(
       [
@@ -414,6 +415,11 @@ it("serves every kind of action, with what it does and may call", () => {
       { ...base, ...leaves, from_row: ["other_model.status"] },
       { ...base, ...leaves, from_row: [base.entity, base.entity] },
       { ...base, ...leaves, ...nothing },
+      { ...base, steps: leaves.steps },
+      { ...base, ...leaves, steps: [] },
+      { ...base, ...leaves, steps: ["Hide it", "Hide it"] },
+      { ...base, ...leaves, steps: ["x".repeat(61)] },
+      { ...base, ...leaves, steps: ["Two\nlines"] },
       { ...base, ...leaves, from_row: undefined, unmask: ["pii"] },
       {
         ...base,

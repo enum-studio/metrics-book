@@ -80,6 +80,8 @@ class ActionTest:
     refusals: tuple[Refusal, ...]
     # False for a press that is refused, so nothing of it is ever run.
     ran: bool = True
+    # Each step the handler named, in its order, a loop's as often as it named it.
+    steps: tuple[str, ...] = ()
 
 
 def read_tests(root: Path, name: str) -> list[dict[str, Any]]:
@@ -318,6 +320,7 @@ class _Played:
     stray: list[tuple[str, str]]
     waiting: list[dict[str, Any]]
     ending: HandlerEnding
+    steps: tuple[str, ...] = ()
 
     @property
     def sent(self) -> tuple[dict[str, Any], ...]:
@@ -384,7 +387,8 @@ def _play(
     if declared.handler is None:
         return _Played(calls, stray, waiting, _one_call(declared, case, send))
     # `everyone` is no role, so somebody it lets in may hold none that the file names.
-    named = [] if for_everyone(definition.document) else definition.document["roles"]
+    holds = [] if for_everyone(definition.document) else definition.document["roles"]
+    steps: list[int] = []
     with handler_process() as channel:
         ending = run_handler(
             channel,
@@ -397,7 +401,7 @@ def _play(
                 "person": {
                     "id": person.get("id", "person-1"),
                     "email": person.get("email"),
-                    "roles": person.get("roles", named),
+                    "roles": person.get("roles", holds),
                 },
             },
             send=send,
@@ -409,8 +413,10 @@ def _play(
             ),
             deadline=time.monotonic() + TEST_SECONDS + declared.limits.call_seconds,
             clean=clean,
+            stepped=steps.append,
         )
-    return _Played(calls, stray, waiting, ending)
+    named = tuple(declared.steps[step - 1] for step in steps)
+    return _Played(calls, stray, waiting, ending, named)
 
 
 def _one_call(
@@ -510,10 +516,22 @@ def _run(
             if "requests" in expect or "outcome" not in expect
             else []
         ),
-        *([] if played.stray else _ending_differences(expect, ending, ended, where)),
+        *(
+            []
+            if played.stray
+            else [
+                *_step_differences(expect, played.steps, where),
+                *_ending_differences(expect, ending, ended, where),
+            ]
+        ),
     ]
     return ActionTest(
-        printable(case["name"]), sent, ended, ending.status, tuple(refusals)
+        printable(case["name"]),
+        sent,
+        ended,
+        ending.status,
+        tuple(refusals),
+        steps=played.steps,
     )
 
 
@@ -547,6 +565,7 @@ def _unwritten(
                 ended,
                 played.ending.status,
                 tuple(_unwritten_faults(played, ended, f"{where} ({name})", reply)),
+                steps=played.steps,
             )
 
 
@@ -777,6 +796,21 @@ def _texts(named: Mapping[str, Any]) -> dict[str, Any]:
         return ("true" if value else "false") if isinstance(value, bool) else str(value)
 
     return {name: text(value) for name, value in named.items()}
+
+
+def _step_differences(
+    expect: Mapping[str, Any], steps: tuple[str, ...], where: str
+) -> Iterator[Refusal]:
+    """The steps the handler named, all of them and in its order."""
+    if "steps" in expect and expect["steps"] != list(steps):
+        wanted = json.dumps(expect["steps"], ensure_ascii=False)[:1000]
+        yield _failed(
+            f"{where}.expect.steps",
+            json.dumps(steps, ensure_ascii=False)[:1000],
+            f"The test expects {wanted}",
+            "Correct the handler, or what the test expects. A step named in a loop is "
+            "listed each time.",
+        )
 
 
 def _ending_differences(

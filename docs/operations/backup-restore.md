@@ -672,6 +672,9 @@ pressed since then is not in them, so until the longest `within` has passed a pe
 more than their limit: up to what was done since the backup, once more. Where that matters,
 take the action's roles away until then, or lower the limit in its policy.
 
+Taking migration 0168 down drops the steps of every send, also of those that were sent. What
+each send did stays.
+
 Taking migration 0159 down and up again resets every total to nothing, since down drops the table
 that holds them. Until the longest `within` has passed a person may do their whole limit once more.
 The advice is the same: take the action's roles away until then, or lower the limit in its policy.

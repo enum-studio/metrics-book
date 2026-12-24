@@ -3,9 +3,10 @@
 A message is a length and a JSON object. The handler's side speaks first after
 `start`, and each `call` waits for its `answer`:
 
-    host     start   {type, source, name, action}
+    host     start   {type, source, name, action, steps}
     handler  call    {type, operation, path, query, content, body, expect}
     host     answer  {type, status, ok, body}
+    handler  step    {type, step}        a place in `steps`, from 1; gets no answer
     handler  done    {type, values}      the last message
     handler  fail    {type, message}     the last message
     handler  error   {type, error, line, message}   the last message

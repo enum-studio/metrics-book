@@ -79,8 +79,36 @@ def _takes_two(function: ast.FunctionDef) -> bool:
     return required <= 2 <= len(needed) and not keywords
 
 
+def _values(node: ast.expr) -> Iterator[object]:
+    """Each value written out in the file that this can be."""
+    if isinstance(node, ast.Constant):
+        yield node.value
+    elif isinstance(node, ast.IfExp):
+        yield from _values(node.body)
+        yield from _values(node.orelse)
+
+
+def _step_names(tree: ast.AST, actions: set[str]) -> Iterator[tuple[int, str]]:
+    """The names given to `action.step`, where they are written out."""
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "step"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in actions
+        ):
+            named = [each.value for each in node.keywords if each.arg == "name"]
+            for argument in [*node.args[:1], *named]:
+                for value in _values(argument):
+                    yield node.lineno, str(value)
+
+
 def handler_problems(
-    handler: Handler, connections: tuple[str, ...], uses: tuple[tuple[str, str], ...]
+    handler: Handler,
+    connections: tuple[str, ...],
+    uses: tuple[tuple[str, str], ...],
+    steps: tuple[str, ...] = (),
 ) -> list[HandlerProblem]:
     """What reading the file can tell. The sender asks `uses` again at each call."""
     try:
@@ -151,4 +179,21 @@ def handler_problems(
                         f"Call one of {listed}, or add {name} to uses.",
                     )
                 )
+    # `action`, and what this file's run calls it.
+    actions = {"action"}
+    if isinstance(run, ast.FunctionDef):
+        actions |= {each.arg for each in [*run.args.posonlyargs, *run.args.args][:1]}
+    for line, name in _step_names(tree, actions):
+        if name not in steps:
+            found.append(
+                HandlerProblem(
+                    "handler_step_undeclared",
+                    line,
+                    name,
+                    "A handler names only steps its action lists under steps, in the "
+                    "same words",
+                    (f"Name one of {', '.join(steps)}, or add" if steps else "Add")
+                    + f" {name} to steps in the action's file.",
+                )
+            )
     return found

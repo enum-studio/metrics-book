@@ -27,6 +27,7 @@ from metrics_book.project.action_kinds import (
     action_deletes,
     action_does,
     action_from_row,
+    action_steps,
     action_uses,
     starts_from_nothing,
 )
@@ -1098,7 +1099,10 @@ def check_writes(
             )
             return
         for each in handler_problems(
-            handler, action_connections(d.document), action_uses(d.document)
+            handler,
+            action_connections(d.document),
+            action_uses(d.document),
+            action_steps(d.document),
         ):
             found.append(
                 Problem(
