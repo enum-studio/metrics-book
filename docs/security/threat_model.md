@@ -11029,7 +11029,8 @@ only the shipped sample, no paid search and no project secret declarations,
 as the `anonymous_access` check requires. It layers the demo's settings over
 `mb dev up`'s overlay: `NODE_ENV=production`, the dev sign-in off, the public
 origin, and `TRUSTED_PROXIES` naming only the edge network's gateway, through
-which Caddy's connections reach the api's loopback port. It shares a test host
+which Caddy's connections reach the api's loopback port, and Cloudflare's
+published ranges (`stack/dev/cloudflare_ranges.txt`). It shares a test host
 today, behind Caddy with `tls internal` and Cloudflare's Full mode.
 For go-live, the runbook's Harden the edge asks for a VM of its own, Cloudflare public TLS and a Cloudflare origin certificate in Caddy with
 Full (strict). Static assets may be cached; API, sign-in, HTML and cookie
@@ -11042,9 +11043,20 @@ holds the connections it opened, at most each pool's maximum, for five minutes
 after it ends rather than ten seconds; bursts less than five minutes apart keep
 them open without a continuous flood. The connection budget in
 `docs/decisions/postgres_connections.md` already covers every pool full.
-Until Caddy trusts only Cloudflare's ranges and forwards the visitor's
-address, every visitor behind one Cloudflare location shares one address's
-allowance. These are unproved until Martin completes "Harden the edge":
+Caddy trusts only those ranges to say a visitor's address, in
+`Cf-Connecting-Ip`, and replaces `X-Forwarded-For` with the one address it
+read, so no header a visitor writes is believed; a connection from outside the
+ranges counts as its own address. It sets `X-Forwarded-Host` to the host asked
+for. A deploy and an `apply` refuse a list over 180 days old; those two and a
+`switch` refuse a line that is no network, one wider than `/8` (IPv4) or `/19`
+(IPv6) and a day that has not come. A `switch` back to a kept stack only warns
+of an old list. Nothing is fetched during a deploy. Not verified: Cloudflare's
+raw TCP proxying may connect from the same ranges, and a connection from them
+is trusted as its HTTP proxy, so whoever uses it could name any address;
+authenticated origin pulls would close that. A range
+Cloudflare gives up stays trusted until the list is updated, and whoever then
+holds it can name any address. A visitor whose own address is in the ranges
+shares one allowance with others like them. These are unproved until Martin completes "Harden the edge":
 reboot and direct-origin refusal checks, plus two independent networks proving
 one address's 429 leaves the other working. Go-live also requires
 a passing 1,800-second local flood in
@@ -16364,6 +16376,26 @@ sign-in. It says that they are a guest, and nothing about a person.
   derived from `AUTH_SECRET` for it alone. No other key of the api is made from it, and it opens
   route but an action that takes guests and the status of that guest's own send. Whoever steals the
   cookie sees that guest's orders for up to a day, and can send in their name within the caps.
+- **The demo's edge and key.** `DEMO_APP_ORIGIN` gives the app a host of its own in the same
+  Caddyfile, with the same trust in Cloudflare alone, so the caps by address hold the visitor's.
+  The app's container has a loopback port, a read-only file system, no capabilities, no new
+  privileges, one CPU, no volume and none of the stack's networks. It is alone on a bridge network
+  of its own with traffic between containers off, so a taken-over app reaches no container there
+  and none reaches it. The network is not internal: the internet stays reachable, and so do the
+  host's own open ports, those other containers publish beyond loopback among them.
+  The signing key is made for one stack.
+  It is in the stack's `.env.local` (mode 0600), so in the environment of the api and jobs
+  containers, and in `app.key` (mode 0600, owned by the app's user), which the app's container
+  mounts; it is on no command line and in no log. Whoever is in the docker group reads it.
+- **The demo's sender.** Setting this opens the sender on the demo's stack: it can send to the
+  Orders app and to nothing else. The operator who sets `DEMO_APP_ORIGIN` is the person who opens
+  the login, with `activate_sender`, for `sync_grant_consumer` alone. "Nothing else" is what the
+  project declares, which the `anonymous_access` check holds to the shipped files: no sync, no
+  connection, no notification and one action that sends. No network rule adds to it. The password is
+  in `sender.env` (mode 0600, beside the project), in the environment of the jobs container, and in
+  that of the script's one run in the Postgres container. The api and the file it reads do not
+  have it. The stack also runs VictoriaMetrics and Gatus, on internal networks and published nowhere,
+  and nothing that judges or sends an alert; the api and jobs hold its VictoriaMetrics password.
 - **Telling a guest from a person.** The token's `use` is `guest`, so an app that checks the
   contract refuses it until it says `guests: true`, and this api's own reads refuse it always.
   The id begins with `guest:` and the SDK holds the two together. A session, a key or a bearer in
@@ -16422,13 +16454,11 @@ Residual risks:
 - A stranger who asks well can still use up the 600 tokens or the app's 600 changes of a minute.
   Others then read that the demo is busy until the minute is over, and again for as long as the
   flood lasts. The pages stay open. Whoever drops the cookie is a new guest, so no count for each
-  guest prevents it: the demo's limits by address do, once the edge passes on each visitor's own
-  address. That comes before the live demo gets the app
-  (`docs/operations/public-demo.md`, "Harden the edge").
+  guest prevents it: the demo's limits by address do, with each visitor's own address from the
+  edge (`docs/operations/public-demo.md`, "Visitor addresses").
 - The same stranger can use up the 20 waiting sends, the 500 of a day or an address's 20 of an hour.
   One address can take 480 of the day's 500. Others then read that the demo is busy, for up to a
-  day. What they drafted stays. Behind an edge
-  that does not pass on each visitor's address, everybody at one of its locations is one address.
+  day. What they drafted stays.
 - A flood that takes every change for ten minutes pushes out the drafts of everyone else, also of
   a visitor who is still there: their saves are among those that read that the demo is busy.
 - A stranger can hold the app server's 50 connections for as long as they keep asking. Others then
