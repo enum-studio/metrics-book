@@ -67,7 +67,7 @@ class Table(Mart):
         return (
             f"case when {name} is null "
             f"or cast({value} as {column_type(arrives)}) = {name} then {value} "
-            "else error('changed') end"
+            "else system.main.error('changed') end"
         )
 
 
@@ -89,7 +89,7 @@ def schema_statement(table: Table) -> str:
 
 
 def count_statement(table: Table) -> str:
-    return f"select count(*) from {table.target}"
+    return f"select system.main.count(*) from {table.target}"
 
 
 def open_build(path: Path, memory: str, threads: int) -> Any:
@@ -104,6 +104,8 @@ def open_build(path: Path, memory: str, threads: int) -> Any:
             "autoinstall_known_extensions": False,
             "autoload_known_extensions": False,
             "allow_community_extensions": False,
+            # The rows come through the client. No SQL here reads a file or a host.
+            "enable_external_access": False,
         },
     )
     # BigQuery's times are UTC, and a column without a zone takes the session's.

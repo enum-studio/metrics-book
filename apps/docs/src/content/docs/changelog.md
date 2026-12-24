@@ -30,7 +30,8 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 **Added**
 
 - A `bigquery` project builds in BigQuery and is served from DuckDB. [Build in BigQuery](/docs/guides/cloud-warehouse/) sets it up. A mart that is `incremental` and partitioned by a date or time column is copied by the partitions that changed, and every other mart whole: see [What a run copies](/docs/deploy/warehouses/#what-a-run-copies). `warehouse.settings.max_copy_bytes_per_run` caps the copy. A chain with `select` or `exclude` builds part of the project there too: see [Build part of a project](/docs/deploy/warehouses/#build-part-of-a-project).
-- A project on `bigquery` can move to `duckdb` and take its raw data, each pipeline's position and its dbt snapshots with it. `mbr run copy_raw`, in the `jobs` container, copies them to the server while the project is still on BigQuery. `--args '{"plan": true}'` first lists the tables, what reading them bills and the disk they need. [Move off BigQuery again](/docs/guides/cloud-warehouse/#move-off-bigquery-again) has every step.
+- A project on `bigquery` can move to `duckdb` and take its raw data, each pipeline's position and its dbt snapshots with it. `mbr run copy_raw`, in the `jobs` container, copies them to the server while the project is still on BigQuery. `--args '{"plan": true}'` first lists the tables, what reading them bills and the disk they need. The first run on DuckDB refuses with `copy.raw_outdated` if BigQuery built what is served after the last copy. [Move off BigQuery again](/docs/guides/cloud-warehouse/#move-off-bigquery-again) has every step.
+- `mb check` refuses BigQuery's form of `partition_by` in a project that builds on DuckDB (`dbt_rules.partition_mapping`). dbt says so only when it builds the table.
 
 **Changed**
 

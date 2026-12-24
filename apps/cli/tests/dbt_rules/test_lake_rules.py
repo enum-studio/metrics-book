@@ -287,6 +287,16 @@ def test_a_partition_in_marts_passes() -> None:
     assert rule(found, "dbt_rules.partition_outside_marts") == []
 
 
+def test_bigquerys_partition_mapping_is_refused_where_duckdb_builds() -> None:
+    config = {"partition_by": {"field": "order_date", "data_type": "date"}}
+    (message,) = rule(manifest(config=config), "dbt_rules.partition_mapping")
+    assert "partitioned_by" in message
+    on_bigquery = manifest(config=config, adapter="bigquery")
+    assert rule(on_bigquery, "dbt_rules.partition_mapping") == []
+    names = manifest(config={"partition_by": ["order_date"]})
+    assert rule(names, "dbt_rules.partition_mapping") == []
+
+
 def test_partition_by_outside_marts_is_another_warehouses_own_key() -> None:
     found = manifest(
         "int_orders__lines",

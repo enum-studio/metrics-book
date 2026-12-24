@@ -232,6 +232,7 @@ copy.plan_refused
 copy.raw_argument
 copy.raw_in_use
 copy.raw_nothing_served
+copy.raw_outdated
 copy.raw_started_by_hand
 copy.raw_unknown
 copy.raw_warehouse

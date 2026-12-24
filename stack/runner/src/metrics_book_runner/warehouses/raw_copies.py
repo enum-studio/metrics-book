@@ -25,24 +25,42 @@ MAKE_RECORDS = (
 )
 FORGET_SCHEMA = "delete from mb_copy_raw.copied where table_schema = ?"
 FORGET = "delete from mb_copy_raw.copied where table_schema = ? and table_name = ?"
-RECORD = "insert into mb_copy_raw.copied values (?, ?, ?, ?, now())"
+# Built-in functions have their whole name wherever the build file is open: project code
+# can leave a macro of the same name in it.
+RECORD = "insert into mb_copy_raw.copied values (?, ?, ?, ?, system.main.now())"
 RECORDED = (
-    "select 1 from duckdb_tables() where database_name = current_database() "
+    "select 1 from system.main.duckdb_tables() "
+    "where database_name = system.main.current_database() "
     "and schema_name = 'mb_copy_raw' and table_name = 'copied'"
 )
 READ_RECORDS = (
     "select table_schema, table_name, source_modified, row_count, "
     "cast(copied_at as varchar) from mb_copy_raw.copied"
 )
+# Tables alone: reading a view would run SQL that project code wrote.
 RELATIONS = (
-    "select table_schema, table_name from information_schema.tables "
-    "where table_catalog = current_database() and list_contains(?, table_schema) "
-    "order by all"
+    "select schema_name, table_name from system.main.duckdb_tables() "
+    "where database_name = system.main.current_database() "
+    "and system.main.list_contains(?, schema_name) order by all"
 )
 MADE_SCHEMA = "made"
 MADE_COLUMNS = (
     "select table_name, column_name, data_type, is_nullable from duckdb_columns() "
     "where schema_name = ? order by table_name, column_index"
+)
+
+# The step that says what a cloud build started from, or why it could not start, and the
+# one that says what copy_raw did.
+PREPARE_STEP = "start from served marts"
+RESULT_STEP = "copy_raw"
+# Whether the run was built in the cloud, with no whole copy_raw since. Both jobs hold
+# the build lock, so the order of their steps is the order of their work.
+OUTDATED = (
+    "select 1 from run_step built where built.run_id = %s and built.name = %s "
+    "and built.kind = 'ops' and built.status = 'passed' and not exists ("
+    "select 1 from run_step copied where copied.name = %s and copied.kind = 'ops' "
+    "and copied.status = 'passed' and copied.detail->>'plan' = 'false' "
+    "and copied.id > built.id)"
 )
 
 type Relation = tuple[str, str]
@@ -76,7 +94,7 @@ def held_in(connection: duckdb.DuckDBPyConnection, schemas: Sequence[str]) -> ob
     """The native child's answer, which read_held takes."""
     tables = []
     for relation in connection.execute(RELATIONS, [list(schemas)]).fetchall():
-        query = SQL("select count(*) from {}").format(Identifier(*relation))
+        query = SQL("select system.main.count(*) from {}").format(Identifier(*relation))
         counted = connection.execute(query.as_string()).fetchone()
         assert counted is not None
         tables.append([*relation, counted[0]])

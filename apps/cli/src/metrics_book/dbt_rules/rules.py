@@ -132,6 +132,7 @@ def manifest_failures(
                 *_relation_name_failures(node, root),
                 *_alias_failures(node, root),
                 *_partition_failures(node, adapter, root),
+                *_partition_mapping_failures(node, adapter, root),
                 *_mart_materialization_failures(node, root),
                 *_profile_setting_failures(
                     node, tested.get(node["unique_id"], {}), root
@@ -612,6 +613,31 @@ def _partition_failures(
             f"nothing; remove {key}, or move the model to marts/ "
             "(docs/standards/modeling.md, Incremental or full)",
             "dbt_rules.partition_outside_marts",
+        )
+    ]
+
+
+PARTITION_MAPPING_RULE = "dbt_rules.partition_mapping"
+
+
+def _partition_mapping_failures(
+    node: Document, adapter: str | None, root: Path
+) -> list[Failure]:
+    """BigQuery's `partition_by` is a mapping. dbt-duckdb takes names, and says so only
+    when it builds the table: an incremental mart that is there already passes until
+    its next full refresh."""
+    if not lake_marts(adapter) or not isinstance(
+        node.get("config", {}).get("partition_by"), Mapping
+    ):
+        return []
+    return [
+        Failure(
+            (root / node["original_file_path"]).as_posix(),
+            node["name"],
+            f"{PARTITION_MAPPING_RULE}: partition_by is a mapping, which only BigQuery "
+            "takes; remove it, and on a large mart set `partitioned_by` to a list of "
+            "columns or date parts (docs/standards/performance.md, Storage)",
+            PARTITION_MAPPING_RULE,
         )
     ]
 

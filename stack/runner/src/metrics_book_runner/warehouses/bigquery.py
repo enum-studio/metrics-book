@@ -111,6 +111,8 @@ STAGING_LAYOUT = "%s_staging"
 NUMERIC_WHOLE, NUMERIC_SCALE = 29, 9
 # The most digits a DuckDB DECIMAL has.
 DUCKDB_DIGITS = 38
+# What the runner reads of one dataset's stored schemas.
+MOST_STORED_SCHEMA_BYTES = 64 * 1024**2
 SETTINGS = frozenset(
     {
         "project",
@@ -1040,6 +1042,16 @@ class BigQueryWarehouse(PruningWarehouse):
     def stored_schemas(self, dataset: str, version_bytes: int) -> tuple[str, ...]:
         """dlt's own description of the dataset's tables, one text for each schema.
         version_bytes is the size of the table that keeps them."""
+        if version_bytes > MOST_STORED_SCHEMA_BYTES:
+            raise WarehouseRefusal(
+                COPY_RAW_UNKNOWN,
+                field=f"{dataset}._dlt_version",
+                value=version_bytes,
+                rule="The runner reads dlt's stored schemas into memory, at most "
+                f"{MOST_STORED_SCHEMA_BYTES} bytes of them for a dataset.",
+                suggestion="Look for what wrote so much to the table. Old versions of "
+                "a schema may go: keep each schema's newest row.",
+            )
         rows = self._driver().query(
             cloud_sql.bigquery_stored_schemas(dataset),
             most_bytes=cloud_sql.billed_bytes(version_bytes),

@@ -239,12 +239,10 @@ def test_refresh_requires_migration_chain(root: Path) -> None:
     commit(root)
     refusal(invoke(), "upgrade.no_migration")
     seen: list[int] = []
-    migrations = tuple(
-        Migration(n, lambda _, n=n: seen.append(n)) for n in (0, 1, 2, 3)
-    )
+    migrations = tuple(Migration(n, lambda _, n=n: seen.append(n)) for n in range(5))
     plan = plan_upgrade(root, CORE, migrations=migrations)
     apply_upgrade(root, plan, migrations=migrations)
-    assert seen == [0, 1, 2, 3]
+    assert seen == [0, 1, 2, 3, 4]
     assert parse_stack(stack.read_text()).format == 5
 
 

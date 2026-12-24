@@ -531,8 +531,6 @@ describe("a year-masked date (G3a-M2)", () => {
       `select date_part('year', ${date}) as y ${from} group by date_part('year', ${date})`,
       // anfra's year grain of a timestamp.
       `SELECT STRFTIME(CAST ( (DATE_TRUNC ( 'year', (CAST ( ${stamp} AS timestamptz )) AT TIME ZONE 'Etc/UTC' )) AT TIME ZONE 'Etc/UTC' AS timestamptz ) AT TIME ZONE 'Etc/UTC', '%c.%f') AS "y", COUNT(*) AS "n" ${from} GROUP BY 1`,
-      // The same on Postgres, which formats with to_char.
-      `SELECT TO_CHAR(CAST ( (DATE_TRUNC ( 'year', (CAST ( ${stamp} AS timestamptz )) AT TIME ZONE 'Etc/UTC' )) AT TIME ZONE 'Etc/UTC' AS timestamptz ) AT TIME ZONE 'Etc/UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS "y", COUNT(*) AS "n" ${from} GROUP BY 1`,
     ]) {
       const checked = await verifyMaskedPlan(text, tags);
       expect(checked[0]).toMatchObject({
@@ -542,15 +540,23 @@ describe("a year-masked date (G3a-M2)", () => {
       });
     }
   });
+  it("refuses a function anfra never emits, even around the year", async () => {
+    await expect(
+      verifyMaskedPlan(
+        `select to_char(date_trunc('year', ${stamp}), 'YYYY') as d ${from} group by 1`,
+        tags,
+      ),
+    ).rejects.toThrow();
+  });
   it("refuses a breakdown by anything finer, and suggests the year", async () => {
     for (const text of [
       `select ${date} as d, count(*) as n ${from} group by 1`,
       `select date_trunc('month', ${date}) as d ${from} group by 1`,
-      // to_char keeps a year key only when it formats one, with a constant.
-      `select to_char(${stamp}, 'YYYY') as d, count(*) as n ${from} group by 1`,
-      `select to_char(date_trunc('year', ${stamp}), "${orders}"."order_id"::text) as d ${from} group by 1`,
-      `select to_char(date_trunc('month', ${stamp}), 'YYYY-MM') as d ${from} group by 1`,
-      `select to_char(timezone('Europe/Copenhagen', date_trunc('year', ${stamp})), 'YYYY') as d ${from} group by 1`,
+      // strftime keeps a year key only when it formats one, with a constant.
+      `select strftime(${stamp}, '%Y') as d, count(*) as n ${from} group by 1`,
+      `select strftime(date_trunc('year', ${stamp}), "${orders}"."order_id"::text) as d ${from} group by 1`,
+      `select strftime(date_trunc('month', ${stamp}), '%Y-%m') as d ${from} group by 1`,
+      `select strftime(timezone('Europe/Copenhagen', date_trunc('year', ${stamp})), '%Y') as d ${from} group by 1`,
     ])
       await expect(verifyMaskedPlan(text, tags)).rejects.toMatchObject({
         code: "masked_field_use",

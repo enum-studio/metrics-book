@@ -518,13 +518,14 @@ def test_refuses_incomplete_or_expired_handoff(
             reader.handoff("must not reach load")
 
 
-def test_reader_environment_selects_only_the_marts_folder() -> None:
+@pytest.mark.parametrize("warehouse", ["duckdb", "bigquery", "snowflake"])
+def test_reader_environment_selects_only_the_marts_folder(warehouse: str) -> None:
     names = {
         "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON",
         "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY",
         "DESTINATION__OTHER__TOKEN",
     }
-    policy = child_environment(WarehouseConfig("duckdb", {}), "sync", names)
+    policy = child_environment(WarehouseConfig(warehouse, {}), "sync", names)
     assert policy.inherited == {"MARTS_URI"}
     assert not policy.supplied
 

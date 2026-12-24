@@ -169,6 +169,7 @@ A refused run changes nothing for readers. They keep the last good tables.
 | `publish_foreign_marts` | A dataset was made by someone else, or someone else has access to it | Take their access away. If they could write, look at the rows first: a changed row goes into every later number. Or use an empty Google Cloud project |
 | `build.served_mart_missing` | An incremental table has nothing to add to | See [When a run refuses to start over](/docs/deploy/warehouses/#when-a-run-refuses-to-start-over). Read it first: starting over can lose rows |
 | `copy.over_limit` | The run would copy more than `max_copy_bytes_per_run` | Raise the limit for a first run or a `full_refresh`, which copy everything. For later runs, make the largest tables incremental |
+| `copy.raw_outdated` | After a move to DuckDB: a run in BigQuery came after the last copy | Go back to `type: bigquery`, copy again, and switch before the next run |
 | `copy.type_refused` | A column has a type that DuckDB cannot hold | Cast it as the message says |
 | `copy.rows_differ` | The server's copy has other rows than BigQuery | Run again. If it stays, something else writes to the dataset |
 | `warehouse_budget_exhausted` | The daily warehouse limit is used up | Wait until midnight UTC, or raise the limit |
@@ -177,39 +178,78 @@ The output of the run in the `jobs` service has the full message. [Warehouses](/
 
 ## Move off BigQuery again
 
-If your server can do the build itself, you can drop BigQuery and keep everything. Your finished tables are on the server already. Three things are only in BigQuery: the rows as they were loaded, the point each pipeline has reached, and your dbt snapshots. One command copies those.
+If your server can do the build itself, you can drop BigQuery and keep your history. Your finished tables are on the server already. The rows as they were loaded, the point each pipeline has reached and your dbt snapshots are only in BigQuery. One command copies those.
 
-1. **Prepare the change on a branch.** In `stack.yml`, set the warehouse to `duckdb` and take the BigQuery settings out:
+**1. Prepare the change on a branch.** In `stack.yml`, set the warehouse to `duckdb` with empty settings. The copy goes where a project without a `path` setting looks for it:
 
-   ```yaml
-   warehouse:
-     type: duckdb
-     settings: {}
-   ```
+```yaml
+warehouse:
+  type: duckdb
+  settings: {}
+```
 
-   Run `mb check --json`. It names the SQL in your models that DuckDB refuses. Do not merge yet.
+Take `partition_by` out of your models, or keep it for BigQuery alone. DuckDB does not take BigQuery's form, and `mb check` names each model that has it. `mb check` does not know every function that DuckDB lacks, so build the branch once on your own machine:
 
-2. **See what the copy takes.** Run this in the `jobs` service, while the project still builds in BigQuery. It lists each table, the bytes BigQuery bills and the disk space the server needs, and copies nothing:
+```bash
+mb dev up
+mb dev run chain --wait --json
+```
 
-   ```bash
-   mbr run copy_raw --args '{"plan": true}' --json
-   ```
+It stops at the first model that DuckDB cannot build. With `secrets.provider: sops`, a person also takes the key's name out on the branch, because a DuckDB project may not hold it. The key itself stays valid:
 
-3. **Copy.** Runs go on in BigQuery meanwhile, and readers notice nothing. If the copy stops, run it again: it goes on with what is left.
+```bash
+mb secrets remove WAREHOUSE_BIGQUERY_CREDENTIALS_JSON --container jobs
+```
 
-   ```bash
-   mbr run copy_raw --json
-   ```
+Do not merge yet.
 
-   Run it once more just before you merge. It copies only the tables that changed since. A dbt snapshot taken after your last copy is lost.
+**2. See what the copy takes.** Run this in the `jobs` service, while the project still builds in BigQuery. It copies nothing. It lists each table, the bytes BigQuery bills and the disk space the server needs:
 
-4. **Merge and deploy**, with `mb verify-baseline` before and `mb verify` after, as for [any later change](/docs/deploy/#changes-after-the-first-deployment). They show whether a closed month's number moved. Expect some amounts in that list: BigQuery keeps nine decimals and the shop template keeps four on DuckDB, and `mb verify` reports even that. It prints the old and the new value. If they differ only in the last decimals, name the metric under `expected_changes`. If they differ by more, find out why first.
+```bash
+mbr run copy_raw --args '{"plan": true}'
+```
 
-The first run on DuckDB starts from the tables readers see now, so an incremental table keeps rows that its source has since deleted. A pipeline that loads only what is new goes on from where it was.
+Read `incremental_models_not_copied` in the answer. These models are not finished tables, so DuckDB builds them again from the loaded rows. If one holds rows that its source has deleted, those are lost.
 
-If that run says that a column `was removed or changed type`, [rebuild that table](/docs/guides/operating/#rebuild-an-incremental-mart-from-scratch). A project that installed the shop template in an older version meets this once, for `fct_ecommerce_high_level__variant_days`. That table is worked out from all its history each time, so a rebuild loses nothing. For a table that keeps rows its source no longer has, change the column's type in the model instead.
+**3. Copy, right after a scheduled run.** You then have the most time before the next one:
 
-**To go back**, run `mb ops rollback` until a run from before the move is served, then revert the pull request and deploy. The server keeps only the latest runs, so decide within the first few. Leave the key and the data in BigQuery until then. After that, [delete the key](#replace-or-remove-the-key) and the datasets in Google Cloud.
+```bash
+mbr run copy_raw
+```
+
+A run that is due while it copies waits for `max_wait_seconds` and is then skipped. If a run is going on already, the copy waits in the same way and ends with exit code 75: start it again. A copy that stopped goes on with what is left.
+
+**4. Merge and deploy before the next run in BigQuery.** Run `mb verify-baseline` before the merge, as for [any later change](/docs/deploy/#changes-after-the-first-deployment). If a run in BigQuery gets in between, copy again. It takes only the tables that changed. If you forget, the first run on DuckDB refuses with `copy.raw_outdated` before it loads anything, because it could count the newest rows twice.
+
+**5. Run once, then compare.** The numbers readers see still come from BigQuery until the first run on DuckDB passes. So start it in the `jobs` service, and run `mb verify` only after it:
+
+```bash
+mbr run chain --json
+```
+
+Expect some amounts in the list that `mb verify` prints: BigQuery keeps nine decimals and the shop template keeps four on DuckDB, and it reports even that. It shows the old and the new value. If they differ only in the last decimals, name the metric under `expected_changes`. If they differ by more, find out why first. For the same reason a dbt snapshot that watches a calculated amount can record many new versions once.
+
+The first run starts from the tables readers see now, so an incremental table keeps rows that its source has since deleted. A pipeline that loads only what is new goes on from where it was.
+
+### If the first run refuses a column's type
+
+The message says that a column `was removed or changed type`, or that the source and target schemas `are out of sync`. A project that installed the shop template in an older version meets this once, for `fct_ecommerce_high_level__variant_days`. That table is worked out from all its history each time, so building it again loses nothing. Build that one table:
+
+```bash
+mbr run chain --args '{"full_refresh": true, "select": "+fct_ecommerce_high_level__variant_days"}' --json
+```
+
+Keep the `select`. Without it every incremental table starts again, and one that holds rows its source has deleted loses them. For such a table, give the column the type `decimal(38, 9)` in the model instead.
+
+### To go back, or to stay
+
+**Go back before the third run on DuckDB passes.** The server keeps three runs, so by then the last one from BigQuery is gone. Revert the pull request. Just before you deploy the revert, run `mb ops rollback` until a run from before the move is served. Leave the data in BigQuery until you are sure. Then [delete the key](#replace-or-remove-the-key) and the datasets in Google Cloud.
+
+**If you copied and stay on BigQuery after all**, delete the copy. It holds the loaded rows as they came, personal data included, and nothing in a BigQuery project cleans it up. Nothing else uses the file there. In the `jobs` service:
+
+```bash
+rm -f /data/build/build.duckdb /data/build/build.duckdb.wal
+```
 
 ## Replace or remove the key
 
@@ -241,4 +281,4 @@ Deleting a key is not enough at once: access that someone already got with it ca
 
 ## What we have tested
 
-The whole stack passed on a real BigQuery account on 24 December 2026: loading, building, copying, 120 questions, a second run with changed data, a rollback and the clean-up. Compared with a build on DuckDB, 110 of the 120 answers were the same to the last decimal, and the other ten differed by less than a millionth. It was the example shop, on a laptop, and its tables are copied whole. Copying only the changed days passed in a test of its own on BigQuery, with small tables. We have not yet measured a table of many gigabytes, so watch the first runs of a large project and set the limits above before you start.
+The whole stack passed on a real BigQuery account on 24 December 2026: loading, building, copying, 120 questions, a second run with changed data, a rollback and the clean-up. Compared with a build on DuckDB, 110 of the 120 answers were the same to the last decimal, and the other ten differed by less than a millionth. It was the example shop, on a laptop, and its tables are copied whole. Copying only the changed days passed in a test of its own on BigQuery, with small tables. So did the move back to DuckDB: 29 tables were copied with every value equal, and after the first run on DuckDB no amount in the shop differed by more than 0.0006. We have not yet measured a table of many gigabytes, so watch the first runs of a large project and set the limits above before you start.

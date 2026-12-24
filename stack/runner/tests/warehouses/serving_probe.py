@@ -28,6 +28,7 @@ from metrics_book_runner.warehouses import (
     WarehouseError,
     lake,
     lake_generation,
+    raw_copies,
     replace_file,
     serve_tables,
     write_data_sources,
@@ -113,7 +114,19 @@ def publish(run: str, names: Sequence[str] | None = None) -> None:
 
 
 class Step:
-    """The jobs context's run_watched_step: the lake step runs as uid 1000."""
+    """The jobs context's run_watched_step: the lake step runs as uid 1000. Its app
+    database knows no run that a cloud warehouse built."""
+
+    @property
+    def connection(self) -> "Step":
+        return self
+
+    def execute(self, sql: str, _: Sequence[object]) -> "Step":
+        assert sql == raw_copies.OUTDATED
+        return self
+
+    def fetchone(self) -> None:
+        return None
 
     def run_watched_step(
         self,

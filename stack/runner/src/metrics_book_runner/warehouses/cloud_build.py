@@ -62,6 +62,7 @@ from metrics_book_runner.warehouses.cloud_source import Partition
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse, MartsOrigin
 from metrics_book_runner.warehouses.duckdb import warehouse as duckdb_warehouse
 from metrics_book_runner.warehouses.lake import mart_unserved
+from metrics_book_runner.warehouses.raw_copies import PREPARE_STEP
 from metrics_book_runner.warehouses.run_schemas import (
     replay_publications,
     run_schema,
@@ -85,8 +86,6 @@ if TYPE_CHECKING:
 
 # Where dbt-duckdb builds what has no schema of its own: the profile names none.
 DUCKDB_TARGET_SCHEMA = "main"
-# The step that says what a build started from, or why it could not start.
-PREPARE_STEP = "start from served marts"
 NO_RUN = str(UUID(int=0))
 # The newest build of a commit that kept its manifest, whatever became of the run.
 SAME_COMMIT = """
@@ -452,7 +451,7 @@ class CloudBuildWarehouse:
         """The serve half's check, then whether what a build adds to is still there.
         No project is parsed yet, so it asks only about a commit that a run built
         before. prepare_lake asks again, always, with the parsed project."""
-        self.serve.refuse_unreadable_served_generation(context)
+        self.serve.read_served_generation()
         manifest = self._recorded_manifest(context)
         if manifest is None:
             return
@@ -693,11 +692,12 @@ class CloudBuildWarehouse:
         with self._asking_the_cloud():
             end_step_processes()
             serve.refuse_unsafe_build_file()
-            parts, not_built = self._snapshots(context)
+            parts, not_built, not_copied = self._snapshots(context)
             copy_parts(
                 context,
                 parts=(*map(self._raw_part, build.raw_datasets()), *parts),
                 not_built=not_built,
+                not_copied=not_copied,
                 held=serve.raw_held,
                 build_path=serve.build_path,
                 source=BigQuerySource(
@@ -738,8 +738,11 @@ class CloudBuildWarehouse:
             )
         return Part(dataset, dataset, tables, made)
 
-    def _snapshots(self, context: JobContext) -> tuple[list["Part"], list[str]]:
-        """The served run's snapshots by dataset, and the ones BigQuery does not have.
+    def _snapshots(
+        self, context: JobContext
+    ) -> tuple[list["Part"], list[str], list[str]]:
+        """The served run's snapshots by dataset, the ones BigQuery does not have, and
+        the incremental models that are no marts: duckdb builds those from the raw rows.
 
         dbt names a snapshot's dataset the same on every warehouse, except one without
         a schema of its own: that is in the target's, which differs."""
@@ -779,7 +782,15 @@ class CloudBuildWarehouse:
                 parts.append(Part(dataset, schema, tables))
             missing = names - {table.name for table in tables}
             not_built += [f"{dataset}.{name}" for name in sorted(missing)]
-        return parts, not_built
+        marts = set(manifest_marts(project))
+        not_copied = sorted(
+            node["name"]
+            for node in project["nodes"].values()
+            if node["resource_type"] == "model"
+            and (node.get("config") or {}).get("materialized") == "incremental"
+            and node["name"] not in marts
+        )
+        return parts, not_built, not_copied
 
     def prune_published(self, *, dry_run: bool = False) -> PrunedGenerations:
         """The sealed generations, then the run datasets no kept one came from, whose

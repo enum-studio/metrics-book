@@ -378,6 +378,7 @@ and add a line under Changes. Do not delete the row.
 | `copy.raw_argument` | current |
 | `copy.raw_in_use` | current |
 | `copy.raw_nothing_served` | current |
+| `copy.raw_outdated` | current |
 | `copy.raw_started_by_hand` | current |
 | `copy.raw_unknown` | current |
 | `copy.raw_warehouse` | current |
@@ -1337,7 +1338,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-24: `copy.raw_argument`, `copy.raw_in_use`, `copy.raw_nothing_served`,
   `copy.raw_started_by_hand`, `copy.raw_unknown` and `copy.raw_warehouse` added, for
   the job `copy_raw`, which copies BigQuery's raw tables and dbt snapshots to the
-  server before a move to `type: duckdb`.
+  server before a move to `type: duckdb`. `copy.raw_outdated` added, for the first
+  chain after the move: it refuses when BigQuery built what is served after the last
+  copy, because it would load those rows again.
 - 2026-12-22: `build.uncommitted_files` added. `mb build` built uncommitted files into
   images stamped with the commit, and the worker takes that stamp for the same code.
   It now refuses them before any image is built.

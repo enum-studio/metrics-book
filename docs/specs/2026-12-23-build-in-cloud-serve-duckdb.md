@@ -633,16 +633,16 @@ Everything else about the move uses what exists:
 
 | Step | With |
 |---|---|
-| Which models DuckDB does not accept | `mb check` on a branch with `type: duckdb` |
+| Which models DuckDB does not accept | a chain in the development stack, on a branch with `type: duckdb`. `mb check` names BigQuery's `partition_by` |
 | Whether the server can take the builds | `mb sizing` |
 | Copy what only BigQuery holds | **new:** `mbr run copy_raw` in `jobs`, while the type is still `bigquery` |
 | Switch | the reviewed pull request with `type: duckdb` and the changed SQL |
-| Whether a number moved | `mb verify-baseline` before the merge, `mb verify` after it |
-| The way back | `mb ops rollback` for the marts, a revert for the code |
+| Whether a number moved | `mb verify-baseline` before the merge, `mb verify` after the first chain on `duckdb` |
+| The way back | `mb ops rollback` for the marts, a revert for the code, before the third run on `duckdb` |
 
 An earlier version of this section had a command of its own, `mb ops move-warehouse`, with
-`--plan` and a `--compare` that built the branch without publishing it. `mb check` and
-`mb verify` answer the same two questions, so neither is built. What is given up: a wrong
+`--plan` and a `--compare` that built the branch without publishing it. A chain in the
+development stack and `mb verify` answer the same two questions, so neither is built. What is given up: a wrong
 number is found just after the switch, and not before it. `mb verify` compares almost
 exactly, so it also lists amounts that moved only in their last decimals. The guide says
 to read the two values it prints.
@@ -679,11 +679,20 @@ reading them costs, and copies nothing.
 - **Limits.** The daily warehouse limit counts it (D4). `max_copy_bytes_per_run` does not
   apply: that is for a run on a schedule, and here a person has read the plan. The free
   space on the build disk is checked first, for the bytes the plan names.
-- **Between the copy and the switch** the loads go on in BigQuery. After the switch each
-  pipeline continues from the copied position, so a source with a cursor loads what came
-  since. A source without one is loaded whole, as on every run.
-- **Not found again.** A snapshot taken between the copy and the switch is lost. The job
-  says so, and the guide says to copy again just before the merge.
+- **Between the copy and the switch** no run in BigQuery may be served. Its newest rows
+  would be in the marts and not in the copied raw tables. The first load on `duckdb` brings
+  them again under new load ids, and a mart that adds what a load brought would hold them
+  twice. The first chain and transform on `duckdb` therefore refuse with
+  `copy.raw_outdated`, before anything loads, when the served run was built in the cloud
+  and no whole copy came after it. `{"full_refresh": true}` without a selection passes: it
+  adds to no old row.
+- **After the switch** each pipeline continues from the copied position. A source without a
+  cursor is loaded whole, as on every run.
+- **Types of money.** A mart built in BigQuery has `DECIMAL(38, 9)` where the model gives
+  less on `duckdb`. dbt's own strategies cast into it. The template's `changed_rows` lets
+  that column stay, because it holds every narrower amount.
+- **What starts again.** An incremental model that is no mart is built from the raw rows.
+  The plan names each one.
 
 The BigQuery datasets and the key are left for a person to delete.
 
@@ -848,6 +857,13 @@ two passing runs, before and after the change of the copies.
 BigQuery also said what unusual work is billed, asked on its own on 24 December. A failed query
 has no billed number and costs nothing. A cancelled query, one past its deadline, and a
 script that failed or was cancelled after a billed step each have their number at once.
+
+- **The move to DuckDB (D16).** On 24 December 2026, at scale 0.1, 29 raw tables and one
+  snapshot table with 249,510 rows were copied and billed 307 MB. Every value was equal.
+  The first chain on `duckdb` passed all 521 nodes. A source with a cursor loaded the one
+  new event and no other, the snapshot kept its history, and no amount in the shop's marts
+  differed by more than 0.0006. A rollback then served the last run from BigQuery. The first
+  attempt had failed: the shop's largest mart refused BigQuery's type for money.
 
 The first test last ran with the side by side copies, but before the test's marts declared
 their types and before the fixes of 24 December. The second passed twice, the last time on

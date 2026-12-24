@@ -61,6 +61,7 @@ from metrics_book_runner.warehouses.bigquery import (
 )
 from metrics_book_runner.warehouses.cloud_build import SAME_COMMIT, CloudBuildWarehouse
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+from metrics_book_runner.warehouses.raw_copies import OUTDATED
 from metrics_book_runner.warehouses.run_schemas import run_schema
 
 __all__ = ["Shop", "run_schema"]
@@ -485,6 +486,19 @@ class Ledger:
             step = self.of(parameters[0], "dbt build")
             assert step is not None
             return [(self.shas[parameters[0]], "selection" in step["detail"])]
+        if sql == OUTDATED:
+            run_id, prepared, copied = parameters
+            built = self.of(run_id, prepared)
+            if built is None or built["status"] != "passed":
+                return []
+            since = [
+                step
+                for step in self.steps
+                if (step["name"], step["status"]) == (copied, "passed")
+                and step["detail"]["plan"] is False
+                and step["id"] > built["id"]
+            ]
+            return [] if since else [(1,)]
         if sql.startswith("select status from run_step where run_id = %s and name"):
             step = self.of(*parameters)
             return [(step["status"],)] if step else []

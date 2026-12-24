@@ -36,10 +36,9 @@ from metrics_book_runner.warehouses import (
 )
 from metrics_book_runner.warehouses.cloud_source import SourceColumn, SourceTable
 from metrics_book_runner.warehouses.lake_steps import existing
-from metrics_book_runner.warehouses.raw_copies import Held, MadeColumn
+from metrics_book_runner.warehouses.raw_copies import RESULT_STEP, Held, MadeColumn
 
 CHILD_SCRIPT = Path(__file__).with_name("raw_copy_child.py")
-RESULT_STEP = "copy_raw"
 # Copied after the rows they speak of, the position last. A copy that stopped then
 # leaves a source that loads its rows again, never one that skips rows it lacks.
 DLT_TABLES = ("_dlt_version", "_dlt_loads", "_dlt_pipeline_state")
@@ -83,12 +82,10 @@ NARROWER = {
 }
 DECIMAL = re.compile(r"DECIMAL\((\d+), ?(\d+)\)")
 NOTE = (
-    "Loads go on in the cloud warehouse until the switch, and each pipeline then "
-    "continues from the position copied here."
-)
-SNAPSHOT_NOTE = (
-    " A dbt snapshot taken after this copy is lost at the switch, so run copy_raw "
-    "again just before it."
+    "After the switch each pipeline and each dbt snapshot continues from what was "
+    "copied here. If a run in the cloud warehouse is served after this copy, run "
+    "copy_raw again before the switch: the first chain on duckdb refuses otherwise. "
+    "This server now holds raw rows, before any mask."
 )
 
 
@@ -297,6 +294,7 @@ def copy_parts(
     *,
     parts: Sequence[Part],
     not_built: Sequence[str],
+    not_copied: Sequence[str],
     held: Callable[[Collection[str]], Held],
     build_path: Path,
     source: marts_copy.BigQuerySource,
@@ -332,7 +330,8 @@ def copy_parts(
             "free_disk_bytes": free_bytes(disk),
             "tables": tables,
             "snapshots_not_built": list(not_built),
-            "note": NOTE + SNAPSHOT_NOTE * any(part.made is None for part in parts),
+            "incremental_models_not_copied": list(not_copied),
+            "note": NOTE,
         }
         context.record_step(
             RESULT_STEP,

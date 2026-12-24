@@ -7,7 +7,16 @@ from decimal import Decimal
 
 import duckdb
 import pytest
-from raw_copy_support import ORDERS, SNAPSHOT, RawShop, loaded, shop, unserved, version
+from raw_copy_support import (
+    ORDERS,
+    SETTINGS,
+    SNAPSHOT,
+    RawShop,
+    loaded,
+    shop,
+    unserved,
+    version,
+)
 
 from metrics_book.output.refusal import RefusalError
 from metrics_book_runner.jobs import transform
@@ -287,3 +296,55 @@ def test_a_project_on_duckdb_is_told_what_to_do(shop: RawShop) -> None:
 
 def test_nothing_served_names_no_snapshot_so_it_refuses(unserved: RawShop) -> None:
     assert unserved.refused(WarehouseRefusal).code == "copy.raw_nothing_served"
+
+
+def test_a_run_in_the_cloud_after_the_copy_refuses_the_first_chain(
+    shop: RawShop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Order 4 is in the served marts and not in the copy. The next load would bring it
+    again, and a mart that adds what a load brought would hold it twice."""
+    shop.copy()
+    shop.load_in_cloud([*ORDERS, (4, "cy")])
+    served = shop.run()
+    shop.copy(plan=True)
+    shop.use("duckdb", path=str(shop.build_file))
+    context = shop.context()
+
+    with pytest.raises(WarehouseRefusal) as refused:
+        context.warehouse.refuse_unreadable_served_generation(context)
+    assert refused.value.code == "copy.raw_outdated"
+    assert refused.value.value == served
+    # Building from nothing adds no row to an old one. Part of the project would.
+    for arguments, passes in (
+        ({"full_refresh": True}, True),
+        ({"full_refresh": True, "select": "fct_orders"}, False),
+    ):
+        context.args = arguments
+        if passes:
+            context.warehouse.refuse_unreadable_served_generation(context)
+        else:
+            with pytest.raises(WarehouseRefusal, match=r"copy\.raw_outdated"):
+                context.warehouse.refuse_unreadable_served_generation(context)
+
+    # A transform on its own asks too, before dbt starts.
+    monkeypatch.setattr(transform, "DBT", REAL_DBT)
+    alone = shop.context()
+    with pytest.raises(WarehouseRefusal, match=r"copy\.raw_outdated"):
+        transform.run(alone)
+    assert "dbt build" not in shop.step_names(alone)
+
+    shop.use("bigquery", **SETTINGS)
+    shop.copy()
+    shop.use("duckdb", path=str(shop.build_file))
+    after = shop.context()
+    after.warehouse.refuse_unreadable_served_generation(after)
+
+
+def test_the_plan_names_the_incremental_models_that_start_again(shop: RawShop) -> None:
+    assert shop.copy(plan=True)["incremental_models_not_copied"] == []
+    (model,) = (shop.project.root / "transform/models").rglob("stg_orders.sql")
+    text = model.read_text()
+    assert "materialized='table'" in text
+    model.write_text(text.replace("materialized='table'", "materialized='incremental'"))
+    shop.run()
+    assert shop.copy(plan=True)["incremental_models_not_copied"] == ["stg_orders"]

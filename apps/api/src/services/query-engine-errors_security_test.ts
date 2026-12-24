@@ -209,3 +209,14 @@ it("refuses a passthrough under a row rule on the queried or a joined model on D
     [joinedRule],
   );
 });
+
+it("keeps a stored value with anfra's words a data source error, and withholds it", async () => {
+  // Without row rules the passthrough runs. DuckDB quotes the stored value it
+  // could not read, which now holds anfra's words: it stays the data source's
+  // error, never unrelated_dimensions, and the value goes.
+  const error = await refusal([], {}, quotingAql, await service([]));
+  expect(error).toMatchObject({ status: 400, code: "engine_query_failed" });
+  const message = error.detail?.message ?? "";
+  expect(message).toMatch(/date/iu);
+  expect(message).not.toMatch(/\b(?:DK|SE)\b|Relationship/u);
+});

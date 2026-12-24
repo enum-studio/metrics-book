@@ -27,12 +27,14 @@ from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
     WarehouseError,
     WarehouseRefusal,
+    bigquery,
     native,
     raw_copies,
     raw_copy,
     raw_copy_child,
 )
 from metrics_book_runner.warehouses.bigquery import OWNER_VARIABLE
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.marts_copy_child import CopyError
 
 __all__ = ["loaded", "shop", "unserved"]
@@ -384,3 +386,84 @@ def test_a_schedule_of_it_is_refused_and_left_out() -> None:
 
 def test_the_job_asks_the_warehouse_and_knows_no_type() -> None:
     assert "bigquery" not in Path(copy_raw.__file__).read_text().lower()
+
+
+def test_no_process_of_the_project_is_left_when_the_build_file_is_read(
+    shop: RawShop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+    module = "metrics_book_runner.warehouses.cloud_build"
+    monkeypatch.setattr(f"{module}.end_step_processes", lambda: order.append("ended"))
+    held, credential = DuckdbWarehouse.raw_held, bigquery.credential_info
+    monkeypatch.setattr(
+        DuckdbWarehouse,
+        "raw_held",
+        lambda *asked: order.append("held") or held(*asked),
+    )
+    monkeypatch.setattr(
+        bigquery,
+        "credential_info",
+        lambda *asked: order.append("credential") or credential(*asked),
+    )
+    shop.copy()
+    assert order[:2] == ["ended", "held"]
+    assert "credential" in order[2:]
+
+
+def test_a_live_process_keeps_the_credential_from_the_step(
+    shop: RawShop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def alive() -> None:
+        raise StepRefusal(
+            "copy.step_alive", field="lane", value="build", rule="r", suggestion="s"
+        )
+
+    monkeypatch.setattr(raw_copy, "refuse_live_steps", alive)
+    given: list[str] = []
+    monkeypatch.setattr(raw_copy.marts_copy, "run_copy_step", given.append)
+    assert shop.refused(StepRefusal).code == "copy.step_alive"
+    assert given == [] and not started(shop)
+
+
+def test_a_macro_in_the_build_file_takes_no_part_in_the_copy(shop: RawShop) -> None:
+    """Project code can write the file. A macro there may have a built-in's name."""
+    rewrite(
+        shop,
+        "orders",
+        lambda held: held.set_column(
+            held.schema.get_field_index("shelf"),
+            "shelf",
+            pa.array([2**40] * held.num_rows, pa.int64()),
+        ),
+    )
+    shop.build_file.parent.mkdir(exist_ok=True)
+    with duckdb.connect(str(shop.build_file)) as connection:
+        for macro in (
+            "error(x) as null",
+            "now() as timestamptz '2000-01-01'",
+            "count(x) as 3",
+        ):
+            connection.execute(f"create macro main.{macro}")
+    assert shop.refused(StepRefusal).code == "copy.failed"
+    assert shop.built("select * from duckdb_tables() where table_name = 'orders'") == []
+
+
+def test_no_sql_in_the_build_file_reaches_a_file_or_a_host(
+    shop: RawShop, tmp_path: Path
+) -> None:
+    connection = raw_copy_child.open_build(tmp_path / "b.duckdb", "200MB", 1)
+    with connection, pytest.raises(duckdb.PermissionException):
+        connection.execute(f"select * from read_text('{__file__}')")
+    # A view is SQL of the project's. What the file holds is asked of tables alone.
+    shop.build_file.parent.mkdir(exist_ok=True)
+    with duckdb.connect(str(shop.build_file)) as made:
+        made.execute("create schema raw_shop")
+        made.execute("create view raw_shop.planted as select error('it ran') as x")
+    assert shop.warehouse.serve.raw_held(["raw_shop"]).tables == {}
+
+
+def test_stored_schemas_over_the_limit_are_not_read(shop: RawShop) -> None:
+    build = shop.warehouse.build
+    with pytest.raises(WarehouseRefusal) as refused:
+        build.stored_schemas("raw_shop", bigquery.MOST_STORED_SCHEMA_BYTES + 1)
+    assert refused.value.field == "raw_shop._dlt_version"

@@ -57,6 +57,7 @@ from metrics_book.dbt_profile import (
 )
 from metrics_book.output.codes import (
     BUILD_DUCKDB_HEADROOM,
+    COPY_RAW_OUTDATED,
     COPY_RAW_WAREHOUSE,
     EXPORT_UNSEALED_GENERATION,
     PIPELINES_STORE_MOVED,
@@ -1462,7 +1463,15 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def _raw_held(self, schemas: Sequence[str]) -> object:
         self._refuse_unsafe_build_paths()
-        with duckdb.connect(str(self.build_path), read_only=True) as connection:
+        with duckdb.connect(
+            str(self.build_path),
+            read_only=True,
+            config={
+                "autoinstall_known_extensions": False,
+                "autoload_known_extensions": False,
+                "enable_external_access": False,
+            },
+        ) as connection:
             return raw_copies.held_in(connection, schemas)
 
     def refuse_unsafe_build_file(self) -> None:
@@ -1973,13 +1982,49 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def refuse_unreadable_served_generation(self, context: "JobContext") -> None:
         """A chain checks, before it loads anything, that its build can start from
-        what is served: the same check prepare_lake makes (D15), so a refusal costs
+        what is served: the same checks prepare_lake makes (D15), so a refusal costs
         seconds rather than the chain's loads."""
+        self.read_served_generation()
+        self._refuse_outdated_copy(context)
+
+    def read_served_generation(self) -> None:
+        """Refuses when the catalog a build would start from cannot be read."""
         current, kept = self.served_generations()
         with lake_steps.served_generation(
             self.marts.resolve(), current, identity.current_uid(), kept
         ):
             pass
+
+    def _refuse_outdated_copy(self, context: "JobContext") -> None:
+        """The first build after a move from a cloud warehouse starts from marts that
+        were built there. Rows that came after copy_raw are in those marts and not in
+        the raw tables here, so a load brings them again under new load ids, and an
+        incremental mart could add them twice."""
+        served = self.current_run()
+        if served is None:
+            return
+        row = context.connection.execute(
+            raw_copies.OUTDATED,
+            (served, raw_copies.PREPARE_STEP, raw_copies.RESULT_STEP),
+        ).fetchone()
+        if row is None:
+            return
+        arguments = context.args
+        whole = "select" not in arguments and "exclude" not in arguments
+        if arguments.get("full_refresh") is True and whole:
+            return
+        raise WarehouseRefusal(
+            COPY_RAW_OUTDATED,
+            field="run",
+            value=served,
+            rule="The first build on duckdb starts from marts that the cloud warehouse "
+            "built. copy_raw has to run after that build, or its newest rows would be "
+            "loaded again and an incremental mart could hold them twice.",
+            suggestion="Set warehouse.type back to bigquery and deploy, run copy_raw, "
+            "then switch again before the next run there. If the sources still hold "
+            "everything, run mbr run chain --args '{\"full_refresh\": true}' instead: "
+            "it builds every incremental model from nothing.",
+        )
 
     def _lake_step(
         self,
@@ -2055,6 +2100,7 @@ class DuckdbWarehouse(PruningWarehouse):
         manifest: Mapping[str, object] | None = None,
         building: Collection[str] | None = None,
     ) -> None:
+        self._refuse_outdated_copy(context)
         # The step's floor watch can stop it before its first line.
         self.clear_stale_build()
         copied = raw_lake.copy_weekly(

@@ -249,7 +249,9 @@ def test_changed_rows_refuses_what_it_would_get_wrong(
 
         refused = build("select 'a' as change_id, 1 as amount", check=False)
         assert "column added of" in refused
-        assert "mbr run chain --args '{\"full_refresh\": true}'" in refused
+        assert (
+            f'mbr run chain --args \'{{"full_refresh": true, "select": "+{SMALL}"}}\''
+        ) in refused
         retyped = build(
             "select 'a' as change_id, 1.5 as amount, 2 as added", check=False
         )
