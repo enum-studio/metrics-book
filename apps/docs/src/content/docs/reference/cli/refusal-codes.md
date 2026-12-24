@@ -58,6 +58,13 @@ and add a line under Changes. Do not delete the row.
 | `actions.refused` | current |
 | `actions.press_id_required` | current |
 | `actions.press_reused` | current |
+| `actions.from_row_filled` | current |
+| `actions.from_row_tagged` | current |
+| `actions.row_changed` | current |
+| `actions.row_held` | current |
+| `actions.row_too_large` | current |
+| `actions.row_unconfirmed` | current |
+| `actions.unmask_in_app` | current |
 | `actions.unconfirmed` | current |
 | `apps.contract_newer` | current |
 | `apps.exists` | current |
@@ -1445,6 +1452,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `actions.row_unconfirmed`, `actions.row_changed`, `actions.row_held` and
+  `actions.row_too_large` added for an action with `from_row`, which sends columns of its row:
+  the person confirms the values, and one they see masked is never sent.
+  `actions.from_row_tagged`, `actions.unmask_in_app` and `actions.from_row_filled` added for the
+  same key in `mb check`. `mb build` refuses the first two as well.
 - 2026-12-24: `pages.action_needs_row` added: an action that starts on a row cannot stand
   under a page's own `actions`, or above the records of a `records` block.
 - 2026-12-24: `actions.key_held` added: the key of a governed row may not leave for an app,

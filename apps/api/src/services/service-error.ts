@@ -1,4 +1,5 @@
 import type { EngineDetail } from "../semantic/engine-errors.js";
+import type { ShownRow } from "./action-row-shown.js";
 import {
   isNotFoundCode,
   NOT_FOUND_REFUSALS,
@@ -19,6 +20,8 @@ export type RefusalDetail = {
   suggestion?: string;
   /** The query engine's own error, redacted (semantic/engine-errors.ts). */
   detail?: EngineDetail;
+  /** The values a press would send of its row, for who has to confirm them. */
+  row?: ShownRow;
 };
 
 /** True only while notFound builds its error: the one way to make a not-found refusal. */
@@ -36,6 +39,7 @@ export class ServiceError extends Error {
   readonly rule: string | null;
   readonly suggestion: string | null;
   readonly detail: EngineDetail | undefined;
+  readonly row: ShownRow | undefined;
 
   constructor(
     readonly status: 400 | 403 | 404 | 409 | 429 | 500 | 501 | 502 | 503,
@@ -58,6 +62,7 @@ export class ServiceError extends Error {
     this.rule = options.rule ?? null;
     this.suggestion = options.suggestion ?? null;
     this.detail = options.detail;
+    this.row = options.row;
   }
 }
 

@@ -366,12 +366,15 @@ def _test_faults(
             )
     columns = project.columns(action)
     row = {key for key in test.get("row", {}) if key != "key"}
+    leaving = {name.rpartition(".")[2] for name in action.get("from_row", ())}
     missing = set(test.get("missing", ()))
     for column in sorted(row - columns.keys()):
         rule = f"A test's row has key and the columns of {project.entity(action)}"
         yield unknown_name(f"{where}.row", column, {*columns, "key"}, rule)
     for column in sorted(row & columns.keys()):
         value, kind = test["row"][column], columns[column]
+        if value is None and column in leaving:
+            continue  # An empty value, which the handler is given as None.
         if kind is None or kind not in _ROW_TYPES:
             yield Refusal(
                 codes.ACTIONS_TEST_INVALID,
@@ -579,7 +582,8 @@ def _written(
             "row": {
                 column: value[:10] if types.get(column) == "date" else value
                 for column, value in test.get("row", {}).items()
-                if column in listed
+                # An empty value and one that is left out are the same to a policy.
+                if column in listed and value is not None
             },
             "so_far": test.get("so_far", {}),
         },

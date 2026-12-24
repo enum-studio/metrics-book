@@ -133,6 +133,8 @@ def run(context: JobContext) -> None:
                         "--exclude-table-data=query_execution",
                         # What a service answered is kept for a day, never longer.
                         "--exclude-table-data=action_send_result",
+                        # What was read of a row for a handler goes with its send.
+                        "--exclude-table-data=action_send_row",
                         "--exclude-table-data=compiled_sql",
                         "--exclude-table-data=kept_answer",
                         "--exclude-table-data=secret_report",

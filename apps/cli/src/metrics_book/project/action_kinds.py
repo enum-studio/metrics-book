@@ -89,6 +89,11 @@ def action_scope(document: Mapping[str, Any]) -> tuple[tuple[str, ...], ...] | N
     return tuple(map(tuple, groups.values()))
 
 
+def action_from_row(document: Mapping[str, Any]) -> tuple[str, ...]:
+    """The columns of the row that the api reads for the handler, as model.dimension."""
+    return tuple(document.get("from_row", ()))
+
+
 def _declared_operation(
     connections: Mapping[str, Mapping[str, Any]], connection: str, operation: str
 ) -> Mapping[str, Any] | None:
@@ -171,7 +176,8 @@ def compiled_kind(
     added: dict[str, Any] = {}
     if facts["does"] != "update":
         added["does"] = facts["does"]
-    if action_deletes(document, connections):
+    # What leaves of the row is confirmed too, by whoever is shown it.
+    if action_deletes(document, connections) or action_from_row(document):
         added["confirm"] = True
     if facts["starts_from"] == "nothing":
         added["starts_from"] = "nothing"
@@ -199,7 +205,8 @@ def handler_digest(
     document: Mapping[str, Any], handler: Handler, operations: Iterable[str]
 ) -> str:
     """What a queued run of a handler is bound to: any change to the handler, to what
-    its action may do or give back, or to a connection it calls sends nothing."""
+    its action may do, is given of its row or gives back, or to a connection it calls
+    sends nothing."""
     binding = [
         handler.name,
         handler.digest,
@@ -209,6 +216,12 @@ def handler_digest(
         document.get("result"),
         action_scope(document),
         vars(ActionLimits.of(document)),
+        # Only where there is any, so that no other send that waits is bound anew.
+        *(
+            [[list(columns), sorted(document.get("unmask", ()))]]
+            if (columns := action_from_row(document))
+            else []
+        ),
     ]
     text = json.dumps(
         binding, ensure_ascii=False, separators=(",", ":"), sort_keys=True
@@ -238,6 +251,8 @@ class DeclaredAction:
     digest: str = ""
     # The app whose operation it is, in place of a connection.
     app: str | None = None
+    # The columns of the row the handler is given, read by the api at the press.
+    from_row: tuple[str, ...] = ()
 
     def operation(
         self,
@@ -284,6 +299,7 @@ def load_declared_action(root: Path, name: str) -> DeclaredAction:
         ActionLimits.of(document),
         action_scope(document),
         app=app,
+        from_row=action_from_row(document),
     )
     if "handler" not in document["target"]:
         return declared

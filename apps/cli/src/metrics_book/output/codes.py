@@ -896,6 +896,9 @@ ACTIONS_ENTITY_MISMATCH: Final = "actions.entity_mismatch"
 ACTIONS_EVERYONE_CLOSED: Final = "actions.everyone_closed"
 ACTIONS_EVERYONE_INVALID: Final = "actions.everyone_invalid"
 ACTIONS_EVERYONE_TOTAL: Final = "actions.everyone_total"
+ACTIONS_FROM_ROW_FILLED: Final = "actions.from_row_filled"
+ACTIONS_FROM_ROW_TAGGED: Final = "actions.from_row_tagged"
+ACTIONS_UNMASK_IN_APP: Final = "actions.unmask_in_app"
 ACTIONS_FIELD_DUPLICATE: Final = "actions.field_duplicate"
 ACTIONS_FIELD_BOUND: Final = "actions.field_bound"
 ACTIONS_FIELD_LIMITS: Final = "actions.field_limits"
@@ -1262,6 +1265,10 @@ ACTIONS_REFUSED: Final = "actions.refused"
 ACTIONS_PAUSED: Final = "actions.paused"
 ACTIONS_KEY_HELD: Final = "actions.key_held"
 ACTIONS_OUTSIDE_WITHIN: Final = "actions.outside_within"
+ACTIONS_ROW_CHANGED: Final = "actions.row_changed"
+ACTIONS_ROW_HELD: Final = "actions.row_held"
+ACTIONS_ROW_TOO_LARGE: Final = "actions.row_too_large"
+ACTIONS_ROW_UNCONFIRMED: Final = "actions.row_unconfirmed"
 ACTIONS_UNCONFIRMED: Final = "actions.unconfirmed"
 ACTIONS_CONNECTION_NOT_YET: Final = "actions.connection_not_yet"
 RECORDS_FIELD_UNKNOWN: Final = "records.field_unknown"
@@ -1312,6 +1319,10 @@ ACTIONS_CODES: Final = (
     ACTIONS_OUTSIDE_WITHIN,
     ACTIONS_PAUSED,
     ACTIONS_KEY_HELD,
+    ACTIONS_ROW_CHANGED,
+    ACTIONS_ROW_HELD,
+    ACTIONS_ROW_TOO_LARGE,
+    ACTIONS_ROW_UNCONFIRMED,
     ACTIONS_UNCONFIRMED,
     RECORDS_FIELD_UNKNOWN,
     RECORDS_FIELD_REQUIRED,

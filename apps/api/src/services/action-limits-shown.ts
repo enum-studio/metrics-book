@@ -18,6 +18,7 @@ import {
   UNREAD,
   withOwnBounds,
 } from "../access/plan-limits.js";
+import { shownRow } from "./action-row-shown.js";
 import type { Cap } from "./action-totals.js";
 import {
   cannotRun,
@@ -98,6 +99,11 @@ export const actionLimits = z.object({
   presses_per: per.optional(),
   /** The same in one line, for a screen and the command line. */
   text: z.string(),
+  /**
+   * What a press on this row sends of the row itself (the action's `from_row`), beside a
+   * named row alone. Show every value before the press, and send `digest` with it.
+   */
+  row: shownRow.optional(),
 });
 export type ActionLimits = z.infer<typeof actionLimits>;
 type ShownLimit = z.infer<typeof shownLimit>;

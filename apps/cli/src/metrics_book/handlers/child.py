@@ -70,6 +70,16 @@ class _Ending:
     message: Mapping[str, Any]
 
 
+class _Row(dict[str, Any]):
+    """The columns under `from_row`, by the name the action's file gives each."""
+
+    def __missing__(self, name: object) -> NoReturn:
+        raise HandlerError(
+            f"action.row has no {name}. List it under from_row in the action's file, "
+            "as <model>.<dimension>"
+        )
+
+
 @dataclass(frozen=True)
 class Action:
     """What the person asked for. `id` is this run's own, the same at every call."""
@@ -78,6 +88,9 @@ class Action:
     entity_key: str | None
     fields: dict[str, Any]
     person: Person
+    # What our data said of the row at the press: read by the api and shown to the
+    # person. None is an empty value, and a number is exact decimal text.
+    row: Mapping[str, Any] = field(default_factory=_Row, repr=False)
 
     def __getattr__(self, name: str) -> NoReturn:
         if name in _UNBUILT_ON_ACTION:
@@ -239,6 +252,7 @@ def _run(start: Mapping[str, Any]) -> Mapping[str, Any]:
         given["entity_key"],
         given["fields"],
         Person(person["id"], person["email"], tuple(person["roles"])),
+        _Row(given.get("row", {})),
     )
     try:
         # The project's own reviewed code, in the process made for it.

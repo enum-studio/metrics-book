@@ -1,6 +1,7 @@
 import { LABEL_NAME } from "../access/labels.js";
 import { engineDetailShape } from "../semantic/engine-errors.js";
 import { queryTransforms } from "../semantic/query-input.js";
+import { shownRow } from "../services/action-row-shown.js";
 import { SERVICE_CODES } from "../services/codes.js";
 import { inputEcho } from "../services/input-echo.js";
 import type { Context, MiddlewareHandler } from "hono";
@@ -167,6 +168,8 @@ export const refusal = z
     suggestion: z.string().nullable(),
     team: z.string().optional(),
     detail: engineDetailShape.optional(),
+    /** The values a press would send of its row, where they are to be confirmed. */
+    row: shownRow.optional(),
   })
   .meta({ id: "Refusal" });
 export const authRefusal = z

@@ -60,6 +60,7 @@ from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
 from metrics_book.quality.templates import Documentation
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
+from metrics_book.semantic_rules.from_row import build_refusals
 from metrics_book.semantic_rules.live_columns import LIVE_CODES
 from metrics_book.semantic_rules.pages import (
     PERIODLESS_BLOCKS,
@@ -908,6 +909,10 @@ def page_catalog_json(project_root: Path) -> str:
             compiled.pop("does", None)
             compiled |= compiled_kind(document, connections)
             compiled |= compiled_handler(project_root, definition.name, document)
+            if refused := build_refusals(
+                project_root, blocks, definition.name, document
+            ):
+                raise RefusalError(refused)
             if "app" in document["target"]:
                 # No role of its own: the api asks who holds the permission.
                 compiled["roles"] = []

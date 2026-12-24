@@ -277,6 +277,10 @@ def remote_refusal(
                     if _looks_credential(safe_suggestion)
                     else _display_text(safe_suggestion)
                 )
+        if api_error in (codes.ACTIONS_ROW_UNCONFIRMED, codes.ACTIONS_ROW_CHANGED):
+            # A person confirms exactly these values, so they are kept as an answer's
+            # payload is, and not cut or cleaned as a refusal's words are.
+            details["row"] = body.get("row")
         engine = body.get("detail")
         if (
             api_error

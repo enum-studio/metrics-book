@@ -12870,7 +12870,7 @@ and SHA-256 of the UTF-8
 Postgres jsonb text of that body. It expires after ten minutes. The existing
 isolated lane credential, `sync_grant_consumer`, can read only
 `action_send_pending` and execute `action_send_next`, `action_send_take`,
-`action_send_finish` and `action_send_recover`. The view's `person` column gives it the requester's id,
+`action_send_finish`, `action_send_recover`, `action_send_pause` and `action_send_row_read`. The view's `person` column gives it the requester's id,
 their email where they are a person, and the roles the send was queued with,
 for a handler's `action.person`.
 It cannot insert a send, create a grant, change a binding or extend expiry.
@@ -12992,6 +12992,42 @@ the API treats it as it treats a query result. What remains: a tag is only as
 good as the action's file, so an untagged column of personal data is shown as it
 came, as are a handler's sentence and its values that are not a table; the value
 typed, and the answer, sit in the database for a day.
+
+**The boundary moved on 24 December 2026: columns of a row leave the warehouse for an
+outside service.** An action with a handler may name columns of its row (`from_row`).
+What holds:
+
+- The api reads them, at the press, through the caller's own governed query: Cerbos decides
+  it, `audit_event` records it, and row rules and masks apply. A row they may not see answers
+  as a missing action. No key of a request can carry a value: the body takes only
+  `row_digest`, and an unknown key is refused.
+- A column the caller sees masked refuses the press, by whatever mask, and so does a tag it
+  carries now that the action's `unmask` does not name, or a column the lineage step flags.
+  That is asked of the columns, before the row, so the answer is the same for every key.
+  `mb check` and `mb build` refuse a tagged column without `unmask`.
+- The caller confirms the values: the read before the press gives them with a SHA-256 over the
+  action, its binding, the key and every name and value, and the press carries it. The api
+  compares it with its own read of that moment, so a change in between sends nothing. The digest
+  is no proof that a person looked: a caller that asks and sends at once confirms by itself,
+  as an agent that uses `mb` could. It is given only with the values and is in no log or audit
+  row, since a short value could be guessed from it.
+- The values are kept in `action_send_row`, at most 32 KiB, written by `action_send_row_keep`
+  (`api_rw`) in the transaction that queues the send. `action_send_row_read`
+  (`sync_grant_consumer`) gives them only while that send is being sent. No role reads the
+  table; `backup_reader` holds MAINTAIN alone and `pg_dump` leaves its rows out. A trigger on
+  `action_send` deletes them in the statement that ends the send, whatever ends it.
+- The sender refuses a send whose values are not exactly the columns its deployed file lists,
+  and the handler's digest covers `from_row` and `unmask`, so a send that waits over a
+  deployment that changes either is not sent. For an action with a policy or a `within`
+  field the release asks again whether each column may leave.
+- An action with `unmask` stands in no app's `actions:` (`mb check`, `mb build` and the api's
+  start refuse it), since the app's page is told what the handler gives back.
+
+What remains: the service has the values for good. The handler chooses which call carries them,
+among those under `uses`, and could give one back as a result or a sentence, which is kept for
+24 hours; its review is what stops that. A send without a release leaves up to ten minutes after
+the press, so a tag added in that time does not stop it. An app may list an action whose columns
+have no tag. Postgres holds the values in its write-ahead log for as long as it keeps that.
 
 **The boundary moved on 24 December 2026: a result reaches the screens and an
 app's page.** In our own screens a result is held in memory alone, under the name of

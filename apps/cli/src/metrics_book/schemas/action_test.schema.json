@@ -25,9 +25,12 @@
         "minLength": 1
       },
       "row": {
-        "description": "The row they start from: its key, and its columns as this person sees them.",
+        "description": "The row they start from: its key, and its columns as this person sees them, each by its name without the model. Those under from_row are what the handler is given; null is an empty one.",
         "type": "object",
-        "additionalProperties": { "type": ["string", "number", "boolean"] }
+        "properties": { "key": { "type": ["string", "number"] } },
+        "additionalProperties": {
+          "type": ["string", "number", "boolean", "null"]
+        }
       },
       "missing": {
         "description": "Each column or field the policy reads that has no value here.",
@@ -159,7 +162,6 @@
     "required": ["name", "expect"],
     "dependentRequired": {
       "via": ["who"],
-      "row": ["who"],
       "missing": ["who"],
       "so_far": ["who"],
       "metric": ["who"]

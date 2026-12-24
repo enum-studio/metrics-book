@@ -9,6 +9,7 @@ import type { DatasetCatalog, QueryService } from "./query.js";
 import { dimensionTags } from "./query-masking.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { readSnapshot } from "./read-snapshot.js";
+import type { ShownColumn } from "./action-row-shown.js";
 import { ServiceError } from "./service-error.js";
 import {
   rowNarrowAllowed,
@@ -213,14 +214,132 @@ function columnValue(
 const refusedByTag = (error: unknown) =>
   error instanceof ServiceError && error.code.startsWith("masked_field_");
 
+/** One row, by its key, in the dataset that holds it. */
+export type RowAt = { dataset: string; keyDimension: string; key: string };
+type RowQueries = Pick<QueryService, "queryDataset" | "queryPageDataset">;
+/** A cell of the row: nothing is read of one that the reader sees only masked. */
+type Cell = {
+  column: string;
+  type: QueryColumn["semantic_type"];
+} & ({ masked: true } | { masked: false; value: QueryValue | undefined });
+
 /**
- * The named columns of one row, read as the person through the query service:
- * Cerbos decides it, the audit records it, and their row rules and masks hold.
+ * These columns of one row, read as the person through the query service: Cerbos
+ * decides it, the audit records it, and their row rules and masks hold. Null unless
+ * exactly one row has the key, and where the key itself is masked.
+ */
+async function cellsOf(
+  queries: RowQueries,
+  principal: Principal,
+  requestId: string,
+  { dataset, keyDimension, key }: RowAt,
+  asked: readonly string[],
+): Promise<Cell[] | null> {
+  // Aliases of our own, so a column may have any name.
+  const named = asked.map((column, at) => `c${String(at)}: ${column}`);
+  const answer = await unstoredQuery(queries)(
+    principal,
+    {
+      dataset,
+      aql: `explore { dimensions { ${[`row_key: ${keyDimension}`, ...named].join(", ")} } }`,
+      input: {
+        filters: [{ field: keyDimension, operator: "is", values: [key] }],
+        conditions: [],
+        sorts: [],
+        dateDrills: [],
+      },
+      limit: 2,
+      page_size: 2,
+    },
+    { requestId },
+  );
+  const { fields, records } = answer.result;
+  const [record] = records;
+  if (answer.has_more || records.length !== 1 || record === undefined)
+    return null;
+  const masked = new Set(answer.masked_fields?.map(({ field }) => field));
+  const found = masked.has("row_key")
+    ? undefined
+    : record[fields.indexOf("row_key")];
+  // The key as it is sent on: a filter may match another spelling of it.
+  if (typeof found !== "string" || found !== key) return null;
+  return asked.map((column, at) => {
+    const alias = `c${String(at)}`;
+    const type = answer.columns.find(
+      (each) => each.name === alias,
+    )?.semantic_type;
+    return masked.has(alias)
+      ? { column, type, masked: true }
+      : { column, type, masked: false, value: record[fields.indexOf(alias)] };
+  });
+}
+
+/** What is refused of a row that would leave: these columns, for this person. */
+export type HeldColumns = { held: readonly string[] };
+
+/**
+ * The columns of a row that leave with a send, as this person sees them in the clear.
+ * One that is masked for them is named and nothing is given: it is never empty in
+ * its place, nor a hash. Null unless exactly one row has the key.
+ */
+export async function readLeavingColumns(
+  queries: RowQueries,
+  principal: Principal,
+  requestId: string,
+  at: RowAt,
+  columns: readonly string[],
+): Promise<ShownColumn[] | HeldColumns | null> {
+  const read = (asked: readonly string[]) =>
+    cellsOf(queries, principal, requestId, at, asked);
+  let cells: Cell[] | null;
+  try {
+    cells = await read(columns);
+  } catch (error) {
+    if (!refusedByTag(error)) throw error;
+    // One denied column refuses the whole read, so each is asked alone for its name.
+    const held = [];
+    for (const column of columns)
+      try {
+        await read([column]);
+      } catch (alone) {
+        if (!refusedByTag(alone)) throw alone;
+        held.push(column);
+      }
+    return { held: held.length === 0 ? columns : held };
+  }
+  if (cells === null) return null;
+  const held = cells.flatMap((cell) => (cell.masked ? [cell.column] : []));
+  if (held.length > 0) return { held };
+  return cells.map((cell) => {
+    // An answer without the column is no empty value.
+    if (cell.masked || cell.value === undefined)
+      throw new Error("the read of the row left a column out");
+    const { column, type, value } = cell;
+    return {
+      name: column,
+      value: leavingValue(type, value),
+      type: type ?? null,
+    };
+  });
+}
+
+/** A value as the person is shown it and the handler is given it. */
+function leavingValue(
+  type: QueryColumn["semantic_type"],
+  value: QueryValue,
+): ShownColumn["value"] {
+  if (value === null || typeof value === "boolean") return value;
+  if (typeof value !== "string") return JSON.stringify(value);
+  return type === "date" ? value.slice(0, 10) : value;
+}
+
+/**
+ * The named columns of one row as a policy meets them, read as `cellsOf` reads them.
  * Each stands under its name without the model. One that is empty, or that they
  * see only masked, is left out. Null unless exactly one row has the key.
  */
 export async function readActionRow(
-  queries: Pick<QueryService, "queryDataset" | "queryPageDataset">,
+  queries: RowQueries,
   principal: Principal,
   requestId: string,
   dataset: string,
@@ -229,43 +348,21 @@ export async function readActionRow(
   columns: readonly string[],
 ): Promise<Record<string, AttributeValue> | null> {
   async function one(asked: readonly string[]) {
-    // Aliases of our own, so a column may have any name.
-    const named = asked.map((column, at) => `c${String(at)}: ${column}`);
-    const answer = await unstoredQuery(queries)(
+    const cells = await cellsOf(
+      queries,
       principal,
-      {
-        dataset,
-        aql: `explore { dimensions { ${[`row_key: ${keyDimension}`, ...named].join(", ")} } }`,
-        input: {
-          filters: [{ field: keyDimension, operator: "is", values: [key] }],
-          conditions: [],
-          sorts: [],
-          dateDrills: [],
-        },
-        limit: 2,
-        page_size: 2,
-      },
-      { requestId },
+      requestId,
+      { dataset, keyDimension, key },
+      asked,
     );
-    const { fields, records } = answer.result;
-    const [record] = records;
-    if (answer.has_more || records.length !== 1 || record === undefined)
-      return null;
-    const masked = new Set(answer.masked_fields?.map(({ field }) => field));
-    const cell = (alias: string) =>
-      masked.has(alias) ? undefined : record[fields.indexOf(alias)];
-    const found = cell("row_key");
-    // The key as it is sent on: a filter may match another spelling of it.
-    if (typeof found !== "string" || found !== key) return null;
+    if (cells === null) return null;
     const row: Record<string, AttributeValue> = {};
-    for (const [at, column] of asked.entries()) {
-      const alias = `c${String(at)}`;
-      const value = columnValue(
-        answer.columns.find((each) => each.name === alias)?.semantic_type,
-        cell(alias),
-      );
+    for (const cell of cells) {
+      const value = cell.masked
+        ? undefined
+        : columnValue(cell.type, cell.value);
       if (value !== undefined)
-        row[column.slice(column.indexOf(".") + 1)] = value;
+        row[cell.column.slice(cell.column.indexOf(".") + 1)] = value;
     }
     return row;
   }

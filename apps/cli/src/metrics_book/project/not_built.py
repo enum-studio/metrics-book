@@ -16,15 +16,10 @@ _SIGN_IN = (
 _KEYS: dict[tuple[str, tuple[str, ...]], str] = {
     ("action", ("steps",)): "Leave steps out. In a handler, end with action.fail "
     "and a sentence that says what was already done.",
-    ("action", ("reads",)): "Leave reads out. A handler gets action.entity_key and "
-    "action.fields, so fetch what else it needs from the service or ask for it in "
-    "a field.",
     ("action", ("saves",)): "Leave saves out. Write the record with an action of "
     "its own, target: {records: <type>}, and give back what to keep in result.",
     ("action", ("rows",)): "Leave rows out. Each press is one row: press, or run "
     "mb actions run, once for each.",
-    ("action", ("fields", "*", "current")): "Leave current out. Show today's value "
-    "where the button stands; the person types the new one.",
     ("action", ("fields", "*", "options_from")): "Write the choices under options "
     "with type: choice, or use type: text. An action with does: read shows the "
     "service's own list.",
@@ -37,6 +32,20 @@ _KEYS: dict[tuple[str, tuple[str, ...]], str] = {
     "on a connection's origin; give another back as type: text.",
     ("connection", ("auth", "script")): _SIGN_IN,
     ("connection", ("auth", "client_certificate")): _SIGN_IN,
+}
+# Words of an earlier design, with what stands for each.
+_OTHERWISE: dict[tuple[str, tuple[str, ...]], tuple[str, str]] = {
+    ("action", ("reads",)): (
+        "reads is written from_row",
+        "Write from_row: [<model>.<dimension>] for the columns of the row that the "
+        'api reads for the handler, which gets them as action.row["<model>.'
+        '<dimension>"]. reads: true belongs to an operation of a connection.',
+    ),
+    ("action", ("fields", "*", "current")): (
+        "a field has no current",
+        "Leave current out. Show today's value where the button stands; the person "
+        "types the new one.",
+    ),
 }
 _VALUES: dict[tuple[str, tuple[str, ...], str], str] = {
     ("action", ("fields", "*", "type"), "list"): "Use type: choice for one choice "
@@ -54,24 +63,28 @@ def say_not_built(schema: str, error: ValidationError) -> ValidationError:
         "*" if isinstance(part, int) else str(part) for part in error.absolute_path
     )
     today: str | None = None
-    name = ""
+    name = said = ""
+    short = "not built yet"
     if error.validator == "additionalProperties":
         # The one every reader of the error names: the first the schema lacks.
         known = error.schema.get("properties", {})
         key = next(key for key in error.instance if key not in known)
         today = _KEYS.get((schema, (*where, str(key))))
+        if (other := _OTHERWISE.get((schema, (*where, str(key))))) is not None:
+            said, today = other
+            short = said
         name = ".".join((*where, str(key))) if where == ("auth",) else str(key)
     elif error.validator == "enum" and isinstance(error.instance, str):
         today = _VALUES.get((schema, where, error.instance))
         name = f"type: {error.instance}"
     if today is None:
         return error
-    said = f"{name} is not built yet"
+    said = said or f"{name} is not built yet"
     # `mb check` takes a finding's rule from patternErrorMessage.
     error.schema = {
         **error.schema,
         # A sentence already says where, so the key is not named twice.
-        "errorMessage": "not built yet",
+        "errorMessage": short,
         "patternErrorMessage": said,
         "suggestion": today,
     }

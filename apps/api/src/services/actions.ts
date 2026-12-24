@@ -30,6 +30,7 @@ import type { ActionLimits } from "./action-limits-shown.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { createActionStatus } from "./actions-status.js";
 import { createSentList } from "./action-sent.js";
+import { rowValues, shownRow, type ShownRow } from "./action-row-shown.js";
 import { randomUUID } from "node:crypto";
 import { invalidName } from "./audit-name.js";
 import {
@@ -133,6 +134,11 @@ export const sendBody = z.strictObject({
    * app's operation. A caller that drew no menu leaves it out.
    */
   app_version: z.string().min(1).max(64).optional(),
+  /**
+   * The `digest` of the row's values the person was shown, for an action with
+   * `from_row`. The values themselves are never taken from a request.
+   */
+  row_digest: z.string().max(128).optional(),
 });
 
 // A set operation uses exact decimal text. Postgres casts and checks the value.
@@ -173,6 +179,8 @@ export const actionAnswer = z.object({
   repeated: z.boolean().optional(),
   /** A dry run of a delete: send it back as `confirm` to run these values. */
   confirm: z.string().optional(),
+  /** A dry run of an action with `from_row`: what it would send of the row. */
+  row: shownRow.optional(),
   changes: z.array(budgetChange).optional(),
   replaced: z.array(budgetReplaced).optional(),
   counts: z
@@ -323,6 +331,18 @@ function checkPress(
         suggestion: "Leave app_version out.",
       },
     );
+  if (given.row_digest !== undefined && action.from_row === undefined)
+    throw new ServiceError(
+      400,
+      "invalid_body",
+      `${action.name} sends nothing of its row.`,
+      undefined,
+      {
+        field: "row_digest",
+        rule: "only for an action with from_row",
+        suggestion: "Leave row_digest out.",
+      },
+    );
   if (principal.impersonation)
     throw new ServiceError(
       403,
@@ -396,6 +416,43 @@ function confirmRequired(
       suggestion: `Show the person what goes. When they say yes, send the same request with confirm: "${confirm}".`,
     },
   );
+}
+
+/**
+ * Refused until the request carries the digest of the values that would leave now. The
+ * answer has them, so whoever asks can show them.
+ */
+function rowUnconfirmed(
+  action: CatalogAction,
+  row: ShownRow,
+  shown: string | undefined,
+) {
+  const suggestion = `Show the person every value under row. When they say that these may leave, send the same request with row_digest: "${row.digest}".`;
+  return shown === undefined
+    ? new ServiceError(
+        409,
+        "actions.row_unconfirmed",
+        `${action.label} sends values of this row to an outside service, and nobody has confirmed them. Nothing was sent.`,
+        undefined,
+        {
+          field: "row_digest",
+          rule: "a press carries the digest of the row's values that the person was shown",
+          suggestion,
+          row,
+        },
+      )
+    : new ServiceError(
+        409,
+        "actions.row_changed",
+        "What would be sent of this row is not what was shown, so nothing was sent.",
+        undefined,
+        {
+          field: "row_digest",
+          rule: "the digest of the row's values as they are now",
+          suggestion,
+          row,
+        },
+      );
 }
 
 /**
@@ -543,6 +600,7 @@ export function createActionService({
       dataset?: string;
       masking?: MaskingAudit;
       submitted?: Submitted;
+      fromRow?: readonly string[];
     },
   ) {
     try {
@@ -905,6 +963,28 @@ export function createActionService({
         return refuseOrRepeat(undefined, changed, changed.code);
       }
     }
+    // Read by the api at the press, and never from the request. Before the action's own
+    // policy, so nothing counts on a total while the warehouse answers.
+    let leaving: ShownRow | undefined;
+    try {
+      leaving = await decision.leavingRow(
+        { principal, requestId, action, type: declared },
+        datasets,
+        "entity_key" in given ? given.entity_key : undefined,
+        actionBinding(connections, action)?.digest ?? "",
+      );
+    } catch (cause) {
+      const [refused, reason] =
+        cause instanceof ServiceError
+          ? [
+              cause,
+              cause.code === "action_not_found"
+                ? "row_not_queryable"
+                : cause.code,
+            ]
+          : undecided(cause);
+      return refuseOrRepeat(undefined, refused, reason);
+    }
     const counts: Counting = {
       typed: "fields" in given ? given.fields : undefined,
       units: made.units ?? {},
@@ -963,6 +1043,16 @@ export function createActionService({
           "actions.unconfirmed",
           submitted,
         );
+      const shown = sends ? (given as SendBody).row_digest : undefined;
+      if (
+        leaving !== undefined &&
+        shown !== leaving.digest &&
+        // A dry run is how the values are asked for.
+        !(dryRun && shown === undefined)
+      ) {
+        const unconfirmed = rowUnconfirmed(action, leaving, shown);
+        return refuseOrRepeat(hold, unconfirmed, unconfirmed.code, submitted);
+      }
       if (!(
         deferBudgetAcceptance &&
         "records" in action.target &&
@@ -976,6 +1066,7 @@ export function createActionService({
           ...(dataset && { dataset }),
           ...(masking && { masking }),
           ...(submitted && { submitted }),
+          ...(leaving && { fromRow: action.from_row }),
         });
       }
       return {
@@ -987,6 +1078,7 @@ export function createActionService({
         keyDimension,
         verb,
         confirm,
+        leaving,
         submitted,
         units,
       };
@@ -1021,6 +1113,7 @@ export function createActionService({
         dataset?: string;
         masking?: MaskingAudit;
         submitted?: Submitted;
+        fromRow?: readonly string[];
       } = {},
     ) =>
       record(principal, requestId, action?.name ?? invalidName(name), {
@@ -1155,12 +1248,32 @@ export function createActionService({
       throw cause instanceof ServiceError ? await refuse(cause) : cause;
     });
     if (paused !== null) throw await refuse(paused);
+    // What a press would send of the row, for the person to confirm. Not for one who
+    // could not press: nothing would leave.
+    const row =
+      target.entity_key === undefined || !most.answer.allowed
+        ? undefined
+        : await decision
+            .leavingRow(
+              asked,
+              ran.datasets,
+              target.entity_key,
+              actionBinding(connections, action)?.digest ?? "",
+            )
+            .catch(async (cause: unknown) => {
+              if (!(cause instanceof ServiceError))
+                throw await undecided(cause);
+              throw cause.code === "action_not_found"
+                ? await missing("row_not_queryable", dataset)
+                : await refuse(cause);
+            });
     await audited("allow", most.answer.allowed ? "accepted" : "never_allowed", {
       ...(dataset !== undefined && { dataset }),
       ...(masking && { masking }),
       ...(most.submitted && { submitted: most.submitted }),
+      ...(row && { fromRow: action.from_row }),
     });
-    return most.answer;
+    return { ...most.answer, ...(row && { row }) };
   }
 
   /** One press, with what it holds of its action's totals where it has any. */
@@ -1323,8 +1436,10 @@ export function createActionService({
         const client = await pool.connect().catch((cause: unknown) => {
           throw unavailable(cause);
         });
-        // What is counted is kept in the transaction that queues the send.
-        let open = dryRun || hold !== undefined;
+        const { leaving } = prepared;
+        // What is counted, and what was read of the row, is kept in the transaction
+        // that queues the send: no sender finds one without the other.
+        let open = dryRun || hold !== undefined || leaving !== undefined;
         /** From here a send may be queued though nobody could tell the api. */
         let mayBeQueued = false;
         try {
@@ -1363,8 +1478,13 @@ export function createActionService({
           const id = result.rows[0]?.id;
           if (id === undefined)
             throw new Error("Action enqueue returned no id");
-          if (!dryRun && hold !== undefined) {
-            await hold.settle(client, id);
+          if (leaving !== undefined)
+            await client.query("select public.action_send_row_keep($1,$2)", [
+              id,
+              rowValues(leaving),
+            ]);
+          if (!dryRun && open) {
+            await hold?.settle(client, id);
             mayBeQueued = true;
             await client.query("commit");
             open = false;
@@ -1374,6 +1494,7 @@ export function createActionService({
                 status: "dry_run",
                 record: null,
                 ...(prepared.confirm && { confirm: prepared.confirm }),
+                ...(leaving && { row: leaving }),
               }
             : { status: "pending", send_id: id, record: null };
         } catch (cause) {

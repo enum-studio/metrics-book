@@ -377,6 +377,25 @@
         }
       }
     },
+    "from_row": {
+      "description": "Columns of the row, each as <model>.<dimension> on the model of the entity, that the api reads at the press and gives the handler as action.row. The person confirms every value before it leaves.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$",
+        "patternErrorMessage": "from_row lists <model>.<dimension> in snake_case, each of at most 63 characters, like products.product_name"
+      }
+    },
+    "unmask": {
+      "description": "Policy tags whose columns under from_row may leave for the service, for a person who sees them in the clear. Without it a tagged column is refused.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+    },
     "totals": {
       "description": "Running totals for the action's policy, counted over every door together: a sum of one field, or how many.",
       "type": "object",
@@ -493,6 +512,42 @@
         "errorMessage": "decide_on is what the action's policy reads, so it needs policy",
         "suggestion": "Add policy: <name> and write access/policies/actions/<name>.yaml, or remove decide_on.",
         "required": ["policy"]
+      }
+    },
+    {
+      "if": { "required": ["from_row"] },
+      "then": {
+        "allOf": [
+          {
+            "errorMessage": "from_row is what a handler is given of the row, so it needs target.handler: an action on a record, on an app's operation or with one operation has nobody to give it to",
+            "suggestion": "Write target: {connection: <connection>, handler: <name>}, or remove from_row.",
+            "properties": { "target": { "required": ["handler"] } }
+          },
+          {
+            "errorMessage": "a create starts from no row, so it has no from_row",
+            "suggestion": "Remove from_row, or ask for the value in a field.",
+            "not": {
+              "properties": { "does": { "const": "create" } },
+              "required": ["does"]
+            }
+          },
+          {
+            "errorMessage": "what from_row sends is always confirmed by the person, so confirm is not false",
+            "suggestion": "Remove confirm, or write confirm: true.",
+            "not": {
+              "properties": { "confirm": { "const": false } },
+              "required": ["confirm"]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": { "required": ["unmask"] },
+      "then": {
+        "errorMessage": "unmask names the policy tags of the columns under from_row, so it needs from_row",
+        "suggestion": "Add from_row: [<model>.<dimension>], or remove unmask.",
+        "required": ["from_row"]
       }
     },
     {

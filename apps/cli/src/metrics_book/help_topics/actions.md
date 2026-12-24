@@ -808,6 +808,7 @@ def run(action, call):
 |---|---|
 | `action.fields` | what the person typed |
 | `action.entity_key` | the row's key, `None` for an action that starts from no row |
+| `action.row["products.product_name"]` | a column of the row under `from_row`, read by the api at the press ("What our data says of the row" below) |
 | `action.person` | `id`, `email` and `roles` of who asked; `email` may be `None` |
 | `action.id` | this run's own id, for a service that takes an idempotency key |
 | `call(operation, path=, query=, json= or form=, expect=)` | one operation under `uses`. `path` fills every `{name}` of its path. `expect` lists the refusals you reckon with |
@@ -846,7 +847,7 @@ out of every answer before the handler reads it. It prints nothing: a `print` fa
 **Not built yet.** `action.again`, `action.state`, `action.chain_id`,
 `action.fail(..., resume=True)`, `action.save` and `.file` on an answer say so in the
 handler's test and at a run, with what to do instead. `mb check` says the same of the
-keys `steps`, `reads`, `saves` and `rows`, a field's `current` and `options_from`, the
+keys `steps`, `saves` and `rows`, a field's `options_from`, the
 field types `list` and `row` and a result of type `file`.
 
 **Another row is not reached by its key.** `{entity_key}` in a path takes only the key of
@@ -920,6 +921,88 @@ run would end for the person: `done`, `failed` or `unknown`, and nothing for a p
 refused, which is never run. After `action.fail` the sentence is the same for the last two, so
 look there: only `failed` gives back what was held. A response with a 3xx ends the run, as it
 does when it is sent: the sender follows no redirect.
+
+## What our data says of the row
+
+If the person may change it, it is a field; if it must be what our data says, the api reads it.
+
+```yaml
+# actions/list_product.yml
+label: List in shop
+does: update
+entity: products.product_id
+fields:
+  - {name: note, type: text, max: 200}
+from_row: [products.product_name, products.supplier_sku]
+target: {connection: shop, handler: list_product}
+uses: [update_product]
+roles: [buyer]
+```
+
+```python
+# handlers/list_product.py
+def run(action, call):
+    made = call(
+        "update_product",
+        path={"id": action.entity_key},
+        json={
+            "title": action.row["products.product_name"],
+            "sku": action.row["products.supplier_sku"],
+        },
+    )
+    return action.done() if made.ok else action.fail("The shop did not take it.")
+```
+
+`from_row` lists up to 20 dimensions of the model of `entity`, each as
+`<model>.<dimension>`. No metrics. It is for an action with a handler that starts from a row:
+not a `create`, not an app's operation, not a record. The model needs one dimension with
+`primary_key: true`.
+
+| In `action.row` | It holds |
+|---|---|
+| a text | the text |
+| a number | its exact decimal text, such as `"120.50"`: write `Decimal(action.row["products.price"])` to compute |
+| a date | `"2026-01-31"`; a time as every read gives it |
+| a bool | `True` or `False` |
+| an empty value | `None` |
+
+**These values leave for an outside service,** so four things hold:
+
+- **The api reads them itself, at the press,** as the person: their row rules and masks hold,
+  and a row they may not see is not found. No request can give one.
+- **The person confirms every value.** `mb actions show NAME --entity-key KEY` and
+  `mb actions run --dry-run` print each one, when it was read, and a `digest`. A press without
+  the digest is refused (`actions.row_unconfirmed`), and so is one where the api now reads
+  something else (`actions.row_changed`). Both print the values as they are now. Send the digest
+  back with `--confirm-row`, only when the person says that these values may leave.
+- **A column the person sees masked refuses the press** and is named (`actions.row_held`). It is
+  never sent empty and never as a hash.
+- **A column with a policy tag is refused by `mb check`** (`actions.from_row_tagged`) unless the
+  action says `unmask: [<tag>]`. Then it leaves for whoever sees it in the clear, and refuses the
+  press for everybody else. A tag that is added later refuses it at the press. No app may list
+  an action with `unmask` (`actions.unmask_in_app`): its page is told what the handler gives back.
+
+The values are in no audit row, log or backup, and are deleted when the send ends. What the
+handler gives back is kept as any result is, for 24 hours, so do not give back what it was
+given. An action with `policy` or `within` is asked about again before it leaves: a column that
+is now masked, or has a new tag, ends the send. The values are those the person confirmed.
+
+A policy hears nothing of `from_row`: list a column under `decide_on.row` too where a rule needs
+it. A column under `from_row` cannot also fill a field of the same action in a table's `fill`
+(`actions.from_row_filled`).
+
+A test gives each column under `row`, by its name without the model, and `null` for an empty one:
+
+```yaml
+# tests/actions/list_product.yml
+- name: it goes with our own title
+  row: {key: "1001", product_name: Red mug, supplier_sku: RM-1}
+  responses: [{operation: update_product, json: {}}]
+  expect:
+    requests:
+      - {operation: update_product, path: {id: "1001"}, json: {title: Red mug, sku: RM-1}}
+    result: {}
+```
 
 ## What comes back
 

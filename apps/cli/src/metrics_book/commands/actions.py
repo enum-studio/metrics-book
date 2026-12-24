@@ -418,6 +418,10 @@ def show(
     for you. A total that everyone shares needs --entity-key where the action
     starts from a row.
 
+    For an action with `from_row`, --entity-key also gives `row`: every value of the
+    row that a press would send to the service, when it was read, and the `digest`
+    that confirms them. One you see masked is refused (actions.row_held).
+
     An action you may not run answers like one that does not exist. `mb actions
     can` asks about somebody else from the project's files, with values.
 
@@ -436,18 +440,63 @@ def show(
         reply.data, status_code=reply.status_code, request_id=reply.request_id
     )
     shown = reply.data if isinstance(reply.data, dict) else {}
+    if not json_output and (row := row_lines(shown.get("row"))):
+        done_text = "What a press sends of this row:\n" + row
+    else:
+        done_text = ""
     # A unit or a value of a list may come from the warehouse.
     summary, text, done = (
         "".join(each for each in str(shown.get(key) or "") if each.isprintable())
         for key in ("summary", "text", "done")
     )
-    lines = (summary, text, f"When done: {done}" if done else "")
+    lines = (summary, text, f"When done: {done}" if done else "", done_text)
     emit(
         "actions show",
         result,
         json_output=json_output,
         text="\n".join(line for line in lines if line),
     )
+
+
+def printed(text: str) -> str:
+    """A value with nothing hidden in it: what no terminal shows is written out."""
+    return "".join(
+        each if each.isprintable() else each.encode("unicode_escape").decode()
+        for each in text
+    )
+
+
+def row_lines(row: object) -> str:
+    """The values a press sends of its row, a line each, and when they were read. Text
+    stands in quotes, so an empty one and a space at its end are seen."""
+    if not isinstance(row, dict) or not isinstance(columns := row.get("columns"), list):
+        return ""
+    lines = [
+        f"  {printed(str(each.get('name')))}: "
+        + printed(json.dumps(each.get("value"), ensure_ascii=False))
+        for each in columns
+        if isinstance(each, dict)
+    ]
+    return "\n".join([*lines, f"  read at {printed(str(row.get('read_at')))}"])
+
+
+def confirm_the_row(error: RefusalError, json_output: bool) -> None:
+    """Show what would leave of the row, and say how to send it once somebody agrees."""
+    row = error.details.get("row")
+    digest = row.get("digest") if isinstance(row, dict) else None
+    if not isinstance(digest, str):
+        return
+    if not json_output:
+        typer.echo("This would be sent of the row:\n" + row_lines(row), err=True)
+    error.refusals[:] = [
+        replace(
+            item,
+            suggestion="Nothing was sent. Show the person every value under row. Only "
+            "when they say that these may leave, run the same command with "
+            f"--confirm-row {digest}",
+        )
+        for item in error.refusals
+    ]
 
 
 def fields_from_options(field: list[str], json_field: list[str]) -> JsonObject:
@@ -537,6 +586,13 @@ def run(
         str | None,
         typer.Option(help="What a refused or dry-run delete asked to be sent back."),
     ] = None,
+    confirm_row: Annotated[
+        str | None,
+        typer.Option(
+            help="The digest of the row's values that a refused or dry run printed, "
+            "for an action with from_row."
+        ),
+    ] = None,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -554,6 +610,12 @@ def run(
     A delete is refused with the text of what goes and a confirm value: show the
     person the text, and send it back with --confirm only when they say yes.
 
+    An action with `from_row` sends values of the row to an outside service. The first
+    run prints them and is refused (actions.row_unconfirmed), as --dry-run prints them
+    under `row`: show the person every value, and run it again with --confirm-row and
+    the digest only when they say yes. Where the row changed meanwhile nothing is sent
+    and the new values are printed (actions.row_changed).
+
     Example: mb actions run add_note --entity-key P1 --field text=Called --json
     From nothing: mb actions run create_product --field name=Lamp
     Annotation: mb actions run add_annotation --metric revenue --from 2026-11-01
@@ -566,7 +628,10 @@ def run(
         sum(item is not None for item in (entity_key, record_id, metric)) > 1
         or (metric is None and any((from_date, to_date, narrow)))
         or (metric is not None and not from_date)
-        or (not sends and any(item is not None for item in (press_id, confirm)))
+        or (
+            not sends
+            and any(item is not None for item in (press_id, confirm, confirm_row))
+        )
     ) or (hide and (record_id is None or field or json_field)):
         raise refuse(
             codes.USAGE,
@@ -600,6 +665,8 @@ def run(
             payload["press_id"] = press
         if confirm is not None:
             payload["confirm"] = confirm
+        if confirm_row is not None:
+            payload["row_digest"] = confirm_row
     try:
         reply = remote_client(url).call(
             "run_action",
@@ -610,6 +677,7 @@ def run(
     except RefusalError as error:
         if press is not None and not dry_run:
             name_the_press(error, press)
+        confirm_the_row(error, json_output)
         raise
     result = remote_result(
         reply.data, status_code=reply.status_code, request_id=reply.request_id

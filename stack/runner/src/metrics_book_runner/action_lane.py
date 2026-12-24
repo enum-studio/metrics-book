@@ -156,6 +156,7 @@ def deliver_pending(
                     "id": send_id,
                     "entity_key": entity_key,
                     "fields": fields,
+                    "row": _leaving_row(connection, send_id, declared.from_row),
                     "person": _person(requested_by, person),
                 },
                 credentials=credentials,
@@ -267,6 +268,22 @@ def deliver_pending(
             (send_id, json.dumps(result, ensure_ascii=False)),
         )
     return True
+
+
+def _leaving_row(
+    connection: Connection, send_id: str, columns: tuple[str, ...]
+) -> dict[str, Any]:
+    """What the api read of the row at the press and the person confirmed. A send whose
+    values are not those of the action's own columns is not sent."""
+    if not columns:
+        return {}
+    row = connection.execute(
+        "select public.action_send_row_read(%s)", (send_id,)
+    ).fetchone()
+    given = row[0] if row else None
+    if not isinstance(given, dict) or given.keys() != set(columns):
+        raise ValueError("action_send_row_columns")
+    return given
 
 
 def _person(requested_by: str, person: object) -> dict[str, Any]:

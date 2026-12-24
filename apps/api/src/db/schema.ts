@@ -3629,6 +3629,27 @@ export const actionSendResult = pgTable(
 );
 
 /**
+ * What the api read of the row for an action with `from_row`, by column, for its
+ * handler. A trigger deletes it when the send ends, whatever its end, and backups
+ * leave its rows out.
+ */
+export const actionSendRow = pgTable(
+  "action_send_row",
+  {
+    sendId: uuid("send_id")
+      .primaryKey()
+      .references(() => actionSend.id, { onDelete: "cascade" }),
+    columns: jsonb("columns").notNull(),
+  },
+  (t) => [
+    check(
+      "action_send_row_columns_check",
+      sql`jsonb_typeof(${t.columns}) = 'object' and ${t.columns} <> '{}'::jsonb and octet_length(${t.columns}::text) <= 32768`,
+    ),
+  ],
+);
+
+/**
  * What a press adds to a running total of its action. It is reserved before the
  * action's policy is asked, and settled with the send or the record it was for.
  * One never settled stops counting when it expires. It has no foreign key to the

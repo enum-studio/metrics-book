@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any, Literal
@@ -185,6 +186,23 @@ def key_of(case: Mapping[str, Any]) -> str | None:
     """The key of the row a test starts from."""
     key = case.get("entity_key", case.get("row", {}).get("key"))
     return None if key is None else str(key)
+
+
+def leaving_row(declared: DeclaredAction, case: Mapping[str, Any]) -> dict[str, Any]:
+    """What the handler is given of the row, as the api hands it on: a number is its
+    exact decimal text, and an empty value is None."""
+    given = case.get("row", {})
+    return {
+        column: _handed_on(given[name])
+        for column in declared.from_row
+        if (name := column.rpartition(".")[2]) in given
+    }
+
+
+def _handed_on(value: Any) -> Any:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return value
+    return format(Decimal(str(value)), "f")
 
 
 def ends_done(case: Mapping[str, Any]) -> bool:
@@ -375,6 +393,7 @@ def _play(
                 "id": "test-1",
                 "entity_key": key_of(case),
                 "fields": case.get("fields", {}),
+                "row": leaving_row(declared, case),
                 "person": {
                     "id": person.get("id", "person-1"),
                     "email": person.get("email"),
@@ -602,6 +621,27 @@ def _check_input(
             else 'row: {key: "1001"}'
             if "who" in case
             else 'entity_key: "1001"',
+        )
+    row = {key for key in case.get("row", {}) if key != "key"}
+    asked = {name.rpartition(".")[2] for name in declared.from_row}
+    if absent := sorted(asked - row):
+        raise _invalid(
+            f"{where}.row.{absent[0]}",
+            "missing",
+            "A test gives every column under from_row, as the api reads the row",
+            f"Add {absent[0]} under row, or {absent[0]}: null for one that is empty.",
+        )
+    # Of a test with who:, mb check asks this of the row's own model.
+    decided = {
+        name.rpartition(".")[2]
+        for name in definition.document.get("decide_on", {}).get("row", ())
+    }
+    if "who" not in case and (stray := sorted(row - asked - decided)):
+        raise _invalid(
+            f"{where}.row.{stray[0]}",
+            stray[0],
+            "A test's row has key and the columns the action reads",
+            f"Remove {stray[0]}, or list it under from_row.",
         )
     if declared.handler is None and any(
         each.keys() - {"operation", "path"}

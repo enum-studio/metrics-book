@@ -438,7 +438,7 @@ confirm: true
   database, chosen by the `app` target. An action with any other target
   keeps its `entity` and row check, or says why it has none
   ([what an action can do](2026-12-23-what-an-action-can-do.md), C1). The file of one with an app
-  target has no `entity`, `reads:`, `uses:`, handler or `decide_on.row`. The object's key is always asked for.
+  target has no `entity`, `from_row:`, `uses:`, handler or `decide_on.row`. The object's key is always asked for.
 - **A table's row may offer it** where the object is also a row of ours. The operation then says
   so in the app's file, with an optional `entity`, a model's unique key, and `unmask`, as an
   `opens` entry does. Without `entity` the operation is for the app's own page and `mb actions run`,
@@ -520,9 +520,12 @@ secret. This spec adds what trying real integrations showed was missing.
   answer, offers no Continue: nobody knows whether the call landed, so the core
   refuses `resume` there whatever the handler asks. The person sees the last step that finished, and a handler should
   look before it creates.
-- **The row's own columns.** `reads: [products.product_name]` gives the handler
+- **The row's own columns.** Built. `from_row: [products.product_name]` gives the handler
   those columns of the row, read at the click through the person's own governed
-  query. The confirm dialog lists them, since they leave the stack. Masks: D7.
+  query. If the person may change it, it is a field; if it must be what our data says, the api reads it.
+  The person is shown every value and confirms them, since they leave the stack. One they see
+  masked refuses the press, and a tagged one needs `unmask: [<tag>]`, which no action an app
+  lists may have. [How it is built](../decisions/connections.md).
 - **Access is read again** each time a waiting run wakes, as when a send is taken.
 - **A body that says no.** A GraphQL API answers 200 to a request it refused. The
   handler reads the body and decides. An action without a handler has no way to,
@@ -1120,7 +1123,7 @@ Two tracks run side by side. Each step's bridge calls are the ones it can prove.
 | Step | Needs | What | Mostly in | Proof |
 |---|---|---|---|---|
 | **A1** | | Handlers that finish in one run, `GET`, action tests, and the actions spec's first part | `stack/runner` sender and action lane, `project/connection_operations.py`, `mb actions test` | the two-process security tests; a handler run against a fake API that answers 200 with an error; the token never reaches a handler, a log or an answer, in any encoding |
-| **A2** | A1 | Create and read without a row, waiting with `again`, results, files, steps, continue, the chain id, saved records, the row's columns | a migration, `services/actions.ts` | database constraint tests; masks on `reads`; continue takes a new grant and is refused after a call with no answer; nothing of it in a backup |
+| **A2** | A1 | Create and read without a row, waiting with `again`, results, files, steps, continue, the chain id, saved records, the row's columns | a migration, `services/actions.ts` | database constraint tests; masks on `from_row`; continue takes a new grant and is refused after a call with no answer; nothing of it in a backup |
 | **A3** | A2 | The screens and `mb.sent`; an actions lane of its own | `apps/web` table drawer and HTML app bridge, `sync_worker.py` | web tests; an action is not queued behind a sync |
 | **A4**, **A6** | A1 | The rest of the actions spec's sign-in: own scripts, then refresh tokens that change | the sender, `mb connections`, a migration | in that spec |
 | **A5** | A2 | Fine rights: values and row columns to Cerbos, a policy for one action, a fresh decision before sending | `services/actions.ts`, `access/`, `mb actions can` | in the actions spec |

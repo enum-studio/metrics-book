@@ -34,7 +34,9 @@ import {
   actionRowVisible,
   readActionRow,
   readForKey,
+  readLeavingColumns,
 } from "./action-row-scope.js";
+import { rowDigest, rowTooLarge, type ShownRow } from "./action-row-shown.js";
 import {
   type ActionLimits,
   capsOf,
@@ -52,6 +54,7 @@ import {
 import type { ReadPool } from "./catalog.js";
 import { leftInTotals } from "./action-totals.js";
 import { recordDatasets } from "./records.js";
+import { notFound } from "./service-error.js";
 
 /** A press as the api meets it: the reads for it are audited under its request. */
 export type Request = Press & { requestId: string };
@@ -297,8 +300,112 @@ export function createActionDecision({
     );
   }
 
+  /** The columns that may not leave with a send of this action, for this person. */
+  const rowHeld = ({ label }: CatalogAction, columns: readonly string[]) =>
+    new ServiceError(
+      403,
+      "actions.row_held",
+      `${columns.join(", ")} may not be sent by ${label} for you.`,
+      undefined,
+      {
+        field: "from_row",
+        value: columns.join(", "),
+        rule: "a column with a policy tag leaves only where unmask names the tag, for a person who sees it in the clear",
+        suggestion:
+          "Ask someone who may see this column to do it, or ask whoever manages access whether you may.",
+      },
+    );
+
+  /**
+   * The refusal of a column under `from_row` that may not leave, or null. Each tag it
+   * carries now, which a run may have added since the build, stands under `unmask`, and
+   * the person sees it in the clear. It is asked of the columns and never of the row.
+   */
+  async function columnsHeld(
+    principal: Principal,
+    action: CatalogAction,
+  ): Promise<ServiceError | null> {
+    const held = [];
+    for (const by of action.from_row ?? []) {
+      const may = await keysMayLeave({ pool, authorizer }, principal, {
+        by,
+        unmask: action.unmask,
+      }).catch((cause: unknown) => {
+        throw cause instanceof ServiceError ? cause : unavailable(cause);
+      });
+      if (!may) held.push(by);
+    }
+    return held.length === 0 ? null : rowHeld(action, held);
+  }
+
   return {
     keyHeld,
+    columnsHeld,
+
+    /**
+     * What the action would give its handler of this row, read now through the person's
+     * own governed query: undefined where it gives nothing. It throws a refusal for a
+     * column that may not leave, and answers a row they do not see as a missing one.
+     */
+    async leavingRow(
+      { principal, requestId, action }: Request,
+      datasets: readonly string[],
+      key: string | undefined,
+      /** What a send of the action is bound to, so that the digest is too. */
+      binding: string,
+    ): Promise<ShownRow | undefined> {
+      const { from_row: columns } = action;
+      if (columns === undefined) return undefined;
+      const held = await columnsHeld(principal, action);
+      if (held !== null) throw held;
+      const [dataset] = datasets;
+      const read_at = new Date().toISOString();
+      let found: Awaited<ReturnType<typeof readLeavingColumns>> = null;
+      try {
+        const keyDimension = await actionKeyDimension(
+          pool,
+          action.entity ?? "",
+        );
+        if (
+          queries !== undefined &&
+          dataset !== undefined &&
+          keyDimension !== null &&
+          key !== undefined
+        )
+          found = await readForKey(pool, keyDimension, key, () =>
+            readLeavingColumns(
+              queries,
+              principal,
+              requestId,
+              { dataset, keyDimension, key },
+              columns,
+            ),
+          );
+      } catch (cause) {
+        if (!refuses(cause)) throw new Undecided("row", cause);
+      }
+      if (found === null || key === undefined)
+        throw notFound("action_not_found");
+      if ("held" in found) throw rowHeld(action, found.held);
+      if (rowTooLarge({ columns: found }))
+        throw new ServiceError(
+          409,
+          "actions.row_too_large",
+          `The values ${action.label} sends of this row are too large.`,
+          undefined,
+          {
+            field: "from_row",
+            rule: "the columns under from_row hold at most 30,000 bytes together",
+            suggestion:
+              "Ask whoever maintains the action to list fewer or shorter columns under from_row.",
+          },
+        );
+      return {
+        read_at,
+        digest: rowDigest(action.name, binding, key, found),
+        columns: found,
+      };
+    },
 
     /** May this person use the action at all, and query what it is about? */
     mayRun: (press: Press, target: Target) =>
