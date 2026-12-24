@@ -85,6 +85,14 @@ export type ActionDeps = {
   maskingKey?: Buffer;
   /** Counts each caller's runs. */
   limiter: Pick<RateLimiter, "take">;
+  /**
+   * An app's `version` in the menu this person would be drawn now, or undefined where
+   * they would see no such app. Without it no press that names one is taken.
+   */
+  appVersion?: (
+    principal: Principal,
+    app: string,
+  ) => Promise<string | undefined>;
 };
 
 const fields = z.record(z.string(), z.json());
@@ -117,6 +125,11 @@ export const sendBody = z.strictObject({
   fields,
   press_id: z.uuid().optional(),
   confirm: z.string().max(128).optional(),
+  /**
+   * The `version` of the app in the menu the press was drawn from, for an action on an
+   * app's operation. A caller that drew no menu leaves it out.
+   */
+  app_version: z.string().min(1).max(64).optional(),
 });
 
 // A set operation uses exact decimal text. Postgres casts and checks the value.
@@ -295,6 +308,18 @@ function checkPress(
           : "Send {entity_key, fields, press_id}.",
       },
     );
+  if (given.app_version !== undefined && !("app" in action.target))
+    throw new ServiceError(
+      400,
+      "invalid_body",
+      `${action.name} is on no app.`,
+      undefined,
+      {
+        field: "app_version",
+        rule: "only for an action on an app's operation",
+        suggestion: "Leave app_version out.",
+      },
+    );
   if (principal.impersonation)
     throw new ServiceError(
       403,
@@ -327,6 +352,22 @@ type Accepted = {
   /** Why it ended, where the audit says more than the answer. */
   reason?: string;
 };
+
+/** What the person was shown is not what stands now, so the press may mean another thing. */
+const appChanged = (label: string, version: string) =>
+  new ServiceError(
+    409,
+    "actions.app_changed",
+    `${label} has changed since this page was drawn, so nothing was sent. Reload the page, then try again.`,
+    undefined,
+    {
+      field: "app_version",
+      value: version,
+      rule: "the version of the app in the menu as it is now",
+      suggestion:
+        "Read the menu again, show the person what it says, and send its version.",
+    },
+  );
 
 /** Refused until the request carries the confirmation of these exact values. */
 function confirmRequired(
@@ -374,6 +415,7 @@ export function createActionService({
   tagPolicies = catalogTagPolicies(pool),
   maskingKey,
   limiter,
+  appVersion,
 }: ActionDeps) {
   const decision = createActionDecision({
     pool,
@@ -742,7 +784,14 @@ export function createActionService({
         if ("attach_metric" in given)
           await refuseMaskedNarrow(principal, declared, given);
       });
-      return repeats();
+      const accepted = await repeats();
+      if (accepted !== null) return accepted;
+      // Before the row, and the same for every key, so a no tells nothing of one.
+      await onRecord(async () => {
+        const held = await decision.keyHeld(principal, action);
+        if (held !== null) throw held;
+      });
+      return null;
     };
     const refuse = async (
       error: ServiceError,
@@ -842,6 +891,16 @@ export function createActionService({
     if (paused !== null) return refuseOrRepeat(undefined, paused, paused.code);
     const { datasets } = made;
     const given = made.typed;
+    // After the pause, which changes the version too and says more.
+    const drawn = "app_version" in given ? given.app_version : undefined;
+    if (drawn !== undefined && "app" in action.target) {
+      const { app, label } = action.target;
+      const current = await onRecord(() => appVersion?.(principal, app));
+      if (current !== drawn) {
+        const changed = appChanged(label, drawn);
+        return refuseOrRepeat(undefined, changed, changed.code);
+      }
+    }
     const counts: Counting = {
       typed: "fields" in given ? given.fields : undefined,
       units: made.units ?? {},
@@ -1063,6 +1122,14 @@ export function createActionService({
       !startsFromRow(action, declared)
     )
       throw await refuse(limitsTarget(action, "entity_key", false));
+    if (target.entity_key !== undefined) {
+      const held = await decision
+        .keyHeld(principal, action)
+        .catch(async (cause: unknown) => {
+          throw cause instanceof ServiceError ? await refuse(cause) : cause;
+        });
+      if (held !== null) throw await refuse(held);
+    }
     const most = await decision
       .mayAtMost(asked, ran.datasets, {
         ...(target.entity_key !== undefined && {

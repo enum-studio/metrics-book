@@ -117,7 +117,7 @@ apps:
 
 `links:` lists up to eight more entity pages. `mb check` refuses an action the
 project does not declare (`report.unknown_action`), one on an app's operation, which a
-report cannot offer yet (`pages.app_action`), a record type that does not
+page's table offers and a report cannot (`pages.app_action`), a record type that does not
 exist or holds targets (`report.unknown_record_type`) and a page that is not an entity
 page (`report.unknown_page`).
 

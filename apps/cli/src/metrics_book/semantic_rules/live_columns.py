@@ -1,5 +1,5 @@
 """What mb check refuses of a live column, a live figure, an app's view on a page
-and what a table's row opens in an app, each with what would pass."""
+and what a table's row opens or runs in an app, each with what would pass."""
 
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from difflib import get_close_matches
@@ -32,9 +32,15 @@ LIVE_CODES: Final = (
     codes.APPS_OPEN_ENTITY,
     codes.APPS_OPEN_KEY,
     codes.APPS_OPEN_CONFLICT,
+    codes.PAGES_APP_ACTION,
 )
 # A view is a frame of the app's own page, so a page stays light.
 VIEWS_MOST: Final = 3
+# Where an action on an app's operation does work, for whoever put it elsewhere.
+WHERE_IT_WORKS: Final = (
+    "a page's table whose rows are the operation's entity offers it, the app's own "
+    "page calls mb.action, and `mb actions run` works"
+)
 
 
 class LiveProblem(NamedTuple):
@@ -575,3 +581,42 @@ def open_problems(
                 )
             )
     return found
+
+
+def row_action_problem(
+    action: str,
+    target: Mapping[str, Any],
+    block: str,
+    inputs: Mapping[str, Any],
+    apps: Mapping[str, Mapping[str, Any]],
+    dimensions: Mapping[str, Sequence[str]],
+) -> tuple[str, str] | None:
+    """The rule and the suggestion where this block may not offer an action on an
+    app's operation. A table's row hands over its key, so the operation says with
+    `entity` what that key is, and the rows are that (D5)."""
+    app, operation = str(target["app"]), str(target.get("operation"))
+    place = f"operations.{operation} in apps/{app}.yml"
+    if block != "table" or "draw" in inputs:
+        return (
+            f"{action} is on an app's operation, and only a page's table that "
+            "draws its own rows offers one",
+            f"Remove {action} from actions: {WHERE_IT_WORKS}",
+        )
+    entity = apps.get(app, {}).get("operations", {}).get(operation, {}).get("entity")
+    rows = inputs.get("rows")
+    if entity is None:
+        return (
+            f"{place} names no entity to say what a row's key is, so {action} is "
+            "for the app's own page alone",
+            f"Add entity: <model>.<key> to {place}, the rows' own key, or remove "
+            f"{action} from actions",
+        )
+    if isinstance(rows, str) and (
+        rows == entity or list(dimensions.get(rows, [])) == [entity]
+    ):
+        return None
+    shown = rows if isinstance(rows, str) else "a list of dimensions"
+    return (
+        f"{action} is about one {entity}, and this table's rows are {shown}",
+        f"Set rows: {entity}, or remove {action} from actions",
+    )

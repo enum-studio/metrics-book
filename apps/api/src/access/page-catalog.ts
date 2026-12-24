@@ -1176,7 +1176,14 @@ export const projectApp = z
     operations: z
       .record(
         appName,
-        z.strictObject({ path: appPath, object: appName, permission: appName }),
+        z.strictObject({
+          path: appPath,
+          object: appName,
+          permission: appName,
+          /** What a row's key is, for a table that offers its action from a row. */
+          entity: name.optional(),
+          unmask,
+        }),
       )
       .optional(),
     actions: z.array(name).optional(),
@@ -1391,6 +1398,8 @@ export const declaredAction = action.extend({
       sensitive: z.boolean(),
       /** The permission's own policy, asked on top of its roles. */
       policy: z.string().optional(),
+      /** The tags the entity's key may leave with, as the app's file lists them. */
+      unmask,
       /** What a queued send is bound to: any change of it in git sends nothing. */
       digest: z.string().regex(/^[a-f0-9]{64}$/u),
     }),
@@ -1435,7 +1444,13 @@ export const offeredAction = declaredAction
     /** The `label` of each connection or app it goes to that has one, by its name. */
     services: z.record(z.string(), z.string()).optional(),
     // Without who holds the permission and what only the sender reads.
-    target: z.union([...ownTargets, offeredAppTarget]),
+    target: z.union([
+      ...ownTargets,
+      offeredAppTarget.extend({
+        /** The rows' key may not leave for the app, for this person: no button. */
+        key_held: z.literal(true).optional(),
+      }),
+    ]),
   });
 
 const catalog = z
@@ -1470,15 +1485,14 @@ const catalog = z
         .refine(
           (each) =>
             !("app" in each.target) ||
-            (each.entity === undefined &&
-              each.does === undefined &&
+            (each.does === undefined &&
               each.starts_from === undefined &&
               each.uses === undefined &&
               each.result === undefined &&
               each.limits === undefined &&
               each.handler_digest === undefined &&
               (each.decide_on?.row ?? []).length === 0),
-          "An action on an app's operation has a key and fields, and nothing else",
+          "An action on an app's operation has a key, its entity and fields, and nothing else",
         )
         .refine(
           ({ roles, policy, target }) =>
@@ -1567,7 +1581,7 @@ const catalog = z
     for (const message of familyProblems(value.pages, value.shell))
       context.addIssue({ code: "custom", path: ["pages"], message });
     const apps = new Map((value.apps ?? []).map((app) => [app.name, app]));
-    for (const { name: named, target } of value.actions) {
+    for (const { name: named, target, entity } of value.actions) {
       if (!("app" in target)) continue;
       // The permission is the app's word. What the action carries of it is a copy.
       const app = apps.get(target.app);
@@ -1576,6 +1590,8 @@ const catalog = z
       if (
         operation?.permission !== target.permission ||
         operation.object !== target.object ||
+        operation.entity !== entity ||
+        operation.unmask?.join("\0") !== target.unmask?.join("\0") ||
         app?.label !== target.label ||
         permission?.writes !== true ||
         (permission.sensitive === true) !== target.sensitive ||

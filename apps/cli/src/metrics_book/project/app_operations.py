@@ -93,6 +93,11 @@ def app_operation_digest(name: str, app: Mapping[str, Any], operation: str) -> s
             permission.get("writes") is True,
             permission.get("sensitive") is True,
             *([permission["policy"]] if "policy" in permission else []),
+            *(
+                [{"entity": entry["entity"], "unmask": sorted(entry.get("unmask", ()))}]
+                if "entity" in entry
+                else []
+            ),
         ],
         ensure_ascii=False,
         separators=(",", ":"),
@@ -125,8 +130,19 @@ def compiled_app_target(
         "roles": list(permission.get("roles", ())),
         "sensitive": permission.get("sensitive") is True,
         **({"policy": permission["policy"]} if "policy" in permission else {}),
+        **({"unmask": list(entry["unmask"])} if "unmask" in entry else {}),
         "digest": app_operation_digest(name, app, operation),
     }
+
+
+def app_operation_entity(
+    target: Mapping[str, Any], apps: Mapping[str, Mapping[str, Any]]
+) -> str | None:
+    """The entity whose key the operation takes, or None where the key is the app's
+    own word and no row of ours stands behind it."""
+    operations = apps.get(target["app"], {}).get("operations", {})
+    entity = operations.get(target["operation"], {}).get("entity")
+    return None if entity is None else str(entity)
 
 
 def app_documents(root: Path) -> dict[str, Mapping[str, Any]]:

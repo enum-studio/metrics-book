@@ -54,10 +54,10 @@ export function heldStop(client: QueryClient, name: string) {
 }
 
 /**
- * `heldStop`, drawn again as soon as any part of the tab hears of a stop, or
- * the menu is read or fails to be.
+ * `heldStop` for these apps, drawn again as soon as any part of the tab hears
+ * of a stop, or the menu is read or fails to be.
  */
-export function useHeldStop(client: QueryClient, name: string) {
+export function useHeldStops(client: QueryClient, names: readonly string[]) {
   const subscribe = useCallback(
     (changed: () => void) => {
       listeners.add(changed);
@@ -69,12 +69,20 @@ export function useHeldStop(client: QueryClient, name: string) {
     },
     [client],
   );
-  useSyncExternalStore(subscribe, () => {
-    const stop = heldStop(client, name);
-    return stop === undefined ? "" : `${stop.why} ${String(stop.unread)}`;
-  });
-  return heldStop(client, name);
+  useSyncExternalStore(subscribe, () =>
+    names
+      .map((name) => {
+        const stop = heldStop(client, name);
+        return stop === undefined ? "" : `${stop.why} ${String(stop.unread)}`;
+      })
+      .join("\n"),
+  );
+  return (name: string) => heldStop(client, name);
 }
+
+/** The same for one app. */
+export const useHeldStop = (client: QueryClient, name: string) =>
+  useHeldStops(client, [name])(name);
 
 export type Gate = {
   /** Aborted once the app is stopped: what waits for the person closes. */

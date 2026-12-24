@@ -219,6 +219,11 @@ beside `link`, `filter`, `draw` or a list of `rows` (`apps.open_conflict`). A
 reader without the entry's permission gets plain text, and so does a masked or
 empty key, a paused app and a printed, PDF or preview view.
 
+`actions:` may list an action on an app's operation (`target: {app, operation}`) only
+where that operation has an `entity` in `apps/<app>.yml` and `rows` are that entity
+(`pages.app_action`). A list of `rows`, `draw`, a `custom` block and an HTML report
+never offer one. The row says why where its key is masked or the app is paused.
+
 `breakdown: orders.city` lets a reader open a row and see its values of a finer
 dimension under it, with the same columns. In a list of `rows` it goes in the
 entry it belongs to. The row keeps its own number, and each part is the metric

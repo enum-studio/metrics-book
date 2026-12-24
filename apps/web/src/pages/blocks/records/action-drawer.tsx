@@ -27,6 +27,9 @@ import {
   windowWords,
 } from "./action-limits";
 
+import { holdStopped } from "../../../apps/gate";
+import { refreshMenu } from "../../../api/stale-menu";
+import { useAppPress } from "../table/row-press";
 import type { SignedInPageViewer } from "../../viewer";
 
 // Long enough that the press which asked to delete, held down or doubled, does
@@ -41,6 +44,7 @@ export function ActionDrawer({
   hide = false,
   viewer,
   onSent,
+  appVersion,
 }: {
   action: Action;
   entityKey: string;
@@ -50,6 +54,8 @@ export function ActionDrawer({
   viewer: SignedInPageViewer;
   /** A press was queued: whoever mounts this keeps asking after it once closed. */
   onSent?: (sendId: string) => void;
+  /** The app's version in the menu the button was drawn from, for an app's operation. */
+  appVersion?: string | undefined;
 }) {
   const client = useQueryClient();
   const [confirmed, setConfirmed] = useState(false);
@@ -58,6 +64,17 @@ export function ActionDrawer({
   const [press, setPress] = useState(pressId);
   // An action on a connection, a handler or an app sends; one on records writes here.
   const sends = !("records" in action.target);
+  const app = "app" in action.target ? action.target : undefined;
+  // The app may be paused, or taken from this person, while the panel is open.
+  const appNow = useAppPress([action])(action);
+  const stopped =
+    app === undefined
+      ? undefined
+      : appNow === null
+        ? "You can no longer do this in the app"
+        : "why" in appNow
+          ? appNow.why
+          : undefined;
   const label = hide
     ? "Hide record"
     : record === undefined
@@ -87,11 +104,21 @@ export function ActionDrawer({
                   fields,
                   ...(sends && { press_id: press }),
                   ...(confirm !== undefined && { confirm }),
+                  ...(appVersion !== undefined && { app_version: appVersion }),
                 },
         }),
       );
     },
     onError: (error) => {
+      if (
+        app !== undefined &&
+        error instanceof ApiError &&
+        error.kind === "actions.paused"
+      ) {
+        // Every button of the app in this tab stops until the menu is read again.
+        holdStopped(client, app.app, "paused");
+        void refreshMenu(client);
+      }
       if (refusal(error))
         // What was refused may have been refused by figures that moved since.
         void client.invalidateQueries({
@@ -188,14 +215,16 @@ export function ActionDrawer({
 
   const sendId =
     write.data?.status === "pending" ? write.data.send_id : undefined;
-  // The services it goes to, by the labels of the connections its file declares.
+  // The services it goes to, by the labels of the connections or the app.
   const { target } = action;
   const services = new Intl.ListFormat("en-GB").format(
     ("connections" in target
       ? target.connections
       : "connection" in target
         ? [target.connection]
-        : []
+        : "app" in target
+          ? [target.app]
+          : []
     ).map((name) => action.services?.[name] ?? sentence(name)),
   );
   const send = useQuery({
@@ -326,6 +355,11 @@ export function ActionDrawer({
             <p role="alert">{error?.message}</p>
           )}
         </div>
+        {stopped !== undefined && (
+          <p role="status" className="font-semibold">
+            {stopped}, so nothing is sent.
+          </p>
+        )}
         {!hide && action.summary !== undefined && (
           <p className="text-ink-secondary">{action.summary}</p>
         )}
@@ -348,7 +382,7 @@ export function ActionDrawer({
                 ? overId
                 : undefined
           }
-          disabled={write.isPending || unread}
+          disabled={write.isPending || unread || stopped !== undefined}
           // A double click confirms nothing, and does not send again what
           // "Change and try again" has only just brought back.
           onClick={(event) => {
@@ -456,12 +490,15 @@ export function ActionDrawer({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (state !== undefined) return;
+          if (state !== undefined || stopped !== undefined) return;
           const data = new FormData(event.currentTarget);
           if (unconfirmed !== undefined)
             write.mutate({ data, confirm: unconfirmed });
           else if (
-            (hide || (action.confirm === true && action.does !== "delete")) &&
+            (hide ||
+              // What an app's operation does is the app's word, so it always asks.
+              app !== undefined ||
+              (action.confirm === true && action.does !== "delete")) &&
             !confirmed &&
             // A lost press was confirmed, and saving it again is that press.
             !unanswered

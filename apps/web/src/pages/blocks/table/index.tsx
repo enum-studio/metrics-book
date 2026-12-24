@@ -146,6 +146,7 @@ import {
 import { DrawnTable } from "./drawn";
 import { RowFilterButton, rowFilterValue, useRowFilter } from "./row-filter";
 import { useRowOpen } from "./row-open";
+import { useAppPress } from "./row-press";
 import { describeChange } from "../custom/metric-figures";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
@@ -275,6 +276,7 @@ function SplitTable({
   const person = useQuery({ ...accountQueryReference, enabled: false });
   const brand = useQuery(brandQuery);
   const rowOpen = useRowOpen(asked.inputs["open"]);
+  const appPress = useAppPress(page?.actions ?? []);
   const recordKey = tableRecordKey(
     asked.inputs,
     page?.record_types,
@@ -557,6 +559,7 @@ function SplitTable({
     definition: Action;
     key: string;
     viewer: SignedInPageViewer;
+    appVersion?: string;
   } | null>(null);
   const segments = inputsOf(inputs.segments);
   const mine = (row: TableRow) => {
@@ -813,7 +816,14 @@ function SplitTable({
             // One that starts from nothing has no row to start on.
             entry.starts_from !== "nothing" &&
             Array.isArray(inputs.actions) &&
-            inputs.actions.includes(entry.name),
+            inputs.actions.includes(entry.name) &&
+            // An app gets a key from a live table alone, and from who may press.
+            (!("app" in entry.target) ||
+              (print === null &&
+                !pdf &&
+                preview === undefined &&
+                splits.length === 0 &&
+                appPress(entry) !== null)),
         ) ?? []);
   const error =
     answer.error ??
@@ -965,6 +975,72 @@ function SplitTable({
       : answer.data.masked?.includes(key) === true
         ? null
         : linkedPage(inputs.link, text(row[key]));
+  /** A row's actions, each a button or the reason there is none. */
+  const rowActions = (row: TableRow) => {
+    const said = new Map<string, string>();
+    const buttons = actions.flatMap((entry) => {
+      let pressed = text(row[key]);
+      let appVersion: string | undefined;
+      if ("app" in entry.target) {
+        const press = appPress(entry);
+        if (press === null) return [];
+        // The value of `rows`, which `mb check` holds to the operation's entity:
+        // the table may read its rows by another key.
+        const rowsName = text(inputs.rows);
+        pressed = rowFilterValue(row[rowsName]);
+        const service =
+          entry.services?.[entry.target.app] ?? label(entry.target.app);
+        const masked =
+          answer.data.masked?.includes(rowsName) === true ||
+          answer.data.masked?.includes(key) === true ||
+          withheld(declared[0]) !== undefined;
+        if (masked || entry.target.key_held === true) {
+          said.set(
+            masked ? "Key masked for you" : "Key may not be sent",
+            `The key of this row may not be sent to ${service} for you.`,
+          );
+          return [];
+        }
+        if (pressed === "") return [];
+        if ("why" in press) {
+          said.set(press.why, `${press.why}, so nothing is sent to it.`);
+          return [];
+        }
+        appVersion = press.version;
+      }
+      return [
+        <button
+          className="mb-button"
+          key={entry.name}
+          onClick={() => {
+            if (privateViewer !== null)
+              setAction({
+                definition: entry,
+                key: pressed,
+                viewer: privateViewer,
+                ...(appVersion !== undefined && { appVersion }),
+              });
+          }}
+        >
+          {entry.label}
+        </button>,
+      ];
+    });
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {buttons}
+        {[...said].map(([why, title]) => (
+          <span
+            key={why}
+            className="text-meta text-ink-secondary"
+            title={title}
+          >
+            {why}
+          </span>
+        ))}
+      </div>
+    );
+  };
   const opens = (
     row: TableRow,
     column: TableColumn,
@@ -2604,28 +2680,7 @@ function SplitTable({
                   ),
                   ...liveColumns.cells(row, at),
                 ]}
-                actions={
-                  actions.length ? (
-                    <div className="flex flex-wrap gap-2">
-                      {actions.map((entry) => (
-                        <button
-                          className="mb-button"
-                          key={entry.name}
-                          onClick={() => {
-                            if (privateViewer !== null)
-                              setAction({
-                                definition: entry,
-                                key: text(row[key]),
-                                viewer: privateViewer,
-                              });
-                          }}
-                        >
-                          {entry.label}
-                        </button>
-                      ))}
-                    </div>
-                  ) : undefined
-                }
+                actions={actions.length ? rowActions(row) : undefined}
               />
             );
             return breakdown === undefined ? (
@@ -2725,6 +2780,7 @@ function SplitTable({
               viewer={action.viewer}
               action={action.definition}
               entityKey={action.key}
+              appVersion={action.appVersion}
               close={() => {
                 setAction(null);
               }}

@@ -234,6 +234,78 @@ def test_who_holds_the_permission_is_in_the_digest(change: dict[str, Any]) -> No
     )
 
 
+ORDER = "fct_orders_base__orders.order_id"
+
+
+def keyed(**change: Any) -> dict[str, Any]:
+    """The app whose operation takes the key of a row of ours."""
+    entry = {**APP["operations"]["approve_order"], "entity": ORDER}
+    return {**APP, "operations": {"approve_order": {**entry, **change}}}
+
+
+def test_the_entity_and_what_it_unmasks_are_in_the_digest() -> None:
+    digests = {
+        app_operation_digest("purchasing", app, "approve_order")
+        for app in (
+            APP,
+            keyed(),
+            keyed(entity="orders.reference"),
+            keyed(unmask=["pii"]),
+            keyed(unmask=["pii", "pay"]),
+        )
+    }
+    assert len(digests) == 5
+
+
+def test_the_build_writes_the_entity_of_the_operation_on_the_action(
+    root: Path,
+) -> None:
+    write(root, "apps/purchasing.yml", keyed())
+    [action] = [
+        each
+        for each in json.loads(page_catalog_json(root))["actions"]
+        if each["name"] == "approve_order"
+    ]
+    # The action's own file still takes none: the operation says what its key is.
+    assert action["entity"] == ORDER
+    assert "unmask" not in action["target"]
+    assert action["target"]["digest"] == app_operation_digest(
+        "purchasing", keyed(), "approve_order"
+    )
+
+
+def test_a_row_actions_cases_ask_the_permission_and_the_rows_dataset(
+    root: Path,
+) -> None:
+    write(root, "apps/purchasing.yml", keyed())
+    people = {"buyer": {"roles": ["buyer", "viewer"]}, "reader": {"roles": ["viewer"]}}
+    write(root, "tests/people.yml", people)
+    row = {"row": {"key": "1001"}}
+    cases = [
+        {
+            "name": "a buyer approves",
+            "who": "buyer",
+            **row,
+            "expect": {"outcome": "done"},
+        },
+        {
+            "name": "a reader may not",
+            "who": "reader",
+            **row,
+            "expect": {"outcome": "refused", "by": "role"},
+        },
+    ]
+    write(root, "tests/actions/approve_order.yml", cases)
+    asked, faults, unknown = scenarios(root, ["approve_order"])
+    assert (faults, unknown) == ([], [])
+    allowed, refused = [each for each in asked if not each.made_from]
+    assert (allowed.allowed, refused.allowed, refused.by) == (True, False, "role")
+    # The key is a row's now, so whoever may not query what it is of is refused.
+    names = [each["name"] for each in allowed.case["datasets"]]
+    assert names
+    assert allowed.case["entity_key"] == "1001"
+
+
 def test_the_order_of_the_roles_is_not_in_the_digest() -> None:
     one, other = (
         app_operation_digest("purchasing", permitted(roles=roles), "approve_order")

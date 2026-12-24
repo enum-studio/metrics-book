@@ -1949,6 +1949,49 @@ describe("what a view's address holds, tagged by a run since the build", () => {
   });
 });
 
+it("holds a press to the version that the person's own menu shows", async () => {
+  const service = createPageService({
+    pages: catalog,
+    pool,
+    authorizer: counting,
+    catalog: { names: () => [], attributes: () => Promise.resolve(null) },
+    catalogService: {} as unknown as Parameters<
+      typeof createPageService
+    >[0]["catalogService"],
+    audit,
+  });
+  const person: Principal = {
+    kind: "person",
+    id: buyer.id,
+    roles: ["buyer"],
+    attributes: { markets: ["DK"] },
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+  const shown = async (who: Principal) =>
+    (await service.getWebShell(who)).apps?.find(
+      ({ name }) => name === "purchasing",
+    )?.version;
+  const now = (who: Principal, name = "purchasing") =>
+    service.appVersion(who, name);
+  const version = await now(person);
+  expect(version).toBeDefined();
+  expect(await shown(person)).toBe(version);
+  // Other permissions, values or another person: another menu.
+  for (const other of [
+    { ...person, roles: ["viewer"] },
+    { ...person, attributes: { markets: ["SE"] } },
+    { ...person, id: outsider.id },
+  ])
+    expect(await now(other)).not.toBe(version);
+  // Whoever is shown no app has no version to press with.
+  expect(await now({ ...person, roles: ["sales_viewer"] })).toBeUndefined();
+  expect(await now({ ...person, via: "cli" })).toBeUndefined();
+  expect(await now(person, "payroll")).toBeUndefined();
+  expect(await now(person, "nowhere")).toBeUndefined();
+});
+
 describe("a paused app", () => {
   const pause = (name: string) =>
     migrator.query(

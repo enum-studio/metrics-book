@@ -48,6 +48,7 @@ import {
   serviceName,
   spanWords,
 } from "./action-words.js";
+import type { ReadPool } from "./catalog.js";
 import type { DatasetCatalog } from "./query.js";
 import { publishedRowPolicies } from "./row-scope.js";
 
@@ -381,7 +382,7 @@ const asPerson = (
 });
 
 export function createActionRights(deps: {
-  pool: Pick<Pool, "query">;
+  pool: Pick<Pool, "query"> & ReadPool;
   authorizer: Authorizer;
   catalog: DatasetCatalog;
   pages: Pick<PageCatalog, "actions" | "connections" | "record_types">;

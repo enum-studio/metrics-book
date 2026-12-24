@@ -141,6 +141,9 @@ export function createActionReleases(deps: ActionReleaseDeps) {
         reason: made.by === "field" ? "action_changed" : made.reason,
         ...about,
       };
+    // Asked after who they are and what is theirs, as at the press.
+    if ((await decision.keyHeld(principal, action)) !== null)
+      return { reason: "key_held", ...about };
     const may = await decision.submit(made, () =>
       totalsOfSend(pool, action, send),
     );

@@ -52,6 +52,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
 | `actions.outcome_unknown` | current |
+| `actions.key_held` | current |
 | `actions.outside_within` | current |
 | `actions.paused` | current |
 | `actions.refused` | current |
@@ -1435,6 +1436,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `actions.key_held` added: the key of a governed row may not leave for an app,
+  since its column has a policy tag that the operation does not unmask or that the person
+  sees masked. `pages.app_action` now refuses an action on an app's operation only where the
+  block is no table, or its rows are not the operation's `entity`. `mb build` refuses it too.
 - 2026-12-24: `apps.unknown_open`, `apps.open_entity`, `apps.open_key` and
   `apps.open_conflict` added for a table's `open`, which opens an entry of an app's `opens`
   by the row's key. `pages.app_open` added: an HTML report cannot open one.

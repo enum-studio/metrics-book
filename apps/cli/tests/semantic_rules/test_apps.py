@@ -561,6 +561,7 @@ def test_a_report_offers_no_action_of_an_app() -> None:
     assert (problem.code, problem.value) == ("pages.app_action", "approve_order")
     assert "a report cannot offer" in problem.rule
     assert "Remove approve_order from actions" in problem.suggestion
+    assert "a page's table whose rows are the operation's entity" in problem.suggestion
 
 
 def test_a_report_opens_no_entry_of_an_app_from_a_row() -> None:

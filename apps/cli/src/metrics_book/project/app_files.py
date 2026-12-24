@@ -720,6 +720,7 @@ def _field_problems(app: AppFile, project: _Known) -> Iterator[AppFileProblem]:
     leaving without unmask."""
     for section, keys, unique in (
         ("opens", ("entity",), True),
+        ("operations", ("entity",), True),
         ("views", ("entity",), True),
         ("reads", ("rows", "filters"), False),
         ("provides", ("by",), False),

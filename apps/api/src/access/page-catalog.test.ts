@@ -1580,6 +1580,36 @@ it("takes an action on an app only as the app's file has its permission", () => 
       },
     ])
       expect(() => load(refused)).toThrow("rebuild the api image");
+    // The entity and what it unmasks are the operation's words, and no other's.
+    const { approve_order } = declared.operations;
+    const keyed = {
+      ...declared,
+      operations: {
+        approve_order: {
+          ...approve_order,
+          entity: "orders.order_id",
+          unmask: ["pii"],
+        },
+      },
+    };
+    const row = {
+      ...approve,
+      entity: "orders.order_id",
+      target: { ...target, unmask: ["pii"] },
+    };
+    expect(load(row, keyed).actions).toEqual([row]);
+    expect(offeredAction.strip().parse(row).target).not.toHaveProperty(
+      "unmask",
+    );
+    for (const refused of [
+      approve,
+      { ...row, entity: "orders.reference" },
+      { ...row, entity: undefined },
+      { ...row, target },
+      { ...row, target: { ...target, unmask: ["pii", "pay"] } },
+      { ...row, policy: "own", decide_on: { row: ["orders.amount"] } },
+    ])
+      expect(() => load(refused, keyed)).toThrow("rebuild the api image");
     // Nor may the action leave out the policy that narrows its permission.
     const { edit_orders } = declared.permissions;
     const narrowed = {

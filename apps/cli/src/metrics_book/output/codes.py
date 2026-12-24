@@ -1248,6 +1248,7 @@ ACTIONS_PRESS_REUSED: Final = "actions.press_reused"
 ACTIONS_OUTCOME_UNKNOWN: Final = "actions.outcome_unknown"
 ACTIONS_REFUSED: Final = "actions.refused"
 ACTIONS_PAUSED: Final = "actions.paused"
+ACTIONS_KEY_HELD: Final = "actions.key_held"
 ACTIONS_OUTSIDE_WITHIN: Final = "actions.outside_within"
 ACTIONS_UNCONFIRMED: Final = "actions.unconfirmed"
 ACTIONS_CONNECTION_NOT_YET: Final = "actions.connection_not_yet"
@@ -1298,6 +1299,7 @@ ACTIONS_CODES: Final = (
     ACTIONS_OUTCOME_UNKNOWN,
     ACTIONS_OUTSIDE_WITHIN,
     ACTIONS_PAUSED,
+    ACTIONS_KEY_HELD,
     ACTIONS_UNCONFIRMED,
     RECORDS_FIELD_UNKNOWN,
     RECORDS_FIELD_REQUIRED,
