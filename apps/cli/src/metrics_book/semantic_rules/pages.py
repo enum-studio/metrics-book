@@ -107,11 +107,11 @@ from metrics_book.semantic_rules.apps import (
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.live_columns import (
     drop_live_sort,
+    key_problem,
     live_apps,
     live_problems,
     open_problems,
     row_action_problem,
-    rows_problem,
     view_problems,
     written_elsewhere,
 )
@@ -653,15 +653,17 @@ def check_pages(
         name: object,
         inputs: Mapping[str, Any],
     ) -> None:
-        """Refuses a table's action on a connection that is about another entity
-        than the table's rows."""
+        """Refuses a table's action on a connection where the table's key is not
+        the primary key of the entity's model."""
         action = on_a_row.get(str(name), {})
         target, entity = action.get("target"), action.get("entity")
         if not isinstance(target, dict) or not isinstance(entity, str):
             return
         if "connection" not in target and "connections" not in target:
             return
-        if problem := rows_problem(str(name), entity, inputs, rows_named):
+        if problem := key_problem(
+            str(name), entity, inputs, rows_named, dimension_fields
+        ):
             refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
 
     def needs_row(

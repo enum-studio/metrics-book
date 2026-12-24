@@ -55,10 +55,15 @@ const show = async ({
   answer = table(1234.5678, "Two pallets"),
   masked,
   action = FILLS,
+  inputs = TABLE,
+  more = {},
 }: {
   answer?: ReturnType<typeof table>;
   masked?: string[];
   action?: Action;
+  inputs?: typeof TABLE;
+  /** What else the answer says, such as a column it left out. */
+  more?: object;
 } = {}) => {
   posted.length = 0;
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -73,10 +78,10 @@ const show = async ({
   const page = {
     ...PAGE,
     actions: [action],
-    sections: [{ blocks: [{ table: TABLE }] }],
+    sections: [{ blocks: [{ table: inputs }] }],
   };
   const key = tableQuery(
-    TABLE,
+    inputs,
     pageFilters(
       shell.filters,
       {},
@@ -89,7 +94,7 @@ const show = async ({
   const opened = await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(shellQuery.queryKey, shell);
     client.setQueryData(pageQuery(PAGE.path).queryKey, page);
-    client.setQueryData(key, { ...answer, ...(masked && { masked }) });
+    client.setQueryData(key, { ...answer, ...more, ...(masked && { masked }) });
   });
   return { ...opened, page, key };
 };
@@ -247,38 +252,82 @@ it("says nothing of when the row was read, also after a later load", async () =>
   expect(panel().textContent).not.toContain("as of");
 });
 
-/** A table whose answer is keyed by a record column, not by its rows. */
-const BY_RECORD = {
+/** Rows by another dimension of the orders, so the answer is keyed by their id. */
+const NUMBER = "orders.order_number";
+const BY_NUMBER = { ...TABLE, rows: NUMBER };
+const NUMBERED = {
   ...table(30, "Two pallets"),
-  key: "order_note.id",
   rows: [
-    {
-      [ENTITY]: "PO-1",
-      "order_note.id": "note-9",
-      sales: 30,
-      "orders.note": null,
-    },
+    { [NUMBER]: "N-1001", [ENTITY]: "PO-1", sales: 30, "orders.note": null },
   ],
 };
-
-it.each([
+const CONNECTIONS = [
   ["an operation", { connection: "crm", operation: "approve_order" }],
   ["a handler", { connection: "crm", handler: "approve_order" }],
   [
     "a handler on two connections",
     { connections: ["crm", "mail"], handler: "approve_order" },
   ],
-])("sends the value of rows to a connection by %s", async (_, target) => {
-  await show({
-    answer: BY_RECORD,
-    action: { ...HANDLED, fields: [], target },
-  });
-  await open();
-  await press(submit());
-  await vi.waitFor(() => {
-    expect(posted).toEqual([expect.objectContaining({ entity_key: "PO-1" })]);
-  });
-});
+] satisfies [string, Action["target"]][];
+
+it.each(CONNECTIONS)(
+  "sends the row's key, not its rows value, to a connection by %s",
+  async (_, target) => {
+    await show({
+      inputs: BY_NUMBER,
+      answer: NUMBERED,
+      action: { ...HANDLED, fields: [], target },
+    });
+    await open();
+    await press(submit());
+    await vi.waitFor(() => {
+      expect(posted).toEqual([expect.objectContaining({ entity_key: "PO-1" })]);
+    });
+  },
+);
+
+it.each([
+  ["its rows value came masked", { masked: [NUMBER] }],
+  ["its key came masked", { masked: [ENTITY] }],
+  [
+    "its first column is withheld",
+    {
+      more: {
+        dataset: "shop",
+        withheld: [
+          {
+            dataset: "shop",
+            name: NUMBER,
+            error: {
+              status: 403,
+              code: "masked_field_use",
+              message: "Withheld.",
+              value: "pii",
+            },
+          },
+        ],
+      },
+    },
+  ],
+])(
+  "draws no button of a connection on a row while %s",
+  async (_, given: { masked?: string[]; more?: object }) => {
+    for (const [, target] of CONNECTIONS) {
+      await show({
+        ...given,
+        inputs: BY_NUMBER,
+        answer: NUMBERED,
+        action: { ...HANDLED, fields: [], target },
+      });
+      const row = document.querySelector(
+        "[data-block=table] tbody tr.data-row",
+      );
+      expect(row?.textContent).toContain("Key masked for you");
+      expect(row?.textContent).not.toContain("Approve order");
+      close();
+    }
+  },
+);
 
 it.each([
   ["a choice among its options", { type: "choice" }, "open", "open"],

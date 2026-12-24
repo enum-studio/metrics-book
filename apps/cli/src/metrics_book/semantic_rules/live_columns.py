@@ -1,6 +1,7 @@
 """What mb check refuses of a live column, a live figure, an app's view on a page
 and what a table's row opens or runs in an app, each with what would pass."""
 
+import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from difflib import get_close_matches
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any, Final, NamedTuple
 from metrics_book.output import codes
 from metrics_book.project import ProjectError
 from metrics_book.project.live_columns import TAKES, is_live
+from metrics_book.semantic_rules.aml import AmlField
 
 # A mapping under one of these holds a project's own words, so its `from` is one.
 OWN_WORDS = ("settings", "where", "about", "ignores", "segments")
@@ -632,8 +634,8 @@ def rows_problem(
     inputs: Mapping[str, Any],
     dimensions: Mapping[str, Sequence[str]],
 ) -> tuple[str, str] | None:
-    """The rule and the suggestion where a table's rows are not what an action
-    that leaves the warehouse is about: a row's value of `rows` is what it sends."""
+    """The rule and the suggestion where a table's rows are not what an app's
+    operation is about: a row's value of `rows` is what it sends."""
     rows = inputs.get("rows")
     if isinstance(rows, str) and (
         rows == entity or list(dimensions.get(rows, [])) == [entity]
@@ -643,4 +645,74 @@ def rows_problem(
     return (
         f"{action} is about one {entity}, and this table's rows are {shown}",
         f"Set rows: {entity}, or remove {action} from actions",
+    )
+
+
+def key_problem(
+    action: str,
+    entity: str,
+    inputs: Mapping[str, Any],
+    named: Mapping[str, Sequence[str]],
+    fields: Mapping[str, AmlField],
+) -> tuple[str, str] | None:
+    """The rule and the suggestion where a table's key is not the primary key of
+    the entity's model. A connection's action sends the row's key, which the api
+    reads as a value of that primary key, whatever dimension `entity` names."""
+    model = entity.partition(".")[0]
+    keys = sorted(
+        name for name, f in fields.items() if f.owner == model and f.primary_key
+    )
+    rows = inputs.get("rows")
+    shown = rows if isinstance(rows, str) else "a list of dimensions"
+    full = None
+    if isinstance(rows, str):
+        matches = [rows] if "." in rows else list(named.get(rows, []))
+        full = matches[0] if len(matches) == 1 else None
+    about = (
+        f"{action} is about one {entity} and sends the row's key, and this table's "
+        f"rows are {shown}"
+    )
+    if len(keys) > 1:
+        return (
+            f"{about}: {model} has more than one primary key, so none of them is "
+            "the key",
+            f"Declare one primary_key: true dimension in {model}, or remove {action} "
+            "from actions",
+        )
+    key = keys[0] if keys else entity
+    held = fields.get(full or "")
+    # The table reads its rows' primary key, except where it is keyed by `rows`:
+    # for a link by another name, splits, a breakdown or a name without its model.
+    if (
+        held is not None
+        and held.owner == model
+        and (full == key or (keys and rows == full and not _keyed_by_rows(inputs)))
+    ):
+        return None
+    what = f"the primary key of {model}" if keys else "as it has no primary key"
+    return (
+        f"{about}: the table's key must be {key}, {what}",
+        f"Set rows: {key}, or remove {action} from actions",
+    )
+
+
+def _keyed_by_rows(inputs: Mapping[str, Any]) -> bool:
+    """Whether a table reads its rows by `rows` and not by their primary key: it
+    folds them out, or a link of the row opens a page by another name
+    (`tableKeyed` in packages/charts/src/page-queries.ts)."""
+    if "breakdown" in inputs:
+        return True
+    rows = str(inputs.get("rows"))
+    links = [inputs.get("link")] + [
+        column.get("link")
+        for column in inputs.get("columns", [])
+        if isinstance(column, Mapping)
+        and column.get("key", column.get("dimension")) == rows
+    ]
+    named = rows.rsplit(".", 1)[-1]
+    return any(
+        parameter is not None and parameter[1] != named
+        for link in links
+        if isinstance(link, str)
+        for parameter in [re.search(r"\[([^\]]+)\]", link)]
     )

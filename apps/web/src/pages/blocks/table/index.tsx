@@ -1025,40 +1025,47 @@ function SplitTable({
   const rowActions = (row: TableRow) => {
     const said = new Map<string, string>();
     const buttons = actions.flatMap((entry) => {
-      // What leaves for an app or a connection is the value of `rows`, which
-      // `mb check` holds to the entity: the table may read its rows by another
-      // key.
-      const rowsName = text(inputs.rows);
-      const leaves =
-        "app" in entry.target ||
-        (entry.entity !== undefined &&
-          ("connection" in entry.target || "connections" in entry.target));
-      const pressed = leaves ? rowFilterValue(row[rowsName]) : text(row[key]);
+      let pressed = text(row[key]);
       let appVersion: string | undefined;
-      if ("app" in entry.target) {
-        const press = appPress(entry);
+      // What goes to an app or a connection leaves: never a key this reader
+      // may not see.
+      const { target } = entry;
+      if (!("records" in target)) {
+        const rowsName = text(inputs.rows);
+        const press = "app" in target ? appPress(entry) : undefined;
         if (press === null) return [];
-        const service =
-          entry.services?.[entry.target.app] ?? label(entry.target.app);
+        const service = (
+          "app" in target
+            ? [target.app]
+            : "connections" in target
+              ? target.connections
+              : [target.connection]
+        )
+          .map((name) => entry.services?.[name] ?? label(name))
+          .join(" and ");
         const masked =
           answer.data.masked?.includes(rowsName) === true ||
           answer.data.masked?.includes(key) === true ||
           withheld(declared[0]) !== undefined;
-        if (masked || entry.target.key_held === true) {
+        if (masked || ("app" in target && target.key_held === true)) {
           said.set(
             masked ? "Key masked for you" : "Key may not be sent",
             `The key of this row may not be sent to ${service} for you.`,
           );
           return [];
         }
-        if (pressed === "") return [];
-        if ("why" in press) {
-          said.set(press.why, `${press.why}, so nothing is sent to it.`);
-          return [];
+        if (press !== undefined) {
+          // The value of `rows`, which `mb check` holds to the operation's
+          // entity: the table may read its rows by another key.
+          pressed = rowFilterValue(row[rowsName]);
+          if (pressed === "") return [];
+          if ("why" in press) {
+            said.set(press.why, `${press.why}, so nothing is sent to it.`);
+            return [];
+          }
+          appVersion = press.version;
         }
-        appVersion = press.version;
       }
-      if (leaves && pressed === "") return [];
       return [
         <button
           className="mb-button"
