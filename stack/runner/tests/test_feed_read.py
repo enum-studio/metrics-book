@@ -11,6 +11,7 @@ from feed_support import COLUMNS, order, page
 
 from metrics_book_runner import feed_read
 from metrics_book_runner.feed_read import (
+    RULES,
     Budget,
     Feed,
     FeedError,
@@ -131,7 +132,11 @@ def test_one_wrong_value_fails_the_feed_and_is_not_repeated(
     # The error that quotes the value must not hang behind ours either.
     assert refused.value.__context__ is None
     if isinstance(value, str) and len(value) > 2:
-        assert value not in str(refused.value)
+        # The rule is our own fixed text, and may give the same value as its example.
+        said = str(refused.value)
+        for rule in RULES.values():
+            said = said.replace(rule, "")
+        assert value not in said
 
 
 def test_null_is_a_value_and_a_column_left_out_is_not(read: Read) -> None:
