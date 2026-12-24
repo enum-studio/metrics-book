@@ -14575,7 +14575,9 @@ access.
 - What leaves: the question, as typed, and a list built for this person from
   what they may see (`apps/api/src/ask/view.ts`): blocks of pages they may open,
   metrics of datasets they may query that are not withheld from them, and the
-  untagged fields that split them. A typed question can hold anything.
+  untagged fields that split them. A block that also shows a number withheld
+  from them is listed without its title, questions and button names. A typed
+  question can hold anything.
 - The question is in the request and nowhere else: no log line, error, audit
   row or table. A provider's failure is logged as its kind and status, never its
   text, which could repeat the question.
@@ -14601,8 +14603,9 @@ access.
   leaves and one with its outcome; a refusal and a rate limit have one too.
   None holds the question.
 - Money: the call is held for before it is sent and settled whether or not the
-  browser is still there. A refusal by the provider with a 4xx status releases
-  the hold; every other failure keeps it, which counts as spent.
+  browser is still there. A refusal by the provider before a model runs
+  (400, 401, 403, 404, 413, 422 or 429) releases the hold; every other failure
+  keeps it, which counts as spent.
 - The provider keeps what it says it keeps (decision 12 of the spec); the api
   asks OpenAI and Google to store nothing for the project.
 

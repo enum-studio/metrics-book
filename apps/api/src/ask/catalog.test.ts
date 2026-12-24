@@ -62,6 +62,22 @@ describe("catalogEntries", () => {
     ]);
   });
 
+  it("reads a field's label as this reader may", () => {
+    const field = {
+      ...dimension("orders.country", { policy_tags: [] }),
+      label: "Country of [[secret]]",
+    };
+    const label = (text?: (value: string) => string | null) =>
+      catalogEntries([field], new Set(["sales"]), text).fields.get(
+        "orders.country",
+      )?.label;
+    expect(label()).toBe("Country of [[secret]]");
+    expect(label((value) => value.replace("[[secret]]", "a metric"))).toBe(
+      "Country of a metric",
+    );
+    expect(label(() => null)).toBe("country");
+  });
+
   it("leaves a field out when its policy tags cannot be read", () => {
     const { metrics } = catalogEntries(
       [

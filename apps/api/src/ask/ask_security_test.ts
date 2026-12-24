@@ -1391,6 +1391,7 @@ describe("what a question costs", () => {
   it.each<[string, () => void, string, number | null]>([
     ["a 500", () => (status = 500), "unavailable", null],
     ["a 429", () => (status = 429), "unavailable", 0],
+    ["a 408", () => (status = 408), "unavailable", null],
     ["a request that fails", () => (fault = "rejected"), "unavailable", null],
     [
       "an answer without usage",

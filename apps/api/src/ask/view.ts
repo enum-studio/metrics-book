@@ -119,7 +119,12 @@ export function createAskView(deps: AskViewDependencies) {
     );
     const held = new Set(seen.metrics.map(metricKey));
     // A block that shows only what is withheld from this person answers nothing.
-    const blocks = listBlocks(view.blocks, pages, seen.fields).filter(
+    const blocks = listBlocks(
+      view.blocks,
+      pages,
+      seen.fields,
+      (metric) => !held.has(metric),
+    ).filter(
       ({ metrics }) =>
         metrics.length === 0 || metrics.some((each) => held.has(each)),
     );
