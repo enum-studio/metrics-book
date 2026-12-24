@@ -441,26 +441,32 @@ export function createApps({
   const byName = new Map(apps.map((app) => [app.name, app]));
 
   /**
-   * One row per token: there is no table of visits yet, so nothing here knows
-   * that a visit was recorded before. Where that table will be asked.
+   * Keeps that the person has the app open, before a token is signed. The database
+   * writes the audit row in the same transaction: one when they open it and one when
+   * what they hold changed since the visit's last token, so not one for each token.
    */
   const recordVisit = (
     principal: Principal,
     requestId: string,
-    name: string,
-    visit: string,
+    app: ProjectApp,
+    { visit, part }: Shown,
     held: readonly string[],
-    part: string | undefined,
   ) =>
-    audit.record({
-      principal,
-      requestId,
-      action: "open_app",
-      resource: { kind: "app", id: name },
-      decision: "allow",
-      status: "ok",
-      reason: JSON.stringify({ visit, part, permissions: held }),
-    });
+    pool
+      .query("select app_visit_record($1,$2,$3,$4,$5,$6,$7,$8,$9)", [
+        principal.id,
+        principal.roles,
+        principal.client_id,
+        principal.sid ?? null,
+        requestId,
+        app.name,
+        visit,
+        part ?? "",
+        held,
+      ])
+      .catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
 
   /**
    * One token of the person's own allowance, whatever name they ask for. It is
@@ -492,7 +498,12 @@ export function createApps({
     );
   }
 
-  async function issue(principal: Principal, name: string, shown: Shown) {
+  async function issue(
+    principal: Principal,
+    requestId: string,
+    name: string,
+    shown: Shown,
+  ) {
     if (!ownBrowserSession(principal))
       throw new ServiceError(
         403,
@@ -559,6 +570,7 @@ export function createApps({
       });
     const [person] = rows;
     if (person === undefined) throw unavailable();
+    await recordVisit(principal, requestId, app, shown, permissions);
     const signed = await sign({
       aud: app.origin,
       contract: app.contract,
@@ -595,7 +607,7 @@ export function createApps({
       try {
         if (ownBrowserSession(principal))
           await admit(principal, requestId, recorded);
-        const answer = await issue(principal, name, shown).catch(
+        return await issue(principal, requestId, name, shown).catch(
           async (cause: unknown) => {
             const refused =
               cause instanceof ServiceError ? cause : unavailable(cause);
@@ -614,15 +626,6 @@ export function createApps({
             throw refused;
           },
         );
-        await recordVisit(
-          principal,
-          requestId,
-          name,
-          shown.visit,
-          answer.permissions,
-          part,
-        );
-        return answer;
       } catch (cause) {
         throw cause instanceof ServiceError ? cause : unavailable(cause);
       }

@@ -676,6 +676,9 @@ take the action's roles away until then, or lower the limit in its policy.
 What a waiting action kept for its next look (`action_send_wait`) is in no backup, so none is
 woken after a restore: the sender ends one it finds as `sender_failed`.
 
+Taking migration 0170 down drops the visits of apps (`app_visit`). The older api writes one audit
+row for each token again. The audit rows stay.
+
 Taking migration 0169 down ends every action that waits, since the older sender knows no wait: as
 `sender_failed` where a call may have changed something, else as `connection_changed`.
 
@@ -864,7 +867,7 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    audit writes and a recorded job, then direct the reverse proxy to the recovered
    loopback API and resume scheduled jobs.
 
-The dump excludes `action_send_result`, `action_send_row`, `action_send_wait`, `query_execution`, all three `query_result*` tables,
+The dump excludes `action_send_result`, `action_send_row`, `action_send_wait`, `app_visit`, `query_execution`, all three `query_result*` tables,
 `report_preview`, `session`, `verification`, `oauth_access_token`,
 `oauth_refresh_token`, `device_code`, `jwks`, `access_impersonation`,
 `sync_caller`, `password_credential` and `password_link` data.

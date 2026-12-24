@@ -3915,6 +3915,42 @@ export const sensitiveHolder = pgTable(
 );
 
 /**
+ * One person's opening of an app, or of one part or view of it, for a day after its last
+ * token (docs/specs/2026-12-23-apps-and-their-contracts.md, D3). It is what makes the
+ * audit one row an opening and one a change of what the person holds, and not one a
+ * token. Only app_visit_record reads or writes it.
+ */
+export const appVisit = pgTable(
+  "app_visit",
+  {
+    personId: text("person_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    app: text("app").notNull(),
+    /** The shell makes it, so it counts beside the person and never alone. */
+    id: uuid("id").notNull(),
+    /** The part or view its tokens are for; empty for the app's own screen. */
+    part: text("part").notNull(),
+    permissionsDigest: bytea("permissions_digest").notNull(),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: "app_visit_pk",
+      columns: [t.personId, t.app, t.id, t.part],
+    }),
+    check("app_visit_app_check", sql`${t.app} ~ '^[a-z][a-z0-9_]{0,62}$'`),
+    check("app_visit_part_check", sql`${t.part} ~ '^([a-z][a-z0-9_]{0,62})?$'`),
+    check(
+      "app_visit_digest_check",
+      sql`octet_length(${t.permissionsDigest}) = 32`,
+    ),
+    check("app_visit_seen_check", sql`isfinite(${t.seenAt})`),
+    index("app_visit_seen_idx").on(t.seenAt),
+  ],
+);
+
+/**
  * An app or a connection that a person paused at once, in Access or with `mb`
  * (docs/specs/2026-12-23-apps-and-their-contracts.md, D2). Both share one namespace, so
  * the name alone says what is held. Git still says what exists: a name that is gone from

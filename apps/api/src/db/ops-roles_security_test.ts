@@ -214,6 +214,7 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           { relation: "action_send_result" },
           { relation: "action_send_row" },
           { relation: "action_send_wait" },
+          { relation: "app_visit" },
           { relation: "catalog_demo_profile_binding" },
           { relation: "catalog_model_preview" },
           { relation: "catalog_model_profile" },
@@ -256,6 +257,8 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           "select * from action_send_row",
           // What a handler keeps while its send waits: the same.
           "select * from action_send_wait",
+          // Who had which app open today.
+          "select * from app_visit",
           "select * from query_execution",
           "select * from query_result",
           "select * from query_result_row",
@@ -309,6 +312,7 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           "--exclude-table-data=action_send_result",
           "--exclude-table-data=action_send_row",
           "--exclude-table-data=action_send_wait",
+          "--exclude-table-data=app_visit",
           "--exclude-table-data=jwks",
           "--exclude-table-data=verification",
           "--exclude-table-data=oauth_access_token",
