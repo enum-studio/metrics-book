@@ -63,6 +63,11 @@ screen offers (`actions.no_button`) and gives the line to add.
 | explains a follow-up (`target.explanation`) | the Inbox, for the follow-ups of an alert's `follow_up.records` |
 | sends to an app's operation | `actions: [name]` in the app's file |
 
+A table lists an action on a connection that has an `entity` only where its `rows` are that
+entity, and a press from a row sends the row's value of `rows`. `mb check` and `mb build`
+refuse it on other rows (`pages.app_action`). Which key a custom block's script sends is not
+checked there.
+
 **Fields may start from the row.** A table's `fill` says which of its columns a button's
 fields start from, `fill: {hold_order: {comment: owner}}`, by action, then field, a column
 as `columns` names it. It is for an action with a handler that a row offers, and for one on
@@ -774,8 +779,7 @@ of an app in `apps/` (`mb help apps`, "A write that matters").
   a cell that shows 12.3% fills 0.123. A column with a policy tag, dimension or metric, fills
   only where the operation's `unmask` names every one of its tags and the person sees them in
   the clear; a tag added by a later run counts too, and the field then opens empty. The values
-  are taken when the panel opens. When data has loaded or been rebuilt since the row was
-  read, the panel says as of when it was. `mb check`
+  are taken when the panel opens. `mb check`
   and `mb build` refuse an action not in `actions` or that no row can offer, such as an
   operation with no `entity`, a field the action does not declare, a
   `bool`, a `number` fed by something not numeric, and a column that is live, a change, a
