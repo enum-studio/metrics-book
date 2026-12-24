@@ -5,7 +5,8 @@ stack/runner/tests/jobs; here the dev stack is a stand-in for run_job.
 """
 
 import json
-from collections.abc import Mapping
+import os
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,9 @@ def stand_in(
     timeouts: list[int] | None = None,
     specimen: bool = False,
 ) -> Any:
+    # The jobs container's volume (conftest.jobs_volume).
+    volume = root.parent / "jobs-volume"
+
     def run_job(
         workspace: object,
         executor: object,
@@ -62,12 +66,12 @@ def stand_in(
             timeouts.append(timeout)
         if pipeline == "kit_preview":
             target = render.SPECIMEN if specimen else page_of(root)
-            folder = (
-                root
-                / ".metrics_book/state/kit-preview"
-                / render.folder_name("specimen" if specimen else "page", target)
+            folder = volume / render.folder_name(
+                "specimen" if specimen else "page", target
             )
             folder.mkdir(parents=True, exist_ok=True)
+            shot = ("kit-" if specimen else "") + "375x812-light.png"
+            (folder / shot).write_bytes(b"a picture")
             project = sum(each.get("owner", "project") == "project" for each in found)
             (folder / "measurements.json").write_text(
                 json.dumps(
@@ -78,8 +82,7 @@ def stand_in(
                         "sizes": (arguments or {}).get("sizes"),
                         "pngs": [
                             {
-                                "file": ("kit-" if specimen else "")
-                                + "375x812-light.png",
+                                "file": shot,
                                 "size": "375x812",
                                 "width": 375,
                                 "height": 812,
@@ -426,6 +429,195 @@ def test_a_png_planted_as_a_link_after_the_run_is_refused(
     assert result.exit_code == 1, result.output
     (refusal,) = json.loads(result.stdout)["refusals"]
     assert refusal["code"] == "kit.preview.symlink"
+
+
+def folders(root: Path, jobs_volume: Path) -> tuple[Path, Path]:
+    """The page's folder in the project and in the jobs container."""
+    name = render.folder_name("page", page_of(root))
+    return root / ".metrics_book/state/kit-preview" / name, jobs_volume / name
+
+
+def listed(*files: str) -> str:
+    return json.dumps({"run_id": "run-2", "pngs": [{"file": file} for file in files]})
+
+
+def after_the_job(
+    monkeypatch: pytest.MonkeyPatch,
+    root: Path,
+    wrote: Callable[[], object],
+) -> Any:
+    """mb kit preview --json of the page, where the job also did `wrote`."""
+    inner = stand_in(root, [], found=[])
+
+    def run_job(*arguments: object, **options: Any) -> dict[str, object]:
+        out: dict[str, object] = inner(*arguments, **options)
+        if arguments[2] == "kit_preview":
+            wrote()
+        return out
+
+    monkeypatch.setattr("metrics_book.dev.stack.run_job", run_job)
+    return CliRunner().invoke(app, ["kit", "preview", page_of(root), "--json"])
+
+
+def test_only_the_measurements_and_listed_png_names_are_copied(
+    project: Path, monkeypatch: pytest.MonkeyPatch, jobs_volume: Path
+) -> None:
+    host, held = folders(project, jobs_volume)
+
+    def wrote() -> None:
+        (held / "secret.txt").write_text("not a shot")
+        (held / "many-375x812-light.png").write_bytes(b"not listed")
+        (held / "evil.png").write_bytes(b"x")
+        (held / "measurements.json").write_text(
+            listed(
+                "375x812-light.png",
+                "375x812-light.png",
+                "evil.png",
+                "secret.txt",
+                "../375x812-light.png",
+                "/etc/375x812-light.png",
+            )
+        )
+
+    result = after_the_job(monkeypatch, project, wrote)
+
+    assert result.exit_code == 0, result.output
+    assert sorted(each.name for each in host.iterdir()) == [
+        "375x812-light.png",
+        "measurements.json",
+    ]
+    assert (host / "375x812-light.png").read_bytes() == b"a picture"
+    assert {png["file"] for png in json.loads(result.stdout)["pngs"]} == {
+        "375x812-light.png"
+    }
+    assert host.stat().st_mode & 0o777 == 0o700
+    assert host.parent.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.parametrize("name", ["375x812-light.png", "measurements.json"])
+def test_a_link_in_the_jobs_folder_is_refused_and_not_kept(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    jobs_volume: Path,
+    tmp_path: Path,
+    name: str,
+) -> None:
+    host, held = folders(project, jobs_volume)
+    secret = tmp_path / "secret"
+    secret.write_text(listed())
+
+    def wrote() -> None:
+        (held / name).unlink()
+        (held / name).symlink_to(secret)
+
+    result = after_the_job(monkeypatch, project, wrote)
+
+    assert result.exit_code == 1, result.output
+    (refusal,) = json.loads(result.stdout)["refusals"]
+    assert refusal["code"] == "kit.preview.symlink"
+    assert refusal["field"].startswith("/data/kit-preview/page-")
+    assert refusal["field"].endswith(name)
+    assert not (host / name).exists() and not (host / name).is_symlink()
+    assert not list(host.glob(".copy-*"))
+
+
+@pytest.mark.parametrize(
+    ("name", "size"),
+    [
+        ("375x812-light.png", 5 * 1024 * 1024 + 1),
+        ("measurements.json", 16 * 1024 * 1024 + 1),
+    ],
+)
+def test_a_file_over_its_limit_is_not_kept(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    jobs_volume: Path,
+    name: str,
+    size: int,
+) -> None:
+    host, held = folders(project, jobs_volume)
+
+    def wrote() -> None:
+        os.truncate(held / name, size)
+
+    result = after_the_job(monkeypatch, project, wrote)
+
+    assert result.exit_code == 1, result.output
+    (refusal,) = json.loads(result.stdout)["refusals"]
+    assert (refusal["code"], refusal["field"]) == ("kit.preview.failed", name)
+    assert not (host / name).exists()
+
+
+def test_more_pngs_than_one_run_shoots_are_refused(
+    project: Path, monkeypatch: pytest.MonkeyPatch, jobs_volume: Path
+) -> None:
+    host, held = folders(project, jobs_volume)
+    names = [f"{width}x812-light.png" for width in range(100, 125)]
+
+    def wrote() -> None:
+        (held / "measurements.json").write_text(listed(*names))
+
+    result = after_the_job(monkeypatch, project, wrote)
+
+    assert result.exit_code == 1, result.output
+    (refusal,) = json.loads(result.stdout)["refusals"]
+    assert (refusal["code"], refusal["value"]) == ("kit.preview.failed", 25)
+    assert [each.name for each in host.iterdir()] == ["measurements.json"]
+
+
+def test_earlier_shots_are_removed_before_the_job_runs(
+    project: Path, monkeypatch: pytest.MonkeyPatch, jobs_volume: Path
+) -> None:
+    host, _ = folders(project, jobs_volume)
+    host.mkdir(parents=True)
+    for name in ("768x1024-dark.png", "none-375x812-light.png", "measurements.json"):
+        (host / name).write_text("stale")
+    (host / "notes.txt").write_text("mine")
+    seen: list[list[str]] = []
+
+    result = after_the_job(
+        monkeypatch,
+        project,
+        lambda: seen.append(sorted(each.name for each in host.iterdir())),
+    )
+
+    assert result.exit_code == 0, result.output
+    assert seen == [["notes.txt"]]
+    assert sorted(each.name for each in host.iterdir()) == [
+        "375x812-light.png",
+        "measurements.json",
+        "notes.txt",
+    ]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes any folder")
+@pytest.mark.parametrize("folder", ["state", "target"])
+def test_a_folder_mb_cannot_write_is_refused_before_any_job(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    jobs_volume: Path,
+    folder: str,
+) -> None:
+    # As an earlier dev stack on Linux left it: root's, 0755, to the person.
+    host, _ = folders(project, jobs_volume)
+    locked = host if folder == "target" else host.parent
+    locked.mkdir(parents=True)
+    locked.chmod(0o500)
+    monkeypatch.setattr(
+        "metrics_book.dev.stack.run_job",
+        lambda *arguments, **options: pytest.fail("ran a job"),
+    )
+    try:
+        result = CliRunner().invoke(app, ["kit", "preview", page_of(project), "--json"])
+    finally:
+        locked.chmod(0o700)
+
+    assert result.exit_code == 1, result.output
+    (refusal,) = json.loads(result.stdout)["refusals"]
+    assert (refusal["code"], refusal["value"]) == ("kit.preview.failed", "unwritable")
+    assert refusal["field"] == ".metrics_book/state/kit-preview"
+    assert refusal["suggestion"] == "rm -r .metrics_book/state/kit-preview"
+    assert "sudo" in refusal["rule"]
 
 
 def test_a_translucent_ground_is_named_by_its_role() -> None:

@@ -241,7 +241,8 @@ def preview_command(
     with `mb dev up --json`. It runs the build chain as `mb dev run chain
     --wait` does, then the kit_preview job, which shoots 1920x1080, 1280x800,
     768x1024 and 375x812 in each mode brand.modes offers, as the stored
-    previews' account and role. It writes PNGs and measurements.json under
+    previews' account and role. The job writes PNGs and measurements.json to a
+    volume of the dev stack, and mb copies them into
     .metrics_book/state/kit-preview/<kind>-<target>/ and nothing else.
 
     Each finding has an `owner`. `project` findings are what the project's

@@ -271,11 +271,12 @@ RUN groupadd --gid 1000 jobs \
   && groupadd --gid 1004 action_handler \
   && useradd --uid 1004 --gid 1004 --no-create-home --home-dir /nonexistent \
     --shell /usr/sbin/nologin action_handler \
-  && mkdir -p /data/build /data/marts /data/anfra_config /data/backups /project \
+  && mkdir -p /data/build /data/marts /data/anfra_config /data/backups /data/kit-preview /project \
   && chown 1000:1000 /data/build && chown 1001:1000 /data/marts \
   && chmod 2770 /data/build && chmod 2750 /data/marts \
   && chown 1001:1000 /data/anfra_config && chmod 0750 /data/anfra_config \
   && chown 1001:1000 /data/backups && chmod 0700 /data/backups \
+  && chown 1001:1000 /data/kit-preview && chmod 0700 /data/kit-preview \
   && chmod o-w /var/tmp /run/lock
 COPY --from=postgres_tools /out/ /opt/postgres-tools/
 # Keep the newer Python base libraries. Fill only the missing dependencies.

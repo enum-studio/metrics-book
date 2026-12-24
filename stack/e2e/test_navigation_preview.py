@@ -133,7 +133,9 @@ def every_shot(
     ), told(document)
     assert {shot(each) for each in document["pngs"]} == wanted, told(document)
     for png in document["pngs"]:
-        assert (project.running.root / png["path"]).stat().st_size > 0
+        # Read by the user who ran the command, whoever wrote the shot.
+        picture = (project.running.root / png["path"]).read_bytes()
+        assert picture.startswith(b"\x89PNG")
     return wanted
 
 

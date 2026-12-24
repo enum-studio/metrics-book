@@ -69,14 +69,13 @@ services:
         target: /data/backups
       - *no_age_key
       - *no_identity
-      # The kit render's shots and measurements (mb kit preview): the project's
-      # own .metrics_book/state/kit-preview, which no deployment mounts. The
-      # kit_preview job writes only here, and refuses without it.
-      - type: bind
-        source: ./.metrics_book/state/kit-preview
+      # The kit render's shots and measurements (mb kit preview), a volume no
+      # deployment mounts. The kit_preview job writes only here, and refuses
+      # without it; mb copies a target's results into the project afterwards.
+      # Seeded from the image as dev_backups is: uid 1001, mode 0700.
+      - type: volume
+        source: dev_kit_preview
         target: /data/kit-preview
-        bind:
-          create_host_path: true
     environment:
       <<: *secrets_from_the_environment
       KIT_PREVIEW_URI: file:///data/kit-preview
@@ -143,6 +142,7 @@ services:
 
 volumes:
   dev_backups: {}
+  dev_kit_preview: {}
 
 # Docker's automatic pools allocate a /16 per network and run out with several
 # worktrees. Each checkout uses one hashed /24, split into separate /28s.
