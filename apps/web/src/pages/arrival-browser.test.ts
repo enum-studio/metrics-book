@@ -19,14 +19,16 @@ const HTML = `<!doctype html><body style="margin:0"><style>:root{--mb-accent:gre
   import {useBlockArrival} from "/src/pages/arrival.ts";
   import {blockLink, blockTarget} from "/src/search/block-link.ts";
   import "/src/pages/dashboard.css";
+  import "/src/space/space.css";
   const late = Number(new URLSearchParams(location.search).get("late") ?? 700);
   const keys = [["aaaaaaaaaaaa", "bbbbbbbbbbbb"], ["cccccccccccc"], ["dddddddddddd"]];
   const hit = new URLSearchParams(location.search).has("tiles") ? "2.0-dddddddddddd" : "1.0-cccccccccccc";
   function Block({id, after, height, title}) {
     const [here, setHere] = useState(after === 0);
     useEffect(() => { const timer = setTimeout(() => setHere(true), after); return () => clearTimeout(timer); }, []);
-    return h("div", {"data-block": "trend", "data-block-id": id, tabIndex: -1, style: {height: here ? height : 40}},
-      title && h("h3", {"data-block-title": ""}, title));
+    return h("div", {className: "block-host", "data-block": "trend", "data-block-id": id, tabIndex: -1, style: {height: here ? height : 40}},
+      title && h("h3", {"data-block-title": ""}, title),
+      h("button", {type: "button", className: "space-add"}, "Add"));
   }
   const root = createRootRoute({component: () => h("main", null, h(Outlet))});
   const search = createRoute({getParentRoute: () => root, path: "/", component: () =>
@@ -86,7 +88,7 @@ const block = '[data-block-id="1.0"]';
 const top = (tab: Page) =>
   tab.$eval(block, (each) => Math.round(each.getBoundingClientRect().top));
 const at = (tab: Page) => tab.evaluate(() => window.scrollY);
-const arrived = (tab: Page) => expect.poll(() => top(tab)).toBe(80);
+const arrived = (tab: Page) => expect.poll(() => top(tab)).toBe(112);
 /** The block above has answered and taken its room. */
 const grown = async (tab: Page) => {
   await tab.waitForFunction(
@@ -113,6 +115,14 @@ it("arrives at the last block of a long page and stays where the reader goes", a
       each.hasAttribute("data-arrived"),
     ]),
   ).toEqual([true, "group", "Margin", true]);
+  // The Add button the focus would show keeps out of the mark, then shows.
+  const add = () =>
+    tab.$eval(
+      `${block} > .space-add`,
+      (each) => getComputedStyle(each).opacity,
+    );
+  expect(await add()).toBe("0");
+  await expect.poll(add, { timeout: 5_000 }).toBe("1");
 
   // Back goes to the search with its words.
   await tab.goBack();
@@ -122,12 +132,16 @@ it("arrives at the last block of a long page and stays where the reader goes", a
   await arrived(tab);
   await tab.mouse.wheel(0, -500);
   await expect.poll(() => top(tab)).toBeGreaterThan(400);
+  // Where they leave from: the link, brought on screen by hand, so that the
+  // click scrolls nothing.
+  await tab.$eval("#away", (each) => {
+    each.scrollIntoView({ block: "center" });
+  });
   const left = await at(tab);
-  await tab.click("#away", { force: true });
+  await tab.click("#away");
   await tab.goBack();
-  await expect.poll(() => at(tab)).toBeGreaterThan(0);
   await tab.waitForTimeout(1500);
-  expect(Math.abs((await at(tab)) - left)).toBeLessThan(600);
+  expect(Math.abs((await at(tab)) - left)).toBeLessThan(5);
   await tab.close();
 });
 
@@ -198,7 +212,7 @@ it("arrives at key numbers, whose block has no box until it is marked", async ()
       each.getAttribute("aria-label"),
       getComputedStyle(each).outlineStyle,
     ]),
-  ).toEqual([80, true, "Totals", "solid"]);
+  ).toEqual([112, true, "Totals", "solid"]);
   // It goes straight there: the box is there before it is measured. The
   // router's own scroll to the top names no behavior.
   expect(
