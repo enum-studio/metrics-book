@@ -246,7 +246,8 @@ not know exists.
 ### D6. In the app
 
 - **Search page:** a group "On your pages" above Reports, with the block's title and
-  its page. Search shortcuts that ask for one type get a Blocks type.
+  its page. Search shortcuts that ask for one type get a Blocks type. ⌘K lists at
+  most three of the strong hits under the same name, above its pages.
 - **Opening one** goes to `/pages/<path>#block=<place>-<key>`, scrolls to the block
   once the page is laid out. The frame marks it briefly, whatever draws it. With
   reduced motion it jumps. A key the page no longer has opens the page at the top.
