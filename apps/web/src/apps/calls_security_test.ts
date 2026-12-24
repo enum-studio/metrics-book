@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
+import { CallRefused } from "./bridge";
 import { appCalls, MAX_NOTICE, MAX_TITLE, plainText } from "./calls";
 import { tokenCall } from "./token";
 import { spelled } from "../reports/unseen";
@@ -53,7 +54,7 @@ function calls({ arrived = true } = {}) {
   const gate = {
     signal: new AbortController().signal,
     stop: vi.fn(),
-    check: () => Promise.resolve(),
+    check: vi.fn(() => Promise.resolve()),
   };
   const made = appCalls({
     app: {
@@ -62,7 +63,10 @@ function calls({ arrived = true } = {}) {
       labels: { see_orders: "See orders", edit_orders: "Change orders" },
       pages: ["products/[product]", "products/stock"],
       records: ["product_note"],
-      actions: [{ name: "receive_order", label: "Receive order" }],
+      actions: [
+        { name: "receive_order", label: "Receive order" },
+        { name: "add_supplier", label: "Add supplier", starts_from: "nothing" },
+      ],
     },
     person: "p-1",
     permissions: () => ["see_orders"],
@@ -202,6 +206,7 @@ it("runs a listed action only on a press and after the shell's dialog", async ()
   const { run, confirm, onSent } = calls();
   await expect(run("actions")).resolves.toEqual([
     { name: "receive_order", label: "Receive order" },
+    { name: "add_supplier", label: "Add supplier" },
   ]);
   for (const request of [
     { name: "approve_order", key: "PO-1042" },
@@ -247,6 +252,44 @@ it("runs a listed action only on a press and after the shell's dialog", async ()
   // The same press opens no second dialog.
   await expect(run("action", receive)).rejects.toThrow("user activation");
   expect(confirm).toHaveBeenCalledTimes(1);
+});
+
+it("starts a listed action from nothing without a key, after the same dialog", async () => {
+  const post = queued();
+  signedInAs("p-1");
+  const { run, confirm, onSent } = calls();
+  const request = {
+    name: "add_supplier",
+    fields: { title: "Example Supplier" },
+  };
+  // A key it has no use for, and a row's action without one: each says what to do.
+  for (const key of ["PO-1042", "", null])
+    await expect(run("action", { ...request, key })).rejects.toThrow(
+      "Leave the key out",
+    );
+  await expect(
+    run("action", { name: "receive_order", fields: {} }),
+  ).rejects.toThrow("Pass the key");
+  expect(confirm).not.toHaveBeenCalled();
+  await expect(
+    run("action", { ...request, entity_key: "x", record_id: "r1" }),
+  ).resolves.toEqual({ id: ORDER, status: "pending" });
+  const body = { fields: { title: "Example Supplier" } };
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { name: "add_supplier", body },
+    expect.any(AbortSignal),
+  );
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0]?.[1]).toMatchObject({
+    body: { ...body, press_id: expect.any(String) as unknown },
+  });
+  expect(post.mock.calls[0]?.[1]).not.toHaveProperty("body.entity_key");
+  expect(post.mock.calls[0]?.[1]).not.toHaveProperty("body.record_id");
+  expect(onSent).toHaveBeenCalledWith({
+    id: ORDER,
+    label: "Add supplier",
+    key: null,
+  });
 });
 
 it("sends nothing when the person closes the dialog, and says so", async () => {
@@ -348,14 +391,23 @@ it("follows a send of a listed action, and hands over nothing from the destinati
     advice: "Look at it",
     reason: "request_refused",
   };
-  vi.spyOn(api, "GET").mockResolvedValue({
-    data: {
-      sends: [line, { ...line, send_id: OTHER, action: "approve_order" }],
-    },
-    response: new Response(null, {
-      headers: { "x-answered-for": "person:p-1:v1" },
-    }),
-  } as never);
+  const response = new Response(null, {
+    headers: { "x-answered-for": "person:p-1:v1" },
+  });
+  vi.spyOn(api, "GET").mockImplementation(((path: string) =>
+    Promise.resolve(
+      path === "/api/v1/action-sends"
+        ? {
+            data: {
+              sends: [
+                line,
+                { ...line, send_id: OTHER, action: "approve_order" },
+              ],
+            },
+            response,
+          }
+        : { data: { ...line, run: { message: line.message } }, response },
+    )) as never);
   const { run } = calls();
   await expect(run("sent", ORDER)).resolves.toEqual({
     id: ORDER,
@@ -447,6 +499,39 @@ it("still says that a send is done where its answer is no longer the person's", 
     action: "receive_order",
     status: "done",
   });
+});
+
+it.each([
+  ["apps.paused", 409, "paused"],
+  ["app_not_found", 404, "gone"],
+])(
+  "tells nothing of a send where the api answers %s, and stops the app",
+  async (code, status, why) => {
+    const list = {
+      data: {
+        sends: [{ send_id: ORDER, action: "receive_order", status: "pending" }],
+      },
+      response: new Response(null, {
+        headers: { "x-answered-for": "person:p-1:v1" },
+      }),
+    };
+    vi.spyOn(api, "GET").mockImplementation(((path: string) =>
+      path === "/api/v1/action-sends"
+        ? Promise.resolve(list)
+        : Promise.reject(new ApiError(status, code, "Refused."))) as never);
+    const { run, gate } = calls();
+    // Also of one that is not done yet: how it stands is the project's too.
+    await expect(run("sent", ORDER)).rejects.toEqual(refused(code));
+    expect(gate.stop).toHaveBeenCalledExactlyOnceWith(why);
+  },
+);
+
+it("asks nothing of a send once the menu says that the app is stopped", async () => {
+  const get = vi.spyOn(api, "GET");
+  const { run, gate } = calls();
+  gate.check.mockRejectedValueOnce(new CallRefused("apps.paused", "Closed."));
+  await expect(run("sent", ORDER)).rejects.toEqual(refused("apps.paused"));
+  expect(get).not.toHaveBeenCalled();
 });
 
 it("reads a listed record type, without values of the warehouse or an email address", async () => {

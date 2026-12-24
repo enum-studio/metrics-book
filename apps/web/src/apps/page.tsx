@@ -516,7 +516,11 @@ function SentPanel({
         </div>
       }
     >
-      <ActionSendStatus sendId={id} confirms rows={[["For", key]]} />
+      <ActionSendStatus
+        sendId={id}
+        confirms
+        rows={key === null ? [] : [["For", key]]}
+      />
       {waitsHere && (
         <p className="mt-5 break-words text-ink-secondary">
           {app.label} runs on this computer, where the server does not send. It

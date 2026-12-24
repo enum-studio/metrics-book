@@ -944,6 +944,8 @@ const connectionAuth = z.strictObject({
       ...tokenClient,
       client_secret: secretName.optional(),
       refresh_token: secretName,
+      // A service that gives a new token at each use cannot be used yet.
+      changes: z.literal(false),
     })
     .optional(),
 });

@@ -214,7 +214,7 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.read(name, ask)` | A read listed under `reads`, with this person's rows and masks. `ask` takes `keys`, `filters` and `period` |
 | `mb.records(type, keys)` | Reads a record type listed under `records` |
 | `mb.actions()` | The actions listed under `actions` that the person may run now, as `{name, label}` |
-| `mb.action(name, {key, fields})` | Runs a listed action on one object, on the person's own press |
+| `mb.action(name, {key, fields})` | Runs a listed action on one object, on the person's own press. Without `key` for one that starts from nothing |
 | `mb.sent(id)` | Where the send stands that `mb.action` answered, and what it gave back |
 | `mb.token()` | The token itself, for a call `mb.fetch` cannot make |
 | `mb.on(name, listener)` | Later changes of `theme`, `path` and `permissions`. Returns the function that stops it |
@@ -235,6 +235,7 @@ A refused call throws `CallRefused` with a `message` and a stable `code`:
 | `app_read_not_found`, `invalid_body`, `forbidden`, `rate_limited`, `unavailable` | For `read`: the file names no such read or the person lacks its permission, or the API's own refusal with its message |
 | `cancelled` | For `action`: the person closed the dialog. Nothing was sent |
 | `not_found` | For `sent`: no send of this person's that it can answer for, see below |
+| `apps.paused`, `app_not_found` | For `read` and `sent`: the app is paused, or the person may no longer open it. Metrics Book closes the page |
 | `unknown_call`, `not_available` | This version of Metrics Book has no such call |
 | `failed`, `unavailable`, `unreachable`, `connection_failed`, `internal_server_error`, `unknown` | It went wrong. Try again |
 
@@ -252,7 +253,7 @@ button.onclick = async () => {
 };
 ```
 
-`key` names the object, in up to 1024 characters. `fields` holds what else the action's file asks for. Metrics Book shows the person the values in its own dialog and checks their right again. One press opens one dialog. A record write answers `{status: "done"}`. A send answers `{id, status}`.
+`key` names the object, in up to 1024 characters. `fields` holds what else the action's file asks for. An action that starts from nothing, a `does: create` or a `does: read` without `entity`, takes no key: `mb.action("create_product", { fields: { title } })`. A key with such an action, or none with any other, is refused as `forbidden`, and the message says what to do. Metrics Book shows the person the values in its own dialog and checks their right again. One press opens one dialog. A record write answers `{status: "done"}`. A send answers `{id, status}`.
 
 `mb.sent(id)` answers `{id, action, status}`, and `result` once a send is done that gave something back, by the names under `result` in the action's file. It never answers a message or what was typed. `status` is `pending`, `sending`, `done`, `failed` or `unknown`. `unknown` may have gone through, so do not offer it again without a look. It reads the person's latest 100 sends and answers for an action `mb.actions()` lists. An older id, or an action the person may no longer run, answers `not_found`: that says nothing of whether it was carried out.
 

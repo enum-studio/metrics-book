@@ -535,6 +535,7 @@ signature was refused, or the call was. An agent can act on each.
 | Code | When | Kind |
 |---|---|---|
 | `actions.no_button` | no screen has a button for an action | warned, with the line to add |
+| `actions.label_long` | an action's `label` is over 28 characters, so its button cuts it | warned |
 | `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused. No `mb upgrade` step: `mb check` refused it before, under `actions.confirm_required` |
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
 | `actions.invalid` | a field with `within` that is not `required: true`, since leaving it out would get past the limit | refused. The api refuses a press without the field too, as `actions.field_required` |

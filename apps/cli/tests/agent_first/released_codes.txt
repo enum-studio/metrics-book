@@ -51,6 +51,7 @@ actions.handler_missing
 actions.handler_untested
 actions.invalid
 actions.key_held
+actions.label_long
 actions.no_button
 actions.outcome_unknown
 actions.outside_within

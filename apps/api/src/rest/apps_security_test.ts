@@ -850,7 +850,11 @@ describe("the shell", () => {
         },
         // Neither the one of another role nor one that is not there.
         actions: [
-          { name: "log_call", label: "Log a call" },
+          {
+            name: "log_call",
+            label: "Log a call",
+            starts_from: "nothing",
+          },
           // Its target by the name people know, for the shell's own dialog.
           { name: "approve_order", label: "Approve order", to: "Purchasing" },
         ],

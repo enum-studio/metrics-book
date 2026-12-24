@@ -67,6 +67,8 @@ def test_the_warning_says_no_key_turns_it_off(tmp_path: Path) -> None:
             {"apps": {"desk.html": {"actions": ["act"]}}},
         ),
         (ON_A_ROW, "apps/desk.yml", {"actions": ["act"]}),
+        (FROM_NOTHING, "apps/desk.yml", {"actions": ["act"]}),
+        (LOOK_UP, "apps/desk.yml", {"actions": ["act"]}),
         (ON_APP, "apps/desk.yml", {"actions": ["act"]}),
     ],
 )
@@ -77,14 +79,23 @@ def test_each_place_that_offers_it_counts(
     assert warned(tmp_path, action) == []
 
 
-@pytest.mark.parametrize(
-    "action", [FROM_NOTHING, LOOK_UP], ids=["a create", "a read with no row"]
-)
-def test_an_apps_file_gives_no_button_without_a_row(
-    tmp_path: Path, action: dict[str, Any]
+def test_a_page_gives_no_button_to_an_action_of_an_app(tmp_path: Path) -> None:
+    write(tmp_path, "pages/orders.yml", block("table", actions=["act"]))
+    [(_, suggestion)] = warned(tmp_path, ON_APP)
+    assert "apps/desk.yml" in suggestion
+
+
+@pytest.mark.parametrize(("length", "said"), [(28, []), (29, ["actions.label_long"])])
+def test_a_label_its_button_cuts_is_warned_of(
+    tmp_path: Path, length: int, said: list[str]
 ) -> None:
-    write(tmp_path, "apps/desk.yml", {"actions": ["act"]})
-    assert warned(tmp_path, action)
+    write(tmp_path, "pages/orders.yml", {"title": "Orders", "actions": ["act"]})
+    write(tmp_path, "actions/act.yml", {**FROM_NOTHING, "label": "a" * length})
+    found = button_warnings(tmp_path / "semantic", ())
+    assert [each.code for each in found] == said
+    for each in found:
+        assert (each.severity, each.field) == ("warning", "label")
+        assert "summary:" in str(each.suggestion)
 
 
 def test_a_page_that_names_another_action_does_not_count(tmp_path: Path) -> None:

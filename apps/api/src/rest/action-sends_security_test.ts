@@ -147,7 +147,7 @@ const app = createApp({
         owner: "owner@example.com",
         contract: "1",
         origin: "https://desk.example.com",
-        permissions: {},
+        permissions: { see: { label: "See it", roles: ["viewer"] } },
         screens: {},
         actions: ["make_partner"],
       }),
@@ -157,7 +157,7 @@ const app = createApp({
         owner: "owner@example.com",
         contract: "1",
         origin: "https://other-desk.example.com",
-        permissions: {},
+        permissions: { see: { label: "See it", roles: ["viewer"] } },
         screens: {},
         actions: ["send_task"],
       }),
@@ -521,9 +521,11 @@ it("masks a result by what the person may see when they look, not when they pres
 
 it("tells the page of an app its own person's result, with every tagged column masked", async () => {
   // This person may see the column. The app is another origin.
-  const cookie = await signIn(built, ["account_manager", "pii_reader"], {
-    markets: ["DK"],
-  });
+  const cookie = await signIn(
+    built,
+    ["account_manager", "viewer", "pii_reader"],
+    { markets: ["DK"] },
+  );
   const id = await made(cookie);
   expect((await status(cookie, id)).result).toEqual(MADE);
   const told = await forApp(cookie, id, "desk");
@@ -541,19 +543,80 @@ it("answers an app for no other action and no other person's send", async () => 
   const cookie = await sender();
   const id = await made(cookie);
   // Not in this app's file, and an app that is not there.
-  for (const name of ["other_desk", "nowhere"])
-    expect(await forApp(cookie, id, name)).toMatchObject({
-      error: "action_not_found",
-    });
+  for (const [name, error] of [
+    ["other_desk", "action_not_found"],
+    ["nowhere", "app_not_found"],
+  ] as const) {
+    const refused = await forApp(cookie, id, name);
+    expect(refused).toMatchObject({ error });
+    expect(refused).not.toHaveProperty("status");
+    expect(refused).not.toHaveProperty("result");
+  }
   // An administrator reads the status of another person's send, and an app's page
   // that they have open does not.
-  const admin = await signIn(built, ["admin", "account_manager"], {
+  const admin = await signIn(built, ["admin", "account_manager", "viewer"], {
     markets: ["DK"],
   });
   expect(await status(admin, id)).toMatchObject({ status: "done" });
   const refused = await forApp(admin, id, "desk");
   expect(refused).toMatchObject({ error: "action_not_found" });
   expect(refused).not.toHaveProperty("result");
+});
+
+it("tells the page of a paused app nothing, nor one its person may no longer open", async () => {
+  const cookie = await sender();
+  const id = await made(cookie);
+  expect(await forApp(cookie, id, "desk")).toMatchObject({ answer: "shown" });
+  const unknown = randomUUID();
+  await migrator.query(
+    "insert into paused(name,paused_by) values('desk','operator')",
+  );
+  try {
+    // The same for a send that is not there: the app is refused, not the send.
+    for (const asked of [id, unknown]) {
+      const response = await from(
+        app,
+        `/api/v1/actions/sends/${asked}?app=desk`,
+        { headers: { cookie } },
+      );
+      expect(response.status).toBe(409);
+      const told = await body(response);
+      expect(told).toMatchObject({
+        error: "apps.paused",
+        message: "Desk is paused.",
+      });
+      expect(JSON.stringify(told)).not.toMatch(/n1|h_|someone@example/u);
+      for (const key of ["status", "result", "masked", "answer"])
+        expect(told).not.toHaveProperty(key);
+    }
+    // The person still reads their own send on our screens.
+    expect(await status(cookie, id)).toMatchObject({ answer: "shown" });
+  } finally {
+    await migrator.query("delete from paused where name='desk'");
+  }
+  expect(await forApp(cookie, id, "desk")).toMatchObject({ answer: "shown" });
+  // They keep the action and lose the app.
+  await migrator.query(
+    "update access_assignment a set roles=array_remove(a.roles,'viewer'),revision=revision+1 from \"user\" u, action_send s where s.id=$1 and u.id=s.requested_by and a.email=u.email",
+    [id],
+  );
+  expect(await status(cookie, id)).toMatchObject({ answer: "shown" });
+  const gone = await forApp(cookie, id, "desk");
+  expect(gone).toMatchObject({ error: "app_not_found" });
+  expect(gone).not.toHaveProperty("status");
+  expect(gone).not.toHaveProperty("result");
+  // Each read names the app it was for, beside how it was decided.
+  const { rows } = await migrator.query(
+    "select decision,status,reason from audit_event where action='status' and resource_id=$1 and reason is not null order by id",
+    [id],
+  );
+  const reason = JSON.stringify({ app: "desk" });
+  expect(rows).toEqual([
+    { decision: "allow", status: "ok", reason },
+    { decision: "deny", status: "apps.paused", reason },
+    { decision: "allow", status: "ok", reason },
+    { decision: "deny", status: "app_not_found", reason },
+  ]);
 });
 
 it("keeps a result for a day, and only while the value is still the person's", async () => {

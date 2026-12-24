@@ -134,7 +134,14 @@ it("takes each way a connection signs in, by name and never with a value", () =>
           prefix: "",
         },
       },
-      { refresh_token: { ...client, refresh_token: id, scope: "tasks" } },
+      {
+        refresh_token: {
+          ...client,
+          refresh_token: id,
+          scope: "tasks",
+          changes: false,
+        },
+      },
       {
         jwt: {
           algorithm: "RS256",
@@ -152,6 +159,8 @@ it("takes each way a connection signs in, by name and never with a value", () =>
     for (const auth of [
       { client_credentials: { ...client, client_secret: "a value" } },
       { client_credentials: { ...client, url: "http://login.example.test" } },
+      { refresh_token: { ...client, refresh_token: id } },
+      { refresh_token: { ...client, refresh_token: id, changes: true } },
       { script: true },
     ])
       expect(() => load(auth)).toThrow("rebuild the api image");

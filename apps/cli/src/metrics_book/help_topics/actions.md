@@ -55,7 +55,7 @@ screen offers (`actions.no_button`) and gives the line to add.
 
 | The action | What gives it a button |
 |---|---|
-| starts from nothing: `does: create`, or `read` without `entity` | `actions: [name]` at the top of a page, or under a records block or a table block, whose header shows it; a custom block's or an HTML report's `actions:` |
+| starts from nothing: `does: create`, or `read` without `entity` | `actions: [name]` at the top of a page, or under a records block or a table block, whose header shows it; a custom block's, an HTML report's or an app file's `actions:` |
 | starts from a row of its `entity` | `actions: [name]` under a table block of those rows; a custom block's, an HTML report's or an app file's `actions:` |
 | writes a record (`target: {records: <type>}`) | a records block, `- records: {type: <type>}`, or a table block's `actions:` |
 | writes an `annotation` | a trend chart of a metric the type attaches to, with `date: point` or `range` |
@@ -63,9 +63,13 @@ screen offers (`actions.no_button`) and gives the line to add.
 | explains a follow-up (`target.explanation`) | the Inbox, for the follow-ups of an alert's `follow_up.records` |
 | sends to an app's operation | `actions: [name]` in the app's file |
 
-An app file's `actions:` gives no button to one that starts from nothing, since the app
-asks with a row's key. An action meant for the API and `mb` alone keeps the warning:
-nothing is wrong with it, and no key turns the warning off.
+An app's page asks for one that starts from nothing with `mb.action(name, {fields})`, and
+for any other with the `key` of its row. An action meant for the API and `mb` alone keeps
+the warning: nothing is wrong with it, and no key turns the warning off.
+
+A button has room for 28 characters. A longer `label` is cut with dots on the page, and
+`mb check` warns (`actions.label_long`). Say what the button does, such as `Create
+product`, and put the rest in `summary:`.
 
 ## The line above the button
 

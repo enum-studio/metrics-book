@@ -125,6 +125,8 @@ const shellProjectApp = z.object({
     z.object({
       name: z.string(),
       label: z.string(),
+      /** Present where it starts from no object, so it takes no key. */
+      starts_from: z.literal("nothing").optional(),
       to: z.string().optional(),
     }),
   ),

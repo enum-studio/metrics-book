@@ -13005,11 +13005,14 @@ and neither list of sends holds any.
 
 An app's page is another origin, so what it is given leaves our control. `mb.sent`
 gives it the `result` and `masked` of a send alone, never the run, a message or
-advice. The shell asks `GET /api/v1/actions/sends/{id}?app=<name>`, and the api, not the
-shell, decides: the send is the person's own, the action is in that app's own list, and
-every column with a policy tag is masked, also for a person who may see it, as in a
-declared read. What remains: an untagged column reaches the app as the service
-sent it. Proofs: `rest/action-sends_security_test.ts` in `apps/api`, and in `apps/web`
+advice. The shell asks `GET /api/v1/actions/sends/{id}?app=<name>`, whatever the send's
+status, and tells the app nothing before it has answered. The api, not the shell, decides,
+at every read and before anything of the send is read: the person may open the app now,
+in their own browser session, and the app is not paused. Then the send is the person's own,
+the action is in that app's own list, and every column with a policy tag is masked, also
+for a person who may see it, as in a declared read. To somebody who may not open it the app
+is as one that is not there. The audit row of the read names the app. What remains: an
+untagged column reaches the app as the service sent it. Proofs: `rest/action-sends_security_test.ts` in `apps/api`, and in `apps/web`
 `apps/calls_security_test.ts` and `pages/blocks/table/action-answer_security_test.tsx`.
 
 For a connection with one credential and neither `auth` nor `headers`, the
@@ -15629,16 +15632,18 @@ Residual risks:
   seconds (`APP_TOKEN_SECONDS`), and for up to 30 more where the app allows that much clock
   leeway. What the app does with its own sessions is its own.
 - A page open at the pause. The shell takes the frame away when a token or a read is refused
-  with `apps.paused`, says that what was not saved in it is lost, and reads the menu before it answers `records`, `open` or `action`, for an
-  action again after the person confirms. So nothing of the project is read, opened or sent
+  with `apps.paused`, says that what was not saved in it is lost, and reads the menu before it
+  answers `records`, `open`, `sent` or `action`, for an action again after the person confirms.
+  `sent` is refused by the api as well, with `apps.paused` or `app_not_found`, so a pause
+  after the menu was read holds, and it tells nothing of a send, its status neither. So nothing of the project is read, opened or sent
   through the shell after the pause. Once the api or the menu has said paused or gone, the tab
   draws no frame of the app, its own page or a view, until it has read the menu again, so a
   failed read leaves it closed. "Gone" is the answer `app_not_found`; a refusal about one view
   (`app_part_not_found`, `403`) reads the page again. A reload forgets what the tab heard: it
   may draw a frame from the menu it kept until the new menu answers, and the api signs nothing
-  for it. Calls that do not read the menu (`sent`, `can`, `title`,
-  `path`, `notice`, `unsaved`) are answered until the shell learns of it, `sent` with where the
-  person's own send stands. A page that makes no call which tells the shell can stay on screen
+  for it. Calls that do not read the menu (`can`, `title`,
+  `path`, `notice`, `unsaved`) are answered until the shell learns of it, and tell nothing of
+  the project but which of the app's permissions the person held. A page that makes no call which tells the shell can stay on screen
   until the tab reads its menu again. It can talk to its own backend on Metrics Book's word for
   at most one token's life, 60 seconds.
 - A send already on its way is not stopped. A handler's further connection that is paused in the

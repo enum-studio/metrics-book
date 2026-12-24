@@ -102,7 +102,7 @@ file, checked and written to the page catalog, and the sender holds an action to
   there are more than 1,000 rows, or the answer is over the sender's 64 KiB. A cut list would read as the full one.
 - **An action has a button, or `mb check` says so** (`actions.no_button`, a warning). The
   places are read from the files as written: an `actions:` list in a page or a report, a
-  records block, an app's file where there is a row's key, and the screens' own buttons.
+  records block, an app's file, and the screens' own buttons.
   An action for the API and `mb` alone keeps the warning. No key turns it off, since a key
   would be one more thing to keep true. This stops being right when projects hold so many
   such actions that nobody reads the warnings.

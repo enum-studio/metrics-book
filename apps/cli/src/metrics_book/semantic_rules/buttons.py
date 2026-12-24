@@ -1,4 +1,4 @@
-"""An action that no screen has a button for.
+"""An action that no screen has a button for, or whose label its button cuts.
 
 A person can only press what a screen offers, and nothing else says when an
 action is offered nowhere: the file is right and `mb actions run` works. Each
@@ -8,8 +8,8 @@ this check does not know never makes it guess wrong about the rest:
 - an `actions:` list anywhere in a page: at its top, under a table block, a
   records block or a custom block;
 - a records block, which offers every action that writes its type;
-- an HTML report's `actions:` and, for an action that starts from a row or from
-  an app's key, an app file's `actions:`;
+- an HTML report's `actions:` and an app file's `actions:`, whose page asks with
+  a key, or without one for an action that starts from nothing;
 - the screens' own buttons: a note on a trend chart, a target on a metric's
   Budget tab and the explanation of a follow-up in the Inbox.
 
@@ -25,7 +25,7 @@ from metrics_book.output import codes
 from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.action_kinds import starts_from_nothing
 from metrics_book.project.inputs import definition_inputs
-from metrics_book.project.writes import read_writes
+from metrics_book.project.writes import WriteDefinition, read_writes
 from metrics_book.semantic_roots import APPS_FOLDER, META_FILE
 from metrics_book.semantic_rules.aml import AmlBlock, files_under
 from metrics_book.semantic_rules.rules import Problem
@@ -34,6 +34,11 @@ RULE = (
     "No screen has a button for this action, so only the API and mb can run it. If "
     "that is meant, nothing is wrong: no key turns this warning off"
 )
+
+
+# What a button holds before it cuts its words (action-button in the web app).
+LABEL_ROOM = 28
+LABEL_RULE = f"A button has room for {LABEL_ROOM} characters and cuts a longer label"
 
 
 def _mapping(value: Any) -> dict[Any, Any]:
@@ -77,9 +82,9 @@ def _document(home: Path, path: Path) -> dict[Any, Any]:
 class _Screens:
     """What the project's files put on a screen."""
 
-    # By a page or a report, which may name no row.
+    # By a page or a report.
     listed: frozenset[str]
-    # By an app's file, whose page always names a row.
+    # By an app's file, which alone offers an action on the app's own operation.
     app_listed: frozenset[str]
     record_blocks: frozenset[str]
     has_trend: bool
@@ -129,12 +134,10 @@ def _missing_button(
         if name in screens.app_listed:
             return None
         return f"Add {line} to apps/{target['app']}.yml, or to the list it has."
-    if starts_from_nothing(action):
-        if name in screens.listed:
-            return None
-        return f"Add {line} at the top of a file in pages/, or under a table block."
     if name in screens.listed or name in screens.app_listed:
         return None
+    if starts_from_nothing(action):
+        return f"Add {line} at the top of a file in pages/, or under a table block."
     entity = action.get("entity")
     kind = target.get("records")
     if not isinstance(kind, str):
@@ -165,10 +168,32 @@ def _missing_button(
     )
 
 
+def _long_labels(actions: Sequence[WriteDefinition]) -> Iterator[Problem]:
+    """A warning for each label that its button cuts."""
+    for each in actions:
+        label = _mapping(each.document).get("label")
+        if not isinstance(label, str) or len(label) <= LABEL_ROOM:
+            continue
+        lines = each.source.splitlines()
+        yield Problem(
+            each.path,
+            next((at for at, line in enumerate(lines, 1) if line[:6] == "label:"), 1),
+            f"The button of {each.name} cuts its label of {len(label)} characters",
+            codes.ACTIONS_LABEL_LONG,
+            "label",
+            label,
+            LABEL_RULE,
+            f"Write a label of at most {LABEL_ROOM} characters, such as Create "
+            "product, and put the rest in summary:, which stands above the button",
+            severity="warning",
+        )
+
+
 def button_warnings(
     root: Path, blocks: Sequence[AmlBlock], **_: object
 ) -> list[Problem]:
-    """A warning for each action that no screen offers, with the line to add."""
+    """A warning for each action that no screen offers, with the line to add, and for
+    each whose label is too long for its button."""
     home = root.parent
     actions = list(read_writes(home, "actions"))
     if not actions:
@@ -200,4 +225,4 @@ def button_warnings(
                 each.name, _mapping(each.document), screens, records, followed
             )
         )
-    ]
+    ] + list(_long_labels(actions))

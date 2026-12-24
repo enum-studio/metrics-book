@@ -1,7 +1,11 @@
 import type { Pool } from "pg";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
-import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
+import type {
+  CatalogAction,
+  PageCatalog,
+  ProjectApp,
+} from "../access/page-catalog.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -22,7 +26,9 @@ import {
 } from "./action-send.js";
 import { labelOf } from "./action-words.js";
 import { maskResult } from "./action-result-mask.js";
+import { openApps } from "./apps.js";
 import { invalidName } from "./audit-name.js";
+import { refusePausedApp } from "./pauses.js";
 import {
   notFound,
   ServiceError,
@@ -71,8 +77,8 @@ export function createActionStatus({
 }: {
   actions: readonly CatalogAction[];
   connections?: PageCatalog["connections"];
-  /** The project's apps: which actions the page of one may follow. */
-  apps?: readonly { name: string; actions?: readonly string[] | undefined }[];
+  /** The project's apps: who may open one, and which actions its page may follow. */
+  apps?: readonly ProjectApp[];
   pool: Pick<Pool, "query">;
   logger: Logger;
   authorizer: Authorizer;
@@ -91,9 +97,19 @@ export function createActionStatus({
     queries,
   });
 
-  /** Whether the app's reviewed file lists the action. */
-  const lists = (app: string, action: string) =>
-    apps.find(({ name }) => name === app)?.actions?.includes(action) === true;
+  /**
+   * The app whose page asks. To someone who may not open it, it is as one that is
+   * not there, and a paused one is told nothing. Asked at every read, before
+   * anything of the send is: an open page keeps asking after either changed.
+   */
+  async function opened(principal: Principal, name: string) {
+    const found = (await openApps(authorizer, principal, apps)).find(
+      ({ app }) => app.name === name,
+    );
+    if (found === undefined) throw notFound("app_not_found");
+    await refusePausedApp(pool, found.app);
+    return found.app;
+  }
 
   /** The action of a send the person may still run on that row, if it is one. */
   async function visible(principal: Principal, scope: SendScope) {
@@ -192,8 +208,9 @@ export function createActionStatus({
   }
 
   /**
-   * `app` asks for that app's page: only a send the caller made, of an action the
-   * app's file lists, and any other answers as a missing one.
+   * `app` asks for that app's page, which has to be open to the caller and not
+   * paused: only a send the caller made, of an action the app's file lists, and any
+   * other answers as a missing one.
    */
   return async (
     principal: Principal,
@@ -208,7 +225,17 @@ export function createActionStatus({
     let masking: MaskingAudit | undefined;
     // A check that could not be made is no answer, and the caller may ask again.
     let failed: unknown;
+    // The app is refused before anything of the send is read.
+    let refused: ServiceError | undefined;
     try {
+      const asking =
+        app === undefined
+          ? undefined
+          : await opened(principal, app).catch((cause: unknown) => {
+              if (cause instanceof ServiceError && cause.status < 500)
+                refused = cause;
+              throw cause;
+            });
       if (z.uuid().safeParse(id).success) {
         const {
           rows: [scope],
@@ -218,7 +245,8 @@ export function createActionStatus({
         );
         const asked =
           scope !== undefined &&
-          (app === undefined || (scope.own && lists(app, scope.action)));
+          (asking === undefined ||
+            (scope.own && asking.actions?.includes(scope.action) === true));
         const action = asked && (await visible(principal, scope));
         if (asked && action) {
           const { rows } = await pool.query<Row>(
@@ -239,7 +267,7 @@ export function createActionStatus({
               (decided) => {
                 masking = decided;
               },
-              app,
+              asking?.name,
             ).catch((cause: unknown) => {
               logger.error("Action result check failed", {
                 request_id: requestId,
@@ -286,13 +314,20 @@ export function createActionStatus({
           row !== undefined
             ? "ok"
             : failed === undefined
-              ? "action_not_found"
+              ? (refused?.code ?? "action_not_found")
               : "unavailable",
+        ...(app !== undefined && {
+          reason: JSON.stringify({
+            // A name the project does not declare could be anything (audit-name.ts).
+            app: apps.some(({ name }) => name === app) ? app : invalidName(app),
+          }),
+        }),
         ...(masking && { masking }),
       });
     } catch (cause) {
       throw unavailable(cause);
     }
+    if (refused !== undefined) throw refused;
     if (row === undefined && failed !== undefined) throw unavailable(failed);
     if (row === undefined || did === undefined)
       throw notFound("action_not_found");
