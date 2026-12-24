@@ -9,18 +9,32 @@ It runs in the tools container with the Python of the wheel's own environment,
 DIR/venv, so `build` uses that release's `mb` and its compose command, and
 `mb dev run` starts the chain as mb dev does. Every check goes over HTTP as a
 visitor with no credential. Prints one JSON line per stage.
+
+A stack whose stack.env names app_origin also has the Orders app:
+
+    demo_stack.py check URL VERSION APP_URL APP_ORIGIN [public]
+                                           the same checks and the app's; public
+                                           also asks at the app's own address
+    demo_stack.py press APP_ORIGIN         one order as a guest, through the public
+                                           addresses, until it says sent
 """
 
+import base64
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
+from collections.abc import Callable
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from metrics_book.commands.dev import executor, workspace_here
 from metrics_book.dev.monitoring import PREVIEW_ENV_FILE
@@ -41,6 +55,13 @@ CHAIN_TIMEOUT_SECONDS = 2400
 # GB; the default 15% floor shut the demo with 70 GB still free. 8% of the
 # test host's 503 GB leaves 40 GB. A release before 0.5.27 ignores it.
 MIN_FREE_DISK_PERCENT = 8
+# Whose addresses the edge, and so the api, believes about a visitor.
+RANGES = Path(__file__).with_name("cloudflare_ranges.txt")
+# The app of metrics_book.demo_app, its action and the guest's cookie.
+APP = "app_starter"
+ACTION = f"{APP}_send_order"
+GUEST_COOKIE = "__Host-mb_guest"
+PRESS_SECONDS = 120
 
 
 def status(stage: str, **details: object) -> None:
@@ -67,11 +88,35 @@ def run(argv: list[str], cwd: Path, env: dict[str, str] | None = None) -> str:
     return done.stdout
 
 
-def prepare(project: Path) -> None:
+def cloudflare_ranges() -> list[str]:
+    lines = (line.strip() for line in RANGES.read_text().splitlines())
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def settings_of(root: Path) -> dict[str, str]:
+    """What demo.sh wrote of this stack in its stack.env."""
+    path = root / "stack.env"
+    if not path.is_file():
+        return {}
+    return dict(line.split("=", 1) for line in path.read_text().split())
+
+
+def private_file(path: Path, text: str) -> None:
+    """Writes a file that its owner alone can read, from its first byte on."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w") as file:
+        os.fchmod(file.fileno(), 0o600)
+        file.write(text)
+
+
+def prepare(project: Path, app: bool = False) -> None:
     """mb init plus the ecommerce template, opened to anonymous viewers.
 
     The anonymous_access check permits exactly this: no search provider, no
-    project secret declarations, viewer only, every template file as shipped."""
+    project secret declarations, viewer only, every template file as shipped.
+    With app it also gets the Orders app of metrics_book.demo_app and a key of
+    its own, for the stack in .env.local and for the app in app.key beside the
+    project."""
     stack = project / "stack.yml"
     search = re.compile(r"^search:\n(?:[ \t].*(?:\n|$))*", flags=re.M)
     text, found = search.subn("", stack.read_text())
@@ -85,7 +130,17 @@ def prepare(project: Path) -> None:
     )
     (project / "access/anonymous.yml").write_text("version: 1\nroles: [viewer]\n")
     # Read by api's compose interpolation; gitignored, as mb init writes it.
-    (project / ".env.local").write_text("ALLOW_ANONYMOUS_ACCESS=1\n")
+    environment = "ALLOW_ANONYMOUS_ACCESS=1\n"
+    if app:
+        # Only a release with the app has this; a stack without it needs none.
+        from metrics_book.demo_app import SIGNING_SECRET, add_demo_app
+
+        add_demo_app(project)
+        key = "whsec_" + base64.b64encode(secrets.token_bytes(32)).decode()
+        private_file(project.parent / "app.key", key + "\n")
+        private_file(project / ".env.local", f"{environment}{SIGNING_SECRET}={key}\n")
+    else:
+        (project / ".env.local").write_text(environment)
     run(["git", "add", "--all"], project)
     run(["git", "commit", "--quiet", "--message", "Open the sample demo"], project)
 
@@ -100,6 +155,8 @@ def recreate(project: Path, override: Path, services: list[str]) -> None:
         stack = replace(stack, with_previews=True)
     prefix = stack.environment()["MB_DEV_SUBNET_PREFIX"]
     public = origin()
+    app = settings_of(override.parent).get("app_origin")
+    apps = {"APP_ORIGINS": f"{APP}={app}"} if app else {}
     override.write_text(
         json.dumps(
             {
@@ -115,15 +172,19 @@ def recreate(project: Path, override: Path, services: list[str]) -> None:
                             "PUBLIC_BASE_URL": public,
                             # Caddy reaches the api through the published
                             # loopback port, so the api sees the edge
-                            # network's gateway.
-                            "TRUSTED_PROXIES": f"{prefix}.1",
+                            # network's gateway. Before it stands the
+                            # address Caddy read from Cloudflare.
+                            "TRUSTED_PROXIES": ",".join(
+                                [f"{prefix}.1", *cloudflare_ranges()]
+                            ),
                             "MB_DEMO_REQUESTS_PER_MINUTE": str(REQUESTS_PER_MINUTE),
                             "MB_DEMO_QUERIES_PER_MINUTE": str(QUERIES_PER_MINUTE),
                             "MB_DEMO_MIN_FREE_DISK_PERCENT": str(MIN_FREE_DISK_PERCENT),
+                            **apps,
                         },
                     },
                     "anfra": {"deploy": {"resources": {"limits": {"cpus": "4"}}}},
-                    "jobs": {"environment": {"PUBLIC_BASE_URL": public}},
+                    "jobs": {"environment": {"PUBLIC_BASE_URL": public, **apps}},
                 }
             },
             indent=2,
@@ -148,7 +209,7 @@ def build(version: str, folder: str, port: str) -> None:
     init = [mb, "init", str(project), "--name", "metrics_book_demo"]
     run([*init, "--code-owner", owner, "--json"], root)
     run([mb, "templates", "install", "ecommerce", "--json"], project)
-    prepare(project)
+    prepare(project, app="app_origin" in settings_of(root))
     status("project", root=str(project))
     up = json.loads(run([mb, "dev", "up", "--json"], project))
     status("up", port=up.get("port"), previews=up.get("previews"))
@@ -212,7 +273,9 @@ def request(
     headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
     host = origin().removeprefix("https://").split("/")[0]
-    sent = {"Host": host, "Origin": origin(), **(headers or {})}
+    # Cloudflare refuses urllib's own name at the public address.
+    agent = "metrics-book-demo-check"
+    sent = {"Host": host, "Origin": origin(), "User-Agent": agent, **(headers or {})}
     data = None
     if body is not None:
         data = json.dumps(body).encode()
@@ -227,7 +290,7 @@ def request(
         return 0, {}, b""
 
 
-def as_json(body: bytes) -> dict:
+def as_json(body: bytes) -> dict[str, Any]:
     """A response body as JSON, or empty when it is not, so a check reports
     it rather than stopping."""
     try:
@@ -249,7 +312,150 @@ def order_count(url: str) -> int:
         return 0
 
 
-def check(url: str, version: str) -> None:
+def header(headers: dict[str, str], name: str) -> str:
+    return next((v for k, v in headers.items() if k.lower() == name), "")
+
+
+def to_app(app_origin: str) -> dict[str, str]:
+    return {"Host": app_origin.removeprefix("https://"), "Origin": app_origin}
+
+
+def guest_token(url: str, app_origin: str) -> tuple[int, str, str]:
+    """The answer to a new visitor who asks for the app: the status, the token
+    and the guest's cookie as a browser sends it back."""
+    me = as_json(request(url, "/api/v1/me")[2])
+    code, headers, body = request(
+        url,
+        f"/api/v1/apps/{APP}/token",
+        method="POST",
+        body={
+            "person": me.get("id", "anonymous"),
+            "origin": app_origin,
+            "visit": str(uuid.uuid4()),
+        },
+    )
+    found = re.search(rf"{GUEST_COOKIE}=[^;]+", header(headers, "set-cookie"))
+    return code, str(as_json(body).get("token", "")), found[0] if found else ""
+
+
+def check_app(
+    url: str, app_url: str, app_origin: str, public: bool, expect: Callable[..., None]
+) -> None:
+    """What the app adds to a visit. It places no order."""
+    at = [("app_health_loopback", app_url)]
+    if public:
+        at.append(("app_health_public", app_origin))
+    for name, address in at:
+        code, _, body = request(
+            address, "/.well-known/metrics-book.json", headers=to_app(app_origin)
+        )
+        operations = as_json(body).get("operations") or []
+        expect(name, code == 200 and "send_order" in operations, code=code)
+    home, headers, _ = request(url, "/")
+    policy = header(headers, "content-security-policy")
+    code, _, body = request(url, "/api/v1/shell")
+    expect(
+        "home_names_app",
+        home == code == 200 and app_origin in policy and APP.encode() in body,
+        code=code,
+    )
+    code, token, cookie = guest_token(url, app_origin)
+    expect("guest_token", code == 200 and bool(token and cookie), code=code)
+    # The app reads the keys at the public address, so only the live stack's
+    # token can pass.
+    if public:
+        code, _, body = request(
+            app_origin,
+            "/api/catalog",
+            headers={**to_app(app_origin), "Authorization": f"Bearer {token}"},
+        )
+        taken = code == 200 and as_json(body).get("guest") is True
+        expect("app_takes_guest", taken, code=code)
+    code, _, _ = request(
+        url,
+        f"/api/v1/actions/{ACTION}",
+        method="POST",
+        body={},
+        headers={
+            "Origin": "https://elsewhere.example",
+            "Sec-Fetch-Site": "cross-site",
+            "Cookie": cookie,
+        },
+    )
+    expect("press_from_elsewhere_refused", code == 403, code=code)
+
+
+def press(app_origin: str) -> None:
+    """One order as a guest, through both public addresses, until it says sent."""
+    url = origin()
+    code, token, cookie = guest_token(url, app_origin)
+    if code != 200 or not token:
+        raise SystemExit(f"press refused: no guest token, HTTP {code}")
+    wanted = (datetime.now(UTC).date() + timedelta(days=14)).isoformat()
+    code, _, body = request(
+        app_origin,
+        "/api/orders",
+        method="POST",
+        body={
+            "supplier": "nordic_knit",
+            "wanted": wanted,
+            "note": "",
+            "lines": [{"product": "havbris_crew_knit", "units": 1}],
+        },
+        headers={**to_app(app_origin), "Authorization": f"Bearer {token}"},
+    )
+    if code == 0:
+        raise SystemExit(f"the app was not reached: nothing answers at {app_origin}")
+    if code != 201:
+        raise SystemExit(f"the app refused the draft: HTTP {code} {body[:300]!r}")
+    order = as_json(body)["order"]
+    guest = {"Cookie": cookie}
+    code, _, body = request(
+        url,
+        f"/api/v1/actions/{ACTION}",
+        method="POST",
+        headers=guest,
+        body={
+            "entity_key": order["id"],
+            "press_id": str(uuid.uuid4()),
+            "fields": {
+                "supplier": order["supplier"]["name"],
+                "products": ", ".join(
+                    f"{line['units']} {line['name']}" for line in order["lines"]
+                ),
+                "wanted_by": order["wanted"],
+                "amount": float(order["total"]),
+            },
+        },
+    )
+    send = as_json(body).get("send_id")
+    if code != 202 or not send:
+        raise SystemExit(f"press refused: HTTP {code} {body[:300]!r}")
+    status("pressed", order=order["id"], send_id=send)
+    deadline = time.monotonic() + PRESS_SECONDS
+    while True:
+        code, _, body = request(url, f"/api/v1/actions/sends/{send}", headers=guest)
+        seen = as_json(body)
+        state, reason = seen.get("status"), seen.get("reason")
+        if state == "done":
+            status("sent", order=order["id"], send_id=send)
+            return
+        if state in ("failed", "unknown"):
+            said = {
+                "destination_unavailable": "the app was not reached",
+                "destination_refused": "the app refused the call",
+            }.get(str(reason), f"the send {state}")
+            raise SystemExit(f"{said}: status {state}, reason {reason}")
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(2)
+    raise SystemExit(
+        f"waiting: after {PRESS_SECONDS} s the send is {state or f'HTTP {code}'}; "
+        "read the jobs service's log for the sender"
+    )
+
+
+def check(url: str, version: str, app: tuple[str, str, bool] | None = None) -> None:
     failures: list[str] = []
 
     def expect(name: str, ok: bool, **seen: object) -> None:
@@ -335,6 +541,8 @@ def check(url: str, version: str) -> None:
         body={"email": "dev@metrics-book.test"},
     )
     expect("no_dev_sign_in", code in (401, 403, 404), code=code)
+    if app:
+        check_app(url, *app, expect)
     status("checked", failures=failures)
     if failures:
         raise SystemExit(1)
@@ -346,13 +554,14 @@ def main(argv: list[str]) -> None:
             build(version, folder, port)
         case ["apply", folder, *services] if services:
             root = Path(folder)
-            settings = dict(
-                line.split("=", 1) for line in (root / "stack.env").read_text().split()
-            )
-            os.environ["MB_DEV_PORT"] = settings["port"]
+            os.environ["MB_DEV_PORT"] = settings_of(root)["port"]
             recreate(root / "project", root / "demo.override.json", services)
         case ["check", url, version]:
             check(url, version)
+        case ["check", url, version, app_url, app_origin, *public]:
+            check(url, version, (app_url, app_origin, public == ["public"]))
+        case ["press", app_origin]:
+            press(app_origin)
         case _:
             sys.stderr.write(__doc__ or "")
             raise SystemExit(2)

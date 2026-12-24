@@ -1,0 +1,310 @@
+"""stack/dev/demo.sh with stand-ins for docker, curl, caddy, git and ss: what it
+writes and runs with and without the Orders app, and that no key is printed."""
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[4] / "stack/dev"
+APP = "https://orders.example.com"
+KEY = "whsec_c3RhbmQtaW4ta2V5"
+
+# Logs every call and does what the script needs of it: the files the tools
+# container and the edge's own image would write.
+DOCKER = r"""#!/usr/bin/env python3
+import os, re, shutil, subprocess, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+with open(os.environ["CALLS"], "a") as log:
+    log.write("docker " + " ".join(args).replace("\n", " ") + "\n")
+if args[:2] == ["image", "ls"]:
+    print("sha256:tools")
+elif args[0] == "ps":
+    print("mb_demo" if any("publish=" in a for a in args) else "caddy:2")
+elif args[0] == "build":
+    sys.stdin.buffer.read()
+elif args[0] == "run" and "--detach" not in args:
+    mounts = dict(
+        reversed(args[i + 1].split(":")[:2])
+        for i, a in enumerate(args)
+        if a == "--volume"
+    )
+    if "/edge" in mounts:
+        script = args[-1].replace("caddy validate", "true")
+        script = script.replace("/edge/", mounts["/edge"] + "/")
+        if "/new" in mounts:
+            script = script.replace("/new", mounts["/new"])
+        sys.exit(subprocess.run(["sh", "-c", script]).returncode)
+    if args[-2:-1] == ["-rf"]:
+        shutil.rmtree(args[-1])
+    built = re.search(r"demo_stack\.py build \S+ (\S+) ", args[-1])
+    if built and "app_origin=" in Path(built[1], "stack.env").read_text():
+        Path(built[1], "app.key").write_text(os.environ["STAND_IN_KEY"] + "\n")
+"""
+CURL = r"""#!/bin/sh
+for last; do :; done
+echo "curl $*" >> "$CALLS"
+case $last in
+  *cloudflare.com/ips-v4) cat "$STUBS/ips-v4" ;;
+  *cloudflare.com/ips-v6) cat "$STUBS/ips-v6" ;;
+  *) echo '{"version":"0.5.40"}' ;;
+esac
+"""
+GIT = r"""#!/bin/sh
+echo "git $*" >> "$CALLS"
+case "$*" in *--show-toplevel*) echo / ;; esac
+"""
+NOTHING = "#!/bin/sh\nexit 0\n"
+# A port named in $STUBS/taken is listened on.
+SS = r"""#!/bin/sh
+for port in $(cat "$STUBS/taken" 2>/dev/null); do
+  case "$*" in *":$port "*) echo LISTEN ;; esac
+done
+"""
+# Half the disk is free, whatever the machine's own has.
+DF = "#!/bin/sh\nprintf 'h\\nfs 100 50 50 50%% /\\n'\n"
+
+
+class Demo:
+    def __init__(self, tmp: Path) -> None:
+        self.tmp = tmp
+        self.scripts = tmp / "checkout"
+        shutil.copytree(
+            SCRIPTS, self.scripts, ignore=shutil.ignore_patterns("__pycache__")
+        )
+        self.stubs = tmp / "stubs"
+        self.stubs.mkdir()
+        for name, text in (
+            ("docker", DOCKER),
+            ("curl", CURL),
+            ("git", GIT),
+            ("caddy", NOTHING),
+            ("ss", SS),
+            ("df", DF),
+        ):
+            (self.stubs / name).write_text(text)
+            (self.stubs / name).chmod(0o755)
+        self.root = (tmp / "demo").resolve()
+        self.root.mkdir()
+        self.caddyfile = tmp / "edge/Caddyfile"
+        self.caddyfile.parent.mkdir()
+        self.caddyfile.write_text("old\n")
+        self.calls = tmp / "calls"
+        self.calls.write_text("")
+
+    def run(
+        self, *args: str, app: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        env = {
+            **os.environ,
+            "PATH": f"{self.stubs}:{os.environ['PATH']}",
+            "CALLS": str(self.calls),
+            "STUBS": str(self.stubs),
+            "STAND_IN_KEY": KEY,
+            "DEMO_ROOT": str(self.root),
+            "DEMO_CADDYFILE": str(self.caddyfile),
+        }
+        env.pop("DEMO_APP_ORIGIN", None)
+        env.pop("DEMO_PORT", None)
+        env.pop("DEMO_ORIGIN", None)
+        if app is not None:
+            env["DEMO_APP_ORIGIN"] = app
+        return subprocess.run(
+            ["bash", str(self.scripts / "demo.sh"), *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+
+    def deploy(self, app: str | None = None) -> Path:
+        done = self.run("deploy", "0.5.40", app=app)
+        assert done.returncode == 0, done.stderr
+        return Path((self.root / "live").read_text().strip())
+
+
+@pytest.fixture
+def demo(tmp_path: Path) -> Demo:
+    return Demo(tmp_path)
+
+
+def ranges() -> list[str]:
+    text = (SCRIPTS / "cloudflare_ranges.txt").read_text()
+    return [line for line in text.splitlines() if line and not line.startswith("#")]
+
+
+def caddyfile(*sites: tuple[str, int]) -> str:
+    text = (
+        "{\n\tadmin off\n\tservers {\n"
+        f"\t\ttrusted_proxies static {' '.join(ranges())}\n"
+        "\t\tclient_ip_headers Cf-Connecting-Ip\n\t}\n}\n"
+    )
+    for host, port in sites:
+        text += (
+            f"\n{host} {{\n\ttls internal\n\treverse_proxy 127.0.0.1:{port} {{\n"
+            "\t\theader_up X-Forwarded-For {client_ip}\n\t}\n}\n"
+        )
+    return text
+
+
+def test_without_the_setting_there_is_no_app(demo: Demo) -> None:
+    stack = demo.deploy()
+
+    calls = demo.calls.read_text()
+    assert "docker build" not in calls and "demo-orders" not in calls
+    assert "git " not in calls
+    assert (stack / "stack.env").read_text() == "version=0.5.40\nport=18790\n"
+    assert demo.caddyfile.read_text() == caddyfile(("demo.metricsbook.io", 18790))
+    assert re.search(r"check http://127\.0\.0\.1:18790 0\.5\.40\s*$", calls, flags=re.M)
+
+
+def test_with_the_setting_one_hardened_app_and_two_hosts(demo: Demo) -> None:
+    stack = demo.deploy(app=APP)
+
+    assert demo.caddyfile.read_text() == caddyfile(
+        ("demo.metricsbook.io", 18790), ("orders.example.com", 18791)
+    )
+    calls = demo.calls.read_text().splitlines()
+    (run,) = [c for c in calls if c.startswith("docker run --detach")]
+    for flag in (
+        "--read-only",
+        "--cap-drop ALL",
+        "--security-opt no-new-privileges",
+        "--memory 256m",
+        "--cpu-shares 1024",
+        "--pids-limit 128",
+        "--restart unless-stopped",
+        "--publish 127.0.0.1:18791:5174",
+        "--label com.docker.compose.project=mb_demo",
+        f"--env METRICS_BOOK_URL=https://demo.metricsbook.io --env APP_ORIGIN={APP}",
+        f"--volume {stack}/app.key:/run/secrets/signing_key:ro",
+    ):
+        assert flag in run
+    assert "--network" not in run and f"{stack.name}" in run
+    (build,) = [c for c in calls if c.startswith("docker build")]
+    assert "--file stack/dev/demo_orders.Dockerfile" in build
+    assert any(
+        c.startswith("git ") and "archive" in c and "v0.5.40" in c for c in calls
+    )
+
+
+def test_no_key_is_printed_or_logged(demo: Demo) -> None:
+    done = demo.run("deploy", "0.5.40", app=APP)
+
+    assert done.returncode == 0, done.stderr
+    (log,) = demo.root.glob("*/deploy.log")
+    seen = done.stdout + done.stderr + demo.calls.read_text() + log.read_text()
+    assert KEY not in seen
+    assert KEY not in demo.caddyfile.read_text()
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://orders.example.com",
+        "https://orders.example.com/",
+        "https://orders.example.com/orders",
+        "https://orders.example.com:8443",
+        "https://user@orders.example.com",
+        "https://Orders.example.com",
+        "https://192.0.2.7",
+        "https://orders.example.com {",
+        "https://demo.metricsbook.io",
+    ],
+)
+def test_a_bad_app_origin_is_refused_at_once(demo: Demo, origin: str) -> None:
+    done = demo.run("deploy", "0.5.40", app=origin)
+
+    assert done.returncode == 1 and "DEMO_APP_ORIGIN" in done.stderr
+    assert demo.calls.read_text() == ""
+    assert demo.caddyfile.read_text() == "old\n"
+
+
+def test_a_list_of_ranges_over_180_days_old_is_refused(demo: Demo) -> None:
+    listed = demo.scripts / "cloudflare_ranges.txt"
+    listed.write_text(re.sub(r"# read: \S+", "# read: 2020-01-01", listed.read_text()))
+
+    done = demo.run("deploy", "0.5.40")
+
+    assert done.returncode == 1 and "180 days" in done.stderr
+    assert "docker run" not in demo.calls.read_text()
+    assert demo.caddyfile.read_text() == "old\n"
+
+
+@pytest.mark.parametrize("bad", ["0.0.0.0/0", "::/0", "tls internal"])
+def test_a_list_that_would_trust_everyone_is_refused(demo: Demo, bad: str) -> None:
+    listed = demo.scripts / "cloudflare_ranges.txt"
+    listed.write_text(listed.read_text() + bad + "\n")
+
+    done = demo.run("deploy", "0.5.40")
+
+    assert done.returncode == 1 and bad in done.stderr
+    assert demo.caddyfile.read_text() == "old\n"
+
+
+def test_ranges_prints_what_changed(demo: Demo) -> None:
+    now = ranges()
+    (demo.stubs / "ips-v4").write_text("\n".join(r for r in now if "." in r))
+    (demo.stubs / "ips-v6").write_text("\n".join(r for r in now if ":" in r))
+    same = demo.run("ranges")
+    assert same.returncode == 0 and "added" not in same.stdout
+
+    (demo.stubs / "ips-v4").write_text(
+        "\n".join([*(r for r in now[1:] if "." in r), "192.0.2.0/24"])
+    )
+    changed = demo.run("ranges")
+
+    assert changed.returncode == 1
+    assert changed.stdout.splitlines() == ["added 192.0.2.0/24", f"removed {now[0]}"]
+
+
+def test_a_rollback_moves_both_hosts_and_a_retire_takes_the_app(demo: Demo) -> None:
+    without = demo.deploy()
+    # A second stack in the same second would share its folder.
+    older = without.with_name("0.5.39-20200101T000000Z")
+    without.rename(older)
+    (demo.root / "live").write_text(f"{older}\n")
+    (demo.stubs / "taken").write_text("18790\n")
+    with_app = demo.deploy(app=APP)
+
+    assert demo.run("switch", str(older)).returncode == 0
+    assert "orders.example.com" not in demo.caddyfile.read_text()
+    # The setting of the shell plays no part: the stack's own file says it.
+    assert demo.run("switch", str(with_app)).returncode == 0
+    assert "orders.example.com" in demo.caddyfile.read_text()
+    assert demo.run("retire", str(with_app)).returncode == 1
+    assert demo.run("switch", str(older)).returncode == 0
+
+    done = demo.run("retire", str(with_app))
+
+    assert done.returncode == 0, done.stderr
+    name = f"metrics-book-demo-orders-{with_app.name}"
+    assert f"docker rm --force {name}" in demo.calls.read_text()
+    assert not with_app.exists()
+
+
+def test_only_a_live_stack_is_asked_at_its_public_app_address(demo: Demo) -> None:
+    stack = demo.deploy(app=APP)
+    asked = f"check http://127.0.0.1:18790 0.5.40 http://127.0.0.1:18791 {APP}"
+    assert f"{asked} public" not in demo.calls.read_text()
+
+    assert demo.run("check").returncode == 0
+    assert f"{asked} public" in demo.calls.read_text()
+
+    assert demo.run("press").returncode == 0
+    assert f"demo_stack.py press {APP}" in demo.calls.read_text()
+    assert stack.exists()
+
+
+def test_press_is_refused_where_the_live_stack_has_no_app(demo: Demo) -> None:
+    demo.deploy()
+
+    done = demo.run("press")
+
+    assert done.returncode == 1 and "no app" in done.stderr

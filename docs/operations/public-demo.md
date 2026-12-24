@@ -52,7 +52,7 @@ Each stack lives in its own folder under `DEMO_ROOT` (default `/srv/demo`), name
 
 - `venv/`: `metrics-book==<version>` from PyPI, so the stack runs the released core images from `ghcr.io/enum-studio`.
 - `project/`: `mb init` with `--code-owner`, then `mb templates install ecommerce`, opened exactly as the `anonymous_access` check allows. `stack.yml` loses its `search` mapping and runs the chain daily, `access/anonymous.yml` names the viewer role, and `.env.local` sets `ALLOW_ANONYMOUS_ACCESS=1`. Every template file stays as shipped.
-- `demo.override.json`: compose settings layered over `mb dev up`'s overlay. Dev sign-in off, `PUBLIC_BASE_URL` set to the public origin, `TRUSTED_PROXIES` set to the edge network's gateway (the address Caddy's connections arrive from through the published loopback port), the browsing allowance, the 8% free disk floor, and CPU caps for api (2) and anfra (4).
+- `demo.override.json`: compose settings layered over `mb dev up`'s overlay. Dev sign-in off, `PUBLIC_BASE_URL` set to the public origin, `TRUSTED_PROXIES` set to the edge network's gateway (the address Caddy's connections arrive from through the published loopback port) and Cloudflare's ranges ([Visitor addresses](#visitor-addresses)), the browsing allowance, the 8% free disk floor, and CPU caps for api (2) and anfra (4).
 - `stack.env` (version and port), `deploy.log` (one JSON line per stage) and the `Caddyfile` it serves.
 
 The chain runs once when the stack starts and then daily at 00:30 UTC (`schedules` in `stack.yml`).
@@ -67,24 +67,83 @@ When visitors see "Demo temporarily busy", check `df`, and let `stack/dev/test-v
 
 The sample may hold one app that a visitor opens as a guest, where they draft orders and send them to a pretend supplier
 ([why](../decisions/auth.md#give-a-visitor-of-the-demo-an-id-of-their-own-in-an-app)).
-`stack/dev/demo.sh` does not start it yet, so the live demo has none. It needs:
+It is off until a deploy is given `DEMO_APP_ORIGIN`, the app's own public `https` origin, on a host that is not the demo's.
 
-- `add_demo_app` of `metrics_book.demo_app` on the project, after the sample is installed.
-- A value for `CONNECTION__APP_STARTER__SIGNING_KEY`, which that writes in `secrets.yml`. The jobs
-  service has it, and the app has the same one as `METRICS_BOOK_SIGNING_KEY`. Without it an order is
-  not sent.
-- The image of `stack/dev/demo_orders.Dockerfile`, on an origin of its own over `https`, with
-  `METRICS_BOOK_URL`, `APP_ORIGIN` and `METRICS_BOOK_SIGNING_KEY`. It needs no volume. Run it with a read-only
-  file system, no capabilities, a memory limit of 256 MiB and one copy: its orders are in its
-  memory. It takes 50 connections, 16 KiB a request and five seconds to send one.
-- `APP_ORIGINS` on the api with that origin.
+**An order cannot be sent yet.** The scripts do not set up the sender: its database login (`SYNC_GRANT_DATABASE_URL`) and the
+monitoring names its start asks for. A jobs service of a project with this app refuses to start at a public address without
+them (`sync_startup_refused`), so a deploy with `DEMO_APP_ORIGIN` fails and the live demo stays as it was.
+Do not set it until this section says otherwise.
+
+In this order:
+
+1. **The owner** creates the app's DNS record in Cloudflare, pointing to the demo's server, proxied.
+2. **The owner**, where Cloudflare challenges them, lets two callers through: the sender's `POST` to
+   `/metrics-book/operations/send_order` at the app's host, and the app's reads of the demo's public keys at the demo's host.
+3. Deploy, from a checkout of the release with its tag:
+
+   ```bash
+   DEMO_APP_ORIGIN=https://orders.example.com stack/dev/demo.sh deploy 0.5.40
+   ```
+
+4. Ask the live stack what a visitor gets, then send one order as a guest:
+
+   ```bash
+   stack/dev/demo.sh check
+   stack/dev/demo.sh press
+   ```
+
+A deploy with the setting:
+
+- adds the app's files to the project, as the anonymous check wants them;
+- makes a signing key for this stack alone;
+- builds `stack/dev/demo_orders.Dockerfile` from the release's tag and starts one container on a loopback port of its own,
+  with a read-only file system, no capabilities, no new privileges, 256 MiB, 1024 CPU shares, a limit of 128 processes,
+  no volume and none of the stack's networks. It takes 50 connections, 16 KiB a request and five seconds to send one;
+- writes `APP_ORIGINS` for the api and the jobs service, and the app's host into the same Caddyfile as the demo's.
+
+The key is in two files of the stack's folder, both mode 0600: `project/.env.local`, from which the api and jobs containers
+get it as `CONNECTION__APP_STARTER__SIGNING_KEY` (so `docker inspect` of those two shows it, as their other such settings),
+and `app.key`, which only the app's user can read and the app's container mounts. No command line and no log holds it.
+`retire` removes the container, its image and the folder. A stack deployed without the setting has one host, so switching
+to it takes the app's host away.
+
+`check` asks, where the stack has the app: the app's health on its loopback port, that the home page names it, that a guest
+gets a token and that a press from another site is refused. On the live stack it also asks the app's health at its public
+origin and that the app takes the guest's token. The app reads the demo's public keys, so only the live stack's can pass:
+a deploy and a switch run the other checks first. `check` places no order.
+`press` sends one order and waits for "sent". When it fails it says which side: press refused, the app refused the draft or
+the call, the app not reached, or waiting, which means the sender has not finished it.
 
 A guest can send 5 orders a day, 20 an hour come from one address and 500 a day from all guests.
 These are in the database (`action_send_enqueue_guest`) and no setting changes them.
 All guests share 600 tokens a minute, and 600 presses, `MB_APP_GUEST_TOKENS_PER_MINUTE` on the api.
-Before the live demo gets the app, the edge must pass on each visitor's own address
-([Harden the edge](#harden-the-edge)). Until then all visitors behind one Cloudflare location
-share one allowance, and one of them can use it up.
+The app's orders are in its memory, so it runs as one copy and a restart empties it.
+
+## Visitor addresses
+
+Every deploy writes a Caddyfile that trusts Cloudflare's published ranges and no others.
+The ranges are in `stack/dev/cloudflare_ranges.txt`, with the day they were read.
+A deploy refuses a list over 180 days old, and fetches nothing from Cloudflare itself.
+
+```bash
+stack/dev/demo.sh ranges
+```
+
+prints each range added or removed since, and exits 1 when there is one. Take the changes over in the file, set its day,
+commit and deploy.
+
+How a visitor's address reaches the api:
+
+1. Cloudflare sets `Cf-Connecting-Ip` to the address it saw, over anything the visitor sent.
+2. Caddy reads that header only on a connection from a listed range. From any other address it takes the connection's own.
+   It then replaces `X-Forwarded-For` with that one address, so what a visitor wrote there never passes.
+3. The api appends the connection it got, the edge network's gateway, and reads from the right past its
+   `TRUSTED_PROXIES`: that gateway and the ranges.
+
+Another Cloudflare customer's proxy connects from the same ranges; Cloudflare still sets the header there.
+A visitor whose own address is inside the ranges, such as a Cloudflare Worker, is counted in a shared allowance.
+Check after a deploy from two independent networks: use up one address's allowance, confirm it gets 429 with `Retry-After`,
+and confirm the other still succeeds. Do not spoof forwarding headers in place of this check.
 
 ## Deploy a release
 
@@ -96,7 +155,7 @@ stack/dev/demo.sh deploy 0.5.27
 
 It builds a new stack beside the live one on the next free loopback port from 18790 and recreates api, anfra and jobs with the demo's settings, which stops the chain `mb dev up` started seconds into its load.
 It then runs the first chain to its end with `mb dev run chain --wait` (40 minutes in all, retries included) and requires it to pass, and runs the visitor checks below on the new stack's port.
-Only when every check passes does it write a new Caddyfile, the whole file, serving the demo host alone, validate it in a throwaway container of the edge's own image, and restart the edge, which takes about a second.
+Only when every check passes does it write a new Caddyfile, the whole file, serving the demo host and, for a stack with the app, the app's host, validate it in a throwaway container of the edge's own image, and restart the edge, which takes about a second.
 It then asks the edge for `/health` and requires the new version. If the edge does not serve it, the old Caddyfile goes back.
 The old stack keeps running. Check the new one through the public address, then remove the old one:
 
@@ -109,7 +168,7 @@ stack/dev/demo.sh retire /srv/demo/0.5.26-20261220T084304Z
 `retire` refuses the live stack and any stack the Caddyfile still names. It runs `mb dev reset`, which removes that stack's containers and volumes, then removes its folder.
 A failed deploy leaves the live demo unchanged; its folder's `deploy.log` says why, and `retire` removes it.
 `stack/dev/demo.sh apply [DIR]` writes the demo's settings to a running stack again, recreating api, anfra and jobs, then runs the checks. It stops a chain that is running, so run it outside 00:30 UTC.
-Settings, all optional: `DEMO_ROOT`, `DEMO_ORIGIN`, `DEMO_EDGE`, `DEMO_CADDYFILE`, `DEMO_TOOLS_IMAGE`, `DEMO_PORT` and `DEMO_CODE_OWNER`. `stack/dev/demo.sh` with no arguments lists the commands.
+Settings, all optional: `DEMO_APP_ORIGIN` ([The Orders app](#the-orders-app)), `DEMO_ROOT`, `DEMO_ORIGIN`, `DEMO_EDGE`, `DEMO_CADDYFILE`, `DEMO_TOOLS_IMAGE`, `DEMO_PORT` and `DEMO_CODE_OWNER`. `stack/dev/demo.sh` with no arguments lists the commands.
 
 ### What the visitor checks cover
 
@@ -139,8 +198,8 @@ To take the demo off the internet, remove its DNS record in Cloudflare; do not s
 ## Harden the edge
 
 These controls are what the threat model's B11 asks of a demo on a VM of its own. The demo today shares a test host and its Caddy edge uses `tls internal` with Cloudflare's Full mode, so they are open go-live work.
-Caddy sees Cloudflare's addresses, not the visitor's: until it trusts Cloudflare's ranges and forwards the visitor's address, visitors behind one Cloudflare location share one address's allowance.
-`stack/dev/demo.sh` writes the whole Caddyfile on every switch, so the certificate and trust settings below go into its `switch` function, not into the file by hand.
+A deploy already trusts Cloudflare's ranges in Caddy and in the api ([Visitor addresses](#visitor-addresses)).
+The certificate settings below go into the `site` function of `stack/dev/demo.sh`, which writes each host, not into the file by hand.
 
 1. In Cloudflare DNS, create the demo record pointing to this server and enable the proxied cloud.
 2. Install a Cloudflare origin certificate for that hostname in Caddy, in place of `tls internal`, and select [Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/).
@@ -154,9 +213,3 @@ Apply equivalent IPv6 rules or disable public IPv6 and omit AAAA records.
 Keep the api on its loopback port; Caddy uses host networking, so restrict host INPUT to the same ranges too.
 Persist the reviewed rules in a root-owned systemd oneshot with `After=docker.service` and `PartOf=docker.service`, enabled at boot and reapplied after Docker starts.
 Verify the rules after reboot and from outside Cloudflare: direct-origin requests must fail while the proxied hostname works.
-
-Set Caddy's [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies) server option to only the same Cloudflare ranges, so it keeps the visitor's address in `X-Forwarded-For`.
-Set the api's `TRUSTED_PROXIES` to the edge network's gateway and those ranges, never all addresses: the api walks `X-Forwarded-For` from the right past trusted hops.
-Otherwise every visitor counts as one address and per-address allowances collapse.
-Check from two independent networks: exhaust one address's allowance, confirm it gets 429 with `Retry-After`, and confirm the other still succeeds.
-Do not spoof forwarding headers as a substitute for this check.

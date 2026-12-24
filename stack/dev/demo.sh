@@ -13,6 +13,10 @@
 #                                        the checks; stops a chain that is running
 #   stack/dev/demo.sh switch DIR         the visitor checks on the stack in DIR,
 #                                        then live; rolls back to a kept stack
+#   stack/dev/demo.sh press              one order as a guest through the public
+#                                        addresses of the live stack's app
+#   stack/dev/demo.sh ranges             what changed in Cloudflare's address
+#                                        ranges since cloudflare_ranges.txt
 #   stack/dev/demo.sh status             what is live and every stack kept
 #   stack/dev/demo.sh retire DIR         remove a stack that is not live: its
 #                                        containers, its volumes, its folder
@@ -27,6 +31,9 @@
 #                     (metrics-book-test)
 #   DEMO_PORT         the api's loopback port (the first free one from 18790)
 #   DEMO_CODE_OWNER   the project's CODEOWNERS reviewer (@mbrummerstedt)
+#   DEMO_APP_ORIGIN   the public address of the Orders app, such as
+#                     https://orders.example.com; a deploy with it starts the app
+#                     beside the stack (none)
 #
 # A stack holds only the shipped sample: mb init, the ecommerce template,
 # access/anonymous.yml with the viewer role and no search provider, as the
@@ -43,6 +50,8 @@ caddyfile=${DEMO_CADDYFILE:-/srv/demo-edge/Caddyfile}
 tools=${DEMO_TOOLS_IMAGE:-metrics-book-test}
 host=${origin#https://}
 host=${host%%/*}
+app_origin=${DEMO_APP_ORIGIN:-}
+ranges_file=$here/cloudflare_ranges.txt
 
 say() {
   printf 'demo: %s\n' "$*" >&2 || true
@@ -54,7 +63,7 @@ die() {
 }
 
 usage() {
-  sed -n '7,19p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '7,23p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -78,16 +87,123 @@ live_dir() {
 }
 
 free_port() {
-  local port=${DEMO_PORT:-18790}
+  local port=${1:-${DEMO_PORT:-18790}}
   while ss -ltnH "( sport = :$port )" | grep -q .; do
-    [ -z "${DEMO_PORT:-}" ] || die "port $port is taken; set DEMO_PORT to a free one"
+    [ $# -gt 0 ] || [ -z "${DEMO_PORT:-}" ] ||
+      die "port $port is taken; set DEMO_PORT to a free one"
     port=$((port + 1))
   done
   echo "$port"
 }
 
+# The app's address is an https origin on the default port and nothing else, as
+# the api takes it, and on a host of its own.
+check_app_origin() {
+  local form='^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+  [[ $app_origin =~ $form ]] ||
+    die "DEMO_APP_ORIGIN is an https origin alone, such as https://orders.example.com, not $app_origin"
+  local demo_host
+  demo_host=$(printf '%s' "${host%%:*}" | tr '[:upper:]' '[:lower:]')
+  [ "${app_origin#https://}" != "$demo_host" ] ||
+    die "DEMO_APP_ORIGIN needs a host of its own, not the demo's $demo_host"
+}
+
+# The list's addresses, one a line.
+listed_ranges() {
+  grep -v -e '^#' -e '^$' "$ranges_file"
+}
+
+# A range is an IPv4 or IPv6 network, never every address.
+is_range() {
+  [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/([1-9]|[12][0-9]|3[0-2])$ ||
+    $1 =~ ^[0-9a-f]{1,4}:[0-9a-f:]*/([1-9][0-9]?|1[01][0-9]|12[0-8])$ ]]
+}
+
+check_ranges() {
+  local read_on age each
+  read_on=$(sed -n 's/^# read: //p' "$ranges_file")
+  [[ $read_on =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "$ranges_file says no day it was read"
+  age=$((($(date -u +%s) - $(date -u -d "$read_on" +%s)) / 86400))
+  [ "$age" -le 180 ] ||
+    die "Cloudflare's ranges were read on $read_on, over 180 days ago; see what changed with: $0 ranges"
+  while IFS= read -r each; do
+    is_range "$each" || die "$ranges_file holds no range: $each"
+  done < <(listed_ranges)
+}
+
+# Read only when a person asks: no deploy fetches anything from Cloudflare.
+ranges() {
+  local v4 v6 now each changed
+  v4=$(curl --fail --silent --show-error --max-time 20 https://www.cloudflare.com/ips-v4) ||
+    die "Cloudflare's IPv4 list did not come"
+  v6=$(curl --fail --silent --show-error --max-time 20 https://www.cloudflare.com/ips-v6) ||
+    die "Cloudflare's IPv6 list did not come"
+  now=$(printf '%s\n%s\n' "$v4" "$v6" | tr -d '\r' | grep -v '^$')
+  while IFS= read -r each; do
+    is_range "$each" || die "what Cloudflare answered is no list of ranges"
+  done <<< "$now"
+  changed=$(
+    comm -13 <(listed_ranges | sort) <(sort <<< "$now") | sed 's/^/added /'
+    comm -23 <(listed_ranges | sort) <(sort <<< "$now") | sed 's/^/removed /'
+  )
+  if [ -z "$changed" ]; then
+    say "no change; set the day in $ranges_file to today"
+    return 0
+  fi
+  printf '%s\n' "$changed"
+  say "take these over in $ranges_file, set its day, and deploy"
+  return 1
+}
+
+# What stack.env of the stack in $1 says of $2, or nothing.
+of_stack() {
+  sed -n "s/^$2=//p" "$1/stack.env"
+}
+
+app_name() {
+  echo "metrics-book-demo-orders-$(basename "$1")"
+}
+
+# The app's image, from the release's own commit of this checkout.
+build_app() {
+  local dir=$1 version=$2 top
+  top=$(git -C "$here" rev-parse --show-toplevel)
+  git -C "$top" archive --format=tar "v$version" -- package.json pnpm-lock.yaml \
+    pnpm-workspace.yaml .npmrc packages/app examples/app-starter stack/dev/demo_orders.Dockerfile |
+    docker build --quiet --file stack/dev/demo_orders.Dockerfile --tag "$(app_name "$dir" | tr '[:upper:]' '[:lower:]')" - \
+      >> "$dir/deploy.log" 2>&1
+}
+
+# One container, on a loopback port of its own and none of the stack's networks.
+# Its key is a file that only the user it runs as can read, so docker inspect and
+# ps show none.
+start_app() {
+  local dir=$1 port=$2 app_port=$3 name image project tries=0
+  name=$(app_name "$dir")
+  image=$(tr '[:upper:]' '[:lower:]' <<< "$name")
+  project=$(docker ps --filter "publish=$port" --format '{{.Label "com.docker.compose.project"}}')
+  docker run --rm --network none --user 0 --volume "$dir:$dir" --entrypoint chown "$image" \
+    10001:10001 "$dir/app.key"
+  docker run --detach --name "$name" --init --restart unless-stopped \
+    --label "com.docker.compose.project=$project" \
+    --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --memory 256m --memory-swap 256m --cpu-shares 1024 --pids-limit 128 \
+    --log-opt max-size=10m --log-opt max-file=3 \
+    --publish "127.0.0.1:$app_port:5174" \
+    --env METRICS_BOOK_URL="$origin" --env APP_ORIGIN="$(of_stack "$dir" app_origin)" \
+    --env METRICS_BOOK_SIGNING_KEY_FILE=/run/secrets/signing_key \
+    --volume "$dir/app.key:/run/secrets/signing_key:ro" "$image" > /dev/null
+  until curl --silent --fail --max-time 5 --output /dev/null \
+    "http://127.0.0.1:$app_port/.well-known/metrics-book.json"; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 30 ] || return 1
+    sleep 1
+  done
+}
+
 deploy() {
-  local version=$1 dir port stamp
+  local version=$1 dir port stamp app_port=''
+  [ -z "$app_origin" ] || check_app_origin
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
     say "VERSION is a release such as 0.5.26, not $version"
     exit 2
@@ -96,6 +212,11 @@ deploy() {
     die "the tools image $tools is not on this host; build stack/dev/test.Dockerfile or set DEMO_TOOLS_IMAGE"
   [ -n "$(docker ps --quiet --filter "name=^${edge}$")" ] || die "the edge container $edge is not running"
   [ -f "$caddyfile" ] || die "$caddyfile does not exist"
+  check_ranges
+  if [ -n "$app_origin" ]; then
+    git -C "$here" cat-file -e "v$version:stack/dev/demo_orders.Dockerfile" ||
+      die "this checkout has no tag v$version with the app; fetch the tags"
+  fi
   local free
   free=$(df -P "$root" | awk 'NR == 2 { print int($4 * 100 / $2) }')
   [ "$free" -ge 15 ] || die "only $free% of the disk is free; the demo refuses data under 15%"
@@ -104,12 +225,40 @@ deploy() {
   dir=$root/$version-$stamp
   mkdir -p "$dir"
   printf 'version=%s\nport=%s\n' "$version" "$port" > "$dir/stack.env"
+  if [ -n "$app_origin" ]; then
+    app_port=$(free_port $((port + 1)))
+    printf 'app_origin=%s\napp_port=%s\n' "$app_origin" "$app_port" >> "$dir/stack.env"
+    build_app "$dir" "$version" ||
+      die "the app's image did not build; $dir/deploy.log says why. The live demo is unchanged. Retire it with: $0 retire $dir"
+  fi
   say "building $dir on port $port"
-  in_tools -c "uv venv --quiet --python 3.13 $dir/venv && uv pip install --quiet --python $dir/venv/bin/python metrics-book==$version && $dir/venv/bin/python -I $here/demo_stack.py build $version $dir $port" > "$dir/deploy.log" 2>&1 ||
+  in_tools -c "uv venv --quiet --python 3.13 $dir/venv && uv pip install --quiet --python $dir/venv/bin/python metrics-book==$version && $dir/venv/bin/python -I $here/demo_stack.py build $version $dir $port" >> "$dir/deploy.log" 2>&1 ||
     die "the stack in $dir did not start; $dir/deploy.log says why. The live demo is unchanged. Retire it with: $0 retire $dir"
-  in_tools -c "$dir/venv/bin/python -I $here/demo_stack.py check http://127.0.0.1:$port $version" ||
+  if [ -n "$app_origin" ]; then
+    start_app "$dir" "$port" "$app_port" ||
+      die "the app of $dir did not start; docker logs $(app_name "$dir") says why. The live demo is unchanged. Retire it with: $0 retire $dir"
+  fi
+  visit "$dir" ||
     die "the stack in $dir failed a visitor check; the live demo is unchanged. Retire it with: $0 retire $dir"
   switch "$dir" "$port" "$version"
+}
+
+# One host of the edge. What reaches the api or the app as X-Forwarded-For is the
+# one address Caddy read, never what a visitor wrote.
+site() {
+  printf '\n%s {\n\ttls internal\n\treverse_proxy 127.0.0.1:%s {\n\t\theader_up X-Forwarded-For {client_ip}\n\t}\n}\n' "$1" "$2"
+}
+
+# The whole Caddyfile of the stack in $1. Only a connection from Cloudflare's
+# ranges may say the visitor's address, in the header Cloudflare itself sets;
+# from anywhere else it is the connection's own.
+edge_config() {
+  local app
+  printf '{\n\tadmin off\n\tservers {\n\t\ttrusted_proxies static %s\n\t\tclient_ip_headers Cf-Connecting-Ip\n\t}\n}\n' \
+    "$(listed_ranges | paste -s -d ' ' -)"
+  site "$host" "$2"
+  app=$(of_stack "$1" app_origin)
+  [ -z "$app" ] || site "${app#https://}" "$(of_stack "$1" app_port)"
 }
 
 # Point Caddy at the new stack. The Caddyfile is root's, so a throwaway
@@ -122,7 +271,7 @@ switch() {
   folder=$(dirname "$caddyfile")
   name=$(basename "$caddyfile")
   backup=$name.before-$(basename "$dir")
-  printf '{\n\tadmin off\n}\n\n%s {\n\ttls internal\n\treverse_proxy 127.0.0.1:%s\n}\n' "$host" "$port" > "$dir/Caddyfile"
+  edge_config "$dir" "$port" > "$dir/Caddyfile"
   docker run --rm --network none --volume "$folder:/edge" --volume "$dir/Caddyfile:/new:ro" \
     --entrypoint sh "$image" -c \
     "caddy validate --adapter caddyfile --config /new > /tmp/validate 2>&1 || { cat /tmp/validate >&2; exit 1; }; cp -p /edge/$name /edge/$backup && cp /new /edge/$name" ||
@@ -160,12 +309,31 @@ stack_dir() {
   printf '%s\n' "$dir"
 }
 
+# The visitor checks on the stack in $1, at its loopback ports. With "public",
+# which only a live stack can pass, also at the app's public address.
+visit() {
+  local dir=$1 port version app=''
+  port=$(of_stack "$dir" port)
+  version=$(of_stack "$dir" version)
+  if [ -n "$(of_stack "$dir" app_origin)" ]; then
+    app=" http://127.0.0.1:$(of_stack "$dir" app_port) $(of_stack "$dir" app_origin)${2:+ $2}"
+  fi
+  in_tools -c "$dir/venv/bin/python -I $here/demo_stack.py check http://127.0.0.1:$port $version$app"
+}
+
 check() {
-  local dir port version
+  local dir public=''
   dir=$(stack_dir "${1:-$(live_dir)}")
-  port=$(sed -n 's/^port=//p' "$dir/stack.env")
-  version=$(sed -n 's/^version=//p' "$dir/stack.env")
-  in_tools -c "$dir/venv/bin/python -I $here/demo_stack.py check http://127.0.0.1:$port $version"
+  [ "$dir" != "$(live_dir)" ] || public=public
+  visit "$dir" "$public"
+}
+
+press() {
+  local dir app
+  dir=$(stack_dir "$(live_dir)")
+  app=$(of_stack "$dir" app_origin)
+  [ -n "$app" ] || die "the live stack $dir has no app"
+  in_tools -c "$dir/venv/bin/python -I $here/demo_stack.py press $app"
 }
 
 apply() {
@@ -178,7 +346,7 @@ apply() {
 switch_to() {
   local dir port version
   dir=$(stack_dir "$1")
-  check "$dir" || die "the stack in $dir failed a visitor check; the live demo is unchanged"
+  visit "$dir" || die "the stack in $dir failed a visitor check; the live demo is unchanged"
   port=$(sed -n 's/^port=//p' "$dir/stack.env")
   version=$(sed -n 's/^version=//p' "$dir/stack.env")
   switch "$dir" "$port" "$version"
@@ -197,13 +365,21 @@ status() {
 }
 
 retire() {
-  local dir port status=0
+  local dir port app_port status=0
   dir=$(stack_dir "$1")
   [ "$dir" != "$(live_dir)" ] || die "$dir is live; deploy another first"
   port=$(sed -n 's/^port=//p' "$dir/stack.env")
   [[ $port =~ ^[0-9]+$ ]] || die "$dir/stack.env names no port"
-  grep -q "reverse_proxy 127.0.0.1:$port\$" "$caddyfile" || status=$?
+  app_port=$(of_stack "$dir" app_port)
+  grep -qE "reverse_proxy 127\.0\.0\.1:($port${app_port:+|$app_port})( \{)?\$" "$caddyfile" || status=$?
   [ "$status" -eq 1 ] || die "the edge still points at $dir, or $caddyfile is unreadable"
+  if [ -n "$app_port" ]; then
+    local name
+    name=$(app_name "$dir")
+    [ -z "$(docker ps --all --quiet --filter "name=^${name}$")" ] ||
+      docker rm --force "$name" > /dev/null
+    docker image rm "$(tr '[:upper:]' '[:lower:]' <<< "$name")" > /dev/null 2>&1 || true
+  fi
   # A build that failed before mb init or the wheel install has no stack to reset.
   if [ -x "$dir/venv/bin/mb" ] && [ -f "$dir/project/stack.yml" ]; then
     in_tools -c "cd $dir/project && MB_DEV_PORT=$port $dir/venv/bin/mb dev reset --json"
@@ -233,6 +409,14 @@ case "${1:-}" in
   status)
     [ $# -eq 1 ] || usage
     status
+    ;;
+  press)
+    [ $# -eq 1 ] || usage
+    press
+    ;;
+  ranges)
+    [ $# -eq 1 ] || usage
+    ranges
     ;;
   retire)
     [ $# -eq 2 ] || usage
