@@ -294,8 +294,9 @@ def command(
         text += (
             f"\nCODEOWNERS is in {' and '.join(files)}. GitHub reads {files[0]} only, "
             f"so no owner named in {others} is asked. Upgrade deleted and moved "
-            f"nothing: a person moves the lines that still count into {files[0]} and "
-            f"removes {others}."
+            "nothing: a person moves the lines that still count into "
+            f"{files[0]}, above its own lines since the last match wins, and removes "
+            f"{others}."
         )
     text += (
         str(result.details["diff"])

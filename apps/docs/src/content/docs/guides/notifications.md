@@ -79,7 +79,7 @@ The channel gets one message per alert and period, with the groups over the limi
 
 A channel gets only what the role `viewer` sees, and otherwise nothing at all. Anyone in the Slack channel can read it, with or without a Metrics Book account. That includes guests of your Slack workspace, who can come from outside your company. A channel shared with another organisation through Slack Connect gets nothing.
 
-Posted numbers stay in Slack. They stay when access to the metric closes later, and people who join the channel afterwards can read them. Whoever reviews the alert decides whether that is fine, so `/alerts/` needs an owner in `.github/CODEOWNERS`. New projects have one, and `mb check` warns when an alert names a channel and the folder has none.
+Posted numbers stay in Slack. They stay when access to the metric closes later, and people who join the channel afterwards can read them. Whoever reviews the alert decides whether that is fine, so `/alerts/` needs an owner in the CODEOWNERS file GitHub reads. New projects have one, and `mb check` warns when an alert names a channel and the folder has none.
 
 `mb check` refuses an alert that names a channel when:
 

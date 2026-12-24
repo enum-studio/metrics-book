@@ -124,8 +124,9 @@ def shadowed_warnings(root: Path) -> list[dict[str, object]]:
             field=read,
             value=others,
             rule="GitHub reads one CODEOWNERS file, so a project keeps one.",
-            suggestion=f"Ask a person to move the lines that still count into {read} "
-            f"and to remove {others}.",
+            suggestion=f"Ask a person to move the lines that still count into {read}, "
+            "above its own lines since the last match wins, and to remove "
+            f"{others}.",
             file=read,
             line=0,
             what=f"GitHub reads {read}, so no owner named in {others} is asked.",

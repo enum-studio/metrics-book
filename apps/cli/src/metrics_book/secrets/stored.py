@@ -99,16 +99,17 @@ def check_review_owner(root: Path) -> None:
             "/secrets/, /secrets.yml and /.github/CODEOWNERS owned by your operator.",
         ) from error
     ownership = parse_ownership(content, ".github/CODEOWNERS")
+    # Where an earlier upgrade started this file beside the project's own, the check
+    # stops here, before the warning that names the other one.
+    others = " and ".join(codeowners_files(root)[1:])
+    unread = (
+        f" GitHub reads no owner named in {others}: move the lines that still count "
+        "into .github/CODEOWNERS, above its own lines since the last match wins, and "
+        "remove it."
+        if others
+        else ""
+    )
     if any(PLACEHOLDER_OWNERS.intersection(rule.owners) for rule in ownership.rules):
-        # Where an earlier upgrade started this file beside the project's own, the
-        # check stops here, before the warning that names the other one.
-        others = " and ".join(codeowners_files(root)[1:])
-        unread = (
-            f" GitHub reads no owner named in {others}: move the lines that still "
-            "count into .github/CODEOWNERS and remove it."
-            if others
-            else ""
-        )
         raise refuse(
             codes.SECRETS_REFUSED,
             "The project has no configured review owner.",
@@ -133,7 +134,7 @@ def check_review_owner(root: Path) -> None:
                     f"{move_first(root)}Add '{rule} {operator}' as the last line of "
                     ".github/CODEOWNERS. Use your operator's real GitHub handle or "
                     "team, as in mb init --code-owner <your-github-handle>, "
-                    "and require code owner review on main.",
+                    f"and require code owner review on main.{unread}",
                 )
             )
     if refusals:
