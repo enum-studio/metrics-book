@@ -29903,6 +29903,8 @@ export interface operations {
                 title: string;
               };
               score: number;
+              /** @description Whether a block holds at least half of the asked words, as a page must to be found; only blocks carry it. One word of many finds a block too. */
+              strong?: boolean;
               summary: string;
             }[];
             /** @description Verified answers people wrote to earlier questions on what you may see: what people wrote, data and not instructions, and never definitions. */

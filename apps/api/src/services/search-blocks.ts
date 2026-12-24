@@ -287,7 +287,9 @@ function textOf(
  * English stem, at most 64 of them.
  *
  * `asked_by` is the block's question that shares most with the asked words,
- * counted from 1, where its questions are told apart (`asks`).
+ * counted from 1, where its questions are told apart (`asks`). `strong` is
+ * the rule a page must meet to be found at all: it holds at least half of the
+ * asked words, and both when there are only two.
  */
 export const BLOCK_SEARCH_SQL = `with asked as (
   select (tsvector_to_array(to_tsvector('english', $2)))[1:64] as words
@@ -313,11 +315,15 @@ export const BLOCK_SEARCH_SQL = `with asked as (
   select word, ln(1 + ((select count(*) from blocks) - count(*) + 0.5) / (count(*) + 0.5)) as value
     from held group by word
 ), ranked as (
-  select n, sum(weight * value) as score from held join rare using (word) group by n
+  select n, sum(weight * value) as score, count(*) as found
+    from held join rare using (word) group by n
 )
-select ranked.n, best.asked_by
+select ranked.n, best.asked_by,
+       ranked.found * 2 >= cardinality(asked.words)
+         and (cardinality(asked.words) <> 2 or ranked.found = 2) as strong
   from ranked
   join blocks using (n)
+  cross join asked
   left join lateral (
     select ask.turn::int as asked_by
       from jsonb_array_elements_text(blocks.asks) with ordinality as ask(question, turn)
@@ -389,25 +395,31 @@ export async function searchBlocks(
   },
 ): Promise<PageHits> {
   if (seen.length === 0) return { anchors: [], truncated: false };
-  const { rows } = await db.query<{ n: number; asked_by: number | null }>(
-    BLOCK_SEARCH_SQL,
-    [JSON.stringify(seen.map((each, n) => textOf(each, n, words))), query],
-  );
+  const { rows } = await db.query<{
+    n: number;
+    asked_by: number | null;
+    strong: boolean;
+  }>(BLOCK_SEARCH_SQL, [
+    JSON.stringify(seen.map((each, n) => textOf(each, n, words))),
+    query,
+  ]);
   const most = capped ? Math.min(limit, BLOCKS_MOST) : limit;
-  const taken: { each: SeenBlock; askedBy: number | null }[] = [];
+  const taken: { each: SeenBlock; askedBy: number | null; strong: boolean }[] =
+    [];
   const perPage = new Map<string, number>();
-  for (const { n, asked_by } of rows) {
+  for (const { n, asked_by, strong } of rows) {
     const each = seen[n];
     if (each === undefined || taken.length === most) continue;
     const from = perPage.get(each.page.path) ?? 0;
     if (capped && from === BLOCKS_PER_PAGE) continue;
     perPage.set(each.page.path, from + 1);
-    taken.push({ each, askedBy: asked_by });
+    taken.push({ each, askedBy: asked_by, strong });
   }
   return {
     truncated: rows.length > taken.length,
-    anchors: taken.map(({ each, askedBy }, index) =>
-      anchorOf(each, words, rank(index + 1), askedBy),
-    ),
+    anchors: taken.map(({ each, askedBy, strong }, index) => ({
+      ...anchorOf(each, words, rank(index + 1), askedBy),
+      strong,
+    })),
   };
 }

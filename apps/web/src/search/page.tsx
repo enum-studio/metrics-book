@@ -308,12 +308,14 @@ export default function SearchPage() {
   // Names stand first in a group of their own.
   const best =
     first !== undefined && !named && first.score >= 0.5 ? first : undefined;
-  // A question finds its report by what the report is for, not by name.
+  // A question finds its report by what the report is for, not by name. A
+  // chart is listed on one shared word, so only one that holds enough of the
+  // question counts as an answer.
   const weak =
     first !== undefined &&
     best === undefined &&
     !named &&
-    hits?.some((hit) => hit.kind === "page" || hit.kind === "block") !== true;
+    hits?.some((hit) => hit.kind === "page" || hit.strong === true) !== true;
   const others = hits?.filter((hit) => hit.id !== best?.id) ?? [];
   const more = others.filter((hit) => MORE.includes(groupType(hit)));
   // Nothing is folded away from a reader who picked its type, or who has

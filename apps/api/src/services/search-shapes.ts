@@ -29,6 +29,12 @@ export const searchAnchor = z.object({
     .describe(
       "The press the asked question needs on a block: the table split by `split`, held in `filters` and the page's address under `key`.",
     ),
+  strong: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether a block holds at least half of the asked words, as a page must to be found; only blocks carry it. One word of many finds a block too.",
+    ),
   score: z.number(),
   from_template: z.boolean(),
 });

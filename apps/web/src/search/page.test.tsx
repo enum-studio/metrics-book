@@ -536,6 +536,7 @@ it("lists a chart or table under On your pages, above reports, and opens its pag
         name: "Net sales by market",
         score: 0.016,
         summary: "Which market sells the most?",
+        strong: true,
         opens: { split: "orders.country", key: "table.orders.channel.by" },
         page: { path: "sales/week", title: "Weekly sales" },
         aliases: [],
@@ -554,4 +555,28 @@ it("lists a chart or table under On your pages, above reports, and opens its pag
     "/pages/sales/week?table.orders.channel.by=orders.country#block=0.1-0123456789ab",
   );
   expect(text()).not.toContain("No strong match");
+});
+
+it("keeps saying there is no strong match above a chart that shares little", async () => {
+  await open({
+    ...answer,
+    truncated: false,
+    anchors: [
+      {
+        kind: "block",
+        id: "block:sales/week/0.1-0123456789ab",
+        name: "Net sales by market",
+        score: 0.016,
+        summary: "Which market sells the most?",
+        strong: false,
+        page: { path: "sales/week", title: "Weekly sales" },
+        aliases: [],
+        from_template: false,
+      },
+    ],
+  });
+  await tick();
+  expect(groups()).toEqual(["On your pages1"]);
+  expect(text()).toContain("No strong match");
+  expect(text()).toContain("Net sales by market");
 });

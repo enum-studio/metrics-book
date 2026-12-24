@@ -485,3 +485,25 @@ describe("blocks among other kinds", () => {
     expect(await found(["block", "metric"])).toBe(2);
   });
 });
+
+describe("a block that shares little with the question", () => {
+  it("is found, and is not a strong match", async () => {
+    const page = blockPage("sales/week", "Weekly sales", [
+      { blocks: [block(fixture.sales, "Sales by week", "How did we do?")] },
+    ]);
+    const strong = async (query: string) => {
+      const { anchors } = await searching([page]).search(reader(["viewer"]), {
+        query,
+        kinds: ["block"],
+      });
+      return anchors.map((hit) => hit.strong);
+    };
+    // One word of six.
+    expect(await strong("zephyr margin of ferries near harbour sales")).toEqual(
+      [false],
+    );
+    expect(await strong("sales by week")).toEqual([true]);
+    // Both of two, or it is not the same question.
+    expect(await strong("sales harbours")).toEqual([false]);
+  });
+});

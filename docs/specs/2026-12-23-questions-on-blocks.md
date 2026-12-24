@@ -233,6 +233,9 @@ not know exists.
 - **The query must not hide a good match.** Pages count only when they hold half of
   the asked words. Blocks are ranked without that rule and cut by `limit`, because
   in the trial the right block often shared one word with the question.
+- **A weak block is not an answer.** A block hit says whether it is `strong`: it
+  holds at least half of the asked words, as a page must to be found. The app
+  says there is no strong match above blocks that are not.
 - **Blocks do not crowd out the rest.** At most 5 come back, and at most 2 from
   one page, unless the caller asks for blocks alone: with `kinds=block` only
   `limit` applies. The app's search names every kind, so it is capped too.
