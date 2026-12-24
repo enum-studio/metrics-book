@@ -10,6 +10,26 @@ const plainDate = (text: string) => {
   return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(text);
 };
 
+/** A decimal's value as written one way, or null where `text` is no decimal. */
+const decimal = (text: string): string | null => {
+  const found = /^\s*([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?\s*$/iu.exec(text);
+  if (found === null) return null;
+  const [, sign = "", whole = "", fraction = "", power = "0"] = found;
+  if (whole + fraction === "") return null;
+  const digits = (whole + fraction).replace(/^0+/u, "");
+  const kept = digits.replace(/0+$/u, "");
+  if (kept === "") return "0";
+  const exponent =
+    Number(power) - fraction.length + digits.length - kept.length;
+  return `${sign === "-" ? "-" : ""}${kept}e${String(exponent)}`;
+};
+
+/** Whether the number posted for `text` is the one it says, and no rounding of it. */
+const exactNumber = (text: string) => {
+  const written = decimal(text);
+  return written !== null && written === decimal(String(Number(text)));
+};
+
 /**
  * What an app action's panel starts with from a row, by `fill` of its table
  * (D5): the text of each field it names a column for, as the row holds it. A
@@ -55,7 +75,7 @@ export function rowFill({
       const takes =
         text !== "" &&
         field.type !== "bool" &&
-        (field.type !== "number" || Number.isFinite(Number(text))) &&
+        (field.type !== "number" || exactNumber(text)) &&
         (field.type !== "choice" || field.options?.includes(text) === true) &&
         (field.type !== "date" || plainDate(text));
       return takes ? [[field.name, text]] : [];
@@ -63,8 +83,14 @@ export function rowFill({
   );
 }
 
-/** Whether the page knows of a data load after `at`, both as instants. */
+/**
+ * Whether the page knows of a data load or a rebuild after `at`, both as
+ * instants: a rebuild changes numbers with no new load. `transformed_at` is the
+ * oldest build behind the page's metrics, so it says every one was rebuilt.
+ */
 export const loadedSince = (freshness: Page["data_freshness"], at: number) =>
-  freshness?.inputs.some(
-    ({ loaded_at }) => loaded_at !== null && Date.parse(loaded_at) > at,
-  ) ?? false;
+  freshness !== undefined &&
+  [
+    freshness.transformed_at,
+    ...freshness.inputs.map(({ loaded_at }) => loaded_at),
+  ].some((time) => time !== null && Date.parse(time) > at);

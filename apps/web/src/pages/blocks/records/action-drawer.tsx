@@ -62,7 +62,7 @@ export function ActionDrawer({
   appVersion?: string | undefined;
   /** What fields start with from a table's row; the person may change each. */
   filled?: Readonly<Record<string, string>>;
-  /** When the row was read, where data has loaded since. */
+  /** When the row was read, where data has loaded or been rebuilt since. */
   filledAsOf?: number | undefined;
 }) {
   const client = useQueryClient();

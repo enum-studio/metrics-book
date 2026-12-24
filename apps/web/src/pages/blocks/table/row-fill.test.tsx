@@ -189,6 +189,18 @@ it.each([
   else expect(text).not.toContain("Filled from the row");
 });
 
+it("says so after a rebuild with no new load", async () => {
+  const { client, page } = await show({ loadedAt: BEFORE });
+  act(() => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...page,
+      data_freshness: { ...fresh(BEFORE), transformed_at: AFTER },
+    });
+  });
+  await open();
+  expect(panel().textContent).toContain("Filled from the row, as of");
+});
+
 it("says so once a load lands while the panel is open", async () => {
   const { client, page } = await show({ loadedAt: BEFORE });
   await open();
@@ -212,6 +224,16 @@ it.each([
   ["no such day", { type: "date" }, "2026-02-30", undefined],
   ["a number held as text", { type: "number" }, "12.50", "12.50"],
   ["words for a number", { type: "number" }, "many", undefined],
+  ["a number with zeros to spare", { type: "number" }, "1200.00", "1200.00"],
+  ["an exponent of the same value", { type: "number" }, "1.25e3", "1.25e3"],
+  ["a 19 digit id", { type: "number" }, "1234567890123456789", undefined],
+  [
+    "more digits than fit",
+    { type: "number" },
+    "0.12345678901234567",
+    undefined,
+  ],
+  ["a number written in hex", { type: "number" }, "0x10", undefined],
   ["no value", { type: "text" }, null, undefined],
   ["an empty text", { type: "text" }, "", undefined],
   ["a yes or no field", { type: "bool" }, true, undefined],
