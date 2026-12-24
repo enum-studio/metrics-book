@@ -1403,8 +1403,8 @@ file and grants no read or write operation.
   connection, a handler or an app), and any action it holds no declaration for. For a delete the
   shell gets `confirm` from its own dry run before that one dialog, and sends it
   only after a yes to a dialog that said it deletes. It asks a second time, in the
-  api's own words of what goes, only where nothing had said so and the api refused
-  the send. A script cannot supply `confirm` (the host builds the body from the
+  api's own words of what goes, only where nothing had said so, or the
+  confirmation it held no longer matches, and the api refused the send. A script cannot supply `confirm` (the host builds the body from the
   fields alone). A connection or app action posts the script's
   values to an origin outside the project, the one way out of a frame whose
   `connect-src` is closed, so it is always asked about. A page names each

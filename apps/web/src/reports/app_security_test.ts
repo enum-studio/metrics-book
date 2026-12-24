@@ -282,9 +282,9 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     const never = await dialog.textContent();
     expect(never).toContain("You may not use Flag product on this row.");
     expect(never).not.toContain("Broken");
-    expect(
-      await dialog.getByRole("button", { name: "Confirm" }).isDisabled(),
-    ).toBe(true);
+    expect(await dialog.getByRole("button", { name: "Confirm" }).count()).toBe(
+      0,
+    );
     await dialog.locator("button[data-first]", { hasText: "Close" }).click();
     await heard(
       "app confirm disabled: true",

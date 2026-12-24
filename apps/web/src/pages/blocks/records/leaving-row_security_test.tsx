@@ -515,7 +515,7 @@ it("heads the panel with the row's name, its key below, and confirms that name",
   await until(() => {
     expect(title()?.textContent).toBe("Hold · Red mug");
   });
-  expect(under()).toBe("P-1 · Goes to Example Shop");
+  expect(under()).toBe("P-1 · Goes to Shop");
   // Nothing of the row leaves, so nothing says so.
   expect(place()).toBe("");
   await press();
@@ -564,7 +564,7 @@ it("keeps a name that reads as a key apart from the key", async () => {
   await until(() => {
     expect(title()?.textContent).toBe("Hold · P-2 <U+202E>(P-3)");
   });
-  expect(under()).toBe("P-1 · Goes to Example Shop");
+  expect(under()).toBe("P-1 · Goes to Shop");
   expect(title()?.querySelector("bdi")?.textContent).toBe("P-2 <U+202E>(P-3)");
 });
 
@@ -575,7 +575,7 @@ it("says that a name is hidden, beside the key alone", async () => {
     expect(title()?.textContent).toBe("Hold · P-1 name hidden from you");
   });
   // The title has the key, so it is not said again.
-  expect(under()).toBe("Goes to Example Shop");
+  expect(under()).toBe("Goes to Shop");
 });
 
 it("asks nothing of a row the person may not see", async () => {
