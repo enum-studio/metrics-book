@@ -97,6 +97,7 @@ def test_every_schema_is_a_valid_json_schema() -> None:
         "domains.schema.json",
         "goals.schema.json",
         "labels.schema.json",
+        "layout.schema.json",
         "page.schema.json",
         "palette.schema.json",
         "people.schema.json",
