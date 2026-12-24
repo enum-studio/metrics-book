@@ -99,7 +99,10 @@ export function shown(order: Order, now: number) {
     version: order.change,
   };
 }
-export type Shown = ReturnType<typeof shown>;
+export type Shown = ReturnType<typeof shown> & {
+  /** A sample, which a guest of an open demo may only look at. */
+  read_only?: true;
+};
 
 /**
  * What a person confirms before an order is sent, as the fields of the action

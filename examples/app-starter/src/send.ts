@@ -3,7 +3,7 @@ import type { OperationCall } from "@metrics-book/app/server";
 import { productOf } from "./catalog.ts";
 import { cents } from "./money.ts";
 import { sendFields, shown, today, type Order, type Shown } from "./orders.ts";
-import type { Answer, Store } from "./store.ts";
+import type { Answer, Orders } from "./store.ts";
 import {
   isNumber,
   type SupplierClient,
@@ -68,7 +68,7 @@ export function follow(order: Order, said: SupplierOrder): boolean {
 }
 
 export function receive(
-  store: Store,
+  store: Orders,
   { key, person }: OperationCall,
   now: number,
 ): Answer {
@@ -105,7 +105,7 @@ export function receive(
  * says that nobody can tell (packages/app/README.md).
  */
 export async function send(
-  store: Store,
+  store: Orders,
   supplier: SupplierClient | undefined,
   { id, key, person, fields }: OperationCall,
   now: () => number,
@@ -218,7 +218,7 @@ export async function send(
  * found out is not of the last send. Gives why nothing was done, or nothing.
  */
 export function checked(
-  store: Store,
+  store: Orders,
   key: string,
   said: unknown,
   by: string,

@@ -134,7 +134,8 @@ COPY examples/app-starter/project/actions/app_starter_receive_order.yml \
   examples/app-starter/project/actions/
 COPY examples/app-starter/project/apps/app_starter.yml examples/app-starter/project/apps/
 COPY examples/app-starter/src/app.test.ts examples/app-starter/src/app.ts examples/app-starter/src/catalog.ts \
-  examples/app-starter/src/config.ts examples/app-starter/src/dev.ts examples/app-starter/src/index.html \
+  examples/app-starter/src/config.ts examples/app-starter/src/demo.ts examples/app-starter/src/dev.ts \
+  examples/app-starter/src/guests.ts examples/app-starter/src/index.html \
   examples/app-starter/src/money.ts examples/app-starter/src/node.ts examples/app-starter/src/orders.ts \
   examples/app-starter/src/page-checked.ts examples/app-starter/src/page-dom.ts \
   examples/app-starter/src/page-draft.ts examples/app-starter/src/page-list.ts \

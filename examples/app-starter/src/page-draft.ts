@@ -5,26 +5,35 @@
 import { CURRENCY, type Product, type Supplier } from "./catalog.ts";
 import { cents, decimal } from "./money.ts";
 import { checkedBox } from "./page-checked.ts";
-import { amount, back, el, history, totalBox, type Page } from "./page-dom.ts";
+import {
+  amount,
+  back,
+  el,
+  history,
+  PRETEND,
+  totalBox,
+  type Page,
+} from "./page-dom.ts";
 import type { Shown } from "./orders.ts";
 
 export type Catalog = {
   suppliers: Supplier[];
   pretend: boolean;
+  /** The reader is a guest of an open demo, who types no text. */
+  guest: boolean;
   today: string;
 };
 /** How long after the last change a draft is saved. */
 const SAVE_MS = 500;
 const DEFAULT_DAYS = 28;
-const PRETEND =
-  "A pretend supplier for trying this out. Nothing real is ordered.";
 
 export function drawDraft(
   page: Page,
   screen: HTMLElement,
   catalog: Catalog,
   order: Shown | undefined,
-  send: (order: Shown, button: HTMLButtonElement) => void,
+  /** Left out where the person may only draft. */
+  send: ((order: Shown, button: HTMLButtonElement) => void) | undefined,
 ) {
   const lang = page.lang();
   let saved = order;
@@ -274,7 +283,7 @@ export function drawDraft(
     void (async () => {
       if (dirty) await save();
       else await saving;
-      if (!dirty && !stale && saved) send(saved, button);
+      if (!dirty && !stale && saved) send?.(saved, button);
     })();
   });
   for (const field of [select, wanted, note, rows])
@@ -335,7 +344,7 @@ export function drawDraft(
         { class: "actions" },
         catalog.pretend && el("p", { class: "bar-note small" }, PRETEND),
         sum,
-        button,
+        send && button,
       ),
     ),
     order?.unsure
@@ -382,11 +391,12 @@ export function drawDraft(
         { class: "side" },
         order?.unsure && page.mayEdit && checkedBox(page, order),
         totals,
-        el(
-          "section",
-          { class: "mb-card" },
-          field("note", "Note to the supplier", note),
-        ),
+        !catalog.guest &&
+          el(
+            "section",
+            { class: "mb-card" },
+            field("note", "Note to the supplier", note),
+          ),
         (order?.events.length ?? 0) > 0 &&
           el(
             "section",

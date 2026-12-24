@@ -1,0 +1,19 @@
+# What a visitor of the public demo holds in the Orders app: to see orders and to
+# make one, each only while the app's file says `guests: true` of it. The app
+# itself keeps one guest's orders from another. See app_guest.yaml.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: app_permission
+  version: guest
+  rules:
+    - actions: [hold]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(P.attr.principal_kind) && P.attr.principal_kind == "anonymous"
+              - expr: has(R.attr.app) && R.attr.app == "app_starter"
+              - expr: has(R.attr.permission) && R.attr.permission in ["see_orders", "edit_orders"]
+              - expr: has(R.attr.guests) && R.attr.guests == true

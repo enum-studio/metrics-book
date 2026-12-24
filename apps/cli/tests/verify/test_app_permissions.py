@@ -198,6 +198,20 @@ def test_words_marks_and_unmask_of_a_permission_are_listed(project: Project) -> 
     ) in permission_lines(report)
 
 
+def test_a_permission_opened_to_visitors_is_listed(project: Project) -> None:
+    project.app(SEE)
+    before = project.commit()
+    project.app(SEE.replace("roles:", "guests: true, roles:"))
+
+    lines = permission_lines(permission_changes(before, project.commit()))
+
+    assert (
+        "  See purchase orders (Purchasing, open to visitors of the demo), held by "
+        "viewer: now open to visitors of the demo without a sign-in "
+        "[purchasing.see_orders]"
+    ) in lines
+
+
 @pytest.mark.parametrize("unread", ["earlier", "later"])
 def test_a_file_that_does_not_read_is_never_reported_as_unchanged(
     project: Project, unread: str

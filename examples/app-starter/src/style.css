@@ -94,6 +94,9 @@ b {
 }
 
 /* Open, Received, All */
+.pretend {
+  margin: calc(-1 * var(--mb-space-3)) 0 var(--mb-space-4);
+}
 .tabs {
   margin-bottom: var(--mb-space-3);
   padding: 0;

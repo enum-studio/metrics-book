@@ -93,6 +93,8 @@ export function pill(order: Pick<Shown, "state" | "late" | "unsure">) {
   return el("span", { class: "mb-status", "data-status": status }, text);
 }
 
+export const PRETEND = "Pretend supplier. Nothing real is ordered.";
+
 const HAPPENED = {
   sent: "Sent",
   confirmed: "Confirmed",

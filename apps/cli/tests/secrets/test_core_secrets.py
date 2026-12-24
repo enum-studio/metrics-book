@@ -107,6 +107,7 @@ NOT_SECRETS = {
     "SPA_DIR": "the folder the api serves the SPA from, set in the image",
     "MB_ALERT_PREVIEW_QUERY_MULTIPLE": "how many query limits alert previews may read",
     "MB_APP_TOKENS_PER_MINUTE": "how many tokens a person's apps may ask for",
+    "MB_APP_GUEST_TOKENS_PER_MINUTE": "how many tokens a demo's guests may ask for",
     "MB_RECORD_READS_PER_MINUTE": "how many record reads a person's browser may make",
     "MB_APP_READS_PER_MINUTE": "how many reads one app may make for one person",
     "MB_APP_READ_KEYS": "how many keys one read of an app may name",

@@ -487,14 +487,22 @@ export function navObject(given: NavInput): NavObject {
     ? { ...given, open: {}, counts: {} }
     : given;
   // The api already leaves apps out for anyone but a person on their own
-  // account, so a person or a view not yet read hides none.
+  // account, so a person or a view not yet read hides none. An open demo's
+  // visitor keeps those it lists for a guest.
+  const forGuests = new Set(
+    input.shell?.apps?.flatMap(({ name, guest }) => (guest ? [name] : [])),
+  );
   const own = (input.person ?? "person") === "person" && input.viewing !== true;
   // App entries leave before anything counts a group's pages or teams.
   const shell = input.shell && {
     ...input.shell,
     groups: input.shell.groups.map((group) => ({
       ...group,
-      pages: own ? group.pages : pagesOf(group.pages),
+      pages: own
+        ? group.pages
+        : group.pages.filter(
+            (page) => !isAppEntry(page) || forGuests.has(page.app),
+          ),
     })),
   };
   const ui = uiOf(shell);

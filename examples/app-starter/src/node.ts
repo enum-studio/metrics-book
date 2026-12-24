@@ -1,4 +1,8 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 
 /**
  * The longest body a request may send, in bytes. A longer one is refused with
@@ -55,4 +59,23 @@ export function nodeListener(
       outgoing.writeHead(400).end();
     });
   };
+}
+
+/** Serves an app at PORT, on this machine alone until HOST says otherwise. */
+export function serve(
+  app: (request: Request) => Promise<Response>,
+  { origin, stack }: { origin: string; stack: string },
+) {
+  const port = Number(process.env.PORT ?? 5174);
+  // Such as 0.0.0.0 in a container.
+  const host = process.env.HOST ?? "127.0.0.1";
+  // A slow sender is cut off, and no more than this many are served at a time.
+  const server = createServer(
+    { requestTimeout: 20_000, headersTimeout: 10_000 },
+    nodeListener(app, origin),
+  );
+  server.maxConnections = 200;
+  server.listen(port, host, () => {
+    console.log(`${origin} for ${stack}, on ${host}:${String(port)}`);
+  });
 }

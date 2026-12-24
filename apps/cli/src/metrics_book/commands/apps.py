@@ -129,7 +129,11 @@ def _served(root: Path) -> bool:
 def _permission_line(name: str, permission: dict[str, Any]) -> str:
     marks = [
         word
-        for key, word in (("writes", "changes something"), ("sensitive", "sensitive"))
+        for key, word in (
+            ("writes", "changes something"),
+            ("sensitive", "sensitive"),
+            ("guests", "open to visitors of the demo"),
+        )
         if permission.get(key) is True
     ]
     holders = ", ".join(permission["roles"]) or "nobody"

@@ -27,7 +27,7 @@ export async function handle(request: Request): Promise<Response> {
 }
 ```
 
-Call both on every request that reads or changes something. `person` takes a web `Request` or a Node `IncomingMessage`. It returns `id`, `email`, `name`, `permissions`, `attributes` and `visit`.
+Call both on every request that reads or changes something. `person` takes a web `Request` or a Node `IncomingMessage`. It returns `id`, `email`, `name`, `permissions`, `attributes` and `visit`, and `guest` for [a visitor of an open demo](#guests-of-an-open-demo).
 
 A refusal is JSON with one shape: `{"error", "message", "permission"}`, the last one only for `missing_permission`.
 
@@ -36,6 +36,10 @@ A refusal is JSON with one shape: `{"error", "message", "permission"}`, the last
 | `invalid_token` | 401 | No token, or one that is wrong or old. With a session also a change that names another `Origin` or none |
 | `missing_permission` | 403 | The person does not hold `permission` |
 | `keys_unavailable` | 503 | The public keys of Metrics Book cannot be read. Nobody is let in, and the keys are asked for again after 5 seconds |
+
+### Guests of an open demo
+
+In an open demo of Metrics Book a visitor has no sign-in. `person` refuses them, unless you make it with `guests: true` and a permission in the app's file says `guests: true` too. A guest has `guest: true`, no email address, the name "Guest" and an id such as `guest:3f0e...` that lasts a day. It never has the id of a person. Keep what a guest makes for that id alone, let it end, and count what they may write. A guest has no session, part, read or work. The [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter#guests-of-an-open-demo) does all of it.
 
 ### Keep the person signed in
 

@@ -23,7 +23,7 @@ export function drawOrder(
     "Receive order",
   );
   button.addEventListener("click", () => receive(button));
-  const may = page.mayEdit && order.state !== "received";
+  const may = page.mayEdit && !order.read_only && order.state !== "received";
   const line = (each: Shown["lines"][number]) =>
     el(
       "li",

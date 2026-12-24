@@ -1334,3 +1334,26 @@ def test_a_project_below_the_repository_is_told_its_codeowners_is_not_read(
     assert finding["value"] == "project/"
     assert finding["severity"] == "warning"
     assert "repository's own CODEOWNERS" in str(finding["suggestion"])
+
+
+def test_guests_stand_only_in_the_public_demo(root: Path) -> None:
+    opened = set_at("permissions", "see_orders", "guests", value=True)
+    declare(root, opened)
+
+    [finding] = app_file_findings(root)
+    assert (finding["code"], finding["field"], finding["value"]) == (
+        codes.APPS_GUESTS_CLOSED,
+        "permissions.see_orders.guests",
+        "true",
+    )
+    assert "access/anonymous.yml" in str(finding["rule"])
+    assert "Remove guests: true" in str(finding["suggestion"])
+    with pytest.raises(RefusalError) as refused:
+        page_catalog_json(root)
+    assert [each.code for each in refused.value.refusals] == [codes.APPS_GUESTS_CLOSED]
+
+    # Said as false it opens nothing, and no other word is one.
+    declare(root, set_at("permissions", "see_orders", "guests", value=False))
+    assert app_file_findings(root) == []
+    declare(root, set_at("permissions", "see_orders", "guests", value="yes"))
+    assert [f["code"] for f in app_file_findings(root)] != []

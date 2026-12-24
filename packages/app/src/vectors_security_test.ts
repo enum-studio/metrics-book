@@ -124,6 +124,59 @@ const signedNow = (claims: Record<string, unknown>) => {
     .join(".");
   return `${text}.${sign(null, Buffer.from(text), extra.privateKey).toString("base64url")}`;
 };
+const GUEST = {
+  use: "guest",
+  sub: "guest:3f0e6f43-1f3f-4a57-9d2c-0d7a3c1d5b11",
+  email: "",
+  name: "Guest",
+  permissions: ["see_orders"],
+  attributes: {},
+};
+it("refuses a guest of an open demo to an app that does not say it takes any", async () => {
+  const guest = carrying(signedNow(GUEST));
+  const refused = await refusal(check().person(guest));
+  expect(refused.body.error).toBe("invalid_token");
+  // An app that is told of guests knows one from a person.
+  const open = metricsBook({
+    stack: file.stack,
+    origin: file.origin,
+    keys,
+    guests: true,
+  });
+  const who = await open.person(guest);
+  expect(who).toMatchObject({ id: GUEST.sub, guest: true, email: "" });
+  need(who, "see_orders");
+  expect(() => {
+    need(who, "edit_orders");
+  }).toThrow(Refused);
+  expect(await open.person(carrying(signedNow({})))).not.toHaveProperty(
+    "guest",
+  );
+  // Neither kind passes as the other.
+  await refusal(open.person(carrying(signedNow({ ...GUEST, use: "app" }))));
+  await refusal(open.person(carrying(signedNow({ use: "guest" }))));
+  // No part and no session, in the header or as the cookie.
+  await refusal(open.part(guest, "on_order"));
+  const session = await open.session(
+    new Request(`${file.origin}/metrics-book/session`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${signedNow(GUEST)}`,
+        Origin: file.origin,
+      },
+    }),
+  );
+  expect(session.status).toBe(401);
+  expect(session.headers.get("set-cookie")).toBeNull();
+  await refusal(
+    open.person(
+      new Request(file.origin, {
+        headers: { Cookie: `__Host-mb_app=${signedNow(GUEST)}` },
+      }),
+    ),
+  );
+});
+
 it("lets a token outlive itself by 30 seconds and no more", async () => {
   const { person } = check();
   await expect(
