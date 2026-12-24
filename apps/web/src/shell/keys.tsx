@@ -50,11 +50,11 @@ export function modalOpen() {
   );
 }
 
-/** Keys pressed inside an open popover panel or any dialog belong to it, not to the page. */
+/** Keys pressed inside an open popover panel or dialog belong to it, not to the page. */
 export function inPanel(target: EventTarget | null) {
   return (
     target instanceof Element &&
-    target.closest('.pop, [role="dialog"], dialog') !== null
+    target.closest('.pop, [role="dialog"], dialog[open]') !== null
   );
 }
 

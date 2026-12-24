@@ -558,13 +558,14 @@ it("keeps a phone's buttons in one box at the strip's end, and opens them in a s
   expect(document.activeElement).toBe(more);
 });
 
-it("draws no box of its own around the buttons on a wide window", async () => {
+it("draws the same boxes around the buttons on a wide window, shut", async () => {
   await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
       exports: ["pdf"],
     });
   });
-  expect(bar().querySelector(".filter-actions")).not.toBeNull();
-  expect(bar().querySelector("[data-strip-end]")).toBeNull();
+  // One tree at every width, so a window that crosses 640 loses nothing.
+  expect(bar().querySelector("[data-strip-menu] .filter-actions")).toBeTruthy();
+  expect(bar().querySelector("dialog")?.open).toBe(false);
 });

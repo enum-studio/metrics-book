@@ -1,5 +1,10 @@
 // @vitest-environment node
-import { chromium, type Browser, type Page } from "@playwright/test";
+import {
+  chromium,
+  type Browser,
+  type Page,
+  type Route,
+} from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sampleLook } from "../shell/test-palettes";
 import { startTestVite } from "../test-vite-server";
@@ -7,24 +12,30 @@ import { startTestVite } from "../test-vite-server";
 // The buttons at the right edge of a phone's filter strip (filter-bar.tsx,
 // StripEnd), on the page filter-chips.fixture.tsx draws. Its box holds two,
 // alert and export: one is left by hiding the alert, four by adding two.
+// `?hide=` hides from the first draw on.
 const path = "/filter-actions-test";
 
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
 let browser: Browser | undefined;
 
 beforeAll(async () => {
-  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${sampleLook()}</head>
+  const look = sampleLook();
+  const html = (
+    hide: string,
+  ) => `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${look}<style>${hide} { display: none !important }</style></head>
 <body><div id="root"></div><script type="module" src="/src/pages/filter-chips.fixture.tsx"></script></body></html>`;
   vite = await startTestVite({
     name: "filter-actions-test",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        if (new URL(request.url ?? "/", "http://localhost").pathname !== path) {
+        const url = new URL(request.url ?? "/", "http://localhost");
+        if (url.pathname !== path) {
           next();
           return;
         }
         response.setHeader("content-type", "text/html");
-        void server.transformIndexHtml(path, html).then((page) => {
+        const hide = url.searchParams.get("hide") ?? "[data-nothing]";
+        void server.transformIndexHtml(path, html(hide)).then((page) => {
           response.end(page);
         }, next);
       });
@@ -37,14 +48,31 @@ afterAll(async () => {
   await vite?.close();
 });
 
-async function open(width: number): Promise<Page> {
+const ALERT = "[data-metric-alert-action]";
+
+async function open(
+  width: number,
+  {
+    hide,
+    exporting,
+  }: { hide?: string; exporting?: (route: Route) => void } = {},
+): Promise<Page> {
   if (!browser || !vite) throw new Error("No browser");
   const page = await browser.newPage({
     viewport: { width, height: 800 },
     reducedMotion: "reduce",
   });
-  await page.goto(`${vite.origin}${path}?theme=light&row=plain`);
-  await page.locator('[data-mb-chip="dimension"]').nth(1).waitFor();
+  if (exporting)
+    await page.route("**/api/v1/pages/**/export", (route) => {
+      exporting(route);
+    });
+  const hidden = hide === undefined ? "" : `&hide=${encodeURIComponent(hide)}`;
+  await page.goto(`${vite.origin}${path}?theme=light&row=plain${hidden}`);
+  // Attached: a case hides chips.
+  await page
+    .locator('[data-mb-chip="dimension"]')
+    .nth(1)
+    .waitFor({ state: "attached" });
   await page.locator("[data-strip-end] [data-export-menu]").waitFor({
     state: "attached",
   });
@@ -97,19 +125,37 @@ async function tabbed(page: Page, presses: number) {
   const names: string[] = [];
   for (let press = 0; press < presses; press += 1) {
     await page.keyboard.press("Tab");
-    names.push(
-      await page.evaluate(() => {
-        const at = document.activeElement;
-        return (
-          at?.getAttribute("aria-label") ?? at?.textContent.trim() ?? "nothing"
-        );
-      }),
-    );
+    names.push(await focused(page));
   }
   return names;
 }
 
 const THIRD = `<button type="button" class="mb-button"><span class="button-words">Third</span></button><button type="button" class="mb-button"><span class="button-words">Fourth</span></button>`;
+
+/** Waits for what follows a resize observer or a resize. */
+const settled = (page: Page) =>
+  page.evaluate(async () => {
+    for (let frame = 0; frame < 4; frame += 1)
+      await new Promise(requestAnimationFrame);
+  });
+
+/** The focused element's name. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const at = document.activeElement;
+    return (
+      at?.getAttribute("aria-label") ?? at?.textContent.trim() ?? "nothing"
+    );
+  });
+
+const addButtons = async (page: Page) => {
+  await page.evaluate((third) => {
+    document
+      .querySelector("[data-strip-end] .filter-actions")
+      ?.insertAdjacentHTML("beforeend", third);
+  }, THIRD);
+  await settled(page);
+};
 
 const CASES = [
   { buttons: "one", names: ["Export"], folded: false },
@@ -127,12 +173,8 @@ it.each(
 )(
   "keeps $buttons buttons at the edge of a $width strip, with a chip and a half beside them",
   async ({ width, buttons, names, folded }) => {
-    const page = await open(width);
+    const page = await open(width, buttons === "one" ? { hide: ALERT } : {});
     try {
-      if (buttons === "one")
-        await page.addStyleTag({
-          content: "[data-metric-alert-action] { display: none }",
-        });
       if (buttons === "four" || buttons === "worded")
         await page.evaluate(
           ([buttons, third]) => {
@@ -189,13 +231,199 @@ it.each(
   60_000,
 );
 
-it("draws no box of its own for the buttons from 640", async () => {
+const ALONE = "[data-views], .page-filters > [data-fresh]";
+it.each(
+  [375, 639].flatMap((width) => [
+    {
+      width,
+      chips: "one",
+      hide: `.page-filters > [data-mb-chip] ~ [data-mb-chip], ${ALONE}`,
+    },
+    { width, chips: "no", hide: `.page-filters > [data-mb-chip], ${ALONE}` },
+  ]),
+)(
+  "keeps the buttons at the right edge of a $width strip with $chips chip",
+  async ({ width, hide }) => {
+    const page = await open(width, { hide });
+    try {
+      await settled(page);
+      const short = await page.evaluate(
+        () =>
+          innerWidth -
+          (document.querySelector("[data-strip-end]")?.getBoundingClientRect()
+            .right ?? 0),
+      );
+      expect(short).toBeCloseTo(0, 0);
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+const EXPORTS = [
+  {
+    state: "pending",
+    role: "status",
+    text: "Preparing PDF",
+    // Never answered.
+    exporting: () => undefined,
+  },
+  {
+    state: "refused",
+    role: "alert",
+    text: "answered 422",
+    exporting: (route: Route) => {
+      void route.fulfill({
+        status: 422,
+        contentType: "application/json",
+        body: "{}",
+      });
+    },
+  },
+] as const;
+
+it.each(
+  EXPORTS.flatMap((each) =>
+    [false, true].map((folded) => ({ ...each, folded })),
+  ),
+)(
+  "shows a $state export over a 375 strip (folded: $folded)",
+  async ({ role, text, exporting, folded }) => {
+    const page = await open(375, {
+      exporting,
+      ...(!folded && { hide: ALERT }),
+    });
+    try {
+      const more = page.getByRole("button", { name: "More actions" });
+      if (folded) {
+        await addButtons(page);
+        await more.click();
+      }
+      await page
+        .locator("[data-strip-end]")
+        .getByRole("button", { name: "Export" })
+        .click();
+      await page.getByRole("button", { name: "PDF" }).click();
+      const said = page.getByRole(role).filter({ hasText: text });
+      await said.waitFor();
+      if (folded) {
+        await page.keyboard.press("Escape");
+        await page
+          .getByRole("dialog", { name: "Actions" })
+          .waitFor({ state: "hidden" });
+      }
+      await settled(page);
+      // The line took no width from the chips and folded nothing.
+      expect(await more.isVisible()).toBe(folded);
+      expect(await focused(page)).toBe(folded ? "More actions" : "Export");
+      expect(await said.isVisible()).toBe(true);
+      // Nothing lies over it, and the strip does not fade it away.
+      expect(
+        await said.evaluate((line) => {
+          const box = line.getBoundingClientRect();
+          return line.contains(
+            document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            ),
+          );
+        }),
+      ).toBe(true);
+      expect(
+        await page
+          .locator(".page-controls")
+          .evaluate((strip) => getComputedStyle(strip).maskImage),
+      ).toBe("none");
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+it("moves the focus with the buttons into the one button and out of it", async () => {
+  const page = await open(375, { hide: ALERT });
+  try {
+    await page.getByRole("button", { name: "Export" }).focus();
+    await addButtons(page);
+    expect(await focused(page)).toBe("More actions");
+    await page.evaluate(() => {
+      for (const each of document.querySelectorAll(
+        "[data-strip-end] .filter-actions > button",
+      ))
+        each.remove();
+    });
+    await settled(page);
+    expect(await focused(page)).toBe("Export");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("keeps a pending export when the window crosses 640 and back", async () => {
+  const page = await open(375, { exporting: () => undefined, hide: ALERT });
+  try {
+    await page
+      .locator("[data-strip-end]")
+      .getByRole("button", { name: "Export" })
+      .click();
+    await page.getByRole("button", { name: "PDF" }).click();
+    const said = page.getByRole("status").filter({ hasText: "Preparing PDF" });
+    await said.waitFor();
+    for (const width of [800, 375]) {
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+      expect(await said.isVisible(), String(width)).toBe(true);
+    }
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it.each([640, 800, 1280])(
+  "closes the sheet when the window grows to %i",
+  async (width) => {
+    const page = await open(375);
+    try {
+      await addButtons(page);
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.setViewportSize({ width, height: 800 });
+      await expect.poll(() => page.locator("dialog[open]").count()).toBe(0);
+      await settled(page);
+      expect(await focused(page)).toBe("Set up alert");
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+it("focuses the first button when the window grows past a focused More button", async () => {
+  const page = await open(375);
+  try {
+    await addButtons(page);
+    await page.getByRole("button", { name: "More actions" }).focus();
+    await page.setViewportSize({ width: 800, height: 800 });
+    await expect.poll(() => focused(page)).toBe("Set up alert");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("draws no box of its own around the buttons from 640", async () => {
   if (!browser || !vite) throw new Error("No browser");
   const page = await browser.newPage({ viewport: { width: 768, height: 900 } });
   try {
     await page.goto(`${vite.origin}${path}?theme=light&row=plain`);
     await page.locator(".filter-actions [data-export-menu]").waitFor();
-    expect(await page.locator("[data-strip-end]").count()).toBe(0);
+    for (const box of ["[data-strip-end]", "[data-strip-menu]"])
+      expect(
+        await page
+          .locator(box)
+          .evaluate((element) => getComputedStyle(element).display),
+      ).toBe("contents");
+    expect(await page.locator("[data-strip-more]").isVisible()).toBe(false);
   } finally {
     await page.close();
   }

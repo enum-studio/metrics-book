@@ -43,7 +43,6 @@ import {
   type PageFilters,
   type ShellFilter,
 } from "./filters";
-import { useLayoutWidth } from "./layout/width";
 import { NarrowedLine } from "./narrowed-line";
 import {
   asHeld,
@@ -905,11 +904,31 @@ function ClearFiltersButton({
   );
 }
 
+/** Where the buttons end a sideways strip, as dashboard.css has it. */
+const onPhone = () =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(width < 640px)").matches;
+
+/** Focuses the first button that takes it: Save is not drawn where the top bar has it. */
+function focusFirst(within: Element | null) {
+  for (const each of within?.querySelectorAll<HTMLElement>(
+    "[data-strip-items] :is(button:not(:disabled), a[href])",
+  ) ?? []) {
+    each.focus({ preventScroll: true });
+    if (document.activeElement === each) break;
+  }
+}
+
 /**
  * Folds the buttons at a phone strip's end into one where they would not leave
  * the first chip and half of the next in view, and one button is narrower.
  */
 function foldToFit(end: HTMLElement, strip: Element, bar: Element) {
+  const more = end.querySelector<HTMLElement>("[data-strip-more]");
+  if (!onPhone()) {
+    end.removeAttribute("data-folded");
+    return;
+  }
   // A list open under one of the buttons widens them for as long as it shows.
   if (
     !end.hasAttribute("data-folded") &&
@@ -931,21 +950,28 @@ function foldToFit(end: HTMLElement, strip: Element, bar: Element) {
     end.setAttribute("data-folded", "");
     if (width(end) >= whole) end.removeAttribute("data-folded");
   }
-  if (held instanceof HTMLElement && end.contains(held))
-    held.focus({ preventScroll: true });
+  if (!(held instanceof HTMLElement) || !end.contains(held)) return;
+  // The focus follows the buttons into the one button and out of it.
+  if (held === more && !end.hasAttribute("data-folded")) focusFirst(end);
+  else if (getComputedStyle(held).visibility === "hidden")
+    more?.focus({ preventScroll: true });
+  else held.focus({ preventScroll: true });
 }
 
 /**
  * The page's buttons at the end of a phone's strip, which stay there while the
  * chips scroll beneath them. Folded, one button opens them as a bottom sheet:
  * the same buttons, never drawn again, so what one holds, such as a file being
- * made, stays.
+ * made, stays. That holds across widths too: from 640 the boxes drawn here are
+ * `display: contents` (dashboard.css) and the buttons stand in the bar.
  */
 function StripEnd({ children }: { children: ReactNode }) {
   const end = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  /** The one button had the focus when it was last drawn. */
+  const moreHeld = useRef(false);
 
   useLayoutEffect(() => {
     const element = end.current;
@@ -972,21 +998,33 @@ function StripEnd({ children }: { children: ReactNode }) {
     };
   }, [open]);
 
+  // A window that grows past a phone's has no sheet: its buttons are in the bar.
+  useEffect(() => {
+    const grown = () => {
+      if (onPhone()) return;
+      // The browser has already taken the focus from a button it hid.
+      if (moreHeld.current) focusFirst(end.current);
+      moreHeld.current = false;
+      setOpen(false);
+    };
+    window.addEventListener("resize", grown);
+    return () => {
+      window.removeEventListener("resize", grown);
+    };
+  }, []);
+
   useLayoutEffect(() => {
     const dialog = menu.current;
     const back = more.current;
+    const box = end.current;
     if (!open || dialog === null) return;
     dialog.showModal();
-    // The first that takes it: Save is not drawn here where the top bar has it.
-    for (const each of dialog.querySelectorAll<HTMLElement>(
-      "[data-strip-items] :is(button:not(:disabled), a[href])",
-    )) {
-      each.focus();
-      if (document.activeElement === each) break;
-    }
+    focusFirst(box);
     return () => {
       dialog.close();
       back?.focus({ preventScroll: true });
+      // Not drawn from 640.
+      if (document.activeElement !== back) focusFirst(box);
     };
   }, [open]);
 
@@ -1003,6 +1041,13 @@ function StripEnd({ children }: { children: ReactNode }) {
         aria-label="More actions"
         aria-haspopup="dialog"
         aria-expanded={open}
+        onFocus={() => {
+          moreHeld.current = true;
+        }}
+        onBlur={({ currentTarget }) => {
+          if (currentTarget.getClientRects().length > 0)
+            moreHeld.current = false;
+        }}
         onClick={() => {
           setOpen(true);
         }}
@@ -1317,7 +1362,6 @@ export function FilterBar({
   const sentinel = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLFieldSetElement>(null);
   const { stuck, headingPast } = useStuck(sentinel, bar, aboveHeading);
-  const phone = useLayoutWidth() === "phone";
   const listed = filters.filter((filter) => page.filters.includes(filter.name));
   const shown = [
     ...listed.filter((filter) => filter.needed !== undefined),
@@ -1387,11 +1431,7 @@ export function FilterBar({
           >
             {trailing}
             {aboveHeading && reset}
-            {phone && actions !== undefined ? (
-              <StripEnd>{actions}</StripEnd>
-            ) : (
-              actions
-            )}
+            {actions !== undefined && <StripEnd>{actions}</StripEnd>}
           </span>
         )}
       </fieldset>

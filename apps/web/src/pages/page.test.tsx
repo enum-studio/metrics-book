@@ -106,8 +106,12 @@ it("keeps Save, usage, alert and export at the end of the filters' row, and none
   // The filters come first on the row; its end holds freshness, then the actions.
   expect(bar?.firstElementChild?.tagName).toBe("LEGEND");
   expect(end).toBe(bar?.lastElementChild);
+  // The actions stand in the strip's own boxes, which take no part from 640.
+  expect(end?.children).toHaveLength(2);
   expect(
-    [...(end?.children ?? [])].map((each) => each.className.split(" ")[0]),
+    [...(end?.querySelectorAll(".fresh, .filter-actions") ?? [])].map(
+      (each) => each.className.split(" ")[0],
+    ),
   ).toEqual(["fresh", "filter-actions"]);
   const actions = end?.querySelector(".filter-actions");
   expect(actions?.querySelector("[data-export-menu]")).not.toBeNull();
