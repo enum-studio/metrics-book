@@ -624,6 +624,7 @@ def test_page_overview_preview_uses_the_same_isolated_renderer(
     for route in (
         "/api/v1/shell",
         "/api/v1/me",
+        "/api/v1/apps",
         "/admin/people",
         "/settings/connections",
     ):
