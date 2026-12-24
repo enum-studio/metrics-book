@@ -373,7 +373,8 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         definition = source["paths"][selected.path][selected.method.lower()]
         assert definition["operationId"] == name
         successes = [r for s, r in definition["responses"].items() if s.startswith("2")]
-        if name == "run_action":
+        # 200 is a dry run, or a press sent before; 202 a send that waits its turn.
+        if name in {"run_action", "continue_action_send"}:
             assert {
                 status for status in definition["responses"] if status.startswith("2")
             } == {"200", "202"}

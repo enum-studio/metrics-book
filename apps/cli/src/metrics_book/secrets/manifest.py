@@ -75,6 +75,8 @@ RESERVED_NAMES = (
     "BUILDKIT_*",
     *("NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS"),
     *("NODE_TLS_REJECT_UNAUTHORIZED", "LD_*", "DYLD_*", "PYTHON*"),
+    # Where OpenSSL finds its settings, and the code it loads by them.
+    *("OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES"),
     *("BASH_ENV", "ENV", "PATH", "HOME", "IFS", "TMOUT", "SHELLOPTS", "BASHOPTS"),
     *("PS4", "CDPATH", "GLOBIGNORE", "SSL_CERT_FILE", "SSL_CERT_DIR"),
     *("SSLKEYLOGFILE", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"),

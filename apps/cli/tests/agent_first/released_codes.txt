@@ -50,12 +50,15 @@ actions.handler_call_undeclared
 actions.handler_import
 actions.handler_invalid
 actions.handler_missing
+actions.handler_resume_invalid
 actions.handler_step_undeclared
 actions.handler_untested
+actions.handler_wait_undeclared
 actions.invalid
 actions.key_held
 actions.label_long
 actions.no_button
+actions.not_continued
 actions.outcome_unknown
 actions.outside_within
 actions.owners_not_owned
@@ -137,6 +140,7 @@ apps.exists
 apps.feed_type_changed
 apps.feed_untagged_personal
 apps.frame_ancestors
+apps.guests_closed
 apps.invalid
 apps.live_no_metric
 apps.live_not_served
