@@ -1205,6 +1205,10 @@ a box on a page, where the page scrolls around the app's own scroll. The option
 names the page's shape, not the block, so another kind of block that needs the
 window can take the same one.
 
+A street map that shows changes on a running period says under it which day they run to.
+On such a page that takes one slim line at the foot of the window and the map takes the
+rest, so the page still does not scroll.
+
 - **Such a page holds one section with one block, and nothing else.**
   `pages.fill_layout` refuses a second section or block, a kind of block that is
   not drawn from edge to edge, `kind: guide`, a section title, a hint on the

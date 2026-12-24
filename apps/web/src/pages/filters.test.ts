@@ -21,15 +21,24 @@ const run = (
   weekStarts: "monday" | "sunday" | "wednesday" = "monday",
 ) => pageFilters(SHELL, search, { today, weekStarts });
 const span = (start: string, end: string) => ({ start, end });
+const spanOrNone = (days: [string, string] | null) =>
+  days === null ? null : span(...days);
 
+// The last complete day is Monday 23 November. A period that is still running
+// compares its days up to then; today alone has no complete day to compare.
 const EXPECTED: Record<
   Period,
-  { range: [string, string]; prior: [string, string]; year: [string, string] }
+  {
+    range: [string, string];
+    whole?: [string, string];
+    prior: [string, string] | null;
+    year: [string, string] | null;
+  }
 > = {
   today: {
     range: ["2026-11-24", "2026-11-24"],
-    prior: ["2026-11-23", "2026-11-23"],
-    year: ["2025-11-24", "2025-11-24"],
+    prior: null,
+    year: null,
   },
   yesterday: {
     range: ["2026-11-23", "2026-11-23"],
@@ -38,33 +47,39 @@ const EXPECTED: Record<
   },
   week_to_date: {
     range: ["2026-11-23", "2026-11-24"],
-    prior: ["2026-11-16", "2026-11-17"],
-    year: ["2025-11-23", "2025-11-24"],
+    whole: ["2026-11-23", "2026-11-23"],
+    prior: ["2026-11-16", "2026-11-16"],
+    year: ["2025-11-23", "2025-11-23"],
   },
   month_to_date: {
     range: ["2026-11-01", "2026-11-24"],
-    prior: ["2026-10-01", "2026-10-24"],
-    year: ["2025-11-01", "2025-11-24"],
+    whole: ["2026-11-01", "2026-11-23"],
+    prior: ["2026-10-01", "2026-10-23"],
+    year: ["2025-11-01", "2025-11-23"],
   },
   quarter_to_date: {
     range: ["2026-10-01", "2026-11-24"],
-    prior: ["2026-07-01", "2026-08-24"],
-    year: ["2025-10-01", "2025-11-24"],
+    whole: ["2026-10-01", "2026-11-23"],
+    prior: ["2026-07-01", "2026-08-23"],
+    year: ["2025-10-01", "2025-11-23"],
   },
   year_to_date: {
     range: ["2026-01-01", "2026-11-24"],
-    prior: ["2025-01-01", "2025-11-24"],
-    year: ["2025-01-01", "2025-11-24"],
+    whole: ["2026-01-01", "2026-11-23"],
+    prior: ["2025-01-01", "2025-11-23"],
+    year: ["2025-01-01", "2025-11-23"],
   },
   last_7_days: {
     range: ["2026-11-18", "2026-11-24"],
-    prior: ["2026-11-11", "2026-11-17"],
-    year: ["2025-11-18", "2025-11-24"],
+    whole: ["2026-11-18", "2026-11-23"],
+    prior: ["2026-11-11", "2026-11-16"],
+    year: ["2025-11-18", "2025-11-23"],
   },
   last_30_days: {
     range: ["2026-10-26", "2026-11-24"],
-    prior: ["2026-09-26", "2026-10-25"],
-    year: ["2025-10-26", "2025-11-24"],
+    whole: ["2026-10-26", "2026-11-23"],
+    prior: ["2026-09-26", "2026-10-24"],
+    year: ["2025-10-26", "2025-11-23"],
   },
   last_month: {
     range: ["2026-10-01", "2026-10-31"],
@@ -87,9 +102,12 @@ it.each(PERIODS)("%s and both comparisons on a fixed date", (period) => {
   const want = EXPECTED[period];
   const prior = run({ period });
   expect(prior.range).toEqual(span(...want.range));
-  expect(prior.comparison).toEqual(span(...want.prior));
+  expect(prior.whole).toEqual(
+    want.whole === undefined ? undefined : span(...want.whole),
+  );
+  expect(prior.comparison).toEqual(spanOrNone(want.prior));
   expect(run({ period, compare: "prior_year" }).comparison).toEqual(
-    span(...want.year),
+    spanOrNone(want.year),
   );
   expect(run({ period, compare: "none" }).comparison).toBeNull();
 });

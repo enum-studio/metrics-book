@@ -25,7 +25,8 @@ import { STANDARD_LAYOUT } from "../test-layouts";
  * page of their own, and a cohort pivot over months, drawn by the app's own router from answers already in the cache.
  * Only table-header-browser.test.ts serves it.
  */
-const TODAY = new Date().toISOString().slice(0, 10);
+// A fixed day inside a month, so the change headings name the same last day.
+const TODAY = "2026-10-30";
 const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const VIEWER = "person:viewer";
 const SHELL: Shell = {
