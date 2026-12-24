@@ -227,7 +227,8 @@ An action on a connection with an `entity` needs a table whose key is the primar
 of the entity's model, since a press sends the row's key: `rows` is one dimension of that
 model, and the primary key where a link by another name or a breakdown reads the table by
 `rows`, or `rows` is written without its model. A model with no primary key needs `rows`
-that are the `entity` (`pages.app_action`). A masked key draws no button.
+that are the `entity` (`pages.app_action`). A masked key draws no button. A record action
+with an `entity` is held to the same key by a warning (`pages.record_key`).
 
 `fill: {approve_order: {comment: owner}}` starts an action's fields from the pressed
 row: by action, then field, a column as `columns` names it, never matched by name. It is
