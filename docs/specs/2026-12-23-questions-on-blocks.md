@@ -246,6 +246,10 @@ not know exists.
 - **Opening one** goes to `/pages/<path>#block=<place>-<key>`, scrolls to the block
   once the page is laid out. The frame marks it briefly, whatever draws it. With
   reduced motion it jumps. A key the page no longer has opens the page at the top.
+  The page answer carries the keys as `block_keys`, made of the blocks its reader
+  gets. The arrival follows while blocks above still answer, and ends at the
+  reader's first wheel, key, touch or scroll, or after ten seconds. Focus goes to
+  the block, named by its title or its section's.
 - **Behind the page's (?)**, the sheet that shows the page's answers also lists
   its blocks by title with their questions. Blocks get no new icon.
 - **A block's title** looks as the tiles' heading does today, from the kit's heading.
