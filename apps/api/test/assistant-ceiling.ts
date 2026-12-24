@@ -18,7 +18,10 @@ export type Sent = { kind: string; id: string; action: string };
 /** The questions about a thing that went out without the one about `assistant` beside them. */
 export function unaccompanied(sent: readonly Sent[]): Sent[] {
   const ceilings = new Set(
-    sent.filter(({ kind }) => kind === "assistant").map(({ id }) => id),
+    sent
+      .filter(({ kind }) => kind === "assistant")
+      // A question put because of an action ends with the action's name.
+      .map(({ id }) => id.replace(/:for:[^:]*$/u, "")),
   );
   return sent.filter(
     ({ kind, id, action }) =>
