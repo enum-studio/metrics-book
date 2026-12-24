@@ -113,7 +113,7 @@ export function Closed({
         {why === "paused"
           ? "this app is paused"
           : "you may no longer open this app"}
-        , and has not been able to check again. Try again in a moment.
+        , and has not checked again since. Try again in a moment.
       </p>
       <button type="button" className="mb-button mt-4" onClick={onRetry}>
         Try again

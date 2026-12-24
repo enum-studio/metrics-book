@@ -6,12 +6,15 @@
  * is drawn again until the menu has been read since.
  */
 import type { QueryClient } from "@tanstack/react-query";
+import { useCallback, useSyncExternalStore } from "react";
 import { api, ApiError, read } from "../api/client";
 import { shellQueryKey } from "../pages/shell-key";
 import { CallRefused } from "./bridge";
 
 /** The api's code for what a paused app asks. */
 export const APP_PAUSED = "apps.paused";
+/** The api's code for an app the person cannot open, or that is no longer there. */
+export const APP_GONE = "app_not_found";
 
 export type Stopped = "paused" | "gone";
 
@@ -19,6 +22,9 @@ type Heard = { why: Stopped; reads: number; failures: number };
 
 /** Outlives the page that heard it: coming back to the app draws nothing. */
 const heard = new WeakMap<QueryClient, Map<string, Heard>>();
+
+/** What is drawn from what was heard. */
+const listeners = new Set<() => void>();
 
 const menuReads = (client: QueryClient) => {
   const state = client.getQueryState(shellQueryKey);
@@ -32,6 +38,7 @@ const menuReads = (client: QueryClient) => {
 export function holdStopped(client: QueryClient, name: string, why: Stopped) {
   const apps = heard.get(client) ?? new Map<string, Heard>();
   heard.set(client, apps.set(name, { why, ...menuReads(client) }));
+  for (const changed of listeners) changed();
 }
 
 /**
@@ -44,6 +51,29 @@ export function heldStop(client: QueryClient, name: string) {
   const now = menuReads(client);
   if (now.reads > stop.reads) return undefined;
   return { why: stop.why, unread: now.failures > stop.failures };
+}
+
+/**
+ * `heldStop`, drawn again as soon as any part of the tab hears of a stop, or
+ * the menu is read or fails to be.
+ */
+export function useHeldStop(client: QueryClient, name: string) {
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      listeners.add(changed);
+      const unsubscribe = client.getQueryCache().subscribe(changed);
+      return () => {
+        listeners.delete(changed);
+        unsubscribe();
+      };
+    },
+    [client],
+  );
+  useSyncExternalStore(subscribe, () => {
+    const stop = heldStop(client, name);
+    return stop === undefined ? "" : `${stop.why} ${String(stop.unread)}`;
+  });
+  return heldStop(client, name);
 }
 
 export type Gate = {

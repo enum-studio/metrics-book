@@ -15,7 +15,7 @@ import { UNSEEN } from "../reports/unseen";
 import { appAddress } from "./address";
 import { bucket, CallRefused, type Call } from "./bridge";
 import type { ShellApp } from "./contract";
-import { APP_PAUSED, type Gate } from "./gate";
+import { APP_GONE, APP_PAUSED, type Gate } from "./gate";
 
 /** The longest title and notice the shell draws; more is cut. */
 export const MAX_TITLE = 120;
@@ -104,6 +104,7 @@ async function readData(
   } catch (error) {
     if (signal.aborted || !(error instanceof ApiError)) throw error;
     if (error.kind === APP_PAUSED) gate.stop("paused");
+    if (error.kind === APP_GONE) gate.stop("gone");
     throw new CallRefused(error.kind, error.message);
   }
 }

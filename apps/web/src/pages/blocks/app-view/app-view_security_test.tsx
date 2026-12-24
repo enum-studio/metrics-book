@@ -11,7 +11,7 @@ import { hearReader } from "../../../api/reader";
 import { CONTRACT } from "../../../apps/bridge";
 import { SILENT_AFTER_MS } from "../../../apps/frame";
 import { viewingQuery } from "../../../shell/viewing";
-import { pageQuery } from "../../data";
+import { pageQuery, shellQuery } from "../../data";
 import { close, openAt, PAGE, SHELL } from "../../test-open";
 
 const ORIGIN = "https://purchasing.example.com";
@@ -506,21 +506,6 @@ it("gives the frame no address while the api signs nothing for it", async () => 
   expect(invalidated).toHaveBeenCalledWith({ queryKey: ["pages", "page"] });
 });
 
-it("says in its own box that the app is paused, and leaves the page as it is", async () => {
-  vi.mocked(api.POST).mockImplementation((() =>
-    Promise.resolve({
-      error: { error: "apps.paused", message: "Purchasing is paused." },
-      response: new Response(null, { status: 409 }),
-    })) as never);
-  await show();
-  await shows(() => {
-    expect(box()?.textContent).toContain("Purchasing is paused.");
-  });
-  expect(frame()).toBeNull();
-  expect(box()?.style.height).toBe("300px");
-  expect(document.querySelector("#main h1")).not.toBeNull();
-});
-
 it("reads the page again when the api refuses the view's own token later", async () => {
   const invalidated = vi.spyOn(QueryClient.prototype, "invalidateQueries");
   await show();
@@ -573,6 +558,8 @@ it("stands as left out where the api refuses its token for the pause", async () 
   });
   expect(frame()).toBeNull();
   expect(block()?.querySelector("button")).toBeNull();
+  // The page around it stands as it did.
+  expect(document.querySelector("#main h1")).not.toBeNull();
 });
 
 it("takes its frame away when the menu says at an open that the app is paused", async () => {
@@ -598,6 +585,113 @@ it("takes its frame away when the menu says at an open that the app is paused", 
   expect(frame()).toBeNull();
   expect(router.state.location.pathname).toBe("/pages/sales/overview");
 });
+
+const NOTE = "purchasing.order_note";
+const frames = () => document.querySelectorAll("iframe.app-frame");
+const buttons = () => document.querySelectorAll("[data-block=app] button");
+/** The menu with the app in it, or without it. */
+const menuWith = (listed: boolean) => ({
+  ...SHELL,
+  apps: listed
+    ? [
+        {
+          name: "purchasing",
+          label: "Purchasing",
+          origin: ORIGIN,
+          version: "v1",
+          screens: [],
+          permissions: ["see_orders"],
+          labels: {},
+          actions: [],
+          reads: [],
+          records: [],
+          pages: [],
+          opens: {},
+        },
+      ]
+    : [],
+});
+
+it.each([
+  ["has the app open", true, 1, 1],
+  ["has no such app", false, 0, 0],
+])(
+  "closes every view of a stopped app until a menu is read that %s",
+  async (_, listed, drawnAfter, offeredAfter) => {
+    await openAt("/pages/sales/overview", (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        live_views: {
+          [NAME]: VIEW,
+          [NOTE]: { ...VIEW, view: "order_note", path: "/views/note" },
+        },
+        sections: [
+          { blocks: [{ app: { view: NAME, height: 300 } }] },
+          { blocks: [{ app: { view: NOTE, height: 300 } }] },
+        ],
+      });
+      client.setQueryDefaults(shellQuery.queryKey, {
+        enabled: true,
+        retry: false,
+      });
+    });
+    await shows(() => {
+      expect(frames()).toHaveLength(2);
+    });
+    const port = greet();
+    /** Each read of the menu waits here until it is answered by hand. */
+    const unread: ((found?: boolean) => void)[] = [];
+    vi.spyOn(api, "GET").mockImplementation(((path: string) =>
+      path === "/api/v1/shell"
+        ? new Promise((resolve, reject) => {
+            unread.push((found) => {
+              if (found === undefined) reject(new TypeError("Failed to fetch"));
+              else
+                resolve({
+                  data: menuWith(found),
+                  response: new Response(null, {
+                    headers: { "x-answered-for": "person:viewer:v1" },
+                  }),
+                });
+            });
+          })
+        : new Promise(() => undefined)) as never);
+    const answer = async (found?: boolean) => {
+      await shows(() => {
+        expect(unread.length).toBeGreaterThan(0);
+      });
+      await change(() => {
+        for (const each of unread.splice(0)) each(found);
+      });
+    };
+    vi.mocked(api.POST).mockImplementation((() =>
+      Promise.resolve({
+        error: { error: "apps.paused", message: "Purchasing is paused." },
+        response: new Response(null, { status: 409 }),
+      })) as never);
+    await change(() => {
+      port.port.postMessage({ id: 1, call: "token" });
+    });
+    // The other view heard nothing itself, and the menu has not answered.
+    await shows(() => {
+      expect(frames()).toHaveLength(0);
+    });
+    await answer();
+    await shows(() => {
+      expect(buttons()).toHaveLength(2);
+    });
+    expect(frames()).toHaveLength(0);
+    signs();
+    await change(() => {
+      buttons()[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await answer(listed);
+    await shows(() => {
+      expect(frames()).toHaveLength(drawnAfter);
+      expect(buttons()).toHaveLength(offeredAfter);
+    });
+  },
+);
 
 // Last: the press on the page is remembered for a few seconds.
 it("opens nothing just after a press on the page around it", async () => {

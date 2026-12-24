@@ -43,7 +43,7 @@ import {
 import type { AppSend } from "./calls";
 import type { ShellApp } from "./contract";
 import { AppFrame, Closed, Later, Unconfirmed } from "./frame";
-import { heldStop, holdStopped } from "./gate";
+import { holdStopped, useHeldStop } from "./gate";
 import { showAppTitle } from "./title";
 import "../pages/fill-page.css";
 import "./apps.css";
@@ -271,7 +271,7 @@ function OpenApp({
     setState("shown");
   };
   // What the api or the menu said of the app, while the menu is not read since.
-  const held = heldStop(client, app.name);
+  const held = useHeldStop(client, app.name);
   const readAgain = (then: "shown" | "refused") => {
     setState("asking");
     // A new frame, also where the menu comes before "asking" is drawn.
