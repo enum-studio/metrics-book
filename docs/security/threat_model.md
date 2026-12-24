@@ -12932,7 +12932,8 @@ and SHA-256 of the UTF-8
 Postgres jsonb text of that body. It expires after ten minutes. The existing
 isolated lane credential, `sync_grant_consumer`, can read only
 `action_send_pending` and execute `action_send_next`, `action_send_take`,
-`action_send_finish`, `action_send_recover`, `action_send_pause` and `action_send_row_read`. The view's `person` column gives it the requester's id,
+`action_send_finish`, `action_send_recover`, `action_send_pause`, `action_send_row_read`,
+`action_send_steps_read` and `action_send_step`. The view's `person` column gives it the requester's id,
 their email where they are a person, and the roles the send was queued with,
 for a handler's `action.person`.
 It cannot insert a send, create a grant, change a binding or extend expiry.
@@ -13174,10 +13175,14 @@ screens show it while it runs.** An action's file may list `steps`. What holds:
   gives them on a line that opens, and on the caller's own line of an action that has changed
   since. The shell hands an app's page neither. Reports and `custom` blocks never read a send.
 
-What remains: how often a step finished is the handler's to choose, and which it names. So a
-handler could put a number it read into a count, for the person who pressed and an
-administrator to see, and it stays with the send and in backups. It could also name a step
-that it never did. Review of `handlers/` is what stops both. Any process that holds the
+What remains: how often a step finished is the handler's to choose, and which it names. That
+is room to encode what it read. A file lists up to 20 steps and a run may report 1,000 times, so
+the counts alone can stand for any of about 2^138 patterns, and the step named now and the one
+before it add a few bits. So one send can carry about 140 bits, enough for a whole phone number
+or national id. The person who pressed and an administrator see the counts, and they are kept
+with the send for good and in backups. It takes a malicious handler that passed review. A
+handler could also name a step that it never did. Review of `handlers/` is what stops both. Any
+process that holds the
 `sync_grant_consumer` login can write a step of any send that is being sent, as it can end one.
 Proofs: `handler_steps_security_test.py` in `stack/runner` and in `apps/cli`, and
 `rest/action-sends_security_test.ts` in `apps/api`.

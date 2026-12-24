@@ -6921,7 +6921,7 @@ mb verify [OPTIONS]
 **Example**
 
 ```bash
-mb verify --permissions-from BASE_SHA --sha HEAD_SHA --json
+mb verify --sha SHA --baseline baseline.json --pr-body pr.md --json
 ```
 
 **Refusal codes**

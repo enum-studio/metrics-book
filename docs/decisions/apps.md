@@ -294,12 +294,19 @@ higher cap needs the telling split into several statements.
 
 ## What `mb verify` lists
 
-`mb verify` compares what each file in `apps/` gives, at the baseline's commit and at
-`--sha`, in the project's checkout. It does not ask the deployment which roles Cerbos gives a
-permission: the route that answers it, Access's own, takes a person's sign-in, and verification
-runs on a read-only service account. It evaluates no policy. A permission's `policy:` is named,
-and so is a changed file under `access/policies/`, so a list with no line does not pass for no
-change. It lists roles and not people: who has a role is database state no pull request changes.
+`mb verify` compares each file in `apps/` at two commits, in the project's checkout: the
+baseline's and `--sha` after a deploy, or `--permissions-from` and `--sha` for a pull request,
+from git alone with no deployment or credential. It lists the roles that gain or lose a
+permission, and what each permission covers and unmasks. A gain carries that coverage, or a new,
+harmlessly named permission could take over an operation unseen. Every other key of the app's
+file is compared whole, before and after, since `origin` and `attributes` alone decide where a
+person's identity goes. A key the schema gains later is listed without a change here.
+
+It does not ask the deployment which roles Cerbos gives a permission: the route that answers it,
+Access's own, takes a person's sign-in, and verification runs on a read-only service account. It
+evaluates no policy. A permission's `policy:` is named, and so is a changed file under
+`access/policies/`, so a change to a policy alone shows as a changed file and not as "a role
+gains". It lists roles and not people: who has a role is database state no pull request changes.
 The list is no check, and a checkout without the two commits says it did not compare.
 
 Stops being right when a read-only account may ask the deployment which roles hold a

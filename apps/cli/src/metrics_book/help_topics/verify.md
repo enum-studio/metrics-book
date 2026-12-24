@@ -65,28 +65,55 @@ Metrics unanswered when the budget ends refuse, including during verification.
 Error codes and reasons are kept, without the response values. Metadata GETs also
 retry 429 within a 120-second budget and honour Retry-After.
 
-Run in the project's checkout, verification also lists which roles gain or
-lose a permission of an app (`apps/<name>.yml`) between the baseline's commit
-and `--sha`:
+Run in the project's checkout, verification also lists what the files in `apps/`
+(`apps/<name>.yml`) change between the baseline's commit and `--sha`. For a pull
+request, before the merge, `--permissions-from` gives the same list between two
+local commits, from git alone, with no deployment, network or credential:
+
+```
+mb verify --permissions-from BASE_SHA --sha HEAD_SHA --json
+```
+
+`BASE_SHA` is what `git merge-base origin/main HEAD` prints and `HEAD_SHA` what
+`git rev-parse HEAD` prints. Uncommitted changes are not listed.
 
 ```
 App permissions from 1a2b3c4d5e6f to 6f5e4d3c2b1a:
-  buyer gains: Create and change purchase orders (Purchasing, changes something)
+  Purchasing: origin changed from "https://purchasing.example.com" to "https://orders.example.com" [purchasing]
+  buyer gains: Create and change purchase orders (Purchasing, changes something): covers operations.create_order [purchasing.edit_orders]
 ```
 
-It reads `apps/` at both commits with git, so fetch both first. It asks the
-deployment nothing and needs no other credential. It lists the roles each file
-gives. A permission's `policy:` is named where it narrows a gain or changes, and
-a changed file under `access/policies/` is named. No policy is evaluated, so who
-holds a permission in the running app is in Access, on the tab Apps. It does not
-list who has a role. The list passes and fails nothing. A first deployment has no
-earlier commit.
+It compares:
 
-`--json` carries it as `app_permissions`: `compared`, `from`, `to`, `gains` and
-`losses` (each with `role`, `app`, `permission`, `label`, `writes`, `sensitive`,
-`policy` and the `holders` at `--sha`), `policy_changed`, `policy_files_changed`,
-`apps` and `not_compared_apps`. Where it could not look, `compared` is false and
-`reason` says why.
+- the roles that gain or lose a permission, with what a gain covers and unmasks;
+- each permission's label, `writes` and `sensitive` marks and `policy:`, and the
+  `screens`, `opens`, `reads`, `provides`, `views` and `operations` that name it;
+- every other key of the app's file, before and after: `label`, `description`,
+  `owner`, `contract`, `origin`, `service_account`, `attributes`, `actions`,
+  `records`, `links`, `feeds` and `work`.
+
+It reads `apps/` at both commits with git, so fetch both first. It asks the
+deployment nothing and needs no other credential. No policy is evaluated: a
+changed file under `access/policies/` is named, so a change to a policy alone
+shows as a changed file and not as "a role gains". Who holds a permission in the
+running app is in Access, on the tab Apps, and it does not list who has a role.
+The list passes and fails nothing. A first deployment has no earlier commit.
+
+`--json` carries it as `app_permissions`: `compared`, `complete`, `from`, `to`,
+`apps`, `not_compared_apps`, `policy_files_changed`, `limit`, and `rollback`
+where the baseline and `--sha` are one commit. The rows are:
+
+- `gains`, `losses` and `holds`: `role`, `app`, `app_label`, `permission`,
+  `label`, `writes`, `sensitive`, `policy` and the `holders` at `--sha`. `gains`
+  and `holds` also carry `covers`, each with its `entry` and `unmask`. `holds` is
+  what an app gives now where its earlier file did not read.
+- `changed`: a permission that stays and reads differently, with `was`,
+  `covers_more`, `covers_less` and `covers_differently`.
+- `policy_changed`: a permission's `policy:`, `before` and `after`.
+- `app_changed`: `app`, `app_label`, `key`, `before` and `after`.
+
+`complete` is false where an app's file did not read. Where it could not look,
+`compared` is false and `reason` says why.
 
 For a first deployment use `mb verify --url URL --sha SHA --first-deploy`.
 It refuses when previous deployment evidence exists. Use `--without-host-inventory`

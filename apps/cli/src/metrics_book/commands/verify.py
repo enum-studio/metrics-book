@@ -82,9 +82,11 @@ def command(
 
     In the project's folder it also lists which roles gain or lose a permission
     of an app between the baseline's commit and --sha, as apps/ gives them,
-    such as "buyer gains: Create and change purchase orders", and which
-    permissions change their label, marks or what names them. It names the
-    policy files that changed and evaluates none, so it is not Cerbos's answer.
+    such as "buyer gains: Create and change purchase orders", with what the
+    permission covers and unmasks. It lists the permissions that change and,
+    before and after, each other key of an app's file, such as origin or
+    attributes. It names the policy files that changed and evaluates none, so a
+    change to a policy alone shows as a changed file, not as a role's gain.
     --json carries it as app_permissions, with compared false and a reason
     where it could not look, and complete false where an app's file did not
     read. The list passes and fails nothing.
@@ -95,9 +97,9 @@ def command(
     merge-base origin/main HEAD prints and HEAD_SHA what git rev-parse HEAD
     prints. Uncommitted changes are not listed.
 
-    Example: mb verify --permissions-from BASE_SHA --sha HEAD_SHA --json
-
     Example: mb verify --sha SHA --baseline baseline.json --pr-body pr.md --json
+
+    Example: mb verify --permissions-from BASE_SHA --sha HEAD_SHA --json
     """
     if permissions_from is not None:
         deployment = (baseline, pr_body, url)

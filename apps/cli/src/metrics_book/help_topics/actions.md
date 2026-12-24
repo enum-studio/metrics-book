@@ -172,8 +172,8 @@ effect is `part` or `unknown` the advice always stands, since it says where to l
 message below it. After `part` or `unknown` the panel has no button that sends again. For a handler, whoever sent it also
 sees the calls that write as steps, each with its operation and connection in words, for
 24 hours. Where the action's file has `steps`, those stand there in place of the calls, also after
-24 hours, and below them only the calls that did not go through. While it is sent the panel says
-which step it is on. The panel names the connections it goes to under its title. A connection is named
+24 hours, and below them the calls that did not go through. Unless all was done, the writes that
+went through are listed there too. While it is sent the panel says which step it is on. The panel names the connections it goes to under its title. A connection is named
 by its `label` (`mb help connections`), else by its file's name put in words.
 
 The api writes the advice after `part` and `unknown` from the handler's calls, so the panel

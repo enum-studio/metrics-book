@@ -290,13 +290,12 @@ def _leaving_row(
 
 def _same_steps(connection: Connection, send_id: str, steps: tuple[str, ...]) -> None:
     """A step is kept by its place in the file. A send queued with other words than the
-    deployed file has is not sent, or a place would stand for another word."""
-    if not steps:
-        return
+    deployed file has is not sent, or a place would stand for another word. That holds
+    also where the file has dropped its steps since."""
     row = connection.execute(
         "select public.action_send_steps_read(%s)", (send_id,)
     ).fetchone()
-    if row is None or row[0] != list(steps):
+    if row is None or (row[0] or []) != list(steps):
         raise ValueError("action_send_steps")
 
 

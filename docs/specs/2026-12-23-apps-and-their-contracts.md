@@ -1089,10 +1089,13 @@ refusal has a code, the value, the rule and a suggestion.
 | `apps.provides_key` | a table takes a column by another key than its rows | refused, with the rows it needs |
 | `apps.contract_newer` | the app needs a contract this core lacks | refused |
 
-`mb verify` lists, for a pull request that touches `apps/`, which roles gain and
-lose which permission, so a reviewer sees "buyer gains: Create and change purchase
-orders" and not a diff of YAML. It reads `apps/` at the baseline's commit and at
-`--sha` in the project's checkout ([decision](../decisions/apps.md)).
+`mb verify` lists, for a change to `apps/`, which roles gain and lose which permission, so a
+reviewer sees "buyer gains: Create and change purchase orders" and not a diff of YAML. A gain
+says what the permission covers and unmasks, and every other key of the app's file that changed,
+such as `origin` or `attributes`, is listed before and after. For a pull request,
+`--permissions-from` compares two local commits from git alone. After a deploy it compares the
+baseline's commit and `--sha`. No policy is evaluated, so a change to a policy alone shows as a
+changed file and not as "a role gains" ([decision](../decisions/apps.md)).
 
 ### D16. The contract only grows
 

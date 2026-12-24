@@ -50,6 +50,7 @@ actions.handler_call_undeclared
 actions.handler_import
 actions.handler_invalid
 actions.handler_missing
+actions.handler_step_undeclared
 actions.handler_untested
 actions.invalid
 actions.key_held
@@ -70,9 +71,9 @@ actions.row_changed
 actions.row_held
 actions.row_names_differ
 actions.row_too_large
-actions.row_unsendable
 actions.row_unconfirmed
 actions.row_unnamed
+actions.row_unsendable
 actions.secret_undeclared
 actions.test_failed
 actions.test_invalid

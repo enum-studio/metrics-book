@@ -1,7 +1,7 @@
 """Which step a handler is on is written down before its next call, by its place alone.
 
 As in handler_lane_security_test.py the handler runs in its real process and the send is
-a real row. What a person is shown of it is the api's (action-steps_security_test.ts).
+a real row. What a person is shown of it is the api's (action-sends_security_test.ts).
 """
 
 from pathlib import Path
@@ -228,6 +228,26 @@ def test_a_send_queued_with_other_words_is_not_sent(
         )
         # Its own words stand, whatever the file says now.
         assert steps_of(connection, send_id)[0] == words
+    assert transport.requests == []
+
+
+def test_a_send_queued_with_words_the_file_has_dropped_is_not_sent(
+    tmp_path: Path, database, transport: Receiver
+) -> None:
+    root = crm(
+        tmp_path,
+        """
+        call("create", path={"list": 1}, json={})
+        return action.done()
+        """,
+    )
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = queued(connection, root)
+        assert deliver(connection, root, send_id)[:2] == (
+            "failed",
+            "connection_changed",
+        )
+        assert steps_of(connection, send_id)[0] == STEPS
     assert transport.requests == []
 
 

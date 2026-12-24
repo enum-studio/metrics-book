@@ -126,7 +126,7 @@ const STEPS = {
   ],
 } as const;
 
-/** Over the calls that did not go through, below the steps the action names. */
+/** Over the calls listed below the steps that the action names. */
 const CALLS = "Calls to check";
 
 /** Names and values, a line each. */
@@ -313,7 +313,8 @@ export const RESULT_DOTS: Record<ResultState, string> = {
 
 /**
  * A lookup changes nothing, so only the calls that write are steps. Where the action
- * names its own, those say what was done, and only what did not go through is added.
+ * names its own and all was done, those say it. Otherwise the writes that went
+ * through are listed too: no named step says which of them did.
  */
 function stepsOf(send: Send): ResultStep[] {
   return (send.run?.calls ?? [])
@@ -346,7 +347,10 @@ function stepsOf(send: Send): ResultStep[] {
         state,
       };
     })
-    .filter(({ state }) => !send.steps?.length || state !== "done");
+    .filter(
+      ({ state }) =>
+        !(send.steps?.length && send.effect === "all" && state === "done"),
+    );
 }
 
 export function ActionSendStatus({

@@ -1,6 +1,6 @@
-"""Which roles gain or lose a permission of an app, and which permissions change
-what they cover, between two commits (D15 of
-docs/specs/2026-12-23-apps-and-their-contracts.md).
+"""Which roles gain or lose a permission of an app, which permissions change what
+they cover, and which other keys of an app's file change, between two commits (D15
+of docs/specs/2026-12-23-apps-and-their-contracts.md).
 
 It reads apps/ at both commits in the project's checkout and lists what each
 file gives. It asks the deployment nothing, so verification needs no wider
@@ -11,6 +11,7 @@ A reviewer reads the list as access evidence, so it never says nothing changed
 where something was not compared.
 """
 
+import json
 from collections.abc import Collection, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -28,11 +29,15 @@ from metrics_book.project.domain_exposure import POLICIES
 from metrics_book.verify.baseline import GIT_SHA
 
 LIMIT = (
-    "Listed from what each file in apps/ gives a permission: its roles, label, "
-    "marks, policy and the screens, opens, reads, provides, views and operations "
-    "that name it. This is not Cerbos's answer: no policy is evaluated, and who "
-    "has a role is in Access."
+    "Listed from each file in apps/: the roles, label, marks and policy of each "
+    "permission, the screens, opens, reads, provides, views and operations that "
+    "name it, and every other key of the file before and after. This is not "
+    "Cerbos's answer: no policy is evaluated, and who has a role is in Access."
 )
+
+# Compared permission by permission. Every other key of an app's file is compared
+# whole, so a key the schema gains later is listed rather than skipped.
+BY_PERMISSION = frozenset({"permissions", *WITH_PERMISSION})
 
 type Apps = Mapping[str, AppFile]
 
@@ -108,9 +113,15 @@ def permission_lines(report: Mapping[str, Any]) -> list[str]:
         for path in report["policy_files_changed"]
     ]
     unseen += [f"  Unread: {name}: {reason}" for name, reason in broken.items()]
+    # First: where the app runs and what it is told weigh more than a role.
     lines = [
-        f"  {row['role']} gains: {row['label']} {_where(row)}{_narrowed(row)} "
-        f"{_key(row)}"
+        f"  {row['app_label']}: {row['key']} changed from {_value(row['before'])} "
+        f"to {_value(row['after'])} [{row['app']}]"
+        for row in report["app_changed"]
+    ]
+    lines += [
+        f"  {row['role']} gains: {row['label']} {_where(row)}{_narrowed(row)}"
+        f"{_covers(row)} {_key(row)}"
         for row in report["gains"]
     ]
     lines += [
@@ -125,7 +136,7 @@ def permission_lines(report: Mapping[str, Any]) -> list[str]:
     ]
     lines += [
         f"  {row['role']} holds now, the earlier file unread: {row['label']} "
-        f"{_where(row)}{_narrowed(row)} {_key(row)}"
+        f"{_where(row)}{_narrowed(row)}{_covers(row)} {_key(row)}"
         for row in report["holds"]
     ]
     if report.get("rollback"):
@@ -155,16 +166,18 @@ def _compare(old: Apps, new: Apps, broken: Collection[str]) -> dict[str, object]
     changed: list[dict[str, object]] = []
     narrowed: list[dict[str, object]] = []
     holds: list[dict[str, object]] = []
+    app_changed: list[dict[str, object]] = []
     for name in sorted(old.keys() | new.keys()):
         earlier, later = old.get(name), new.get(name)
         if name in broken:
             if later is not None:
                 holds += [
-                    _row(later, permission, role, set(later.holders(permission)))
+                    _given(later, permission, role, set(later.holders(permission)))
                     for permission in sorted(later.document["permissions"])
                     for role in sorted(later.holders(permission))
                 ]
             continue
+        app_changed += _app_changes(earlier, later)
         given = earlier.document["permissions"] if earlier else {}
         gives = later.document["permissions"] if later else {}
         for permission in sorted(given.keys() | gives.keys()):
@@ -180,7 +193,7 @@ def _compare(old: Apps, new: Apps, broken: Collection[str]) -> dict[str, object]
             )
             if later is not None:
                 gains += [
-                    _row(later, permission, role, now) for role in sorted(now - was)
+                    _given(later, permission, role, now) for role in sorted(now - was)
                 ]
             if earlier is not None:
                 losses += [
@@ -204,7 +217,38 @@ def _compare(old: Apps, new: Apps, broken: Collection[str]) -> dict[str, object]
         "changed": changed,
         "policy_changed": narrowed,
         "holds": holds,
+        "app_changed": app_changed,
     }
+
+
+def _app_changes(
+    earlier: AppFile | None, later: AppFile | None
+) -> list[dict[str, object]]:
+    """The keys of one app's file, outside its permissions, that read differently;
+    a new or removed app has none on one side."""
+    app = later or earlier
+    assert app is not None
+    before = earlier.document if earlier else {}
+    after = later.document if later else {}
+    return [
+        {
+            "app": app.name,
+            "app_label": app.document["label"],
+            "key": key,
+            "before": before.get(key),
+            "after": after.get(key),
+        }
+        for key in sorted((before.keys() | after.keys()) - BY_PERMISSION)
+        if before.get(key) != after.get(key)
+    ]
+
+
+def _coverage(app: AppFile, permission: str) -> list[dict[str, object]]:
+    """The entries that name a permission, and what each unmasks."""
+    return [
+        {"entry": entry, "unmask": sorted(declared.get("unmask", ()))}
+        for entry, declared in sorted(_covered(app, permission).items())
+    ]
 
 
 def _change(
@@ -221,10 +265,7 @@ def _change(
         if (before.get(mark) is True) != (after.get(mark) is True):
             was[mark] = before.get(mark) is True
     old, new = _covered(earlier, permission), _covered(later, permission)
-    more = [
-        {"entry": entry, "unmask": sorted(new[entry].get("unmask", ()))}
-        for entry in sorted(new.keys() - old.keys())
-    ]
+    more = [each for each in _coverage(later, permission) if each["entry"] not in old]
     less = sorted(old.keys() - new.keys())
     differently = [
         {
@@ -261,11 +302,7 @@ def _covered(app: AppFile, permission: str) -> dict[str, Mapping[str, Any]]:
 
 
 def _change_line(row: Mapping[str, Any]) -> str:
-    said = [
-        f"now covers {each['entry']}"
-        + (f", unmasking {', '.join(each['unmask'])}" if each["unmask"] else "")
-        for each in row["covers_more"]
-    ]
+    said = [f"now covers {_entry(each)}" for each in row["covers_more"]]
     said += [f"no longer covers {entry}" for entry in row["covers_less"]]
     for each in row["covers_differently"]:
         others = [key for key in each["keys"] if key != "unmask"]
@@ -294,6 +331,21 @@ def _change_line(row: Mapping[str, Any]) -> str:
         f"  {row['label']} {_where(row)}, held by {holders}: "
         f"{'; '.join(said)} {_key(row)}"
     )
+
+
+def _entry(covered: Mapping[str, Any]) -> str:
+    unmask = ", ".join(covered["unmask"])
+    return f"{covered['entry']}, unmasking {unmask}" if unmask else covered["entry"]
+
+
+def _covers(row: Mapping[str, Any]) -> str:
+    said = "; ".join(f"covers {_entry(each)}" for each in row["covers"])
+    return f": {said}" if said else ""
+
+
+def _value(value: object) -> str:
+    """Escaped to ASCII, so a letter that only looks like another shows."""
+    return "none" if value is None else json.dumps(value, sort_keys=True)
 
 
 def _not_compared(reason: str) -> dict[str, object]:
@@ -335,6 +387,17 @@ def _row(
         "sensitive": entry.get("sensitive") is True,
         "policy": entry.get("policy"),
         "holders": sorted(holders),
+    }
+
+
+def _given(
+    app: AppFile, permission: str, role: str, holders: set[str]
+) -> dict[str, object]:
+    """A role's row for what it has now, with what the permission covers: a new,
+    harmlessly named one may take over what another covered."""
+    return {
+        **_row(app, permission, role, holders),
+        "covers": _coverage(app, permission),
     }
 
 

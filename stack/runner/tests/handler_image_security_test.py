@@ -38,7 +38,8 @@ def start(source):
     os.close(handler_out)
     channel = Channel(sender_in, sender_out)
     channel.send({"type": "start", "source": "def run(action, call):\n" + source,
-                  "name": "probe", "action": ACTION}, time.monotonic() + 10)
+                  "name": "probe", "action": ACTION, "steps": []},
+                 time.monotonic() + 10)
     return process, channel
 
 def answer(source):

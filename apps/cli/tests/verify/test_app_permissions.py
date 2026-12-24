@@ -3,6 +3,7 @@ at the baseline's commit and at --sha."""
 
 import json
 import subprocess
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from verify_support import OLD_RUN, ORIGIN, SHA, Api
 
 from metrics_book.cli import app
 from metrics_book.output import codes
+from metrics_book.project.app_files import WITH_PERMISSION
 from metrics_book.verify.app_permissions import permission_changes, permission_lines
 
 APP = """label: Purchasing
@@ -433,3 +435,121 @@ def test_two_local_commits_are_compared_with_no_deployment(
     )
     assert (code, document["refusals"][0]["code"]) == (2, codes.USAGE)
     assert api.paths == []
+
+
+# Every key of an app's file outside its permissions, before and after.
+APP_KEYS: dict[str, tuple[object, object]] = {
+    "label": ("Purchasing", "Buying"),
+    "description": (None, "Orders to suppliers"),
+    "owner": ("owner@example.com", "other@example.com"),
+    "contract": ("trial-1", "trial-2"),
+    "origin": ("https://purchasing.example.com", "https://elsewhere.example.com"),
+    "service_account": (None, "purchasing_app"),
+    "attributes": (["markets"], ["markets", "teams"]),
+    "actions": (None, ["approve_order"]),
+    "records": (None, ["supplier_note"]),
+    "links": (None, [{"app": "suppliers", "opens": "supplier"}]),
+    "feeds": (
+        None,
+        {
+            "orders": {
+                "path": "/feeds/orders",
+                "key": "order_id",
+                "columns": {"order_id": {"type": "text", "description": "The order"}},
+            }
+        },
+    ),
+    "work": (None, {"to_approve": {"label": "To approve", "screen": "orders"}}),
+}
+WHOLE: dict[str, object] = {
+    "label": "Purchasing",
+    "owner": "owner@example.com",
+    "origin": "https://purchasing.example.com",
+    "contract": "trial-1",
+    "permissions": {"see_orders": {"label": "See orders", "roles": ["viewer"]}},
+    "screens": {
+        "orders": {"label": "Orders", "path": "/orders", "permission": "see_orders"}
+    },
+}
+
+
+def test_every_key_of_an_app_file_has_a_case() -> None:
+    path = resources.files("metrics_book") / "schemas" / "app.schema.json"
+    keys = set(json.loads(path.read_text())["properties"])
+    assert set(APP_KEYS) == keys - {"permissions", *WITH_PERMISSION}
+
+
+@pytest.mark.parametrize("key", APP_KEYS)
+def test_a_changed_key_of_the_app_is_listed_before_and_after(
+    project: Project, key: str
+) -> None:
+    def state(value: object) -> str:
+        document = {**WHOLE, key: value}
+        if value is None:
+            del document[key]
+        # JSON reads as YAML.
+        project.write("apps/purchasing.yml", json.dumps(document))
+        return project.commit()
+
+    earlier, later = APP_KEYS[key]
+    before, after = state(earlier), state(later)
+
+    report: dict[str, Any] = permission_changes(before, after)
+
+    label = later if key == "label" else "Purchasing"
+    assert report["app_changed"] == [
+        {
+            "app": "purchasing",
+            "app_label": label,
+            "key": key,
+            "before": earlier,
+            "after": later,
+        }
+    ]
+    assert (report["gains"], report["losses"], report["changed"]) == ([], [], [])
+    lines = permission_lines(report)
+    was = "none" if earlier is None else json.dumps(earlier, sort_keys=True)
+    now = json.dumps(later, sort_keys=True)
+    assert f"  {label}: {key} changed from {was} to {now} [purchasing]" in lines
+    assert not any(NO_CHANGE in line for line in lines)
+
+
+@pytest.mark.parametrize("kept", [True, False], ids=["old_kept", "old_removed"])
+def test_an_operation_moved_to_a_new_permission_says_what_that_one_covers(
+    project: Project, kept: bool
+) -> None:
+    project.app(SEE, EDIT, more=CANCEL.format(permission="edit_orders", unmask=""))
+    before = project.commit()
+    tidy = EDIT.replace("edit_orders", "tidy_orders").replace(
+        "Create and change", "Tidy"
+    )
+    moved = CANCEL.format(permission="tidy_orders", unmask=", unmask: [personal]")
+    project.app(SEE, *([EDIT] if kept else []), tidy, more=moved)
+
+    report: dict[str, Any] = permission_changes(before, project.commit())
+
+    covered = [{"entry": "operations.cancel_order", "unmask": ["personal"]}]
+    assert _rows(report, "gains") == [("finance_lead", "tidy_orders")]
+    assert report["gains"][0]["covers"] == covered
+    assert _rows(report, "losses") == (
+        [] if kept else [("finance_lead", "edit_orders")]
+    )
+    assert (
+        "  finance_lead gains: Tidy purchase orders (Purchasing, changes something): "
+        "covers operations.cancel_order, unmasking personal [purchasing.tidy_orders]"
+    ) in permission_lines(report)
+
+
+def test_a_role_added_to_a_permission_says_what_it_covers(project: Project) -> None:
+    cancel = CANCEL.format(permission="edit_orders", unmask=", unmask: [personal]")
+    project.app(SEE, EDIT, more=cancel)
+    before = project.commit()
+    project.app(SEE, EDIT_BY_BUYER, more=cancel)
+
+    report: dict[str, Any] = permission_changes(before, project.commit())
+
+    assert (
+        "  buyer gains: Create and change purchase orders (Purchasing, changes "
+        "something): covers operations.cancel_order, unmasking personal "
+        "[purchasing.edit_orders]"
+    ) in permission_lines(report)

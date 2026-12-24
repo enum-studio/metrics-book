@@ -98,8 +98,21 @@ it.each([
     expect(markup).toContain(`>${title}</h3>`);
     expect(markup).toContain("The last step that finished: Create the product");
     expect(lines(markup)[1]).toEqual(["Add the pictures", "It stopped here"]);
-    // The one call that went through is a step already.
-    expect(lines(markup, "Calls to check")).toHaveLength(1);
+    expect(lines(markup, "Calls to check")).toHaveLength(2);
+  },
+);
+
+it.each(["part", "unknown"])(
+  "keeps the write that went through beside the steps: %s",
+  (effect) => {
+    const markup = shown({
+      status: "unknown",
+      effect,
+      steps: [MADE, { ...PICTURES, state: "stopped", finished: 0 }],
+      run: run(call(201), call(null)),
+    });
+    expect(markup.match(/Done in <\/span>Example Shop/gu)).toHaveLength(1);
+    expect(markup).toContain("Example Shop: not known whether it went through");
   },
 );
 
