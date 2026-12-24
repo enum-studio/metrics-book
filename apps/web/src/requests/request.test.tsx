@@ -272,6 +272,19 @@ it("shows the record that would be hidden: what it is on and what it holds", asy
   expect(held?.querySelector("button")?.textContent).toBe("Show all of it");
 });
 
+it("says once what a value is now, and still what an edit leaves alone", async () => {
+  await open(
+    onRecord({
+      texts: [{ name: "text", text: "New.", from: NOTE }],
+      record: RECORD,
+    }),
+  );
+  const note = part("The note");
+  expect(note?.querySelector("[data-request-held]")).toBeNull();
+  expect(rowsOf(note)).toContainEqual(["Priority", "high"]);
+  expect(main().split(NOTE.trim())).toHaveLength(2);
+});
+
 it("shows the old text under the new one, each folding, and only the new one as the assistant's", async () => {
   await open(
     onRecord({

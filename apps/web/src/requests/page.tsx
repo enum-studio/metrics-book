@@ -321,9 +321,24 @@ function Written({
 
 /** A text this short stands on a line, as any other value does. */
 const ON_A_LINE = 60;
-/** The record that is changed or hidden, as it is now: where it is and what it holds. */
-function TheRecord({ record }: { record: Stored }) {
-  const { word, key, name, fields } = record;
+/**
+ * The record that is changed or hidden, as it is now: where it is and what it holds.
+ * What a value is now stands beside what it becomes, so it is not said here again.
+ */
+function TheRecord({
+  record,
+  beside,
+}: {
+  record: Stored;
+  beside: Pick<Shown, "fields" | "texts">;
+}) {
+  const { word, key, name } = record;
+  const above = new Set(
+    [...beside.fields, ...beside.texts].flatMap((each) =>
+      each.from === undefined ? [] : [each.name],
+    ),
+  );
+  const fields = record.fields.filter((field) => !above.has(field.name));
   const long = ({ type, value }: Stored["fields"][number]) =>
     type === "text" &&
     typeof value === "string" &&
@@ -494,7 +509,7 @@ function Waits({
           word={now.record?.word ?? thing?.word}
         />
       )}
-      {now?.record != null && <TheRecord record={now.record} />}
+      {now?.record != null && <TheRecord record={now.record} beside={now} />}
       {(named || about.length > 0 || (thing === null && open !== null)) && (
         <Part
           heading={thing === null ? "Where it is" : `The ${thing.word}`}
