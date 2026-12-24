@@ -12,11 +12,14 @@ from dataclasses import replace
 from typing import Any
 
 from metrics_book.handlers.host import (
+    FIRST_RUN,
     CallUnansweredError,
+    Earlier,
     HandlerCall,
     HandlerEnding,
     Reason,
     Reply,
+    Waiting,
     run_handler,
 )
 from metrics_book.handlers.protocol import Channel
@@ -64,11 +67,17 @@ def deliver_handler(
     action: Mapping[str, Any],
     credentials: Mapping[str, str],
     stepped: Callable[[int], object],
+    waited: Callable[[Waiting, int], bool],
+    earlier: Earlier = FIRST_RUN,
+    ran_ms: int = 0,
 ) -> HandlerEnding:
     """Raises KeyError or ValueError before anything is sent, where a connection's
     secret is missing: a run must not find that out between two calls. `stepped` keeps
-    each step the handler names, before its next call is made."""
-    deadline = time.monotonic() + declared.limits.timeout_seconds
+    each step the handler names, before its next call is made. `waited` keeps what it
+    leaves for its next run, with how long all of them have worked. `earlier` and
+    `ran_ms` are what the runs before this one used of the action's limits."""
+    started = time.monotonic()
+    deadline = started + declared.limits.timeout_seconds - ran_ms / 1000
     operations = [declared.operation(*pair) for pair in declared.uses]
     secrets = {
         each.connection: {name: credentials[name] for name in each.secret_names}
@@ -80,7 +89,8 @@ def deliver_handler(
     for held in secrets.values():
         known.add(tuple(held.values()))
     tokens: dict[str, str] = {}
-    made = 0
+    # Goes on counting over every run, so no two calls of a send share an id.
+    made = earlier.spent
 
     def once(call: HandlerCall, until: float) -> Reply:
         nonlocal made
@@ -139,6 +149,10 @@ def deliver_handler(
         # The forms grow as the run goes, so they are read when the words are.
         return written_redactor(known.forms)(text)
 
+    def again(asked: Waiting) -> bool:
+        now_ms = ran_ms + round((time.monotonic() - started) * 1000)
+        return waited(asked, min(now_ms, declared.limits.timeout_seconds * 1000))
+
     return run_handler(
         channel,
         declared,
@@ -153,4 +167,6 @@ def deliver_handler(
         deadline=deadline,
         clean=clean,
         stepped=stepped,
+        earlier=earlier,
+        waited=again,
     )

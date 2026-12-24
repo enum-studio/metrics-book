@@ -159,14 +159,17 @@ manage access read it, and the audit keeps it. To change it, resume and pause ag
 person whose press is refused is told who made it, by display name, or `an administrator`
 for one without a name. A service account is told no name. `mb access pauses` shows
 each connection's host, the actions that go through it, and `waiting`: the sends still
-pending that a pause ends as not sent, those of a handler that may call it included. Access has
+pending that a pause ends as not sent, and those whose handler waits to look again, those of a
+handler that may call it included. Access has
 the same under Apps, as Outside systems.
 
 While it is paused, a press or a dry run of an action that uses it is refused
 (`actions.paused`), also where a handler names it as one of several. A send that was waiting
 ends as failed with the reason `paused`: nothing was sent, and what it held of a running total
 is given back. It ends when the sender or the api next reaches it, so until then it can still
-show as pending. Press again after it is resumed. A send already on its way is not stopped.
+show as pending. A send whose handler waits (`action.again`) ends at its next look, and reads
+"Only part of it was done" where an earlier run wrote something: what it held then stays held.
+Press again after it is resumed. A send already on its way is not stopped.
 `mb connections test` and `mb actions can` read the project's files alone and do not say it.
 
 ## Test it without a secret

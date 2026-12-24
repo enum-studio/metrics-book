@@ -5,15 +5,23 @@ import json
 import os
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import psycopg
 
-from metrics_book.handlers.host import CallRecord, HandlerEnding
+from metrics_book.handlers.host import (
+    FIRST_RUN,
+    CallRecord,
+    Earlier,
+    HandlerEnding,
+    Waiting,
+)
 from metrics_book.handlers.protocol import Channel
 from metrics_book.project import ProjectError
+from metrics_book.project.action_kinds import ActionWaits
 from metrics_book.project.action_result import (
     ResultTooLargeError,
     read_result,
@@ -119,7 +127,8 @@ def deliver_pending(
         if held is not None and held[0] is True:
             return False
     taken = connection.execute(
-        "select id,requested_attributes from public.action_send_take(%s,%s,%s,%s,%s)",
+        "select id,requested_attributes,waits "
+        "from public.action_send_take(%s,%s,%s,%s,%s)",
         (
             send_id,
             name,
@@ -149,6 +158,7 @@ def deliver_pending(
             if channel is None:
                 raise RuntimeError("action_handler_process")
             _same_steps(connection, send_id, declared.steps)
+            left = _left(connection, send_id) if taken[2] else _Left()
             ending = deliver_handler(
                 channel,
                 declared,
@@ -159,9 +169,15 @@ def deliver_pending(
                     "fields": fields,
                     "row": _leaving_row(connection, send_id, declared.from_row),
                     "person": _person(requested_by, person),
+                    "state": left.state,
                 },
                 credentials=credentials,
-                stepped=lambda step: _keep_step(connection, send_id, step),
+                stepped=_step_keeper(connection, send_id, left.step),
+                waited=lambda asked, ran_ms: _keep_wait(
+                    connection, send_id, declared.waits, asked, ran_ms
+                ),
+                earlier=left.earlier,
+                ran_ms=left.ran_ms,
             )
         else:
             if isinstance(descriptor, AppOperation):
@@ -240,6 +256,9 @@ def deliver_pending(
     except Exception:
         # Neither driver errors nor reflected peer data are safe run evidence.
         reason = "sender_failed"
+    if ending is not None and ending.status == "waiting":
+        # Written down already, with what it left, and nothing has ended.
+        return True
     if ending is not None:
         connection.execute(
             "select public.action_send_finish(%s,%s,%s,%s::jsonb,%s::jsonb)",
@@ -253,7 +272,7 @@ def deliver_pending(
                 json.dumps(run_record(ending), ensure_ascii=False),
             ),
         )
-    elif reason in _RECORDED:
+    elif reason in _RECORDED and not taken[2]:
         # Without a status of its own it is no handler's run, so nobody is shown one.
         connection.execute(
             "select public.action_send_finish(%s,'failed',%s,null::jsonb,%s::jsonb)",
@@ -299,14 +318,82 @@ def _same_steps(connection: Connection, send_id: str, steps: tuple[str, ...]) ->
         raise ValueError("action_send_steps")
 
 
-def _keep_step(connection: Connection, send_id: str, step: int) -> None:
+def _step_keeper(
+    connection: Connection, send_id: str, waited_in: int | None
+) -> Callable[[int], None]:
     """Written down before the next call leaves, so it stands also where this process
-    dies in that call. A send this sender no longer holds takes none, and it stops."""
+    dies in that call. A send this sender no longer holds takes none, and it stops.
+
+    `waited_in` is the step the run before this one waited in. Named first, it goes on:
+    it has not finished, and counted once more it would read as if it had."""
+    first = True
+
+    def keep(step: int) -> None:
+        nonlocal first
+        goes_on, first = first and step == waited_in, False
+        if goes_on:
+            return
+        row = connection.execute(
+            "select public.action_send_step(%s,%s)", (send_id, step)
+        ).fetchone()
+        if row is None or row[0] is not True:
+            raise RuntimeError("action_send_step")
+
+    return keep
+
+
+@dataclass(frozen=True)
+class _Left:
+    """What the run before this one left, for a send that was woken."""
+
+    state: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    earlier: Earlier = FIRST_RUN
+    ran_ms: int = 0
+    step: int | None = None
+
+
+def _left(connection: Connection, send_id: str) -> _Left:
+    """Given once: the database deletes it as it is read. Without it the run does not
+    begin, since what was done before could be done again."""
     row = connection.execute(
-        "select public.action_send_step(%s,%s)", (send_id, step)
+        "select state,calls,ran_ms,wrote,run,step_now,steps_named "
+        "from public.action_send_wake(%s)",
+        (send_id,),
     ).fetchone()
-    if row is None or row[0] is not True:
-        raise RuntimeError("action_send_step")
+    if row is None or not isinstance(row[4], dict):
+        raise RuntimeError("action_send_wake")
+    state, spent, ran_ms, wrote, run, step, named = row
+    calls = tuple(CallRecord(**call) for call in run["calls"])
+    return _Left(json.loads(state), Earlier(calls, spent, wrote, named), ran_ms, step)
+
+
+def _keep_wait(
+    connection: Connection,
+    send_id: str,
+    waits: ActionWaits | None,
+    asked: Waiting,
+    ran_ms: int,
+) -> bool:
+    """Whether it is written down that the send waits. The database says no where the
+    action's file allows no more, and then the send is still this sender's to end."""
+    if waits is None:
+        raise RuntimeError("action_send_waits")
+    so_far = HandlerEnding("waiting", calls=asked.calls)
+    row = connection.execute(
+        "select public.action_send_wait(%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)",
+        (
+            send_id,
+            asked.after,
+            waits.total_seconds,
+            waits.wakes,
+            asked.state,
+            asked.spent,
+            ran_ms,
+            asked.wrote,
+            json.dumps(run_record(so_far), ensure_ascii=False),
+        ),
+    ).fetchone()
+    return row is not None and row[0] is not None
 
 
 def _person(requested_by: str, person: object) -> dict[str, Any]:

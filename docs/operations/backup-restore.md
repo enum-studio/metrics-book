@@ -613,7 +613,7 @@ DELETE FROM public.action_send_grant;
 UPDATE public.action_send
 SET status='failed', reason='sender_failed',
     finished_at=greatest(clock_timestamp(),coalesce(started_at,requested_at))
-WHERE status IN ('pending','sending');
+WHERE status IN ('pending','waiting','sending');
 UPDATE public.notification_delivery
 SET status='failed', reason='sender_failed'
 WHERE channel IN ('email','slack') AND status IN ('pending','sending');
@@ -636,7 +636,8 @@ IF EXISTS (SELECT FROM access_impersonation UNION ALL SELECT FROM oauth_access_t
 THEN RAISE EXCEPTION 'a cleared login table holds rows'; END IF; END $$;
 DO $$ BEGIN
 IF EXISTS (SELECT FROM public.action_send_grant
-  UNION ALL SELECT FROM public.action_send WHERE status IN ('pending','sending')
+  UNION ALL SELECT FROM public.action_send
+    WHERE status IN ('pending','waiting','sending')
   UNION ALL SELECT FROM public.notification_delivery
     WHERE channel IN ('email','slack') AND status IN ('pending','sending')
   UNION ALL SELECT FROM public.alert_message_event WHERE status IN ('pending','sending')
@@ -659,7 +660,7 @@ The full-recovery test executes these blocks in this order.
 
 An action or external notification pending in the archive may already have been
 delivered after that backup. Recovery removes all restored action grants and
-marks pending or sending actions and email/Slack deliveries as `sender_failed`.
+marks pending, waiting or sending actions and email/Slack deliveries as `sender_failed`.
 Here that reason means the delivery outcome is uncertain, not that the
 destination received nothing. Completed and failed history, payloads, audit
 events and inbox deliveries remain intact. Do not requeue these rows. After
@@ -671,6 +672,12 @@ The running totals of actions (`totals`) come back as they were at the backup. W
 pressed since then is not in them, so until the longest `within` has passed a person may do
 more than their limit: up to what was done since the backup, once more. Where that matters,
 take the action's roles away until then, or lower the limit in its policy.
+
+What a waiting action kept for its next look (`action_send_wait`) is in no backup, so none is
+woken after a restore: the sender ends one it finds as `sender_failed`.
+
+Taking migration 0169 down ends every action that waits, since the older sender knows no wait: as
+`sender_failed` where a call may have changed something, else as `connection_changed`.
 
 Taking migration 0168 down drops the steps of every send, also of those that were sent. What
 each send did stays.
@@ -857,7 +864,7 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    audit writes and a recorded job, then direct the reverse proxy to the recovered
    loopback API and resume scheduled jobs.
 
-The dump excludes `action_send_result`, `action_send_row`, `query_execution`, all three `query_result*` tables,
+The dump excludes `action_send_result`, `action_send_row`, `action_send_wait`, `query_execution`, all three `query_result*` tables,
 `report_preview`, `session`, `verification`, `oauth_access_token`,
 `oauth_refresh_token`, `device_code`, `jwks`, `access_impersonation`,
 `sync_caller`, `password_credential` and `password_link` data.

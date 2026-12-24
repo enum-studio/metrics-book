@@ -3,19 +3,19 @@
 A message is a length and a JSON object. The handler's side speaks first after
 `start`, and each `call` waits for its `answer`:
 
-    host     start   {type, source, name, action, steps}
+    host     start   {type, source, name, action, steps, waits}
     handler  call    {type, operation, path, query, content, body, expect}
     host     answer  {type, status, ok, body}
     handler  step    {type, step}        a place in `steps`, from 1; gets no answer
     handler  done    {type, values}      the last message
     handler  fail    {type, message}     the last message
+    handler  again   {type, after, state}   the last message: wake it in so many seconds
     handler  error   {type, error, line, message}   the last message
     handler  unconfined  {type}          the last message: nothing of it ran
 
-A new way to end, such as waiting and being asked again, or a new request, such as
-saving a record, is a new `type`. The host refuses one it does not know, so a handler
-never gets something it was not given. Only the standard library is imported here: the
-handler's process loads it.
+A new way to end, or a new request, such as saving a record, is a new `type`. The host
+refuses one it does not know, so a handler never gets something it was not given. Only
+the standard library is imported here: the handler's process loads it.
 """
 
 import json
@@ -30,6 +30,9 @@ HEAD = struct.Struct(">I")
 # A result is at most 1 MiB, and JSON may write a character as six.
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 _CHUNK = 65536
+# What a handler may keep between two runs, as JSON text. The database holds the same
+# bound (action_send_wait_state_check).
+MAX_STATE_BYTES = 8192
 
 
 class HandlerGoneError(Exception):

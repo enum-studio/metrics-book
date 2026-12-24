@@ -99,6 +99,20 @@ def action_steps(document: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(document.get("steps", ()))
 
 
+@dataclass(frozen=True)
+class ActionWaits:
+    """How a handler may end a run and be woken for another: the shortest pause, the
+    most wakes and the longest time from the first run to the last wake."""
+
+    pause_seconds: int
+    wakes: int
+    total_seconds: int = 600
+
+    @classmethod
+    def of(cls, document: Mapping[str, Any]) -> "ActionWaits | None":
+        return cls(**document["waits"]) if "waits" in document else None
+
+
 def _declared_operation(
     connections: Mapping[str, Mapping[str, Any]], connection: str, operation: str
 ) -> Mapping[str, Any] | None:
@@ -147,12 +161,16 @@ def action_facts(
             "starts_from": "key",
             "uses": [".".join(pair) for pair in action_uses(document)],
         }
+    waits = ActionWaits.of(document)
     return {
         "does": action_does(document, _target_operation(document, connections)),
         "starts_from": "nothing" if starts_from_nothing(document) else "row",
         "uses": [".".join(pair) for pair in action_uses(document)],
         **(
-            {"limits": vars(ActionLimits.of(document))}
+            {
+                "limits": vars(ActionLimits.of(document)),
+                **({"waits": vars(waits)} if waits is not None else {}),
+            }
             if "handler" in document["target"]
             else {}
         ),
@@ -167,7 +185,11 @@ def compiled_handler(
     if "handler" not in document["target"]:
         return {}
     declared = load_declared_action(root, name)
-    return {"limits": vars(declared.limits), "handler_digest": declared.digest}
+    return {
+        "limits": vars(declared.limits),
+        **({"waits": vars(declared.waits)} if declared.waits is not None else {}),
+        "handler_digest": declared.digest,
+    }
 
 
 def compiled_kind(
@@ -227,6 +249,7 @@ def handler_digest(
             if (columns := action_from_row(document))
             else []
         ),
+        *([{"waits": vars(waits)}] if (waits := ActionWaits.of(document)) else []),
     ]
     text = json.dumps(
         binding, ensure_ascii=False, separators=(",", ":"), sort_keys=True
@@ -260,6 +283,7 @@ class DeclaredAction:
     from_row: tuple[str, ...] = ()
     # Not in `digest`: a send keeps its own words, and the sender compares them.
     steps: tuple[str, ...] = ()
+    waits: ActionWaits | None = None
 
     def operation(
         self,
@@ -308,6 +332,7 @@ def load_declared_action(root: Path, name: str) -> DeclaredAction:
         app=app,
         from_row=action_from_row(document),
         steps=action_steps(document),
+        waits=ActionWaits.of(document),
     )
     if "handler" not in document["target"]:
         return declared

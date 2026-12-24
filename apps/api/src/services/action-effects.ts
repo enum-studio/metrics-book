@@ -34,6 +34,8 @@ export function createActionEffects({
     operation_digest: string;
     status: string;
     reason: string | null;
+    waits: number;
+    wrote: boolean;
     run: unknown;
   };
   const failed = (cause: unknown, more: { send_id?: string } = {}) => {
@@ -49,7 +51,8 @@ export function createActionEffects({
     let ended: Ended[];
     try {
       ({ rows: ended } = await pool.query<Ended>(
-        "select * from public.action_send_ended($1,$2)",
+        `select e.*,s.waits,s.wrote from public.action_send_ended($1,$2) e
+           join public.action_send s on s.id=e.id order by e.finished::timestamptz,e.id`,
         [after?.finished ?? null, after?.id ?? null],
       ));
     } catch (cause) {

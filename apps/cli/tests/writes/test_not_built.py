@@ -109,7 +109,7 @@ def test_a_mistyped_key_is_still_unknown() -> None:
 PERSON = child.Person("ida", None, ())
 
 
-@pytest.mark.parametrize("name", ["again", "state", "chain_id", "save"])
+@pytest.mark.parametrize("name", ["save"])
 def test_what_an_action_cannot_do_yet_is_said(name: str) -> None:
     action = child.Action("s1", None, {}, PERSON)
     with pytest.raises(child.HandlerError, match=f"action.{name} is not built yet"):
@@ -128,10 +128,10 @@ def test_resume_and_a_file_of_an_answer_are_said() -> None:
 
 
 def test_the_handlers_test_says_it_too(declared: Path) -> None:
-    handler_action(declared, "return action.again(seconds=10)")
+    handler_action(declared, "return action.save('shipment_note')")
     result = CliRunner().invoke(
         app, ["actions", "test", NAME, "--project", str(declared), "--json"]
     )
     assert result.exit_code == 1
-    assert "action.again is not built yet" in result.stdout
+    assert "action.save is not built yet" in result.stdout
     assert f"handlers/{NAME}.py:2 HandlerError" in result.stdout

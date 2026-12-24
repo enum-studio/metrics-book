@@ -13,7 +13,7 @@ import {
   RESULT_DOTS,
   resultWords,
 } from "../pages/blocks/table/action-send";
-import { stepWords } from "../pages/blocks/table/action-steps";
+import { stepWords, underWay } from "../pages/blocks/table/action-steps";
 import { RowName } from "../pages/blocks/records/row-name";
 import { shellQuery } from "../pages/data";
 import { type Column, DataRow, DataTable } from "../shell/data-table";
@@ -23,8 +23,6 @@ import { EmptyState, ErrorState, Loading, RefusalState } from "../shell/states";
 
 type Sent =
   operations["list_action_sends"]["responses"][200]["content"]["application/json"]["sends"][number];
-
-const waits = (sent: Sent) => ["pending", "sending"].includes(sent.status);
 
 /** How often a list with a send that waits asks again, and after a failure. */
 const WAITING_MS = 15_000;
@@ -58,7 +56,7 @@ export const sentListQuery = (everyone: boolean) =>
     // A failure slows it down and never ends it.
     refetchInterval: ({ state: { data, error } }) =>
       data?.pages.length !== 1 ||
-      !data.pages.some((page) => page.sends.some(waits)) ||
+      !data.pages.some((page) => page.sends.some(underWay)) ||
       refused(error)
         ? false
         : error === null

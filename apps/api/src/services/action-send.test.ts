@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   connectionOperation,
   connectionOperationDigest,
@@ -75,6 +75,65 @@ it.each(["pending", "sending", "done", "failed"])(
     });
   },
 );
+
+describe("a send whose handler waited", () => {
+  const row = {
+    id: "send",
+    status: "failed",
+    reason: "paused",
+    requested_at: new Date("2026-11-25T00:00:00Z"),
+    started_at: null,
+    finished_at: null,
+    waits: 1,
+    wakes_at: new Date("2026-11-25T14:20:00Z"),
+    wrote: true,
+    paused_name: "crm",
+  };
+  const call = {
+    operation: "crm.create_task",
+    status: 201,
+    ms: 3,
+    write: true,
+    started: true,
+  };
+  const run = { status: "waiting", calls: [call] };
+  const did = { single: false, reads: false, run, connections, own: true };
+
+  it("names its next look only while it waits", () => {
+    const told = sendStatus({ ...row, status: "waiting", reason: null }, did);
+    expect(told).toMatchObject({
+      status: "waiting",
+      effect: null,
+      advice: null,
+      wakes_at: "2026-11-25T14:20:00.000Z",
+      waits: 1,
+    });
+    expect(sendStatus(row, did)).not.toHaveProperty("wakes_at");
+    expect(sendStatus({ ...row, waits: 0 }, did)).not.toHaveProperty("waits");
+  });
+
+  it.each([
+    ["paused", "Crm was paused."],
+    ["access_changed", "You no longer have access."],
+    ["connection_changed", "The action changed while it waited."],
+    ["wait_over", "It was not ready in the time the action gives it."],
+  ])("says why it ended as %s before where to look", (reason, why) => {
+    expect(sendStatus({ ...row, reason }, did)).toMatchObject({
+      status: "unknown",
+      effect: "part",
+      advice: `${why} Check what is missing before you do the rest.`,
+    });
+    // Nothing was written, by the calls and by the sender's own word.
+    const looked = { ...run, calls: [{ ...call, status: 200, write: false }] };
+    expect(
+      sendStatus({ ...row, reason, wrote: false }, { ...did, run: looked }),
+    ).toMatchObject({ status: "failed", effect: "none", advice: why });
+    // The sender's word alone keeps it from reading as nothing done.
+    expect(sendStatus({ ...row, reason }, { ...did, run: looked }).effect).toBe(
+      "unknown",
+    );
+  });
+});
 
 it("keeps whether a call left in the run it answers with", () => {
   const call = { operation: "crm.create_task", status: null, ms: 3 };

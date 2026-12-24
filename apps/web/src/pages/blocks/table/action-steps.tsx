@@ -6,6 +6,8 @@ type Send =
   operations["get_action_send"]["responses"][200]["content"]["application/json"];
 /** Where the run of a handler is, by the steps its action's file names. */
 export type Steps = Pick<Send, "steps" | "last_finished">;
+/** Whether a send is under way, and when its handler looks again. */
+export type Wait = Pick<Send, "status" | "wakes_at" | "waits">;
 type NamedStep = NonNullable<Send["steps"]>[number];
 
 export const MARKS = {
@@ -46,11 +48,37 @@ export function StepLine({
 const times = (count: number) =>
   count === 1 ? "once" : `${String(count)} times`;
 
+export const underWay = ({ status }: Pick<Wait, "status">) =>
+  ["pending", "sending", "waiting"].includes(status);
+
+/**
+ * When the handler of a send looks again, by the reader's own clock. A time that has
+ * passed is no promise: the stack was down, or its turn is about to come.
+ */
+export function looksAgain(
+  { status, wakes_at }: Wait,
+  now = Date.now(),
+): string | undefined {
+  if (status !== "waiting" || wakes_at === undefined) return undefined;
+  const at = new Date(wakes_at);
+  if (at.getTime() <= now) return "Looks again in a moment";
+  const time = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(at);
+  return `Looks again at ${time}`;
+}
+
 /** What is known of one step, with how often a loop finished it. */
-function standing({ state, finished }: NamedStep) {
+function standing({ state, finished }: NamedStep, waits: boolean) {
   if (state === "finished")
     return finished > 1 ? `Finished ${times(finished)}` : "Finished";
-  const now = state === "running" ? "Running now" : "It stopped here";
+  const now =
+    state === "stopped"
+      ? "It stopped here"
+      : waits
+        ? "Not ready yet"
+        : "Running now";
   return finished > 0 ? `${now}, finished ${times(finished)}` : now;
 }
 
@@ -61,7 +89,13 @@ const STEP_MARKS = {
 } as const;
 
 /** The steps a run came to, in the words of its action's file. */
-export function NamedSteps({ steps = [] }: Pick<Steps, "steps">) {
+export function NamedSteps({
+  steps = [],
+  waits = false,
+}: Pick<Steps, "steps"> & {
+  /** The handler ended its run and looks again later. */
+  waits?: boolean;
+}) {
   return (
     steps.length > 0 && (
       <ol aria-label="Steps" className="border-t border-border">
@@ -71,7 +105,7 @@ export function NamedSteps({ steps = [] }: Pick<Steps, "steps">) {
             mark={STEP_MARKS[step.state]}
             title={step.name}
           >
-            {standing(step)}
+            {standing(step, waits)}
           </StepLine>
         ))}
       </ol>

@@ -3386,6 +3386,13 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["api_rw"],
   ],
   [
+    "action_send_release_changed",
+    ["uuid", "timestamp with time zone"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
     "action_send_release_refuse",
     ["uuid", "timestamp with time zone"],
     true,
@@ -3458,11 +3465,36 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["sync_grant_consumer"],
   ],
   [
+    "action_send_wait",
+    [
+      "uuid",
+      "integer",
+      "integer",
+      "integer",
+      "text",
+      "integer",
+      "integer",
+      "boolean",
+      "jsonb",
+    ],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  ["action_send_wait_drop", [], true, "pg_catalog, pg_temp", []],
+  [
     "action_send_waiting",
     ["text", "text[]"],
     true,
     "pg_catalog, pg_temp",
     ["api_rw"],
+  ],
+  [
+    "action_send_wake",
+    ["uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
   ],
   ["action_total_drop", ["uuid[]"], true, "pg_catalog, pg_temp", ["api_rw"]],
   [
@@ -3894,6 +3926,7 @@ it.each([
   ["action_send_grant", [["backup_reader", ["SELECT"]]]],
   ["action_send_result", [["backup_reader", ["MAINTAIN"]]]],
   ["action_send_row", [["backup_reader", ["MAINTAIN"]]]],
+  ["action_send_wait", [["backup_reader", ["MAINTAIN"]]]],
   ["action_total", [["backup_reader", ["SELECT"]]]],
   ["app_work", [["backup_reader", ["SELECT"]]]],
   [
@@ -4015,6 +4048,7 @@ const ACTION_STATUS_COLUMNS = [
   "effect",
   "finished_at",
   "id",
+  "paused_name",
   "reason",
   "requested_at",
   "requested_by",
@@ -4027,6 +4061,9 @@ const ACTION_STATUS_COLUMNS = [
   "step_counts",
   "step_names",
   "step_now",
+  "waits",
+  "wakes_at",
+  "wrote",
 ];
 
 it("limits action status readers and renderer writes to their exact columns", async () => {

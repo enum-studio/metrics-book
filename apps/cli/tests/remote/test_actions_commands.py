@@ -262,6 +262,8 @@ def test_actions_wait_backs_off_and_stops(
         nonlocal elapsed
         delays.append(seconds)
         elapsed += seconds
+        # Its handler looks again later, which is no end.
+        payload["status"] = "waiting" if len(delays) == 2 else "pending"
         if terminal is not None and len(delays) == 3:
             payload["status"] = terminal
             payload["reason"] = "destination_refused" if terminal == "failed" else None

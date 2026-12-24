@@ -42,6 +42,7 @@ import { withDecisionScope } from "../access/decision-scope.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
+import { createActionEffects } from "./action-effects.js";
 import {
   type ActionReleaseDeps,
   createActionReleases,
@@ -2502,5 +2503,389 @@ describe("a paused connection", () => {
     expect(await end(consumer, ["crm", "erp"])).toBe(true);
     expect(await end(consumer, ["crm", "erp"])).toBe(false);
     expect(await state(id)).toEqual({ status: "failed", reason: "paused" });
+  });
+});
+
+describe("a handler that waits", () => {
+  const STATE = "only-for-the-next-run";
+  const LOOK = "Wait for the label";
+  const erp = {
+    name: "erp",
+    label: "The till",
+    kind: "http" as const,
+    origin: "https://erp.example.test",
+    secret_names: ["CONNECTION__ERP__TOKEN"],
+    allow: [{ operation: "book", method: "POST" as const, path: "/books" }],
+  };
+  const label: CatalogAction = {
+    ...deal,
+    name: "label_deal",
+    uses: ["crm.refund", "erp.book"],
+    fields: [note],
+    target: { connections: ["crm", "erp"], handler: "label_deal" },
+    limits: {
+      timeout_seconds: 60,
+      calls: 10,
+      call_seconds: 10,
+      request_bytes: 32768,
+    },
+    waits: { pause_seconds: 5, wakes: 3, total_seconds: 600 },
+    handler_digest: "b".repeat(64),
+    steps: ["Ask for the label", LOOK],
+  };
+  /** The same with a policy of its own, which reads the row. */
+  const later: CatalogAction = {
+    ...label,
+    name: "later_deal",
+    policy: "refund",
+    decide_on: { fields: ["amount"], row: ["deals.status", "deals.country"] },
+    fields: [{ name: "amount", type: "number", required: true }],
+    target: { connections: ["crm", "erp"], handler: "later_deal" },
+  };
+  const declared = [...actions, label, later];
+  const wide = (over: Partial<CatalogAction> = {}, by = authorizer) =>
+    serve(
+      by,
+      declared.map((each) =>
+        "handler" in each.target ? { ...each, ...over } : each,
+      ),
+      [...connections, erp],
+    );
+  const appOf = (over: Partial<CatalogAction> = {}) =>
+    createApp({
+      pool,
+      auth: built.auth,
+      logger,
+      gitSha: "test",
+      actionService: wide(over).service,
+    });
+  let target: ReturnType<typeof createApp>;
+  beforeAll(() => {
+    target = appOf();
+  });
+  afterEach(() => migrator.query("delete from paused"));
+
+  const wait = (id: string, wrote: boolean, after = 5) =>
+    consumer.query<{ wakes: Date | null }>(
+      "select public.action_send_wait($1,$2,600,3,$3,1,20,$4,$5::jsonb) as wakes",
+      [
+        id,
+        after,
+        JSON.stringify({ job: STATE }),
+        wrote,
+        JSON.stringify({
+          status: "waiting",
+          cause: null,
+          message: null,
+          error: null,
+          calls: [
+            {
+              operation: wrote ? "erp.book" : "crm.refund",
+              status: 200,
+              ms: 3,
+              write: wrote,
+              started: true,
+            },
+          ],
+        }),
+      ],
+    );
+  /** A send whose handler has run once and asked to be run again. */
+  const begun = async (cookie: string, wrote = true, name = "later_deal") => {
+    const id = await queued(
+      await from(target, `/api/v1/actions/${name}`, {
+        method: "POST",
+        headers: { origin: BASE, cookie, "content-type": "application/json" },
+        body: JSON.stringify(
+          name === "later_deal"
+            ? refund()
+            : { entity_key: "d1", fields: {}, press_id: randomUUID() },
+        ),
+      }),
+    );
+    if (name === "later_deal") {
+      expect(await next()).toBeUndefined();
+      expect(await wide().releases.drain()).toEqual(["released"]);
+    }
+    expect(await take(id)).toBe(id);
+    for (const step of [1, 2])
+      await consumer.query("select public.action_send_step($1,$2)", [id, step]);
+    await wait(id, wrote);
+    return id;
+  };
+  /** As if so much time had passed for it, and the sender looks. */
+  const passed = async (id: string, seconds = 6) => {
+    await migrator.query(
+      `update action_send set requested_at=requested_at-d,started_at=started_at-d,woken_at=woken_at-d,
+         wakes_at=wakes_at-d,waits_until=waits_until-d from (select make_interval(secs=>$2) as d) gone where id=$1`,
+      [id, seconds],
+    );
+    return next();
+  };
+  const status = async (cookie: string, id: string) =>
+    body(
+      await from(target, `/api/v1/actions/sends/${id}`, {
+        headers: { cookie },
+      }),
+    );
+  const line = async (cookie: string, id: string, query = "") => {
+    const { sends } = (await body(
+      await from(target, `/api/v1/action-sends${query}`, {
+        headers: { cookie },
+      }),
+    )) as { sends: Record<string, unknown>[] };
+    return sends.find((each) => each.send_id === id);
+  };
+
+  it("says when it looks again and what it is on, and nothing of what it keeps", async () => {
+    const cookie = await person();
+    const id = await begun(cookie);
+    const { rows: held } = await migrator.query<{ wakes_at: Date }>(
+      "select wakes_at from action_send where id=$1",
+      [id],
+    );
+    const answers = [await status(cookie, id), await line(cookie, id)];
+    for (const told of answers)
+      expect(told).toMatchObject({
+        status: "waiting",
+        effect: null,
+        advice: null,
+        waits: 1,
+        wakes_at: held[0]?.wakes_at.toISOString(),
+        steps: [
+          { name: "Ask for the label", state: "finished" },
+          { name: LOOK, state: "running", finished: 0 },
+        ],
+      });
+    const { rows: written } = await migrator.query(
+      "select t::text from audit_event t union all select t::text from action_send t union all select t::text from action_send_result t",
+    );
+    expect(JSON.stringify([answers, written])).not.toContain(STATE);
+    // No grant and no reading reaches the state from the api's own login.
+    for (const query of [
+      "select state from public.action_send_wait",
+      `select state from public.action_send_wake('${id}')`,
+    ])
+      await expect(pool.query(query)).rejects.toMatchObject({ code: "42501" });
+    // A pause would end it, so whoever pauses is told of it.
+    const { rows: ended } = await pool.query(
+      "select public.action_send_waiting('crm','{}') as many",
+    );
+    expect(ended).toEqual([{ many: 1 }]);
+  });
+
+  it("asks everything again at each wake, also of an action that needs no release", async () => {
+    const cookie = await person();
+    for (const name of ["later_deal", "label_deal"]) {
+      const id = await begun(cookie, true, name);
+      const before = (await decisions()).length;
+      for (const round of [1, 2]) {
+        expect(await passed(id)).toBeUndefined();
+        expect(await state(id)).toEqual({ status: "pending", reason: null });
+        // Nobody has said yes yet.
+        expect(await take(id)).toBeNull();
+        read.mockClear();
+        expect(await wide().releases.drain()).toEqual(["released"]);
+        if (name === "later_deal") expect(read).toHaveBeenCalled();
+        expect(await decisions()).toHaveLength(before + round);
+        expect(await take(id)).toBe(id);
+        expect(await take(id)).toBeNull();
+        if (round === 1) {
+          await wait(id, false);
+          // What an earlier run may have done is not forgotten.
+          expect(
+            (
+              await migrator.query(
+                "select wrote from action_send where id=$1",
+                [id],
+              )
+            ).rows,
+          ).toEqual([{ wrote: true }]);
+        }
+      }
+      await clear();
+    }
+  });
+
+  const pause = (name: string) =>
+    migrator.query("insert into paused(name,paused_by) values($1,'operator')", [
+      name,
+    ]);
+  const CHANGED = "The action changed while it waited.";
+  const LOST = "You no longer have access.";
+
+  it.each([
+    [
+      "the handler is another one",
+      "connection_changed",
+      CHANGED,
+      () => Promise.resolve(wide({ handler_digest: "c".repeat(64) })),
+    ],
+    [
+      "the action is gone",
+      "connection_changed",
+      CHANGED,
+      () => Promise.resolve(serve(authorizer, actions, [...connections, erp])),
+    ],
+    [
+      "a connection it calls is paused",
+      "paused",
+      "The till was paused.",
+      async () => {
+        await pause("erp");
+        return wide();
+      },
+    ],
+    [
+      "the role is lost",
+      "access_changed",
+      LOST,
+      async (id: string) => {
+        await requester({ roles: ["viewer"] }, id);
+        return wide();
+      },
+    ],
+    [
+      "the market is lost",
+      "access_changed",
+      LOST,
+      async (id: string) => {
+        await requester({ attributes: { markets: ["SE"] } }, id);
+        return wide();
+      },
+    ],
+    [
+      "the row is closed",
+      "access_changed",
+      LOST,
+      () => {
+        rows = [{ deal: "d1", status: "closed", country: "DK", owner: null }];
+        return Promise.resolve(wide());
+      },
+    ],
+    [
+      "the row is not theirs any more",
+      "access_changed",
+      LOST,
+      () => {
+        rows = [];
+        return Promise.resolve(wide());
+      },
+    ],
+  ])(
+    "ends at its next wake where %s, and says what was done",
+    async (_, reason, why, change) => {
+      for (const wrote of [true, false]) {
+        rows = [{ deal: "d1", status: "open", country: "DK", owner: null }];
+        const cookie = await person();
+        const id = await begun(cookie, wrote);
+        const before = (await decisions()).length;
+        const { releases } = await change(id);
+        // Not before: until it is due it waits.
+        expect(await next()).toBeUndefined();
+        expect(await releases.drain()).toEqual([]);
+        expect((await state(id))?.status).toBe("waiting");
+        expect(await passed(id)).toBeUndefined();
+        expect(await releases.drain()).toEqual(["refused"]);
+        expect(await state(id)).toEqual({ status: "failed", reason });
+        expect((await decisions()).slice(before)).toMatchObject([
+          { decision: "deny", status: reason },
+        ]);
+        expect(await take(id)).toBeNull();
+        const told = await line(cookie, id);
+        expect(told).toMatchObject({
+          status: wrote ? "unknown" : "failed",
+          effect: wrote ? "part" : "none",
+          reason,
+        });
+        const advice = String(told?.advice);
+        const where = "Check what is missing before you do the rest.";
+        expect(advice).toBe(wrote ? `${why} ${where}` : why);
+        expect(
+          (await migrator.query("select from action_send_wait")).rowCount,
+        ).toBe(0);
+        await migrator.query("delete from paused");
+        await clear();
+      }
+    },
+  );
+
+  it("tells an administrator about somebody else, not about themselves", async () => {
+    const cookie = await person();
+    const id = await begun(cookie);
+    await requester({ roles: ["viewer"] }, id);
+    await passed(id);
+    expect(await wide().releases.drain()).toEqual(["refused"]);
+    const admin = await person(["DK"], ["admin", "account_manager"]);
+    const told = await line(admin, id, "?everyone=true&limit=100");
+    expect(told?.advice).toMatch(/^Whoever sent it no longer has access\./u);
+  });
+
+  it("ends when its whole time is over, though nobody could decide", async () => {
+    const cookie = await person();
+    const id = await begun(cookie, false);
+    const down = wide(
+      {},
+      {
+        ...authorizer,
+        authorize: () => Promise.reject(new Error("no answer")),
+      },
+    );
+    expect(await passed(id)).toBeUndefined();
+    expect(await down.releases.drain()).toEqual(["undecided"]);
+    // Longer than a grant lives and still within its time: it waits for an answer.
+    expect((await state(id))?.status).toBe("pending");
+    expect(await passed(id, 601)).toBeUndefined();
+    expect(await state(id)).toEqual({ status: "failed", reason: "wait_over" });
+    expect(await status(cookie, id)).toMatchObject({
+      status: "failed",
+      effect: "none",
+      advice: "It was not ready in the time the action gives it.",
+    });
+  });
+
+  it("says of a run lost after its wake that nobody can tell, and names no service", async () => {
+    const cookie = await person();
+    for (const wrote of [true, false]) {
+      const id = await begun(cookie, wrote);
+      await passed(id);
+      expect(await wide().releases.drain()).toEqual(["released"]);
+      expect(await take(id)).toBe(id);
+      await passed(id, 121);
+      await consumer.query("select public.action_send_recover()");
+      expect(await status(cookie, id)).toMatchObject({
+        status: "unknown",
+        reason: "sender_failed",
+        effect: wrote ? "part" : "unknown",
+        advice: wrote
+          ? "Check what is missing before you do the rest."
+          : "Check the service before you do it again.",
+      });
+      await clear();
+    }
+  });
+
+  it("is never kept as one that did nothing where an earlier run wrote", async () => {
+    const cookie = await person();
+    const id = await begun(cookie);
+    await pause("crm");
+    await passed(id);
+    expect(await wide().releases.drain()).toEqual(["refused"]);
+    await expect(
+      pool.query("select public.action_send_keep_effect($1,'none')", [id]),
+    ).rejects.toMatchObject({ constraint: "action_send_effect_check" });
+    await createActionEffects({
+      actions: declared,
+      connections: [...connections, erp],
+      pool,
+      logger,
+    })();
+    // After its day the record of the calls is gone, and the words still hold.
+    await migrator.query("delete from action_send_result");
+    expect(await line(cookie, id)).toMatchObject({
+      status: "unknown",
+      effect: "part",
+      advice: expect.stringMatching(/^Crm was paused\./u) as string,
+    });
   });
 });

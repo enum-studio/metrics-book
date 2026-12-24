@@ -3,7 +3,8 @@
 `run_handler` trusts nothing that comes over the pipe. It makes no call itself: the
 sender and `mb actions test` each give it a `send`. Whatever the handler does, it ends
 within the action's own time and calls, in one of three ways: done, failed, or unknown
-when something may have been written and nobody can say how the action stands.
+when something may have been written and nobody can say how the action stands. Or it
+asks to be run again later, and then the action has not ended.
 """
 
 import json
@@ -14,6 +15,7 @@ from typing import Any, Literal
 from urllib.parse import parse_qs
 
 from metrics_book.handlers.protocol import (
+    MAX_STATE_BYTES,
     Channel,
     HandlerGoneError,
     HandlerSilentError,
@@ -44,6 +46,7 @@ Reason = Literal[
     "token_changes",
     "handler_failed",
     "sender_failed",
+    "wait_over",
 ]
 Cause = Literal[
     "handler_said_so",
@@ -58,6 +61,10 @@ Cause = Literal[
     "step_limit",
     # Which step it is on could not be written down.
     "step_unkept",
+    # It asked for one more look than the action's file allows.
+    "wait_over",
+    # What it kept for its next run could not be written down.
+    "wait_unkept",
     "result_refused",
     # It ended with `done`, but every write was refused, and not all as it named.
     "refusal_unnamed",
@@ -129,7 +136,8 @@ class CallRecord:
 
 @dataclass(frozen=True)
 class HandlerEnding:
-    status: Literal["done", "failed", "unknown"]
+    # `waiting`: it asked to be run again, and that is written down.
+    status: Literal["done", "failed", "unknown", "waiting"]
     cause: Cause | None = None
     reason: Reason | None = None
     # A sentence of the handler's own, for the person.
@@ -142,6 +150,33 @@ class HandlerEnding:
     # The text of that error. It may hold a value, so only a test shows it.
     detail: str | None = field(default=None, repr=False)
     calls: tuple[CallRecord, ...] = ()
+
+
+@dataclass(frozen=True)
+class Earlier:
+    """What the runs before this one came to. An action's limits count over all of
+    them, and one that may have written is never one that did nothing."""
+
+    calls: tuple[CallRecord, ...] = ()
+    # The calls that went out, the ones a sender made again included.
+    spent: int = 0
+    wrote: bool = False
+    steps: int = 0
+
+
+FIRST_RUN = Earlier()
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """A handler's wish to be run again, and what stands then."""
+
+    after: int
+    # JSON text of at most MAX_STATE_BYTES. It is for the next run alone.
+    state: str = field(repr=False)
+    calls: tuple[CallRecord, ...]
+    spent: int
+    wrote: bool
 
 
 def is_refusal(status: object) -> bool:
@@ -272,21 +307,25 @@ def run_handler(
     deadline: float,
     clean: Callable[[str], str] = str,
     stepped: Callable[[int], object] = lambda _: None,
+    earlier: Earlier = FIRST_RUN,
+    waited: Callable[[Waiting], bool] | None = None,
 ) -> HandlerEnding:
     """`send` makes one call before the deadline it is given. `finish` holds what the
     handler gives back to the declared result. `clean` takes the run's secrets out of
     the handler's sentence. `stepped` keeps which step the run is on, by its place in
-    the action's file from 1, before anything else is asked of this side."""
+    the action's file from 1, before anything else is asked of this side. `waited`
+    writes down that the handler wants to be run again, and says no where its file
+    allows no more of that. `earlier` is what the runs before this one came to."""
     handler = declared.handler
     if handler is None:
         raise ValueError("action_handler_missing")
-    calls: list[CallRecord] = []
-    steps = 0
+    calls = list(earlier.calls)
+    steps = earlier.steps
     # How many went out, the ones a sender made again included.
-    spent = 0
+    spent = earlier.spent
     # A call left, and no status proves that the service did nothing with it. A failed
     # run gives back what it held of a total, so without that proof it is unknown.
-    wrote = False
+    wrote = earlier.wrote
 
     def ended(cause: Cause, reason: Reason, **more: Any) -> HandlerEnding:
         # Only a handler that ended itself can say how a written thing stands. Where
@@ -311,6 +350,7 @@ def run_handler(
                 "name": handler.name,
                 "action": action,
                 "steps": declared.steps,
+                "waits": None if declared.waits is None else vars(declared.waits),
             },
             deadline,
         )
@@ -443,6 +483,18 @@ def run_handler(
                     message=_sentence(text, clean),
                     calls=tuple(calls),
                 )
+            elif kind == "again" and message.keys() == {"type", "after", "state"}:
+                asked = _asked_again(declared, message)
+                if asked is None or waited is None:
+                    raise ProtocolError
+                after, state = asked
+                try:
+                    kept = waited(Waiting(after, state, tuple(calls), spent, wrote))
+                except Exception:
+                    return ended("wait_unkept", "sender_failed")
+                if not kept:
+                    return ended("wait_over", "wait_over")
+                return HandlerEnding("waiting", calls=tuple(calls))
             elif kind == "error":
                 return ended(
                     "handler_error",
@@ -468,6 +520,26 @@ def run_handler(
         return HandlerEnding(
             "unknown", "handler_protocol", "sender_failed", calls=tuple(calls)
         )
+
+
+def _asked_again(
+    declared: DeclaredAction, message: Mapping[str, Any]
+) -> tuple[int, str] | None:
+    """The wait a handler asks for and what it keeps, held to the action's file. Its
+    own process says in words what is wrong with one. Here a wrong one is refused."""
+    after, state = message["after"], message["state"]
+    if (
+        declared.waits is None
+        or type(after) is not int
+        or not declared.waits.pause_seconds <= after <= declared.waits.total_seconds
+        or not isinstance(state, dict)
+    ):
+        return None
+    try:
+        text = json.dumps(state, ensure_ascii=False, allow_nan=False)
+        return (after, text) if len(text.encode()) <= MAX_STATE_BYTES else None
+    except ValueError:
+        return None
 
 
 def _sentence(text: str, clean: Callable[[str], str]) -> str:

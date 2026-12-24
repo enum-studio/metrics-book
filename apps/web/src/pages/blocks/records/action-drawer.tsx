@@ -441,7 +441,7 @@ export function ActionDrawer({
     // Held: a total counts a send until it surely did nothing.
     const held: ResultRow[] =
       send.data !== undefined &&
-      ["pending", "sending", "unknown"].includes(send.data.status)
+      ["pending", "sending", "waiting", "unknown"].includes(send.data.status)
         ? numbers.flatMap(({ name }): ResultRow[] => {
             const value = write.variables.data.get(name);
             const total = limitOf(name)?.left;

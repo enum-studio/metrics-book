@@ -175,6 +175,59 @@ it("rejects stale releases and other projects, then cancels a removed last actio
   });
 });
 
+it("ends one that waits when it is due or its time is over, and leaves the rest waiting", async () => {
+  await transaction(async (client) => {
+    const waiting = async (action: string, gone: number) => {
+      const id = await enqueue(client, action);
+      expect(await take(client, id)).toBe(id);
+      await client.query("set local role sync_grant_consumer");
+      await client.query(
+        `select public.action_send_wait($1,5,600,3,'{"job":1}',0,0,false,'{"calls":[]}')`,
+        [id],
+      );
+      await client.query("reset role");
+      await client.query(
+        `update action_send set requested_at=requested_at-d,started_at=started_at-d,wakes_at=wakes_at-d,
+           waits_until=waits_until-d from (select make_interval(secs=>$2) as d) gone where id=$1`,
+        [id, gone],
+      );
+      return id;
+    };
+    const ids = [
+      await waiting("kept", 0),
+      await waiting("kept", 30),
+      await waiting("kept", 601),
+      // Its action is gone. It ends at its next wake, as with a lane that runs.
+      await waiting("removed", 0),
+      await waiting("removed", 30),
+    ];
+    expect(await reconcile(client)).toBe(2);
+    const { rows } = await client.query<{ id: string }>(
+      "select id,status,reason from action_send",
+    );
+    const ends = new Map(rows.map(({ id, ...end }) => [id, end]));
+    expect(ids.map((id) => ends.get(id))).toEqual([
+      { status: "waiting", reason: null },
+      { status: "waiting", reason: null },
+      { status: "failed", reason: "wait_over" },
+      { status: "waiting", reason: null },
+      { status: "failed", reason: "connection_changed" },
+    ]);
+    // A lost run is counted from its wake, never from the first run.
+    await client.query(
+      `update action_send set status='sending',woken_at=clock_timestamp(),
+         started_at=started_at-interval '5 minutes',requested_at=requested_at-interval '5 minutes' where id=$1`,
+      [ids[1]],
+    );
+    expect(await reconcile(client)).toBe(0);
+    await client.query(
+      "update action_send set woken_at=clock_timestamp()-interval '61 seconds' where id=$1",
+      [ids[1]],
+    );
+    expect(await reconcile(client)).toBe(1);
+  });
+});
+
 it("preserves fresh in-flight work and consumed grants while expiring old pending and abandoned sends", async () => {
   await transaction(async (client) => {
     const fresh = await enqueue(client, "removed");

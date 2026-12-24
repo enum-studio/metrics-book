@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { ActionSendStatus, actionSendQuery } from "./action-send";
-import { stepWords } from "./action-steps";
+import { looksAgain, stepWords } from "./action-steps";
 
 const MADE = { name: "Create the product", state: "finished", finished: 1 };
 const PICTURES = { name: "Add the pictures" };
@@ -64,6 +64,36 @@ it("shows what is finished and what is running, and no count of all steps", () =
     ["Add the pictures", "Running now, finished 2 times"],
   ]);
   expect(markup).not.toMatch(/\d of \d|last step/u);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it("says of one that waits what it waits for, when it looks again and that it can be closed", () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 24, 14, 12) });
+  const waiting = {
+    status: "waiting",
+    waits: 2,
+    wakes_at: new Date(2026, 11, 24, 14, 20).toISOString(),
+    steps: [MADE, { ...PICTURES, state: "running", finished: 0 }],
+  } as const;
+  const markup = shown(waiting);
+  expect(markup).toContain(">Running</h3>");
+  expect(markup).toMatch(
+    /Looks again at 14:20<\/p><p[^>]*>You can close this, it carries on\./u,
+  );
+  expect(lines(markup)).toEqual([
+    ["Create the product", "Finished"],
+    ["Add the pictures", "Not ready yet"],
+  ]);
+  // A time that has passed is no promise, and a run under way names none.
+  vi.setSystemTime(new Date(2026, 11, 24, 14, 21));
+  expect(looksAgain(waiting)).toBe("Looks again in a moment");
+  const woken = shown({ ...waiting, status: "sending", wakes_at: undefined });
+  expect(woken).toContain(">Running</h3>");
+  expect(woken).not.toContain("Looks again");
+  expect(lines(woken)[1]).toEqual(["Add the pictures", "Running now"]);
 });
 
 it("shows a loop's step once, and no call beside the steps where all was done", () => {

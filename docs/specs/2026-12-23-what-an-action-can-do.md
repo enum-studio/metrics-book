@@ -165,7 +165,8 @@ resourcePolicy:
 - **Asked again before it is sent.** A send may wait up to ten minutes, and a handler longer.
   For an action with `policy:` or `within`, the sender waits for a release: the api reads the
   row again, asks `submit` again, asks whether each column under `from_row` may still leave, and gives a grant of 30 seconds. So an order that closed
-  meanwhile is not refunded. Every other action keeps the database's check of suspension
+  meanwhile is not refunded. A handler that waits is asked about in the same way each time it is
+  woken, whatever its action declares. Every other action keeps the database's check of suspension
   and roles, which now also compares the assigned values.
 - **So a policy can only narrow** what `roles:` gives, and a mistake in one file opens no
   other action. `roles: everyone` is added, for signed-in people

@@ -231,6 +231,7 @@ it("serves every kind of action, with what it does and may call", () => {
       handler_digest: "a".repeat(64),
       from_row: ["products.product_name"],
       steps: ["Hide the product"],
+      waits: { pause_seconds: 5, wakes: 60, total_seconds: 3600 },
     };
     const served = load(
       [
@@ -420,6 +421,18 @@ it("serves every kind of action, with what it does and may call", () => {
       { ...base, ...leaves, steps: ["Hide it", "Hide it"] },
       { ...base, ...leaves, steps: ["x".repeat(61)] },
       { ...base, ...leaves, steps: ["Two\nlines"] },
+      { ...base, waits: leaves.waits },
+      ...[
+        { pause_seconds: 4 },
+        { wakes: 0 },
+        { wakes: 61 },
+        { total_seconds: 3601 },
+        { pause_seconds: 700, total_seconds: 600 },
+      ].map((other) => ({
+        ...base,
+        ...leaves,
+        waits: { ...leaves.waits, ...other },
+      })),
       { ...base, ...leaves, from_row: undefined, unmask: ["pii"] },
       {
         ...base,

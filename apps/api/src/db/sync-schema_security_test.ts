@@ -1086,6 +1086,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0166_action_send_row",
           "0167_action_send_not_in_data",
           "0168_action_send_steps",
+          "0169_action_send_waits",
         ]);
         const migrationHashes = await Promise.all(
           allEntries.map(async ({ tag }) => ({
@@ -1205,6 +1206,27 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           ).rows[0]?.inserts;
         expect(await intentInserts()).toBe(false);
         const afterDown: Record<string, () => Promise<void>> = {
+          "0169_action_send_waits": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.action_send_wait') as relation,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and (proname in ('action_send_wait','action_send_wake','action_send_wait_drop','action_send_release_changed')
+                      or prosrc like '%waits_until%' or prosrc like '%paused_name%' or prosrc like '%s.wrote%')) as functions,
+                  (select count(*)::int from pg_trigger where tgname='action_send_wait_drop') as triggers,
+                  (select count(*)::int from information_schema.columns where table_schema='public' and table_name='action_send'
+                    and column_name in ('waits','wakes_at','waits_until','woken_at','wrote','paused_name')) as columns,
+                  (select pg_get_constraintdef(oid) not like '%waiting%' from pg_constraint where conname='action_send_state_check') as states`,
+            );
+            expect(rows).toEqual([
+              {
+                relation: null,
+                functions: 0,
+                triggers: 0,
+                columns: 0,
+                states: true,
+              },
+            ]);
+          },
           "0168_action_send_steps": async () => {
             const { rows } = await upgrade.query(
               `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
@@ -1534,6 +1556,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
         }
         // Every check above ran, in down order: a skipped down file fails here.
         expect(ran).toEqual([
+          "0169_action_send_waits",
           "0168_action_send_steps",
           "0167_action_send_not_in_data",
           "0166_action_send_row",

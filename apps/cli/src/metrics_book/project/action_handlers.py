@@ -104,11 +104,27 @@ def _step_names(tree: ast.AST, actions: set[str]) -> Iterator[tuple[int, str]]:
                     yield node.lineno, str(value)
 
 
+def _waits(tree: ast.AST, actions: set[str]) -> Iterator[tuple[int, list[object]]]:
+    """Each `action.again`, with the seconds it waits where they are written out."""
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "again"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in actions
+        ):
+            after = [each.value for each in node.keywords if each.arg == "after"]
+            yield node.lineno, [value for each in after for value in _values(each)]
+
+
 def handler_problems(
     handler: Handler,
     connections: tuple[str, ...],
     uses: tuple[tuple[str, str], ...],
     steps: tuple[str, ...] = (),
+    # The shortest and the longest wait the action's file allows; None for no wait.
+    pauses: tuple[int, int] | None = None,
 ) -> list[HandlerProblem]:
     """What reading the file can tell. The sender asks `uses` again at each call."""
     try:
@@ -196,4 +212,32 @@ def handler_problems(
                     + f" {name} to steps in the action's file.",
                 )
             )
+    for line, afters in _waits(tree, actions):
+        if pauses is None:
+            found.append(
+                HandlerProblem(
+                    "handler_wait_undeclared",
+                    line,
+                    "action.again",
+                    "A handler is run again only where its action's file allows it",
+                    "Add waits: {pause_seconds: 30, wakes: 20} to the action's file: "
+                    "the shortest wait, and how often at most.",
+                )
+            )
+            continue
+        least, most = pauses
+        found += [
+            HandlerProblem(
+                "handler_wait_undeclared",
+                line,
+                str(after),
+                f"action.again waits a whole number of seconds from {least} to {most}, "
+                "as waits in the action's file says",
+                f"after={min(max(after, least), most)}, or change waits."
+                if type(after) is int
+                else f"after={least}, or change waits.",
+            )
+            for after in afters
+            if type(after) is not int or not least <= after <= most
+        ]
     return found

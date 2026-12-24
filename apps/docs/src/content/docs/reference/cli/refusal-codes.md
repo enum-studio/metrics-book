@@ -349,6 +349,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.handler_missing` | current |
 | `actions.handler_step_undeclared` | current |
 | `actions.handler_untested` | current |
+| `actions.handler_wait_undeclared` | current |
 | `actions.invalid` | current |
 | `actions.owners_not_owned` | current |
 | `actions.policy_invalid` | current |
@@ -1546,6 +1547,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   of `mb actions can`.
 - 2026-12-24: `actions.handler_step_undeclared` added: a handler names a step with
   `action.step` that its action does not list under `steps`.
+- 2026-12-24: `actions.handler_wait_undeclared` added: a handler calls `action.again`
+  and its action has no `waits`, or not that wait.
 - 2026-12-24: `actions.label_long` added, a warning: an action's `label` is over 28
   characters, and its button cuts it.
 - 2026-12-24: `actions.no_button` added, a warning: no screen has a button for an action.

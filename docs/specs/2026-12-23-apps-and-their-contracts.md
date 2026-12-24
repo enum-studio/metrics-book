@@ -560,11 +560,19 @@ secret. This spec adds what trying real integrations showed was missing.
   that did not do all of it says the last step that finished. The names come from git: only
   a step's place in the list leaves the handler, so no word of a destination
   reaches the screen by this route. [How it is built](../decisions/connections.md).
+- **Look again later.** Built. `return action.again(after=30, state={...})` ends the run, and the
+  handler is run again after so many seconds with `action.state`. The action's file allows it
+  with `waits`: the shortest pause, how often, and how long in all, an hour at most. The person
+  sees the step, "Looks again at 14:20" and that they can close the panel. No process waits. A wake is
+  taken once: a run that dies after it reads as unknown and is not repeated. A deployment that
+  changes the action, a pause and lost access each end it at its next look, with the reason under
+  "Only part of it was done" or "Nothing was done". The limits and what a send holds of a total are
+  those of the whole job. [How it is built](../decisions/connections.md).
 - **Continue after a failure.** `action.fail(message, resume=True)` keeps the
   handler's state for 24 hours and gives the person a Continue button. Continuing
   is a new send with its own check, audit row and grant. It works for the same
   person, on the same version of the handler, and reads the row again.
-- **One id for the whole chain.** `action.chain_id` stays the same through waiting and
+- **One id for the whole chain.** Built for waiting. `action.chain_id` stays the same through waiting and
   continuing, so it is the key to send to a service that supports one. A run that dies in the middle of a call, or in which a call that writes got no
   answer, offers no Continue: nobody knows whether the call landed, so the core
   refuses `resume` there whatever the handler asks. The person sees the last step that finished, and a handler should
@@ -591,13 +599,15 @@ secret. This spec adds what trying real integrations showed was missing.
   our data yet, so the person checks the number. Where a row rule is on the entity's data, or the
   action needs the row, the key is not found, in the words for a row that is not theirs.
   [How it is built](../decisions/connections.md).
-- **Access is read again** each time a waiting run wakes, as when a send is taken.
+- **Access is read again** each time a waiting run wakes, as when a send is taken. Built: also the
+  sign-in, the pauses, the action's policy with the row of that moment, and whether each column of
+  the row may still leave.
 - **A body that says no.** A GraphQL API answers 200 to a request it refused. The
   handler reads the body and decides. An action without a handler has no way to,
   so the docs say to write one for GraphQL.
 - **What is kept, and where.** Row columns, state, results and files live in a table
-  of their own that no backup holds. Row columns go when the send ends, the rest
-  after 24 hours.
+  of their own that no backup holds. Row columns and state go when the send ends, results
+  and files after 24 hours. The state that `resume` keeps will stay for its 24 hours.
 
 A handler can pass on a picture's public address, or a file that came from another call.
 A file the person picks themselves is an app's job.

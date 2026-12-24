@@ -23,10 +23,13 @@ from urllib.parse import parse_qs
 
 from metrics_book.handlers.answer_text import without_credentials
 from metrics_book.handlers.host import (
+    FIRST_RUN,
     CallUnansweredError,
+    Earlier,
     HandlerCall,
     HandlerEnding,
     Reply,
+    Waiting,
     is_refusal,
     run_handler,
 )
@@ -52,6 +55,12 @@ from metrics_book.secrets.redact import written_redactor
 PEOPLE = "tests/people.yml"
 # Every answer is there at once, so a handler that takes this long hangs.
 TEST_SECONDS = 20
+# What a test may say happened while the action waited, as the person is told of it.
+_MEANWHILE = {
+    "access_lost": "The person no longer has access",
+    "paused": "What it calls was paused",
+    "action_changed": "The action changed while it waited",
+}
 # No service has it: it stands for a secret one hands back in its answer.
 MADE_UP_SECRET = "made-up-credential-5d1f0b7e"
 _MISSING = object()
@@ -82,6 +91,8 @@ class ActionTest:
     ran: bool = True
     # Each step the handler named, in its order, a loop's as often as it named it.
     steps: tuple[str, ...] = ()
+    # The seconds of each `action.again`, over all runs.
+    waits: tuple[int, ...] = ()
 
 
 def read_tests(root: Path, name: str) -> list[dict[str, Any]]:
@@ -321,6 +332,13 @@ class _Played:
     waiting: list[dict[str, Any]]
     ending: HandlerEnding
     steps: tuple[str, ...] = ()
+    waits: tuple[int, ...] = ()
+    # The answers nobody asked for, of each run that ended with a wait.
+    unused: tuple[dict[str, Any], ...] = ()
+    # The wakes that the test names and the handler never came to.
+    unwoken: int = 0
+    # What it kept for each next run, for what no state may hold.
+    states: tuple[str, ...] = ()
 
     @property
     def sent(self) -> tuple[dict[str, Any], ...]:
@@ -343,10 +361,7 @@ def _play(
     instead: _Instead | None = None,
     secrets: tuple[str, ...] = (),
 ) -> _Played:
-    waiting = [
-        {**each, "operation": _full(declared, each["operation"])}
-        for each in case.get("responses", [])
-    ]
+    waiting = _answers(declared, case)
     calls: list[HandlerCall] = []
     stray: list[tuple[str, str]] = []
     clean = written_redactor(secrets)
@@ -385,38 +400,113 @@ def _play(
         )
 
     if declared.handler is None:
-        return _Played(calls, stray, waiting, _one_call(declared, case, send))
+        ended = _one_call(declared, case, send)
+        return _Played(calls, stray, waiting, ended, unwoken=len(case.get("wakes", ())))
     # `everyone` is no role, so somebody it lets in may hold none that the file names.
     holds = [] if for_everyone(definition.document) else definition.document["roles"]
     steps: list[int] = []
-    with handler_process() as channel:
-        ending = run_handler(
-            channel,
-            declared,
-            {
-                "id": "test-1",
-                "entity_key": key_of(case),
-                "fields": case.get("fields", {}),
-                "row": leaving_row(declared, case),
-                "person": {
-                    "id": person.get("id", "person-1"),
-                    "email": person.get("email"),
-                    "roles": person.get("roles", holds),
-                },
-            },
-            send=send,
-            finish=lambda values: read_values(
-                declared.result,
-                values,
-                {declared.operation(*pair).origin for pair in declared.uses},
-                secrets,
-            ),
-            deadline=time.monotonic() + TEST_SECONDS + declared.limits.call_seconds,
-            clean=clean,
-            stepped=steps.append,
+    action = {
+        "id": "test-1",
+        "entity_key": key_of(case),
+        "fields": case.get("fields", {}),
+        "row": leaving_row(declared, case),
+        "person": {
+            "id": person.get("id", "person-1"),
+            "email": person.get("email"),
+            "roles": person.get("roles", holds),
+        },
+    }
+
+    def run(state: str, earlier: Earlier, waited: Callable[[Waiting], bool]) -> Any:
+        with handler_process() as channel:
+            return run_handler(
+                channel,
+                declared,
+                {**action, "state": json.loads(state)},
+                send=send,
+                finish=lambda values: read_values(
+                    declared.result,
+                    values,
+                    {declared.operation(*pair).origin for pair in declared.uses},
+                    secrets,
+                ),
+                deadline=time.monotonic() + TEST_SECONDS + declared.limits.call_seconds,
+                clean=clean,
+                stepped=steps.append,
+                earlier=earlier,
+                waited=waited,
+            )
+
+    chain = _Chain(declared)
+    wakes = list(case.get("wakes", ()))
+    unused: list[dict[str, Any]] = []
+    ending: HandlerEnding = run("{}", FIRST_RUN, chain.waited)
+    # Without a wake in the test nobody says what comes back, so it ends there.
+    while ending.status == "waiting" and wakes:
+        unused += waiting
+        wake = wakes.pop(0)
+        waiting[:] = _answers(declared, wake)
+        stopped = chain.woken(wake)
+        left = chain.asked[-1]
+        ending = stopped or run(
+            left.state,
+            Earlier(left.calls, left.spent, left.wrote, len(steps)),
+            chain.waited,
         )
-    named = tuple(declared.steps[step - 1] for step in steps)
-    return _Played(calls, stray, waiting, ending, named)
+    return _Played(
+        calls,
+        stray,
+        waiting,
+        ending,
+        tuple(declared.steps[step - 1] for step in steps),
+        tuple(asked.after for asked in chain.asked),
+        tuple(unused),
+        len(wakes),
+        tuple(asked.state for asked in chain.asked),
+    )
+
+
+def _answers(
+    declared: DeclaredAction, given: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    return [
+        {**each, "operation": _full(declared, each["operation"])}
+        for each in given.get("responses", ())
+    ]
+
+
+class _Chain:
+    """The waits of one test, on a clock of its own: nobody sleeps. It says no to a wait
+    where the database does (action_send_wait), by the action's own `waits`."""
+
+    def __init__(self, declared: DeclaredAction) -> None:
+        self.asked: list[Waiting] = []
+        self._waits = declared.waits
+        self._now = 0
+
+    def waited(self, asked: Waiting) -> bool:
+        if (
+            self._waits is None
+            or len(self.asked) >= self._waits.wakes
+            or self._now + asked.after >= self._waits.total_seconds
+        ):
+            return False
+        self.asked.append(asked)
+        return True
+
+    def woken(self, wake: Mapping[str, Any]) -> HandlerEnding | None:
+        """How the send ends at this wake, or None where the handler runs again."""
+        assert self._waits is not None
+        left = self.asked[-1]
+        self._now += left.after + wake.get("late_seconds", 0)
+        # As the api tells it: what an earlier run may have done is never nothing.
+        status: Literal["failed", "unknown"] = "unknown" if left.wrote else "failed"
+        if self._now >= self._waits.total_seconds:
+            return HandlerEnding(status, "wait_over", "wait_over", calls=left.calls)
+        if "meanwhile" not in wake:
+            return None
+        why = _MEANWHILE[wake["meanwhile"]]
+        return HandlerEnding(status, detail=why, calls=left.calls)
 
 
 def _one_call(
@@ -500,8 +590,12 @@ def _run(
                 f"The {said} calls every operation that has an answer here",
                 f"Remove the answer, or correct the {said}.",
             )
-            for each in (played.waiting if ending.status == "done" else [])
+            for each in [
+                *(() if played.stray else played.unused),
+                *(played.waiting if ending.status == "done" else ()),
+            ]
         ),
+        *_wake_differences(played, where),
         *(
             _request_differences(
                 [
@@ -518,9 +612,10 @@ def _run(
         ),
         *(
             []
-            if played.stray
+            if played.stray or ending.status == "waiting"
             else [
                 *_step_differences(expect, played.steps, where),
+                *_wait_differences(expect, played.waits, where),
                 *_ending_differences(expect, ending, ended, where),
             ]
         ),
@@ -532,6 +627,7 @@ def _run(
         ending.status,
         tuple(refusals),
         steps=played.steps,
+        waits=played.waits,
     )
 
 
@@ -566,6 +662,7 @@ def _unwritten(
                 played.ending.status,
                 tuple(_unwritten_faults(played, ended, f"{where} ({name})", reply)),
                 steps=played.steps,
+                waits=played.waits,
             )
 
 
@@ -573,13 +670,13 @@ def _unwritten_faults(
     played: _Played, ended: Mapping[str, Any], where: str, reply: Reply | None
 ) -> Iterator[Refusal]:
     ending = played.ending
-    if MADE_UP_SECRET in json.dumps([played.sent, ended], default=str):
+    if MADE_UP_SECRET in json.dumps([played.sent, ended, played.states], default=str):
         yield Refusal(
             codes.SCENARIOS_FAILED,
             where,
             "the secret",
-            "A secret in a service's answer is nowhere in what the action sends or "
-            "gives back",
+            "A secret in a service's answer is nowhere in what the action sends, keeps "
+            "or gives back",
             "This is a mistake of the core. Report it with this test.",
         )
     if reply is None and ending.status != "unknown":
@@ -614,14 +711,19 @@ def _check_input(
     case: Mapping[str, Any],
     where: str,
 ) -> None:
-    for index, answer in enumerate(case.get("responses", [])):
+    answers = [("responses", each) for each in case.get("responses", [])] + [
+        (f"wakes.{number}.responses", each)
+        for number, wake in enumerate(case.get("wakes", []))
+        for each in wake.get("responses", [])
+    ]
+    for index, (part, answer) in enumerate(answers):
         key = "json" if "json" in answer else "text"
         said = json.dumps(answer.get(key, ""), ensure_ascii=False)
         try:
             said.encode()
         except UnicodeEncodeError:
             raise _invalid(
-                f"{where}.responses.{index}.{key}",
+                f"{where}.{part}.{index}.{key}",
                 key,
                 "An answer is text that UTF-8 can hold, and this one has half of a "
                 "character",
@@ -810,6 +912,38 @@ def _step_differences(
             f"The test expects {wanted}",
             "Correct the handler, or what the test expects. A step named in a loop is "
             "listed each time.",
+        )
+
+
+def _wake_differences(played: _Played, where: str) -> Iterator[Refusal]:
+    """A test names every wake, and no more than there are."""
+    if played.ending.status == "waiting":
+        yield _failed(
+            f"{where}.wakes",
+            "missing",
+            f"The handler asks to be run again in {played.waits[-1]} seconds, and the "
+            "test does not say what comes back then",
+            "Add an entry under wakes: {responses: [...]}, or {meanwhile: paused}.",
+        )
+    elif played.unwoken and not played.stray:
+        yield _failed(
+            f"{where}.wakes",
+            played.unwoken,
+            "The test names as many wakes as the handler asks for, which is "
+            f"{len(played.waits)}",
+            "Remove the wakes it does not come to, or correct the handler.",
+        )
+
+
+def _wait_differences(
+    expect: Mapping[str, Any], waits: tuple[int, ...], where: str
+) -> Iterator[Refusal]:
+    if "waits" in expect and expect["waits"] != list(waits):
+        yield _failed(
+            f"{where}.expect.waits",
+            json.dumps(waits),
+            f"The test expects {json.dumps(expect['waits'])}",
+            "Correct the handler, or what the test expects.",
         )
 
 

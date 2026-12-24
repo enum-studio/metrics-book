@@ -333,7 +333,10 @@ def _test_faults(
                 f"{name} writes a record, so a press is done or refused",
                 "{outcome: done}",
             )
-        if sent := {"responses", "requests", "steps"} & {*test, *test["expect"]}:
+        if sent := {"responses", "wakes", "requests", "steps", "waits"} & {
+            *test,
+            *test["expect"],
+        }:
             yield Refusal(
                 codes.ACTIONS_TEST_INVALID,
                 f"{where}.{min(sent)}",
