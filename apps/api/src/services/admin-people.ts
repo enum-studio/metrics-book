@@ -133,6 +133,12 @@ export const peoplePage = z.object({
     .describe(
       "How many actions the project has, as many as who may do what with each lists.",
     ),
+  pausable: z
+    .number()
+    .int()
+    .describe(
+      "How many apps and connections the project has, as many as what can be paused lists.",
+    ),
 });
 export const personAccess = z.object({
   id: z.string(),
@@ -321,6 +327,8 @@ export function createAdminPeople(deps: {
   metricOwners: MetricOwners;
   accessRoles: AccessRolesReader;
   actionRights: ActionRightsReader;
+  /** How many apps and connections the project declares. */
+  pausable?: number;
 }) {
   const { pool, access, act } = deps;
   const rate = databaseRateLimitStorage(pool, deps.logger);
@@ -531,6 +539,7 @@ export function createAdminPeople(deps: {
             };
           }),
           actions: deps.actionRights.count(),
+          pausable: deps.pausable ?? 0,
           next_cursor:
             rows.length > limit
               ? Buffer.from(rows[limit - 1]?.email ?? "").toString("base64url")

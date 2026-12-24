@@ -322,6 +322,23 @@ describe("navObject", () => {
     });
   });
 
+  it("says that an app is paused in one word, by nobody's name and without a count", () => {
+    const paused = { by: "Alex Winther", at: "2026-12-23T14:05:00Z" };
+    const counts = { "app:a": count(3, "waiting for you") };
+    const entry = appEntry(
+      { app: "a", screen: null, label: "A", icon: null, path: "/", paused },
+      input({ counts }),
+    );
+    expect(entry).toEqual({
+      id: "app:a",
+      kind: "app",
+      label: "A",
+      icon: "layout-grid",
+      href: "/apps/a",
+      note: "Paused",
+    });
+  });
+
   it("gives no app entry or count to a demo visitor or a view as someone", () => {
     const counts = {
       "app:purchasing/orders": count(3, "orders to approve"),

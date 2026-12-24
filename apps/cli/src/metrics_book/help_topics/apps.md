@@ -386,7 +386,8 @@ has the check in Python.
 `mb access pauses` lists what is paused, by whom, since when and why. `--reason "..."` says
 why, in one line of at most 200 characters, to those who manage access alone. Who may open the
 app reads in the navigation who paused it, by display name, and never an address or the
-reason. The app itself is told no name.
+reason. The app itself is told no name. Access has the same under Apps, with what people can do
+in each app and how many people hold each role that may.
 
 While an app is paused it opens for nobody and its columns and views on our pages show
 nothing. Its server gets 409 `apps.paused` from the work, people and read routes, its work is

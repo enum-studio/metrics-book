@@ -1183,7 +1183,16 @@ export async function startCliStack(
               baseUrl: new URL(baseUrl),
               password: options.password === true,
               pausable: {
-                apps: [{ name: "purchasing", label: "Purchasing" }],
+                apps: [
+                  {
+                    name: "purchasing",
+                    label: "Purchasing",
+                    owner: "supply@example.com",
+                    permissions: {
+                      see_orders: { label: "See orders", roles: ["viewer"] },
+                    },
+                  },
+                ],
                 connections: [],
                 actions: [],
               },

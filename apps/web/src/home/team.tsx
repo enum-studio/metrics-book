@@ -262,7 +262,10 @@ export function TeamSection({
                       data-team-item="app"
                     >
                       <Icon icon={appIcon(page)} />
-                      <CardText title={page.label} />
+                      <CardText
+                        title={page.label}
+                        meta={page.paused === undefined ? undefined : "Paused"}
+                      />
                     </Link>
                   ) : page.app === "goals" ? (
                     <Link to="/goals" className={CARD} data-team-item="goals">

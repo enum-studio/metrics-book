@@ -641,6 +641,7 @@ export function createAccessManagement(
     ...createPauses(
       run,
       deps.pausable ?? { apps: [], connections: [], actions: [] },
+      deps.authorizer,
     ),
     passwordLink: passwordLinkIssuer(run, {
       baseUrl: deps.baseUrl,

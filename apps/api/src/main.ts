@@ -58,6 +58,7 @@ import { createAccessManagement } from "./services/access-management.js";
 import { join } from "node:path";
 import { loadReportPreview } from "./spa/report-preview.js";
 import { createAccessRoles } from "./services/access-roles.js";
+import { pausableCount } from "./services/access-pauses.js";
 import { createActionRights } from "./services/action-rights.js";
 import { createAdminPeople, heldRoles } from "./services/admin-people.js";
 import { monitoringEverRead } from "./services/ops-health.js";
@@ -959,6 +960,12 @@ const personalAlerts = createPersonalAlerts({
 });
 // One set of the provider's public keys: sign-in's and the app reads'.
 const signingKeys = publishedKeys(auth);
+/** What a person who manages access can pause at once. */
+const pausable = {
+  apps: pages.apps ?? [],
+  connections: pages.connections,
+  actions: pages.actions,
+};
 const app = createApp({
   signingKeys,
   queryLimiter: limiter,
@@ -1252,11 +1259,7 @@ const app = createApp({
     authorizer,
     baseUrl: config.publicBaseUrl,
     password: config.signInProviders.password === true,
-    pausable: {
-      apps: pages.apps ?? [],
-      connections: pages.connections,
-      actions: pages.actions,
-    },
+    pausable,
   }),
   metricOwners,
   adminPeople: createAdminPeople({
@@ -1276,6 +1279,7 @@ const app = createApp({
     }),
     authorizer,
     adminActions,
+    pausable: pausableCount(pausable),
     metricOwners,
     pool: limiterPool,
     access: config.access,

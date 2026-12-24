@@ -15,8 +15,10 @@ import {
   withApiKeys,
 } from "../../test/service-account.js";
 import pg from "pg";
+import type { ProjectApp } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { createAccessManagement } from "../services/access-management.js";
+import { decideApps } from "../services/apps.js";
 
 // Pausing an app or a connection (docs/specs/2026-12-23-apps-and-their-contracts.md,
 // D2), on real Postgres and Cerbos through the routes: who may read and who may change
@@ -28,12 +30,77 @@ import { createAccessManagement } from "../services/access-management.js";
 // runner's lanes.
 
 const PAUSES = "/api/v1/admin/access/pauses";
+// Other test files share the database, so these roles are this file's alone.
+const own = (role: string) =>
+  `${role}_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+const BUYER = own("buyer");
+const PLANNER = own("planner");
+const LEAD = own("lead");
+const purchasing = {
+  name: "purchasing",
+  label: "Purchasing",
+  owner: "supply@example.com",
+  contract: "trial-1",
+  origin: "https://purchasing.example.com",
+  permissions: {
+    see_orders: { label: "See orders", roles: [PLANNER, BUYER] },
+    approve_orders: { label: "Approve orders", roles: [BUYER], writes: true },
+    change_cost: {
+      label: "Change costs",
+      roles: [LEAD],
+      writes: true,
+      sensitive: true,
+    },
+    closed: { label: "Close the books", roles: [] },
+  },
+  screens: {
+    orders: { label: "Orders", path: "/", permission: "see_orders" },
+  },
+} satisfies ProjectApp;
+const inWords = (role: string) =>
+  role.charAt(0).toUpperCase() + role.slice(1).replaceAll("_", " ");
+/** What the answer says of the app beside its pause, with this many people a role. */
+const rightsOf = (people: Partial<Record<string, number>> = {}) => {
+  const held = (...roles: string[]) =>
+    roles.map((role) => ({
+      role,
+      label: inWords(role),
+      people: people[role] ?? 0,
+    }));
+  const plain = { writes: false, sensitive: false };
+  return {
+    owner: "supply@example.com",
+    permissions: [
+      {
+        ...plain,
+        name: "see_orders",
+        label: "See orders",
+        roles: held(PLANNER, BUYER),
+      },
+      {
+        ...plain,
+        name: "approve_orders",
+        label: "Approve orders",
+        writes: true,
+        roles: held(BUYER),
+      },
+      {
+        name: "change_cost",
+        label: "Change costs",
+        writes: true,
+        sensitive: true,
+        roles: held(LEAD),
+      },
+      { ...plain, name: "closed", label: "Close the books", roles: [] },
+    ],
+  };
+};
 const service = createAccessManagement({
   pool,
   authorizer,
   baseUrl: new URL(BASE),
   pausable: {
-    apps: [{ name: "purchasing", label: "Purchasing" }],
+    apps: [purchasing],
     connections: [
       {
         name: "shop_api",
@@ -156,8 +223,15 @@ describe("a person who manages access", () => {
       waiting: 0,
     };
     const running = {
+      can_change: true,
       apps: [
-        { name: "purchasing", label: "Purchasing", paused: null, waiting: 0 },
+        {
+          name: "purchasing",
+          label: "Purchasing",
+          ...rightsOf(),
+          paused: null,
+          waiting: 0,
+        },
       ],
       connections: [
         shop,
@@ -191,7 +265,7 @@ describe("a person who manages access", () => {
     ).toEqual(first);
     expect(await ok(await send("GET", ""))).toEqual({
       ...running,
-      apps: [first],
+      apps: [{ ...first, ...rightsOf() }],
     });
     // No body and an empty reason are both no reason.
     expect(
@@ -347,6 +421,104 @@ describe("a person who manages access", () => {
     } finally {
       await migrator.query("grant insert on audit_event to access_owner");
     }
+    expect(await held()).toEqual([]);
+  });
+});
+
+describe("what people can do in an app", () => {
+  const read = async () => {
+    const { apps } = (await ok(await send("GET", ""))) as {
+      apps: ReturnType<typeof rightsOf>[];
+    };
+    return apps[0];
+  };
+
+  it("counts who holds each role now, once a person and without the suspended", async () => {
+    const people = [
+      await signIn(built, [BUYER]),
+      await signIn(built, [BUYER, PLANNER]),
+    ];
+    expect(await read()).toMatchObject(rightsOf({ [BUYER]: 2, [PLANNER]: 1 }));
+    const { id } = await body(
+      await from(built.app, "/api/v1/me", {
+        headers: { cookie: people[1] ?? "" },
+      }),
+    );
+    await migrator.query('update "user" set banned=true where id=$1', [id]);
+    expect(await read()).toMatchObject(rightsOf({ [BUYER]: 1 }));
+  });
+
+  it("names a role as its team's home does", async () => {
+    await migrator.query(
+      "insert into team_home(role,heading,updated_by) values($1,$2,'test')",
+      [LEAD, "Purchasing leads"],
+    );
+    try {
+      const costs = (await read())?.permissions[2];
+      expect(costs?.roles).toEqual([
+        { role: LEAD, label: "Purchasing leads", people: 0 },
+      ]);
+    } finally {
+      await migrator.query("delete from team_home where role=$1", [LEAD]);
+    }
+  });
+
+  it("lists a role exactly where Cerbos lets a person with that role alone", async () => {
+    const said = (await read())?.permissions ?? [];
+    expect(said).toHaveLength(4);
+    // An administrator, a viewer and a role nobody named hold nothing here.
+    for (const role of [BUYER, PLANNER, LEAD, "admin", "viewer", own("no")]) {
+      const [opened] = await decideApps(
+        authorizer,
+        {
+          kind: "person",
+          id: "one-role",
+          roles: [role],
+          attributes: {},
+          via: "browser",
+          client_id: null,
+          connection: { kind: "session", id: "one-role" },
+        },
+        [purchasing],
+      );
+      const listed = said
+        .filter(({ roles }) => roles.some((each) => each.role === role))
+        .map(({ name }) => name);
+      expect([...(opened?.held ?? [])].sort(), role).toEqual(listed.sort());
+    }
+  });
+});
+
+describe("who only reads access", () => {
+  it("is told that they change nothing, as Cerbos decides", async () => {
+    const reading = createAccessManagement({
+      pool,
+      authorizer: {
+        ...authorizer,
+        authorize: (principal, action, resources, options) =>
+          action === "manage_access"
+            ? Promise.resolve(resources.map(() => false))
+            : authorizer.authorize(principal, action, resources, options),
+      },
+      baseUrl: new URL(BASE),
+      pausable: { apps: [purchasing], connections: [], actions: [] },
+    });
+    const reader: Principal = {
+      kind: "person",
+      id: admin.id,
+      roles: ["admin"],
+      attributes: {},
+      via: "browser",
+      client_id: null,
+      connection: { kind: "session", id: admin.session },
+    };
+    expect(await reading.pauses(reader, randomUUID())).toMatchObject({
+      can_change: false,
+      apps: [{ name: "purchasing" }],
+    });
+    await expect(
+      reading.setPaused(reader, randomUUID(), "app", "purchasing", true),
+    ).rejects.toMatchObject({ status: 403 });
     expect(await held()).toEqual([]);
   });
 });

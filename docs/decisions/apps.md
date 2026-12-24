@@ -156,6 +156,12 @@ accepts is checked and not run.
   and in an action's refusal, and can ask that person. `apps.paused` names nobody, because the
   web app hands it on to the app's page, and a service account is told no name. The reason is
   written for those who manage access, and may say what a suspicion is.
+- **Access reads the roles from the file, and asks Cerbos nothing for them.** `app_permission`
+  is held by the roles the api sends, which are the file's, so the list is the decision for the
+  shipped policy, and a test holds the two together. A project that narrows the policy with a deny
+  rule reads more roles than hold the permission. Stops being right when a permission can name a
+  policy of its own (`policy:`): Access then has to say that more rules apply.
+- **`can_change` is Cerbos's answer, for the buttons alone.** Each change is decided again.
 - **The api counts what waits for a handler.** Which actions may call a connection stands in
   the deployed files, not in the send, so the api names them to `action_send_waiting`.
 - **It is asked at each use and kept nowhere,** so it holds from the next request on. A token

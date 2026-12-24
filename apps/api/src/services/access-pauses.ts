@@ -1,4 +1,6 @@
+import { sentence } from "@metrics-book/charts";
 import { z } from "zod";
+import type { Authorizer } from "../access/authorize.js";
 import type {
   CatalogAction,
   PageCatalog,
@@ -43,6 +45,43 @@ export const pausableResult = z
       ),
   })
   .meta({ id: "Pausable" });
+/** One thing people can do in an app, and who may. */
+const appPermission = z.object({
+  name: z.string(),
+  label: z.string(),
+  writes: z.boolean().describe("It changes something."),
+  sensitive: z
+    .boolean()
+    .describe("It shows what most colleagues should not see."),
+  roles: z
+    .array(
+      z.object({
+        role: z.string(),
+        label: z
+          .string()
+          .describe("The name a team's home gives it, else its own in words."),
+        people: z
+          .number()
+          .int()
+          .min(0)
+          .describe(
+            "How many people hold it now, through any rule. Suspended people do not count.",
+          ),
+      }),
+    )
+    .describe(
+      "The roles that hold it, in the file's order. Nobody else does, an administrator neither, and a policy of the project may refuse some of them.",
+    ),
+});
+export const pausableAppResult = pausableResult
+  .extend({
+    /** Who answers for the app, as its file says. */
+    owner: z.string(),
+    permissions: z
+      .array(appPermission)
+      .describe("What people can do in the app, in the file's order."),
+  })
+  .meta({ id: "PausableApp" });
 export const pausableConnectionResult = pausableResult
   .extend({
     /** The host of the origin in its file, as deployed. */
@@ -54,17 +93,26 @@ export const pausableConnectionResult = pausableResult
 export const pauseResult = z.union([pausableConnectionResult, pausableResult]);
 export const pausesResult = z
   .object({
-    apps: z.array(pausableResult),
+    can_change: z
+      .boolean()
+      .describe(
+        "Whether the policies let the reader pause and resume. `mb` needs an access:write login for it too. Each change decides again.",
+      ),
+    apps: z.array(pausableAppResult),
     connections: z.array(pausableConnectionResult),
   })
   .meta({ id: "AccessPauses" });
 
 /** What the project's files declare: what a person can pause, and what goes through it. */
 export type Pausables = {
-  apps: readonly Pick<ProjectApp, "name" | "label">[];
+  apps: readonly Pick<ProjectApp, "name" | "label" | "owner" | "permissions">[];
   connections: PageCatalog["connections"];
   actions: readonly Pick<CatalogAction, "name" | "label" | "target">[];
 };
+
+/** How many can be paused, as many as the answer lists. */
+export const pausableCount = ({ apps, connections }: Pausables) =>
+  apps.length + connections.length;
 
 /**
  * Pausing and resuming from Access and `mb`, by the rules of every access change
@@ -74,6 +122,7 @@ export type Pausables = {
 export function createPauses(
   run: ReturnType<typeof createPersonAccess>,
   { apps, connections, actions }: Pausables,
+  authorizer: Authorizer,
 ) {
   const through = (name: string) =>
     actions.filter((action) => actionConnections(action).includes(name));
@@ -136,16 +185,81 @@ export function createPauses(
       waiting: waiting.get(each.name) ?? 0,
     }));
   };
+  /**
+   * What people can do in each app, and how many hold each role. The file's list
+   * is the one Cerbos is sent (resourcesOf in apps.ts), so nobody is asked about:
+   * pauses_security_test.ts holds the reading against the decision.
+   */
+  const permitted = async (client: Client) => {
+    const roles = [
+      ...new Set(
+        apps.flatMap(({ permissions }) =>
+          Object.values(permissions).flatMap(({ roles }) => roles),
+        ),
+      ),
+    ];
+    // access_person is what a person's next request gets, as in action-rights.ts.
+    const { rows } = await client.query<{
+      role: string;
+      heading: string | null;
+      people: number;
+    }>(
+      `with held as (
+         select u.id, r.role from "user" u,
+                jsonb_array_elements_text(access_person(u.id)->'roles') as r(role)
+          where not coalesce(u.banned, false) and cardinality($1::text[]) > 0)
+       select asked.role,
+              (select t.heading from team_home t where t.role = asked.role) as heading,
+              count(distinct held.id)::int as people
+         from unnest($1::text[]) as asked(role) left join held on held.role = asked.role
+        group by asked.role`,
+      [roles],
+    );
+    const known = new Map(rows.map((row) => [row.role, row]));
+    return new Map(
+      apps.map(({ name, owner, permissions }) => [
+        name,
+        {
+          owner,
+          permissions: Object.entries(permissions).map(
+            ([permission, { label, writes, sensitive, roles }]) => ({
+              name: permission,
+              label,
+              writes: writes === true,
+              sensitive: sensitive === true,
+              roles: [...new Set(roles)].map((role) => ({
+                role,
+                label: known.get(role)?.heading ?? sentence(role),
+                people: known.get(role)?.people ?? 0,
+              })),
+            }),
+          ),
+        },
+      ]),
+    );
+  };
   return {
     pauses: (principal: Principal, requestId: string) =>
       run(
         principal,
         requestId,
         "pauses",
-        () => null,
-        async (client, _person, sessionId, channel) => {
+        async (person) => {
+          const [allowed] = await authorizer.authorize(
+            person,
+            "manage_access",
+            [{ kind: "admin", id: "access", attr: {} }],
+          );
+          return allowed === true;
+        },
+        async (client, _person, sessionId, channel, canChange) => {
+          const rights = await permitted(client);
           const answer = {
-            apps: await shown(client, listed.app),
+            can_change: canChange,
+            apps: (await shown(client, listed.app)).map((app) => ({
+              ...app,
+              ...rights.get(app.name),
+            })),
             connections: await shown(client, listed.connection),
           };
           await client.query("select access_read($1,$2,$3,$4,$5,$6)", [

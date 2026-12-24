@@ -21,6 +21,9 @@ import {
   personActionsQuery,
   assignmentsQuery,
   changeAccess,
+  changePause,
+  pausesQuery,
+  type Pauses,
   testAccess,
   type Assignment,
 } from "./access";
@@ -48,6 +51,7 @@ vi.mock("./access", async (importOriginal) => {
   return {
     ...actual,
     changeAccess: vi.fn(actual.changeAccess),
+    changePause: vi.fn(actual.changePause),
     testAccess: vi.fn(actual.testAccess),
   };
 });
@@ -357,10 +361,18 @@ const openPeople = (
   // The people say how many actions there are, as many as the table lists.
   const rights = more.find(([key]) => key === actionRightsQuery.queryKey)?.[1];
   const actions = (rights as { actions: unknown[] } | undefined)?.actions;
+  const pauses = more.find(([key]) => key === pausesQuery.queryKey)?.[1] as
+    Pauses | undefined;
+  const pausable = pauses && pauses.apps.length + pauses.connections.length;
   return open(
     path,
     ["people"],
-    { people, complete: true, actions: actions?.length ?? 0 },
+    {
+      people,
+      complete: true,
+      actions: actions?.length ?? 0,
+      pausable: pausable ?? 0,
+    },
     "success",
     [
       [assignmentsQuery.queryKey, { assignments: rules, complete: true }],
@@ -2157,4 +2169,242 @@ it("does not show a person's actions as none while they load or after a failed r
   expect(canDo()?.textContent).toContain("Ask your admin.");
   expect(canDo()?.querySelector("li")).toBeNull();
   expect(button("Try again", front())).toBeDefined();
+});
+
+const HELD = {
+  by: { name: "Alex Winther", email: "alex@example.com" },
+  at: "2026-11-02T14:05:00Z",
+  reason: "Orders were booked twice.",
+};
+const PAUSES: Pauses = {
+  can_change: true,
+  apps: [
+    {
+      name: "purchasing",
+      label: "Purchasing",
+      owner: "kim@example.com",
+      paused: null,
+      waiting: 0,
+      permissions: [
+        {
+          name: "see_orders",
+          label: "See orders",
+          writes: false,
+          sensitive: false,
+          roles: [
+            { role: "buyer", label: "Buyer", people: 1 },
+            { role: "viewer", label: "Viewer", people: 1234 },
+          ],
+        },
+        {
+          name: "change_cost",
+          label: "Change costs",
+          writes: true,
+          sensitive: true,
+          roles: [{ role: "lead", label: "Purchasing lead", people: 0 }],
+        },
+      ],
+    },
+    {
+      name: "staff",
+      label: "Staff",
+      owner: "sam@example.com",
+      paused: HELD,
+      waiting: 0,
+      permissions: [
+        {
+          name: "see",
+          label: "See the team",
+          writes: false,
+          sensitive: false,
+          roles: [],
+        },
+      ],
+    },
+  ],
+  connections: [
+    {
+      name: "shop",
+      label: "Shop",
+      host: "shop.example.com",
+      actions: ["Create a product", "Refund an order"],
+      paused: null,
+      waiting: 3,
+    },
+  ],
+};
+const APPS_TAB = "/admin/access?tab=apps";
+const openApps = (pauses: Pauses = PAUSES, path = APPS_TAB) =>
+  openPeople([person("ann@example.com")], [], path, [
+    [pausesQuery.queryKey, pauses],
+  ]);
+const listNamed = (label: string) =>
+  document.querySelector(`main table[aria-label="${label}"]`);
+const groupsOf = (label: string) => [
+  ...(listNamed(label)?.querySelectorAll("tbody") ?? []),
+];
+
+it("has a tab for apps only where the project has an app or a connection", async () => {
+  await openApps(
+    { can_change: true, apps: [], connections: [] },
+    "/admin/access",
+  );
+  expect(tabs()).toEqual(["People1", "Sign-in rules0"]);
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  await openApps({ ...PAUSES, apps: [] }, "/admin/access");
+  expect(tabs()).toEqual(["People1", "Sign-in rules0", "Apps1"]);
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  await openApps();
+  expect(tabs()).toEqual(["People1", "Sign-in rules0", "Apps3"]);
+  expect(button("Add person")).toBeUndefined();
+});
+
+it("lists what people can do in each app and who, and what goes through each system", async () => {
+  await openApps();
+  const [purchasing, staff] = groupsOf("Your own apps");
+  const cells = (group: Element | undefined) =>
+    [...(group?.querySelectorAll("tr") ?? [])].map((row) =>
+      [...row.querySelectorAll("td.data-cell")].map((cell) => cell.textContent),
+    );
+  expect(purchasing?.querySelector("th")?.textContent).toBe(
+    "Purchasingkim@example.com",
+  );
+  expect(cells(purchasing)).toEqual([
+    ["See orders", "Buyer 1 personViewer 1,234 people"],
+    ["Change costsSensitiveChanges something", "Purchasing lead nobody yet"],
+  ]);
+  const held = staff?.querySelector("th");
+  // The year is said from the next one on.
+  expect(held?.textContent.replace("2 Nov 2026", "2 Nov")).toBe(
+    "Staffsam@example.comPaused by Alex Winther, 2 Nov, 14:05Orders were booked twice.",
+  );
+  expect(held?.querySelector("time")?.title).toBe("2 Nov 2026, 14:05 UTC");
+  expect(cells(staff)).toEqual([["See the team", "No role has this"]]);
+  const [shop] = groupsOf("Outside systems");
+  expect(shop?.querySelector("th")?.textContent).toBe("Shopshop.example.com");
+  expect(cells(shop)).toEqual([["Create a product, Refund an order"]]);
+  expect(button("Pause Purchasing")?.textContent).toBe("Pause");
+  expect(button("Resume Staff")?.textContent).toBe("Resume");
+  expect(button("Pause Shop")).toBeDefined();
+});
+
+it("shows who only reads access the same without a button", async () => {
+  await openApps({ ...PAUSES, can_change: false });
+  expect(groupsOf("Your own apps")).toHaveLength(2);
+  expect(document.querySelector("main table button")).toBeNull();
+  expect(listNamed("Your own apps")?.querySelectorAll("thead th")).toHaveLength(
+    3,
+  );
+});
+
+it("shows who may not read access neither the tab nor what it held", async () => {
+  await open(APPS_TAB, ["people"], null, "403", [
+    [pausesQuery.queryKey, PAUSES],
+  ]);
+  expect(tabs()).not.toContain("Apps");
+  expect(document.querySelector("main table")).toBeNull();
+  expect(document.querySelector("main [role=alert]")?.textContent).toContain(
+    "Ask your admin.",
+  );
+});
+
+it("says that the apps could not be read, with a way to try again", async () => {
+  await open(APPS_TAB, pausesQuery.queryKey, null, "503");
+  expect(document.querySelector("main [role=alert]")?.textContent).toContain(
+    "Ask your admin.",
+  );
+  expect(button("Try again")).toBeDefined();
+  expect(tabs()).toContain("Apps");
+});
+
+it("asks before it pauses, says what stops, and sends the reason", async () => {
+  await openApps();
+  press("Pause Shop");
+  expect(front().querySelector("h2")?.textContent).toBe("Pause Shop?");
+  expect(
+    [...front().querySelectorAll("form p")].map((line) => line.textContent),
+  ).toEqual([
+    "Stops the actions that send through this connection. Syncs and pipelines keep running.",
+    "3 sends are waiting. They will not go out. People can send them again later.",
+    "What is already on its way still finishes.",
+  ]);
+  press("Keep running", front());
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  expect(changePause).not.toHaveBeenCalled();
+
+  press("Pause Purchasing");
+  // Nothing waits, so no number is said.
+  expect(
+    [...front().querySelectorAll("form p")].map((line) => line.textContent),
+  ).toEqual([
+    "Nobody can open it, and its figures and tasks are gone from pages and inboxes until you resume it. Figures already loaded from its feeds stay as they are and get no newer.",
+    "What is already on its way still finishes.",
+  ]);
+  const why = front().querySelector("input");
+  expect(why?.maxLength).toBe(200);
+  expect(why?.closest("label")?.textContent).toBe(
+    "WhyOptional, only administrators see it",
+  );
+  type(why, " Wrong prices ");
+  vi.mocked(changePause).mockResolvedValueOnce({
+    name: "purchasing",
+    label: "Purchasing",
+    waiting: 0,
+    paused: { ...HELD, reason: "Wrong prices" },
+  });
+  press("Pause Purchasing", front());
+  await until(() => document.querySelector("dialog[open]") === null);
+  expect(vi.mocked(changePause).mock.calls[0]?.[0]).toEqual({
+    kind: "app",
+    name: "purchasing",
+    reason: "Wrong prices",
+  });
+  expect(groupsOf("Your own apps")[0]?.textContent).toContain("Wrong prices");
+  expect(button("Resume Purchasing")).toBeDefined();
+});
+
+it("keeps the question open when the pause fails, with the api's words", async () => {
+  await openApps();
+  press("Pause Purchasing");
+  vi.mocked(changePause).mockRejectedValueOnce(
+    new ApiError(503, "unavailable", "Nothing was changed."),
+  );
+  press("Pause Purchasing", front());
+  await until(() => front().querySelector("[role=alert]") !== null);
+  expect(front().querySelector("[role=alert]")?.textContent).toContain(
+    "Nothing was changed.",
+  );
+  expect(
+    button("Pause Purchasing", listNamed("Your own apps") ?? document),
+  ).toBeDefined();
+});
+
+it("resumes at once, and says beside it when that fails", async () => {
+  await openApps();
+  vi.mocked(changePause).mockRejectedValueOnce(
+    new ApiError(403, "forbidden", "Ask an administrator."),
+  );
+  press("Resume Staff");
+  const staff = () => groupsOf("Your own apps")[1];
+  await until(() => staff()?.querySelector("[role=alert]") != null);
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  expect(staff()?.textContent).toContain("Ask an administrator.");
+  expect(staff()?.textContent).toContain("Paused by Alex Winther");
+
+  vi.mocked(changePause).mockResolvedValueOnce({
+    name: "staff",
+    label: "Staff",
+    waiting: 0,
+    paused: null,
+  });
+  press("Resume Staff");
+  await until(() => button("Pause Staff") !== undefined);
+  expect(vi.mocked(changePause).mock.calls.at(-1)?.[0]).toEqual({
+    kind: "app",
+    name: "staff",
+  });
+  expect(staff()?.textContent).not.toContain("Paused by");
+  expect(staff()?.querySelector("[role=alert]")).toBeNull();
 });

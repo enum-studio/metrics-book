@@ -38,6 +38,8 @@ const fill = (row, item) => {
       make("span", "count", item.count.short ?? "-"),
       make("span", "hidden", item.count.says),
     );
+  if (item.note)
+    row.append(make("span", Anfra.nav.compact ? "hidden" : "count", item.note));
   return row;
 };
 const button = (item, press) => {

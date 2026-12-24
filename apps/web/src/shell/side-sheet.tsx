@@ -16,13 +16,18 @@ const LARGE =
 const DIALOG =
   "inset-x-0 top-(--space-5) mx-auto h-fit max-h-[calc(100dvh-2*var(--space-5))] w-[min(32rem,calc(100%-2*var(--space-4)))] rounded-card border sm:top-(--space-8) sm:max-h-[calc(100dvh-2*var(--space-8))]";
 
+/** The same box, which on a phone is a sheet from below, near the thumb. */
+const BELOW =
+  "inset-x-0 top-auto bottom-0 mx-auto h-fit max-h-[calc(100dvh-2*var(--space-5))] w-full rounded-t-sheet border-t pb-(--safe-bottom,0px) sm:top-(--space-8) sm:bottom-auto sm:max-h-[calc(100dvh-2*var(--space-8))] sm:w-[min(32rem,calc(100%-2*var(--space-4)))] sm:rounded-card sm:border sm:pb-0";
+
 /**
  * The one sheet frame: a modal `<dialog>` on the right edge, so the browser
  * traps focus, makes the page behind inert and draws it in the top layer. It
  * is the whole screen on a phone and 32rem from 640px (`width` replaces the
  * wider limit), with a head with Close, a scrolling body and an optional
  * footer. `large` draws it in the middle instead, near the window's size, and
- * `dialog` as a small box for a form or a question. Escape or a click on the backdrop closes it, focus moves into the
+ * `dialog` as a small box for a form or a question, which `below` draws from
+ * the bottom edge on a phone. Escape or a click on the backdrop closes it, focus moves into the
  * panel on open and each time `focusKey` changes, and goes back to `opener`
  * when the sheet leaves (or to what held focus before it opened, without one).
  */
@@ -36,6 +41,7 @@ export function SideSheet({
   width = "sm:max-w-lg",
   large = false,
   dialog = false,
+  below = false,
   children,
 }: {
   label: string;
@@ -48,6 +54,7 @@ export function SideSheet({
   width?: string;
   large?: boolean;
   dialog?: boolean;
+  below?: boolean;
   children: ReactNode;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
@@ -121,7 +128,7 @@ export function SideSheet({
         if (event.target === event.currentTarget && !startedInside.current)
           close.current();
       }}
-      className={`fixed m-0 max-w-none flex-col border-border bg-surface p-0 text-ink shadow-card outline-none backdrop:bg-(--scrim) open:flex ${large ? LARGE : dialog ? DIALOG : `inset-y-0 right-0 left-auto h-dvh max-h-dvh w-full border-l ${width}`}`}
+      className={`fixed m-0 max-w-none flex-col border-border bg-surface p-0 text-ink shadow-card outline-none backdrop:bg-(--scrim) open:flex ${large ? LARGE : dialog ? (below ? BELOW : DIALOG) : `inset-y-0 right-0 left-auto h-dvh max-h-dvh w-full border-l ${width}`}`}
     >
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0 flex-1 text-meta text-ink-secondary">

@@ -12,6 +12,7 @@ import {
   actionRightsQuery,
   ASSIGNMENTS_READ,
   assignmentsQuery,
+  pausesQuery,
   type Assignment,
   type Attributes,
 } from "./access";
@@ -25,6 +26,7 @@ import {
   TestAddress,
 } from "./access-forms";
 import { ActionRightsList } from "./action-rights";
+import { PausesList } from "./pauses";
 import { AccessTabs, useAccessFilter } from "./access-tabs";
 import { PEOPLE_READ, peopleQuery } from "./data";
 import { ImpersonateButton, impersonates, useImpersonate } from "./impersonate";
@@ -387,6 +389,10 @@ export default function AccessPage() {
     ...actionRightsQuery,
     ...(tab !== "actions" && { enabled: false }),
   });
+  const pauses = useQuery({
+    ...pausesQuery,
+    ...(tab !== "apps" && { enabled: false }),
+  });
   const { data: me } = useQuery(meQuery);
   // An address is personal data, so who is open stays out of the link.
   const [open, setOpen] = useState<{
@@ -443,6 +449,9 @@ export default function AccessPage() {
   // A link to the tab stands also while the count is not in.
   const actionsTab =
     (actionCount ?? 0) > 0 || (onActions && actionCount === undefined);
+  const onApps = tab === "apps";
+  const appCount = people.data?.pausable;
+  const appsTab = (appCount ?? 0) > 0 || (onApps && appCount === undefined);
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -454,7 +463,7 @@ export default function AccessPage() {
           </Hint>
         </div>
         {/* Someone who may not read the page may not add to it either. */}
-        {!onActions && !people.isError && !rules.isError && (
+        {!onActions && !onApps && !people.isError && !rules.isError && (
           <button
             type="button"
             className={PRIMARY}
@@ -478,10 +487,13 @@ export default function AccessPage() {
             : undefined
         }
         actions={actionsTab && !refused ? { count: actionCount } : undefined}
+        apps={appsTab && !refused ? { count: appCount } : undefined}
       />
       {/* A refusal of the page is one of this tab too, whatever it read before. */}
       {onActions && !refused ? (
         <ActionRightsList query={actions} />
+      ) : onApps && !refused ? (
+        <PausesList query={pauses} />
       ) : (
         <Result query={people} what="people">
           {({ complete }) => (

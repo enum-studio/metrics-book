@@ -114,6 +114,8 @@ export type NavEntry = {
   empty?: true;
   /** Absent in compact mode, which has no room for a number. */
   count?: NavCount;
+  /** A word to know before it is opened, drawn at the end of the row: Paused. */
+  note?: string;
   entries?: NavEntry[];
 };
 
@@ -225,6 +227,7 @@ export const FIELDS = {
     open: "optional",
     empty: "optional",
     count: "optional",
+    note: "optional",
     entries: "optional",
   } satisfies Fields<NavEntry>,
   tool: {

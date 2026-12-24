@@ -25,6 +25,18 @@ export function dayHeading(value: string, now = new Date()): string {
   }).format(new Date(value));
 }
 
+/** A moment inside a sentence: "today at 14:05", "on 2 Nov 2026 at 14:05". */
+export function momentWords(value: string, now = new Date()): string {
+  const day = dayHeading(value, now);
+  const time = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(value));
+  const near = day === "Today" || day === "Yesterday";
+  return `${near ? day.toLowerCase() : `on ${day}`} at ${time}`;
+}
+
 export function calendarDate(value: string, grain: TrendGrain = "day"): string {
   const day = formatResultCell(value, { semantic_type: "date" });
   if (grain === "year") return day.slice(0, 4);

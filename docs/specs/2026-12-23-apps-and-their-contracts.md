@@ -236,14 +236,20 @@ A pause takes an optional reason: one line of plain text, at most 200 characters
 table refuses otherwise. It is in the audit row, and only those who manage access read it.
 They also read who paused it, by name and address, how many sends still pending a pause ends
 as not sent, and for a connection the host its file points at and the actions that go through
-it. Whoever else may open the app reads in the navigation who made the pause, by display name
+it. Access shows this on a tab Apps, where the project has an app or a connection: who owns
+each app, what people can do in it and how many people hold each role that may. The roles are
+the ones in the app's file, which Cerbos decides on, so a deny rule of the project's own is not
+in them. A person who only reads access sees the tab without its buttons. The web app asks
+before a pause and says what stops; to resume takes one press.
+Whoever else may open the app reads in the navigation who made the pause, by display name
 or as an administrator, and since when, and a refused action tells a person the name: never
 an address and never the reason. `apps.paused` names nobody, and no name reaches the app, a
 service account or a script in a frame.
 
 - **A paused app** gives nobody a token (`apps.paused`), which stops its live parts and views
   too. Who may not open it still gets the answer of an unknown app. The navigation says
-  `paused: {by, at}`. Its service account is refused at the work, people and read routes, its work
+  `paused: {by, at}`: the entry stays with the word Paused, and its place says who paused it and
+  when, with no frame. Its service account is refused at the work, people and read routes, its work
   is neither listed, counted nor mailed, and the feeds job does not call it and keeps the last
   good load. Nothing is deleted.
 - **A paused connection** takes no new press, dry run or release (`actions.paused`), also where
