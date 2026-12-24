@@ -143,6 +143,7 @@ export async function send(
   // Saved before the call: after a crash the next send uses the same key, and
   // orders the same things at the same prices.
   order.attempt = attempt;
+  order.tried = new Date(now()).toISOString();
   order.lines = asked.lines.map(({ product, name, units, price }) => ({
     product,
     name,

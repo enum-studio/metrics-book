@@ -61,7 +61,7 @@ Check which statuses your supplier uses for what before you keep these two lists
 
 A locked order says **Not certain**. Soon after the first try, send it again: the same key orders once. A supplier remembers a key for a limited time, often a day or so, and after that the same key orders a second time. Ask your supplier how long theirs is, and put it in the words on the screen. The pretend supplier remembers a key until it restarts or has taken 500 newer orders.
 
-When the time is up, or sending does not get through, ask the supplier. Under **I checked with the supplier**, a person with `edit_orders` chooses **It has the order**, with the supplier's order number, which marks it sent, or **It does not have it**, which unlocks the draft. Both are written on the order with the person's name. An answer from a screen that is older than the last send is refused: it says nothing of that send.
+When the time is up, or sending does not get through, ask the supplier. Under **I checked with the supplier**, which says when the send was last tried, a person with `edit_orders` chooses **It has the order**, with the supplier's order number, which marks it sent, or **It does not have it**, which unlocks the draft. Both are written on the order with the person's name. An answer from a screen that is older than the last send is refused: it says nothing of that send.
 
 ## Guests of an open demo
 
