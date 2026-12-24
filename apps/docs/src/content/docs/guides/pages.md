@@ -812,13 +812,23 @@ operations:
 # a page
 - table:
     rows: purchase_orders.order_id
-    columns: [purchase_value]
+    columns: [purchase_value, purchase_orders.note]
     actions: [approve_order]
+    fill:
+      approve_order:
+        amount: purchase_value
+        comment: purchase_orders.note
 ```
 
 - Who holds the operation's `permission` gets the button. It opens the panel every action has, which says where the request goes and asks once more before it sends.
-- The row gives its key and nothing else. The person types the action's fields.
-- The key is checked at every press against the rows the person may see. A column with a policy tag needs `unmask: [tag]` on the operation, and then each reader's own right decides. A row whose key is masked says so in place of the button.
+- The row gives its key. The person types the action's fields, unless `fill` says which columns of the table they start from.
+- `fill` is by action, then field, a column as `columns` names it. The example is for an action with a number field `amount` and a text field `comment`. Nothing is matched by name. The person sees each value and can change it, and what stands in the panel is what is sent. Where they change a filled value, the panel says so under the field, such as "100 to 120", until it is changed back.
+- An action with a handler that a row offers takes `fill` in the same way, with the same rules for columns and values. It names no policy tags, so a tagged column is refused and left out of the panel. An action that sends one operation, writes a record or starts from nothing has no `fill`, and neither has an app's operation without an `entity`.
+- A column that is masked for the person, or empty on the row, leaves its field empty. So does a value a `choice` field does not list, and a `date` field's value that is not a plain date. A number stands as the row holds it, not rounded or formatted, so a percentage fills as its ratio: a cell that shows 12.3% fills 0.123. A `number` field stays empty where its value would be rounded on the way, such as a 19 digit id.
+- The values are taken when the panel opens. When data has loaded or been rebuilt since the row was read, the panel says "Filled from the row, as of" that time.
+- A column that fills is a plain metric or dimension column: not a live, change or record column, not one limited by `where`, not the row's key, and not one that `segments` give several values for one row. A `bool` field is never filled, and a `number` field takes a numeric column.
+- The key is checked at every press against the rows the person may see. A column with a policy tag needs `unmask: [tag]` on the operation, and then each reader's own right decides. That holds for the key and for every column `fill` names, dimension or metric. A row whose key is masked says so in place of the button.
+- `mb check` and `mb build` refuse a `fill` column whose tags are not all under `unmask`. A tag a later run adds counts too: the field then opens empty. So does a metric's field in a project with policy tags from the moment a new run is served until the catalog has synced it.
 - While the app is paused, the row says that instead. When the app, or what the person may do in it, has changed since the Page was drawn, nothing is sent and they are told to reload.
 - The app's own server decides for each object, such as refusing an order that is already closed.
 - Only a table whose `rows` are the operation's `entity` offers it, never one with a list of `rows` or `draw`. `mb check` refuses the rest (`pages.app_action`).

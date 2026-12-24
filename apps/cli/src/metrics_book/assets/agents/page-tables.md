@@ -224,6 +224,15 @@ where that operation has an `entity` in `apps/<app>.yml` and `rows` are that ent
 (`pages.app_action`). A list of `rows`, `draw`, a `custom` block and an HTML report
 never offer one. The row says why where its key is masked or the app is paused.
 
+`fill: {approve_order: {comment: owner}}` starts an action's fields from the pressed
+row: by action, then field, a column as `columns` names it, never matched by name. It is
+for an action on an app's operation or with a handler, one a row offers. The person may
+change each, the panel then says `100 to 120` under the field, and the api takes what is
+posted. A masked or empty value leaves the field empty. Only a plain metric or dimension
+column fills, never a bool field, and a number field takes a numeric one
+(`pages.app_action`). A tagged column needs every tag under the operation's `unmask` in
+the app's file, and a handler's action takes none, or `mb check` refuses it.
+
 `breakdown: orders.city` lets a reader open a row and see its values of a finer
 dimension under it, with the same columns. In a list of `rows` it goes in the
 entry it belongs to. The row keeps its own number, and each part is the metric

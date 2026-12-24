@@ -101,6 +101,7 @@ from metrics_book.semantic_rules.apps import (
     ReportHead,
     app_actions,
     entity_record_types,
+    fill_actions,
     row_actions,
 )
 from metrics_book.semantic_rules.guides import guide_problems
@@ -113,6 +114,7 @@ from metrics_book.semantic_rules.live_columns import (
     view_problems,
     written_elsewhere,
 )
+from metrics_book.semantic_rules.row_fill import Columns, fill_problems
 from metrics_book.semantic_rules.rules import (
     PAGE_PREFIX,
     Problem,
@@ -457,12 +459,48 @@ def check_pages(
     def view_tags(dimension: str) -> set[str]:
         return view_facts().dimension_tags(dimension)
 
+    def metric_tags(dataset: str, metric: str) -> set[str]:
+        facts = view_facts()
+        return {
+            tag
+            for field, block in facts.metrics(metric)
+            if block.name == dataset
+            for read in facts.reads(field, block)
+            for tag in read.tags
+        }
+
+    def operation_unmask(app: str, operation: str) -> list[str]:
+        written = (live_apps(home) or {}).get(app, {}).get("operations", {})
+        return list(written.get(operation, {}).get("unmask", []))
+
+    def operation_unbound(app: str, operation: str) -> bool:
+        written = (live_apps(home) or {}).get(app, {}).get("operations", {})
+        return operation in written and "entity" not in written[operation]
+
     files = {
         kind: {p.stem for p in definition_inputs(home, kind)}
         for kind in ("records", "actions", "alerts")
     }
     entity_records = set(entity_record_types(home))
     for_apps = app_actions(home)
+    fillable = fill_actions(home)
+    fill_columns = Columns(
+        metric_datasets,
+        {
+            (block.name, field.name): field.type
+            for block in blocks
+            if block.kind == "dataset"
+            for field in block.fields
+            if field.kind == "metric"
+        },
+        {name: field.type for name, field in dimension_fields.items()},
+        rows_named,
+        table_breakdowns.one_per_row,
+        view_tags,
+        metric_tags,
+        operation_unmask,
+        operation_unbound,
+    )
     on_a_row = row_actions(home)
     tree_roots = set()
     edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
@@ -593,11 +631,16 @@ def check_pages(
     ) -> bool:
         """Whether it is an action of an app; refused where this place, a block or the
         page itself, may not offer one."""
-        target = for_apps.get(str(name))
-        if target is None:
+        action = for_apps.get(str(name))
+        if action is None:
             return False
         problem = row_action_problem(
-            str(name), target, block, inputs, live_apps(home) or {}, rows_named
+            str(name),
+            action["target"],
+            block,
+            inputs,
+            live_apps(home) or {},
+            rows_named,
         )
         if problem is not None:
             refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
@@ -3725,6 +3768,18 @@ def check_pages(
                             "on an entity"
                             if key == "records"
                             else "Names must exist in the project",
+                        )
+                if name == "table":
+                    for place, value, rule, hint in fill_problems(
+                        inputs, fillable, fill_columns
+                    ):
+                        refuse_at(
+                            document,
+                            (*where, "fill", *place),
+                            codes.PAGES_APP_ACTION,
+                            value,
+                            rule,
+                            hint,
                         )
                 if name == "prose":
                     text = inputs["text"]

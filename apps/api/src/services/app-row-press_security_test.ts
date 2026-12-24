@@ -30,6 +30,8 @@ import {
   pool,
   signIn,
 } from "../../test/service-account.js";
+import { serveFlaggedRun } from "../../test/lineage-flags.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 import { syncDatabase } from "../../test/sync-database.js";
 import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
@@ -39,6 +41,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { createActionReleases } from "./action-release.js";
 import { HIDDEN_ROW } from "./action-sent.js";
 import { createActionService } from "./actions.js";
+import { createPageService } from "./pages.js";
 import { heldActions } from "./part-keys.js";
 import type { QueryService } from "./query.js";
 import { createRecordStore } from "./record-store.js";
@@ -455,6 +458,186 @@ describe("a key whose column carries a tag", () => {
     ]);
     // Nothing is asked for what no table offers.
     expect(await held(reader.roles)).toEqual([]);
+  });
+});
+
+describe("a column an action's fields start from", () => {
+  const NOTE = "purchase_orders.note";
+  const METRIC = "metric:sales.order_value";
+  const NOTE_NODE = `dimension:${NOTE}`;
+  const COLUMN = "dbt_column:purchase_orders.note";
+  const fields = { comment: NOTE, amount: "order_value" };
+  const both = { approve_order: fields, approve_tagged: fields };
+  /** The same two fields on an action with a handler, which names no tags. */
+  const handled: CatalogAction = {
+    ...connected,
+    name: "hold_order",
+    target: { connection: "crm", handler: "hold_order" },
+  };
+  // One that sends a single operation has no fill, whatever the file says.
+  const written = { ...both, hold_order: fields, send_task: fields };
+  const untagged = { ...both, hold_order: fields, send_task: {} };
+  let served: Awaited<ReturnType<typeof serveFlaggedRun>>;
+
+  const service = () =>
+    createPageService({
+      pages: {
+        shell: { groups: [], filters: [], exports: [], csv: true },
+        pages: [
+          {
+            path: "orders",
+            title: "Orders",
+            kind: "dashboard",
+            layout_definition: STANDARD_LAYOUT,
+            audience: "everyone",
+            filters: [],
+            parameter: null,
+            parent: null,
+            subpages: [],
+            sections: [
+              {
+                blocks: [
+                  {
+                    table: {
+                      rows: ENTITY,
+                      columns: [
+                        NOTE,
+                        { metric: "order_value", dataset: "sales" },
+                      ],
+                      actions: [
+                        approve.name,
+                        unmasked.name,
+                        handled.name,
+                        connected.name,
+                      ],
+                      fill: written,
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        actions: [...actions, handled],
+        connections,
+        record_types: [],
+        alert_rules: [],
+        goals: [],
+      } as unknown as PageCatalog,
+      pool,
+      authorizer,
+      catalog: {
+        names: () => ["sales"],
+        attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+        rowRules: () => [],
+      },
+      catalogService: {
+        catalogTree: () => Promise.resolve({ domains: [] }),
+        pageMetricDescriptors: () => Promise.resolve({}),
+        pageDescriptions: () =>
+          Promise.resolve({ metrics: {}, dimensions: {} }),
+        drawnMetrics: () => Promise.resolve({}),
+        pageDataFreshness: () => Promise.resolve(undefined),
+      },
+      audit,
+      logger,
+    } as unknown as Parameters<typeof createPageService>[0]);
+  const filled = async (...roles: string[]) => {
+    const answer = await service().getPage(
+      {
+        kind: "person",
+        id: "reader",
+        roles: ["buyer", "viewer", ...roles],
+        attributes: { markets: ["DK"] },
+        via: "browser",
+        client_id: null,
+      },
+      "orders",
+    );
+    return answer.sections[0]?.blocks[0]?.table?.fill;
+  };
+  /** What a run tags after the build, as the catalog sync then publishes it. */
+  const tagged = (id: string) =>
+    migrator.query(
+      `update catalog_node set attrs=attrs||'{"policy_tags":["pii"]}' where id=$1`,
+      [id],
+    );
+  const synced = () =>
+    migrator.query(
+      "insert into catalog_sync(git_sha,status,finished_at) values('row-fill','passed',clock_timestamp())",
+    );
+
+  beforeAll(async () => {
+    served = await serveFlaggedRun(migrator);
+  });
+  beforeEach(async () => {
+    await migrator.query(
+      `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs) values
+         ($1,'dimension','semantic','note',null,array['sales'],'{"type":"text"}'),
+         ($2,'metric','semantic','order_value','sales',array['sales'],'{}')
+       on conflict(id) do update set attrs=excluded.attrs`,
+      [NOTE_NODE, METRIC],
+    );
+    // The column the note reads: without it a dimension takes every tag.
+    await migrator.query(
+      "insert into catalog_node(id,kind,layer,name,datasets) values($1,'dbt_column','mart','note',array['sales']) on conflict do nothing",
+      [COLUMN],
+    );
+    await migrator.query(
+      "insert into catalog_edge(child_id,parent_id,level,edge_type) values($1,$2,'column','reads') on conflict do nothing",
+      [NOTE_NODE, COLUMN],
+    );
+    await synced();
+  });
+  afterEach(async () => {
+    await migrator.query("delete from catalog_edge where child_id=$1", [
+      NOTE_NODE,
+    ]);
+    await migrator.query("delete from catalog_sync where git_sha='row-fill'");
+    await migrator.query("delete from catalog_node where id in ($1,$2,$3)", [
+      NOTE_NODE,
+      METRIC,
+      COLUMN,
+    ]);
+  });
+  afterAll(() => served.drop());
+
+  it("stays in the page answer while it carries no tag", async () => {
+    expect(await filled()).toEqual(untagged);
+  });
+
+  it.each([
+    ["a dimension", NOTE_NODE, { amount: "order_value" }],
+    ["a metric", METRIC, { comment: NOTE }],
+  ])(
+    "leaves %s out once tagged, unless the operation unmasks it for a person who sees it",
+    async (_, id, left) => {
+      await tagged(id);
+      expect(await filled()).toEqual({
+        approve_order: left,
+        approve_tagged: left,
+        hold_order: left,
+        send_task: {},
+      });
+      // A handler's action has no list of tags, whatever this person may see.
+      expect(await filled("pii_reader")).toEqual({
+        approve_order: left,
+        approve_tagged: fields,
+        hold_order: left,
+        send_task: {},
+      });
+    },
+  );
+
+  it("leaves a metric out while the catalog is behind the served run", async () => {
+    await tagged(NOTE_NODE);
+    await migrator.query("delete from catalog_sync where git_sha='row-fill'");
+    expect(await filled("pii_reader")).toEqual({
+      approve_order: {},
+      approve_tagged: { comment: NOTE },
+      hold_order: {},
+      send_task: {},
+    });
   });
 });
 

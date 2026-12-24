@@ -110,6 +110,7 @@ import { withTableSplit } from "../../filters";
 import { against, Change } from "./change";
 import { dateWords } from "../../../shell/dates";
 import { ActionDrawer } from "../records/action-drawer";
+import { loadedSince, rowFill } from "./row-fill";
 import {
   ACTION_WORDS,
   type BlockAction,
@@ -353,6 +354,10 @@ function SplitTable({
     stale === undefined
       ? live
       : { ...live, data: stale.data, isPlaceholderData: true };
+  // When each answer was read: one kept over a newer read has no time of its own.
+  const readTimes = useRef(new WeakMap<object, number>());
+  if (live.data !== undefined && !live.isPlaceholderData)
+    readTimes.current.set(live.data, live.dataUpdatedAt);
   const declared = columnsOf(inputs, filters.comparison !== null).filter(
     (column) => privateViewer !== null || column.kind !== "record",
   );
@@ -603,6 +608,10 @@ function SplitTable({
     key: string;
     viewer: SignedInPageViewer;
     appVersion?: string;
+    /** What the panel's fields start with from the row, taken at the press. */
+    filled: Readonly<Record<string, string>>;
+    /** When the row's numbers were read. */
+    readAt: number | undefined;
   } | null>(null);
   const segments = inputsOf(inputs.segments);
   const mine = (row: TableRow) => {
@@ -1062,6 +1071,19 @@ function SplitTable({
                 key: pressed,
                 viewer: privateViewer,
                 ...(appVersion !== undefined && { appVersion }),
+                filled:
+                  "app" in entry.target || "handler" in entry.target
+                    ? rowFill({
+                        fill: inputs["fill"],
+                        action: entry,
+                        columns: declared,
+                        row,
+                        hidden: (column) =>
+                          answer.data.masked?.includes(column.name) === true ||
+                          withheld(column) !== undefined,
+                      })
+                    : {},
+                readAt: readTimes.current.get(answer.data),
               });
           }}
         >
@@ -2856,6 +2878,14 @@ function SplitTable({
               action={action.definition}
               entityKey={action.key}
               appVersion={action.appVersion}
+              filled={action.filled}
+              filledAsOf={
+                action.readAt !== undefined &&
+                Object.keys(action.filled).length > 0 &&
+                loadedSince(page?.data_freshness, action.readAt)
+                  ? action.readAt
+                  : undefined
+              }
               close={() => {
                 setAction(null);
               }}

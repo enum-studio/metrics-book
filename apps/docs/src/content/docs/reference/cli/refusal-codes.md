@@ -1445,6 +1445,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `pages.app_action` also refuses a table's `fill` that a row cannot give an app
+  action's field, such as a live column, a number field fed by text or a tagged column the
+  operation does not unmask. The same holds for an action with a handler, which takes no
+  tagged column, and a `fill` for an action that no row offers is refused.
 - 2026-12-24: `pages.action_needs_row` added: an action that starts on a row cannot stand
   under a page's own `actions`, or above the records of a `records` block.
 - 2026-12-24: `actions.key_held` added: the key of a governed row may not leave for an app,

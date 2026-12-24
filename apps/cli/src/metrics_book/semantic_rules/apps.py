@@ -139,12 +139,23 @@ def _action_files(home: Path) -> dict[str, dict[str, Any]]:
 
 
 def app_actions(home: Path) -> dict[str, Mapping[str, Any]]:
-    """The target of each action on an app's operation. A page's table may offer one
-    (`row_action_problem`), and nothing else of ours does."""
+    """Each action on an app's operation, as its file says it. A page's table may
+    offer one (`row_action_problem`), and nothing else of ours does."""
     return {
-        name: target
+        name: action
         for name, action in _action_files(home).items()
         if isinstance(target := action.get("target"), dict) and "app" in target
+    }
+
+
+def fill_actions(home: Path) -> dict[str, Mapping[str, Any]]:
+    """Each action a table's `fill` may be about, as its file says it: on an app's
+    operation, or with a handler."""
+    return {
+        name: action
+        for name, action in _action_files(home).items()
+        if isinstance(target := action.get("target"), dict)
+        and ("app" in target or "handler" in target)
     }
 
 

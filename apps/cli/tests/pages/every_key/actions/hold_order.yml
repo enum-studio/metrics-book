@@ -1,0 +1,5 @@
+# The app's action every_key/tables.yml offers from a row, with a field to fill.
+label: Hold order
+target: { app: purchasing, operation: hold_order }
+fields:
+  - { name: comment, type: text, max: 500 }
