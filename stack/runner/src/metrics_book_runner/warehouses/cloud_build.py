@@ -922,9 +922,6 @@ class CloudBuildWarehouse:
     def prepare_serving(self, manifest_path: Path, out_dir: Path) -> None:
         self.serve.prepare_serving(manifest_path, out_dir)
 
-    def create_unpublished_views(self, manifest_path: Path) -> None:
-        self.serve.create_unpublished_views(manifest_path)
-
     def serving_catalog_missing(self) -> bool:
         return self.serve.serving_catalog_missing()
 

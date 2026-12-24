@@ -41,8 +41,8 @@ HALVES = {
         refuse_unsafe_build_file refuse_build_per_save read_model_previews
         defined_functions profile_model benchmark_environment benchmark_size_bytes""",
     "serve": """publish rollback rollback_target current_run prepare_serving
-        create_unpublished_views serving_catalog_missing read_published explain
-        build_disks clear_stale_build remove_stale_staging engine_limit_mib
+        serving_catalog_missing read_published explain build_disks clear_stale_build
+        remove_stale_staging engine_limit_mib
         refuse_unbuilt_marts tables_wanted write_tables""",
     "both": """bind_run prepare_lake fill_lake refuse_unreadable_served_generation
         prune_published storage dbt_catalog_environment copy_raw""",

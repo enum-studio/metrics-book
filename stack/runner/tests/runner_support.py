@@ -292,9 +292,6 @@ class StubWarehouse:
     def remove_stale_staging(self) -> int:
         return 0
 
-    def create_unpublished_views(self, manifest_path: Path) -> None:
-        pass
-
     def prepare_serving(self, manifest_path: Path, out_dir: Path) -> None:
         out_dir.mkdir(parents=True, exist_ok=True)
 

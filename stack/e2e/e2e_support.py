@@ -1884,7 +1884,7 @@ OWN_MODULES = (
 )
 # Tests that start a stack of their own, each one its own xdist unit.
 OWN_STACKS = (
-    "test_a_failed_startup_bootstrap_does_not_stop_jobs_or_the_next_publish",
+    "test_a_broken_manifest_at_the_start_stops_neither_jobs_nor_the_next_publish",
     "test_removing_the_template_leaves_a_project_that_passes_every_check",
 )
 OWN_GROUPS = dict(

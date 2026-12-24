@@ -1832,9 +1832,6 @@ class DuckdbWarehouse(PruningWarehouse):
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
-    def create_unpublished_views(self, manifest_path: Path) -> None:
-        pass
-
     def prepare_serving(self, manifest_path: Path, out_dir: Path) -> None:
         # Can read a file of several GB, and serving waits 5 seconds for the lock, so
         # this runs before it; the manifest is replaced whole and read whole.

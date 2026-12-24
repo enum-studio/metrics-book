@@ -780,7 +780,10 @@ def test_removing_the_template_leaves_a_project_that_passes_every_check(
     assert (checked.returncode, failed) == (0, {})
 
 
-def test_a_failed_startup_bootstrap_does_not_stop_jobs_or_the_next_publish() -> None:
+def test_a_broken_manifest_at_the_start_stops_neither_jobs_nor_the_next_publish() -> (
+    None
+):
+    """Nothing reads the image's dbt manifest when the worker starts."""
     from bootstrap_prepare import prepare
 
     with running_stack(
@@ -793,7 +796,7 @@ def test_a_failed_startup_bootstrap_does_not_stop_jobs_or_the_next_publish() -> 
         assert (catalog.status, catalog.error) == ("passed", None)
         assert stack.services()["jobs"]["State"] == "running"
         log = stack.compose("logs", "--no-color", "jobs")
-        assert log.count("serving_bootstrap_failed") == 1
+        assert "serving_bootstrap_failed" not in log
         with httpx.Client(
             base_url=stack.url, headers={"Origin": stack.url}, timeout=600
         ) as client:
@@ -838,9 +841,5 @@ def test_a_failed_startup_bootstrap_does_not_stop_jobs_or_the_next_publish() -> 
             after = client.post("/api/v1/query", json=question)
             assert after.status_code == 200, after.text
             assert int(after.json()["result"]["records"][0][0]) > 0
-        assert (
-            stack.compose("logs", "--no-color", "jobs").count(
-                "serving_bootstrap_failed"
-            )
-            == 1
-        )
+        log = stack.compose("logs", "--no-color", "jobs")
+        assert "serving_bootstrap_failed" not in log

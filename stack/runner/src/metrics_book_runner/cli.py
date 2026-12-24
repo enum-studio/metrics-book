@@ -900,7 +900,6 @@ def worker(
     store = None
     try:
         store = load_warehouse(project.stack.warehouse)
-        store.create_unpublished_views(project.root / "transform/target/manifest.json")
         store.remove_stale_staging()
     except WarehouseError as error:
         typer.echo(f"serving_bootstrap_failed: {error}", err=True)
