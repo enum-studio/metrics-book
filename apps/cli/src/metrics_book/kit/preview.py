@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Final
 
 from metrics_book.dev import DevError, stack
-from metrics_book.dev.process import Executor
+from metrics_book.dev.process import CaptureTooLargeError, Executor
 from metrics_book.dev.workspace import Workspace
 from metrics_book.kit.render import (
     NAVIGATION,
@@ -386,6 +386,8 @@ def _copied(
     so no link or folder is ever made here."""
     source = f"{JOB_FOLDER}/{path.parent.name}/{path.name}"
     content = None
+    too_large = f"It is larger than the {most} bytes allowed."
+    why = "What Docker sent is not that one file."
     try:
         with tarfile.open(fileobj=io.BytesIO(copy(source, most)), mode="r:") as sent:
             members = sent.getmembers()
@@ -404,8 +406,14 @@ def _copied(
                 if regular and member.size <= most:
                     held = sent.extractfile(member)
                     content = None if held is None else held.read()
+                elif regular:
+                    why = too_large
+    except CaptureTooLargeError:
+        why = too_large
+    except DevError as error:
+        # It timed out, or Docker refused: an engine that is off, no such file.
+        why = f"Docker did not copy it: {str(error).rstrip('.')}."
     except (
-        DevError,
         OSError,
         ValueError,
         # A size no file has, or headers chained without end.
@@ -417,9 +425,12 @@ def _copied(
     if content is None:
         raise refuse(
             codes.KIT_PREVIEW_FAILED,
-            "The kit_preview job wrote no measurements."
-            if path.name == MEASUREMENTS
-            else f"A listed PNG must be one file of at most {most} bytes.",
+            (
+                "The kit_preview job's measurements were not copied. "
+                if path.name == MEASUREMENTS
+                else "A listed PNG was not copied. "
+            )
+            + why,
             field=path.name,
             value=source,
             suggestion="Read the step's code with `mb dev logs jobs --json`.",

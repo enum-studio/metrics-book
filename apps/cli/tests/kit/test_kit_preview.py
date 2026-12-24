@@ -18,6 +18,8 @@ from typer.testing import CliRunner
 
 from metrics_book.cli import app
 from metrics_book.commands.kit import Size
+from metrics_book.dev import DevError
+from metrics_book.dev.process import CaptureTimeoutError, CaptureTooLargeError
 from metrics_book.kit import render
 from metrics_book.layouts import resolve_layout
 from metrics_book.output import codes
@@ -645,6 +647,38 @@ def test_a_stream_that_is_not_the_one_file_leaves_nothing(
     assert result.exit_code == 1, result.output
     (refusal,) = json.loads(result.stdout)["refusals"]
     assert refusal["code"] == code
+    assert list(host.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("error", "why"),
+    [
+        (CaptureTooLargeError("stopped"), "larger than the 16777216 bytes"),
+        (CaptureTimeoutError("The local command timed out."), "timed out"),
+        (DevError("The local command exited with 1"), "exited with 1"),
+    ],
+    ids=["too-large", "timeout", "docker"],
+)
+def test_a_copy_that_fails_says_why(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    jobs_volume: Path,
+    error: DevError,
+    why: str,
+) -> None:
+    host, _ = folders(project, jobs_volume)
+
+    def failed(source: str, most: int) -> bytes:
+        raise error
+
+    monkeypatch.setattr("metrics_book.dev.stack.jobs_copier", lambda *arguments: failed)
+
+    result = after_the_job(monkeypatch, project, lambda: None)
+
+    assert result.exit_code == 1, result.output
+    (refusal,) = json.loads(result.stdout)["refusals"]
+    assert refusal["code"] == "kit.preview.failed"
+    assert why in refusal["message"]
     assert list(host.iterdir()) == []
 
 

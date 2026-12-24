@@ -18,9 +18,12 @@ import {
   FileDown,
   X,
 } from "lucide-react";
-import { accountQueryReference } from "../api/account-reference";
+import {
+  accountQueryReference,
+  usePersonOnScreen,
+} from "../api/account-reference";
 import { api, read } from "../api/client";
-import { ANSWERED_FOR_HEADER, onReader } from "../api/reader";
+import { onReader, personOf, readFor } from "../api/reader";
 import { Popover } from "../shell/popover";
 import { Refused } from "../admin/ui";
 import type { Theme } from "../shell/theme";
@@ -63,26 +66,6 @@ export async function exportResult(
   if (pending.status !== "pending" && pending.status !== "running")
     throw new Error("The export returned an invalid status.");
   return { kind: "pending", id: pending.export_id };
-}
-
-/** The person in `kind:id:access_version`: a new access version is the same one. */
-const personOf = (reader: string) => reader.split(":", 2).join(":");
-
-/**
- * Whom an export answer was read for. Throws for anyone but `person`, and for
- * a file or a job that names nobody, as an open app does (apps/calls.ts,
- * `answeredFor`). A refusal that names nobody stands.
- */
-export function readFor(answer: Response, person: string | undefined) {
-  const reader = answer.headers.get(ANSWERED_FOR_HEADER);
-  const named = reader === null ? undefined : personOf(reader);
-  if (
-    named === undefined ? answer.ok : person !== undefined && named !== person
-  )
-    throw new Error(
-      "The export was not read for the person on this screen. Reload the page.",
-    );
-  return named;
 }
 
 function Download({
@@ -136,12 +119,7 @@ type ExportMenuProps = Asked & { present: () => void };
  */
 function useExportJob({ signedIn, page, filters, theme }: Asked) {
   const client = useQueryClient();
-  // From the cache only: the page asks for the account.
-  const { data: account } = useQuery({
-    ...accountQueryReference,
-    enabled: false,
-  });
-  const person = account && `${account.kind}:${account.id}`;
+  const person = usePersonOnScreen();
   const context = JSON.stringify([
     signedIn,
     person,

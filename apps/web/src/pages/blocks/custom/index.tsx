@@ -35,7 +35,8 @@ import { scopedInput, type BlockProps } from "../types";
 import { BlockToolsHint } from "../../hint";
 import { BlockReach } from "../../reach";
 import { DownloadText, useCsvOffered } from "../download-csv";
-import { fileName } from "../block-image";
+import { fileName } from "../../../shell/save-file";
+import { usePersonOnScreen } from "../../../api/account-reference";
 import { DownloadMenu } from "../download-menu";
 import { drawnCsv } from "./csv";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
@@ -380,6 +381,9 @@ export function CustomFrame({
   );
   const latest = useRef(update);
   latest.current = update;
+  // Read at the press, for the frame that mounted before the account was in.
+  const person = useRef<string>(undefined);
+  person.current = usePersonOnScreen();
   const stream = useRef<DrawingStream>(undefined);
   const listened = useRef(onListening);
   listened.current = onListening;
@@ -528,6 +532,7 @@ export function CustomFrame({
       },
       undefined,
       names,
+      () => person.current,
     );
     // Named for a screen reader without `title`, which a browser also shows as
     // a tooltip over whatever the frame is under.

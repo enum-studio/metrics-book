@@ -77,6 +77,7 @@ There is a database migration, which the api applies when it starts.
 
 - Over https the session cookie is now `__Host-better-auth.session_token`, which no other host of your domain can set. It was `__Secure-better-auth.session_token`. A cookie whose name is not plain ASCII is dropped before anything reads it, so none can pass for ours
 - The web app's screens send `Cross-Origin-Opener-Policy: same-origin`, so a window that another site or an app opened has no hold on them. Sign-in and consent stay as they were, for clients that open them in a window
+- A file is saved only when it was made for the person on the screen. If another tab has signed in as someone else, a page export, a block's picture, a metric's values CSV and a report's CSV export are refused with a message to reload
 
 **Changed**
 

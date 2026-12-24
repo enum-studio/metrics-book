@@ -29,3 +29,27 @@ export function CsvLink({
     </a>
   );
 }
+
+/** A CSV the screen asks for and saves itself, drawn as the link is. */
+export function CsvButton({
+  busy,
+  press,
+}: {
+  busy: boolean;
+  press: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="icon-button"
+      data-screen-only=""
+      data-csv=""
+      aria-label={LABEL}
+      title={LABEL}
+      disabled={busy}
+      onClick={press}
+    >
+      {ICON}
+    </button>
+  );
+}
