@@ -9260,6 +9260,9 @@
                               "name": {
                                 "type": "string"
                               },
+                              "type": {
+                                "type": "string"
+                              },
                               "unit": {
                                 "type": ["string", "null"]
                               },
@@ -9267,7 +9270,7 @@
                                 "$ref": "#/components/schemas/__schema0"
                               }
                             },
-                            "required": ["name", "value", "unit"],
+                            "required": ["name", "type", "value", "unit"],
                             "type": "object"
                           },
                           "type": "array"
@@ -9561,6 +9564,9 @@
                               "name": {
                                 "type": "string"
                               },
+                              "type": {
+                                "type": "string"
+                              },
                               "unit": {
                                 "type": ["string", "null"]
                               },
@@ -9568,7 +9574,7 @@
                                 "$ref": "#/components/schemas/__schema0"
                               }
                             },
-                            "required": ["name", "value", "unit"],
+                            "required": ["name", "type", "value", "unit"],
                             "type": "object"
                           },
                           "type": "array"
@@ -10675,6 +10681,9 @@
                               "name": {
                                 "type": "string"
                               },
+                              "type": {
+                                "type": "string"
+                              },
                               "unit": {
                                 "type": ["string", "null"]
                               },
@@ -10682,7 +10691,7 @@
                                 "$ref": "#/components/schemas/__schema0"
                               }
                             },
-                            "required": ["name", "value", "unit"],
+                            "required": ["name", "type", "value", "unit"],
                             "type": "object"
                           },
                           "type": "array"
@@ -10976,6 +10985,9 @@
                               "name": {
                                 "type": "string"
                               },
+                              "type": {
+                                "type": "string"
+                              },
                               "unit": {
                                 "type": ["string", "null"]
                               },
@@ -10983,7 +10995,7 @@
                                 "$ref": "#/components/schemas/__schema0"
                               }
                             },
-                            "required": ["name", "value", "unit"],
+                            "required": ["name", "type", "value", "unit"],
                             "type": "object"
                           },
                           "type": "array"

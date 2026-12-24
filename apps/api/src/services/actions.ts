@@ -220,6 +220,7 @@ export const actionAnswer = z.object({
       fields: z.array(
         z.object({
           name: z.string(),
+          type: z.string(),
           value: z.json(),
           unit: z.string().nullable(),
         }),
@@ -1622,6 +1623,9 @@ export function createActionService({
                 finished: continued.finished,
                 fields: Object.entries(sent.fields).map(([field, value]) => ({
                   name: field,
+                  type:
+                    action.fields.find(({ name: each }) => each === field)
+                      ?.type ?? "text",
                   value,
                   unit: prepared.units?.[field] ?? null,
                 })),

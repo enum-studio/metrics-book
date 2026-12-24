@@ -376,7 +376,7 @@ describe("what a person confirms", () => {
     const id = await stopped(cookie);
     expect((await asked(cookie, id)).continues).toEqual({
       finished: ["Create the product"],
-      fields: [{ name: "note", value: "Mugs", unit: null }],
+      fields: [{ name: "note", type: "text", value: "Mugs", unit: null }],
       changed: [],
       services: ["Example Shop"],
     });

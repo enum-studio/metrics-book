@@ -74,6 +74,24 @@ function calledAgain(
   }. Check that it is the one you mean, then confirm${before === undefined ? "" : " again"}.`;
 }
 
+/** The columns, by the words a person reads, whose value is another one than before. */
+const changedNames = (now: LeavingRow, before: LeavingRow) =>
+  now.columns
+    .filter(({ name, value }) => {
+      const was = before.columns.find((each) => each.name === name);
+      return was === undefined || was.value !== value;
+    })
+    .map(({ name, label }) => label ?? inWords(name));
+
+const listed = (names: readonly string[]) =>
+  names.length > 3
+    ? `${String(names.length)} values of this row`
+    : new Intl.ListFormat("en-GB").format(names);
+
+/** For a send that is continued: what of the row is not as it was first sent. */
+export const changedSince = (now: LeavingRow, before: LeavingRow) =>
+  `${listed(changedNames(now, before))} changed since you first sent this. Check the values, then confirm.`;
+
 /** One sentence on what is asked again after a press that sent nothing. */
 export function askedAgain(
   now: LeavingRow,
@@ -90,18 +108,8 @@ export function askedAgain(
     now.name?.hidden === before.name?.hidden
       ? []
       : ["The name"]),
-    ...now.columns
-      .filter(({ name, value }) => {
-        const was = before.columns.find((each) => each.name === name);
-        return was === undefined || was.value !== value;
-      })
-      .map(({ name, label }) => label ?? inWords(name)),
+    ...changedNames(now, before),
   ];
-  const what =
-    names.length === 0
-      ? "What this action sends"
-      : names.length > 3
-        ? `${String(names.length)} values of this row`
-        : new Intl.ListFormat("en-GB").format(names);
+  const what = names.length === 0 ? "What this action sends" : listed(names);
   return `${what} changed since you saw this row${nothing}. Check the values, then confirm again.`;
 }

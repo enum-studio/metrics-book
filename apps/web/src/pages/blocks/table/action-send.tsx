@@ -20,6 +20,10 @@ import {
   type ResultRow,
 } from "./action-answer";
 import {
+  canContinue,
+  type Chain,
+  CONTINUED,
+  keptWords,
   lastFinished,
   looksAgain,
   MARKS,
@@ -270,6 +274,7 @@ export function ActionResult({
 /** What the words of a result are made from: a send's status, or its line in a list. */
 type Told = Pick<Send, "effect" | "advice" | "local"> &
   Wait &
+  Chain &
   Steps & {
     message?: string | null | undefined;
     /** The action's own `done` line, the heading where all of it was done. */
@@ -315,17 +320,21 @@ const HERE = "Delivered on this computer, not by the server.";
 /**
  * Under the heading: the handler's own message, else the api's advice. Where a
  * part was done, or nobody can tell what was, the advice says where to look: it
- * always stands, the message below it.
+ * always stands, the message below it. One that can be continued says what is kept.
  */
-function saidOf(
-  { advice, message, local, last_finished }: Told,
-  state: ResultState,
-): string[] {
-  const said =
-    state === "unknown" || state === "part"
+function saidOf(send: Told, state: ResultState): string[] {
+  const { advice, message, local, last_finished } = send;
+  // What is missing is not for the person to do by hand where it can go on.
+  const goesOn = canContinue(send) || send.continued_by !== undefined;
+  const said = goesOn
+    ? [
+        message || (state === "failed" ? advice : undefined),
+        ...(send.continued_by === undefined ? keptWords(send) : [CONTINUED]),
+      ]
+    : state === "unknown" || state === "part"
       ? [advice || LOOK_FIRST, message]
       : [message || advice];
-  said.push(...lastFinished({ last_finished }));
+  if (!goesOn) said.push(...lastFinished({ last_finished }));
   if (local) said.push(HERE);
   return [
     ...new Set(

@@ -5989,6 +5989,7 @@ export interface operations {
               }[];
               fields: {
                 name: string;
+                type: string;
                 unit: string | null;
                 value: components["schemas"]["__schema0"];
               }[];
@@ -6077,6 +6078,7 @@ export interface operations {
               }[];
               fields: {
                 name: string;
+                type: string;
                 unit: string | null;
                 value: components["schemas"]["__schema0"];
               }[];
@@ -6526,6 +6528,7 @@ export interface operations {
               }[];
               fields: {
                 name: string;
+                type: string;
                 unit: string | null;
                 value: components["schemas"]["__schema0"];
               }[];
@@ -6614,6 +6617,7 @@ export interface operations {
               }[];
               fields: {
                 name: string;
+                type: string;
                 unit: string | null;
                 value: components["schemas"]["__schema0"];
               }[];

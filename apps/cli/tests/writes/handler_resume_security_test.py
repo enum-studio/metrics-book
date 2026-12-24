@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from handler_steps_security_test import found
 from handler_support import NAME, handler_action, source, test_file
+from writes_support import KEY, write
 
 from metrics_book.handlers import child
 from metrics_book.handlers.host import CallRecord, continued
@@ -264,33 +265,31 @@ def test_a_continue_has_no_values_and_no_row_of_its_own(
 
 
 def test_a_continued_run_gets_what_the_row_holds_by_then(declared: Path) -> None:
-    body = """
-    price = action.row["orders.net_sales"]
+    created = "dim_customers_base__customers.customer_created_date"
+    body = f"""
+    since = action.row["{created}"]
+    call("create_task", json={{"since": since}})
     if not action.state:
-        call("create_task", json={"price": price})
-        return action.fail("Stopped", resume=True, state={"made": True})
-    call("create_task", json={"price": price})
+        return action.fail("Stopped", resume=True, state={{"made": True}})
     return action.done()
     """
-    handler_action(declared, body, from_row=["orders.net_sales"])
+    handler_action(declared, body, entity=KEY, from_row=[created])
 
-    def priced(price: str) -> list[dict[str, Any]]:
-        return [{"operation": "create_task", "json": {"price": price}}]
+    def ends(since: str, how: dict[str, Any]) -> dict[str, Any]:
+        sent = {"operation": "create_task", "json": {"since": since}}
+        return {"responses": [NOTED], "expect": {**how, "requests": [sent]}}
 
-    test_file(
-        declared,
-        entity_key=None,
-        row={"key": "1001", "net_sales": 20},
-        responses=[MADE],
-        expect={"fail": "Stopped", "requests": priced("20")},
-        continues=[
+    case = {
+        "name": "a task",
+        "row": {"key": "1001", "customer_created_date": "2026-01-01"},
+        "fields": {"note": "Call back"},
+        **ends("2026-01-01", {"fail": "Stopped"}),
+        "continues": [
             {
-                "row": {"net_sales": 25},
-                "responses": [NOTED],
-                "expect": {"result": {}, "requests": priced("25")},
+                "row": {"customer_created_date": "2026-02-02"},
+                **ends("2026-02-02", {"result": {}}),
             }
         ],
-    )
-    path = declared / f"tests/actions/{NAME}.yml"
-    path.write_text(path.read_text().replace("  entity_key: null\n", ""))
+    }
+    write(declared, f"tests/actions/{NAME}.yml", [case])
     assert [test.refusals for test in run_action_tests(declared, NAME)] == [(), ()]

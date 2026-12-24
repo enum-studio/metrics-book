@@ -593,11 +593,14 @@ secret. This spec adds what trying real integrations showed was missing.
   changes the action, a pause and lost access each end it at its next look, with the reason under
   "Only part of it was done" or "Nothing was done". The limits and what a send holds of a total are
   those of the whole job. [How it is built](../decisions/connections.md).
-- **Continue after a failure.** `action.fail(message, resume=True)` keeps the
-  handler's state for 24 hours and gives the person a Continue button. Continuing
-  is a new send with its own check, audit row and grant. It works for the same
-  person, on the same version of the handler, and reads the row again.
-- **One id for the whole chain.** Built for waiting. `action.chain_id` stays the same through waiting and
+- **Continue after a failure.** Built. `action.fail(message, resume=True, state={...})` keeps the
+  handler's state for 24 hours and gives the person a Continue button, in the panel and on Sent.
+  It says what is done already, in the words of the steps. Continuing
+  is a new send with its own check, audit row and grant. It works once, for the same
+  person, on the same version of the handler, with the same values, and reads the row again: what
+  changed since is shown and confirmed. An app's page is told nothing of it.
+  [How it is built](../decisions/connections.md).
+- **One id for the whole chain.** Built. `action.chain_id` stays the same through waiting and
   continuing, so it is the key to send to a service that supports one. A run that dies in the middle of a call, or in which a call that writes got no
   answer, offers no Continue: nobody knows whether the call landed, so the core
   refuses `resume` there whatever the handler asks. The person sees the last step that finished, and a handler should
@@ -632,7 +635,8 @@ secret. This spec adds what trying real integrations showed was missing.
   so the docs say to write one for GraphQL.
 - **What is kept, and where.** Row columns, state, results and files live in a table
   of their own that no backup holds. Row columns and state go when the send ends, results
-  and files after 24 hours. The state that `resume` keeps will stay for its 24 hours.
+  and files after 24 hours. Of a send that can be continued the row columns and the state stay
+  until it is, for 24 hours at most.
 
 A handler can pass on a picture's public address, or a file that came from another call.
 A file the person picks themselves is an app's job.

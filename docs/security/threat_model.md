@@ -12934,7 +12934,8 @@ Postgres jsonb text of that body. It expires after ten minutes. The existing
 isolated lane credential, `sync_grant_consumer`, can read only
 `action_send_pending` and execute `action_send_next`, `action_send_take`,
 `action_send_finish`, `action_send_recover`, `action_send_pause`, `action_send_row_read`,
-`action_send_steps_read`, `action_send_step`, `action_send_wait` and `action_send_wake`.
+`action_send_steps_read`, `action_send_step`, `action_send_wait`, `action_send_wake` and
+`action_send_finish_kept`.
 The view's `person` column gives it the requester's id,
 their email where they are a person, and the roles the send was queued with,
 for a handler's `action.person`.
@@ -13195,6 +13196,50 @@ that a connection fetched in one run is not known to a later run's redaction, so
 repeats it then is not cleaned of it. Proof:
 `handler_waits_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`, and
 `services/action-release_security_test.ts` ("a handler that waits").
+
+**The boundary moved on 24 December 2026: a person may go on with a send that stopped.** What the
+handler kept then outlives its send by up to 24 hours, and a new route takes a press that names
+a send in place of an action and values. What holds:
+
+- `POST /api/v1/actions/sends/{id}/continue` checks its own credential, refuses a cross-site
+  request, and runs the press of `POST /api/v1/actions/{name}`: roles, `within`, the action's
+  policy, the row read anew as the person, totals, masks, pauses, the 120 a minute and the 20 that
+  wait. Its audit row names the send it goes on from and the first of the chain. A refusal has a row
+  too.
+- The request names no action, row or value, and one that does is refused. `action_send_continue`
+  (`api_rw`) works only on a send queued in its own transaction, and compares the two: action,
+  connection, operation, digest, row, fields, units and steps. So the api cannot give one action's
+  state to another, by a mistake of its own either.
+- Only the person who made the first send may continue it, and only while they are not suspended and
+  hold every role and assigned value of that send (`action_send_held`, the check of a take). To
+  anybody else it answers as a send that is not there. A service account cannot, nor can an
+  administrator who views as that person.
+- Once. The state moves to the new send in the transaction that queues it, under a lock on the first,
+  and an index holds one send to go on from each. It reaches a handler through `action_send_wake`,
+  which deletes it, and nothing puts it back.
+- Never after a call nobody can tell of. The trusted host decides that from its own record of the
+  whole chain, not the handler: each call was answered with a 2xx, or a 4xx other than 408.
+  `action_send_finish_kept` (`sync_grant_consumer`) ends a send that is being sent, and a constraint
+  allows a time to continue until beside `destination_refused` alone, for 24 hours at most, for a
+  person, in a chain of at most five.
+- The state and the values of the row that the first send gave lie in the two tables that no login
+  reads and no backup holds. `delivery_reconcile`'s beat runs `action_send_continue_over` (`api_rw`),
+  which deletes both after 24 hours, or once the deployed action, handler or connection is another
+  one. Neither is in a log, an audit row or an answer, but for one: a dry run gives whoever sent
+  it the earlier value of a column that changed, and only of a column they were just shown in the clear.
+- A total never counts too little. A send that was continued stops counting in the statement
+  that makes the new one stand for it, and the new one was reserved before.
+- An older sender is given no such send (`action_send_take` and `action_send_next` without the last
+  argument), so it cannot run a handler from its start a second time.
+- The page of an app is told none of `continue_until`, `continues` and `continued_by`.
+
+What remains: up to 8 KiB of what a reviewed handler read, and the values of the row, lie in the
+database for a day, out of everybody's sight. While the api is down, or its delivery configuration
+is not the one deployed, they lie there longer, and the database refuses them all the same once
+the time is over. A handler that keeps the wrong thing repeats work: the check asks only that it
+reads its state. Proof: `services/action-continue_security_test.ts`,
+`db/delivery-reconciliation_security_test.ts`, `rest/action-sends_security_test.ts`,
+and `handler_resume_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`.
 
 **The boundary moved on 24 December 2026: a handler says which step it is on, and the
 screens show it while it runs.** An action's file may list `steps`. What holds:

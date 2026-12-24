@@ -168,7 +168,8 @@ While it is paused, a press or a dry run of an action that uses it is refused
 ends as failed with the reason `paused`: nothing was sent, and what it held of a running total
 is given back. It ends when the sender or the api next reaches it, so until then it can still
 show as pending. A send whose handler waits (`action.again`) ends at its next look, and reads
-"Only part of it was done" where an earlier run wrote something: what it held then stays held.
+"Only part of it was done" where an earlier run wrote something: what it held then stays held. So does one that a person
+continued. A send that can be continued keeps its Continue, which is refused until it is resumed.
 Press again after it is resumed. A send already on its way is not stopped.
 `mb connections test` and `mb actions can` read the project's files alone and do not say it.
 

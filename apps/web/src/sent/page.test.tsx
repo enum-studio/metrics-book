@@ -530,3 +530,46 @@ it("names the row first and its key beside it, and says where the name is hidden
     "Order 9",
   ]);
 });
+
+it("has Continue on the line of a send that stopped where it can go on, and on no other", async () => {
+  const stopped: Partial<Sent> = {
+    status: "unknown",
+    effect: "part",
+    message: "The pictures were refused",
+    steps: [{ name: "Create the product", state: "finished", finished: 1 }],
+  };
+  await openAt(
+    "/sent",
+    seeded([
+      sent("a", {
+        ...stopped,
+        continue_until: new Date(Date.now() + 60_000).toISOString(),
+      }),
+      sent("b", { ...stopped, continue_until: new Date(0).toISOString() }),
+      sent("c", { ...stopped, continued_by: "a" }),
+      sent("d"),
+    ]),
+  );
+  const lines = [...document.querySelectorAll("main tr.data-row")];
+  expect(
+    lines.map((row) => row.querySelectorAll("button[aria-haspopup]").length),
+  ).toEqual([2, 1, 1, 1]);
+  expect(lines[0]?.textContent).toContain("Done already: Create the product");
+  expect(lines[2]?.textContent).toContain("You continued this.");
+  const post = vi
+    .spyOn(api, "POST")
+    .mockReturnValue(new Promise(() => undefined));
+  press("Continue: Order supplies");
+  await settled();
+  // It asks what goes first. Nothing is sent by the press itself.
+  expect(post.mock.calls).toEqual([
+    [
+      "/api/v1/actions/sends/{id}/continue",
+      expect.objectContaining({
+        params: { path: { id: "a" }, query: { dry_run: true } },
+      }),
+    ],
+  ]);
+  const [dialog] = [...document.querySelectorAll("dialog[open]")];
+  expect(dialog?.getAttribute("aria-label")).toBe("Continue Order supplies");
+});
