@@ -1092,7 +1092,7 @@ panel over an app's page. They see what goes again, confirm, and the handler run
 - **Calls, steps and time count from zero**, since the run was allowed anew. The steps and the
   calls of the runs before stand with its own. At most 5 times in a row; after that it is a plain
   failure. The record of all their calls has 512 KiB, and nothing is kept once the calls that one
-  more run may make could pass it. Only an action with `calls` near 1000 comes that far.
+  more run may make could pass it. With long operation names, `calls: 500` can stop it after two continues.
 - **Once it is pressed, what was kept belongs to the new send.** Where that one never runs,
   because the sender was down for ten minutes or access went, the chain ends, and the person
   reads that it cannot be continued any more.

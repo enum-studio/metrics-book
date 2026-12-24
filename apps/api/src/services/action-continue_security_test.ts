@@ -1035,9 +1035,9 @@ describe("a sender from before", () => {
     );
     await consumer.query("select id from public.action_send_next()");
     const told = await read(cookie, next);
-    // What the first send did is still so.
+    // What the first send did is still so, so this one is no plain failure.
     expect(told).toMatchObject({
-      status: "failed",
+      status: "unknown",
       reason: "grant_expired",
       effect: "part",
       last_finished: STEPS[0],
