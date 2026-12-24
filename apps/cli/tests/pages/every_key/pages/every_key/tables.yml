@@ -74,6 +74,11 @@ sections:
             - { record: order_note, show: latest }
           segments: { fulfillment_status: [fulfilled, partial] }
           actions: [add_order_note]
+      # Rows that open a screen of an app, by their key.
+      - table:
+          rows: fct_orders_base__orders.order_id
+          columns: [number_of_orders]
+          open: { app: purchasing, name: order }
       # Rows that narrow the page.
       - table:
           rows: fct_orders_base__orders.channel
