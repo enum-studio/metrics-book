@@ -117,6 +117,7 @@ describe("search finds a block of a page", () => {
       page: { path: "operations", title: "Operations and returns" },
       score: 1 / 61,
       from_template: false,
+      strong: true,
     });
   });
 
