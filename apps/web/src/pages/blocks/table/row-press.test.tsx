@@ -8,6 +8,15 @@ import { pageFilters } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
 import type { Action } from "../records/data";
 import { tableQuery } from "./data";
+import {
+  ANSWER,
+  APP,
+  APPROVE,
+  ENTITY,
+  INPUTS,
+  TARGET,
+  type ShellApp,
+} from "./row-press.fixture";
 
 vi.mock("../../../api/client", async (original) => {
   const module = await original<typeof apiClient>();
@@ -21,55 +30,6 @@ vi.mock("../../../api/client", async (original) => {
 });
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
-};
-
-const ENTITY = "orders.order_id";
-const INPUTS = {
-  rows: ENTITY,
-  columns: [{ metric: "sales", dataset: "shop" }],
-  actions: ["approve_order"],
-};
-const ANSWER = {
-  rows: [
-    { [ENTITY]: "PO-1", sales: 30 },
-    { [ENTITY]: "", sales: 10 },
-  ],
-  key: ENTITY,
-  types: {},
-  data: { columns: [], rows: [] },
-  formats: {},
-  csv: "/api/v1/query-results/result.csv",
-  capped: false,
-};
-const TARGET = {
-  app: "purchasing",
-  operation: "approve_order",
-  object: "purchase_order",
-  permission: "edit_orders",
-};
-const APPROVE: Action = {
-  name: "approve_order",
-  label: "Approve order",
-  roles: [],
-  entity: ENTITY,
-  fields: [],
-  services: { purchasing: "Purchasing" },
-  target: TARGET,
-};
-type ShellApp = NonNullable<Shell["apps"]>[number];
-const APP: ShellApp = {
-  name: "purchasing",
-  label: "Purchasing",
-  origin: "https://purchasing.example.com",
-  version: "menu-1",
-  screens: [],
-  permissions: ["edit_orders"],
-  labels: {},
-  actions: [],
-  reads: [],
-  records: [],
-  pages: [],
-  opens: {},
 };
 
 /** What was posted, and what the next post is answered. */
@@ -238,10 +198,12 @@ it("stops every button of the app once the api says that it is paused", async ()
   });
   await press(submit());
   await press(submit());
+  // The post is seen before its 409 is read: all that follows from the
+  // answer is waited for together.
   await vi.waitFor(() => {
     expect(posted).toHaveLength(1);
     expect(submit().disabled).toBe(true);
+    expect(rows().flatMap(buttons)).toEqual([]);
+    expect(rows()[0]?.textContent).toContain("Purchasing is paused");
   });
-  expect(rows().flatMap(buttons)).toEqual([]);
-  expect(rows()[0]?.textContent).toContain("Purchasing is paused");
 });

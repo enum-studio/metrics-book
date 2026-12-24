@@ -15206,6 +15206,9 @@ sync lane signs and sends it. None of the three trusts the one before it for all
     and every check above still holds.
   - *The page.* Its answer marks an action whose key is held back, and the table then draws words
     and no button, as for a masked key and a paused app. The browser decides nothing.
+  - *Blocks' scripts.* A `custom` block or a drawn block is given no name of an action whose
+    target is an app, and the host refuses a call of one, also where a table on the same page
+    offers it (`pages/content.tsx`): a script would choose the key itself.
 - **What the api believes of an app.** The compiled action copies the operation's permission,
   its roles, its object, its `entity` and its `unmask`. The api refuses to start when the copy differs from the app's
   file in the same build.
@@ -15296,6 +15299,7 @@ stack is held to the sender's startup checks.
 
 Proof: `services/app-actions_security_test.ts`, `services/app-row-press_security_test.ts`,
 `rest/apps_security_test.ts` (the version), `access/page-catalog.test.ts`,
+`pages/blocks/table/row-press_security_test.tsx` (the scripts),
 `app_action_security_test.py`, `test_apps_try_security.py` and
 `apps_try_queued_security_test.py` (CLI), `app_action_lane_security_test.py`,
 `app_local_delivery_security_test.py` and `sync_dev_sender_security_test.py` (runner), and one

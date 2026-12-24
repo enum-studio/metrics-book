@@ -748,8 +748,15 @@ function PageBody({
   const leftTitles = sections.flatMap(({ index, title: name }) =>
     left.empty.has(index) && name ? [name] : [],
   );
-  const actions = useMemo(
-    () => [
+  // What a block's script may run. Never an action on an app's operation: a
+  // table's row alone presses one, with a key the person sees beside it.
+  const actions = useMemo(() => {
+    const onApps = new Set(
+      (page.actions ?? [])
+        .filter((action) => "app" in action.target)
+        .map((action) => action.name),
+    );
+    return [
       ...new Set([
         ...sections.flatMap((section) =>
           section.blocks.flatMap(({ block }) =>
@@ -778,9 +785,8 @@ function PageBody({
           })
           .map((action) => action.name),
       ]),
-    ],
-    [sections, page.actions],
-  );
+    ].filter((name) => !onApps.has(name));
+  }, [sections, page.actions]);
   const hasNaming = sections.some((section) =>
     section.blocks.some(({ block }) => "naming" in block),
   );
