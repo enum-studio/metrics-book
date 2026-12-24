@@ -223,7 +223,8 @@ agent. It answers these, in writing, in the pull request:
     which may sit at a private address inside the cluster. Its bounds remain
     in `docs/decisions/auth.md`. The provider reads ID token claims, never
     userinfo. The other named transports are fixed-host Google and Microsoft
-    sign-in, fixed-host embeddings, monitoring, the report renderer and the
+    sign-in, fixed-host embeddings, fixed-host model requests for Ask AI
+    (`apps/api/src/ask/providers.ts`), monitoring, the report renderer and the
     fixed-host map tile archive
     (`stack/runner/src/metrics_book_runner/map_tiles/archive.py`: ranged GETs
     to `https://build.protomaps.com` alone, no redirects, no credential, every

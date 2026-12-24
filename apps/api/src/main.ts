@@ -122,7 +122,10 @@ import {
 import { placementCacheCatalogs } from "./services/query-masking.js";
 import { createSearchService } from "./services/search.js";
 import { createAskLimits } from "./ask/limits.js";
-import { readAskSettings } from "./ask/settings.js";
+import { createAskProvider } from "./ask/providers.js";
+import { createAsk } from "./ask/service.js";
+import { readAskKey, readAskSettings } from "./ask/settings.js";
+import { createAskView } from "./ask/view.js";
 import {
   createResourceUsage,
   createUsageVisibility,
@@ -474,6 +477,13 @@ const askSettings = readAskSettings(
   config.projectRoot,
   config.anonymous !== null,
 );
+// Read here so that a key that is no header value stops the start.
+const askKey =
+  askSettings === null ? null : readAskKey(askSettings, process.env);
+const askProvider =
+  askSettings === null || askKey === null
+    ? null
+    : createAskProvider(askSettings, askKey);
 const search = createSearchService({
   ...services,
   aiLimited: askSettings !== null,
@@ -1021,6 +1031,31 @@ const app = createApp({
       authorizer,
       audit,
       baseUrl: config.publicBaseUrl,
+    }),
+    ask: createAsk({
+      pool,
+      authorizer,
+      audit,
+      logger,
+      pages,
+      view: createAskView({
+        pool,
+        authorizer,
+        catalog,
+        pages,
+        queries: () => queries,
+        logger,
+      }),
+      settings: askSettings,
+      provider: askProvider,
+      pageRead: (only) =>
+        createPageRead({
+          pages: only,
+          catalog: catalogService,
+          queries,
+          datasets: catalog,
+          limiter,
+        }),
     }),
   }),
   modelSql: createModelSqlService({

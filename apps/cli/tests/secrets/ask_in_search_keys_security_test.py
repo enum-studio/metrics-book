@@ -15,7 +15,11 @@ def ask_stack(search: str, ask: str | None) -> str:
     text = stack_yml("sops").replace("provider: openai", f"provider: {search}")
     if ask is None:
         return text
-    model = {"anthropic": "claude-sonnet-5-6", "openai": "gpt-6-luna"}[ask]
+    model = {
+        "anthropic": "claude-sonnet-5-6",
+        "openai": "gpt-6-luna",
+        "gemini": "gemini-3.8-flash",
+    }[ask]
     return f"{text}ask_in_search:\n  provider: {ask}\n  model: {model}\n"
 
 
@@ -36,6 +40,12 @@ def ask_stack(search: str, ask: str | None) -> str:
             {"GEMINI_API_KEY"},
         ),
         ("openai", "openai", {"OPENAI_API_KEY"}, {"OPENAI_API_KEY"}),
+        (
+            "openai",
+            "gemini",
+            {"OPENAI_API_KEY", "GEMINI_API_KEY"},
+            {"OPENAI_API_KEY"},
+        ),
     ],
 )
 def test_ask_ai_gives_its_key_to_the_api_and_never_to_jobs_for_it(
@@ -56,13 +66,26 @@ def test_ask_ai_gives_its_key_to_the_api_and_never_to_jobs_for_it(
     assert providers & names["jobs"] == jobs
 
 
+@pytest.mark.parametrize(
+    ("search", "ask", "key"),
+    [
+        ("gemini", "openai", "OPENAI_API_KEY"),
+        ("openai", "gemini", "GEMINI_API_KEY"),
+    ],
+)
 def test_set_writes_a_key_only_ask_ai_uses_to_the_api_alone(
-    project: Path, keys_dir: Path, mb: Mb, terminal: Terminal
+    project: Path,
+    keys_dir: Path,
+    mb: Mb,
+    terminal: Terminal,
+    search: str,
+    ask: str,
+    key: str,
 ) -> None:
-    (project / "stack.yml").write_text(ask_stack("gemini", "openai"))
+    (project / "stack.yml").write_text(ask_stack(search, ask))
 
-    result = mb("set", "OPENAI_API_KEY")
+    result = mb("set", key)
 
     assert result.exit_code == 0, result.output
-    assert "OPENAI_API_KEY" in names_held(project, "api")
-    assert "OPENAI_API_KEY" not in names_held(project, "jobs")
+    assert key in names_held(project, "api")
+    assert key not in names_held(project, "jobs")

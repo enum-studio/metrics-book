@@ -31,7 +31,10 @@ const audit = createAuditLog(
   new pg.Pool({ connectionString: roleUrl("audit_writer") }),
   pool,
 );
+// The routes mount only with both services; no test here sends a question.
+const notAsked = () => Promise.reject(new Error("no question is asked here"));
 const on = build([account], {}, undefined, {
+  ask: { ask: notAsked, read: notAsked, rate: notAsked },
   askLimits: createAskLimits({
     pool: deadlinedPool(roleUrl("api_rw")),
     authorizer,

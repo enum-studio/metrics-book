@@ -162,7 +162,10 @@ export function blockOf(
       // One line a value, as a page writes it; asked values narrow the lines.
       const asked = values.find(({ field }) => field === rows)?.values;
       const held = project.values(rows);
-      const lines = asked ?? (held && valuesOf(held).map(({ value }) => value));
+      // Only a list that was read names every line: the names a project gives
+      // some values would draw those alone, as if they were all.
+      const lines =
+        asked ?? (held?.listed && valuesOf(held).map(({ value }) => value));
       const others = values.filter(({ field }) => field !== rows);
       if (
         chosen.length === 1 &&
