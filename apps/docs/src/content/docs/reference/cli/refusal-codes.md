@@ -1468,7 +1468,6 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `actions.row_unsendable` added for a value of the row that holds a NUL character.
   `actions.from_row_tagged`, `actions.unmask_in_app` and `actions.from_row_filled` added for the
   same key in `mb check`. `mb build` refuses the first two as well.
-
 - 2026-12-24: `codeowners.shadowed` added, a warning: the project has CODEOWNERS files in
   more than one of `.github/`, its root and `docs/`, and GitHub reads only the first.
 - 2026-12-24: `pages.record_key` added, a warning: a table lists a record action with an
