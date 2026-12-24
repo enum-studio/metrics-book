@@ -358,8 +358,10 @@ writes their own under names without `mb-`.
   An app's look is its maker's. We say what will not follow the project's colours, and
   leave it there.
 - **Fonts must answer another origin.** Today `/brand/fonts/*` allows only the sandboxed
-  frame's `null` origin, so an app would fall back to another font without a word. The
-  fonts are public, so they answer `*`.
+  frame's `null` origin, so an app would fall back to another font without a word. They
+  also answer the origin of a declared app (`apps/<name>.yml`), and of no other site: a
+  licensed brand font is not served to the whole web. A frontend of `access/apps.yml`
+  that links app.css therefore falls back to another font.
 
 ### D7. Each part keeps its rules in one file
 

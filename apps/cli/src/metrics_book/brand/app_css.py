@@ -83,6 +83,12 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes], palette: Palette)
             lines += font_face(shipped.face, unicode_range=shipped.unicode_range)
     lines += ["@layer mb.tokens {", *_tokens(by_mode), "}"]
     kit = [f"  {line}" if line else "" for line in block.css().splitlines()]
-    dark = DARK_MENUS if "dark" in by_mode and "light" in by_mode else []
+    # A dark-only project is dark with no switch; a light-only one never is.
+    if "dark" not in by_mode:
+        dark = []
+    elif "light" in by_mode:
+        dark = DARK_MENUS
+    else:
+        dark = [f"  :root {MENUS.format()}"]
     lines += ["@layer mb.kit {", *kit, *dark, "}"]
     return "\n".join(lines) + "\n"

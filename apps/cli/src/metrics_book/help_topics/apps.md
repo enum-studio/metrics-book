@@ -462,10 +462,11 @@ For the project's look, link one file of Metrics Book in the page:
 `<link rel="stylesheet" href="https://metrics.example.com/brand/app.css">`. It holds the
 project's colours and tokens as `--mb-` names, its fonts, and the kit's `.mb-` classes,
 those `mb help components` shows. Those names are never renamed or removed inside a
-contract. Link it first: it sits in cascade layers, so your own CSS wins without
-`!important`, and it styles nothing that does not carry an `mb-` class, so give your
-page `background: var(--mb-page)`, `color: var(--mb-ink)` and `font-family:
-var(--mb-font-text)` yourself. Set
+contract. Some tokens are there only when the look chooses them (`tokens_when_chosen`
+in the kit's promise): give those a fallback. Link it first: your own CSS wins without
+`!important`. Apart from the root's `color-scheme` it styles nothing that does not carry
+an `mb-` class, so give your page `background: var(--mb-surface)`, `color:
+var(--mb-ink)` and `font-family: var(--mb-font-text)` yourself. Set
 `document.documentElement.dataset.theme = theme` when you learn the theme and when it
 changes; until you do, dark follows the system.
 

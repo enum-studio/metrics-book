@@ -527,7 +527,7 @@ Link one stylesheet from your Metrics Book:
 <link rel="stylesheet" href="https://metrics.example.com/brand/app.css">
 ```
 
-It holds the project's colours and tokens as `--mb-` names, its fonts, and the design kit's `.mb-` classes. `mb help components` shows each class and its markup. These names are never renamed or removed inside a contract, so the app keeps its look through upgrades. Link it first, before your own stylesheets, so your CSS wins over it without `!important`. It styles nothing that does not carry an `mb-` class, so give your page its colours and font yourself: `background: var(--mb-page)`, `color: var(--mb-ink)` and `font-family: var(--mb-font-text)`.
+It holds the project's colours and tokens as `--mb-` names, its fonts, and the design kit's `.mb-` classes. `mb help components` shows each class and its markup. These names are never renamed or removed inside a contract, so the app keeps its look through upgrades. Link it first, before your own stylesheets, so your CSS wins over it without `!important`. Apart from the root's `color-scheme`, which turns native controls light or dark, it styles nothing that does not carry an `mb-` class. So give your page its colours and font yourself: `background: var(--mb-surface)`, the panel around the frame, `color: var(--mb-ink)` and `font-family: var(--mb-font-text)`.
 
 Set `data-theme` on the page's root element to the theme you are told. Until you do, dark follows the system. When the project changes its colours, the app follows. The fonts load because Metrics Book serves them to the origins of declared apps.
 

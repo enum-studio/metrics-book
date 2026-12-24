@@ -43,7 +43,9 @@ def test_app_css_holds_the_promised_names_and_no_other() -> None:
     # `.dark` stills a menu's shadow in a drawn block's frame; it is no name of
     # an app's.
     assert classes(kit) - {"dark"} == promised
-    assert set(re.findall(r"\[(data-[a-z-]+)", kit)) == set(PROMISE["attributes"])
+    # data-theme is the root's switch, in the dark menu rules alone.
+    attributes = set(re.findall(r"\[(data-[a-z-]+)", kit)) - {"data-theme"}
+    assert attributes == set(PROMISE["attributes"])
     assert declared(css) == set(PROMISE["tokens"])
 
 
@@ -73,6 +75,10 @@ def test_the_tokens_touch_the_root_alone_and_follow_the_theme() -> None:
         ":root:not([data-theme])",
     }
     assert "@media (prefers-color-scheme: dark)" in tokens
+    assert "color-scheme: light;" in tokens
+    assert "color-scheme: dark;" in tokens
+    menus = ':root[data-theme="dark"] :is(.mb-menu, .mb-tooltip)'
+    assert menus in layer(built(), "mb.kit")
 
 
 def test_it_loads_nothing_but_the_stacks_own_fonts() -> None:
