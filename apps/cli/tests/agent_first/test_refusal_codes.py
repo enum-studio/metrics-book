@@ -45,7 +45,7 @@ def test_a_released_code_is_still_current_or_has_a_changelog_line(
     repo_root: Path,
 ) -> None:
     """The snapshot is committed, so a code deleted together with its table row is
-    caught here. A new code joins the snapshot when it is released."""
+    caught here. A new code joins the snapshot with the change that adds it."""
     released = RELEASED.read_text().split()
     status, changes = published(repo_root)
 

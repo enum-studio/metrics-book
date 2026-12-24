@@ -7,6 +7,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.38 (2026-12-24)
+
+Project format 4. To upgrade: `mb upgrade 0.5.38`.
+
+There is a database migration, which the api applies when it starts.
+
 **Before you upgrade: the numbers of a running period change**
 
 - A change on a period that is still running now compares complete days only. The number itself still includes today so far. A few hours of today used to be compared with a whole day a year ago, so every change looked worse than it was. An example: on the morning of 10 May a shop reads Month to date. It shows 646 orders for 1 to 10 May, as before. It compared them with 720 for 1 to 10 May last year, down 10.3%. Only 6 of the 646 came from the 10th, so it now compares the 640 of 1 to 9 May with the 650 of 1 to 9 May last year, down 1.5%, and says "to 9 May" beside the change. Tell your readers before you deploy.
@@ -15,6 +23,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - Look for sources that would hold their changes back. A file that never changes again needs `frozen` in its `pipeline.yml`. A resource that looks at a file, finds it unchanged and knows that it is still current must yield an empty page (`yield []`); one that yields nothing at all counts as not read. [A load that brings nothing](https://github.com/enum-studio/metrics-book/blob/main/docs/standards/pipelines.md) has the cases.
 - Set `time_zone` under `brand` in `stack.yml` if your days do not end at midnight UTC: `mb brand locale en-GB --time-zone Europe/Copenhagen`. With markets in several time zones, name the one whose day ends last.
 - A drawing script that works out a change itself must set the comparison against `whole` where it is there: a tile's, a statement's and a map's data carry it beside `value` and `comparison` while the shown number holds an unfinished day. `whole ?? value` is right in both cases. `filters.whole` holds its days. A script that reads the clock keeps its own days; use `filters.through` for the last complete day and `filters.days.today` for the project's date.
+
+**To upgrade**
+
+1. Run `mb upgrade 0.5.38` and commit the result. It also writes the two new topic files for agents.
+2. Set `time_zone` if your days do not end at midnight UTC, and look for sources that would hold their changes back. Both are described above.
+3. Run `mb check` with this version, then deploy.
+4. Ask again for sends to a connection that were waiting while the api restarted. They stop as `access_changed`.
 
 **Added**
 

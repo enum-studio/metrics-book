@@ -64,7 +64,8 @@ when.
   released, so deleting a code together with its table row still fails;
 - no refusal is built with a code written out in place.
 
-A new code joins the snapshot when it is released, not before.
+A new code joins the snapshot in the pull request that adds it: the test
+refuses a current code the snapshot lacks.
 
 Stops being right when the page and the snapshot are two lists to keep for an
 agent to read. Then the snapshot is generated from the page.

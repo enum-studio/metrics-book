@@ -820,6 +820,7 @@ template.package_seed_enabled
 template.refused
 template.sample_not_installed
 template.unknown
+time_zone_unknown
 transaction.busy
 transaction.rollback_failed
 transform_full_refresh_invalid
