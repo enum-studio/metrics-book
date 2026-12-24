@@ -8,7 +8,9 @@
 #   stack/dev/demo.sh deploy VERSION     a new stack from metrics-book==VERSION,
 #                                        checked, then live
 #   stack/dev/demo.sh try VERSION        the same stack and checks, and never
-#                                        live; it needs no edge
+#                                        live; it needs no edge. A full commit of
+#                                        this checkout in place of VERSION builds
+#                                        the images and mb from it
 #   stack/dev/demo.sh check [DIR]        the visitor checks again, on the live
 #                                        stack or the stack in DIR
 #   stack/dev/demo.sh apply [DIR]        the demo's compose settings again, then
@@ -66,7 +68,7 @@ die() {
 }
 
 usage() {
-  sed -n '7,25p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '7,27p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -177,11 +179,24 @@ app_name() {
   echo "metrics-book-demo-orders-$(basename "$1")"
 }
 
-# The app's image, from the release's own commit of this checkout.
-build_app() {
-  local dir=$1 version=$2 top
+# The commit $2 of this checkout as a checkout of its own in $1, for mb to build
+# from. Its commit is the only one there, whatever branch holds it.
+take_commit() {
+  local dir=$1 commit=$2 top
   top=$(git -C "$here" rev-parse --show-toplevel) || return 1
-  git -C "$top" archive --format=tar "v$version" -- package.json pnpm-lock.yaml \
+  git init --quiet "$dir/core" &&
+    git -C "$dir/core" fetch --quiet --depth 1 \
+      --upload-pack 'git -c uploadpack.allowAnySHA1InWant=true upload-pack' \
+      "file://$top" "$commit" &&
+    git -C "$dir/core" checkout --quiet --detach "$commit"
+}
+
+# The app's image, from the release's own commit of this checkout, or from the
+# commit of a try.
+build_app() {
+  local dir=$1 from=$2 top
+  top=$(git -C "$here" rev-parse --show-toplevel) || return 1
+  git -C "$top" archive --format=tar "$from" -- package.json pnpm-lock.yaml \
     pnpm-workspace.yaml .npmrc packages/app examples/app-starter stack/dev/demo_orders.Dockerfile |
     docker build --quiet --file stack/dev/demo_orders.Dockerfile --tag "$(app_name "$dir" | tr '[:upper:]' '[:lower:]')" - \
       >> "$dir/deploy.log" 2>&1
@@ -228,12 +243,18 @@ start_app() {
   done
 }
 
-# A new stack of a release, checked. With "try" it stops there.
+# A new stack of a release, checked. With "try" it stops there, and there only
+# it may be a commit that nobody released.
 deploy() {
-  local version=$1 live=${2:-live} dir port stamp app_port=''
+  local version=$1 live=${2:-live} dir port stamp app_port='' commit='' from package
   if [ -n "$app_origin" ]; then
     check_app_origin
     say "Setting DEMO_APP_ORIGIN opens the sender on the demo's stack: it can send to the Orders app and to nothing else."
+  fi
+  if [ "$live" = try ] && [[ $version =~ ^[0-9a-f]{40}$ ]]; then
+    commit=$version
+    version=$(git -C "$here" show "$commit:apps/cli/src/metrics_book/__init__.py" |
+      sed -n 's/^__version__ = "\(.*\)"$/\1/p') || die "this checkout has no commit $commit"
   fi
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
     say "VERSION is a release such as 0.5.26, not $version"
@@ -246,9 +267,10 @@ deploy() {
     [ -f "$caddyfile" ] || die "$caddyfile does not exist"
   fi
   check_ranges
+  from=${commit:-v$version}
   if [ -n "$app_origin" ]; then
-    git -C "$here" cat-file -e "v$version:stack/dev/demo_orders.Dockerfile" ||
-      die "this checkout has no tag v$version with the app; fetch the tags"
+    git -C "$here" cat-file -e "$from:stack/dev/demo_orders.Dockerfile" ||
+      die "this checkout has no $from with the app; fetch the tags"
   fi
   local free
   free=$(df -P "$root" | awk 'NR == 2 { print int($4 * 100 / $2) }')
@@ -258,13 +280,20 @@ deploy() {
   dir=$root/$version-$stamp
   mkdir -p "$dir"
   printf 'version=%s\nport=%s\n' "$version" "$port" > "$dir/stack.env"
+  package=metrics-book==$version
+  if [ -n "$commit" ]; then
+    printf 'commit=%s\n' "$commit" >> "$dir/stack.env"
+    take_commit "$dir" "$commit" >> "$dir/deploy.log" 2>&1 ||
+      die "the commit could not be checked out; $dir/deploy.log says why. Retire it with: $0 retire $dir"
+    package=$dir/core/apps/cli
+  fi
   if [ -n "$app_origin" ]; then
     printf 'app_origin=%s\n' "$app_origin" >> "$dir/stack.env"
-    build_app "$dir" "$version" ||
+    build_app "$dir" "$from" ||
       die "the app's image did not build; $dir/deploy.log says why. The live demo is unchanged. Retire it with: $0 retire $dir"
   fi
   say "building $dir on port $port"
-  in_tools -c "uv venv --quiet --python 3.13 $dir/venv && uv pip install --quiet --python $dir/venv/bin/python metrics-book==$version && $dir/venv/bin/python -I $here/demo_stack.py build $version $dir $port" >> "$dir/deploy.log" 2>&1 || {
+  in_tools -c "uv venv --quiet --python 3.13 $dir/venv && uv pip install --quiet --python $dir/venv/bin/python $package && $dir/venv/bin/python -I $here/demo_stack.py build $version $dir $port" >> "$dir/deploy.log" 2>&1 || {
     grep '^the sender is not up' "$dir/deploy.log" >&2 || true
     die "the stack in $dir did not start; $dir/deploy.log says why. The live demo is unchanged. Retire it with: $0 retire $dir"
   }
@@ -389,6 +418,8 @@ apply() {
 switch_to() {
   local dir port version
   dir=$(stack_dir "$1")
+  [ -z "$(of_stack "$dir" commit)" ] ||
+    die "$dir was built from a commit nobody released, so it never goes live"
   check_ranges rollback
   visit "$dir" || die "the stack in $dir failed a visitor check; the live demo is unchanged"
   port=$(sed -n 's/^port=//p' "$dir/stack.env")
@@ -437,6 +468,14 @@ retire() {
   # A build that failed before mb init or the wheel install has no stack to reset.
   if [ -x "$dir/venv/bin/mb" ] && [ -f "$dir/project/stack.yml" ]; then
     in_tools -c "cd $dir/project && MB_DEV_PORT=$port $dir/venv/bin/mb dev reset --json"
+  fi
+  # The core's images of a try from a commit, tagged by the checkout's path.
+  if [ -n "$(of_stack "$dir" commit)" ]; then
+    local tag each
+    tag=mb_$(printf '%s' "$dir/core" | sha256sum | cut -c1-8)
+    for each in api jobs; do
+      docker image rm "metrics-book-$each:$tag" > /dev/null 2>&1 || true
+    done
   fi
   # Containers wrote some of the folder as their own users.
   docker run --rm --network none --user 0 --volume "$root:$root" --entrypoint rm "$tools" -rf "$dir"

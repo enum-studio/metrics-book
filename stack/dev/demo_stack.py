@@ -132,6 +132,15 @@ def cloudflare_ranges() -> list[str]:
     return [line for line in lines if line and not line.startswith("#")]
 
 
+def core_of(root: Path) -> Path | None:
+    """The checkout a try from a commit builds the core's images from."""
+    return root / "core" if "commit" in settings_of(root) else None
+
+
+def stack_of(project: Path) -> Stack:
+    return existing_stack(workspace_here(core_of(project.parent)), executor)
+
+
 def settings_of(root: Path) -> dict[str, str]:
     """What demo.sh wrote of this stack in its stack.env."""
     path = root / "stack.env"
@@ -198,10 +207,10 @@ def start_monitoring(project: Path) -> None:
     # them, reach the profile's containers.
     private_file(project / PROFILE_STATE, "restarts_only\n")
     os.chdir(project)
-    provision_monitoring(existing_stack(workspace_here(), executor), executor)
+    provision_monitoring(stack_of(project), executor)
     format_rules(project, write=True)
     # Read again, now with the credentials' own env file.
-    stack = existing_stack(workspace_here(), executor)
+    stack = stack_of(project)
     stores = ("victoriametrics", "gatus")
     compose(stack, project, "create", *stores)
     for service in stores:
@@ -278,7 +287,7 @@ def recreate(project: Path, override: Path, services: list[str]) -> None:
     """Recreates services with the demo's settings over the dev overlay, through
     the same compose command mb dev uses."""
     os.chdir(project)
-    stack = existing_stack(workspace_here(), executor)
+    stack = stack_of(project)
     # mb dev up wrote the preview key for jobs; keep handing it over.
     if (project / PREVIEW_ENV_FILE).is_file():
         stack = replace(stack, with_previews=True)
@@ -370,7 +379,9 @@ def build(version: str, folder: str, port: str) -> None:
     run([mb, "templates", "install", "ecommerce", "--json"], project)
     prepare(project, app="app_origin" in settings_of(root))
     status("project", root=str(project))
-    up = json.loads(run([mb, "dev", "up", "--json"], project))
+    core = core_of(root)
+    source = [] if core is None else ["--core", str(core)]
+    up = json.loads(run([mb, "dev", "up", *source, "--json"], project))
     status("up", port=up.get("port"), previews=up.get("previews"))
     if "app_origin" in settings_of(root):
         start_monitoring(project)

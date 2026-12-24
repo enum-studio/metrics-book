@@ -81,7 +81,9 @@ In this order:
 2. **Setting.** Put the app's origin in `DEMO_APP_ORIGIN`, from a checkout of the release with its tag.
 3. **Try.** The first time, and after a change to these scripts, run `stack/dev/demo.sh try 0.5.40` with the setting: the
    same stack and checks, never live. It needs no edge, so it can run on another host. `press` works on the live stack
-   alone. Then `retire` it.
+   alone. Then `retire` it. Before there is a release, a full commit of this checkout in place of the version builds mb, the
+   core's images and the app from that commit. `deploy` takes a release alone, and `switch` refuses a stack built from a
+   commit. The sender runs in a try, and an order arrives only where the app's public address leads to it.
 4. **Deploy.** It stops before the switch if the sender is not up, and says why.
 
    ```bash

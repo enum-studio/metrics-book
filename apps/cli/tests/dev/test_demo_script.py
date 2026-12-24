@@ -1,6 +1,7 @@
 """stack/dev/demo.sh with stand-ins for docker, curl, caddy, git and ss: what it
 writes and runs with and without the Orders app, and that no key is printed."""
 
+import hashlib
 import json
 import os
 import re
@@ -71,7 +72,10 @@ esac
 """
 GIT = r"""#!/bin/sh
 echo "git $*" >> "$CALLS"
-case "$*" in *--show-toplevel*) [ -f "$STUBS/no-top" ] && exit 128; echo / ;; esac
+case "$*" in
+  *--show-toplevel*) [ -f "$STUBS/no-top" ] && exit 128; echo / ;;
+  *" show "*) echo '__version__ = "0.5.40"' ;;
+esac
 """
 NOTHING = "#!/bin/sh\nexit 0\n"
 # A port named in $STUBS/taken is listened on.
@@ -278,6 +282,39 @@ def test_a_try_is_checked_and_never_live(demo: Demo) -> None:
     gone = demo.run("retire", str(stack))
     assert gone.returncode == 0, gone.stderr
     assert not stack.exists()
+
+
+def test_a_commit_can_be_tried_and_never_goes_live(demo: Demo) -> None:
+    commit = "0123456789abcdef0123456789abcdef01234567"
+    refused = demo.run("deploy", commit, app=APP)
+    assert refused.returncode == 2
+    assert "VERSION is a release" in refused.stderr
+    assert demo.run("try", commit[:12], app=APP).returncode == 2
+    assert not list(demo.root.iterdir())
+
+    done = demo.run("try", commit, app=APP)
+
+    assert done.returncode == 0, done.stderr
+    [stack] = demo.root.iterdir()
+    assert f"\ncommit={commit}\n" in (stack / "stack.env").read_text()
+    calls = demo.calls.read_text()
+    # mb, the core's images and the app are all of the commit, none of a release.
+    assert re.search(rf"fetch .* {commit}$", calls, flags=re.M)
+    assert f"python {stack}/core/apps/cli && " in calls
+    assert f"archive --format=tar {commit} --" in calls
+    assert "metrics-book==" not in calls and "v0.5.40" not in calls
+
+    switched = demo.run("switch", str(stack))
+    assert switched.returncode == 1
+    assert "never goes live" in switched.stderr
+    assert demo.caddyfile.read_text() == "old\n"
+    assert not (demo.root / "live").exists()
+
+    assert demo.run("retire", str(stack)).returncode == 0
+    tag = hashlib.sha256(f"{stack}/core".encode()).hexdigest()[:8]
+    calls = demo.calls.read_text()
+    for image in ("api", "jobs"):
+        assert f"docker image rm metrics-book-{image}:mb_{tag}" in calls
 
 
 @pytest.mark.parametrize(

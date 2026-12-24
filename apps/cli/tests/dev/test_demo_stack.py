@@ -107,7 +107,7 @@ def test_the_settings_trust_the_edge_and_cloudflare_alone(
     )
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(demo_stack, "existing_stack", lambda *a: stack)
-    monkeypatch.setattr(demo_stack, "workspace_here", lambda: None)
+    monkeypatch.setattr(demo_stack, "workspace_here", lambda core: None)
     monkeypatch.setattr(demo_stack, "run", lambda *a, **k: "")
 
     override = tmp_path / "demo.override.json"
@@ -165,7 +165,7 @@ def test_the_sender_is_opened_for_jobs_alone_and_only_with_the_app(
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(demo_stack, "existing_stack", lambda *a: stand_in_stack())
-    monkeypatch.setattr(demo_stack, "workspace_here", lambda: None)
+    monkeypatch.setattr(demo_stack, "workspace_here", lambda core: None)
     monkeypatch.setattr(demo_stack, "run", run)
     monkeypatch.setattr(demo_stack, "check_sender", lambda *a: None)
 
@@ -269,7 +269,7 @@ def test_the_sender_is_asked_for_samples_newer_than_the_recreate(
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(demo_stack, "existing_stack", lambda *a: stand_in_stack())
-    monkeypatch.setattr(demo_stack, "workspace_here", lambda: None)
+    monkeypatch.setattr(demo_stack, "workspace_here", lambda core: None)
     monkeypatch.setattr(demo_stack, "run", run)
     monkeypatch.setattr(demo_stack.time, "time", lambda: clock[0])
     monkeypatch.setattr(demo_stack, "check_sender", lambda s, p, at: since.append(at))
@@ -299,7 +299,7 @@ def test_monitoring_is_credentialed_and_its_stores_prepared_before_it_starts(
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(demo_stack, "existing_stack", lambda *a: stand_in_stack())
-    monkeypatch.setattr(demo_stack, "workspace_here", lambda: None)
+    monkeypatch.setattr(demo_stack, "workspace_here", lambda core: None)
     monkeypatch.setattr(demo_stack, "run", run)
     monkeypatch.setattr(
         demo_stack, "provision_monitoring", lambda *a: done.append("credentials")
@@ -316,6 +316,37 @@ def test_monitoring_is_credentialed_and_its_stores_prepared_before_it_starts(
     # What makes mb dev reset, at retire, reach the monitoring containers.
     state = project / demo_stack.PROFILE_STATE
     assert state.read_text() == "restarts_only\n"
+
+
+@pytest.mark.parametrize("commit", [True, False])
+def test_only_a_try_from_a_commit_builds_the_cores_images(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, commit: bool
+) -> None:
+    demo_stack = script()
+    lines = "version=0.5.40\nport=18790\n" + (f"commit={'a' * 40}\n" * commit)
+    (tmp_path / "stack.env").write_text(lines)
+    ran: list[list[str]] = []
+    cores: list[Path | None] = []
+
+    def run(argv: list[str], cwd: Path, env: dict[str, str] | None = None) -> str:
+        ran.append(argv)
+        return "{}"
+
+    monkeypatch.setenv("MB_DEV_PORT", "")
+    monkeypatch.setattr(demo_stack, "run", run)
+    monkeypatch.setattr(demo_stack, "prepare", lambda *a, **k: None)
+    monkeypatch.setattr(demo_stack, "recreate", lambda *a: None)
+    monkeypatch.setattr(demo_stack, "chain", lambda *a: None)
+    monkeypatch.setattr(demo_stack, "workspace_here", cores.append)
+    monkeypatch.setattr(demo_stack, "existing_stack", lambda *a: None)
+
+    demo_stack.build("0.5.40", str(tmp_path), "18790")
+    demo_stack.stack_of(tmp_path / "project")
+
+    core = tmp_path / "core"
+    [up] = [argv for argv in ran if argv[1:3] == ["dev", "up"]]
+    assert up[3:] == [*(["--core", str(core)] if commit else []), "--json"]
+    assert cores == [core if commit else None]
 
 
 def test_the_monitors_are_small_and_reached_from_nowhere() -> None:
