@@ -246,7 +246,7 @@ COPY --chown=1000:1000 jobs /project/jobs
 COPY --chmod=u=rwX,go=rX semantic /project/semantic
 COPY --chmod=u=rwX,go=rX terms /project/terms
 # Optional definition roots keep their names; stack.yml always matches.
-COPY --chmod=u=rwX,go=rX --parents stack.yml shell.ym[l] styles.cs[s] page[s] layout[s] block[s] shel[l] action[s] record[s] connection[s] app[s] handler[s] alert[s] goal[s] /project/
+COPY --chmod=u=rwX,go=rX --parents stack.yml shell.ym[l] styles.cs[s] palette[s] page[s] layout[s] block[s] shel[l] action[s] record[s] connection[s] app[s] handler[s] alert[s] goal[s] /project/
 COPY --chown=1000:1000 access /project/access
 # Preserve the reviewed bytes and all ownership locations in the catalog tree.
 COPY --parents stack.yml syncs.ym[l] .github/CODEOWNER[S] CODEOWNER[S] docs/CODEOWNER[S] /project/

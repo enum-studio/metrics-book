@@ -136,6 +136,7 @@ There is a database migration, which the api applies when it starts.
 
 **Fixed**
 
+- `mb kit preview`, `mb page preview --width` and `mb shell preview` work in a project with a palette of its own in `palettes/`. The jobs image held no such file, so each ended with `preview_render_failed`.
 - `mb kit preview`, `mb page preview --width` and `mb shell preview` work on Linux. They ended in `kit.preview.failed` with `kit_preview_output_unsafe`, because Docker made the folder the job wrote to owned by root. The job now writes a volume of the dev stack, and `mb` copies the results into `.metrics_book/state/kit-preview/`, where they were before. Run `mb dev up` again after the upgrade. If `mb` says it cannot write that folder, remove it with `rm -r .metrics_book/state/kit-preview`
 
 ## 0.5.38 (2026-12-24)

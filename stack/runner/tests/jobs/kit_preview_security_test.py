@@ -22,6 +22,8 @@ from PIL import Image
 from playwright.sync_api import Browser, Playwright, sync_playwright
 
 import metrics_book_runner
+from metrics_book import __version__
+from metrics_book.init import stack_yml
 from metrics_book.kit.render import SPECIMEN, shot_findings
 from metrics_book_runner.jobs import kit_preview, report_previews
 from metrics_book_runner.jobs.kit_preview import (
@@ -200,6 +202,50 @@ def test_the_job_records_its_refusal_before_reading_anything(
     (step,) = steps
     assert step["status"] == "failed"
     assert step["detail"] == {"code": "kit_preview_not_dev"}
+
+
+@pytest.mark.parametrize(
+    ("fails", "detail"),
+    [
+        # The image holds no such palette: its own code, not "it did not draw".
+        (False, {"code": "kit_preview_palette_invalid"}),
+        # What nobody foresaw is named by its kind, and its words stay here.
+        (True, {"code": "preview_render_failed", "error": "RuntimeError"}),
+    ],
+)
+def test_the_job_says_why_it_ended_before_it_drew(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fails: bool,
+    detail: dict[str, str],
+) -> None:
+    for name, value in {
+        "KIT_PREVIEW_URI": tmp_path.as_uri(),
+        "MB_SECRETS_PROVIDER": "env",
+        "PUBLIC_BASE_URL": "http://localhost:31234",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(
+        kit_preview, "catalog_entry", lambda *_: {"audience": ["viewer"]}
+    )
+    monkeypatch.setattr(kit_preview, "modes_of", lambda _: ["light"])
+    if fails:
+
+        def unforeseen(_: object) -> None:
+            raise RuntimeError("at /data/marts with hunter2-secret")
+
+        monkeypatch.setattr(kit_preview, "resolve_project", unforeseen)
+    stack = stack_yml("acme", __version__) + "palette: ours\n"
+    (tmp_path / "stack.yml").write_text(stack)
+    steps: list[dict[str, object]] = []
+    context = SimpleNamespace(
+        args={"target": SPECIMEN},
+        project=SimpleNamespace(root=tmp_path, stack=SimpleNamespace(brand=None)),
+        record_step=lambda *_, **fields: steps.append(fields),
+    )
+    with pytest.raises(ValueError, match=detail["code"]):
+        kit_preview.run(context)  # type: ignore[arg-type]
+    assert steps[0]["detail"] == {"target": SPECIMEN, **detail}
 
 
 API = "http://api:3000"

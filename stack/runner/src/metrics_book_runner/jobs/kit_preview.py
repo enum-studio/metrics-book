@@ -64,7 +64,7 @@ from metrics_book.kit.render import (
     top_band,
 )
 from metrics_book.page_catalog import page_catalog_json
-from metrics_book.palettes.resolve import resolve_project
+from metrics_book.palettes.resolve import PaletteError, resolve_project
 from metrics_book.project import parse_yaml
 from metrics_book.project.pages import load_shell
 from metrics_book.project.parts import own_template
@@ -115,6 +115,7 @@ REFUSALS = frozenset(
         "kit_preview_size_refused",
         "kit_preview_target_unknown",
         "kit_preview_script_missing",
+        "kit_preview_palette_invalid",
         "kit_preview_script_seconds_invalid",
     }
 )
@@ -432,7 +433,10 @@ def run(context: JobContext) -> None:
             raise ValueError("preview_audience_missing")
         role = str(audience[0])
         modes = modes_of(context.project.stack.brand)
-        _, palette = resolve_project(context.project.root)
+        try:
+            _, palette = resolve_project(context.project.root)
+        except PaletteError:
+            raise ValueError("kit_preview_palette_invalid") from None
         api = os.environ["REPORT_PREVIEW_API_URL"].rstrip("/")
         public = os.environ["PUBLIC_BASE_URL"].rstrip("/")
         location = urlsplit(os.environ["REPORT_PREVIEW_ASSETS_URI"])
@@ -711,6 +715,9 @@ def run(context: JobContext) -> None:
         detail["code"] = (
             code if code in REFUSALS | NOTHING_TO_DRAW else failure_code(error)
         )
+        if detail["code"] != code:
+            # What nobody foresaw is named by its kind, which holds no value.
+            detail["error"] = type(error).__name__
         raise ValueError(detail["code"]) from None
     finally:
         context.record_step(

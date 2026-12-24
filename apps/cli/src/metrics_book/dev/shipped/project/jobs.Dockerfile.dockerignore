@@ -48,6 +48,10 @@ conventions.yml/*
 shell.yml/*
 !styles.css
 styles.css/*
+!palettes
+palettes/**
+!palettes/*.yml
+palettes/*.yml/*
 !pages
 pages/**
 !pages/**/*.yml
