@@ -68,9 +68,11 @@ actions.read_writes
 actions.refused
 actions.row_changed
 actions.row_held
+actions.row_names_differ
 actions.row_too_large
 actions.row_unsendable
 actions.row_unconfirmed
+actions.row_unnamed
 actions.secret_undeclared
 actions.test_failed
 actions.test_invalid

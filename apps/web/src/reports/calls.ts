@@ -53,14 +53,16 @@ function actionBody(value: unknown): ActionBody {
 /**
  * A save waiting for the person's answer: exactly what would be posted, for a
  * delete the api's own words of what goes, and for an action with `from_row` the
- * values of its row that go with it. The dialog shows those; the script that asked
- * is told of none.
+ * values of its row that go with it. `look` reads what the row is called, once,
+ * for the dialog that is about to be shown. The dialog shows those; the script that
+ * asked is told of none.
  */
 export type Save = {
   name: string;
   body: ActionBody;
   deletes?: string;
   row?: { values: LeavingRow; said: string };
+  look?: () => Promise<LeavingRow | undefined>;
 };
 /** Resolves true when the save may go ahead. */
 export type Confirm = (save: Save, signal: AbortSignal) => Promise<boolean>;
@@ -76,7 +78,7 @@ const MAYBE_GONE =
 // again is the same press, so the api answers with the first send. It is sent with
 // the digest it was confirmed with, and never with the values: this outlives a page.
 const lost = new Map<string, Press>();
-/** A press, with the digest of the row's values it was confirmed with. */
+/** A press, with the digest of the row it was confirmed with. */
 type Press = { id: string; digest?: string | undefined };
 
 /**
@@ -97,7 +99,8 @@ const unnamed = (error: unknown): never => {
  * Posts one save, with the press the api sends it once by. A delete is refused
  * until it carries the confirmation of its values, and an action with `from_row`
  * until it carries the digest of its row's: the person gives both, in the shell's
- * dialog. Without one the refusal stands and nothing is sent.
+ * dialog. `about` is the row that the dialog named already. Without one the refusal
+ * stands and nothing is sent.
  */
 async function post(
   name: string,
@@ -105,10 +108,16 @@ async function post(
   signal: AbortSignal,
   confirm: Confirm | undefined,
   unnaming: (error: unknown) => never,
+  about?: LeavingRow,
 ) {
   const saved = JSON.stringify([name, body]);
   const kept = lost.get(saved);
-  const press: Press = { id: kept?.id ?? pressId(), digest: kept?.digest };
+  // Values that leave are confirmed by a dialog that shows them, never by its name.
+  const named = about?.columns.length === 0 ? about : undefined;
+  const press: Press = {
+    id: kept?.id ?? pressId(),
+    digest: named?.digest ?? kept?.digest,
+  };
   let confirmation: string | undefined;
   const send = () =>
     readSave(
@@ -127,17 +136,22 @@ async function post(
         signal,
       }),
     ).catch(unnaming);
-  let seen: LeavingRow | undefined;
+  let seen = named;
   /** Asks the person what the refusal asks, or throws what the script is told. */
   const ask = async (error: unknown) => {
-    if (confirm === undefined || !(error instanceof ApiError)) throw error;
+    if (!(error instanceof ApiError)) throw error;
     const { value, row } = error.detail ?? {};
+    if (confirm === undefined)
+      throw row === undefined ? error : rowUntold(error);
     if (
       error.kind === "actions.unconfirmed" &&
       confirmation === undefined &&
       typeof value === "string"
     ) {
-      if (!(await confirm({ name, body, deletes: error.message }, signal)))
+      const look = () => Promise.resolve(row ?? about);
+      if (
+        !(await confirm({ name, body, deletes: error.message, look }, signal))
+      )
         throw forbidden("The person did not confirm this delete");
       confirmation = value;
     } else if (asksForRow(error) && row !== undefined) {
@@ -150,7 +164,7 @@ async function post(
         );
       seen = row;
       press.digest = row.digest;
-    } else throw error;
+    } else throw row === undefined ? error : rowUntold(error);
     signal.throwIfAborted();
   };
   const answered = async (): Promise<Awaited<ReturnType<typeof send>>> => {
@@ -194,6 +208,14 @@ async function post(
   }
 }
 
+/** A refusal whose sentence names the row, for a script: it is told no name of ours. */
+const rowUntold = ({ status, kind }: ApiError) =>
+  new ApiError(
+    status,
+    kind,
+    "The person has to confirm the row this is for, and nothing was sent.",
+  );
+
 const withAdvice = (error: ApiError, advice: string) =>
   new ApiError(error.status, error.kind, `${error.message} ${advice}`);
 
@@ -228,6 +250,17 @@ export function pastArrival(): () => boolean {
   return () => !arriving || performance.now() >= until;
 }
 
+/** The row as this person may see it now, for the dialog: its name and its digest. */
+async function readRow(name: string, entity_key: string, signal: AbortSignal) {
+  const { row } = await read(
+    api.GET("/api/v1/actions/{name}", {
+      params: { path: { name }, query: { entity_key } },
+      signal,
+    }),
+  );
+  return row;
+}
+
 /**
  * Runs one declared action for a script. It takes a click, runs one save at a
  * time, asks the person first where `confirm` says so, and posts to the same
@@ -259,13 +292,32 @@ export async function runAction(
   actionPending = true;
   try {
     // Parsed once: the person confirms the same object that is posted.
+    const { name } = request;
     const body = actionBody(request.body);
-    if (confirm && !(await confirm({ name: request.name, body }, signal)))
+    const key = "entity_key" in body ? body.entity_key : undefined;
+    let about: LeavingRow | undefined;
+    let looking: Promise<LeavingRow | undefined> | undefined;
+    // A row they may not see is refused here, before the person is asked anything.
+    const look = (entity_key: string) =>
+      (looking ??= told(readRow(name, entity_key, signal).catch(unnaming)).then(
+        (row) => (about = row),
+      ));
+    if (
+      confirm &&
+      !(await confirm(
+        {
+          name,
+          body,
+          ...(key !== undefined && { look: () => look(key) }),
+        },
+        signal,
+      ))
+    )
       throw forbidden("The person did not confirm this save");
     signal.throwIfAborted();
     // The api's own words reach the script, as a refused query's do, save
     // where the caller keeps them.
-    return await told(post(request.name, body, signal, confirm, unnaming));
+    return await told(post(name, body, signal, confirm, unnaming, about));
   } finally {
     requestAnimationFrame(releaseActivation);
   }

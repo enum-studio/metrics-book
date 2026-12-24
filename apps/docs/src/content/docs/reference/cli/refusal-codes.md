@@ -328,6 +328,8 @@ and add a line under Changes. Do not delete the row.
 | `actions.cerbos_unavailable` | current |
 | `actions.label_long` | current |
 | `actions.no_button` | current |
+| `actions.row_names_differ` | current |
+| `actions.row_unnamed` | current |
 | `actions.decide_on_missing` | current |
 | `actions.decide_on_unused` | current |
 | `actions.delete_unconfirmed` | current |
@@ -1453,6 +1455,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `actions.row_unnamed` and `actions.row_names_differ` added, both warnings: nothing
+  names the rows an action starts from, or two tables name them differently, so whoever confirms
+  it reads the key alone. `actions.row_unconfirmed` and `actions.row_changed` also cover the name
+  of the row, for an action with `confirm: true` and for a press that carries its digest.
 - 2026-12-24: `actions.row_unconfirmed`, `actions.row_changed`, `actions.row_held` and
   `actions.row_too_large` added for an action with `from_row`, which sends columns of its row:
   the person confirms the values, and one they see masked is never sent.

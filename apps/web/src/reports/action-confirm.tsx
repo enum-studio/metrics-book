@@ -1,5 +1,12 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import type { LeavingRow } from "../api/client";
 import { SideSheet } from "../shell/side-sheet";
 import { otherPageSearch } from "../url-state";
 import { onReader, personOf } from "../api/reader";
@@ -7,6 +14,7 @@ import type { Confirm, Save } from "./calls";
 import { spelled } from "./unseen";
 import { leavingRows } from "../pages/blocks/records/leaving-row";
 import { ALSO_SENT } from "../pages/blocks/records/leaving-words";
+import { RowName } from "../pages/blocks/records/row-name";
 
 /**
  * An action as the api declares it to the reader. A page names its target; an
@@ -35,6 +43,8 @@ const destination = (action: Declaration | undefined) => {
 };
 
 type Pending = Save & {
+  /** What the row is called for this person, as the api read it. */
+  called: LeavingRow["name"];
   label: string;
   /** The label of the app whose script asks. */
   asker: string | undefined;
@@ -53,7 +63,9 @@ type Pending = Save & {
  * added later), since that sends the script's values outside, and every action
  * it was given no declaration for. A delete is asked about again in the api's
  * words of what goes, after the api refused it unconfirmed, and so are the values
- * of its row that an action with `from_row` sends. `asker` is the
+ * of its row that an action with `from_row` sends. The row is named as the api reads
+ * it for the person, before the dialog opens: one they may not see is refused, and
+ * nobody is asked. `asker` is the
  * label of the app that asks, where one does. `dialog` must be rendered.
  */
 export function useActionConfirm(
@@ -81,9 +93,16 @@ export function useActionConfirm(
       waiting.current?.(false);
     });
   }, [person]);
+  const left = useRef(false);
   // Leaving the screen is a no.
-  useEffect(() => () => waiting.current?.(false), []);
-  const confirm = useCallback<Confirm>((save, signal) => {
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      waiting.current?.(false);
+    };
+  }, []);
+  const confirm = useCallback<Confirm>(async (save, signal) => {
     const action = declared.current.find(({ name }) => name === save.name);
     const hide = "hide" in save.body;
     const outside =
@@ -97,9 +116,16 @@ export function useActionConfirm(
       !deletes &&
       save.row === undefined
     )
-      return Promise.resolve(true);
-    if (signal.aborted || (save.row !== undefined && others.current))
-      return Promise.resolve(false);
+      return true;
+    const gone = () => signal.aborted || left.current;
+    if (gone()) return false;
+    const read = save.row?.values ?? (await save.look?.());
+    if (
+      gone() ||
+      // What was read of the row is somebody else's to see.
+      (read !== undefined && others.current)
+    )
+      return false;
     return new Promise<boolean>((resolve) => {
       const answer = (confirmed: boolean) => {
         signal.removeEventListener("abort", abort);
@@ -114,6 +140,7 @@ export function useActionConfirm(
       waiting.current = answer;
       setPending({
         ...save,
+        called: read?.name,
         label: hide ? "Hide record" : (action?.label ?? save.name),
         asker: asking.current,
         to: destination(action),
@@ -145,6 +172,7 @@ function SaveDialog({
   body,
   deletes,
   row,
+  called,
   more,
   answer,
 }: Pending) {
@@ -157,20 +185,33 @@ function SaveDialog({
       clearTimeout(timer);
     };
   }, []);
-  const rows: [string, string][] = [
-    ...(asker === undefined ? [] : [["Asked by", asker] as [string, string]]),
+  const rows: [string, ReactNode][] = [
+    ...(asker === undefined
+      ? []
+      : [["Asked by", asker] as [string, ReactNode]]),
     ["Action", name],
     ...("entity_key" in body
-      ? [["For", spelled(body.entity_key ?? "")] as [string, string]]
+      ? [
+          [
+            "For",
+            <RowName
+              key="for"
+              name={called}
+              entityKey={body.entity_key ?? ""}
+            />,
+          ] as [string, ReactNode],
+        ]
       : []),
     ...("record_id" in body
-      ? [["Record", spelled(body.record_id)] as [string, string]]
+      ? [["Record", spelled(body.record_id)] as [string, ReactNode]]
       : []),
     ...("fields" in body
-      ? Object.entries(body.fields).map(([field, value]): [string, string] => [
-          spelled(field),
-          shown(value),
-        ])
+      ? Object.entries(body.fields).map(
+          ([field, value]): [string, ReactNode] => [
+            spelled(field),
+            shown(value),
+          ],
+        )
       : []),
   ];
   return (

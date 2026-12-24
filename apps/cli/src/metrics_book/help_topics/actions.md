@@ -93,6 +93,28 @@ A button has room for 28 characters. A longer `label` is cut with dots on the pa
 `mb check` warns (`actions.label_long`). Say what the button does, such as `Create
 product`, and put the rest in `summary:`.
 
+## What the row is called
+
+Whoever confirms an action reads what it is for: the row's name first and its key beside it,
+such as `For Purchase order 7 (7)`. The panel, our dialog for an app's page, an HTML report or
+a `custom` block, and the page Sent all say it. An action on an app's operation has it where the
+operation names an `entity`. There is no key for it: the name is the `label:` of the entity's
+page, as `entity_label` in `mb page list --json` gives it, else the one `label:` that the tables
+with `rows: <the entity>` have. `mb check` warns where no block has one (`actions.row_unnamed`)
+and where two differ (`actions.row_names_differ`): write `label:` on the entity's page.
+
+- The api reads the name as the person, under their row rules and masks. A key they may not see,
+  or that has no row in our data, is answered as a missing action, before anybody is asked. So a
+  thing made in an app a moment ago is not found until the next load, where its entity has a name.
+- Where the name is masked for them it says "name hidden from you" beside the key. A row without
+  a name, or an operation without `entity`, shows the key alone.
+- `mb actions show NAME --entity-key KEY` and `mb actions run --dry-run` give `row.name` and a
+  `digest`. An action with `confirm: true` is refused without that digest
+  (`actions.row_unconfirmed`), as are values of the row (below), and any action is refused with
+  one from before the row was renamed (`actions.row_changed`). Both say the name as it is now:
+  show it to the person, and run it again with `--confirm-row` only when they say that it is the
+  one they mean. An action that does not ask to confirm runs without a digest.
+
 ## The line above the button
 
 `summary:` is optional: fixed words a person reads above the button before they press,
@@ -724,7 +746,8 @@ person who asked also sees each call of a handler in `run`, with `write`, `start
 **What was sent.** `mb actions sent` lists your own sends, newest first, and the page Sent shows
 the same. They are never deleted. An administrator also sees everyone's, with who sent each:
 `mb actions sent --everyone`. The row a send was about is named only while you may run the action
-on it and see its key. Otherwise the list says "A row you can no longer see", or, where the action
+on it and see its key. Then `on.label` holds its key, and `on.name` what it is called, where
+something names these rows. Otherwise the list says "A row you can no longer see", or, where the action
 is another one now, "The action has changed since, so its row is not named", which the page puts
 as "No longer known". With `--json`, `on.unnamed` says why as `hidden`, `changed` or `unread`. No
 field holds the key. What was typed is in no list, and a handler's own sentence is there for 24
@@ -1012,7 +1035,7 @@ is `actions.row_changed`.
 
 - **The api reads them itself, at the press,** as the person: their row rules and masks hold,
   and a row they may not see is not found. No request can give one.
-- **The person confirms every value.** `mb actions show NAME --entity-key KEY` and
+- **The person confirms every value, and the row's name.** `mb actions show NAME --entity-key KEY` and
   `mb actions run --dry-run` print each one, when it was read, and a `digest`. A press without
   the digest is refused (`actions.row_unconfirmed`), and so is one where the api now reads
   something else (`actions.row_changed`). Both print the values as they are now. Send the digest
@@ -1075,6 +1098,7 @@ The api refuses a delete that is not confirmed (`actions.unconfirmed`), through 
 This holds for an action with `does: delete` and for any that has a `DELETE` among `uses`.
 The refusal says what goes and gives a `confirm` value for exactly those values: show the
 person the text, and only when they say yes send the same request with it
-(`mb actions run --confirm`). `--dry-run` gives the value too. `mb check` refuses a delete
+(`mb actions run --confirm`). Where the row has a name, the text says it, and the same request
+carries its digest too (`--confirm-row`). `--dry-run` gives both. `mb check` refuses a delete
 with `confirm: false` (`actions.delete_unconfirmed`) and a `DELETE` that leaves `confirm`
 out (`actions.confirm_required`).

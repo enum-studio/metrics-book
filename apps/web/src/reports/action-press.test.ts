@@ -3,14 +3,22 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type * as Client from "../api/client";
 import { runAction, type Save } from "./calls";
 
-const wire = vi.hoisted(() => ({
-  sent: [] as unknown[],
-  answers: [] as unknown[],
-}));
+type Wire = {
+  sent: unknown[];
+  answers: unknown[];
+  /** The row the dialog names, as the api reads it. */
+  row?: unknown;
+};
+const wire = vi.hoisted((): Wire => ({ sent: [], answers: [] }));
 // Only the transport is made up: the client's own reading words each failure.
 vi.mock("../api/client", async (original) => ({
   ...(await original<typeof Client>()),
   api: {
+    GET: () =>
+      Promise.resolve({
+        data: { row: wire.row },
+        response: new Response(null),
+      }),
     POST: (_path: string, request: { body: unknown }) => {
       wire.sent.push(request.body);
       const next = wire.answers.shift();
@@ -237,4 +245,88 @@ it("tells a script with no dialog that nothing was sent", async () => {
   );
   expect(wire.sent).toHaveLength(1);
   expect(JSON.stringify(error)).not.toContain("98765");
+});
+
+const CALLED = (digest: string, text: string) => ({
+  read_at: "2026-12-24T09:12:00Z",
+  digest,
+  name: { dimension: "products.title", text, hidden: false },
+  columns: [],
+});
+const renamed = (row: ReturnType<typeof CALLED>) =>
+  new ApiError(
+    409,
+    "actions.row_changed",
+    `It is "${row.name.text}" now.`,
+    undefined,
+    undefined,
+    {
+      field: "row_digest",
+      value: null,
+      rule: null,
+      suggestion: null,
+      row,
+    },
+  );
+
+it("sends the digest of the name on the dialog, and asks again under a new one", async () => {
+  wire.row = CALLED("one", "Red mug");
+  wire.answers.push(renamed(CALLED("two", "Blue mug")), {
+    status: "pending",
+    send_id: "s1",
+  });
+  wire.sent.length = 0;
+  const said: (string | undefined)[] = [];
+  await runAction(
+    ["list_product"],
+    { name: "list_product", body: { entity_key: "P-30", fields: {} } },
+    new AbortController().signal,
+    async (save) => {
+      const row = save.row?.values ?? (await save.look?.());
+      said.push(row?.name?.text ?? undefined, save.row?.said);
+      return true;
+    },
+    () => new Error("undeclared"),
+    () => true,
+  );
+  expect(said).toEqual([
+    "Red mug",
+    undefined,
+    "Blue mug",
+    'The row this is for is called "Blue mug" now, and nothing was done. Check that it is the one you mean, then confirm again.',
+  ]);
+  expect(
+    (wire.sent as { row_digest?: string }[]).map(
+      ({ row_digest }) => row_digest,
+    ),
+  ).toEqual(["one", "two"]);
+});
+
+it("never confirms values with the dialog that shows only the name", async () => {
+  wire.row = { ...VALUES("one", "98765"), name: CALLED("", "Red mug").name };
+  wire.answers.push({ status: "pending", send_id: "s1" });
+  wire.sent.length = 0;
+  await runAction(
+    ["list_product"],
+    { name: "list_product", body: { entity_key: "P-31", fields: {} } },
+    new AbortController().signal,
+    async ({ look }) => {
+      await look?.();
+      return true;
+    },
+    () => new Error("undeclared"),
+    () => true,
+  );
+  expect(wire.sent).toHaveLength(1);
+  expect(wire.sent[0]).not.toHaveProperty("row_digest");
+});
+
+it("tells a script with no dialog no name of the row", async () => {
+  wire.answers.push(renamed(CALLED("two", "Blue mug")));
+  const error: unknown = await save({ entity_key: "P-32", fields: {} }).catch(
+    (reason: unknown) => reason,
+  );
+  expect(error).toBeInstanceOf(Error);
+  expect(String(error)).not.toContain("Blue mug");
+  expect(JSON.stringify(error)).not.toContain("Blue mug");
 });

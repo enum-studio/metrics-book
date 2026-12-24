@@ -685,3 +685,83 @@ def test_a_dry_run_in_text_prints_the_row_a_value_a_line(
     assert "\x1b" not in told.stdout
     document = json.loads(CliRunner().invoke(app, [*given, "--json"]).stdout)
     assert document["data"]["row"] == ROW
+
+
+NAME = {"dimension": "products.title", "text": "Mug \x1b[31m", "hidden": False}
+NAMED = {**ROW, "columns": [], "name": NAME}
+
+
+@pytest.mark.parametrize(
+    ("row", "said"),
+    [
+        (NAMED, r'For "Mug \u001b[31m" (1001)'),
+        (
+            {**NAMED, "name": {**NAME, "text": None, "hidden": True}},
+            "For 1001, name hidden from you",
+        ),
+        ({**ROW, "name": NAME}, r'For "Mug \u001b[31m" (1001)'),
+    ],
+)
+def test_show_says_what_the_row_is_called(
+    row: dict[str, object], said: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from metrics_book.commands import actions
+
+    monkeypatch.setattr(
+        actions,
+        "remote_client",
+        lambda url: SimpleNamespace(
+            call=lambda operation_id, **request: SimpleNamespace(
+                status_code=200, data={**LIMITS, "row": row}, request_id=None
+            )
+        ),
+    )
+    given = ["actions", "show", "refund", "--entity-key", "1001"]
+    shown = CliRunner().invoke(app, given)
+    assert said in shown.stdout
+    assert "\x1b" not in shown.stdout
+    assert f"--confirm-row {ROW['digest']}" in shown.stdout
+    document = json.loads(CliRunner().invoke(app, [*given, "--json"]).stdout)
+    assert document["data"]["row"] == row
+
+
+@pytest.mark.parametrize(
+    ("code", "value", "asks"),
+    [
+        ("row_unconfirmed", None, "--confirm-row"),
+        ("row_changed", None, "--confirm-row"),
+        ("unconfirmed", "c" * 64, f"--confirm {'c' * 64} --confirm-row"),
+    ],
+)
+def test_a_run_says_the_name_it_was_refused_under(
+    code: str, value: str | None, asks: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from metrics_book.commands import actions
+    from metrics_book.remote.results import remote_refusal
+
+    class Renamed(Server):
+        def call(self, operation_id: str, **request: object) -> object:
+            raise remote_refusal(
+                409,
+                {
+                    "error": f"actions.{code}",
+                    "message": "Nothing was sent.",
+                    "field": "row_digest",
+                    "value": value,
+                    "rule": "the name as it is now",
+                    "suggestion": "Show it.",
+                    "row": NAMED,
+                },
+            )
+
+    server = Renamed()
+    given = ["send_task", "--entity-key", "p1"]
+    refusals = run(monkeypatch, server, *given)["refusals"]
+    assert isinstance(refusals, list)
+    assert f"{asks} {ROW['digest']}" in refusals[0]["suggestion"]
+    monkeypatch.setattr(actions, "remote_client", lambda url: server)
+    told = CliRunner().invoke(app, ["actions", "run", *given])
+    assert r'For "Mug \u001b[31m" (p1)' in told.output
+    assert "This would be sent of the row" not in told.output

@@ -572,6 +572,12 @@ secret. This spec adds what trying real integrations showed was missing.
   shell's own dialog, and the page that asked is told none. One they see
   masked refuses the press, and a tagged one needs `unmask: [<tag>]`, which no action an app
   lists may have. [How it is built](../decisions/connections.md).
+- **The row by its name.** Built. Every dialog that asks for an action says what it is for, the
+  name first and the key beside it, so a person can tell that it is what the app's page showed.
+  The api reads the name as the person, from the `label:` the project's pages already have for
+  those rows, also for an app's operation with an `entity`. The press is bound to it as to the
+  row's values, by the same digest. The page that asked is told no name.
+  [How it is built](../decisions/connections.md).
 - **Access is read again** each time a waiting run wakes, as when a send is taken.
 - **A body that says no.** A GraphQL API answers 200 to a request it refused. The
   handler reads the body and decides. An action without a handler has no way to,

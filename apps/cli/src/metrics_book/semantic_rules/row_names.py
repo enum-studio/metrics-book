@@ -29,7 +29,7 @@ RULE = (
 )
 
 
-def _advice(entity: str, pages: Sequence[Page]) -> str:
+def _advice(entity: str, pages: Sequence[Page], differ: bool) -> str:
     model = entity.rpartition(".")[0]
     label = f"label: {model}.<the column that names the row>"
     found = entity_pages(entity, pages)
@@ -38,9 +38,15 @@ def _advice(entity: str, pages: Sequence[Page]) -> str:
             f"Write {label} on the statement of pages/{found[0].path}.yml, or on a "
             f"table there with rows: {entity}"
         )
+    table = (
+        "Write the same label: on each of these tables"
+        if differ
+        else f"Write {label} on a table with rows: {entity}"
+    )
     return (
-        f"Write {label} on a table with rows: {entity}, or make a page for one row, "
-        f"pages/<folder>/[{entity.rpartition('.')[2]}].yml, whose statement has it"
+        f"{table}, or make a page for one row, pages/<folder>/"
+        f"[{entity.rpartition('.')[2]}].yml, whose statement has "
+        f"{label if differ else 'it'}"
     )
 
 
@@ -96,7 +102,7 @@ def row_name_warnings(
                 "entity",
                 entity,
                 RULE,
-                _advice(entity, pages),
+                _advice(entity, pages, bool(name.differ)),
                 severity="warning",
             )
         )

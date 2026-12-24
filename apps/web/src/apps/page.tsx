@@ -28,6 +28,7 @@ import {
 } from "../pages/blocks/table/action-send";
 import { useSendWatch } from "../pages/blocks/table/send-watch";
 import { shellQuery } from "../pages/data";
+import { RowName } from "../pages/blocks/records/row-name";
 import { useActionConfirm } from "../reports/action-confirm";
 import { announce } from "../shell/command-menu";
 import { fullMoment, momentWords } from "../shell/dates";
@@ -486,7 +487,7 @@ function RefusedPanel({
 /** What came of the send the person just confirmed. */
 function SentPanel({
   app,
-  sent: { id, label, key },
+  sent: { id, label, key, name },
   close,
 }: {
   app: Pick<ShellApp, "name" | "label" | "origin">;
@@ -520,7 +521,11 @@ function SentPanel({
       <ActionSendStatus
         sendId={id}
         confirms
-        rows={key === null ? [] : [["For", key]]}
+        rows={
+          key === null
+            ? []
+            : [["For", <RowName key="for" name={name} entityKey={key} />]]
+        }
       />
       {waitsHere && (
         <p className="mt-5 break-words text-ink-secondary">

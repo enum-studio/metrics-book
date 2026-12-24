@@ -1,4 +1,9 @@
-import { api, ApiError, read as answered } from "../api/client";
+import {
+  api,
+  ApiError,
+  type LeavingRow,
+  read as answered,
+} from "../api/client";
 import { ANSWERED_FOR_HEADER } from "../api/reader";
 import type { operations } from "../api/schema";
 import { entityPagePath } from "../pages/filters";
@@ -118,6 +123,8 @@ export type AppSend = {
   label: string;
   /** What it is for; null for an action that starts from nothing. */
   key: string | null;
+  /** What it is called, as the person confirmed it. */
+  name?: LeavingRow["name"];
 };
 
 /**
@@ -337,9 +344,20 @@ export function appCalls({
   const mine = answeredFor(person);
   // Asked before the dialog and again after it: a pause may come while it
   // stands open, which also closes it.
+  // One action runs at a time, so this is what the last dialog called its row.
+  let called: LeavingRow["name"];
   const asks: Confirm = async (save) => {
     await gate.check(standing);
-    if (await confirm(save, gate.signal)) {
+    const { look } = save;
+    called = save.row?.values.name;
+    const heard = look && {
+      look: async () => {
+        const row = await look();
+        called = row?.name;
+        return row;
+      },
+    };
+    if (await confirm({ ...save, ...heard }, gate.signal)) {
       await stillSignedIn(mine);
       await gate.check(standing);
       return true;
@@ -460,7 +478,12 @@ export function appCalls({
       const id = answer.send_id;
       // A record write is done; a send is still on its way.
       if (id === undefined) return { status: "done" };
-      onSent({ id, label: action.label, key: about });
+      onSent({
+        id,
+        label: action.label,
+        key: about,
+        ...(called !== undefined && { name: called }),
+      });
       return { id, status: answer.status };
     },
     sent(id, signal) {

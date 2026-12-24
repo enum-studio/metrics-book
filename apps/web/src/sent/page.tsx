@@ -13,6 +13,7 @@ import {
   RESULT_DOTS,
   resultWords,
 } from "../pages/blocks/table/action-send";
+import { RowName } from "../pages/blocks/records/row-name";
 import { shellQuery } from "../pages/data";
 import { type Column, DataRow, DataTable } from "../shell/data-table";
 import { dayHeading } from "../shell/dates";
@@ -91,6 +92,16 @@ const HEAD: readonly Column[] = [
   "Result",
 ];
 
+/** The row by its name, with its key small beside it, or as the api calls it. */
+function OnRow({ on }: { on: NonNullable<Sent["on"]> }) {
+  return (
+    <RowName
+      name={{ text: on.name ?? null, hidden: on.name_hidden === true }}
+      entityKey={on.key ?? on.label}
+    />
+  );
+}
+
 function Result({ sent }: { sent: Sent }) {
   const { state, title, said } = resultWords({
     ...sent,
@@ -161,7 +172,7 @@ function SentTable({
             </span>,
             sent.on &&
               (sent.on.visible ? (
-                sent.on.label
+                <OnRow key="on" on={sent.on} />
               ) : (
                 <span className="text-ink-muted">
                   {sent.on.unnamed === "changed"
@@ -186,7 +197,12 @@ function SentPanel({ sent, close }: { sent: Sent; close: () => void }) {
       heading={
         <h2 className="pl-1 text-heading font-semibold break-words text-ink">
           {sent.label}
-          {sent.on?.visible === true && ` · ${sent.on.label}`}
+          {sent.on?.visible === true && (
+            <>
+              {" · "}
+              <OnRow on={sent.on} />
+            </>
+          )}
         </h2>
       }
       opener={null}

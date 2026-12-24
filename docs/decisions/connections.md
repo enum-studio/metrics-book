@@ -612,6 +612,33 @@ This stops being right when a press takes many rows (`rows: 50`): nobody reads 5
 so another way to confirm is needed. It also stops when a handler needs a value of another row or
 a metric.
 
+## What an action's row is called
+
+24 December 2026. A person who reads "Purchase order 7" on an app's page and "For 7" in our dialog
+cannot tell whether the two are one thing. So every dialog that asks for an action says the row's
+name, then its key, and so does the page Sent.
+
+- **No key of its own.** The name is the `label:` of the entity's page, else the one `label:` that
+  the tables of those rows have (`project/entity_names.py`). A second place to say it could say
+  something else. Tables without a `label:` are not counted against the others. Two that differ
+  give the key alone and a warning.
+- **One digest.** The row's digest covers the name beside the values of `from_row`, so the refusals
+  (`actions.row_unconfirmed`, `actions.row_changed`), `--confirm-row` and the dialogs stay one
+  mechanism. A second one would ask a person twice about one row. An action whose rows have no
+  name keeps the digest it had.
+- **The send keeps the digest of values only.** `action_send.row_digest` stays null where a name
+  alone was confirmed. A repeated press then answers with the first send also after a rename: what
+  was sent is the key.
+- **Asked for where the action asks to confirm.** A press of an action with `confirm: true` needs
+  the digest where the row has a name. Any other press runs without one, for callers that were
+  shown nothing, and one with an old digest is refused. Our own screens always send it.
+- **No row, no press.** Where the name is read, a key without a row in our data is answered as one
+  the person may not see: a different answer would tell the two apart. The price is that a thing an
+  app made since the last load is not found until the next one.
+
+**Reconsider when** apps often act on things that are newer than the last load, or a project needs
+another name in the dialog than its pages show.
+
 ## Not in this design
 
 Client certificates, AWS signing, a sign-in script, a refresh token that changes,

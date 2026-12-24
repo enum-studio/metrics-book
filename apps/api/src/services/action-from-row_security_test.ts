@@ -1,7 +1,8 @@
 /**
  * An action may send columns of its row to an outside service (`from_row`). The api reads
  * them as the person, only values they were shown and confirmed leave, a masked one never
- * does, and the values are gone when the send ends.
+ * does, and the values are gone when the send ends. The row's name is read, shown and
+ * confirmed in the same way, and never leaves.
  */
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -86,7 +87,41 @@ const plain: CatalogAction = {
   name: "touch_product",
   from_row: undefined,
 };
-const actions = [send, unmasked, decided, plain];
+const entity_label = { dimension: TITLE, datasets: ["sales"] };
+/** Asks to confirm, and sends nothing of its row: only its name is shown. */
+const called: CatalogAction = {
+  ...plain,
+  name: "hold_product",
+  label: "Hold product",
+  entity_label,
+};
+const calm: CatalogAction = {
+  ...called,
+  name: "watch_product",
+  confirm: undefined,
+};
+const priced: CatalogAction = {
+  ...send,
+  name: "price_product",
+  from_row: [PRICE],
+  entity_label,
+};
+/** What it is called stands in no dataset the action is about. */
+const elsewhere: CatalogAction = {
+  ...called,
+  name: "hold_elsewhere",
+  entity_label: { dimension: TITLE, datasets: ["finance"] },
+};
+const actions = [
+  send,
+  unmasked,
+  decided,
+  plain,
+  called,
+  calm,
+  priced,
+  elsewhere,
+];
 const connections = [
   {
     name: "shop",
@@ -208,6 +243,7 @@ const shown = (cookie: string, name = send.name, key = KEY) =>
     headers: { cookie },
   });
 type Shown = {
+  name?: { dimension: string; text: string | null; hidden: boolean };
   digest: string;
   read_at: string;
   columns: { name: string; value: unknown; type: string | null }[];
@@ -877,5 +913,202 @@ describe("the values", () => {
       "d".repeat(64),
     ]);
     expect(await kept()).toEqual([]);
+  });
+});
+
+describe("what the row is called", () => {
+  const digests = async () =>
+    (
+      await migrator.query<{ row_digest: string | null }>(
+        "select row_digest from action_send",
+      )
+    ).rows.map(({ row_digest }) => row_digest);
+
+  it("is shown with the key's row, and a press carries its digest", async () => {
+    const buyer = await person();
+    const answer = await rowOf(await shown(buyer, called.name));
+    expect(answer.name).toEqual({
+      dimension: TITLE,
+      text: SECRET,
+      hidden: false,
+    });
+    expect(answer.columns).toEqual([]);
+    const dry = await press(buyer, called.name, { query: "?dry_run=true" });
+    expect(await rowOf(dry)).toMatchObject({
+      name: answer.name,
+      digest: answer.digest,
+    });
+    const sent = await press(buyer, called.name, { row_digest: answer.digest });
+    expect(sent.status).toBe(202);
+    // Neither the name nor its digest is kept with the send: only the key leaves.
+    expect(await kept()).toEqual([]);
+    expect(await digests()).toEqual([null]);
+  });
+
+  it("is asked for where the action asks to confirm, and only there", async () => {
+    const buyer = await person();
+    const refused = await press(buyer, called.name);
+    expect(refused.status).toBe(409);
+    const answer = await body(refused);
+    expect(answer).toMatchObject({
+      error: "actions.row_unconfirmed",
+      field: "row_digest",
+    });
+    expect(answer.message).toContain(`"${SECRET}" (${KEY})`);
+    expect(await sends()).toEqual([]);
+    queryDataset.mockClear();
+    expect((await press(buyer, calm.name)).status).toBe(202);
+    expect(queryDataset).not.toHaveBeenCalled();
+  });
+
+  it.each([called.name, calm.name, priced.name])(
+    "stops a press of %s that was shown another one, and says the new one",
+    async (name) => {
+      const buyer = await person();
+      const { digest } = await rowOf(await shown(buyer, name));
+      row = { sku: KEY, title: "Blue mug 9", price: "120.50" };
+      const refused = await press(buyer, name, { row_digest: digest });
+      expect(refused.status).toBe(409);
+      const answer = await body(refused);
+      expect(answer.error).toBe("actions.row_changed");
+      expect(answer.message).toContain(`"Blue mug 9" (${KEY})`);
+      expect(await sends()).toEqual([]);
+      const now = (answer.row as Shown).digest;
+      expect((await press(buyer, name, { row_digest: now })).status).toBe(202);
+    },
+  );
+
+  it("is said to be hidden where it is masked or withheld, and nothing of it is given", async () => {
+    const buyer = await person();
+    const { digest } = await rowOf(await shown(buyer, called.name));
+    for (const hide of [
+      () => (masked = ["title"]),
+      () => {
+        masked = [];
+        denied = ["title"];
+      },
+    ]) {
+      hide();
+      const limits = await shown(buyer, called.name);
+      expect(limits.status).toBe(200);
+      const text = await limits.text();
+      expect((JSON.parse(text) as { row: Shown }).row.name).toEqual({
+        dimension: TITLE,
+        text: null,
+        hidden: true,
+      });
+      const stale = await press(buyer, called.name, { row_digest: digest });
+      expect(stale.status).toBe(409);
+      const refusal = await stale.text();
+      expect(refusal).toContain("hidden from you");
+      for (const each of [text, refusal])
+        for (const value of [SECRET, "h4sh"]) expect(each).not.toContain(value);
+      // There is no name to confirm, so the key alone is.
+      expect((await press(buyer, called.name)).status).toBe(202);
+    }
+  });
+
+  it("does not hold up the values of a row whose name is hidden", async () => {
+    denied = ["title"];
+    const { name, columns } = await rowOf(
+      await shown(await person(), priced.name),
+    );
+    expect(name?.hidden).toBe(true);
+    expect(columns.map(({ value }) => value)).toEqual(["120.50"]);
+  });
+
+  it("is a missing action for a key they do not see, before anything is asked", async () => {
+    const buyer = await person();
+    const { digest } = await rowOf(await shown(buyer, called.name));
+    const gone = await (await shown(buyer, "no_such_action")).text();
+    for (const [title, unseen] of [
+      ["no row", () => (row = undefined)],
+      [
+        "a masked key",
+        () => {
+          row = { sku: KEY, title: SECRET, price: "1" };
+          masked = ["sku"];
+        },
+      ],
+      [
+        "a withheld key",
+        () => {
+          masked = [];
+          denied = ["sku"];
+        },
+      ],
+    ] as const) {
+      unseen();
+      for (const refused of [
+        await shown(buyer, called.name),
+        await press(buyer, called.name),
+        await press(buyer, called.name, { row_digest: digest }),
+        await press(buyer, called.name, { query: "?dry_run=true" }),
+      ]) {
+        expect(refused.status, title).toBe(404);
+        expect(await refused.text(), title).toBe(gone);
+      }
+    }
+    expect(await sends()).toEqual([]);
+  });
+
+  it("is left out of a row without one, whose key alone is confirmed", async () => {
+    row = { sku: KEY, title: "  ", price: "1" };
+    const buyer = await person();
+    expect((await rowOf(await shown(buyer, called.name))).name).toEqual({
+      dimension: TITLE,
+      text: null,
+      hidden: false,
+    });
+    expect((await press(buyer, called.name)).status).toBe(202);
+  });
+
+  it("is not read from a dataset the action is not about", async () => {
+    const buyer = await person();
+    expect(await body(await shown(buyer, elsewhere.name))).not.toHaveProperty(
+      "row",
+    );
+    expect(queryDataset).not.toHaveBeenCalled();
+    expect((await press(buyer, elsewhere.name)).status).toBe(202);
+    const refused = await press(buyer, elsewhere.name, {
+      row_digest: "0".repeat(64),
+    });
+    expect(refused.status).toBe(400);
+  });
+
+  it("answers a repeat of a press with the first send, also after a rename", async () => {
+    const buyer = await person();
+    const press_id = randomUUID();
+    const { digest } = await rowOf(await shown(buyer, called.name));
+    const first = await body(
+      await press(buyer, called.name, { press_id, row_digest: digest }),
+    );
+    row = { sku: KEY, title: "Blue mug 9", price: "1" };
+    const later = await rowOf(await shown(buyer, called.name));
+    expect(
+      await body(
+        await press(buyer, called.name, {
+          press_id,
+          row_digest: later.digest,
+        }),
+      ),
+    ).toMatchObject({ send_id: first.send_id, repeated: true });
+    expect(await sends()).toHaveLength(1);
+  });
+
+  it("is in no log and no audit row", async () => {
+    const buyer = await person();
+    const { digest } = await rowOf(await shown(buyer, called.name));
+    await press(buyer, called.name);
+    await press(buyer, called.name, { row_digest: digest });
+    row = { sku: KEY, title: "Blue mug 9", price: "1" };
+    await press(buyer, called.name, { row_digest: digest });
+    const { rows } = await migrator.query(
+      "select to_jsonb(a) as event from audit_event a where resource_kind='action'",
+    );
+    expect(rows.length).toBeGreaterThan(3);
+    for (const text of [JSON.stringify(rows), logged.join("\n")])
+      for (const value of [SECRET, "Blue mug 9", digest])
+        expect(text).not.toContain(value);
   });
 });

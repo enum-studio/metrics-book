@@ -448,3 +448,112 @@ it("holds the values under the person alone, and nowhere once the panel closed",
     ).toEqual([]);
   });
 });
+
+/** An action that sends nothing of its row: only what the row is called is shown. */
+const HOLD = {
+  ...LIST,
+  label: "Hold",
+  from_row: undefined,
+  confirm: true,
+} as unknown as Action;
+const LONG =
+  "Linen trousers with a wide leg, natural and undyed, extra long, from the mill in Ribe";
+const called = (text: string | null, digest: string, hidden = false) => ({
+  read_at: "2026-12-24T09:12:00Z",
+  digest,
+  name: { dimension: "products.title", text, hidden },
+  columns: [],
+});
+const title = () => document.querySelector("dialog h2");
+
+it("heads the panel with the row's name and its key, and confirms that name", async () => {
+  server({ readings: [[200, { ...LIMITS, row: called("Red mug", "one") }]] });
+  show(HOLD);
+  await until(() => {
+    expect(title()?.textContent).toBe("Hold · Red mug (P-1)");
+  });
+  // Nothing of the row leaves, so nothing says so.
+  expect(place()).toBe("");
+  await press();
+  expect(posted).toEqual([]);
+  await press();
+  await until(() => {
+    expect(posted).toHaveLength(1);
+  });
+  expect(posted[0]).toMatchObject({ entity_key: "P-1", row_digest: "one" });
+});
+
+it("shows the new name after a rename, and asks again", async () => {
+  server({
+    readings: [[200, { ...LIMITS, row: called("Red mug", "one") }]],
+    presses: [
+      [
+        409,
+        { ...again("actions.row_changed"), row: called("Blue mug", "two") },
+      ],
+      [202, PENDING],
+    ],
+  });
+  show(HOLD);
+  await until(() => {
+    expect(title()?.textContent).toContain("Red mug");
+  });
+  await press();
+  await press();
+  await until(() => {
+    expect(title()?.textContent).toBe("Hold · Blue mug (P-1)");
+  });
+  expect(said()).toContain('is called "Blue mug" now, and nothing was done');
+  await ready();
+  await press();
+  await until(() => {
+    expect(posted).toHaveLength(2);
+  });
+  expect(posted[1]).toMatchObject({ row_digest: "two" });
+});
+
+it("says that a name is hidden, beside the key alone", async () => {
+  server({ readings: [[200, { ...LIMITS, row: called(null, "one", true) }]] });
+  show(HOLD);
+  await until(() => {
+    expect(title()?.textContent).toBe("Hold · P-1 name hidden from you");
+  });
+});
+
+it("asks nothing of a row the person may not see", async () => {
+  server({
+    readings: [
+      [404, { error: "action_not_found", message: "It is not there." }],
+    ],
+  });
+  show(HOLD);
+  await until(() => {
+    expect(said()).toContain("You may not see this row");
+  });
+  expect(button().disabled).toBe(true);
+  await press();
+  expect(posted).toEqual([]);
+});
+
+it("takes the name off the screen once somebody else is signed in", async () => {
+  server({ readings: [[200, { ...LIMITS, row: called("Red mug", "one") }]] });
+  show(HOLD);
+  await until(() => {
+    expect(title()?.textContent).toContain("Red mug");
+  });
+  act(() => {
+    hearReader("person:robin:v1");
+  });
+  expect(said()).not.toContain("Red mug");
+  expect(said()).toContain("Someone else is signed in now");
+  expect(button().disabled).toBe(true);
+});
+
+it("breaks no word of a long name", async () => {
+  server({ readings: [[200, { ...LIMITS, row: called(LONG, "one") }]] });
+  show(HOLD);
+  await until(() => {
+    expect(title()?.textContent).toContain(LONG);
+  });
+  expect(title()?.querySelector(".break-all")).toBeNull();
+});

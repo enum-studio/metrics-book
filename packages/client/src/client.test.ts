@@ -262,10 +262,14 @@ it("carries the row an action would send only where it is whole", () => {
       row: given,
     }).detail;
   expect(refusal(row)?.row).toEqual(row);
+  const name = { dimension: "products.title", text: "Red mug", hidden: false };
+  expect(refusal({ ...row, name })?.row).toEqual({ ...row, name });
   // A column that cannot be shown must not go unsaid beside the others.
   for (const broken of [
     "x",
     { ...row, digest: 1 },
+    { ...row, name: { ...name, text: 7 } },
+    { ...row, name: "Red mug" },
     { ...row, columns: [...row.columns, { name: "products.cost", value: 3 }] },
   ])
     expect(refusal(broken)).not.toHaveProperty("row");

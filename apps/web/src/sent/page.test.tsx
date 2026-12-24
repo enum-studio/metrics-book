@@ -452,3 +452,26 @@ it("asks again while a send waits, seldom, and not for several pages", () => {
     false,
   );
 });
+
+it("names the row first and its key beside it, and says where the name is hidden", async () => {
+  await openAt(
+    "/sent",
+    seeded([
+      sent("a", {
+        on: {
+          label: "Order 7",
+          visible: true,
+          name: "Purchase order 7",
+          key: "7",
+        },
+      }),
+      sent("b", { on: { label: "Order 8", visible: true, name_hidden: true } }),
+      sent("c", { on: { label: "Order 9", visible: true } }),
+    ]),
+  );
+  expect(cells().map((row) => row[2])).toEqual([
+    "Purchase order 7 (7)",
+    "Order 8 name hidden from you",
+    "Order 9",
+  ]);
+});

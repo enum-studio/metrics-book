@@ -36,24 +36,31 @@ export interface Refusal {
   /** The query engine's own message, redacted by the api. */
   engine?: string;
   /**
-   * The values of the row that an action with `from_row` would send, where the
-   * API asks the person to confirm them. They are the person's to read: nothing
+   * The row an action is for: its name, and the values that one with `from_row`
+   * would send, where the API asks the person to confirm them. They are the person's to read: nothing
    * passes them on or keeps them.
    */
   row?: LeavingRow;
 }
 
-/** What an action sends of its row, with the digest that confirms it. */
+/** The row an action is for, and what it sends of it, with the digest that confirms both. */
 export type LeavingRow = NonNullable<components["schemas"]["Refusal"]["row"]>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
+
+const isRowName = (value: unknown) =>
+  isRecord(value) &&
+  typeof value.dimension === "string" &&
+  typeof value.hidden === "boolean" &&
+  (value.text === null || typeof value.text === "string");
 
 /** The row of a refusal, whole or not at all: a column left out would go unseen. */
 const isLeavingRow = (value: unknown): value is LeavingRow =>
   isRecord(value) &&
   typeof value.read_at === "string" &&
   typeof value.digest === "string" &&
+  (value.name === undefined || isRowName(value.name)) &&
   Array.isArray(value.columns) &&
   value.columns.every(
     (column: unknown) =>

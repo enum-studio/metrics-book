@@ -12993,6 +12993,31 @@ good as the action's file, so an untagged column of personal data is shown as it
 came, as are a handler's sentence and its values that are not a table; the value
 typed, and the answer, sit in the database for a day.
 
+**The boundary moved on 24 December 2026: a dialog, a refusal and the Sent list name a row.** An
+action on a row whose entity the project's pages label gives the row's name beside its key. What
+holds:
+
+- The api reads the name through the caller's own governed query: Cerbos decides it,
+  `audit_event` records it, and row rules and masks apply. A masked or withheld name is said to
+  be hidden and its mask is not given. A key without exactly one row for the caller, or with a
+  masked key, is a missing action, whichever it is, in the limits, a dry run and a press that
+  reads the name.
+- The digest of the row covers the name, under the same HMAC key, so a press after a rename sends
+  nothing. `row_digest` is the only thing a request can say of it. A press with none runs where the
+  action does not ask to confirm and has no `from_row`: that caller was shown nothing, and its row
+  is held to the row rules as before.
+- A script in a frame is told no name: the shell reads it, shows it in its own dialog outside the
+  frame, and rewords a refusal that has one. It does learn from the code of a refusal that the
+  person may not act on a key it named, as it did from a refused press.
+- The Sent list reads the names of one entity in one query, only for keys that passed the checks of
+  a line. A failed read leaves the line without its name.
+- The name is in no log line, no audit row and not in `action_send`. It is in the answers above and
+  in the memory of the tab, under the person it was read for.
+
+What remains: `mb` prints the name to a terminal, where it stays in the scrollback or an agent's
+transcript. A name is what the data says, so two rows can have the same one: the key stands beside
+it, and marks that draw nothing or turn text around are written out.
+
 **The boundary moved on 24 December 2026: columns of a row leave the warehouse for an
 outside service.** An action with a handler may name columns of its row (`from_row`).
 What holds:

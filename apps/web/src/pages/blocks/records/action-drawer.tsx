@@ -33,6 +33,7 @@ import {
   windowWords,
 } from "./action-limits";
 import { type Leaving, LeavingValues } from "./leaving-row";
+import { RowName } from "./row-name";
 import {
   askedAgain,
   asksForRow,
@@ -116,9 +117,9 @@ export function ActionDrawer({
   // With no answer, or a server's error, a send may have happened all the same,
   // and a refusal of a later try does not say that it did not.
   const [lost, setLost] = useState(false);
-  // The values of the row the person sees, as they were first read or as a refused
-  // press brought them, or why none may leave. Nothing else swaps them: a reading in
-  // the background must not change what somebody is about to confirm.
+  // The name and the values of the row the person sees, as they were first read or as a
+  // refused press brought them, or why none may leave. Nothing else swaps them: a reading
+  // in the background must not change what somebody is about to confirm.
   const [held, setHeld] = useState<
     { row: LeavingRow; before?: LeavingRow } | { refused: ApiError }
   >();
@@ -276,25 +277,32 @@ export function ActionDrawer({
     ),
     enabled: !hide,
   });
-  if (held === undefined && limits.data?.row !== undefined)
+  if (held === undefined && limits.data?.row !== undefined) {
     setHeld({ row: limits.data.row });
+    // A yes from before the row had its name on the screen was to its key.
+    if (confirmed) setConfirmed(false);
+  }
+  const heldRow = held !== undefined && "row" in held ? held.row : undefined;
   // Also where the page was drawn before a deployment gave the action its columns.
   const sendsRow =
-    held !== undefined ||
+    (heldRow === undefined ? held !== undefined : heldRow.columns.length > 0) ||
     (action.from_row !== undefined &&
       entityKey !== null &&
       sends &&
       !hide &&
       record === undefined);
   const changedHands = useChangedHands(
-    sendsRow && viewer.startsWith("person:") ? viewer : undefined,
+    (sendsRow || heldRow !== undefined) && viewer.startsWith("person:")
+      ? viewer
+      : undefined,
   );
+  const readByAnother = changedHands || limits.error instanceof ReadForAnother;
   const refusedRow = (error: ApiError): Leaving => ({
     why: columnsInWords(error.message, action.from_row ?? []),
     advice: error.detail?.suggestion ?? undefined,
   });
   const leavingNow = (): Leaving => {
-    if (changedHands || limits.error instanceof ReadForAnother)
+    if (readByAnother)
       return { why: "Someone else is signed in now. Reload the page." };
     if (held !== undefined)
       return "row" in held ? held : refusedRow(held.refused);
@@ -317,10 +325,28 @@ export function ActionDrawer({
     };
   };
   const leaving = sendsRow ? leavingNow() : undefined;
+  // Of the row as it stands on the screen: its values, or its name alone.
   const digest =
-    leaving !== undefined && "row" in leaving ? leaving.row.digest : undefined;
+    leaving === undefined
+      ? heldRow?.digest
+      : "row" in leaving
+        ? leaving.row.digest
+        : undefined;
   // Nothing is sent of a row whose values are not on the screen.
   const unseen = leaving !== undefined && digest === undefined;
+  // Nobody acts on a row they may not see, nor on one that was named to another.
+  const barred =
+    leaving !== undefined || hide
+      ? undefined
+      : readByAnother
+        ? "Someone else is signed in now. Reload the page. Nothing is sent."
+        : // A record that is there may be changed, whatever became of its row.
+          record === undefined &&
+            heldRow === undefined &&
+            limits.error instanceof ApiError &&
+            limits.error.kind === "action_not_found"
+          ? "You may not see this row, or it is not in our data yet, so nothing can be sent."
+          : undefined;
   const values = useRef<HTMLElement>(null);
   // What is about to be confirmed, or why a press sent nothing, is in view, also
   // under many fields.
@@ -344,7 +370,7 @@ export function ActionDrawer({
   const knownOf = (name: string) =>
     known?.fields.find((each) => each.name === name);
   // Said once: where the row could not be read, its own place says so.
-  const limitsUnread = limits.isError && !unseen;
+  const limitsUnread = limits.isError && !unseen && barred === undefined;
   // No value could pass: the api's own sentence, under the first number field.
   const refused = known?.allowed === false ? known.text : undefined;
   const figured = numbers.some(({ name }) => tightest(knownOf(name)));
@@ -548,6 +574,11 @@ export function ActionDrawer({
             {stopped}, so nothing is sent.
           </p>
         )}
+        {barred !== undefined && (
+          <p role="alert" className="font-semibold">
+            {barred}
+          </p>
+        )}
         {!hide && action.summary !== undefined && (
           <p className="text-ink-secondary">{action.summary}</p>
         )}
@@ -572,7 +603,13 @@ export function ActionDrawer({
                   ? `${formId}-row`
                   : undefined
           }
-          disabled={asking || unread || stopped !== undefined || unseen}
+          disabled={
+            asking ||
+            unread ||
+            stopped !== undefined ||
+            barred !== undefined ||
+            unseen
+          }
           // A double click confirms nothing, and does not send again what
           // "Change and try again" has only just brought back.
           onClick={(event) => {
@@ -643,7 +680,11 @@ export function ActionDrawer({
             {entityKey !== null && (
               <>
                 {" "}
-                · <span className="break-all">{entityKey}</span>
+                ·{" "}
+                <RowName
+                  name={readByAnother ? undefined : heldRow?.name}
+                  entityKey={entityKey}
+                />
               </>
             )}
           </h2>
@@ -725,7 +766,7 @@ export function ActionDrawer({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (stopped !== undefined || unseen) return;
+          if (stopped !== undefined || barred !== undefined || unseen) return;
           const data = new FormData(event.currentTarget);
           if (reads) {
             if (asking) return;
