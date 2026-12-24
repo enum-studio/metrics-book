@@ -15,6 +15,7 @@ SERVING_WAREHOUSE: Final = "duckdb"
 @dataclass(frozen=True)
 class WarehouseTraits:
     local_file: bool = False
+    builds: bool = False
     fixed_environment_names: tuple[str, ...] = ()
     dbt_secret_names: tuple[str, ...] = ()
 
@@ -27,11 +28,12 @@ def warehouse_traits() -> Mapping[str, WarehouseTraits]:
     if not isinstance(traits, dict) or not traits:
         raise ProjectError(f"{name}: expected a nonempty mapping")
     for warehouse, entry in traits.items():
-        if not isinstance(entry, dict) or set(entry) - {"local_file"} != keys:
+        if not isinstance(entry, dict) or set(entry) - {"local_file", "builds"} != keys:
             raise ProjectError(f"{name}: {warehouse}: expected exactly {sorted(keys)}")
+        for key in ("local_file", "builds"):
+            if not isinstance(entry.get(key, False), bool):
+                raise ProjectError(f"{name}: {warehouse}.{key}: expected a bool")
         local_file = entry.get("local_file", False)
-        if not isinstance(local_file, bool):
-            raise ProjectError(f"{name}: {warehouse}.local_file: expected a bool")
         for key in keys:
             names = entry[key]
             if (
@@ -45,6 +47,7 @@ def warehouse_traits() -> Mapping[str, WarehouseTraits]:
         {
             warehouse: WarehouseTraits(
                 local_file=entry.get("local_file", False),
+                builds=entry.get("builds", False),
                 fixed_environment_names=tuple(entry["fixed_environment_names"]),
                 dbt_secret_names=tuple(entry["dbt_secret_names"]),
             )

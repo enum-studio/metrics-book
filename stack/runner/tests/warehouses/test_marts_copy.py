@@ -24,7 +24,7 @@ from marts_copy_support import (
 )
 
 from metrics_book.project import Project
-from metrics_book.project.bigquery_types import lake_type
+from metrics_book.project.cloud_types import lake_type
 from metrics_book_runner import disk_floor
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import WarehouseRefusal

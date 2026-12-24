@@ -1381,7 +1381,7 @@ it("a failed benchmark shows its reason only when the warehouse refused it", asy
       {
         code: "benchmark_warehouse_bills",
         field: "warehouse.type",
-        value: "bigquery",
+        value: "cloud",
         rule: "This warehouse bills each query.",
         passed: false,
         suggestion: "Run it on a duckdb copy.",

@@ -219,6 +219,29 @@ def test_a_macro_override_counts_against_the_run_that_built_each_node(
     assert left_out(after(overridden), parsed) == expected
 
 
+def test_the_macros_of_the_warehouse_a_project_left_are_no_override(
+    parsed: Manifest,
+) -> None:
+    """The first run on DuckDB failed after one in BigQuery was served, so half of
+    what is known was built with the other adapter's materializations."""
+    served = copy.deepcopy(parsed)
+    theirs = "macro.dbt_bigquery.materialization_table_bigquery"
+    served["macros"] = {
+        name: macro
+        for name, macro in served["macros"].items()
+        if not name.startswith("macro.dbt_duckdb.")
+    } | {
+        theirs: {
+            **parsed["macros"]["macro.dbt_duckdb.materialization_table_duckdb"],
+            "package_name": "dbt_bigquery",
+            "unique_id": theirs,
+            "macro_sql": "select 1",
+        }
+    }
+    failed = baseline.compose(saved("first", served), saved("second", parsed), [], "v1")
+    assert compared(failed, parsed)[2] == []
+
+
 def left_out(start: Baseline, manifest: Manifest) -> set[str]:
     """What one half was built from and this run's manifest says otherwise."""
     state, hooks, overrides = compared(start, manifest)

@@ -21,12 +21,12 @@ from metrics_book_runner.warehouses import (
     Warehouse,
     WarehouseError,
     WarehouseRefusal,
+    keeps_rows,
 )
 from metrics_book_runner.warehouses.cloud_build import (
     PREPARE_STEP,
     CloudBuildWarehouse,
     dbt_datasets,
-    keeps_rows,
     serve_half,
     sort_keys,
 )

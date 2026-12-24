@@ -181,7 +181,7 @@ An incremental model is added to on each run. When it has to be built again from
 mbr run chain --args '{"full_refresh": true}' --json
 ```
 
-This is dbt's `--full-refresh`: every incremental model the run builds starts over, keeping its partitioning and sort order, and table models build as they always do. On `duckdb`, add `"select": "+<mart>"` to rebuild one mart and its upstream models. The build step records `detail.full_refresh`. With `--json` the run's outcome and each step's measurements are one document on stdout and the job's own output goes to stderr.
+This is dbt's `--full-refresh`: every incremental model the run builds starts over, keeping its partitioning and sort order, and table models build as they always do. On `duckdb`, add `"select": "<mart> +<mart>,config.materialized:table +<mart>,config.materialized:view"` to rebuild one mart with the tables and views it reads. `"+<mart>"` alone starts the incremental models it reads over as well, and one that holds rows its source has deleted loses them. The build step records `detail.full_refresh`. With `--json` the run's outcome and each step's measurements are one document on stdout and the job's own output goes to stderr.
 
 A rebuild reads every source row again and publishes what it gives, so a closed period can change. Run `mb verify-baseline --json` before it. Afterwards run `mb verify --sha SHA --baseline FILE --pr-body NOTE --json`, where `SHA` is the deployed commit and `NOTE` holds an `expected_changes` section as a pull request does: `none`, or each metric you meant to change. `mb ops rollback` undoes a rebuild that moved one it should not have.
 

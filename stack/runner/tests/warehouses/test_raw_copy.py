@@ -17,6 +17,7 @@ from raw_copy_support import (
     unserved,
     version,
 )
+from warehouses_support import mart_node
 
 from metrics_book.output.refusal import RefusalError
 from metrics_book_runner.jobs import transform
@@ -338,6 +339,40 @@ def test_a_run_in_the_cloud_after_the_copy_refuses_the_first_chain(
     shop.use("duckdb", path=str(shop.build_file))
     after = shop.context()
     after.warehouse.refuse_unreadable_served_generation(after)
+
+
+def test_a_later_copy_that_stopped_refuses_the_first_chain(shop: RawShop) -> None:
+    shop.copy()
+    shop.cloud.script(stream_error="stop", failing_stream="_dlt_loads")
+    shop.refused(StepRefusal, again=True)
+    shop.use("duckdb", path=str(shop.build_file))
+    context = shop.context()
+    with pytest.raises(WarehouseRefusal, match=r"copy\.raw_outdated"):
+        context.warehouse.refuse_unreadable_served_generation(context)
+
+
+@pytest.mark.parametrize("own", [None, False])
+def test_a_whole_rebuild_passes_unless_a_mart_keeps_its_rows(
+    shop: RawShop, own: bool | None
+) -> None:
+    """dbt adds to a mart that sets full_refresh to false whatever the run says. Only
+    the parsed project shows it, so prepare_lake asks."""
+    shop.use("duckdb", path=str(shop.build_file))
+    context = shop.context()
+    context.args = {"full_refresh": True}
+    node = mart_node("fct_orders", [], package="shop", materialized="incremental")
+    node["config"]["full_refresh"] = own
+    manifest = {
+        "metadata": {"project_name": "shop"},
+        "nodes": {"model.shop.fct_orders": node},
+    }
+    context.warehouse.refuse_unreadable_served_generation(context)
+    asked = context.warehouse._refuse_outdated_copy
+    if own is None:
+        asked(context, manifest)
+    else:
+        with pytest.raises(WarehouseRefusal, match=r"copy\.raw_outdated"):
+            asked(context, manifest)
 
 
 def test_the_plan_names_the_incremental_models_that_start_again(shop: RawShop) -> None:

@@ -28,7 +28,7 @@ from metrics_book.output.codes import (
     PROJECT_UNUSABLE,
 )
 from metrics_book.project import WarehouseConfig, parse_yaml
-from metrics_book.project.bigquery_types import lake_type
+from metrics_book.project.cloud_types import lake_type
 from metrics_book.project.warehouse_drops import DropEntry
 from metrics_book_runner.artifacts import (
     ArtifactError,
@@ -54,6 +54,7 @@ from metrics_book_runner.warehouses import (
     WarehouseError,
     WarehouseRefusal,
     cloud_sql,
+    keeps_rows,
     manifest_mart_nodes,
     manifest_marts,
     plain_setting,
@@ -356,23 +357,6 @@ def refuse_other_marts(
             suggestion="Look for a hook or a package that writes in dbt's target "
             "folder. If there is none, report it as a fault of the core.",
         )
-
-
-def keeps_rows(
-    manifest: Mapping[str, object], *, full_refresh: bool
-) -> tuple[str, ...]:
-    """The incremental marts dbt adds to. It builds the others from nothing: a
-    mart's own `full_refresh` decides, and the run's where it has none (dbt's
-    should_full_refresh)."""
-    nodes: Any = manifest["nodes"]
-    kept = []
-    for unique_id, name in manifest_mart_nodes(
-        manifest, materialized="incremental"
-    ).items():
-        own = (nodes[unique_id].get("config") or {}).get("full_refresh")
-        if not (full_refresh if own is None else own):
-            kept.append(name)
-    return tuple(kept)
 
 
 def left_out_marts(

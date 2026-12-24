@@ -853,6 +853,23 @@ def manifest_mart_nodes(
     return marts
 
 
+def keeps_rows(
+    manifest: Mapping[str, object], *, full_refresh: bool
+) -> tuple[str, ...]:
+    """The incremental marts dbt adds to. It builds the others from nothing: a
+    mart's own `full_refresh` decides, and the run's where it has none (dbt's
+    should_full_refresh)."""
+    nodes: Any = manifest["nodes"]
+    kept = []
+    for unique_id, name in manifest_mart_nodes(
+        manifest, materialized="incremental"
+    ).items():
+        own = (nodes[unique_id].get("config") or {}).get("full_refresh")
+        if not (full_refresh if own is None else own):
+            kept.append(name)
+    return tuple(kept)
+
+
 def manifest_marts(
     manifest: Mapping[str, object] | None, *, materialized: str | None = None
 ) -> tuple[str, ...]:

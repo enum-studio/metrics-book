@@ -20,7 +20,7 @@ from preflight import CREDENTIAL, SETTINGS, program_environment
 
 from metrics_book.dbt_profile import DEV_TARGET, write_profile
 from metrics_book.dbt_rules.harness import dev_harness
-from metrics_book.project.bigquery_types import lake_type
+from metrics_book.project.cloud_types import lake_type
 from metrics_book_runner.warehouses.duckdb import read_marts
 
 RUN = Path(__file__).with_name("e2e_run.py")

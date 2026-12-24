@@ -48,6 +48,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from metrics_book.dbt_profile import ADAPTER_PACKAGES
+
 if TYPE_CHECKING:
     from dbt.cli.main import dbtRunner
 
@@ -161,7 +163,8 @@ class Comparison:
         for unique_id in built["macros"].keys() | parsed["macros"].keys():
             package, _, name = unique_id.removeprefix("macro.").partition(".")
             name = name.removeprefix("default__").removeprefix(f"{adapter}__")
-            if package in ("dbt", f"dbt_{adapter}"):
+            # An adapter's too, where the run before built in another warehouse.
+            if package in ADAPTER_PACKAGES:
                 own.add(name)
             else:
                 others[unique_id] = name

@@ -61,9 +61,13 @@
                     ~ target.identifier
                     ~ " was removed or changed type. Rebuild it from scratch with"
                     ~ " dbt's --full-refresh; on a deployment: mbr run chain"
-                    ~ " --args '{\"full_refresh\": true, \"select\": \"+"
+                    ~ " --args '{\"full_refresh\": true, \"select\": \""
                     ~ target.identifier
-                    ~ "\"}'"
+                    ~ " +"
+                    ~ target.identifier
+                    ~ ",config.materialized:table +"
+                    ~ target.identifier
+                    ~ ",config.materialized:view\"}'"
                     ~ " (docs/standards/performance.md, Builds)."
                 )
             }}

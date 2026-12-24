@@ -487,7 +487,7 @@ class Ledger:
             assert step is not None
             return [(self.shas[parameters[0]], "selection" in step["detail"])]
         if sql == OUTDATED:
-            run_id, prepared, copied = parameters
+            run_id, prepared, copied, begun = parameters
             built = self.of(run_id, prepared)
             if built is None or built["status"] != "passed":
                 return []
@@ -497,6 +497,10 @@ class Ledger:
                 if (step["name"], step["status"]) == (copied, "passed")
                 and step["detail"]["plan"] is False
                 and step["id"] > built["id"]
+                and not any(
+                    later["name"] == begun and later["id"] > step["id"]
+                    for later in self.steps
+                )
             ]
             return [] if since else [(1,)]
         if sql.startswith("select status from run_step where run_id = %s and name"):

@@ -195,7 +195,7 @@ mb dev up
 mb dev run chain --wait --json
 ```
 
-It stops at the first model that DuckDB cannot build. With `secrets.provider: sops`, a person also takes the key's name out on the branch, because a DuckDB project may not hold it. The key itself stays valid:
+Give a long build more than the usual ten minutes with `--timeout` and a number of seconds. It stops at the first model that DuckDB cannot build. With `secrets.provider: sops`, a person also takes the key's name out on the branch, because a DuckDB project may not hold it. The key itself stays valid:
 
 ```bash
 mb secrets remove WAREHOUSE_BIGQUERY_CREDENTIALS_JSON --container jobs
@@ -217,7 +217,7 @@ Read `incremental_models_not_copied` in the answer. These models are not finishe
 mbr run copy_raw
 ```
 
-A run that is due while it copies waits for `max_wait_seconds` and is then skipped. If a run is going on already, the copy waits in the same way and ends with exit code 75: start it again. A copy that stopped goes on with what is left.
+A run that is due while it copies waits for `max_wait_seconds` and is then skipped. If a run is going on already, the copy waits ten minutes and then ends with exit code 75: start it again. If a copy stops, start it again too. It goes on with what is left, and DuckDB refuses to start from half a copy.
 
 **4. Merge and deploy before the next run in BigQuery.** Run `mb verify-baseline` before the merge, as for [any later change](/docs/deploy/#changes-after-the-first-deployment). If a run in BigQuery gets in between, copy again. It takes only the tables that changed. If you forget, the first run on DuckDB refuses with `copy.raw_outdated` before it loads anything, because it could count the newest rows twice.
 
@@ -233,23 +233,25 @@ The first run starts from the tables readers see now, so an incremental table ke
 
 ### If the first run refuses a column's type
 
-The message says that a column `was removed or changed type`, or that the source and target schemas `are out of sync`. A project that installed the shop template in an older version meets this once, for `fct_ecommerce_high_level__variant_days`. That table is worked out from all its history each time, so building it again loses nothing. Build that one table:
+The message says that a column `was removed or changed type`, or that the source and target schemas `are out of sync`. A project that installed the shop template in an older version meets this once, for `fct_ecommerce_high_level__variant_days`. That table is worked out from all its history each time, so building it again loses nothing. Build that one table from nothing, with the tables and views it reads:
 
 ```bash
-mbr run chain --args '{"full_refresh": true, "select": "+fct_ecommerce_high_level__variant_days"}' --json
+mbr run chain --args '{"full_refresh": true, "select": "fct_ecommerce_high_level__variant_days +fct_ecommerce_high_level__variant_days,config.materialized:table +fct_ecommerce_high_level__variant_days,config.materialized:view"}' --json
 ```
 
-Keep the `select`. Without it every incremental table starts again, and one that holds rows its source has deleted loses them. For such a table, give the column the type `decimal(38, 9)` in the model instead.
+Keep the whole `select`. Without it every incremental table starts again, and one that holds rows its source has deleted loses them. For such a table, give the column the type `decimal(38, 9)` in the model instead.
 
 ### To go back, or to stay
 
 **Go back before the third run on DuckDB passes.** The server keeps three runs, so by then the last one from BigQuery is gone. Revert the pull request. Just before you deploy the revert, run `mb ops rollback` until a run from before the move is served. Leave the data in BigQuery until you are sure. Then [delete the key](#replace-or-remove-the-key) and the datasets in Google Cloud.
 
-**If you copied and stay on BigQuery after all**, delete the copy. It holds the loaded rows as they came, personal data included, and nothing in a BigQuery project cleans it up. Nothing else uses the file there. In the `jobs` service:
+**If you copied and stay on BigQuery after all**, delete the copy. It holds the loaded rows as they came, personal data included, and nothing in a BigQuery project cleans it up. Nothing else uses these files there. In the `jobs` service:
 
 ```bash
-rm -f /data/build/build.duckdb /data/build/build.duckdb.wal
+rm -rf /data/build/build.duckdb /data/build/build.duckdb.*
 ```
+
+The backups of Metrics Book leave the copy out. A snapshot your hosting provider took of the server or the volume since then still holds it, so delete that too. If you move to DuckDB later, start again from step 2.
 
 ## Replace or remove the key
 

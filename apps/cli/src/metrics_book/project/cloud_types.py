@@ -7,6 +7,12 @@ each lake table through it. A type that is not here is refused in both places.
 
 import re
 
+
+def copied_types(warehouse_type: object) -> bool:
+    """Whether this warehouse's marts are copied by the table of types below."""
+    return warehouse_type == "bigquery"
+
+
 LAKE_TYPES = {
     "INT64": "BIGINT",
     "FLOAT64": "DOUBLE",

@@ -1,7 +1,7 @@
 import duckdb
 import pytest
 
-from metrics_book.project.bigquery_types import ALIASES, LAKE_TYPES, lake_type
+from metrics_book.project.cloud_types import ALIASES, LAKE_TYPES, lake_type
 
 
 @pytest.mark.parametrize(

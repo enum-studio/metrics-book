@@ -8720,10 +8720,12 @@ reads anywhere.
   The build volume then holds raw rows, personal data before any mask among them. Until
   then a BigQuery project keeps none there. They stay when the project does not switch:
   nothing in such a project cleans them up, and the guide has a person delete
-  `build.duckdb` and its `.wal`. The core's backup leaves the file out. A snapshot of the
-  whole volume holds it.
+  `build.duckdb` and every file DuckDB puts beside it. The core's backup leaves the file
+  out. A snapshot of the whole volume holds it.
   The first chain on `duckdb` refuses with `copy.raw_outdated` when the served run was
-  built in the cloud after the last whole copy, since its newest rows could count twice.
+  built in the cloud after the last whole copy, or a later copy did not finish, since its
+  newest rows could count twice. It trusts the run records, not the file: a person who
+  deletes the file copies again before a move.
   dlt parses the schemas it stored in BigQuery in a child without a credential. Names
   reach SQL only as quoted identifiers, and types only through the core's type table.
   Each table and its record in `mb_copy_raw.copied` are committed together after a count

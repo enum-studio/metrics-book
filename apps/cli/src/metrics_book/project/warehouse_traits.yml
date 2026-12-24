@@ -2,14 +2,17 @@
 # local_file (optional, false by default): the warehouse is a file on the build
 # volume, with no server, so it has no dbt secret, and only it keeps raw tables
 # in a lake beside its build file (pipeline.yml store: lake).
+# builds (optional, false by default): this version can build a project there.
 duckdb:
   local_file: true
+  builds: true
   fixed_environment_names: []
   dbt_secret_names: []
 snowflake:
   fixed_environment_names: [SNOWFLAKE_DISABLE_PLATFORM_DETECTION]
   dbt_secret_names: [DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY]
 bigquery:
+  builds: true
   fixed_environment_names: []
   dbt_secret_names:
     - DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY

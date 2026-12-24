@@ -48,7 +48,7 @@ from metrics_book.output.codes import (
     COPY_TYPE_REFUSED,
 )
 from metrics_book.project import WarehouseConfig
-from metrics_book.project.bigquery_types import cast_advice, lake_type
+from metrics_book.project.cloud_types import cast_advice, lake_type
 from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import (
     ChildEnvironment,

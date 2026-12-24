@@ -23,7 +23,12 @@ from metrics_book.dbt_rules.projects import conventions_root
 from metrics_book.marts import MartLayout
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
-from metrics_book.project.bigquery_types import LAKE_TYPES, cast_advice, lake_type
+from metrics_book.project.cloud_types import (
+    LAKE_TYPES,
+    cast_advice,
+    copied_types,
+    lake_type,
+)
 from metrics_book.project.profile_settings import (
     column_profile,
     model_setting_problems,
@@ -382,9 +387,9 @@ COPY_TYPE_RULE = (
 def _copy_type_failures(
     node: Document, adapter: str | None, root: Path
 ) -> list[Failure]:
-    """The declared types of a BigQuery mart that the copy would refuse, found
-    before a run spends anything."""
-    if adapter != "bigquery" or model_layer(node["fqn"]) != "marts":
+    """The declared types of a mart built in the cloud that the copy would refuse,
+    found before a run spends anything."""
+    if not copied_types(adapter) or model_layer(node["fqn"]) != "marts":
         return []
     columns = {column["name"]: column for column in node["columns"].values()}
     refused: dict[str, str] = {}
@@ -623,20 +628,24 @@ PARTITION_MAPPING_RULE = "dbt_rules.partition_mapping"
 def _partition_mapping_failures(
     node: Document, adapter: str | None, root: Path
 ) -> list[Failure]:
-    """BigQuery's `partition_by` is a mapping. dbt-duckdb takes names, and says so only
-    when it builds the table: an incremental mart that is there already passes until
-    its next full refresh."""
-    if not lake_marts(adapter) or not isinstance(
-        node.get("config", {}).get("partition_by"), Mapping
+    """A cloud warehouse's `partition_by` is a mapping. dbt-duckdb takes names, and says
+    so only when it builds the table: an incremental mart that is there already passes
+    until its next full refresh."""
+    config = node.get("config", {})
+    # dbt-duckdb reads partition_by only where partitioned_by is empty.
+    if (
+        not lake_marts(adapter)
+        or config.get("partitioned_by")
+        or not isinstance(config.get("partition_by"), Mapping)
     ):
         return []
     return [
         Failure(
             (root / node["original_file_path"]).as_posix(),
             node["name"],
-            f"{PARTITION_MAPPING_RULE}: partition_by is a mapping, which only BigQuery "
-            "takes; remove it, and on a large mart set `partitioned_by` to a list of "
-            "columns or date parts (docs/standards/performance.md, Storage)",
+            f"{PARTITION_MAPPING_RULE}: partition_by is a mapping, which only a cloud "
+            "warehouse takes; remove it, and on a large mart set `partitioned_by` to "
+            "a list of columns or date parts (docs/standards/performance.md, Storage)",
             PARTITION_MAPPING_RULE,
         )
     ]

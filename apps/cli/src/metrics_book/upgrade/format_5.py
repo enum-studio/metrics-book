@@ -94,6 +94,7 @@ CLOUD_NOT_READY = (
     "snowflake is planned as a place to build and mb check refuses it, so stay on "
     "the version you run or set warehouse.type: duckdb"
 )
+CLOUD = ("bigquery", "snowflake")
 CLOUD_BUILDS = (
     "bigquery now only builds, and DuckDB serves. "
     "The first run builds and copies every mart, so an incremental mart keeps only "
@@ -167,9 +168,10 @@ def migrate(root: Path) -> dict[str, object] | None:
         notices.append(SECRETS_LEFT)
     if unread:
         notices.append(SECRETS_UNREAD + ", ".join(unread))
-    if kind != "duckdb" and provider == "infisical":
+    held_secrets = postgres or kind in CLOUD
+    if held_secrets and provider == "infisical":
         notices.append(SECRETS_IN_INFISICAL)
-    elif kind != "duckdb" and provider == "env":
+    elif held_secrets and provider == "env":
         notices.append(SECRETS_IN_ENV)
     if postgres:
         # mb secrets provision refuses infisical, whose setup is a person's.

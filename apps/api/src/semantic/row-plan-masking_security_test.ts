@@ -546,7 +546,7 @@ describe("a year-masked date (G3a-M2)", () => {
         `select to_char(date_trunc('year', ${stamp}), 'YYYY') as d ${from} group by 1`,
         tags,
       ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ status: 403, code: "masked_field_use" });
   });
   it("refuses a breakdown by anything finer, and suggests the year", async () => {
     for (const text of [

@@ -293,6 +293,9 @@ def test_bigquerys_partition_mapping_is_refused_where_duckdb_builds() -> None:
     assert "partitioned_by" in message
     on_bigquery = manifest(config=config, adapter="bigquery")
     assert rule(on_bigquery, "dbt_rules.partition_mapping") == []
+    # dbt-duckdb reads partitioned_by first.
+    both = manifest(config={**config, "partitioned_by": ["order_date"]})
+    assert rule(both, "dbt_rules.partition_mapping") == []
     names = manifest(config={"partition_by": ["order_date"]})
     assert rule(names, "dbt_rules.partition_mapping") == []
 

@@ -36,7 +36,12 @@ from metrics_book_runner.warehouses import (
 )
 from metrics_book_runner.warehouses.cloud_source import SourceColumn, SourceTable
 from metrics_book_runner.warehouses.lake_steps import existing
-from metrics_book_runner.warehouses.raw_copies import RESULT_STEP, Held, MadeColumn
+from metrics_book_runner.warehouses.raw_copies import (
+    RESULT_STEP,
+    START_STEP,
+    Held,
+    MadeColumn,
+)
 
 CHILD_SCRIPT = Path(__file__).with_name("raw_copy_child.py")
 # Copied after the rows they speak of, the position last. A copy that stopped then
@@ -365,6 +370,14 @@ def copy_parts(
 
     try:
         refuse_if_below(disk, needed)
+        if copying:
+            context.record_step(
+                START_STEP,
+                "ops",
+                started_at=datetime.now(UTC),
+                wall_ms=0,
+                status="passed",
+            )
         for each in every:
             wanted = [item for item in each if not item.skipped]
             if wanted:

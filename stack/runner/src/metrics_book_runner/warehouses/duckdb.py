@@ -106,6 +106,7 @@ from metrics_book_runner.warehouses import (
     anfra_limits,
     ddl,
     diagnostics,
+    keeps_rows,
     lake,
     lake_catalog,
     lake_generation,
@@ -1995,35 +1996,45 @@ class DuckdbWarehouse(PruningWarehouse):
         ):
             pass
 
-    def _refuse_outdated_copy(self, context: "JobContext") -> None:
+    def _refuse_outdated_copy(
+        self, context: "JobContext", manifest: Mapping[str, object] | None = None
+    ) -> None:
         """The first build after a move from a cloud warehouse starts from marts that
         were built there. Rows that came after copy_raw are in those marts and not in
         the raw tables here, so a load brings them again under new load ids, and an
-        incremental mart could add them twice."""
+        incremental mart could add them twice. manifest is the project as dbt parsed
+        it, which is not known before a load."""
         served = self.current_run()
         if served is None:
             return
         row = context.connection.execute(
             raw_copies.OUTDATED,
-            (served, raw_copies.PREPARE_STEP, raw_copies.RESULT_STEP),
+            (
+                served,
+                raw_copies.PREPARE_STEP,
+                raw_copies.RESULT_STEP,
+                raw_copies.START_STEP,
+            ),
         ).fetchone()
         if row is None:
             return
         arguments = context.args
         whole = "select" not in arguments and "exclude" not in arguments
-        if arguments.get("full_refresh") is True and whole:
+        kept = keeps_rows(manifest, full_refresh=True) if manifest else ()
+        if arguments.get("full_refresh") is True and whole and not kept:
             return
         raise WarehouseRefusal(
             COPY_RAW_OUTDATED,
             field="run",
             value=served,
             rule="The first build on duckdb starts from marts that the cloud warehouse "
-            "built. copy_raw has to run after that build, or its newest rows would be "
-            "loaded again and an incremental mart could hold them twice.",
+            "built. copy_raw has to run after that build and finish. Its newest rows "
+            "load again otherwise, and an incremental mart could hold them twice.",
             suggestion="Set warehouse.type back to bigquery and deploy, run copy_raw, "
             "then switch again before the next run there. If the sources still hold "
             "everything, run mbr run chain --args '{\"full_refresh\": true}' instead: "
-            "it builds every incremental model from nothing.",
+            "it builds every incremental model from nothing, unless one sets "
+            "full_refresh to false.",
         )
 
     def _lake_step(
@@ -2100,7 +2111,7 @@ class DuckdbWarehouse(PruningWarehouse):
         manifest: Mapping[str, object] | None = None,
         building: Collection[str] | None = None,
     ) -> None:
-        self._refuse_outdated_copy(context)
+        self._refuse_outdated_copy(context, manifest)
         # The step's floor watch can stop it before its first line.
         self.clear_stale_build()
         copied = raw_lake.copy_weekly(

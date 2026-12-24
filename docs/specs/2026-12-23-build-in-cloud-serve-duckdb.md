@@ -684,8 +684,11 @@ reading them costs, and copies nothing.
   them again under new load ids, and a mart that adds what a load brought would hold them
   twice. The first chain and transform on `duckdb` therefore refuse with
   `copy.raw_outdated`, before anything loads, when the served run was built in the cloud
-  and no whole copy came after it. `{"full_refresh": true}` without a selection passes: it
-  adds to no old row.
+  and no whole copy came after it. A copy that stopped later counts against it, because it
+  leaves raw tables half replaced: `copy_raw` records a step before it writes.
+  `{"full_refresh": true}` without a selection passes, as it adds to no old row. Where a
+  mart sets `full_refresh: false` it does add, so the build refuses there, once dbt has
+  parsed the project.
 - **After the switch** each pipeline continues from the copied position. A source without a
   cursor is loaded whole, as on every run.
 - **Types of money.** A mart built in BigQuery has `DECIMAL(38, 9)` where the model gives
