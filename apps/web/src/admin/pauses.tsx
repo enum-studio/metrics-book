@@ -31,7 +31,7 @@ const number = (value: number) => value.toLocaleString("en-GB");
 /** The database refuses a longer reason. */
 const REASON_MOST = 200;
 
-/** "14:05" today, else "2 Nov, 14:05", with the year where it is another. */
+/** In UTC, as the rest of Access. "14:05" today, else "2 Nov, 14:05", with the year where it is another. */
 function since(at: string, now = new Date()) {
   const when = new Date(at);
   const time = clockTime(when.getTime());
@@ -94,7 +94,7 @@ function Title({
           <span className="mt-2 font-medium text-warning">
             Paused by {paused.by.name ?? paused.by.email},{" "}
             <time dateTime={paused.at} title={`${stamp(paused.at)} UTC`}>
-              {since(paused.at)}
+              {since(paused.at)} UTC
             </time>
           </span>
           {paused.reason !== null && <span>{paused.reason}</span>}

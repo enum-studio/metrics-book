@@ -2278,7 +2278,7 @@ it("lists what people can do in each app and who, and what goes through each sys
   const held = staff?.querySelector("th");
   // The year is said from the next one on.
   expect(held?.textContent.replace("2 Nov 2026", "2 Nov")).toBe(
-    "Staffsam@example.comPaused by Alex Winther, 2 Nov, 14:05Orders were booked twice.",
+    "Staffsam@example.comPaused by Alex Winther, 2 Nov, 14:05 UTCOrders were booked twice.",
   );
   expect(held?.querySelector("time")?.title).toBe("2 Nov 2026, 14:05 UTC");
   expect(cells(staff)).toEqual([["See the team", "No role has this"]]);
