@@ -63,10 +63,16 @@ screen offers (`actions.no_button`) and gives the line to add.
 | explains a follow-up (`target.explanation`) | the Inbox, for the follow-ups of an alert's `follow_up.records` |
 | sends to an app's operation | `actions: [name]` in the app's file |
 
-A table lists an action on a connection that has an `entity` only where its `rows` are that
-entity, and a press from a row sends the row's value of `rows`. `mb check` and `mb build`
-refuse it on other rows (`pages.app_action`). Which key the script of a custom or drawn
-block sends is not checked there.
+A press from a table's row sends the row's key, and the api reads it as a value of the
+primary key of the entity's model, whichever dimension of that model `entity` names. So a
+table lists an action on a connection that has an `entity` only where the table's key is
+that primary key: `rows` is one dimension of the entity's model, never a list. Where a link
+that opens a page by another name, or a breakdown, reads the table by `rows`, or `rows` is
+written without its model, `rows` is the primary key itself. Where the model has no primary
+key, `rows` is the `entity`. `mb check` and `mb build` refuse the rest (`pages.app_action`).
+A row whose key or `rows` value is masked for the person, or whose first column is
+withheld, says "Key masked for you" in place of the button. Which key the script of a
+custom or drawn block sends is not checked there.
 
 **Fields may start from the row.** A table's `fill` says which of its columns a button's
 fields start from, `fill: {hold_order: {comment: owner}}`, by action, then field, a column

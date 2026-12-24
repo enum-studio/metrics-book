@@ -1445,8 +1445,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
-- 2026-12-24: `pages.app_action` also refuses a table that lists an action on a connection whose
-  `entity` is not what the table's `rows` are.
+- 2026-12-24: `pages.app_action` also refuses a table that lists an action on a connection with
+  an `entity` where the table's key is not the primary key of the entity's model.
 - 2026-12-24: `pages.app_action` also refuses a table's `fill` that a row cannot give an app
   action's field, such as a live column, a number field fed by text or a tagged column the
   operation does not unmask. The same holds for an action with a handler, which takes no

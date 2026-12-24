@@ -223,8 +223,11 @@ empty key, a paused app and a printed, PDF or preview view.
 where that operation has an `entity` in `apps/<app>.yml` and `rows` are that entity
 (`pages.app_action`). A list of `rows`, `draw`, a `custom` block and an HTML report
 never offer one. The row says why where its key is masked or the app is paused.
-An action on a connection with an `entity` needs `rows` that are that entity too, and a
-press sends the row's value of `rows` (`pages.app_action`).
+An action on a connection with an `entity` needs a table whose key is the primary key
+of the entity's model, since a press sends the row's key: `rows` is one dimension of that
+model, and the primary key where a link by another name or a breakdown reads the table by
+`rows`, or `rows` is written without its model. A model with no primary key needs `rows`
+that are the `entity` (`pages.app_action`). A masked key draws no button.
 
 `fill: {approve_order: {comment: owner}}` starts an action's fields from the pressed
 row: by action, then field, a column as `columns` names it, never matched by name. It is

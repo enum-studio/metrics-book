@@ -497,8 +497,13 @@ confirm: true
       rebuild after it: a publish is recorded under the time it began, and an open page does
       not ask again.
     - Without `fill`, the row gives its key alone. Assistants follow with D14.
-- **A connection's action is held to the same rows.** A table lists one that has an `entity`
-  only where its `rows` are that entity, and a press sends the row's value of `rows`.
+- **A connection's action sends the row's key,** which the api reads as a value of the primary
+  key of the entity's model (`actionKeyDimension`), whichever dimension `entity` names. A table
+  lists one that has an `entity` only where its key is that primary key: `rows` is one
+  dimension of the model, and the primary key itself where the table is keyed by `rows` (a
+  link by another name, a breakdown, a name without its model). A model with no primary key
+  needs `rows` that are the `entity`. The table draws no button where the key is masked or
+  withheld; a direct api call is not refused for that.
 - **The permission is the operation's own,** named in the app's file. The action has no
   `roles:`, so a second action cannot open the same operation to more people. Cerbos is
   asked `app_permission: hold` where it is asked `run` for another action, in every place
@@ -1047,7 +1052,7 @@ refusal has a code, the value, the rule and a suggestion.
 | `apps.open_key` | that entry's path has no `{key}` | refused |
 | `apps.open_conflict` | a table's `open` beside `link`, `filter`, `draw` or a list of rows | refused |
 | `pages.app_open` | an HTML report writes `open` | refused |
-| `pages.app_action` | an action on an app's operation stands anywhere but on a table whose rows are the operation's `entity`, or a table lists a connection's action whose `entity` is not what its rows are, or a table's `fill` cannot give an action's field or names an action no row offers | refused, with where it works or the fix |
+| `pages.app_action` | an action on an app's operation stands anywhere but on a table whose rows are the operation's `entity`, or a table lists a connection's action and its key is not the primary key of the `entity`'s model, or a table's `fill` cannot give an action's field or names an action no row offers | refused, with where it works or the fix |
 | `apps.secret_missing` | the secret of a feed, or the signing key of an operation, is not in `secrets.yml` | refused |
 | `apps.masked_filter` | a read has a tagged column as key, filter or sort without `unmask` | refused |
 | `apps.feed_untagged_personal` | a column that reads like personal data has no tag | refused |

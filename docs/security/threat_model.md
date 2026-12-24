@@ -15219,10 +15219,15 @@ sync lane signs and sends it. None of the three trusts the one before it for all
   so a value of the warehouse leaves for another server, signed. `mb check` and `mb build` let only
   a table whose rows are that entity list the action, but the api trusts no page: it cannot tell
   where a key came from, so each rule holds for every press, dry run and question about limits.
-  An action on a connection with an `entity` is held to the same rows of a table, and its press
-  sends the value of `rows`. That keeps a customer's key from leaving as an order's. A `custom`
-  or drawn block's script chooses the key it sends for one, and there only the api's row check
-  holds.
+  A press of an action on a connection with an `entity` sends the row's key, which the api
+  reads as a value of the primary key of the entity's model, and `mb check` and `mb build` let
+  only a table keyed by that primary key list the action. That keeps a customer's key from
+  leaving as an order's. A `custom` or drawn block's script chooses the key it sends for one,
+  and there only the api's row check holds.
+  A table draws no button for a connection's or an app's action where the row's key or `rows`
+  value came masked or its first column is withheld. That is the page's doing alone: a direct
+  api call is not refused for it, and for a connection's action the api holds the key it is
+  given to the person's rows and no more.
   - *The row.* The person may query every dataset of the entity and sees the row under their row
     rules (`actionRowVisible`), as for an action on a connection. A row that is not theirs
     answers like one that is not there. The status and the Sent list check it again.
