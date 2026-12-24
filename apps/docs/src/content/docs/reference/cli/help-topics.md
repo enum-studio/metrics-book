@@ -21,11 +21,13 @@ A test fails when this table and that folder differ.
 | `components` | Design kit components: the thirteen parts every report is built from |
 | `connections` | Connecting an action to an outside service |
 | `kit` | Design kit: the tokens every report is written in |
+| `layouts` | Shape a page: layouts |
 | `mixing` | Numbers from the project beside data from an app |
 | `ops` | Operate from recorded evidence |
 | `parts` | The parts of the screen a project may choose |
 | `preview` | Check a change people see, in a browser |
 | `reports` | Building reports and Data Apps |
 | `sign_in` | Choosing the sign-in options |
+| `styles` | Give pages a look of your own: styles.css |
 | `transactions` | Apply project file changes |
 | `verify` | Verifying a deployment |

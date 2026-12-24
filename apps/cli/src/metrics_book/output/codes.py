@@ -169,8 +169,8 @@ KIT_RENDER_ERROR: Final = "kit.render.error"
 KIT_PREVIEW_NO_STACK: Final = "kit.preview.no_stack"
 KIT_PREVIEW_TARGET: Final = "kit.preview.target"
 KIT_PREVIEW_FAILED: Final = "kit.preview.failed"
-# A kit_preview run still going when the wait ran out, and a link planted under
-# .metrics_book/state/kit-preview.
+# A kit_preview run still going when the wait ran out, and a link under
+# .metrics_book/state/kit-preview or in what the job wrote.
 KIT_PREVIEW_PENDING: Final = "kit.preview.pending"
 KIT_PREVIEW_SYMLINK: Final = "kit.preview.symlink"
 # What mb shell preview found, each named as its rule in packages/parts/nav.yml.

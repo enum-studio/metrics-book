@@ -114,6 +114,10 @@ There is a database migration, which the api applies when it starts.
 - A data source can have a name readers know: `name` in `pipelines/<name>/catalog.json`, at most 60 characters. `mb check` refuses a name two sources share (`pipelines.catalog_invalid`). Without one the folder's name shows, as before.
 - `mb source list` gives the new states `copy` and `quiet`, and the fields `one_time_copy` and `no_new_rows_since`. Upgrade `mb` together with the deployment: an older version refuses them.
 
+**Fixed**
+
+- `mb kit preview`, `mb page preview --width` and `mb shell preview` work on Linux. They ended in `kit.preview.failed` with `kit_preview_output_unsafe`, because Docker made the folder the job wrote to owned by root. The job now writes a volume of the dev stack, and `mb` copies the results into `.metrics_book/state/kit-preview/`, where they were before. Run `mb dev up` again after the upgrade. If `mb` says it cannot write that folder, remove it with `rm -r .metrics_book/state/kit-preview`
+
 ## 0.5.36 (2026-12-23)
 
 Project format 4. To upgrade: `mb upgrade 0.5.36`.
