@@ -5,8 +5,13 @@ import { sentence } from "../../../shell/text";
 import type { Action } from "./data";
 import { isWord } from "./action-limits";
 import { isLongText, LongText, ShortText } from "./long-text";
+import { PickList } from "./pick-list";
+import { RowField } from "./row-field";
 
 type Field = Action["fields"][number];
+
+/** More choices than this are searched in a list instead of opened in a select. */
+const LIST_FROM = 7;
 
 /** A field's current value for its input: text, a number when numbers count, else empty. */
 export function textOf(value: unknown, numbers: boolean): string {
@@ -75,6 +80,34 @@ export function ActionField({
         {error.message} {error.detail.suggestion}
       </span>
     ) : null;
+  const legend = (
+    <>
+      {sentence(field.name)}
+      {markOptional && field.required !== true && (
+        <span className="text-ink-secondary"> optional</span>
+      )}
+    </>
+  );
+  if (field.type === "row")
+    return (
+      <RowField field={field} legend={legend}>
+        {refused}
+      </RowField>
+    );
+  if (field.type === "choice" && (field.options?.length ?? 0) > LIST_FROM)
+    return (
+      <PickList
+        name={field.name}
+        legend={legend}
+        required={field.required}
+        picks={(field.options ?? []).map((value) => ({
+          value,
+          label: sentence(value),
+        }))}
+      >
+        {refused}
+      </PickList>
+    );
   if (field.type === "text" && (multiline || isLongText(field)))
     return (
       <LongText field={field} defaultValue={textOf(current, false)}>
