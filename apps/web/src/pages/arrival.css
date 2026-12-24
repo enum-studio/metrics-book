@@ -4,3 +4,11 @@
   outline-offset: 6px;
   border-radius: var(--radius-control);
 }
+
+/* The focus would show the block's Add button, which sits where the mark is
+   drawn. It waits until the mark is gone, unless the reader goes for it. */
+[data-block][data-arrived]
+  > .space-add:not(:hover, :focus-visible, [aria-expanded="true"]) {
+  opacity: 0;
+  pointer-events: none;
+}

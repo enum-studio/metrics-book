@@ -235,7 +235,9 @@ not know exists.
   in the trial the right block often shared one word with the question.
 - **A weak block is not an answer.** A block hit says whether it is `strong`: it
   holds at least half of the asked words, as a page must to be found. The app
-  says there is no strong match above blocks that are not.
+  says there is no strong match above blocks that are not. In All, beside a
+  strong block it lists no weak one; the "On your pages" tab, the API and MCP
+  list them all.
 - **Blocks do not crowd out the rest.** At most 5 come back, and at most 2 from
   one page, unless the caller asks for blocks alone: with `kinds=block` only
   `limit` applies. The app's search names every kind, so it is capped too.

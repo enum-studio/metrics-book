@@ -8,8 +8,8 @@ import "./arrival.css";
 // Whatever the reader does ends it, so it never pulls a page from under them.
 
 const ADDRESS = /^block=(\d+)\.(\d+)-([0-9a-f]{12})$/u;
-/** Room left above the block. */
-const HEAD_ROOM = 80;
+/** Room left above the block: enough for its section's heading under the top bar. */
+const HEAD_ROOM = 112;
 /** The page is laid out once nothing has moved for this long. */
 const LAID_OUT_MS = 300;
 /** It goes this long after the block is there, however much still moves. */
