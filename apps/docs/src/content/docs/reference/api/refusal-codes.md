@@ -38,6 +38,7 @@ An ambiguous name lists only visible candidates.
 | `actions.app_changed` | 409 | Nothing was sent. Read the shell again, show the person what it says of the app, and send its `version` as `app_version`. |
 | `actions.batch_duplicate` | 400 | Remove one of the two indexed items, or choose a different period or split value. |
 | `actions.batch_size` | 400 | Send between 1 and 400 items; split larger inputs into separate batches. |
+| `actions.choice_not_fetched` | 409 | Nothing was sent. Open the form again and pick from its list. A choice counts for 24 hours after this person was given it. |
 | `actions.connection_not_yet` | 501 | Run an action that writes records until connections are sent. |
 | `actions.field_required` | 400 | Send a value for every field the action requires. |
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
@@ -55,6 +56,7 @@ An ambiguous name lists only visible candidates.
 | `actions.row_held` | 403 | Nothing was sent. A column the action sends of its row has a policy tag that `unmask` does not name, or this person sees it masked. `columns` gives its name and label. Ask someone who sees it in the clear. |
 | `actions.row_too_large` | 409 | Nothing was sent. The columns under `from_row` hold over 30,000 bytes for this row. List fewer or shorter ones in the action's file. |
 | `actions.row_unconfirmed` | 409 | Nothing was sent. Show the person the row's name, or that it is not in our data yet (`row.name.not_in_data`), and every value under `row`, and send its `digest` as `row_digest` when they say that it is the one they mean and that these may leave. |
+| `actions.row_unknown` | 403 | Nothing was sent. Pick a row from the list the form searches. A row this person may not see is refused as one that does not exist. |
 | `actions.row_unsendable` | 409 | Nothing was sent. A value under `from_row` holds a NUL character, which cannot be sent. `value` names the column: correct it where it comes from, or leave it out of the action's file. |
 | `actions.unconfirmed` | 409 | Read what the message says would be deleted, then send `confirm` with the value the answer gives. |
 | `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |
