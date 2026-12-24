@@ -148,6 +148,17 @@ def app_actions(home: Path) -> dict[str, Mapping[str, Any]]:
     }
 
 
+def fill_actions(home: Path) -> dict[str, Mapping[str, Any]]:
+    """Each action a table's `fill` may be about, as its file says it: on an app's
+    operation, or with a handler."""
+    return {
+        name: action
+        for name, action in _action_files(home).items()
+        if isinstance(target := action.get("target"), dict)
+        and ("app" in target or "handler" in target)
+    }
+
+
 def row_actions(home: Path) -> dict[str, dict[str, Any]]:
     """The actions that start on a row, by name, each with its file. A page has no
     row to give one, and neither has the place above a table or a records block."""

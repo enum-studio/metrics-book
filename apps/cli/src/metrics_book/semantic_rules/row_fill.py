@@ -1,12 +1,14 @@
-"""A table's `fill`: what an app action's fields start from on the pressed row
-(docs/specs/2026-12-23-apps-and-their-contracts.md, D5). Each field names one
-column, never matched by name, and only a column that holds one plain value for
-the row. A tagged column leaves for the app only where the action's operation
-lists every one of its tags under `unmask`, as a key does."""
+"""A table's `fill`: what an action's fields start from on the pressed row
+(docs/specs/2026-12-23-apps-and-their-contracts.md, D5), for an action on an app's
+operation or with a handler. Each field names one column, never matched by name,
+and only a column that holds one plain value for the row. A tagged column fills
+only where `fill_tags` answers every one of its tags."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from difflib import get_close_matches
 from typing import Any, NamedTuple
+
+from metrics_book.project.action_kinds import starts_from_nothing
 
 # Where the refusal stands under `fill`, what it is about, the rule and the fix.
 FillProblem = tuple[tuple[str, ...], str, str, str]
@@ -29,11 +31,45 @@ class Columns(NamedTuple):
     metric_tags: Callable[[str, str], Collection[str]]
     # An app's operation, and the tags it lists under `unmask`.
     unmask: Callable[[str, str], Collection[str]]
+    # Whether the app declares the operation with no `entity`, so no row offers it.
+    unbound: Callable[[str, str], bool]
+
+
+def fill_tags(
+    action: Mapping[str, Any], unmask: Callable[[str, str], Collection[str]]
+) -> Collection[str]:
+    """Which policy tags this action's fill may carry: those its app's operation
+    lists under `unmask`. A handler's action takes them from its own `unmask`, a
+    key no action file may have yet, so it is none."""
+    target = action["target"]
+    if "app" in target:
+        return unmask(str(target["app"]), str(target.get("operation")))
+    named = action.get("unmask")
+    return named if isinstance(named, list) else []
+
+
+def _no_row(name: str, action: Mapping[str, Any], known: Columns) -> str | None:
+    """Why no row offers this action, or None where one can."""
+    if starts_from_nothing(action):
+        return (
+            f"{name} starts from nothing (does: create, or does: read without "
+            "entity), so no row has fields to give it"
+        )
+    target = action["target"]
+    if "app" not in target:
+        return None
+    app, operation = str(target["app"]), str(target.get("operation"))
+    if not known.unbound(app, operation):
+        return None
+    return (
+        f"operations.{operation} in apps/{app}.yml names no entity, so no row "
+        f"offers {name}"
+    )
 
 
 def fill_problems(
     inputs: Mapping[str, Any],
-    app_actions: Mapping[str, Mapping[str, Any]],
+    fillable: Mapping[str, Mapping[str, Any]],
     known: Columns,
 ) -> list[FillProblem]:
     fill = inputs.get("fill")
@@ -62,26 +98,31 @@ def fill_problems(
                 )
             )
             continue
-        if action not in app_actions:
+        remove = f"Remove {action} from fill"
+        if action not in fillable:
             found.append(
                 (
                     (action,),
                     action,
-                    f"{action} is not an action on an app's operation, and only "
-                    "such an action's fields start from a row",
-                    f"Remove {action} from fill",
+                    f"{action} is neither an action on an app's operation nor one "
+                    "with a handler, and only such an action's fields start from "
+                    "a row",
+                    remove,
                 )
             )
             continue
+        if why := _no_row(action, fillable[action], known):
+            found.append(((action,), action, why, remove))
+            continue
         declared = {
             field["name"]: field.get("type")
-            for field in app_actions[action].get("fields") or []
+            for field in fillable[action].get("fields") or []
             if isinstance(field, dict) and "name" in field
         }
         for field, column in fields.items():
             if problem := _field_problem(
                 action,
-                app_actions[action]["target"],
+                fillable[action],
                 field,
                 column,
                 declared,
@@ -95,7 +136,7 @@ def fill_problems(
 
 def _field_problem(
     action: str,
-    target: Mapping[str, Any],
+    definition: Mapping[str, Any],
     field: str,
     ref: str,
     declared: Mapping[str, str | None],
@@ -192,14 +233,21 @@ def _field_problem(
                 f"{field} is a number, and {ref} is not numeric",
                 f"Name a numeric column, {or_drop}",
             )
-    app, operation = str(target.get("app")), str(target.get("operation"))
     carried = set(
         known.dimension_tags(qualified(name))
         if shape == "dimension"
         else known.metric_tags(*metric_of(name, entry))
     )
-    if carried - set(known.unmask(app, operation)):
+    if carried - set(fill_tags(definition, known.unmask)):
         tags = ", ".join(sorted(carried))
+        target = definition["target"]
+        if "app" not in target:
+            return (
+                f"{ref} is tagged {tags}, and {action} names no tags its fields may "
+                "start from",
+                f"Name a column with no policy tag, {or_drop}",
+            )
+        app, operation = str(target["app"]), str(target.get("operation"))
         return (
             f"{ref} is tagged {tags}, and its value would leave for the app",
             f"Add unmask: [{tags}] to operations.{operation} in apps/{app}.yml "

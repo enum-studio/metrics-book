@@ -101,6 +101,7 @@ from metrics_book.semantic_rules.apps import (
     ReportHead,
     app_actions,
     entity_record_types,
+    fill_actions,
     row_actions,
 )
 from metrics_book.semantic_rules.guides import guide_problems
@@ -472,12 +473,17 @@ def check_pages(
         written = (live_apps(home) or {}).get(app, {}).get("operations", {})
         return list(written.get(operation, {}).get("unmask", []))
 
+    def operation_unbound(app: str, operation: str) -> bool:
+        written = (live_apps(home) or {}).get(app, {}).get("operations", {})
+        return operation in written and "entity" not in written[operation]
+
     files = {
         kind: {p.stem for p in definition_inputs(home, kind)}
         for kind in ("records", "actions", "alerts")
     }
     entity_records = set(entity_record_types(home))
     for_apps = app_actions(home)
+    fillable = fill_actions(home)
     fill_columns = Columns(
         metric_datasets,
         {
@@ -493,6 +499,7 @@ def check_pages(
         view_tags,
         metric_tags,
         operation_unmask,
+        operation_unbound,
     )
     on_a_row = row_actions(home)
     tree_roots = set()
@@ -3764,7 +3771,7 @@ def check_pages(
                         )
                 if name == "table":
                     for place, value, rule, hint in fill_problems(
-                        inputs, for_apps, fill_columns
+                        inputs, fillable, fill_columns
                     ):
                         refuse_at(
                             document,

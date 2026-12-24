@@ -299,7 +299,10 @@ def test_segments_that_split_a_row_leave_nothing_to_fill(
 @pytest.mark.parametrize(
     ("action", "says"),
     [
-        ("add_note", "is not an action on an app's operation"),
+        (
+            "add_note",
+            "is neither an action on an app's operation nor one with a handler",
+        ),
         ("close_partner", "do not list"),
     ],
 )
@@ -373,6 +376,113 @@ def test_a_tagged_column_fills_only_where_the_operation_unmasks_it(
     (project / "apps/purchasing.yml").write_text(
         yaml.safe_dump(APP | {"operations": operations | {"pause_partner": unmasked}})
     )
+    assert refused(project) == []
+
+
+HANDLED = "hold_partner"
+FROM_NOTHING = [{"does": "create"}, {"does": "read", "entity": None}]
+
+
+def write_handled(
+    root: Path, fill: dict[str, str], columns: list[str] = COLUMNS, **changes: Any
+) -> None:
+    """A table that offers an action with a handler on a connection. A change to
+    None leaves that key out of the action's file."""
+    definition = {
+        "label": "Hold partner",
+        "entity": ENTITY,
+        "roles": ["buyer"],
+        "fields": FIELDS,
+        "target": {"connection": "crm", "handler": HANDLED},
+    } | changes
+    (root / f"actions/{HANDLED}.yml").write_text(
+        yaml.safe_dump({k: v for k, v in definition.items() if v is not None})
+    )
+    write_table(root, columns=columns, actions=[HANDLED], fill={HANDLED: fill})
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        {"connection": "crm", "handler": HANDLED},
+        {"connections": ["crm", "mail"], "handler": HANDLED},
+    ],
+)
+def test_a_handlers_fields_start_from_plain_columns(
+    project: Path, target: dict[str, Any]
+) -> None:
+    fill = {"text": "partners.country", "size": "number_of_partners"}
+    write_handled(project, fill, target=target)
+    assert refused(project) == []
+
+
+@pytest.mark.parametrize(
+    ("field", "column", "says"),
+    [
+        ("gone", "partners.country", "declares no field gone"),
+        ("done", "partners.country", "done is a bool"),
+        ("size", "partners.country", "is not numeric"),
+        ("text", ENTITY, "is the row's key"),
+    ],
+)
+def test_a_handlers_field_keeps_the_same_column_rules(
+    project: Path, field: str, column: str, says: str
+) -> None:
+    write_handled(project, {field: column})
+    [found] = refused(project)
+    assert found.field == f"sections.0.blocks.0.table.fill.{HANDLED}.{field}"
+    assert says in str(found.rule)
+
+
+@pytest.mark.parametrize("changes", FROM_NOTHING)
+def test_an_action_that_starts_from_nothing_has_no_fill(
+    project: Path, changes: dict[str, Any]
+) -> None:
+    write_handled(project, {"text": "partners.country"}, **changes)
+    [found] = refused(project)
+    assert found.field == f"sections.0.blocks.0.table.fill.{HANDLED}"
+    assert "starts from nothing" in str(found.rule)
+    assert found.suggestion == f"Remove {HANDLED} from fill"
+
+
+@pytest.mark.parametrize(
+    ("operation", "changes", "says"),
+    [
+        ("pause_partner", {"does": "create"}, "starts from nothing"),
+        ("pause_partner", {"does": "read"}, "starts from nothing"),
+        ("own_page", {}, "names no entity, so no row offers"),
+    ],
+)
+def test_an_apps_action_no_row_can_offer_has_no_fill(
+    project: Path, operation: str, changes: dict[str, Any], says: str
+) -> None:
+    write_action(project, operation)
+    path = project / f"actions/{ACTION}.yml"
+    written = yaml.safe_load(path.read_text()) | {"fields": FIELDS} | changes
+    path.write_text(yaml.safe_dump(written))
+    write_table(project, columns=COLUMNS, fill={ACTION: {"text": "partners.country"}})
+    [found] = [
+        each
+        for each in refused(project)
+        if each.field == f"sections.0.blocks.0.table.fill.{ACTION}"
+    ]
+    assert says in str(found.rule)
+
+
+@pytest.mark.parametrize("column", ["partners.country", "countries"])
+def test_a_tagged_column_fills_no_field_of_a_handler(
+    project: Path, column: str
+) -> None:
+    tag_country(project)
+    write_handled(project, {"text": column}, columns=[column])
+    [found] = refused(project)
+    assert found.field == f"sections.0.blocks.0.table.fill.{HANDLED}.text"
+    assert "is tagged pii" in str(found.rule)
+    assert "names no tags" in str(found.rule)
+    assert "no policy tag" in str(found.suggestion)
+    # An `unmask` on the action is read as an operation's is. The action's schema
+    # has no such key yet, so no project passes `mb check` with one.
+    write_handled(project, {"text": column}, columns=[column], unmask=["pii"])
     assert refused(project) == []
 
 
