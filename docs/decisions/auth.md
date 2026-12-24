@@ -661,7 +661,7 @@ The required `anonymous_access` check runs on every change whenever the file
 exists and cannot be disabled through `checks.off`. It permits viewer only,
 data, policy and page files byte for byte from the installed sample template or mb init,
 the default DuckDB warehouse, no search provider and no project secret
-declarations. `mb build` runs it before baking the checked file into the image.
+declarations. The one app it may add is in the next section. `mb build` runs it before baking the checked file into the image.
 Startup requires a nonempty dataset catalog with a template label on every
 dataset. Its warning states those checks, rather than claiming to inspect rows.
 The check prevents mistakes, not an owner deliberately opening their own data.
@@ -695,6 +695,47 @@ Stops being right: real data, another sample source, paid services, private
 results between visitors, or a connector requiring OAuth on the demo need
 a new decision and tests. Flood limits belong to the separate demo abuse
 issue; this change does not claim to make the instance flood resistant.
+
+## Give a visitor of the demo an id of their own in an app
+
+A visitor of the open demo may try one app, Orders, and see only the orders they made.
+So an app needs to tell two visitors apart, which the one shared `anonymous` principal
+does not. Nothing else needs it, so only the app's token says it.
+
+- **A permission says it is open:** `guests: true` in `apps/<name>.yml`. `mb check` and
+  `mb build` refuse it without `access/anonymous.yml`, and that file holds a project to the
+  shipped sample. The sample may add the Orders app, its sidebar entry and its two policies,
+  byte for byte (`metrics_book/demo_app.py`), and no other app, action or guest policy.
+- **Both switches still have to be on.** Without `ALLOW_ANONYMOUS_ACCESS=1` and
+  `access/anonymous.yml` the api knows no guest app, and each route answers as it did.
+- **Cerbos decides, by policies of the version `guest`.** The api asks `open` and `hold`
+  for the shared visitor with that version. A Cerbos without such a policy denies, so an
+  upgrade opens nothing. The shipped policies refuse a visitor as before.
+- **The id is a random uuid in a cookie,** `__Host-mb_guest`: HttpOnly, Secure,
+  SameSite=Strict, for the whole host, 24 hours from when it was made and never renewed. It
+  carries a MAC under a key derived from `AUTH_SECRET` for this alone. Making one stores
+  nothing, so a visitor who drops theirs costs no row. A cookie that is forged, altered, over,
+  sent twice or written in another way is no guest, and a new one is made.
+- **One route reads and sets it,** `POST /api/v1/apps/{name}/token`, and sets it only with a
+  token. Every other route keeps the shared visitor, so a page stays the same for all of
+  them and a cache may keep it. A request with a session, a key or a bearer is never a guest.
+- **The token is of another kind.** `use` is `guest`, `sub` is `guest:<uuid>`, the email is empty
+  and the name is "Guest". It holds the permissions open to guests alone. An app that checks
+  `use` as the contract says refuses it, one built before this too. This api refuses it as well,
+  so a guest reads nothing through an app.
+- **One audit row for each visit, and no user.** `app_visit_record_guest` writes it before the
+  token is signed, and a unique index keeps it to one. It goes with the anonymous history
+  after a day.
+- **All guests share one count of tokens,** 600 a minute, in the database
+  (`MB_APP_GUEST_TOKENS_PER_MINUTE`). It stands behind the demo's limits by address, and no
+  cookie, address or restart starts it again. There is no count for each guest: whoever drops
+  the cookie is a new one.
+
+A user row for each visitor was the other way. It would fill the tables of people, access and
+sessions with strangers, and every list of people would have to leave them out.
+
+Stops being right when a guest should do something outside an app, when an id should last
+longer than a day, or when a project other than the sample should take guests.
 
 ## Keep the public sample demo alive
 

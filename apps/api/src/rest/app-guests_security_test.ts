@@ -643,7 +643,7 @@ describe("what a visitor is shown", () => {
       const plain = await whole(await html(target, path));
       expect(plain.status, path).toBe(200);
       expect(plain.headers["content-security-policy"], path).toBe(
-        `${CONTENT_SECURITY_POLICY}; ${shellPolicy([ORDERS])}`,
+        shellPolicy([ORDERS]),
       );
       expect(plain.headers["cache-control"], path).toBe("public, max-age=60");
       expect(plain.headers["set-cookie"]).toBeUndefined();

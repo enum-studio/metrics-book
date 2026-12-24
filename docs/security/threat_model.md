@@ -15271,7 +15271,8 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 
 - **Who gets a token.** `POST /api/v1/apps/{name}/token` answers a person's own
   browser session alone. A service account, an API key, `mb`, a declared frontend, an
-  assistant, an open demo's visitor and an admin viewing as someone are refused
+  assistant, an open demo's visitor outside [an app that takes guests](#guests-of-an-open-demo)
+  and an admin viewing as someone are refused
   (`ownBrowserSession` in `apps/api/src/services/apps.ts`). The global Origin guard and
   the cross-site rule hold, so the app's own page cannot ask for one.
 - **Who decides.** Cerbos: `open` on the `app` and `hold` on each `app_permission`, on
@@ -15365,7 +15366,8 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   signing call has no path (`apps/api/src/auth/app-token.ts`). Whoever holds the key can
   now also state any person to any app.
 - **Which page frames what.** Only a signed-in person's own page names app origins in
-  `frame-src`, only those they may open, and it is `no-store`. A visitor, a signed-out
+  `frame-src`, only those they may open, and it is `no-store`. An open demo's page names
+  the apps that take guests, the same for every visitor. Any other visitor's page, a signed-out
   answer, an ended or a borrowed view and every other route name none. The first
   middleware lets a route add only origins the project declares, to exactly our own
   policy (`shellPolicy` in `apps/api/src/http/security-headers.ts`). With Cerbos down, the
@@ -15432,8 +15434,8 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   whoever gave them the link chose. It is not checked against the rows they may read: the
   app decides from the token who sees what of it, as for an app screen's own address.
 - **What the policy lets out.** The same signed-in page names those origins in
-  `connect-src`, so its script may send to them. A visitor, a signed-out answer and a view
-  as someone name none, and the navigation frame's and report frames' policies are
+  `connect-src`, so its script may send to them. A visitor's page names only the apps that
+  take guests. A signed-out answer and a view as someone name none, and the navigation frame's and report frames' policies are
   unchanged.
 - **A view cannot act for the person.** It opens a listed page only while the focus is in
   its frame and the last press on our own page is older than a browser counts one, so a
@@ -16090,6 +16092,46 @@ Residual risks:
   `docs/decisions/apps.md`.
 
 Tests: `services/access-sensitive_security_test.ts` and `db/sensitive-migration.test.ts`.
+
+### Guests of an open demo
+
+On an open demo anyone who finds the address gets a signed statement for one app, without a
+sign-in. It says that they are a guest, and nothing about a person.
+
+- **Where it can happen.** Only with `ALLOW_ANONYMOUS_ACCESS=1`, `access/anonymous.yml` and a
+  permission that says `guests: true`. Without all three the token route, the screens, the
+  shell and the page's policy answer as before. `mb check` and `mb build` refuse the word
+  without the file, and the file lets the project hold the shipped Orders app and no other.
+- **Who decides.** Cerbos, asked for the shared visitor with the policy version `guest`. Only
+  the demo's sample has policies of that version, and both name that one app. No policy is a no.
+- **What a guest's id is worth.** It tells two visitors apart and proves nothing else. It is a
+  random uuid in `__Host-mb_guest`, HttpOnly, Secure and SameSite=Strict, with a MAC under a key
+  derived from `AUTH_SECRET` for it alone. No other key of the api is made from it, and it opens
+  no other route. Whoever steals the cookie sees that guest's drafts for up to a day.
+- **Telling a guest from a person.** The token's `use` is `guest`, so an app that checks the
+  contract refuses it until it says `guests: true`, and this api's own reads refuse it always.
+  The id begins with `guest:` and the SDK holds the two together. A session, a key or a bearer in
+  the request makes it no guest's, and a session that is over is refused as before.
+- **Another site.** The Origin guard and the cross-site rule hold on the token route, so a
+  page elsewhere, the app's own page included, gets no token and sets no cookie.
+- **A cache.** The demo's pages are public for a minute. They name the apps that take guests and
+  no guest, and are the same to the byte with a guest's cookie. The token's answer is `no-store`.
+- **What it costs.** Making an id stores nothing. One audit row for each opening is written
+  before the token is signed and goes a day later. All guests together get 600 tokens a minute,
+  counted in the database, behind the demo's limits of requests, bodies and slots by address. A
+  flood of 600 a minute keeps other guests out of the app and nobody out of the pages.
+- **In the app.** The starter keeps a guest's orders in memory for that id alone, and another's
+  order is not there in any route or operation. It takes no text, three open orders a guest,
+  2,000 in all, 30 changes a minute a guest and 600 in all. Its demo start has the pretend
+  supplier alone.
+
+Residual risks: a stranger can use up the 2,000 orders or the 600 tokens, and others then read
+that the demo is busy, for the orders up to a day or until the app starts again. Whoever drops the
+cookie is a new guest with three more orders. The app's server is as open as the demo is.
+
+Tests: `rest/app-guests_security_test.ts`, `auth/anonymous_security_test.ts` and
+`db/grants_security_test.ts` (api), `app_files_security_test.py` and `test_anonymous_project.py`
+(CLI), `vectors_security_test.ts` (`packages/app`) and `app.test.ts` (the starter).
 
 ## Page layouts, 23 December 2026
 

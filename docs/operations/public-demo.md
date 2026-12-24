@@ -63,6 +63,20 @@ The demo sets that floor to 8% (`MB_DEMO_MIN_FREE_DISK_PERCENT`), not the defaul
 When visitors see "Demo temporarily busy", check `df`, and let `stack/dev/test-vm.sh clean` free test objects.
 `DEMO_ROOT/live` names the folder the edge serves.
 
+## The Orders app
+
+The sample may hold one app that a visitor opens as a guest and drafts orders in
+([why](../decisions/auth.md#give-a-visitor-of-the-demo-an-id-of-their-own-in-an-app)).
+`stack/dev/demo.sh` does not start it yet, so the live demo has none. It needs:
+
+- `add_demo_app` of `metrics_book.demo_app` on the project, after the sample is installed.
+- The image of `examples/app-starter/Dockerfile`, on an origin of its own over `https`, with
+  `METRICS_BOOK_URL` and `APP_ORIGIN`. It needs no secret and no volume. Run it with a read-only
+  file system, no capabilities and one copy: its orders are in its memory.
+- `APP_ORIGINS` on the api with that origin.
+
+All guests share 600 tokens a minute, `MB_APP_GUEST_TOKENS_PER_MINUTE` on the api.
+
 ## Deploy a release
 
 After a release's wheel is on PyPI, deploy it from a checkout of that release:
