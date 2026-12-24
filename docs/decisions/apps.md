@@ -292,6 +292,19 @@ higher cap needs the telling split into several statements.
 - **A role nobody holds, whose policy needs an assigned value,** is not listed on the Access
   tab, as for any rule that needs one.
 
+## What `mb verify` lists
+
+`mb verify` compares what each file in `apps/` gives, at the baseline's commit and at
+`--sha`, in the project's checkout. It does not ask the deployment which roles Cerbos gives a
+permission: the route that answers it, Access's own, takes a person's sign-in, and verification
+runs on a read-only service account. It evaluates no policy. A permission's `policy:` is named,
+and so is a changed file under `access/policies/`, so a list with no line does not pass for no
+change. It lists roles and not people: who has a role is database state no pull request changes.
+The list is no check, and a checkout without the two commits says it did not compare.
+
+Stops being right when a read-only account may ask the deployment which roles hold a
+permission, or a policy starts to decide what no file in `apps/` says.
+
 ## Left for a later step
 
 An app that trades the token for a session of its own.

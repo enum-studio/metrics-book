@@ -6909,18 +6909,19 @@ mb verify [OPTIONS]
 
 **Options**
 
-- `--sha VALUE`: Merged git SHA to verify. Required.
+- `--sha VALUE`: Merged git SHA to verify; with --permissions-from, the later commit. Required.
 - `--baseline VALUE`: Private baseline captured before merge.
 - `--pr-body VALUE`: Pull request body with expected_changes.
 - `--first-deploy`: Prove this deployment has no previous evidence. Default: `false`.
 - `--without-host-inventory`: Allow unmeasured host inventory; keep measured failures. Default: `false`.
+- `--permissions-from VALUE`: Only list app permission changes from this local commit to --sha; no deployment or credential.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**
 
 ```bash
-mb verify --sha SHA --baseline baseline.json --pr-body pr.md --json
+mb verify --permissions-from BASE_SHA --sha HEAD_SHA --json
 ```
 
 **Refusal codes**

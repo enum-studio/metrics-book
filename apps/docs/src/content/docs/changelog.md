@@ -23,6 +23,7 @@ There is a database migration, which the api applies when it starts.
 
 **Added**
 
+- `mb verify` lists which roles gain or lose a permission of an app between the baseline's commit and `--sha`, in the words of the app's file, such as "buyer gains: Create and change purchase orders". `--json` carries it as `app_permissions`. It reads `apps/` in the project's checkout, evaluates no policy and names the policy files that changed.
 - `mb.missing(permission)` in an app's page: after your server refuses with `missing_permission`, Metrics Book says what to ask an administrator for, with your app's name and the permission's words from its file
 - An app's page may open another app. List `{app: suppliers, opens: supplier}` under `links` and call `mb.open(key, {app: "suppliers", opens: "supplier"})`. It opens only for a person who holds the entry's permission, and while neither app is paused ([apps](/docs/guides/apps-with-a-backend/#open-another-app))
 - A page's table may offer an action on an app's operation from a row. Give the operation an `entity` in `apps/<app>.yml`, the unique key that the table's `rows` are, and list the action under the table's `actions`. Each press is held to the rows the person may see, from the app's own page too. A key with a policy tag leaves only where the operation's `unmask` names the tag and the person sees it in the clear. When the app has changed since the page was drawn, nothing is sent (`actions.app_changed`). An operation without `entity` works as before ([pages](/docs/guides/pages/#act-in-an-app-from-a-table-row))

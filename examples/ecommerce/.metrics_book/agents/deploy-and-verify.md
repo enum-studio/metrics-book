@@ -18,6 +18,9 @@ After deploying, run `mb verify --url URL --sha SHA --baseline .metrics_book/sta
 The reviewer checks the result's SHA and PR-body SHA-256 against the pull request.
 Use `none` or `- metric_name: reason` under its single expected_changes heading.
 Zero comparisons and unanswered metrics fail. Passing results report counts only.
+In the project's checkout it also lists which roles gain or lose a permission of
+an app between the two commits (`app_permissions`). Show the reviewer that list.
+It reads `apps/` and evaluates no policy, and it fails nothing.
 Supply the project's `agent_readonly` API key through your secret store as
 `MB_API_KEY`, with its deployment in `MB_URL`. Read `mb help verify` for setup.
 Report a failing check and the command a person runs to recover. Never roll back

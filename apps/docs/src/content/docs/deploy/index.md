@@ -192,6 +192,7 @@ Run the final command after deployment.
 For the first deployment, use `mb verify --sha MERGED_SHA --first-deploy --json` instead; it refuses previous deployment evidence.
 The baseline holds business numbers in mode 0600; keep it private and outside git.
 Verification uses GET requests only. The reviewer checks the reported SHA and PR-body digest against the merge and saved body.
+Run in the project's checkout with both commits fetched, it also lists which roles gain or lose a permission of an app, as the files in `apps/` give them. The list evaluates no policy and passes or fails nothing.
 Railway adds `--without-host-inventory`, which reports container health and crash dump settings as no evidence.
 Use the shipped `mb ops doctor`, `mb ops check` and `mb ops audit` commands to inspect the deployment.
 The [operating guide](/docs/guides/operating/) covers operational evidence and monitoring.

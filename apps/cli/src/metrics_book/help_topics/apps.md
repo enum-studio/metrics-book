@@ -638,5 +638,8 @@ Cerbos decides with three policies: `app` (`open`), `app_permission` (`hold`) an
 `app_service` (`set_work`, `list_people`, `read`). A project from before them
 runs `mb access policies sync`; without them every app is denied.
 
+After a deploy, `mb verify` lists which roles the change gave or took a
+permission, in the words of the file (`mb help verify`).
+
 `mb apps list` and `mb apps show <name>` read the files, and `mb check` refuses a
 wrong one, naming what is nearest.
