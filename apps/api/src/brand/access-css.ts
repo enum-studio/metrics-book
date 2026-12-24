@@ -100,6 +100,7 @@ li svg { flex-shrink: 0; margin-top: 2px; color: var(--mb-ink-muted); }
 .apps li { flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 8px 0; border-bottom: 1px solid var(--mb-border); }
 .apps li:last-child { padding-bottom: 0; border-bottom: 0; }
 .apps b { color: var(--mb-ink); font-weight: 500; }
+.apps p { order: 1; width: 100%; }
 .choice { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-pill); background: var(--mb-page); box-shadow: inset 0 0 0 1px var(--mb-border); }
 .choice label { position: relative; display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: var(--radius-pill); color: var(--mb-ink-secondary); font-weight: 400; white-space: nowrap; cursor: pointer; }
 .choice input { position: absolute; inset: 0; min-height: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -178,6 +179,7 @@ pre { margin: 0; padding: 12px; border: 1px solid var(--mb-border); border-radiu
 footer { display: flex; flex-direction: column; gap: 4px; color: var(--mb-ink-muted); font-size: var(--type-meta); text-align: center; overflow-wrap: anywhere; }
 @media (width < 640px) {
   .apps li { flex-direction: column; align-items: stretch; padding: 12px 0; }
+  .apps p { order: 0; }
   .choice label { flex: 1 1 auto; justify-content: center; height: 40px; padding: 0 12px; }
 }
 @media (min-width: 640px) { .beside { grid-template-columns: 1fr 1fr; align-items: start; } }

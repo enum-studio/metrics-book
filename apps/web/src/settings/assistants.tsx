@@ -46,6 +46,7 @@ function vouched({ kind, client }: Connection): string {
 function AppLevel({ connection, app }: { connection: string; app: App }) {
   const client = useQueryClient();
   const group = useId();
+  const sends = useId();
   const choose = useMutation({
     mutationFn: (level: App["level"]) =>
       chooseAssistantApp(connection, app.name, level),
@@ -57,10 +58,19 @@ function AppLevel({ connection, app }: { connection: string; app: App }) {
       <span className="min-w-0 text-ink [overflow-wrap:anywhere]">
         {app.label}
       </span>
+      {app.sends_out && (
+        <span
+          id={sends}
+          className="order-1 w-full text-meta text-ink-secondary max-sm:order-none"
+        >
+          Look also sends what the assistant types to {app.label}.
+        </span>
+      )}
       <span
         className="mb-segmented max-w-full"
         role="radiogroup"
         aria-label={app.label}
+        aria-describedby={app.sends_out && sends}
         aria-busy={choose.isPending}
       >
         {LEVELS.filter(
@@ -86,7 +96,7 @@ function AppLevel({ connection, app }: { connection: string; app: App }) {
         ))}
       </span>
       {choose.isError && (
-        <div className="w-full">
+        <div className="order-1 w-full">
           <Refused error={choose.error} />
         </div>
       )}

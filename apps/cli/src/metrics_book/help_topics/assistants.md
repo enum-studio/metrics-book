@@ -47,7 +47,9 @@ reads:
   answers and when to use it. None, a few words, or the words of another tool are a warning
   (`assistants.hard_to_choose`).
 - `look` on an action that sends typed fields to a service is a warning too
-  (`assistants.sends_out`): an assistant can put a value it read here into them.
+  (`assistants.sends_out`): an assistant can put a value it read here into them. The
+  person reads "Look also sends what the assistant types to ..." under that service,
+  with its `label`, where they switch it on. They read it for a typed row key too.
 - `look` does not fit an action a person confirms, by `confirm: true` or because it sends
   values of the row under `from_row` (`assistants.level_not_fitting`).
 

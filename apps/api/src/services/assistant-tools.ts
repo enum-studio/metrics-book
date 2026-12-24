@@ -128,7 +128,20 @@ const switchLabel = (connections: PageCatalog["connections"], name: string) =>
   name === RECORDS ? "Records" : serviceName(connections, name);
 
 /** One thing a person may switch on for an assistant, in the words they read. */
-export type Switch = { name: string; label: string; asks: boolean };
+export type Switch = {
+  name: string;
+  label: string;
+  asks: boolean;
+  /** It is a service outside, and Look sends it what the assistant types. */
+  sends_out?: true;
+};
+
+/** Whether a look takes what the assistant types to a service outside, a row's key too. */
+const sendsOut = (tool: AssistantTool): boolean =>
+  tool.kind === "action" &&
+  tool.level === "look" &&
+  !("app" in tool.action.target || "records" in tool.action.target) &&
+  (tool.action.fields.length > 0 || tool.action.starts_from !== "nothing");
 
 export function createAssistantAccess(deps: {
   authorizer: Authorizer;
@@ -226,14 +239,17 @@ export function createAssistantAccess(deps: {
       const served = tools.filter(({ level }) => level !== null);
       const said = await verdicts(principal, served);
       const found = new Map<string, Switch>();
-      served.forEach(({ switches, level }, index) => {
+      served.forEach((tool, index) => {
         if (said[index] !== null) return;
-        for (const name of switches) {
+        for (const name of tool.switches) {
           const held = found.get(name);
           found.set(name, {
             name,
             label: labelOf(name),
-            asks: held?.asks === true || level === "ask",
+            asks: held?.asks === true || tool.level === "ask",
+            ...((held?.sends_out === true || sendsOut(tool)) && {
+              sends_out: true,
+            }),
           });
         }
       });

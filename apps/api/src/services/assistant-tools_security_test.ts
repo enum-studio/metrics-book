@@ -259,6 +259,51 @@ it("says what a read asks for, with the level of its file, and is asked as the a
   ]);
 });
 
+it("says which service is sent what an assistant types, and of no other", async () => {
+  const number = [{ name: "number", type: "text" }];
+  const target = (connection: string) => ({
+    target: { connection, operation: "get" },
+  });
+  const pages = {
+    ...catalog([
+      action({ name: "typed", fields: number, ...target("typed") }),
+      action({ name: "keyed", starts_from: undefined, ...target("keyed") }),
+      action({ name: "bare", ...target("bare") }),
+      action({
+        name: "writes",
+        does: undefined,
+        assistants: "ask",
+        fields: number,
+        ...target("writes"),
+      }),
+      action({
+        name: "hidden",
+        fields: number,
+        ...target("bare"),
+      }),
+      action({
+        name: "own",
+        fields: number,
+        target: { app: "purchasing", label: "Purchasing" },
+      }),
+    ]),
+    connections: [],
+  };
+  const { access: held } = access(pages, (name) => name !== "hidden");
+  expect(
+    (await held.switches(assistant)).map(({ name, sends_out }) => [
+      name,
+      sends_out,
+    ]),
+  ).toEqual([
+    ["bare", undefined],
+    ["keyed", true],
+    ["purchasing", undefined],
+    ["typed", true],
+    ["writes", undefined],
+  ]);
+});
+
 it("offers a person only what holds a tool of theirs, and asking only where one asks", async () => {
   const pages = catalog([action({}), approve]);
   const { access: all } = access(pages);

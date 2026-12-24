@@ -69,10 +69,21 @@ const LEVELS = [
 ] as const;
 
 /** One app and its switch: radio buttons, so it works with no script and by keyboard. */
-const appRow = ({ name, label, asks, level }: OfferedApp) =>
+const appRow = ({ name, label, asks, level, sends_out }: OfferedApp) =>
   html`<li>
     <b>${label}</b>
-    <span class="choice" role="radiogroup" aria-label="${label}"
+    ${
+      sends_out
+        ? html`<p class="meta" id="sends-${name}">
+            Look also sends what the assistant types to ${label}.
+          </p>`
+        : ""
+    }
+    <span
+      class="choice"
+      role="radiogroup"
+      aria-label="${label}"
+      ${sends_out ? html`aria-describedby="sends-${name}"` : ""}
       >${LEVELS.filter(([value]) => value !== "ask" || asks).map(
         ([value, said]) =>
           html`<label

@@ -2123,6 +2123,10 @@
                       },
                       "name": {
                         "type": "string"
+                      },
+                      "sends_out": {
+                        "const": true,
+                        "type": "boolean"
                       }
                     },
                     "required": ["name", "label", "asks", "level"],

@@ -117,6 +117,34 @@ it("says who the assistant is, what it may do and what it did last", () => {
   ]);
 });
 
+it("says beside a service outside, and there alone, that it is sent what is typed", () => {
+  show([
+    {
+      ...claude,
+      apps: [
+        { name: "purchasing", label: "Purchasing", asks: true, level: "look" },
+        {
+          name: "shop",
+          label: "The shop",
+          asks: false,
+          sends_out: true,
+          level: "off",
+        },
+      ],
+    },
+  ]);
+  const said = "Look also sends what the assistant types to The shop.";
+  expect(container.textContent.split("Look also sends")).toHaveLength(2);
+  const shop = container.querySelector('[aria-label="The shop"]');
+  const id = shop?.getAttribute("aria-describedby") ?? "";
+  expect(document.getElementById(id)?.textContent).toBe(said);
+  expect(
+    container
+      .querySelector('[aria-label="Purchasing"]')
+      ?.hasAttribute("aria-describedby"),
+  ).toBe(false);
+});
+
 it("stores a level as soon as it is pressed", async () => {
   show([claude]);
   await act(async () => {

@@ -33,6 +33,10 @@ Registration alone grants nothing. Access tokens last one hour and are bound to 
 
 **Look** lets it read what you can see in an app. **Look and ask** also lets it prepare changes, which wait for you to approve. Change it at any time under Settings, "My connected apps". It counts from the assistant's next call. Only you can change it, in your own browser: no assistant can raise its own level. Disconnecting ends the choices too, so an assistant you connect again starts from Off.
 
+Some entries are services outside your company, such as a shop or a shipping company. Where Look sends such a service what the assistant types, a line under its name says so: "Look also sends what the assistant types to The shop." An assistant could put a number it read here into what it types, so switch such a service on only if you are fine with that.
+
+If the page says that approving did not work, read what it says about the connection. "Nothing was approved" means that everything is as it was, except that an app you set lower may already be lower. "The assistant is not connected" means that you connect it again, also if it was connected before. If it may be connected, disconnect it under Settings, "My connected apps".
+
 An assistant that was connected before your project had this keeps reading metrics as before. To give it apps, connect it again.
 
 ## Staying connected

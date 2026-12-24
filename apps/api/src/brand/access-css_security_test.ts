@@ -297,6 +297,7 @@ const DECISIONS: Record<string, readonly string[]> = {
     "Orders",
     "Off",
     "Look and ask",
+    "Look also sends what the assistant types to Stock.",
     "nobody has checked who runs it",
     "All the details",
     "Answering will redirect to",
@@ -433,7 +434,13 @@ describe("the access pages in Chromium", () => {
           oauthQuery: "a=b",
           apps: [
             { name: "orders", label: "Orders", asks: true, level: "off" },
-            { name: "stock", label: "Stock", asks: false, level: "look" },
+            {
+              name: "stock",
+              label: "Stock",
+              asks: false,
+              sends_out: true,
+              level: "look",
+            },
           ],
         },
         shown,

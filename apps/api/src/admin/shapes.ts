@@ -147,11 +147,17 @@ export const connectionList = z
               label: z.string(),
               /** Whether anything in it asks for a change, so that `ask` may be chosen. */
               asks: z.boolean(),
+              /** It is a service outside, and Look sends it what the assistant types. */
+              sends_out: z.literal(true).optional(),
               level: z.enum(["off", "look", "ask"]),
             }),
           )
           .optional(),
-        /** The last three things it did, newest first, in the project's own words. Only under /me. */
+        /**
+         * The last three things it did, newest first, in the project's own words: what it
+         * read (metrics, a page, an app), an alert it made or removed, a question it
+         * asked. An app or a page is named if you may use it now. Only under /me.
+         */
         recent: z
           .array(
             z.strictObject({

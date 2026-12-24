@@ -3723,6 +3723,8 @@ export interface components {
           /** @enum {string} */
           level: "off" | "look" | "ask";
           name: string;
+          /** @constant */
+          sends_out?: true;
         }[];
         client: {
           id: string;
