@@ -1380,6 +1380,15 @@ export const declaredAction = action.extend({
   from_row: z.array(rowColumn).min(1).max(20).optional(),
   /** The policy tags a column under `from_row` may leave with, for who may see them. */
   unmask,
+  /**
+   * What the run of a handler is on, in the words a person reads. The handler gives a
+   * step's place in this list, and a send keeps the words it was queued with.
+   */
+  steps: z
+    .array(z.string().regex(/^[^{}\u0000-\u001f\u007f\u2028\u2029]{1,60}$/u))
+    .min(1)
+    .max(20)
+    .optional(),
   /** Running totals, by the name its policy reads each under. */
   totals: z
     .record(
@@ -1578,6 +1587,12 @@ const catalog = z
             new Set(from_row).size === from_row.length
           );
         }, "from_row names columns of the row an action with a handler starts from, each once, and unmask stands beside it")
+        .refine(
+          ({ steps, target }) =>
+            steps === undefined ||
+            ("handler" in target && new Set(steps).size === steps.length),
+          "steps names what a handler is on, each once",
+        )
         .refine(({ decide_on, fields }) => {
           const columns = (decide_on?.row ?? []).map(
             (each) => each.split(".")[1],

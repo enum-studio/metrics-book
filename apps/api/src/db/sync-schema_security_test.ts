@@ -1085,6 +1085,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0165_sensitive_permissions",
           "0166_action_send_row",
           "0167_action_send_not_in_data",
+          "0168_action_send_steps",
         ]);
         const migrationHashes = await Promise.all(
           allEntries.map(async ({ tag }) => ({
@@ -1204,6 +1205,16 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           ).rows[0]?.inserts;
         expect(await intentInserts()).toBe(false);
         const afterDown: Record<string, () => Promise<void>> = {
+          "0168_action_send_steps": async () => {
+            const { rows } = await upgrade.query(
+              `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and starts_with(proname,'action_send_step')) as functions,
+                  (select count(*)::int from information_schema.columns where table_schema='public'
+                    and table_name='action_send' and starts_with(column_name,'step_')) as columns,
+                  (select count(*)::int from pg_constraint where conname='action_send_steps_check') as checks`,
+            );
+            expect(rows).toEqual([{ functions: 0, columns: 0, checks: 0 }]);
+          },
           "0167_action_send_not_in_data": async () => {
             const { rows } = await upgrade.query(
               `select to_regprocedure('public.action_send_row_not_in_data(uuid)') as marks,
@@ -1523,6 +1534,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
         }
         // Every check above ran, in down order: a skipped down file fails here.
         expect(ran).toEqual([
+          "0168_action_send_steps",
           "0167_action_send_not_in_data",
           "0166_action_send_row",
           "0165_sensitive_permissions",

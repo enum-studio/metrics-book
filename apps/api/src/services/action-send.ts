@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
+import { sendSteps } from "./action-steps.js";
 import { againWords, partWords, serviceName } from "./action-words.js";
 import { ServiceError } from "./service-error.js";
 
@@ -440,6 +441,7 @@ export const sendAnswer = z.object({
   requested_at: z.string(),
   started_at: z.string().nullable(),
   finished_at: z.string().nullable(),
+  ...sendSteps,
   /**
    * Delivered on a developer's own machine to an app that runs there, and not by the
    * sender. Its record is kept for 24 hours; after that nothing says so.

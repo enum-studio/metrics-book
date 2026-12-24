@@ -127,6 +127,7 @@ def test_action(
                         "requests": list(test.requests),
                         "ended": test.ended,
                         "status": test.status,
+                        **({"steps": list(test.steps)} if test.steps else {}),
                     }
                     for test in tests
                 ],
@@ -140,6 +141,7 @@ def test_action(
                     "requests": test.requests,
                     "ended": test.ended,
                     "status": test.status,
+                    **({"steps": test.steps} if test.steps else {}),
                 },
                 indent=2,
                 ensure_ascii=False,

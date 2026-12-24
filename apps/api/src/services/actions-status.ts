@@ -24,6 +24,7 @@ import {
   sendStatus,
   withKept,
 } from "./action-send.js";
+import { type KeptSteps, toldSteps } from "./action-steps.js";
 import { labelOf } from "./action-words.js";
 import { maskResult } from "./action-result-mask.js";
 import { openApps } from "./apps.js";
@@ -38,10 +39,11 @@ import {
 } from "./query.js";
 import { catalogTagPolicies, type TagPolicies } from "./query-masking.js";
 
-type Row = Parameters<typeof sendStatus>[0] & {
-  requested_by: string;
-  requested_by_kind: string;
-};
+type Row = Parameters<typeof sendStatus>[0] &
+  KeptSteps & {
+    requested_by: string;
+    requested_by_kind: string;
+  };
 
 type AnswerState = SendAnswer["answer"];
 
@@ -251,7 +253,7 @@ export function createActionStatus({
         const action = asked && (await visible(principal, scope));
         if (asked && action) {
           const { rows } = await pool.query<Row>(
-            "select id,status,reason,effect,requested_at,started_at,finished_at,requested_by,requested_by_kind from public.action_send where id=$1",
+            "select id,status,reason,effect,requested_at,started_at,finished_at,requested_by,requested_by_kind,step_names,step_counts,step_now,step_before from public.action_send where id=$1",
             [id],
           );
           row = rows[0];
@@ -336,6 +338,8 @@ export function createActionStatus({
     const status = sendStatus(row, did);
     return {
       ...withKept(status, answered),
+      // The page of an app learns how it ended, and nothing of the way there.
+      ...(app === undefined && toldSteps(row, status)),
       // Said only of a send that did all of it: any other gave no result.
       ...(answer !== undefined &&
         status.status === "done" &&

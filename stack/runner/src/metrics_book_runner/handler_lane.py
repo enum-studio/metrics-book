@@ -7,7 +7,7 @@ nothing it obeys: each call goes through the deployed files again, right before 
 
 import asyncio
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -63,9 +63,11 @@ def deliver_handler(
     send_id: str,
     action: Mapping[str, Any],
     credentials: Mapping[str, str],
+    stepped: Callable[[int], object],
 ) -> HandlerEnding:
     """Raises KeyError or ValueError before anything is sent, where a connection's
-    secret is missing: a run must not find that out between two calls."""
+    secret is missing: a run must not find that out between two calls. `stepped` keeps
+    each step the handler names, before its next call is made."""
     deadline = time.monotonic() + declared.limits.timeout_seconds
     operations = [declared.operation(*pair) for pair in declared.uses]
     secrets = {
@@ -150,4 +152,5 @@ def deliver_handler(
         ),
         deadline=deadline,
         clean=clean,
+        stepped=stepped,
     )

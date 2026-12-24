@@ -3491,6 +3491,13 @@ export const actionSend = pgTable(
      * was known then, and none is given afterwards.
      */
     rowNotInData: boolean("row_not_in_data").notNull().default(false),
+    /** The steps of the action's file as it was queued. Null where it names none. */
+    stepNames: text("step_names").array(),
+    /** How often the handler named each of them. */
+    stepCounts: integer("step_counts").array(),
+    /** The one it named last, by its place from 1, and the one before that. */
+    stepNow: integer("step_now"),
+    stepBefore: integer("step_before"),
     /**
      * What it did at the service, kept once it ended: the record it is read from
      * goes after a day. Null before that, and where nothing was left to read.
@@ -3545,6 +3552,10 @@ export const actionSend = pgTable(
     check(
       "action_send_effect_check",
       sql`${t.effect} is null or (${t.effect} in ('none','part','all','unknown') and ${t.status} in ('done','failed') and (${t.effect} <> 'all' or ${t.status} = 'done') and (${t.effect} <> 'none' or (${t.status} = 'failed' and ${t.reason} is distinct from 'sender_failed')))`,
+    ),
+    check(
+      "action_send_steps_check",
+      sql`(${t.stepNames} is null and ${t.stepCounts} is null and ${t.stepNow} is null and ${t.stepBefore} is null) or (${t.stepNames} is not null and ${t.stepCounts} is not null and cardinality(${t.stepNames}) between 1 and 20 and array_position(${t.stepNames}, null) is null and array_position(${t.stepNames}, '') is null and length(array_to_string(${t.stepNames}, '')) <= 1200 and cardinality(${t.stepCounts}) = cardinality(${t.stepNames}) and array_position(${t.stepCounts}, null) is null and 0 <= all(${t.stepCounts}) and 1000 >= all(${t.stepCounts}) and (${t.stepNow} is null or (${t.stepNow} >= 1 and ${t.stepNow} <= cardinality(${t.stepNames}))) and (${t.stepBefore} is null or (${t.stepNow} is not null and ${t.stepBefore} >= 1 and ${t.stepBefore} <= cardinality(${t.stepNames}))))`,
     ),
     uniqueIndex("action_send_press_idx")
       .on(t.requestedByKind, t.requestedBy, t.pressId)

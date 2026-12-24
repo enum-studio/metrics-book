@@ -1540,11 +1540,16 @@ export function createActionService({
         const { row } = prepared;
         // Only what the handler is given is kept with the send, never a name.
         const leaving = action.from_row === undefined ? undefined : row;
-        // What is counted, what was read of the row, and that there was none, is kept in
-        // the transaction that queues the send: no sender finds one without the other.
+        // What is counted, what was read of the row, that there was none, and the words of
+        // its steps are kept in the transaction that queues the send: no sender finds one
+        // without the other.
         const unnamed = row?.name?.not_in_data === true;
         let open =
-          dryRun || hold !== undefined || leaving !== undefined || unnamed;
+          dryRun ||
+          hold !== undefined ||
+          leaving !== undefined ||
+          unnamed ||
+          action.steps !== undefined;
         /** From here a send may be queued though nobody could tell the api. */
         let mayBeQueued = false;
         try {
@@ -1594,6 +1599,11 @@ export function createActionService({
               "select public.action_send_row_not_in_data($1)",
               [id],
             );
+          if (action.steps !== undefined)
+            await client.query("select public.action_send_steps_keep($1,$2)", [
+              id,
+              action.steps,
+            ]);
           if (!dryRun && open) {
             await hold?.settle(client, id);
             mayBeQueued = true;

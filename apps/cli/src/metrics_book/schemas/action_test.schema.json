@@ -129,6 +129,12 @@
               "required": ["operation"]
             }
           },
+          "steps": {
+            "description": "Every step the handler names, in its order. One named in a loop is listed each time.",
+            "type": "array",
+            "maxItems": 1000,
+            "items": { "type": "string", "minLength": 1 }
+          },
           "result": { "type": "object" },
           "fail": { "type": "string", "minLength": 1 }
         },
@@ -150,7 +156,7 @@
         },
         "else": {
           "propertyNames": {
-            "enum": ["outcome", "requests", "result", "fail"]
+            "enum": ["outcome", "requests", "steps", "result", "fail"]
           },
           "errorMessage": "by and rule belong to a test with outcome: refused",
           "suggestion": "{outcome: refused, by: policy}"

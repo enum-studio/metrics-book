@@ -91,11 +91,22 @@ class Action:
     # What our data said of the row at the press: read by the api and shown to the
     # person. None is an empty value, and a number is exact decimal text.
     row: Mapping[str, Any] = field(default_factory=_Row, repr=False)
+    _steps: tuple[str, ...] = field(default=(), repr=False)
 
     def __getattr__(self, name: str) -> NoReturn:
         if name in _UNBUILT_ON_ACTION:
             raise _unbuilt(f"action.{name}", _UNBUILT_ON_ACTION[name])
         raise AttributeError(f"'Action' object has no attribute '{name}'")
+
+    def step(self, name: str) -> None:
+        """What the run is on now, by a name under `steps` in the action's file. Its
+        place in that list is all that leaves this process."""
+        if name not in self._steps:
+            raise HandlerError(
+                f"The action's file lists no step {name!r}. Under steps it has: "
+                f"{', '.join(self._steps) or 'nothing'}"
+            )
+        write_blocking(_OUT, {"type": "step", "step": self._steps.index(name) + 1})
 
     def done(self, **values: Any) -> _Ending:
         return _Ending({"type": "done", "values": values})
@@ -253,6 +264,7 @@ def _run(start: Mapping[str, Any]) -> Mapping[str, Any]:
         given["fields"],
         Person(person["id"], person["email"], tuple(person["roles"])),
         _Row(given.get("row", {})),
+        tuple(start["steps"]),
     )
     try:
         # The project's own reviewed code, in the process made for it.

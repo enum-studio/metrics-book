@@ -36,7 +36,6 @@ def field(**keys: Any) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("folder", "change", "said", "today"),
     [
-        ("actions", {"steps": ["Create"]}, "steps", "action.fail"),
         ("actions", {"saves": ["note"]}, "saves", "records"),
         ("actions", {"rows": 50}, "rows", "Each press is one row"),
         ("actions", field(options_from="list"), "options_from", "options"),

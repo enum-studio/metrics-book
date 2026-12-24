@@ -15,6 +15,7 @@ import {
   stillWithin,
 } from "./action-send-access.js";
 import { sendAnswer, sendDid, sendRun, sendStatus } from "./action-send.js";
+import { type KeptSteps, toldSteps } from "./action-steps.js";
 import { requireOAuthGrant } from "./admin-action.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
@@ -139,6 +140,7 @@ export const sentAnswer = z.object({
 export type SentAnswer = z.infer<typeof sentAnswer>;
 
 type Row = Parameters<typeof sendStatus>[0] &
+  KeptSteps &
   SendScope & {
     requested_by: string;
     requested_by_kind: "person" | "service_account";
@@ -363,8 +365,10 @@ export function createSentList({
   ): Promise<SentAnswer> {
     const after = cursor === undefined ? null : place(cursor);
     const { rows: found } = await pool.query<Row>(
-      `select l.*,(select s.row_not_in_data from public.action_send s where s.id=l.id) as row_not_in_data
-         from public.action_send_list($1,$2,$3,$4,$5,$6) l`,
+      `select l.*,k.* from public.action_send_list($1,$2,$3,$4,$5,$6) l
+         cross join lateral (select s.row_not_in_data,s.step_names,s.step_counts,s.step_now,s.step_before
+           from public.action_send s where s.id=l.id) k
+         order by l.requested_at desc,l.id desc`,
       [
         principal.id,
         principal.kind,
@@ -407,11 +411,16 @@ export function createSentList({
             : undefined;
         // What it did holds also where the person may no longer run it.
         const judged = sentAction(access.declared, connections, row);
+        const status = sendStatus(row, {
+          ...sendDid(judged, row.run, connections),
+          unnamed: typeof action === "string",
+        });
         return sentLine.parse({
-          ...sendStatus(row, {
-            ...sendDid(judged, row.run, connections),
-            unnamed: typeof action === "string",
-          }),
+          ...status,
+          // Also of their own send of an action that is another one now. The words are
+          // those of the file when they pressed, so nothing newer is told.
+          ...((opens || (row.own && action === CHANGED)) &&
+            toldSteps(row, status)),
           action: row.action,
           label: access.declared.get(row.action)?.label ?? inWords(row.action),
           on: row.entity_key === null ? null : onLine(name),
