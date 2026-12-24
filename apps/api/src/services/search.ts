@@ -605,7 +605,8 @@ export function createSearchService(deps: SearchDeps): SearchService {
           {
             query: input.query.trim(),
             limit,
-            capped: input.kinds === undefined,
+            // Only a search for blocks alone may be all blocks.
+            capped: input.kinds?.every((kind) => kind === "block") !== true,
             rank,
           },
         );

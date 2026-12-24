@@ -463,3 +463,25 @@ describe("a block's key", () => {
     expect(await keysFor(["admin"], "another_margin")).not.toBe(whole);
   });
 });
+
+describe("blocks among other kinds", () => {
+  it("are few, unless blocks are asked for alone", async () => {
+    const page = blockPage("sales/many", "Many", [
+      {
+        blocks: ["by week", "by month", "by year"].map((when) =>
+          block(fixture.sales, `Sales ${when}`, `How did we do ${when}?`),
+        ),
+      },
+    ]);
+    const found = async (kinds: ("block" | "metric")[]) => {
+      const { anchors } = await searching([page]).search(reader(["viewer"]), {
+        query: "sales",
+        kinds,
+      });
+      return anchors.filter(({ kind }) => kind === "block").length;
+    };
+    expect(await found(["block"])).toBe(3);
+    // The app's search names every kind, and two from one page are enough.
+    expect(await found(["block", "metric"])).toBe(2);
+  });
+});

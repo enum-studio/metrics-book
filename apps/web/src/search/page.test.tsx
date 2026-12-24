@@ -523,3 +523,35 @@ it("lists a report found by its purpose under Reports and opens its page", async
   // A question never matches a title exactly; its report is still an answer.
   expect(text()).not.toContain("No strong match");
 });
+
+it("lists a chart or table under On your pages, above reports, and opens its page at it", async () => {
+  await open({
+    ...answer,
+    truncated: false,
+    anchors: [
+      ...hits.filter(({ kind }) => kind === "report"),
+      {
+        kind: "block",
+        id: "block:sales/week/0.1-0123456789ab",
+        name: "Net sales by market",
+        score: 0.016,
+        summary: "Which market sells the most?",
+        opens: { split: "orders.country", key: "table.orders.channel.by" },
+        page: { path: "sales/week", title: "Weekly sales" },
+        aliases: [],
+        from_template: false,
+      },
+    ],
+  });
+  await tick();
+  expect(groups()[0]).toBe("On your pages1");
+  const link = [...document.querySelectorAll("main a")].find((each) =>
+    each.textContent.includes("Net sales by market"),
+  );
+  expect(link?.textContent).toContain("Weekly sales");
+  expect(link?.textContent).toContain("Which market sells the most?");
+  expect(link?.getAttribute("href")).toBe(
+    "/pages/sales/week?table.orders.channel.by=orders.country#block=0.1-0123456789ab",
+  );
+  expect(text()).not.toContain("No strong match");
+});

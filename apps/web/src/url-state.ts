@@ -43,7 +43,15 @@ export const USAGE_MEASURES = ["cpu", "memory", "disk", "queries"] as const;
 
 export type SearchState = {
   q: string;
-  type?: "name" | "report" | "metric" | "term" | "dataset" | "field" | "model";
+  type?:
+    | "name"
+    | "block"
+    | "report"
+    | "metric"
+    | "term"
+    | "dataset"
+    | "field"
+    | "model";
 };
 export const MODEL_VIEWS = [
   "documentation",
@@ -200,7 +208,16 @@ export const secretsSearch = (search: Input<SecretsState>): SecretsState =>
 
 export const searchSearch = (search: Input<SearchState>): SearchState => {
   const type = (
-    ["name", "report", "metric", "term", "dataset", "field", "model"] as const
+    [
+      "name",
+      "block",
+      "report",
+      "metric",
+      "term",
+      "dataset",
+      "field",
+      "model",
+    ] as const
   ).find((type) => type === search.type);
   return { q: text(search.q) ?? "", ...(type === undefined ? {} : { type }) };
 };
