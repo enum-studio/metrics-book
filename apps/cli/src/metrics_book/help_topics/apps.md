@@ -154,6 +154,9 @@ An app may write through its own API. For a write that spends money, cannot be u
 auditor will ask about, declare an operation and an action on it. Metrics Book then asks the
 person, records it, and sends the app one signed request.
 
+Metrics Book records who opened an app, with which permissions, and every action
+that passes through it. What the app does itself is in its own log, not here.
+
 ```yaml
 # apps/purchasing.yml
 operations:

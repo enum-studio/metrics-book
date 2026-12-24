@@ -306,6 +306,9 @@ export function PausesList({ query }: { query: UseQueryResult<Pauses> }) {
       {apps.length > 0 && (
         <section className="flex min-w-0 flex-col gap-2.5">
           <h2 className="section-title">Your own apps</h2>
+          <p className="text-meta text-ink-secondary">
+            What a person does inside an app is in the app's own log, not here.
+          </p>
           <DataTable
             label="Your own apps"
             head={["App", "What people can do there", "Who", ...last]}

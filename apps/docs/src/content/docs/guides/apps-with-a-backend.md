@@ -73,6 +73,8 @@ When somebody gains a sensitive permission, by an assignment, a team's group, a 
 
 A person who holds none of an app's permissions cannot open it. [Access policies](/docs/guides/access-policies/) decide this in Cerbos, with the policies `app.yaml`, `app_permission.yaml` and `app_service.yaml`.
 
+Metrics Book records who opened an app, with which permissions, and every action that passes through it. What the app does itself, and what a person does inside it, is in the app's own log, not in Metrics Book's.
+
 Roles are not always fine enough, such as when only one desk may approve. Give the permission a policy of your own with `policy: own_desk`, in `access/policies/actions/own_desk.yaml`. It is asked on top of the roles, so it can only narrow who holds the permission. It reads the person, the values assigned to them and the app. Your app's backend decides for each object, such as whether this buyer may approve this order. `mb access policies new own_desk` writes a start, and `mb check` asks for a test that allows and one that refuses. While the file is missing, nobody holds the permission. `mb help apps` shows the file.
 
 ## Show it in the sidebar
