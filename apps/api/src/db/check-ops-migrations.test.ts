@@ -283,7 +283,7 @@ it("checks compact access expression indexes against real Postgres", () => {
   const result = script("--check");
   expect(result.status, result.stdout + result.stderr).toBe(0);
   expect(result.stdout).toContain(
-    "Checked snapshots 0017 to 156, migrations through 156",
+    "Checked snapshots 0017 to 157, migrations through 157",
   );
 }, 120_000);
 
