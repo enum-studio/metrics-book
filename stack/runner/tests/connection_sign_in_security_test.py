@@ -9,6 +9,7 @@ import base64
 import inspect
 import io
 import json
+import re
 import ssl
 import subprocess
 import threading
@@ -647,8 +648,9 @@ def test_the_child_counts_from_its_start_to_before_its_kill(
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(request)))
     action_lane.main()
     # The two numbers are one: when the worker's changes, so must the child's.
-    kill = f"timeout={action_lane._CHILD_SECONDS} + handler_seconds,"
-    assert kill in inspect.getsource(sync_worker.run_action)
+    source = inspect.getsource(sync_worker.run_action)
+    (kill,) = re.findall(r"wait_for_sender\(child, .*, (.+)\)", source)
+    assert kill == f"{action_lane._CHILD_SECONDS} + handler_seconds"
     margin = action_lane._CHILD_SECONDS - seen[0]
     assert margin >= action_lane._MARGIN_SECONDS >= 3
     assert seen[0] > sync_sender._SEND_SECONDS + 5
