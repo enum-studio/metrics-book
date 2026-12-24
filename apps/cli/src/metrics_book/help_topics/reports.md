@@ -133,7 +133,7 @@ page (`report.unknown_page`).
   what goes.
   The script gets an error when they cancel. Set `confirm: true` on an action
   whose mistake costs something.
-- A call of an action on a connection or a handler is one press, which the
+- A call of an action on a connection, a handler or an app is one press, which the
   server sends once. After a call whose answer was lost, the same call again,
   before the page is reloaded, answers with the first send.
 - A write to a record has no press. The same call again writes a second record

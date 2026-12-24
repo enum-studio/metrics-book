@@ -170,7 +170,7 @@ accepts is checked and not run.
 
 ## Left for a later step
 
-`mb apps try` and `preview`, and an app that trades the token for a session of its own.
+`mb apps preview`, and an app that trades the token for a session of its own.
 `@metrics-book/app` is not on npm until a maintainer publishes it once and sets
 `NPM_PUBLISH_APP` ([release](release.md)).
 
