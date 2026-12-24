@@ -236,24 +236,42 @@ async function columnMayLeave(
 }
 
 /**
+ * The tags a column may carry and still start a field of this action: those an
+ * app's operation lists under `unmask`. An action with a handler takes them from
+ * its own `unmask`, which no action has yet, so it is none. Undefined for an
+ * action whose fields start from no row.
+ */
+function fillTags(
+  action: Pick<CatalogAction, "target" | "starts_from"> & {
+    unmask?: readonly string[] | undefined;
+  },
+): readonly string[] | undefined {
+  const { target } = action;
+  if ("app" in target) return target.unmask ?? [];
+  if (!("handler" in target) || action.starts_from === "nothing")
+    return undefined;
+  return action.unmask ?? [];
+}
+
+/**
  * The sections with a table's `fill` holding only the fields whose column may
- * leave for the app of its action: every tag it carries now is under the
- * operation's `unmask`, and this person sees it in the clear. A field left out
- * opens empty. An action not offered here, and a check that fails, keep none.
+ * leave through its action: every tag it carries now is among `fillTags`, and
+ * this person sees it in the clear. A field left out opens empty. An action not
+ * offered here, and a check that fails, keep none.
  */
 export async function heldFill(
   deps: RowDeps,
   principal: Principal,
-  actions: readonly Pick<CatalogAction, "name" | "target">[],
+  actions: readonly Pick<CatalogAction, "name" | "target" | "starts_from">[],
   sections: Sections,
 ): Promise<Sections> {
   const fillOf = async (table: TableInputs) =>
     Object.fromEntries(
       await Promise.all(
         Object.entries(table.fill ?? {}).map(async ([action, fields]) => {
-          const target = actions.find(({ name }) => name === action)?.target;
-          if (target === undefined || !("app" in target))
-            return [action, {}] as const;
+          const offered = actions.find(({ name }) => name === action);
+          const unmask = offered && fillTags(offered);
+          if (unmask === undefined) return [action, {}] as const;
           const kept = await Promise.all(
             Object.entries(fields).map(async ([field, ref]) => {
               const may = await columnMayLeave(
@@ -261,10 +279,10 @@ export async function heldFill(
                 principal,
                 table,
                 ref,
-                target.unmask ?? [],
+                unmask,
               ).catch((error: unknown) => {
-                deps.logger?.warn("what a row hands an app is not checked", {
-                  app: target.app,
+                deps.logger?.warn("what a row hands an action is not checked", {
+                  action,
                   error: error instanceof Error ? error.message : "failed",
                 });
                 return false;

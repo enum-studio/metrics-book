@@ -468,6 +468,15 @@ describe("a column an action's fields start from", () => {
   const COLUMN = "dbt_column:purchase_orders.note";
   const fields = { comment: NOTE, amount: "order_value" };
   const both = { approve_order: fields, approve_tagged: fields };
+  /** The same two fields on an action with a handler, which names no tags. */
+  const handled: CatalogAction = {
+    ...connected,
+    name: "hold_order",
+    target: { connection: "crm", handler: "hold_order" },
+  };
+  // One that sends a single operation has no fill, whatever the file says.
+  const written = { ...both, hold_order: fields, send_task: fields };
+  const untagged = { ...both, hold_order: fields, send_task: {} };
   let served: Awaited<ReturnType<typeof serveFlaggedRun>>;
 
   const service = () =>
@@ -495,8 +504,13 @@ describe("a column an action's fields start from", () => {
                         NOTE,
                         { metric: "order_value", dataset: "sales" },
                       ],
-                      actions: [approve.name, unmasked.name],
-                      fill: both,
+                      actions: [
+                        approve.name,
+                        unmasked.name,
+                        handled.name,
+                        connected.name,
+                      ],
+                      fill: written,
                     },
                   },
                 ],
@@ -504,7 +518,7 @@ describe("a column an action's fields start from", () => {
             ],
           },
         ],
-        actions,
+        actions: [...actions, handled],
         connections,
         record_types: [],
         alert_rules: [],
@@ -589,7 +603,7 @@ describe("a column an action's fields start from", () => {
   afterAll(() => served.drop());
 
   it("stays in the page answer while it carries no tag", async () => {
-    expect(await filled()).toEqual(both);
+    expect(await filled()).toEqual(untagged);
   });
 
   it.each([
@@ -602,10 +616,15 @@ describe("a column an action's fields start from", () => {
       expect(await filled()).toEqual({
         approve_order: left,
         approve_tagged: left,
+        hold_order: left,
+        send_task: {},
       });
+      // A handler's action has no list of tags, whatever this person may see.
       expect(await filled("pii_reader")).toEqual({
         approve_order: left,
         approve_tagged: fields,
+        hold_order: left,
+        send_task: {},
       });
     },
   );
@@ -616,6 +635,8 @@ describe("a column an action's fields start from", () => {
     expect(await filled("pii_reader")).toEqual({
       approve_order: {},
       approve_tagged: { comment: NOTE },
+      hold_order: {},
+      send_task: {},
     });
   });
 });
