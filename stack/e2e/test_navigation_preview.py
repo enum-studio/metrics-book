@@ -19,9 +19,13 @@ from typing import Any
 import pytest
 import yaml
 from bootstrap_prepare import prepare
-from e2e_support import MB, E2eStack, local, running_stack
+from e2e_support import CORE_ROOT, MB, E2eStack, local, running_stack
 
+from metrics_book.dev.process import CaptureTooLargeError, SubprocessExecutor
+from metrics_book.dev.stack import jobs_copier
+from metrics_book.dev.workspace import locate
 from metrics_book.kit.nav_render import WIDE
+from metrics_book.kit.preview import PNG_MAX_BYTES
 from metrics_book.kit.render import SIZE_NAMES, WAIT_SECONDS
 from metrics_book.output import codes
 
@@ -216,3 +220,59 @@ def test_a_drawing_that_throws_is_reported(project: Project) -> None:
     assert [each["code"] for each in document["refusals"]] == (
         [codes.NAV_FALLS_BACK] * len(wanted)
     ), told(document)
+
+
+def test_a_planted_file_reaches_this_host_neither_as_a_link_nor_over_its_limit(
+    project: Project,
+) -> None:
+    """With a real docker compose cp: what a jobs container could put in place
+    of a result is read from a stream and never made on this host."""
+    first = project.preview("1280x800")
+    linked, large = (png["file"] for png in first["pngs"][:2])
+    host = project.running.root / first["folder"]
+
+    def in_jobs(program: str) -> None:
+        """Python in the jobs container, on the run's two shots, as the uid
+        that wrote them."""
+        project.running.compose(
+            *("exec", "-T", "--user", "1001:1000", "jobs", "python", "-I", "-c"),
+            program,
+            *(f"/data/kit-preview/nav/{name}" for name in (linked, large)),
+        )
+
+    def refused() -> list[tuple[str, str]]:
+        """The earlier run asked for again, which copies and shoots nothing."""
+        completed = subprocess.run(
+            [str(MB), "shell", "preview", "--request", first["request_id"], "--json"],
+            cwd=project.running.root,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=WAIT_SECONDS,
+        )
+        assert completed.returncode == 1, completed.stderr[-4000:]
+        assert not list(host.glob(".copy-*"))
+        found = json.loads(completed.stdout)["refusals"]
+        return [(each["code"], each["field"]) for each in found]
+
+    in_jobs(
+        "import os, sys; path = sys.argv[1]; os.rename(path, path + '.kept'); "
+        "os.symlink('/etc/hostname', path)"
+    )
+    assert refused() == [(codes.KIT_PREVIEW_SYMLINK, f"/data/kit-preview/nav/{linked}")]
+    assert not (host / linked).is_symlink() and not (host / linked).exists()
+    assert not (host / large).exists()
+
+    # The first shot as it was; the second far over the 5 MiB a PNG may be.
+    in_jobs(
+        "import os, sys; linked, large = sys.argv[1:]; "
+        "os.replace(linked + '.kept', linked); os.truncate(large, 64 * 1024 * 1024)"
+    )
+    assert refused() == [(codes.KIT_PREVIEW_FAILED, large)]
+    assert (host / linked).is_file()
+    assert not (host / large).exists()
+    # That refusal reads as any failed copy does: the real copy itself says it
+    # was cut off.
+    copy = jobs_copier(locate(project.running.root, CORE_ROOT), SubprocessExecutor())
+    with pytest.raises(CaptureTooLargeError):
+        copy(f"/data/kit-preview/nav/{large}", PNG_MAX_BYTES)

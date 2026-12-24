@@ -586,6 +586,7 @@ export default function PageScreen() {
   const picture =
     format === undefined && !waiting && me.data?.kind === "person"
       ? {
+          person: `${me.data.kind}:${me.data.id}`,
           path: page.data.path,
           ...(parameter !== null && { parameter: parameter.value }),
           filters: exportFilters,

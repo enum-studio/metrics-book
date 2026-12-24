@@ -11,15 +11,17 @@ owner). The render checks are not part of mb check.
 
 The job writes a volume of the dev stack, never the project, and nothing in it
 is trusted: only measurements.json and the PNGs it lists under the names the
-job gives are copied, each a regular file of bounded size, a link there or
-anywhere under the project's folder is refused, and measurements.json is read
-as data.
+job gives are copied. Each arrives as a tar stream read no further than its
+limit, and mb writes the file itself, only for one regular member of that
+name. A link at the file's own name, or anywhere under the project's folder,
+is refused, and measurements.json is read as data.
 """
 
+import io
 import json
 import os
 import re
-import stat
+import tarfile
 import tempfile
 from collections.abc import Callable, Sequence
 from contextlib import suppress
@@ -372,30 +374,47 @@ def _cleared(root: Path, folder: Path) -> None:
 
 
 def _copied(
-    copy: Callable[[str, Path], None],
+    copy: Callable[[str, int], bytes],
     root: Path,
     path: Path,
     staged: Path,
     most: int,
 ) -> None:
-    """One file of the job's folder into the project's. What arrives is
-    untrusted: only a regular file of at most most bytes is kept."""
-    arrived = staged / path.name
+    """One file of the job's folder into the project's. The tar stream that
+    arrives is untrusted: mb writes its content only when it holds one regular
+    member of the file's name and at most most bytes, and it never unpacks it,
+    so no link or folder is ever made here."""
     source = f"{JOB_FOLDER}/{path.parent.name}/{path.name}"
+    content = None
     try:
-        copy(source, arrived)
-        found = arrived.lstat()
-    except (DevError, OSError):
-        found = None
-    if found is not None and stat.S_ISLNK(found.st_mode):
-        raise refuse(
-            codes.KIT_PREVIEW_SYMLINK,
-            "A preview copies only what the job wrote, never a link.",
-            field=source,
-            value="symlink",
-            suggestion="Run the preview again; the job replaces what it wrote.",
-        )
-    if found is None or not stat.S_ISREG(found.st_mode) or found.st_size > most:
+        with tarfile.open(fileobj=io.BytesIO(copy(source, most)), mode="r:") as sent:
+            members = sent.getmembers()
+            if len(members) == 1 and members[0].name == path.name:
+                (member,) = members
+                if member.issym() or member.islnk():
+                    raise refuse(
+                        codes.KIT_PREVIEW_SYMLINK,
+                        "A preview copies only what the job wrote, never a link.",
+                        field=source,
+                        value="symlink",
+                        suggestion="Run the preview again; "
+                        "the job replaces what it wrote.",
+                    )
+                regular = member.type in (tarfile.REGTYPE, tarfile.AREGTYPE)
+                if regular and member.size <= most:
+                    held = sent.extractfile(member)
+                    content = None if held is None else held.read()
+    except (
+        DevError,
+        OSError,
+        ValueError,
+        # A size no file has, or headers chained without end.
+        OverflowError,
+        RecursionError,
+        tarfile.TarError,
+    ):
+        content = None
+    if content is None:
         raise refuse(
             codes.KIT_PREVIEW_FAILED,
             "The kit_preview job wrote no measurements."
@@ -405,8 +424,12 @@ def _copied(
             value=source,
             suggestion="Read the step's code with `mb dev logs jobs --json`.",
         )
+    arrived = staged / path.name
+    descriptor = os.open(arrived, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "wb") as file:
+        os.fchmod(descriptor, 0o600)
+        file.write(content)
     unlinked(root, path)
-    arrived.chmod(0o600)
     arrived.replace(root / path)
 
 

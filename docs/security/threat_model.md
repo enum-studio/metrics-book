@@ -667,7 +667,16 @@ file and grants no read or write operation.
   sends, says nothing and carries no data. The boot script's early read is
   heard as it is adopted, and the page definition a person's HTML carries
   names its reader in the block (`reader`, `apps/api/src/spa/spa.ts`),
-  heard before it is drawn. Tests:
+  heard before it is drawn. A page's Export menu holds its wait, file or
+  refusal for one person (`apps/web/src/pages/export-menu.tsx`): the one on
+  screen when it was asked for. An export answer read for anyone else, or a
+  file or job that names nobody, is neither offered nor saved, and what is
+  held goes when a later answer in the tab names another person or the
+  signed-in account changes. A block's picture is made the same way
+  (`apps/web/src/pages/blocks/block-image.tsx`): each of its answers must be
+  read for the person the page is drawn for, or nothing is saved. Tests:
+  `apps/web/src/pages/export-menu-context.test.tsx`,
+  `apps/web/src/pages/blocks/download-menu.test.tsx`,
   `apps/web/src/pages/last-view_security_test.ts`,
   `apps/api/src/auth/impersonation_security_test.ts`.
   Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of
@@ -7893,16 +7902,21 @@ guard in Phase 7.
   is refused rather than truncated, and nothing goes to Postgres. No
   container mounts the project's `.metrics_book/state/kit-preview/` or
   writes it. The render child writes nothing in the volume.
-  **What `mb` takes out of it** is untrusted. After the job, `mb` copies with
-  `docker compose cp`, one file at a time and no link followed:
+  **What `mb` takes out of it** is untrusted. After the job, `mb` asks
+  `docker compose cp` for one file at a time as a tar stream on its stdout:
   `measurements.json`, then the PNGs it lists whose names match the job's
-  own pattern, at most 24. Each arrives in a folder of the command's own and
-  is moved into place only if it is a regular file within its limit (16 MiB
-  for the measurements, 5 MiB for a PNG); the limit is read after the copy,
-  so it bounds what is kept, not what Docker writes first. A link is refused
-  (`kit.preview.symlink`), as is one anywhere under
-  `.metrics_book/state/kit-preview`, and `measurements.json` is read without
-  following one, as data. `mb` removes the target's earlier shots before the
+  own pattern, at most 24. Docker creates nothing on the host. `mb` reads no
+  more than the file's limit (16 MiB for the measurements, 5 MiB for a PNG)
+  and 64 KiB for tar's own blocks, and stops the command at the first byte
+  over. It never unpacks the stream: it writes a file itself, mode 0600, only
+  when the stream holds one regular member of the expected name within the
+  limit, so no link or folder is made on the host. A link at the file's own
+  name is refused (`kit.preview.symlink`). Docker does follow a link at a
+  folder on the way there, inside the container's own filesystem, so what
+  arrives may be another file of that name from the jobs container. A link
+  anywhere under `.metrics_book/state/kit-preview` on the host is refused
+  too, and `measurements.json` is read without following one, as data.
+  `mb` removes the target's earlier shots before the
   job runs, keeps the folders 0700 and the files 0600, and refuses a folder
   it cannot write (`kit.preview.failed`), such as one a dev stack of an
   earlier version left owned by root. The sizes are a fixed

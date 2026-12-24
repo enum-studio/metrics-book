@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   type ReactNode,
@@ -18,7 +18,9 @@ import {
   FileDown,
   X,
 } from "lucide-react";
+import { accountQueryReference } from "../api/account-reference";
 import { api, read } from "../api/client";
+import { ANSWERED_FOR_HEADER, onReader } from "../api/reader";
 import { Popover } from "../shell/popover";
 import { Refused } from "../admin/ui";
 import type { Theme } from "../shell/theme";
@@ -61,6 +63,26 @@ export async function exportResult(
   if (pending.status !== "pending" && pending.status !== "running")
     throw new Error("The export returned an invalid status.");
   return { kind: "pending", id: pending.export_id };
+}
+
+/** The person in `kind:id:access_version`: a new access version is the same one. */
+const personOf = (reader: string) => reader.split(":", 2).join(":");
+
+/**
+ * Whom an export answer was read for. Throws for anyone but `person`, and for
+ * a file or a job that names nobody, as an open app does (apps/calls.ts,
+ * `answeredFor`). A refusal that names nobody stands.
+ */
+export function readFor(answer: Response, person: string | undefined) {
+  const reader = answer.headers.get(ANSWERED_FOR_HEADER);
+  const named = reader === null ? undefined : personOf(reader);
+  if (
+    named === undefined ? answer.ok : person !== undefined && named !== person
+  )
+    throw new Error(
+      "The export was not read for the person on this screen. Reload the page.",
+    );
+  return named;
 }
 
 function Download({
@@ -108,10 +130,21 @@ type Asked = {
 };
 type ExportMenuProps = Asked & { present: () => void };
 
-/** The export asked for: its file or refusal, held until what it was made of changes. */
+/**
+ * The export asked for: its file or refusal, held until what it was made of
+ * changes, or the browser is another person's.
+ */
 function useExportJob({ signedIn, page, filters, theme }: Asked) {
+  const client = useQueryClient();
+  // From the cache only: the page asks for the account.
+  const { data: account } = useQuery({
+    ...accountQueryReference,
+    enabled: false,
+  });
+  const person = account && `${account.kind}:${account.id}`;
   const context = JSON.stringify([
     signedIn,
+    person,
     page.path,
     page.parameter?.value,
     theme,
@@ -120,9 +153,11 @@ function useExportJob({ signedIn, page, filters, theme }: Asked) {
   const request = useMutation({
     mutationFn: async ({
       chosen,
+      person,
     }: {
       chosen: DownloadFormat;
       context: string;
+      person: string | undefined;
     }) => {
       const answer = await api.POST("/api/v1/pages/{path}/export", {
         params: { path: { path: page.path } },
@@ -136,10 +171,12 @@ function useExportJob({ signedIn, page, filters, theme }: Asked) {
         },
         parseAs: "blob",
       });
-      return exportResult(
+      const named = readFor(answer.response, person);
+      const result = await exportResult(
         await read(Promise.resolve(answer)),
         answer.response.status,
       );
+      return { ...result, person: named };
     },
   });
   const mine = request.variables?.context === context;
@@ -149,6 +186,21 @@ function useExportJob({ signedIn, page, filters, theme }: Asked) {
   useLayoutEffect(() => {
     if (stale) reset();
   }, [stale, reset]);
+  // Whom the export is held for: the person on screen when it was asked, or
+  // else whom its first answer named.
+  const heldFor = request.variables?.person ?? request.data?.person;
+  // An answer for another person, anywhere in the tab: the browser has changed
+  // hands, so what is held goes and the account is asked again.
+  useLayoutEffect(() => {
+    if (heldFor === undefined) return;
+    return onReader((reader) => {
+      if (personOf(reader) === heldFor) return;
+      reset();
+      void client.invalidateQueries({
+        queryKey: accountQueryReference.queryKey,
+      });
+    });
+  }, [heldFor, reset, client]);
   const id =
     mine && request.data?.kind === "pending" ? request.data.id : undefined;
   const poll = useQuery<ExportResult>({
@@ -169,6 +221,7 @@ function useExportJob({ signedIn, page, filters, theme }: Asked) {
         parseAs: "blob",
         signal,
       });
+      readFor(answer.response, heldFor);
       return exportResult(
         await read(Promise.resolve(answer)),
         answer.response.status,
@@ -193,7 +246,7 @@ function useExportJob({ signedIn, page, filters, theme }: Asked) {
       (request.isPending ||
         (id !== undefined && result?.kind !== "file" && error === null)),
     start: (chosen: DownloadFormat) => {
-      mutate({ chosen, context });
+      mutate({ chosen, context, person });
     },
     /** Takes a refusal or a ready file off the screen. */
     dismiss: reset,
