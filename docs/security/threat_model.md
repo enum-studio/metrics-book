@@ -15537,6 +15537,11 @@ Residual risks:
   and set the password, and then act as them. The owner and the audit are then told the wrong
   name for the change. The link itself is in the audit under the name of who issued it, and the other
   administrator's own password stops working.
+- Where a project's rules can suppress a role's permission (a `policy:` that reads an assigned
+  value, or a deny rule on a role), an administrator can build that exception: hold everyone
+  back with a rule, give themselves and another administrator the role, then revoke the rule.
+  Every step is audited and the owner is told of the gain. The shipped policies alone have no
+  such rule.
 - A change that only takes away passes where every other administrator would gain a sensitive
   permission by it too. It is recorded and told.
 - Which roles give a permission is read, not proven. What the reading misses is in

@@ -264,8 +264,11 @@ invitation are caught as a direct assignment is.
   neither. An account whose sign-in provider was taken out of the project still counts until it is
   suspended or loses `admin`.
 - **What it does not stop.** An administrator can suspend the others and then give it to
-  themselves, or join a group at the identity provider that a rule already names. Neither is
-  silent: both are recorded and told.
+  themselves, or join a group at the identity provider that a rule already names. Where a
+  project's rules can take a role's permission away, they can also hold everyone back with a
+  rule, give themselves and another administrator the role, and revoke the rule: that revoke
+  gives to every administrator, so it passes. None of these is silent: all are recorded and
+  the owner is told.
 - **Before the change,** `POST /api/v1/admin/access/changes/preview` and `--preview` on the commands of
   `mb access` say who gains and loses which roles, what each person can then do in the apps,
   sensitive ones first, who is told, and whether it would be refused and who could do it.
