@@ -186,6 +186,8 @@ export type Decision = {
   outputs: unknown[];
   /** The rule each output is of, as Cerbos names it: `<policy>#<rule>`. */
   sources?: string[];
+  /** The thing's own answer was yes, and the ceiling on assistants said no. */
+  byAssistantCeiling?: true;
 };
 
 /** A decision is one local round trip; a Cerbos that takes longer is as good as down. */
@@ -629,7 +631,7 @@ export function createAuthorizer(
         .every((each) => each) &&
       allowed
     )
-      return { allowed: false, outputs: [] };
+      return { allowed: false, outputs: [], byAssistantCeiling: true };
     // An output whose expression failed says nothing about the allow.
     const outputs = (result?.outputs ?? []).filter(
       (each) => each.action === action && each.error === undefined,

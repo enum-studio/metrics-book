@@ -55,7 +55,13 @@ export type Submitted = {
 
 /** Which question said no. */
 export type RefusedBy =
-  "role" | "field" | "within" | "row" | "missing_value" | "policy";
+  | "role"
+  | "field"
+  | "within"
+  | "row"
+  | "missing_value"
+  | "policy"
+  | "assistant";
 
 /** A no: what the caller is told, and why. */
 export type Refused = {
@@ -276,6 +282,20 @@ const policyRefusal = (
     },
   );
 
+/** The action's own policy said yes: what refuses is the ceiling on assistants. */
+const ceilingRefusal = () =>
+  new ServiceError(
+    403,
+    "actions.refused",
+    "Assistants may not do this here.",
+    undefined,
+    {
+      field: "body",
+      rule: "access/policies/assistant.yaml, the ceiling on what an assistant may do",
+      suggestion: "Do it yourself in the web app.",
+    },
+  );
+
 /** Is it theirs to run, what they typed theirs to type, and the row theirs to see? */
 export async function admit<Typed extends Asked, Stop = never>(
   press: Press,
@@ -436,6 +456,13 @@ export async function submit(
         refused: policyRefusal(action, policy, null),
         reason: "unit_missing",
         by: "missing_value",
+        submitted,
+      };
+    if (decision.byAssistantCeiling)
+      return {
+        refused: ceilingRefusal(),
+        reason: "assistant_not_allowed",
+        by: "assistant",
         submitted,
       };
     const rule = refusalRule(decision);

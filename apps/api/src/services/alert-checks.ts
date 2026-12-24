@@ -1,6 +1,8 @@
 import {
+  fieldsTaken,
   hiddenFromAssistant,
   isAssistant,
+  tagsTaken,
   type AssistantAlertDeps,
 } from "./assistant-alerts.js";
 import { maskedAlertFields } from "./alert-field-access.js";
@@ -389,7 +391,11 @@ export function createNotifications(
       principal,
       told.map(({ metric }) => metric),
     );
-    const tags = await maskedNow(deps.authorizer, principal, told);
+    // Only what the ceiling takes: a tag masked for the person too is told of
+    // as to them, with its values withheld.
+    const tags = await tagsTaken(deps.authorizer, principal, [
+      ...new Set(told.flatMap((item) => item.unmasked_tags)),
+    ]);
     const { rows: filtered } = await pool.query<{
       name: string;
       filters: { field: string }[];
@@ -398,7 +404,7 @@ export function createNotifications(
        union all select 'team_'||replace(id::text,'-',''),filters from team_alert_rule where jsonb_array_length(coalesce(filters,'[]'::jsonb))>0`,
       [principal.id],
     );
-    const masked = await maskedAlertFields(
+    const masked = await fieldsTaken(
       { pool: assistant.pool, authorizer: deps.authorizer },
       principal,
       filtered.flatMap(({ filters }) => filters.map(({ field }) => field)),
@@ -412,6 +418,14 @@ export function createNotifications(
       all: false,
     };
   }
+  /** Whether anything is left out at all. */
+  const keeps = ({
+    metrics,
+    rules,
+    tags,
+    all,
+  }: Awaited<ReturnType<typeof keptFrom>>) =>
+    all || metrics.length + rules.length + tags.length > 0;
   /** The condition on `notification` for `keptFrom`, whose values start at $`at`. */
   const notKept = (at: number) =>
     ` and not coalesce(metric=any($${String(at)}::text[]),false) and not coalesce(rule=any($${String(at + 1)}::text[]),false) and not coalesce(unmasked_tags && $${String(at + 2)}::text[],false) and not ($${String(at + 3)}::boolean and kind in ('alert','delivery'))`;
@@ -863,19 +877,49 @@ export function createNotifications(
     },
     async readAll(principal: Principal, requestId: string) {
       person(principal, true);
+      const kept = await keptFrom(principal);
+      const values = [principal.id, requestId, principal.via, principal.roles];
+      // What an assistant is not told of stays unread, so where there is some,
+      // each of the rest is marked by itself.
+      const each = keeps(kept);
       const { rows } = await pool
-        .query<{ read: boolean }>(
-          "select notification_read($1,null,$2,$3,$4) as read",
-          [principal.id, requestId, principal.via, principal.roles],
+        .query<{ read: boolean; marked: number }>(
+          each
+            ? `select coalesce(bool_and(notification_read($1,id,$2,$3,$4)),true) as read,count(*)::int as marked from notification where recipient_user_id=$1 and read_at is null${notKept(5)}`
+            : "select notification_read($1,null,$2,$3,$4) as read",
+          each ? [...values, ...keptValues(kept)] : values,
         )
         .catch((cause: unknown) => {
           throw unavailable(cause);
         });
       if (!rows[0]?.read) throw unavailable();
+      // With none left to mark, nothing else puts the request on record.
+      if (each && rows[0].marked === 0)
+        await deps.audit
+          .record({
+            principal,
+            requestId,
+            resource: { kind: "notifications", id: principal.id },
+            action: "read_all",
+            decision: "allow",
+            status: "ok",
+          })
+          .catch((cause: unknown) => {
+            throw unavailable(cause);
+          });
       return { read: true };
     },
     async read(principal: Principal, id: string, requestId: string) {
       person(principal, true);
+      // One left out of an assistant's inbox is not there for it to mark.
+      const kept = await keptFrom(principal);
+      if (keeps(kept)) {
+        const { rows: told } = await pool.query(
+          `select 1 from notification where id=$2 and recipient_user_id=$1${notKept(3)}`,
+          [principal.id, id, ...keptValues(kept)],
+        );
+        if (told.length === 0) throw notFound("not_found");
+      }
       const { rows } = await pool.query<{ read: boolean }>(
         "select notification_read($1,$2,$3,$4,$5) as read",
         [principal.id, id, requestId, principal.via, principal.roles],
@@ -931,6 +975,8 @@ export function createAlertChecks(deps: {
   ui: Ui;
   /** The project's first day of the week, where a limit of messages a week starts over. */
   weekStarts?: string;
+  /** Says whether a test by an assistant may tell of a rule's metric. */
+  queries?: AssistantAlertDeps["queries"];
   now?: () => Date;
 }) {
   type Notice = {
@@ -1667,6 +1713,20 @@ export function createAlertChecks(deps: {
             );
           const rule = deps.rules.find((rule) => rule.name === name);
           if (!rule) throw notFound("not_found");
+          // As GET /alerts: an assistant is not told of a rule on a metric the
+          // ceiling takes from it, and reads none of its values here.
+          const watched = `${rule.metric.dataset}.${rule.metric.metric}`;
+          const hidden = await hiddenFromAssistant(
+            {
+              pool: deps.pool,
+              authorizer: deps.authorizer,
+              datasets: deps.datasets,
+              queries: deps.queries,
+            },
+            principal,
+            [watched],
+          );
+          if (hidden.has(watched)) throw notFound("not_found");
           const resolved = await recipients(requestId);
           const result = await evaluate(
             rule,

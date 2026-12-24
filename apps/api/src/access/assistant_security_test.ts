@@ -268,6 +268,7 @@ it.each(ways)("asks twice for an assistant: $name", async ({ ask }) => {
   expect(second).toHaveLength(things.length);
   for (const each of second)
     expect(Object.keys(each.attr).sort()).toEqual([
+      "action",
       "app",
       "client",
       "does",
@@ -438,6 +439,7 @@ it("says why not in no word of the rules that allowed the person", async () => {
   expect(await authorizer.decide?.(assistant, "query", sales)).toEqual({
     allowed: false,
     outputs: [],
+    byAssistantCeiling: true,
   });
 });
 
@@ -511,6 +513,7 @@ it("says what is asked: all of it always, and never a name a client chose", () =
       attr: {
         kind: "dataset",
         name: "sales",
+        action: "",
         app: "",
         does: "",
         tags: ["domain:sales"],
@@ -543,6 +546,44 @@ it("says what is asked: all of it always, and never a name a client chose", () =
     resource: { attr: { app: "purchasing", name: "purchasing.approve" } },
     action: "ask",
   });
+});
+
+it("keeps the thing's own kind and name beside the action that asks", () => {
+  const told = (resource: AccessResource, action: string) =>
+    ceilingQuestion({ client: "" }, resource, action).resource;
+  const asking = {
+    action: { name: "remove_order", app: "purchasing" },
+    does: "delete" as const,
+  };
+  expect(
+    told({ kind: "record_type", id: "note", attr: {}, asking }, "write"),
+  ).toMatchObject({
+    id: "record_type:note:write:for:remove_order",
+    attr: {
+      kind: "record_type",
+      name: "note",
+      action: "remove_order",
+      app: "purchasing",
+      does: "delete",
+    },
+  });
+  const permission = {
+    id: "purchasing.remove",
+    attr: { app: "purchasing", permission: "remove", writes: true },
+  };
+  for (const kind of ["app_permission", "action"] as const)
+    expect(told({ kind, ...permission, asking }, "hold").attr).toMatchObject({
+      kind,
+      name: "purchasing.remove",
+      action: "remove_order",
+    });
+  // A permission's own policy is asked as an action, and no action asks here.
+  expect(told({ kind: "action", ...permission }, "submit").attr.action).toBe(
+    "",
+  );
+  expect(
+    told({ kind: "action", id: "remove_order", attr: {} }, "run").attr.action,
+  ).toBe("remove_order");
 });
 
 it("takes what nobody has judged for a change", () => {
@@ -592,10 +633,9 @@ const DOES_DELETE = (asked: Asked): Answer =>
   asked.attr.does === "delete"
     ? "no"
     : "yes";
-const BY_NAME = (asked: Asked): Answer =>
-  asked.kind === "assistant" &&
-  asked.attr.kind === "action" &&
-  asked.attr.name === "drop_order"
+/** A rule on one action, as a project writes it. */
+const BY_ACTION = (asked: Asked): Answer =>
+  asked.kind === "assistant" && asked.attr.action === "drop_order"
     ? "no"
     : "yes";
 const drop = (
@@ -630,7 +670,7 @@ it.each([
 ])(
   "asks a delete on $target as a delete of that action, with no policy of its own",
   async ({ action, app }) => {
-    for (const rule of [DOES_DELETE, BY_NAME]) {
+    for (const rule of [DOES_DELETE, BY_ACTION]) {
       const { authorizer, trips } = await cerbos(rule);
       const runs = async (principal: Principal) =>
         (
@@ -644,13 +684,21 @@ it.each([
       expect(await runs(assistant)).toBe(false);
       const ceilings = trips.flat().filter(({ kind }) => kind === "assistant");
       expect(ceilings.length).toBeGreaterThan(0);
-      for (const { attr } of ceilings)
+      for (const { attr } of ceilings) {
         expect(attr).toMatchObject({
-          kind: "action",
-          name: "drop_order",
+          action: "drop_order",
           app,
           does: "delete",
         });
+        // The thing's own kind and name, which a rule about it reads.
+        expect(attr).toMatchObject(
+          attr.kind === "app_permission"
+            ? { name: "purchasing.remove" }
+            : attr.kind === "record_type"
+              ? { name: "note" }
+              : { kind: "action", name: "drop_order" },
+        );
+      }
       // The person's own half says nothing of it.
       for (const { kind, attr } of trips.flat())
         if (kind !== "assistant") expect(attr).not.toHaveProperty("asking");
@@ -682,7 +730,7 @@ it("asks a record's hide as a delete, pressed by an action or by none", async ()
   for (const { rule, action } of [
     { rule: DOES_DELETE, action: undefined },
     { rule: DOES_DELETE, action: onRecord },
-    { rule: BY_NAME, action: onRecord },
+    { rule: BY_ACTION, action: onRecord },
   ]) {
     const { authorizer, trips } = await cerbos(rule);
     const { store, decided } = records(authorizer);
@@ -693,17 +741,74 @@ it("asks a record's hide as a delete, pressed by an action or by none", async ()
     expect(decided).toEqual(["allow", "deny"]);
     expect(
       trips.flat().find(({ kind }) => kind === "assistant")?.attr,
-    ).toMatchObject(
-      action === undefined
-        ? { kind: "record_type", name: "note", does: "delete" }
-        : { kind: "action", name: "drop_order", does: "delete" },
-    );
+    ).toMatchObject({
+      kind: "record_type",
+      name: "note",
+      action: action === undefined ? "" : "drop_order",
+      does: "delete",
+    });
   }
+});
+
+const named = (kind: string, name: string) => (asked: Asked) =>
+  asked.kind === "assistant" &&
+  asked.attr.kind === kind &&
+  asked.attr.name === name
+    ? "no"
+    : "yes";
+
+it("holds a rule on a record type's name where an action writes it", async () => {
+  const { authorizer } = await cerbos(named("record_type", "note"));
+  const { store, decided } = records(authorizer);
+  const hide = (who: Principal) =>
+    store.hideRecord(who, "q", "note", "r", false, undefined, onRecord);
+  await hide(person());
+  await expect(hide(assistant)).rejects.toMatchObject({ code: "forbidden" });
+  expect(decided).toEqual(["allow", "deny"]);
+});
+
+it("holds a rule on an app permission's name where an action asks it", async () => {
+  const { authorizer } = await cerbos(
+    named("app_permission", "purchasing.remove"),
+  );
+  const runs = async (principal: Principal) =>
+    (
+      await mayRun(
+        { principal, action: onApp, does: "delete" },
+        { datasets: () => Promise.resolve([]) },
+        authorizer,
+      )
+    ).run;
+  expect(await runs(person())).toBe(true);
+  expect(await runs(assistant)).toBe(false);
+});
+
+it("says when only the ceiling refused a whole question", async () => {
+  const question: Question = {
+    principal: {
+      id: "u-1",
+      roles: ["viewer"],
+      attr: { principal_kind: "person" },
+    },
+    resource: sales,
+    action: "query",
+    asked_by: assistant,
+  };
+  const decided = async (decide: (asked: Asked) => Answer) =>
+    (await cerbos(decide)).authorizer.ask?.(question);
+  expect(await decided(below("no"))).toMatchObject({
+    allowed: false,
+    byAssistantCeiling: true,
+  });
+  // Where the thing's own policy says no, the refusal is that policy's.
+  const own = await decided(() => "no");
+  expect(own?.allowed).toBe(false);
+  expect(own).not.toHaveProperty("byAssistantCeiling");
 });
 
 it("asks a list of buttons about each action, where two share a permission", async () => {
   const keep = { ...onApp, name: "keep_order" };
-  const { authorizer } = await cerbos(BY_NAME);
+  const { authorizer } = await cerbos(BY_ACTION);
   const listed = (who: Principal) => mayRunEach(authorizer, who, [onApp, keep]);
   expect(await listed(person())).toEqual([true, true]);
   expect(await listed(assistant)).toEqual([false, true]);
@@ -752,45 +857,98 @@ it("lists an assistant no saved view of a page the ceiling withholds", async () 
   expect(await listed(assistant)).toEqual(["sales/daily"]);
 });
 
-/** An alert service's dependencies, where the metric's value is masked or not. */
-function alertDeps(authorizer: Authorizer, masked: boolean) {
-  return {
+/**
+ * An alert service's dependencies over a catalog with one tagged column. `masked`
+ * says for whom the metric's value is masked: the assistant, or its person too.
+ */
+function alertDeps(
+  authorizer: Authorizer,
+  { masked = "nobody", gone = false } = {},
+) {
+  const read: Principal[] = [];
+  const deps = {
     authorizer,
-    pool: { query: () => Promise.resolve({ rows: [{}] }) } as never,
+    pool: {
+      query: (text: string) =>
+        Promise.resolve({
+          rows: text.includes("where masking is not null")
+            ? [
+                {
+                  id: "dbt_column:orders.margin",
+                  kind: "dbt_column",
+                  tags: ["pii"],
+                },
+              ].map((node) => ({ ...node, unfit: null, datasets: null }))
+            : text.includes("kind='metric' and id=$1") && !gone
+              ? [{}]
+              : [],
+        }),
+    } as never,
     datasets: {
       names: () => ["sales"],
       attributes: () => Promise.resolve({ tags: [] }),
     } as never,
     queries: {
-      metricReading: () =>
-        Promise.resolve({ refusal: masked ? ({} as never) : null }),
+      metricReading: (who: Principal) => {
+        read.push(who);
+        const refused =
+          masked === "both" || (masked === "assistant" && !who.nobody_calls);
+        return Promise.resolve({ refusal: refused ? ({} as never) : null });
+      },
     },
   };
+  return { deps, read };
 }
 
-it("keeps a withheld value's alerts from an assistant, and none from a person", async () => {
+const hiddenOf = async (
+  deps: Parameters<typeof hiddenFromAssistant>[0],
+  who: Principal,
+) => [...(await hiddenFromAssistant(deps, who, ["sales.margin"]))];
+
+/** The ceiling takes one kind of thing from every assistant. */
+const without = (kind: string) => (asked: Asked) =>
+  asked.kind === "assistant" && asked.attr.kind === kind ? "no" : "yes";
+
+it("compiles no metric where the ceiling takes nothing", async () => {
   const { authorizer } = await cerbos(() => "yes");
-  const masked = alertDeps(authorizer, true);
-  const hidden = async (who: Principal) => [
-    ...(await hiddenFromAssistant(masked, who, ["sales.margin"])),
-  ];
-  expect(await hidden(person())).toEqual([]);
-  expect(await hidden(assistant)).toEqual(["sales.margin"]);
-  await refuseWithheldFromAssistant(masked, person(), "sales.margin");
+  for (const masked of ["nobody", "both"]) {
+    const { deps, read } = alertDeps(authorizer, { masked });
+    expect(await hiddenOf(deps, assistant), masked).toEqual([]);
+    await refuseWithheldFromAssistant(deps, assistant, "sales.margin");
+    expect(read, masked).toEqual([]);
+  }
+});
+
+it("keeps what a tag takes from an assistant, and nothing its person lacks too", async () => {
+  const { authorizer } = await cerbos(without("policy_tag"));
+  const taken = alertDeps(authorizer, { masked: "assistant" }).deps;
+  expect(await hiddenOf(taken, person())).toEqual([]);
+  expect(await hiddenOf(taken, assistant)).toEqual(["sales.margin"]);
+  await refuseWithheldFromAssistant(taken, person(), "sales.margin");
   await expect(
-    refuseWithheldFromAssistant(masked, assistant, "sales.margin"),
+    refuseWithheldFromAssistant(taken, assistant, "sales.margin"),
   ).rejects.toMatchObject({ code: "metric_not_found" });
-  await refuseWithheldFromAssistant(
-    alertDeps(authorizer, false),
-    assistant,
+  for (const over of [
+    { masked: "both" },
+    { masked: "nobody" },
+    { masked: "assistant", gone: true },
+  ])
+    expect(
+      await hiddenOf(alertDeps(authorizer, over).deps, assistant),
+      JSON.stringify(over),
+    ).toEqual([]);
+  // With nothing that can tell, an assistant is told of none a tag may take.
+  expect(await hiddenOf({ ...taken, queries: undefined }, assistant)).toEqual([
     "sales.margin",
-  );
-  // With nothing that can tell, an assistant is told of none.
-  expect([
-    ...(await hiddenFromAssistant(
-      { ...masked, queries: undefined },
-      assistant,
-      ["sales.margin"],
-    )),
-  ]).toEqual(["sales.margin"]);
+  ]);
+});
+
+it("keeps a withheld dataset's alerts from an assistant without compiling", async () => {
+  const { authorizer } = await cerbos(without("dataset"));
+  for (const gone of [false, true]) {
+    const { deps, read } = alertDeps(authorizer, { gone });
+    expect(await hiddenOf(deps, person())).toEqual([]);
+    expect(await hiddenOf(deps, assistant)).toEqual(["sales.margin"]);
+    expect(read).toEqual([]);
+  }
 });

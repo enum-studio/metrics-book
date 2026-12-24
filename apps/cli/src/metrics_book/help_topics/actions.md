@@ -566,7 +566,7 @@ secret is needed. Any action may have such tests, and one with a policy must.
 | `so_far` | what each total holds before this press: `{refunded: 4500}` |
 | `metric` | the metric's name, without its dataset, for a budget or an annotation |
 | `expect.outcome` | `done`, `refused`, `failed` or `unknown`. The last is a call that writes and got no answer: `responses: [{operation: refund, no_answer: true}]` |
-| `expect.by` | what refuses it: `role`, `field`, `within`, `missing_value` or `policy`. A press that is refused by something else fails the test, since it proves something else |
+| `expect.by` | what refuses it: `role`, `field`, `within`, `missing_value` or `policy`. A press that is refused by something else fails the test, since it proves something else. So does one the ceiling on assistants refuses (`access/policies/assistant.yaml`): it answers by `assistant`, which no test expects |
 | `expect.rule` | the name of the policy's rule, where it has a `name` and an `output` |
 
 `requests` may stand beside `outcome` and is compared only then. An action with one operation

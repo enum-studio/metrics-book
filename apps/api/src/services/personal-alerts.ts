@@ -1,7 +1,6 @@
-import { maskedAlertFields } from "./alert-field-access.js";
 import {
+  fieldsTaken,
   hiddenFromAssistant,
-  isAssistant,
   refuseWithheldFromAssistant,
   type AssistantAlertDeps,
 } from "./assistant-alerts.js";
@@ -546,15 +545,13 @@ export function createPersonalAlerts(deps: {
             ),
           );
           // A filter's field that is withheld tells the same as the value would.
-          const masked = isAssistant(authorizer, principal)
-            ? await maskedAlertFields(
-                { pool, authorizer },
-                principal,
-                rules.flatMap(({ rule }) =>
-                  (rule.filters ?? []).map(({ field }) => field),
-                ),
-              )
-            : new Set<string>();
+          const masked = await fieldsTaken(
+            { pool, authorizer },
+            principal,
+            rules.flatMap(({ rule }) =>
+              (rule.filters ?? []).map(({ field }) => field),
+            ),
+          );
           const checked = new Map(checks.rows.map((row) => [row.id, row]));
           const overrides = settings.rows[0]?.rule_channels ?? {};
           const alerts = rules

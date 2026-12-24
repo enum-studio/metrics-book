@@ -742,6 +742,7 @@ const alertChecks = createAlertChecks({
   audit,
   records: createRecordStore(limiterPool, authorizer, pages),
   logger,
+  queries,
   weekStarts: queries.weekStarts,
 });
 await alertChecks.start().catch(refuseToStart);

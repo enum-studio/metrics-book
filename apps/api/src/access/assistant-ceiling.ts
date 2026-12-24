@@ -115,9 +115,18 @@ export function ceilingQuestion(
       // Neither a kind nor an action has a colon, so no two questions share an id.
       id: `${kind}:${id}:${action}${other}`,
       attr: {
-        kind: forAction === undefined ? kind : "action",
-        name: forAction?.name ?? name,
-        app: forAction?.app ?? (typeof attr.app === "string" ? attr.app : ""),
+        // The thing's own, also where an action asks: a rule about it holds then too.
+        kind,
+        name,
+        // The action the question is for, so one rule about it holds on each. A
+        // permission's own policy is asked as an action too, and is none.
+        action:
+          forAction?.name ??
+          (kind === "action" && attr.permission === undefined ? name : ""),
+        app:
+          typeof attr.app === "string" && attr.app !== ""
+            ? attr.app
+            : (forAction?.app ?? ""),
         does: doesOf(resource),
         tags: tagsOf(resource),
         // Nothing declares one yet (step M2 of the spec).

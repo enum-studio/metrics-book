@@ -1102,6 +1102,8 @@ export function createRecordStore(
         narrower?: boolean;
         /** Each rule needs one of its narrow keys to hold an allowed value; a total holds none. */
         rowRules?: readonly NarrowRowRule[];
+        /** Leaves out the records an alert opened, as an assistant's read may. */
+        noFollowUps?: boolean;
       } = {},
     ): Promise<(StoredRecord & { matched_count: string })[]> {
       const order = bounds.newest === true ? "desc" : "asc";
@@ -1123,6 +1125,7 @@ export function createRecordStore(
              where r.narrow ? k.key and rule."values" @> jsonb_build_array(r.narrow->k.key)
            )
          )
+         and not ($10::boolean and exists (select from alert_follow_up f where f.record_id=r.id))
          order by r.attach_from ${order},r.created_at ${order},r.id ${order} limit $6`,
         [
           type,
@@ -1134,6 +1137,7 @@ export function createRecordStore(
           bounds.narrow === undefined ? null : JSON.stringify(bounds.narrow),
           JSON.stringify(bounds.rowRules ?? []),
           bounds.narrower === true,
+          bounds.noFollowUps === true,
         ],
       );
       return rows;
@@ -1156,6 +1160,8 @@ export function createRecordStore(
         rules: readonly (NarrowRowRule & { metric?: string })[];
         after?: { at: string; id: string };
         limit: number;
+        /** The metrics whose records an alert opened are left out. */
+        noFollowUps?: readonly string[];
       },
     ): Promise<(StoredRecord & { cursor: string })[]> {
       const { rows } = await pool.query<StoredRecord & { cursor: string }>(
@@ -1177,6 +1183,7 @@ export function createRecordStore(
            )
          )
          and ($8::timestamptz is null or (v.at, r.id) < ($8::timestamptz, $9::uuid))
+         and not (coalesce(r.attach_metric=any($11::text[]),false) and exists (select from alert_follow_up f where f.record_id=r.id))
          order by v.at desc, r.id desc limit $10`,
         [
           type,
@@ -1189,6 +1196,7 @@ export function createRecordStore(
           find.after?.at ?? null,
           find.after?.id ?? null,
           find.limit,
+          [...(find.noFollowUps ?? [])],
         ],
       );
       return rows;

@@ -218,3 +218,17 @@ it("imports no database driver, and nothing that reads the environment", () => {
       /\bprocess\b|\/config\.js"/u.exec(readFileSync(path, "utf8")),
     ]).toEqual([path, null]);
 });
+
+it("names the ceiling, not the action's policy, where only that said no", async () => {
+  const made = await decide({
+    decision: { allowed: false, outputs: [], byAssistantCeiling: true },
+  });
+  expect(made.end).toMatchObject({
+    by: "assistant",
+    reason: "assistant_not_allowed",
+    refused: {
+      code: "actions.refused",
+      message: "Assistants may not do this here.",
+    },
+  });
+});

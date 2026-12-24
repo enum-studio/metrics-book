@@ -1,11 +1,11 @@
 import {
+  fieldsTaken,
   hiddenFromAssistant,
-  isAssistant,
   type AssistantAlertDeps,
 } from "./assistant-alerts.js";
 import type { CatalogService } from "./catalog.js";
 import { channelState, channelStates } from "./channel-states.js";
-import { alertWithholding } from "./team-alert-visibility.js";
+import { teamWithholding } from "./team-alert-visibility.js";
 import { grantShape } from "../access/database-access.js";
 import { storedAlertFields } from "./alert-rule.js";
 import type pg from "pg";
@@ -266,21 +266,19 @@ export function createNotificationSettings(
       );
       // The team list's rule: a rule withheld there is withheld here.
       const readable = teamRules.filter((rule) => allowed.has(rule.role));
-      const hidden = await alertWithholding(
+      const candidateOf = (rule: (typeof readable)[number]) => ({
+        metric: rule.metric,
+        filters: rule.filters,
+        by: rule.breakdown,
+      });
+      const { withheld: hidden, left } = await teamWithholding(
         { pool, ...visibility },
         live,
-        readable.map((rule) => ({
-          metric: rule.metric,
-          filters: rule.filters,
-          by: rule.breakdown,
-        })),
+        readable.map(candidateOf),
       );
       for (const rule of readable) {
-        const withheld = hidden({
-          metric: rule.metric,
-          filters: rule.filters,
-          by: rule.breakdown,
-        });
+        if (left(candidateOf(rule))) continue;
+        const withheld = hidden(candidateOf(rule));
         visible.push({
           name: `team_${rule.id.replaceAll("-", "")}`,
           source: "team",
@@ -294,15 +292,33 @@ export function createNotificationSettings(
           withheld,
         });
       }
-      // Left out whole for an assistant, a withheld team rule too.
-      if (!isAssistant(authorizer, principal)) return visible;
+      // A project's or the person's own alert the ceiling takes is left out too.
       const kept = await hiddenFromAssistant(
         { pool, ...visibility },
         principal,
-        visible.map((rule) => rule.metric),
+        visible.map((rule) => (rule.source === "team" ? null : rule.metric)),
+      );
+      const narrowed = candidates.map(({ rule }) => ({
+        name: rule.name,
+        fields:
+          "filters" in rule
+            ? (rule.filters ?? []).map(({ field }) => field)
+            : [],
+      }));
+      const masked = await fieldsTaken(
+        { pool, authorizer },
+        principal,
+        narrowed.flatMap(({ fields }) => fields),
+      );
+      const filtered = new Set(
+        narrowed.flatMap(({ name, fields }) =>
+          fields.some((field) => masked.has(field)) ? [name] : [],
+        ),
       );
       return visible.filter(
-        ({ metric }) => metric !== null && !kept.has(metric),
+        ({ name, source, metric }) =>
+          source === "team" ||
+          (!(metric !== null && kept.has(metric)) && !filtered.has(name)),
       );
     } catch (cause) {
       throw unavailable(cause);
