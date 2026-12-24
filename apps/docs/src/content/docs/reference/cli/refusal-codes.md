@@ -1398,11 +1398,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-24: `actions.unknown_app`, `actions.app_unlisted` and `actions.secret_undeclared`
   added for an action on an app's operation: the app must be one of the project's, its file
   must list the action, and `secrets.yml` must name its signing key. `pages.app_action`
-  added: a page block cannot offer an app's action yet. `apps.try_no_key`,
+  added: a page block or an HTML app cannot offer an app's action yet. `apps.try_no_key`,
   `apps.try_not_local` and `apps.try_unexpected` added for `mb apps try`.
 - 2026-12-24: `access.pause_not_found` added for `mb access pause` and `resume`: the project
   has no app or connection of that name. `actions.paused` added for `mb actions run` and
-  `show`: a person paused a connection the action uses.
+  `show`: a person paused the app or a connection the action uses.
 - 2026-12-23: `scenarios.failed`, `scenarios.wrong_reason`, `scenarios.missing`,
   `scenarios.unknown_name` and `scenarios.value_missing` added: `mb check` asks who may run
   a project's actions, from the tests in `tests/actions/` that say `who`. `mb actions test`

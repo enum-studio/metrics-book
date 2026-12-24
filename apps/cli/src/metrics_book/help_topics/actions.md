@@ -422,8 +422,9 @@ row as they are by then. A limit that was lowered since the press ends it too, a
 one does not. If it is no longer allowed, the send fails as `access_changed`.
 When nobody can say, because the warehouse or Cerbos does not answer, it is asked again
 until the send is ten minutes old (`grant_expired`).
-While a connection of the action is paused, a press is refused (`actions.paused`) and a send
-that waited ends as `paused`, with nothing sent: `mb help connections`.
+While the app or a connection of the action is paused, a press is refused (`actions.paused`)
+and a send that waited ends as `paused`, with nothing sent: `mb help connections` and
+`mb help apps`.
 An action without `policy` is decided as before.
 
 **Budgets sent together** are each asked about. `replace: true` (`mb budgets set --replace`)
@@ -725,6 +726,8 @@ of an app in `apps/` (`mb help apps`, "A write that matters").
 - `fields`, `confirm`, `done`, `totals`, and `decide_on.fields` with a `policy:` work as for
   any action. The policy hears the app's name as `R.attr.app`.
 - The app's file lists the action when it has an `actions:` list (`actions.app_unlisted`).
+- A page block and an HTML app do not offer one yet: `mb check` refuses it in their `actions:`
+  (`pages.app_action`).
 - `mb actions can` asks `hold` on the permission in place of `run`, and says
   `decided_by: permission`.
 - A test in `tests/actions/` gives `row: {key: PO-1042}` and no columns.

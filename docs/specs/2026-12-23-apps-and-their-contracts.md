@@ -245,7 +245,9 @@ service account or a script in a frame.
   too. Who may not open it still gets the answer of an unknown app. The navigation says
   `paused: {by, at}`. Its service account is refused at the work, people and read routes, its work
   is neither listed, counted nor mailed, and the feeds job does not call it and keeps the last
-  good load. Nothing is deleted.
+  good load. An action on it takes no new press, dry run or release (`actions.paused`, which
+  names the app by its label), and a send already queued for it ends as not sent with the
+  reason `paused`, as for a connection. Nothing is deleted.
 - **A paused connection** takes no new press, dry run or release (`actions.paused`), also where
   it is only one of several a handler may call. A send already queued ends as not sent with the
   reason `paused` when the database is asked to hand it over, so a sender that does not look
@@ -391,8 +393,8 @@ confirm: true
   writes the id in the same transaction as the change. A repeat gets the first
   answer back. The starter shows it on Postgres.
 - The app's screen, `mb actions run` and an assistant (D14) all use the same
-  action. A table row and a page block do not offer one yet: `mb check` refuses a
-  block that lists it.
+  action. A table row, a page block and an HTML app do not offer one yet: `mb check`
+  refuses a block or a report that lists it (`pages.app_action`).
 
 A deployed backend must be reachable over public `https`: the sender refuses
 private addresses, and that rule stays.

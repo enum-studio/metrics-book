@@ -20,6 +20,7 @@ from ada_url import URL
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.output import codes
+from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.inputs import definition_inputs
 from metrics_book.project.pages import page_parameter
 from metrics_book.semantic_roots import APPS_FOLDER, META_FILE, REPORT_SUFFIX
@@ -95,11 +96,12 @@ def valid_integrity(value: str) -> bool:
 
 class Declarable(NamedTuple):
     """What a report may declare: the project's actions, the record types on an
-    entity and the entity pages."""
+    entity and the entity pages. An action on an app's operation is none yet."""
 
     actions: list[str]
     records: list[str]
     pages: list[str]
+    app_actions: set[str]
 
 
 def entity_record_types(home: Path) -> list[str]:
@@ -122,6 +124,20 @@ def entity_record_types(home: Path) -> list[str]:
     return sorted(found)
 
 
+def app_actions(home: Path) -> set[str]:
+    """The actions on an app's operation, which no page or report offers yet."""
+    found = set()
+    for path in definition_inputs(home, "actions"):
+        try:
+            action = parse_yaml(path.relative_to(home).as_posix(), path.read_text())
+        except (OSError, UnicodeError, ProjectError):
+            continue  # The actions check refuses a file that cannot be read.
+        target = action.get("target") if isinstance(action, dict) else None
+        if isinstance(target, dict) and "app" in target:
+            found.add(path.stem)
+    return found
+
+
 def declarable(home: Path) -> Declarable:
     pages = {
         path.relative_to(home / "pages").with_suffix("").as_posix()
@@ -131,6 +147,7 @@ def declarable(home: Path) -> Declarable:
         sorted(path.stem for path in definition_inputs(home, "actions")),
         entity_record_types(home),
         sorted(name for name in pages if page_parameter(name, pages)),
+        app_actions(home),
     )
 
 
@@ -362,6 +379,24 @@ def declaration_problems(
             where = ("apps", key, field, *(() if field == "link" else (index,)))
             named.append((where, value, allowed, code, rule))
     found = []
+    offered = entry.get("actions")
+    for index, value in enumerate(offered if isinstance(offered, list) else []):
+        if not isinstance(value, str) or value not in choices.app_actions:
+            continue
+        rule = (
+            f"{value} is on an app's operation, and a report cannot offer "
+            "an app's action yet"
+        )
+        found.append(
+            replace(
+                meta.problem(("apps", key, "actions", index), f"app {key}: {rule}"),
+                code=codes.PAGES_APP_ACTION,
+                value=value,
+                rule=rule,
+                suggestion=f"Remove {value} from actions: the app's own page calls "
+                "mb.action, and `mb actions run` works",
+            )
+        )
     for where, value, allowed, code, rule in named:
         if not isinstance(value, str) or value in allowed:
             continue

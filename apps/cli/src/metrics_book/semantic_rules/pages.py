@@ -74,7 +74,11 @@ from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
-from metrics_book.semantic_rules.apps import ReportHead, entity_record_types
+from metrics_book.semantic_rules.apps import (
+    ReportHead,
+    app_actions,
+    entity_record_types,
+)
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.live_columns import (
     drop_live_sort,
@@ -380,20 +384,6 @@ def map_datasets(
             and any(f.kind == "metric" and f.name == name for f in b.fields)
         }
     return holders
-
-
-def app_actions(home: Path) -> set[str]:
-    """The project's actions on an app's operation, which no page offers yet."""
-    found = set()
-    for path in definition_inputs(home, "actions"):
-        try:
-            action = parse_yaml(path.relative_to(home).as_posix(), path.read_text())
-        except (OSError, UnicodeError, ProjectError):
-            continue  # The actions check refuses a file that cannot be read.
-        target = action.get("target") if isinstance(action, dict) else None
-        if isinstance(target, dict) and "app" in target:
-            found.add(path.stem)
-    return found
 
 
 def check_pages(
