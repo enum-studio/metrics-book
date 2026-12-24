@@ -63,7 +63,10 @@ export function ValuesCsv({ name, href }: { name: string; href: string }) {
   };
   return (
     <span>
-      <CsvButton busy={busy} press={() => void save()} />
+      <CsvButton
+        busy={busy || person === undefined}
+        press={() => void save()}
+      />
       {error && <span role="alert">{error}</span>}
     </span>
   );

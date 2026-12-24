@@ -83,3 +83,25 @@ it.each([
     expect(document.querySelector('[role="alert"]') === null).toBe(kept);
   },
 );
+
+it("asks for nothing until it knows who is on the screen", () => {
+  const asked = vi.fn();
+  vi.stubGlobal("fetch", asked);
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => {
+    root?.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ValuesCsv
+          name="sales.orders"
+          href="http://api.test/values?format=csv"
+        />
+      </QueryClientProvider>,
+    );
+  });
+  const button = document.querySelector<HTMLButtonElement>("button[data-csv]");
+  expect(button?.disabled).toBe(true);
+  act(() => {
+    button?.click();
+  });
+  expect(asked).not.toHaveBeenCalled();
+});

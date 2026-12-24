@@ -186,3 +186,48 @@ it.each(["core.submitQuery", "core.fieldSuggestions", "export.query"])(
     }
   },
 );
+
+it("saves no export read for anyone but the person on the screen", async () => {
+  transport.mockImplementation((request: Request) =>
+    Promise.resolve(
+      request.method === "GET"
+        ? new Response("value\n1\n", {
+            headers: { "x-answered-for": "person:other:1" },
+          })
+        : Response.json({
+            columns: [],
+            result: { records: [], fields: [] },
+            result_id: "stored",
+            next_cursor: null,
+            total_rows: 0,
+          }),
+    ),
+  );
+  const saved = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:result");
+  const mount = mountReport(
+    document.body,
+    "",
+    { sales: { id: "sales", name: "sales", data_models: [], metrics: [] } },
+    "light",
+    "Drawing",
+    false,
+    DEFAULT_NUMBER_BRAND,
+    undefined,
+    undefined,
+    {},
+    () => "person:viewer",
+  );
+  try {
+    await expect(
+      mount.call("export.query", {
+        dataset: "sales",
+        aql: "explore { measures { count() } }",
+        input: { filters: [], conditions: [], sorts: [], dateDrills: [] },
+        format: "csv",
+      }),
+    ).rejects.toThrow("not read for the person on this screen");
+    expect(saved).not.toHaveBeenCalled();
+  } finally {
+    mount.unmount();
+  }
+});

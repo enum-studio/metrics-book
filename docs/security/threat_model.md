@@ -680,11 +680,14 @@ file and grants no read or write operation.
   report's or custom block's CSV export (`apps/web/src/reports/host.ts`). All
   four ask with `readFor` (`apps/web/src/api/reader.ts`). The other downloads
   write what the screen already shows, or open a stored result, which the api
-  finds only for whoever ran it. Tests:
+  finds only for whoever ran it. A file is not saved while the tab does not
+  yet know who is on the screen. An address an author links or a person types
+  is followed as whoever is signed in. Tests:
   `apps/web/src/pages/export-menu-context.test.tsx`,
   `apps/web/src/pages/blocks/download-menu.test.tsx`,
   `apps/web/src/catalog/values/csv.test.tsx`,
   `apps/web/src/reports/host.test.ts`,
+  `apps/web/src/reports/query-scope_security_test.ts`,
   `apps/web/src/pages/last-view_security_test.ts`,
   `apps/api/src/auth/impersonation_security_test.ts`.
   Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of

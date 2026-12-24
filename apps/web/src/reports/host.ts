@@ -247,9 +247,10 @@ async function downloadCsv(
     return new Blob(chunks, { type: "text/csv;charset=utf-8" });
   } catch (error) {
     if (signal.aborted) throw error;
+    if (error instanceof ReadForAnother) throw forbidden(error.message);
     throw fromHttpStatus(
       error instanceof ApiError ? error.status : undefined,
-      error instanceof ApiError || error instanceof ReadForAnother
+      error instanceof ApiError
         ? error.message
         : "The CSV download failed. Try again.",
       { refused: "query_failed" },
@@ -259,8 +260,11 @@ async function downloadCsv(
 
 export function createBackend(
   scope?: (dataset: string) => QueryInput,
-  /** The person on the screen, whom a saved file must be read for. */
-  person: () => string | undefined = () => undefined,
+  /**
+   * The person on the screen, whom a saved file must be read for; an export is
+   * refused while they are unknown. A drawing with no screen gives none.
+   */
+  person?: () => string | undefined,
 ): CoreBackend & Parameters<typeof exportPlugin>[0] {
   const scoped = (
     request: Pick<Request, "dataset" | "aql" | "input">,
@@ -334,9 +338,14 @@ export function createBackend(
       );
     },
     async exportQuery(request, signal) {
+      const asked = person?.();
+      if (person !== undefined && asked === undefined)
+        throw forbidden("Your account is still being read. Try again.");
       const answer = await scoped(request, signal);
-      const blob = await downloadCsv(answer.result_id, person(), signal);
+      const blob = await downloadCsv(answer.result_id, asked, signal);
       signal.throwIfAborted();
+      // The screen may have become another person's while the file arrived.
+      if (person?.() !== asked) throw forbidden(new ReadForAnother().message);
       const url = URL.createObjectURL(blob);
       // The SDK clicks its download anchor after this promise resolves.
       setTimeout(() => {

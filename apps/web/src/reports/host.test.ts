@@ -215,3 +215,37 @@ it.each([
       );
   },
 );
+
+it.each([
+  { name: "is not read yet", seen: [undefined], made: 0 },
+  {
+    name: "changes while the file arrives",
+    seen: ["person:viewer", "person:other"],
+    made: 0,
+  },
+])("exports nothing when the account $name", async ({ seen, made }) => {
+  vi.spyOn(api, "POST").mockResolvedValue({
+    data: { ...emptyAnswer, result_id: "stored", total_rows: 0 },
+    error: undefined,
+    response: new Response("{}", { status: 200 }),
+  });
+  vi.spyOn(api, "GET").mockResolvedValue({
+    data: new Response("value\n1\n").body as never,
+    error: undefined,
+    response: new Response("", {
+      headers: { "x-answered-for": "person:viewer:1" },
+    }),
+  });
+  const saved = vi.fn(() => "blob:result");
+  URL.createObjectURL = saved;
+  let reads = 0;
+  const backend = createBackend(undefined, () => seen[reads++]);
+  if (backend.exportQuery === undefined) throw new Error("No export.");
+  await expect(
+    backend.exportQuery(
+      { ...pagedRequest({ page: 1, pageSize: 10 }), format: "csv" },
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: "forbidden" });
+  expect(saved).toHaveBeenCalledTimes(made);
+});
