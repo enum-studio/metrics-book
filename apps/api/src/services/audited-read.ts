@@ -8,7 +8,8 @@ import { ServiceError, unavailable } from "./service-error.js";
  * Runs a read and records it in audit_event as a view of one resource, allowed
  * or denied. A read the audit cannot record answers 503 and never its result.
  * An allowed read records "ok", or the status its work names, such as the
- * level of detail it answered with.
+ * level of detail it answered with. A read made for an app's page names the
+ * app in the row's reason, a refused one too; its code is then in status alone.
  */
 export async function auditedRead<T>(
   audit: AuditLog,
@@ -33,6 +34,7 @@ export async function auditedRead<T>(
     metrics?: string[];
   }>,
   requestId: string = randomUUID(),
+  app?: string,
 ): Promise<T> {
   let result:
     | {
@@ -65,6 +67,7 @@ export async function auditedRead<T>(
       decision: refused === null ? "allow" : "deny",
       status: refused ?? result?.status ?? "ok",
       ...(refused === null ? { rows: result?.rows } : { reason: refused }),
+      ...(app !== undefined && { reason: JSON.stringify({ app }) }),
       ...((result?.masking ?? recorded) && {
         masking: result?.masking ?? recorded,
       }),

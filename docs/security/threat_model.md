@@ -15508,9 +15508,13 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   `apps/api/src/services/records.ts`). A list hands over keys the app did not bring, so
   without `key` it is refused where the type's key column carries any policy tag now, also
   for a person who may see it (`keysMayLeave` with nothing unmasked). A refusal for an app
-  names no column and no tag (`wordedForApp`), and `audit_event` keeps the real reason.
+  names no column and no tag (`wordedForApp`), and `audit_event` keeps the real reason in
+  `status`. The row of a read for an app names the app in `reason`, allowed or refused, and a
+  name no app has as its digest. A read without `app` is on record as before.
   Neither call hands the frame a record's `narrow` values or `masked_fields`, an address in
-  `author_name`, or a readable cursor. What is left is what a person typed: a tagged value
+  `author_name`, or a readable cursor. What is left is the fields. A field holds what a person
+  typed, or what a script of a page put there when the person confirmed an action, or what a
+  service account wrote, and none of it is masked: a tagged value
   written into a field reaches the app as it reaches every reader of the record, and an app
   that guesses a key learns whether it has records this person may read
   (`apps/api/src/rest/records_security_test.ts`, `apps/web/src/apps/calls_security_test.ts`).
@@ -15547,7 +15551,13 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   and, as in a drawn block, just outside it. The card that takes the focus and links to the
   metric's page needs the person's press, with focus in the frame and nothing of the shell's
   over it. Reports are counted, and the card closes on Escape, scroll, a hidden frame or tab
-  and a dialog (`apps/web/src/apps/calls_security_test.ts`,
+  and a dialog. It also closes when the frame moves or changes its size and when the frame
+  loads another document. A pointed card is not drawn while another hint of the shell's is
+  open, and does not replace a kept card. A report that was under way when its document went,
+  or a press for a card when the person has since left the frame, opens nothing. A read that
+  failed is the answer for 2 seconds (`FAILED_KEPT_MS`), so a loop of calls makes no loop of
+  requests (`apps/web/src/apps/calls_security_test.ts`,
+  `apps/web/src/apps/name_card_security_test.ts` (the card in a browser),
   `packages/app/src/browser_security_test.ts`, `apps/api/src/rest/app-reads_security_test.ts`).
 - **A panel at the app's word.** `mb.missing` names a declared permission the person lacks,
   and the shell takes every word from the app's file. It draws the panel only while the app's

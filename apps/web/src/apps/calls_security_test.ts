@@ -77,6 +77,8 @@ function calls({
   metrics = [] as ShellAppMetric[],
   reads = ["stock"],
   guest = false,
+  /** Asked at each look, where a test has the person move meanwhile. */
+  focus = (): boolean => mayInterrupt,
 } = {}) {
   const heard = {
     onName: vi.fn(() => true),
@@ -135,7 +137,7 @@ function calls({
     person: guest ? "anonymous" : "p-1",
     permissions: () => ["see_orders"],
     arrived: () => arrived,
-    mayInterrupt: () => mayInterrupt,
+    mayInterrupt: focus,
     token: () => "token",
     gate,
     ...heard,
@@ -449,7 +451,12 @@ it("writes a hundred numbers in a row on one read of the menu and one of the met
     ]),
   ).rejects.toEqual(refused("apps.paused"));
   expect(gate.check).toHaveBeenCalledTimes(2);
-  // A check that refused is not remembered.
+  // A check that refused is the answer for 2 seconds, so a loop of calls
+  // reads no menu, and then it is asked again.
+  now.mockReturnValue(1000 + CHECK_KEPT_MS + 1_999);
+  await expect(format()).rejects.toEqual(refused("apps.paused"));
+  expect(gate.check).toHaveBeenCalledTimes(2);
+  now.mockReturnValue(1000 + CHECK_KEPT_MS + 2_000);
   await expect(format()).rejects.toEqual(refused("apps.paused"));
   expect(gate.check).toHaveBeenCalledTimes(3);
   // The pause was heard of here and no metric was asked about again.
@@ -516,7 +523,8 @@ it("keeps the answer for 10 minutes and no longer, and asks again when the reads
   expect(asked).toHaveBeenCalledTimes(3);
 });
 
-it("keeps no request that failed, and stops the app the api says is paused or gone", async () => {
+it("keeps a failed request for 2 seconds, and stops the app the api says is paused or gone", async () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(1000);
   const { run, gate, asked } = calls({ metrics: METRICS });
   const format = () => run("format", { name: "units", value: 1 });
   const refusal = (status: number, error: string) =>
@@ -527,8 +535,24 @@ it("keeps no request that failed, and stops the app the api says is paused or go
   asked?.mockResolvedValueOnce(refusal(503, "unavailable"));
   await expect(format()).rejects.toEqual(refused("unavailable"));
   expect(gate.stop).not.toHaveBeenCalled();
+  // A loop of calls meanwhile gets the same refusal, and makes no request.
+  now.mockReturnValue(1000 + 1_999);
+  for (let again = 0; again < 20; again += 1)
+    await expect(format()).rejects.toEqual(refused("unavailable"));
+  expect(asked).toHaveBeenCalledTimes(1);
+  now.mockReturnValue(1000 + 2_000);
   await expect(format()).resolves.toBe("1");
   expect(asked).toHaveBeenCalledTimes(2);
+  // The menu read that fails is kept as long, and no longer.
+  const menu = calls({ metrics: METRICS });
+  menu.gate.check.mockRejectedValueOnce(new Error("No menu"));
+  const word = () => menu.run("format", { name: "units", value: 1 });
+  await expect(word()).rejects.toThrow("No menu");
+  await expect(word()).rejects.toThrow("No menu");
+  expect(menu.gate.check).toHaveBeenCalledTimes(1);
+  now.mockReturnValue(1000 + 4_000);
+  await expect(word()).resolves.toBe("1");
+  expect(menu.gate.check).toHaveBeenCalledTimes(2);
   for (const [status, code, why] of [
     [409, "apps.paused", "paused"],
     [404, "app_not_found", "gone"],
@@ -711,6 +735,30 @@ it("opens no card for a report the page has since taken back", async () => {
   menu.resolve([menuApp(["stock"])]);
   await expect(pointed).resolves.toBe(false);
   expect(onName.mock.calls).toEqual([[null]]);
+});
+
+it("opens no card once the page it came from has gone, or the person has left it", async () => {
+  // The frame loads another page while the metrics are read.
+  const gone = calls({ metrics: METRICS });
+  const menu = Promise.withResolvers<readonly ShellApp[]>();
+  gone.gate.check.mockReturnValueOnce(menu.promise);
+  const page = new AbortController();
+  const call = gone.made["metricName"];
+  const late = call?.(POINTED, page.signal) as Promise<unknown>;
+  page.abort();
+  menu.resolve([menuApp(["stock"])]);
+  await expect(late).resolves.toBe(false);
+  expect(gone.onName).not.toHaveBeenCalled();
+  // The person clicks into a field of ours while the metrics are read.
+  let focused = true;
+  const left = calls({ metrics: METRICS, focus: () => focused });
+  const slow = Promise.withResolvers<readonly ShellApp[]>();
+  left.gate.check.mockReturnValueOnce(slow.promise);
+  const kept = left.run("metricName", { ...POINTED, state: "kept" });
+  focused = false;
+  slow.resolve([menuApp(["stock"])]);
+  await expect(kept).resolves.toBe(false);
+  expect(left.onName).not.toHaveBeenCalled();
 });
 
 it("words nothing for a paused app, also where the metrics are kept", async () => {

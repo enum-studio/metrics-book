@@ -1061,9 +1061,10 @@ that is not listed is refused.
 answers only while the person may open that app, it is not paused and its file lists the
 type. A list hands over keys the app did not bring, so it is refused where the type's key
 column carries a policy tag now, also for a person who may see it (D7). A read by key goes
-on: the app holds the key. No refusal names a column or a tag. The fields of a record are
-what a person typed or an action's file declares, and no column fills one, so nothing
-is masked there.
+on: the app holds the key. No refusal names a column or a tag. A field of a record holds
+what a person typed, or what a script of a page put there when the person confirmed an
+action, or what a service account wrote. Nothing is masked there. The audit of a record
+read for an app names the app.
 
 **A metric's words.** `GET /api/v1/apps/{name}/metrics` names the metrics of the reads the
 person holds that they may see, as a drawn block is told of them: name, label,

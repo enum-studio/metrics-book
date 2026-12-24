@@ -2885,6 +2885,41 @@ it("reads records for an app's page only while the person may open the app, it i
   for (const path of both("partner_note", "purchasing"))
     expect((await get(app, path, viewer)).status, path).toBe(200);
 
+  // The audit says which app a read was for, a refused one too. A read without
+  // `app` is on record as it was.
+  const audited = async (path: string) => {
+    await migrator.query(
+      "delete from audit_event where resource_kind = 'record_read'",
+    );
+    await get(app, path, viewer);
+    const { rows } = await migrator.query<{
+      status: string;
+      reason: string | null;
+    }>(
+      "select status, reason from audit_event where resource_kind = 'record_read'",
+    );
+    return rows;
+  };
+  const named = (name: string) => JSON.stringify({ app: name });
+  for (const path of both("partner_note", "purchasing"))
+    expect(await audited(path), path).toEqual([
+      { status: "ok", reason: named("purchasing") },
+    ]);
+  for (const path of both("partner_note", "suppliers"))
+    expect(await audited(path), path).toEqual([
+      { status: "record_type_not_found", reason: named("suppliers") },
+    ]);
+  expect(await audited(`/records/partner_note?keys=${key}`)).toEqual([
+    { status: "ok", reason: null },
+  ]);
+  expect(await audited(`/records/no_such_type?keys=${key}`)).toEqual([
+    { status: "record_type_not_found", reason: "record_type_not_found" },
+  ]);
+  // A name no app has is the caller's own text, so it is not written as sent.
+  const [unknown] = await audited(`/records/partner_note?keys=${key}&app=nope`);
+  expect(unknown?.status).toBe("app_not_found");
+  expect(unknown?.reason).not.toContain('"nope"');
+
   // A type the app's file does not list is as one that does not exist.
   const unlisted = await answers(both("partner_note", "suppliers"));
   for (const { status, body: text } of unlisted) {

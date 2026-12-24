@@ -43,6 +43,9 @@ export const METRICS_KEPT_MS = 600_000;
  */
 export const CHECK_KEPT_MS = 10_000;
 
+/** How long a read that failed is the answer, so a loop of calls is no loop of requests. */
+export const FAILED_KEPT_MS = 2_000;
+
 const NOT_YOURS =
   "This app has no such metric for you: none of its reads lists it, or you cannot see it";
 
@@ -123,19 +126,16 @@ export function metricWords({
     }
   };
   // Calls made at once share one read of the menu and one request.
-  let checked: { at: number; apps: ReturnType<Gate["check"]> } | undefined;
+  let checked: { until: number; apps: ReturnType<Gate["check"]> } | undefined;
   const menu = () => {
-    if (
-      checked === undefined ||
-      performance.now() - checked.at >= CHECK_KEPT_MS
-    ) {
+    if (checked === undefined || performance.now() >= checked.until) {
       // Counted from the asking, so an answer that is slow to come is not older.
       const asked = {
-        at: performance.now(),
+        until: performance.now() + CHECK_KEPT_MS,
         apps: gate.check(new AbortController().signal),
       };
       asked.apps.catch(() => {
-        if (checked === asked) checked = undefined;
+        asked.until = performance.now() + FAILED_KEPT_MS;
       });
       checked = asked;
     }
@@ -144,7 +144,7 @@ export function metricWords({
   let kept:
     | {
         reads: string;
-        at: number;
+        until: number;
         metrics: Promise<readonly ShellAppMetric[]>;
       }
     | undefined;
@@ -158,13 +158,14 @@ export function metricWords({
     if (held === undefined || held.length === 0) return [];
     // A read given or taken since is asked about again.
     const reads = JSON.stringify(held);
-    if (
-      kept?.reads !== reads ||
-      performance.now() - kept.at >= METRICS_KEPT_MS
-    ) {
-      const asked = { reads, at: performance.now(), metrics: ask() };
+    if (kept?.reads !== reads || performance.now() >= kept.until) {
+      const asked = {
+        reads,
+        until: performance.now() + METRICS_KEPT_MS,
+        metrics: ask(),
+      };
       asked.metrics.catch(() => {
-        if (kept === asked) kept = undefined;
+        asked.until = performance.now() + FAILED_KEPT_MS;
       });
       kept = asked;
     }
@@ -235,7 +236,7 @@ export function metricWords({
         ) ?? null
       );
     },
-    async metricName(request) {
+    async metricName(request, signal) {
       if (!record(request)) throw forbidden("Say which name to explain");
       const { name, state } = request;
       // Closing is always taken, or a card could be left standing.
@@ -264,7 +265,14 @@ export function metricWords({
       const mine = turn;
       const found = await metric(name);
       const frame = frameSize();
-      if (mine !== turn || frame === undefined) return false;
+      // Not for a document that has gone, or a person who has since left the page.
+      if (
+        mine !== turn ||
+        frame === undefined ||
+        signal.aborted ||
+        (state === "kept" && !mayInterrupt())
+      )
+        return false;
       const box = heldBox(request.box, frame);
       if (box === undefined)
         throw forbidden("Say where the name is, as four numbers in your page");

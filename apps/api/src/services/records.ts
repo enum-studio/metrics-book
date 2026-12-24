@@ -697,6 +697,12 @@ export function createRecordService({
   const auditId = (name: string) =>
     byName.has(name) ? `record:${name}` : invalidName(name);
 
+  /** The app a read says it is for, as the audit row has it: a declared one's name. */
+  const auditApp = (app: string | undefined) =>
+    app === undefined || apps.some(({ name }) => name === app)
+      ? app
+      : invalidName(app);
+
   const rowScoped = (principal: Principal, datasets: string[]) =>
     datasets.some(
       (dataset) => rowScopeFingerprint(catalog, principal, dataset) !== null,
@@ -858,6 +864,7 @@ export function createRecordService({
           };
         },
         requestId,
+        auditApp(app),
       ),
 
     /**
@@ -1085,6 +1092,7 @@ export function createRecordService({
           };
         },
         requestId,
+        auditApp(query.app),
       ),
 
     listByAttachment,
