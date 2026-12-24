@@ -36,8 +36,10 @@ export function fieldValues(
       values[field.name] =
         field.type === "number"
           ? Number(value)
-          : // A form may send a text box's line breaks as two characters.
-            value.replaceAll("\r\n", "\n");
+          : field.type === "choice"
+            ? value
+            : // A form may send a text box's line breaks as two characters.
+              value.replaceAll("\r\n", "\n");
   }
   return values;
 }

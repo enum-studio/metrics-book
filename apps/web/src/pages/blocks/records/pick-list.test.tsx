@@ -1,7 +1,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
-import { PickList, SHOWN } from "./pick-list";
+import { PickList, pickedLabels, SHOWN } from "./pick-list";
+import { picksIn } from "./choices-field";
 
 const host = document.createElement("form");
 const root = createRoot(host);
@@ -102,4 +103,33 @@ it("keeps what is ticked of a long list through a search", () => {
   search("Warehouse 9");
 
   expect(new FormData(host).getAll("days")).toEqual(["id-57", "id-3"]);
+});
+
+it("writes out the marks in a service's label and value, and picks the value as it is", () => {
+  const from = {
+    action: "lists",
+    table: "lists",
+    value: "id",
+    label: "title",
+    row: false,
+  };
+  const value = "a\u202eb";
+  const fetched = picksIn(from, {
+    lists: [{ id: value, title: "Spring\u200b\u0007" }],
+  });
+  act(() => {
+    root.render(<PickList name="list" legend="List" picks={fetched} />);
+  });
+  expect(host.querySelector("label")?.textContent).toBe(
+    "Spring<U+200B><U+0007> a<U+202E>b",
+  );
+
+  act(() => {
+    radios()[0]?.click();
+  });
+
+  expect(new FormData(host).get("list")).toBe(value);
+  expect([...pickedLabels(host)]).toEqual([
+    [JSON.stringify(["list", value]), "Spring\u200b\u0007"],
+  ]);
 });

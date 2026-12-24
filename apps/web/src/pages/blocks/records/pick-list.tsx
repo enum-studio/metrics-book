@@ -5,9 +5,30 @@
  * short list of several is checkboxes alone, with no search.
  */
 import { useState, type ReactNode } from "react";
+import { spelled } from "../../../reports/unseen";
 import { sentence } from "../../../shell/text";
 
 export type Pick = { value: string; label: string };
+
+/** What each picked value was called where the person picked it. */
+export type PickedLabels = ReadonlyMap<string, string>;
+const picked = (name: string, value: string) => JSON.stringify([name, value]);
+
+/** The labels of what is picked in a form now, read as it is sent. */
+export const pickedLabels = (form: HTMLFormElement): PickedLabels =>
+  new Map(
+    [...form.querySelectorAll<HTMLInputElement>("input[data-label]")].flatMap(
+      ({ name, value, checked, dataset: { label } }) =>
+        checked && label !== undefined
+          ? [[picked(name, value), label] as const]
+          : [],
+    ),
+  );
+export const labelOfPick = (
+  labels: PickedLabels | undefined,
+  name: string,
+  value: string,
+) => labels?.get(picked(name, value));
 
 /** More choices than this are searched; fewer stand on the screen as they are. */
 export const LIST_FROM = 7;
@@ -121,6 +142,7 @@ export function PickList({
               type={multiple === undefined ? "radio" : "checkbox"}
               name={name}
               value={pick.value}
+              data-label={pick.label}
               // Of checkboxes, the browser asks for one while none is ticked.
               required={
                 multiple === undefined
@@ -134,10 +156,14 @@ export function PickList({
               }}
             />
             <span className="min-w-0 break-words">
-              {pick.label}
+              {/* Marks that draw nothing or turn the text around are written out. */}
+              {spelled(pick.label)}
               {/* A declared option's label is its value in words: said once. */}
               {![pick.value, sentence(pick.value)].includes(pick.label) && (
-                <span className="text-ink-secondary"> {pick.value}</span>
+                <span className="text-ink-secondary">
+                  {" "}
+                  {spelled(pick.value)}
+                </span>
               )}
             </span>
           </label>

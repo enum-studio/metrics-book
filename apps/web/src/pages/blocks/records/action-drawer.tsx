@@ -44,6 +44,7 @@ import {
   rowStays,
   rowStaysWords,
 } from "./leaving-words";
+import { pickedLabels, type PickedLabels } from "./pick-list";
 import { fieldRows, servicesOf } from "./said-rows";
 import { refreshMenu } from "../../../api/stale-menu";
 import { LiveSideContext } from "../live-side";
@@ -63,6 +64,19 @@ const when = (at: string | number) =>
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(at));
+
+/** What one press sends, and what is kept of the form to say what was sent. */
+type Sending = {
+  data: FormData;
+  /** What the picked values were called where they were picked. */
+  labels?: PickedLabels;
+  /** What a delete was refused with, and the api's words of what goes. */
+  confirm?: { value: string; said: string } | undefined;
+  /** That of the values of the row on the screen, where any leave. */
+  digest?: string | undefined;
+  /** One made for this ask, which the state does not hold yet. */
+  press?: string;
+};
 
 export function ActionDrawer({
   action,
@@ -139,20 +153,7 @@ export function ActionDrawer({
   const write = useMutation({
     // A refusal may carry values of the row, and they go with the panel.
     gcTime: 0,
-    mutationFn: ({
-      data,
-      confirm,
-      digest,
-      press: asked = press,
-    }: {
-      data: FormData;
-      /** What a delete was refused with, and the api's words of what goes. */
-      confirm?: { value: string; said: string } | undefined;
-      /** That of the values of the row on the screen, where any leave. */
-      digest?: string | undefined;
-      /** One made for this ask, which the state does not hold yet. */
-      press?: string;
-    }) => {
+    mutationFn: ({ data, confirm, digest, press: asked = press }: Sending) => {
       if (hide && record !== undefined)
         return read(
           api.POST("/api/v1/actions/{name}", {
@@ -444,6 +445,8 @@ export function ActionDrawer({
       fieldValues(action.fields, write.variables.data),
       action.fields,
       unitOf,
+      undefined,
+      write.variables.labels,
     );
   };
   const resultRows = (): ResultRow[] => {
@@ -818,6 +821,7 @@ export function ActionDrawer({
           )
             return;
           const data = new FormData(event.currentTarget);
+          const labels = pickedLabels(event.currentTarget);
           if (reads) {
             if (asking) return;
             // It changes nothing there, and values of the row leave all the same.
@@ -836,12 +840,12 @@ export function ActionDrawer({
             askedWith.current = values;
             setPress(next);
             setLost(false);
-            write.mutate({ data, press: next, digest });
+            write.mutate({ data, labels, press: next, digest });
             return;
           }
           if (state !== undefined) return;
           if (unconfirmed !== undefined)
-            write.mutate({ data, confirm: unconfirmed, digest });
+            write.mutate({ data, labels, confirm: unconfirmed, digest });
           else if (
             (hide ||
               // What an app's operation does is the app's word, so it always asks.
@@ -853,7 +857,7 @@ export function ActionDrawer({
             !unanswered
           )
             setConfirmed(true);
-          else write.mutate({ data, digest });
+          else write.mutate({ data, labels, digest });
         }}
       >
         {hide && (
@@ -995,7 +999,10 @@ export function ActionDrawer({
             sendId={sendId}
             done={action.done}
             asked={[
-              ...typedRows().map(([name, value]) => `${name}: ${value}`),
+              ...typedRows().map(
+                // One line here, so what stood on several is set apart by commas.
+                ([name, value]) => `${name}: ${value.replaceAll("\n", ", ")}`,
+              ),
               when(write.submittedAt),
             ].join(" · ")}
           />
