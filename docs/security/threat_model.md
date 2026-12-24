@@ -15530,6 +15530,9 @@ Residual risks:
   browser that knows the word. Where the app is on that site too, as `purchasing.example.com` beside
   `metrics.example.com` is, that is no limit: the cookie also goes with the app opened in a tab of its own
   and with a frame on a sibling's page.
+- Where someone signs in over another without a sign-out, a trade of the last person that is still on its
+  way can put their cookie back until the next trade, 45 seconds at most. Pages stay right, since each
+  names its person. A picture or a download asked for in that time is answered as the last person.
 - A page that shows something before `mb.session` resolves, or that names somebody else than its server drew it
   for, can show it to the next person.
 - A server on Bun gets the cookies with characters like U+00A0 already stripped, so there a sibling host can

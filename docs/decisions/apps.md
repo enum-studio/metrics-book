@@ -154,7 +154,8 @@ accepts is checked and not run.
   drawn for the token's person is shown before its trade is answered: the server knew them by a
   cookie that was good a moment ago.
 - **A page that is told to forget names whom it knew** (`Mb-Person`), and the server leaves the cookie
-  of anyone else. So a tab the last person left open does not sign out the next.
+  of anyone else. So a tab the last person left open does not sign out the next. A page drawn for nobody
+  has no name to send and drops whatever is there: the next page is then loaded once more.
 - **It is refused in a view, before a token is asked for.** A view runs the same script on the app's
   origin, and its refusals would drop the cookie of the whole app. `mb.session` asks for the
   actions first, which a view has none of and the shell answers by itself.

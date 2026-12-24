@@ -392,7 +392,7 @@ export async function handle(request: Request): Promise<Response> {
 
 A refusal is 401 for the token, 403 for a permission and 503 when the public keys cannot be read. Store `who.id` as the person's key: an address and a name can change.
 
-A token lives one minute, and the check allows 30 seconds for clocks that differ. So a role you take away stops working in the app within 90 seconds.
+A token lives one minute, and the check allows 30 seconds for clocks that differ. So a role you take away stops working in the app within 90 seconds, or two minutes where your server's clock is 30 seconds behind.
 
 ### When your server draws the pages
 
@@ -511,12 +511,17 @@ mb.on("path", (path) => location.replace(path));
 
 // A form goes with a token, so nothing typed in is lost when the cookie is over.
 document.addEventListener("submit", async (event) => {
+  // A search or a filter changes nothing: the browser sends it as it is.
+  if (event.target.method !== "post") return;
   event.preventDefault();
-  const { action, method } = event.target;
-  const body = new FormData(event.target);
-  const answer = await mb.fetch(action, { method, body });
-  if (answer.ok) location.reload();
-  else await mb.notice((await answer.json()).message);
+  const body = new FormData(event.target, event.submitter);
+  try {
+    const answer = await mb.fetch(event.target.action, { method: "POST", body });
+    if (answer.ok) location.reload();
+    else await mb.notice((await answer.json()).message);
+  } catch {
+    await mb.notice("We don't know if that was saved. Look before you send it again.");
+  }
 });
 
 try {
@@ -561,7 +566,7 @@ app.all("/metrics-book/session", async (request, response) => {
 
 The cookie is the newest token, and the page trades a new one every 45 seconds while it is in use. What a person can do is always what the newest token says. A role you take away stops working within two minutes, also where your server's clock is 30 seconds off, and signing out of Metrics Book ends the session at once.
 
-**Some browsers keep no cookie in a frame.** Then `held` is false, and the page above asks for itself with a token: links go on working, a picture or a download behind `person` does not. Where your app and Metrics Book are under one domain, such as `purchasing.example.com` and `metrics.example.com`, browsers keep it unless the person blocks all cookies. Under two domains it takes Chrome or Edge 114, Firefox 141 or Safari 26.2, or later.
+**Some browsers keep no cookie in a frame.** Then `held` is false, and the page above asks for itself with a token: links go on working, a picture or a download behind `person` does not. Where your app and Metrics Book are under one domain, such as `purchasing.example.com` and `metrics.example.com`, browsers keep it unless the person blocks all cookies. Under two domains it takes Chrome or Edge 126, Firefox 141 or Safari 26.2, or later.
 
 ### In Python
 

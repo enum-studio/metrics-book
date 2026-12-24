@@ -39,7 +39,7 @@ A refusal is JSON with one shape: `{"error", "message", "permission"}`, the last
 
 ### Keep the person signed in
 
-A page sends its token with every call of `mb.fetch`, and that is enough for most apps. Use a session only for an app that draws its pages on its server, or that has a sign-in of its own today: a link, a form, a picture and a download cannot carry a token. An app whose page asks for everything with `mb.fetch` needs none, and there a right that is taken away ends sooner, within 90 seconds instead of two minutes.
+A page sends its token with every call of `mb.fetch`, and that is enough for most apps. Use a session only for an app that draws its pages on its server, or that has a sign-in of its own today: a link, a form, a picture and a download cannot carry a token. An app whose page asks for everything with `mb.fetch` needs none.
 
 [The guide has such an app, whole](https://metricsbook.io/docs/guides/apps-with-a-backend/#when-your-server-draws-the-pages): the server on `node:http`, the page's script, and Express. In short, answer one path on the server:
 
@@ -52,7 +52,7 @@ if (pathname === "/metrics-book/session") return session(request);
 const who = await person(request); // the token, or the cookie: nothing else changes
 ```
 
-Write `who.id` into each page, or nothing where `person` refuses, and start the session in the page:
+Write `who.id` into each page, escaped like any other text, or nothing where `person` refuses, and start the session in the page:
 
 ```ts
 const mb = connect({ stack: "https://metrics.example.com" });
@@ -74,7 +74,7 @@ The cookie `__Host-mb_app` is the newest token itself, so you keep no secret and
 - **Say so when it rejects.** What may pass, such as your server not answering, is tried again for about 20 seconds first. Then nothing is shown unless you show it.
 - **Let Metrics Book alone frame your pages.** Send `Content-Security-Policy: frame-ancestors https://metrics.example.com` with each one. The cookie signs the person in inside any page that may frame yours, which could then draw something over your buttons.
 - **Send forms people type in with `mb.fetch`.** A form of the browser's own comes with the cookie, and when that is over, what was typed is lost.
-- **`held` is false where the browser keeps no cookie in a frame.** The page is then still the one for nobody: ask for it again with `mb.fetch`, which always sends the token, or say what to do. Where your app and Metrics Book are under one domain, browsers keep the cookie unless the person blocks all of them. Under two domains it takes Chrome or Edge 114, Firefox 141 or Safari 26.2, or later.
+- **`held` is false where the browser keeps no cookie in a frame.** The page is then still the one for nobody: ask for it again with `mb.fetch`, which always sends the token, or say what to do. Where your app and Metrics Book are under one domain, browsers keep the cookie unless the person blocks all of them. Under two domains it takes Chrome or Edge 126, Firefox 141 or Safari 26.2, or later.
 - **Each page says where it is.** Call `mb.path(location.pathname + location.search)` as it loads, and answer `mb.on("path", ...)` by going there.
 - **Keep no session of your own beside it.** Find your own user by `who.id` on each request. A session of yours would keep a right that was taken away.
 - **Anything but GET and HEAD needs the page's own `Origin`** when it comes with the cookie. Browsers send it with `fetch` and with forms. A page with `Referrer-Policy: no-referrer` sends `null` with a form, which is refused. Pass the whole request to `person`: with its headers alone it counts as a change.
