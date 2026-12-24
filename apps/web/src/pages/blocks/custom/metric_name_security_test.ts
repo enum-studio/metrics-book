@@ -157,6 +157,10 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
         if (url === "/drawing") {
           response.setHeader("content-type", "text/html");
           response.end("<!doctype html><title>Report</title>");
+        } else if (url.startsWith("/api/v1/actions/save?")) {
+          // The dialog asks what the save is on before it opens.
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ allowed: true, text: "", fields: [] }));
         } else if (url.startsWith("/pages/")) {
           response.setHeader("content-type", "text/html");
           void server.transformIndexHtml(url, route(variant)).then((html) => {

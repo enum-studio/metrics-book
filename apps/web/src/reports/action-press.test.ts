@@ -44,7 +44,9 @@ vi.mock("../api/client", async (original) => ({
       }
       wire.sent.push(request.body);
       const next = wire.answers.shift();
-      if (next instanceof Error) return Promise.reject(next);
+      // fetch rejects with a DOMException, which jsdom's own is no `Error` of.
+      if (next instanceof Error || next instanceof DOMException)
+        return Promise.reject(next);
       return Promise.resolve(
         next instanceof Response
           ? { response: next }
@@ -71,6 +73,8 @@ afterAll(() => {
 beforeEach(() => {
   wire.sent.length = 0;
   wire.dry.length = 0;
+  // A test that fails leaves none of its answers to the next one.
+  wire.answers.length = 0;
   wire.row = undefined;
   wire.says = undefined;
 });
