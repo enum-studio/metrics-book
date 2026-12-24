@@ -937,6 +937,10 @@ ACTIONS_TOTAL_INVALID: Final = "actions.total_invalid"
 ACTIONS_TOTAL_RESTARTS: Final = "actions.total_restarts"
 ACTIONS_UNIT_EDITABLE: Final = "actions.unit_editable"
 ACTIONS_UNIT_MISSING: Final = "actions.unit_missing"
+ACTIONS_OPTIONS_FROM_INVALID: Final = "actions.options_from_invalid"
+ACTIONS_LIST_INVALID: Final = "actions.list_invalid"
+ACTIONS_ROW_OF_INVALID: Final = "actions.row_of_invalid"
+ACTIONS_ROW_OF_TAGGED: Final = "actions.row_of_tagged"
 ACTIONS_UNIT_UNKNOWN: Final = "actions.unit_unknown"
 ACTIONS_UNKNOWN: Final = "actions.unknown"
 ACTIONS_UNKNOWN_APP: Final = "actions.unknown_app"
@@ -1278,6 +1282,8 @@ ACTIONS_BATCH_SIZE: Final = "actions.batch_size"
 ACTIONS_CONFIRM_REQUIRED: Final = "actions.confirm_required"
 ACTIONS_FIELD_RESERVED: Final = "actions.field_reserved"
 ACTIONS_FIELD_REQUIRED: Final = "actions.field_required"
+ACTIONS_CHOICE_NOT_FETCHED: Final = "actions.choice_not_fetched"
+ACTIONS_ROW_UNKNOWN: Final = "actions.row_unknown"
 ACTIONS_PRESS_ID_REQUIRED: Final = "actions.press_id_required"
 ACTIONS_PRESS_REUSED: Final = "actions.press_reused"
 ACTIONS_NOT_CONTINUED: Final = "actions.not_continued"
@@ -1302,6 +1308,8 @@ RECORDS_FIELD_SCALE: Final = "records.field_scale"
 RECORDS_DECLARATION_NARROWED: Final = "records.declaration_narrowed"
 RECORDS_PUBLISH_INVARIANT: Final = "records.publish_invariant"
 RECORDS_CHOICE_UNKNOWN: Final = "records.choice_unknown"
+RECORDS_CHOICE_COUNT: Final = "records.choice_count"
+RECORDS_CHOICE_REPEATED: Final = "records.choice_repeated"
 RECORDS_PERSON_UNKNOWN: Final = "records.person_unknown"
 RECORDS_TYPE_RETIRED: Final = "records.type_retired"
 RECORDS_TYPE_UNKNOWN: Final = "records.type_unknown"
@@ -1331,6 +1339,8 @@ RECORDS_CURSOR_INVALID: Final = "records.cursor_invalid"
 ACTIONS_CODES: Final = (
     ACTIONS_BATCH_DUPLICATE,
     ACTIONS_BATCH_SIZE,
+    ACTIONS_CHOICE_NOT_FETCHED,
+    ACTIONS_ROW_UNKNOWN,
     ACTION_NOT_FOUND,
     ACTIONS_FIELD_UNKNOWN,
     ACTIONS_FIELD_REQUIRED,
@@ -1355,6 +1365,8 @@ ACTIONS_CODES: Final = (
     RECORDS_FIELD_OUT_OF_RANGE,
     RECORDS_FIELD_SCALE,
     RECORDS_CHOICE_UNKNOWN,
+    RECORDS_CHOICE_COUNT,
+    RECORDS_CHOICE_REPEATED,
     RECORDS_PERSON_UNKNOWN,
     RECORDS_TYPE_RETIRED,
     RECORDS_TYPE_UNKNOWN,

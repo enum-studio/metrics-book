@@ -59,7 +59,9 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-          "type": { "enum": ["text", "number", "date", "bool", "choice"] },
+          "type": {
+            "enum": ["text", "number", "date", "bool", "choice", "list", "row"]
+          },
           "required": { "type": "boolean", "default": false },
           "max": { "type": "number" },
           "min": { "type": "number" },
@@ -68,6 +70,43 @@
             "minItems": 1,
             "uniqueItems": true,
             "items": { "type": "string", "minLength": 1 }
+          },
+          "options_from": {
+            "description": "On a choice or a list, in place of options: an action of this project with does: read whose table gives the choices. value and label name its columns.",
+            "oneOf": [
+              { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                  },
+                  "label": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                  }
+                },
+                "required": ["action"]
+              }
+            ]
+          },
+          "of": {
+            "description": "On a row field, the key dimension of a model, as model.dimension: the one with primary_key.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+            "patternErrorMessage": "of names a dimension as model.dimension, like dim_warehouses.warehouse_id"
+          },
+          "label": {
+            "description": "On a row field, the dimension of the same model that names a row.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+            "patternErrorMessage": "label names a dimension as model.dimension, like dim_warehouses.name"
           },
           "within": {
             "description": "The assigned value, such as markets, that must hold what is typed. A person who has none can type nothing.",
@@ -111,8 +150,8 @@
               "suggestion": "Add required: true beside within.",
               "properties": {
                 "type": {
-                  "enum": ["text", "choice"],
-                  "suggestion": "Use type: text or choice on a field with within."
+                  "enum": ["text", "choice", "list"],
+                  "suggestion": "Use type: text, choice or list on a field with within."
                 },
                 "required": {
                   "const": true,
@@ -134,7 +173,62 @@
           },
           {
             "if": { "properties": { "type": { "const": "choice" } } },
-            "then": { "required": ["options"] }
+            "then": {
+              "if": { "required": ["options_from"] },
+              "then": {
+                "not": { "required": ["options"] },
+                "errorMessage": "a choice takes options or options_from, not both",
+                "suggestion": "Remove options, or remove options_from."
+              },
+              "else": { "required": ["options"] }
+            }
+          },
+          {
+            "if": { "properties": { "type": { "const": "list" } } },
+            "then": {
+              "if": { "required": ["options_from"] },
+              "then": {
+                "not": { "required": ["options"] },
+                "errorMessage": "a list takes options or options_from, not both",
+                "suggestion": "Remove options, or remove options_from."
+              },
+              "else": { "required": ["options"] }
+            }
+          },
+          {
+            "if": { "properties": { "type": { "const": "list" } } },
+            "then": {
+              "properties": {
+                "min": { "type": "integer", "minimum": 0, "maximum": 50 },
+                "max": { "type": "integer", "minimum": 1, "maximum": 50 },
+                "options": {
+                  "maxItems": 200,
+                  "items": { "type": "string", "maxLength": 200 }
+                }
+              }
+            }
+          },
+          {
+            "if": { "required": ["options_from"] },
+            "then": {
+              "errorMessage": "options_from belongs to a field of type choice or list",
+              "suggestion": "Use type: choice or list, or remove options_from.",
+              "properties": { "type": { "enum": ["choice", "list"] } }
+            }
+          },
+          {
+            "if": { "properties": { "type": { "const": "row" } } },
+            "then": { "required": ["of"] }
+          },
+          {
+            "if": {
+              "anyOf": [{ "required": ["of"] }, { "required": ["label"] }]
+            },
+            "then": {
+              "errorMessage": "of and label belong to a field of type row",
+              "suggestion": "Use type: row, or remove of and label.",
+              "properties": { "type": { "const": "row" } }
+            }
           }
         ]
       }
@@ -433,7 +527,7 @@
       }
     },
     "unmask": {
-      "description": "Policy tags whose columns under from_row may leave for the service, for a person who sees them in the clear. Without it a tagged column is refused. A table's fill takes no tagged column for the action, whatever stands here.",
+      "description": "Policy tags whose columns under from_row, and whose keys picked in a type: row field, may leave for the service, for a person who sees them in the clear. A picked key is kept with the send and in backups. Without it a tagged column or key is refused. A table's fill takes no tagged column for the action, whatever stands here.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
@@ -616,9 +710,31 @@
     {
       "if": { "required": ["unmask"] },
       "then": {
-        "errorMessage": "unmask names the policy tags of the columns under from_row, so it needs from_row",
-        "suggestion": "Add from_row: [<model>.<dimension>], or remove unmask.",
-        "required": ["from_row"]
+        "errorMessage": "unmask names the policy tags of the columns under from_row and of the keys of type: row fields that leave for a connection, so it needs one of them",
+        "suggestion": "Add from_row: [<model>.<dimension>], or remove unmask. For an app's operation, write unmask in the app's file.",
+        "anyOf": [
+          { "required": ["from_row"] },
+          {
+            "required": ["fields"],
+            "properties": {
+              "fields": {
+                "contains": {
+                  "type": "object",
+                  "required": ["type"],
+                  "properties": { "type": { "const": "row" } }
+                }
+              },
+              "target": {
+                "not": {
+                  "anyOf": [
+                    { "required": ["records"] },
+                    { "required": ["app"] }
+                  ]
+                }
+              }
+            }
+          }
+        ]
       }
     },
     {

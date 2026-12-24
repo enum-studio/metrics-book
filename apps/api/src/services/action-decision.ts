@@ -18,6 +18,8 @@ import {
   Undecided,
 } from "../access/action-decide.js";
 import { unitsOf } from "../access/action-question.js";
+import { choicesIn, type ReadAnswer } from "./action-choices.js";
+import { createActionRests } from "./action-rests.js";
 import type { AttributeValue, Authorizer } from "../access/authorize.js";
 import type {
   CatalogAction,
@@ -38,6 +40,7 @@ import {
   namedIn,
   NO_ROW,
   readShownRow,
+  rowRulesPublished,
   withoutRowRules,
 } from "./action-row-scope.js";
 import {
@@ -66,7 +69,14 @@ import { recordDatasets } from "./records.js";
 import { notFound } from "./service-error.js";
 
 /** A press as the api meets it: the reads for it are audited under its request. */
-export type Request = Press & { requestId: string };
+export type Request = Press & {
+  requestId: string;
+  /**
+   * The send has left once and waited. Its choices were held to their answer then,
+   * and that answer is kept a day, which a wait may outlast.
+   */
+  left?: boolean;
+};
 /** What names the metric or the record, before the body is read as a whole. */
 type Target = { record_id?: string; metric?: string };
 
@@ -122,7 +132,12 @@ export const needsRelease = (
   action: Pick<CatalogAction, "policy" | "fields">,
 ): boolean =>
   action.policy !== undefined ||
-  action.fields.some((field) => field.within !== undefined);
+  action.fields.some(
+    (field) =>
+      field.within !== undefined ||
+      field.type === "row" ||
+      field.options_from !== undefined,
+  );
 
 /**
  * What a press is decided with, from Postgres, the semantic layer and Cerbos. The
@@ -136,11 +151,22 @@ export function createActionDecision({
   catalog,
   queries,
   digestKey = randomBytes(32),
+  actions = [],
+  answered,
 }: {
   pool: Pick<Pool, "query"> & ReadPool;
   authorizer: Authorizer;
   catalog: DatasetCatalog;
   queries: Pick<QueryService, "queryDataset"> | undefined;
+  /** The project's actions, where the reads behind `options_from` are found. */
+  actions?: readonly CatalogAction[];
+  /** The person's newest kept answer of a read (action-choices.ts). */
+  answered?: (
+    principal: Principal,
+    requestId: string,
+    read: CatalogAction,
+    entityKey: string | null,
+  ) => Promise<ReadAnswer | null>;
   /** What a row's digest is keyed with (rowDigestKey). Without it, this process's own. */
   digestKey?: Buffer | undefined;
 }) {
@@ -278,38 +304,198 @@ export function createActionDecision({
       return found;
     };
 
+  const rests = createActionRests({ pool, authorizer, catalog, actions });
+
   /**
-   * The refusal of a key that may not leave for an app, or null. An operation with an
-   * `entity` takes a key of governed data, and nobody can tell here whether a press took
-   * it from a table, so this holds for every press of it: each tag the column carries now
-   * stands under `unmask`, and the person sees it in the clear. It is asked of the column
-   * and never of the key, so it says nothing of whether there is such a row.
+   * Leaves it undecided where the published row rules of an entity's datasets are not this
+   * api's own: a row that is not found may be theirs then, and a send that waits is asked
+   * about again.
+   */
+  async function rowRulesKnown(
+    action: CatalogAction,
+    entity: string | undefined,
+  ) {
+    try {
+      const datasets = await rests.datasetsOf(action, entity);
+      if (!(await rowRulesPublished(pool, catalog, datasets)))
+        throw new RowRulesUnpublished();
+    } catch (cause) {
+      throw new Undecided("row", cause);
+    }
+  }
+
+  /**
+   * The refusal of a choice that is not in the person's own newest answer of the
+   * read, or null. Where they have none it is refused alike. It holds no value.
+   */
+  async function unfetched(
+    { principal, requestId, action, left }: Request,
+    fields: Readonly<Record<string, unknown>>,
+    entityKey: string | null,
+  ): Promise<ServiceError | null> {
+    if (left === true) return null;
+    for (const field of action.fields) {
+      const value = fields[field.name];
+      const from = field.options_from;
+      if (from === undefined || value === undefined || value === null) continue;
+      // An optional list with nothing picked asks nothing of the answer.
+      if (Array.isArray(value) && value.length === 0) continue;
+      const read = rests.readOf(from.action);
+      let choices: string[] = [];
+      if (read !== undefined)
+        try {
+          if (answered === undefined)
+            throw new Error("Kept answers are unavailable");
+          const answer = await answered(
+            principal,
+            requestId,
+            read,
+            read.entity === undefined ? null : entityKey,
+          );
+          choices = answer === null ? [] : choicesIn(from, read, answer);
+        } catch (cause) {
+          if (!refuses(cause)) throw new Undecided("row", cause);
+          // An answer about a row reads as gone also while its rules are unknown.
+          await rowRulesKnown(read, read.entity);
+        }
+      // Of a list, each choice; its own shape and count are the field's limits.
+      const picked: unknown[] =
+        field.type === "list" && Array.isArray(value) ? value : [value];
+      if (
+        !picked.every(
+          (each) => typeof each === "string" && choices.includes(each),
+        )
+      )
+        return new ServiceError(
+          409,
+          "actions.choice_not_fetched",
+          `${field.name}: not one of the choices you were given. Open the form again.`,
+          undefined,
+          {
+            field: field.name,
+            rule: `a choice of your own answer of ${from.action} from the last 24 hours`,
+            suggestion: "Open the form again, and pick from the list.",
+          },
+        );
+    }
+    return null;
+  }
+
+  /**
+   * The refusal of a picked row that is not there for this person, or null. It is
+   * read as them, through the query service, so their row rules and masks hold. A
+   * row that is missing, one they may not see and a masked key answer in the same
+   * words, and no refusal holds the key.
+   */
+  async function unpicked(
+    { principal, requestId, action }: Request,
+    fields: Readonly<Record<string, unknown>>,
+  ): Promise<ServiceError | null> {
+    for (const field of action.fields) {
+      const value = fields[field.name];
+      if (field.of === undefined || value === undefined || value === null)
+        continue;
+      const { of } = field;
+      let seen =
+        typeof value === "string" && value !== "" && value.length <= 1024;
+      if (seen) {
+        await rowRulesKnown(action, of);
+        try {
+          if (queries === undefined)
+            throw new Error("Row lookup is unavailable");
+          const datasets = await rests.datasetsOf(action, of);
+          seen = datasets.length > 0;
+          for (const dataset of datasets) {
+            const key = value as string;
+            const row = await readForKey(pool, of, key, () =>
+              readActionRow(
+                queries,
+                principal,
+                requestId,
+                dataset,
+                of,
+                key,
+                [],
+              ),
+            );
+            seen &&= row !== null;
+            if (!seen) break;
+          }
+        } catch (cause) {
+          if (!refuses(cause)) throw new Undecided("row", cause);
+          seen = false;
+        }
+        // Asked again, so rules that changed during the read count.
+        if (!seen) await rowRulesKnown(action, of);
+      }
+      if (!seen)
+        return new ServiceError(
+          403,
+          "actions.row_unknown",
+          `${field.name}: there is no such row for you to pick.`,
+          undefined,
+          {
+            field: field.name,
+            rule: `the key of a row of ${of} that you may see`,
+            suggestion: "Pick a row from the list the form searches.",
+          },
+        );
+    }
+    return null;
+  }
+
+  /**
+   * The refusal of a key that may not leave, or null: the row's own key where it goes to
+   * an app, and the key of each row picked in a field, wherever it goes. Nobody can tell
+   * here whether a press took a key from a table, so this holds for every press: each tag
+   * the column carries now stands under `unmask`, and the person sees it in the clear. It
+   * is asked of the column and never of the key, so it says nothing of whether there is
+   * such a row. A record keeps its values here, so a key in one leaves for nobody.
    */
   async function keyHeld(
     principal: Principal,
-    { target, entity }: CatalogAction,
+    action: CatalogAction,
+    /** What was typed; without it no picked row is asked about. */
+    fields: Readonly<Record<string, unknown>> = {},
   ): Promise<ServiceError | null> {
-    if (!("app" in target) || entity === undefined) return null;
-    const may = await keysMayLeave({ pool, authorizer }, principal, {
-      by: entity,
-      unmask: target.unmask,
-    }).catch((cause: unknown) => {
-      throw cause instanceof ServiceError ? cause : unavailable(cause);
-    });
-    if (may) return null;
-    return new ServiceError(
-      403,
-      "actions.key_held",
-      `The key of this row may not be sent to ${target.label} for you.`,
-      undefined,
-      {
-        field: "entity_key",
-        value: entity,
-        rule: "a key with a policy tag leaves only where unmask names the tag, for a person who may see it",
-        suggestion:
-          "Open the app and act there, or ask whoever manages access whether you may see this column.",
-      },
-    );
+    const { target, entity } = action;
+    if ("records" in target) return null;
+    const inApp = "app" in target;
+    const unmask = inApp ? target.unmask : action.unmask;
+    const keys = [
+      ...(inApp && entity !== undefined
+        ? [{ field: "entity_key", by: entity, said: "The key of this row" }]
+        : []),
+      ...action.fields.flatMap(({ name, of }) =>
+        of === undefined || fields[name] === undefined || fields[name] === null
+          ? []
+          : [{ field: name, by: of, said: `The key picked in ${name}` }],
+      ),
+    ];
+    for (const { field, by, said } of keys) {
+      const may = await keysMayLeave({ pool, authorizer }, principal, {
+        by,
+        unmask,
+      }).catch((cause: unknown) => {
+        throw cause instanceof ServiceError ? cause : unavailable(cause);
+      });
+      if (may) continue;
+      return new ServiceError(
+        403,
+        "actions.key_held",
+        `${said} may not be sent ${inApp ? `to ${target.label}` : `by ${action.label}`} for you.`,
+        undefined,
+        {
+          field,
+          value: by,
+          rule: "a key with a policy tag leaves only where unmask names the tag, for a person who may see it",
+          suggestion: inApp
+            ? "Open the app and act there, or ask whoever manages access whether you may see this column."
+            : "Ask someone who may see this column to do it, or ask whoever manages access whether you may.",
+        },
+      );
+    }
+    return null;
   }
 
   /** The columns that may not leave with a send of this action, for this person. */
@@ -537,7 +723,14 @@ export function createActionDecision({
 
     /** May this person use the action at all, and query what it is about? */
     mayRun: (press: Press, target: Target) =>
-      mayRun(press, { datasets: datasetsOf(press, target) }, authorizer),
+      mayRun(
+        press,
+        {
+          datasets: datasetsOf(press, target),
+          also: () => rests.mayUse(press.principal, press.action),
+        },
+        authorizer,
+      ),
 
     /** Who, what they typed and which row, in that order. It counts nothing. */
     async admit<Typed extends Asked, Stop = never>(
@@ -555,6 +748,17 @@ export function createActionDecision({
         {
           ...body,
           datasets: datasetsOf(request, target),
+          also: () => rests.mayUse(request.principal, request.action),
+          picked: async (typed) =>
+            (await unpicked(request, typed.fields ?? {})) ??
+            (await unfetched(
+              request,
+              typed.fields ?? {},
+              ("entity_key" in typed &&
+                typeof typed.entity_key === "string" &&
+                typed.entity_key) ||
+                null,
+            )),
           email: () => emailOf(request.principal),
           row: async (columns, typed, datasets) => {
             const found = await rowOf(request, datasets, typed, columns);

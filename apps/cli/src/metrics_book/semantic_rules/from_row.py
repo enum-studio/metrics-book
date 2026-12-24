@@ -1,7 +1,8 @@
 """What an action's `from_row` may name: columns of its own row that may leave.
+And which picked rows' keys may.
 
 `mb check` names each fault where it stands in the action's file
-(`semantic_rules/writes.py`), and `mb build` refuses the two that would let a tagged
+(`semantic_rules/writes.py`), and `mb build` refuses those that would let a tagged
 value out. Both ask the functions here. The api asks again at every press, of the tags
 the columns carry then.
 """
@@ -14,6 +15,7 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.action_kinds import action_from_row
+from metrics_book.project.app_operations import app_documents
 from metrics_book.project.inputs import definition_inputs
 from metrics_book.project.policy_tags import load_policy_tags
 from metrics_book.semantic_rules.aml import AmlBlock
@@ -36,6 +38,32 @@ def held_tags(
         held = tagged.dimension_tags(column) - set(document.get("unmask", ()))
         if held:
             yield column, ", ".join(sorted(held))
+
+
+def held_picks(
+    home: Path, blocks: Sequence[AmlBlock], document: Mapping[str, Any]
+) -> Iterator[tuple[str, str, str]]:
+    """Each `row` field whose key carries policy tags that `unmask` does not name, with
+    the key and those tags. A record keeps its values here, so its keys never leave."""
+    from metrics_book.project.app_files import field_tags
+
+    target = document["target"]
+    picks = [
+        (field["name"], field["of"])
+        for field in document["fields"]
+        if field["type"] == "row"
+    ]
+    if not picks or "records" in target:
+        return
+    unmask = document.get("unmask", ())
+    if "app" in target:
+        app = app_documents(home).get(target["app"], {})
+        operation = app.get("operations", {}).get(target["operation"], {})
+        unmask = operation.get("unmask", ())
+    tagged = field_tags(home, set(load_policy_tags(home)), blocks)
+    for name, key in picks:
+        if held := tagged.dimension_tags(key) - set(unmask):
+            yield name, key, ", ".join(sorted(held))
 
 
 def _document(home: Path, path: Path) -> Any:
@@ -94,13 +122,29 @@ def tagged_rule(column: str, held: str) -> tuple[str, str]:
     )
 
 
+def pick_rule(key: str, held: str, target: Mapping[str, Any]) -> tuple[str, str]:
+    """The rule and the fix for a picked row whose key carries a tag."""
+    where = (
+        f" to operations.{target['operation']} in apps/{target['app']}.yml"
+        if "app" in target
+        else ""
+    )
+    return (
+        f"{key} has the policy tag {held}, and the key of a picked row leaves for an "
+        "outside service",
+        f"Pick a row of a model whose key has no tag, or add unmask: [{held}]{where}: "
+        "the key then leaves for whoever sees it in the clear, is kept with the send "
+        "and in backups, and refuses the press for everybody else.",
+    )
+
+
 def app_rule(app: str, action: str) -> tuple[str, str]:
     """The rule and the fix for an action with `unmask` that an app lists."""
     return (
         f"apps/{app}.yml lists {action}, and what its handler gives back is told to "
         "the app's page, which is another origin",
-        f"Remove {action} from actions in apps/{app}.yml, or the tagged columns from "
-        "from_row.",
+        f"Remove {action} from actions in apps/{app}.yml, or unmask and the "
+        "tagged columns and keys it names.",
     )
 
 
@@ -118,6 +162,15 @@ def build_refusals(
                 *tagged_rule(column, held),
             )
             for column, held in held_tags(home, blocks, document)
+        ),
+        *(
+            Refusal(
+                codes.ACTIONS_ROW_OF_TAGGED,
+                f"{file}:fields.{field}.of",
+                key,
+                *pick_rule(key, held, document["target"]),
+            )
+            for field, key, held in held_picks(home, blocks, document)
         ),
         *(
             Refusal(

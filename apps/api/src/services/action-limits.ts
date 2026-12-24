@@ -58,6 +58,100 @@ export function checkFields(
       );
 }
 
+/** The most choices of one list, however many its options. */
+const MOST_CHOICES = 50;
+
+/** How few and how many choices a list takes, as declared_fields_problem counts. */
+export const listBounds = (field: Field) => ({
+  min: field.min ?? (field.required === true ? 1 : 0),
+  max:
+    field.max ?? Math.min(field.options?.length ?? MOST_CHOICES, MOST_CHOICES),
+});
+
+/** The texts of a list's value; null for anything that is not a list of texts. */
+export const choicesOf = (value: unknown): string[] | null =>
+  Array.isArray(value) && value.every((each) => typeof each === "string")
+    ? value
+    : null;
+
+/**
+ * The values with each list in the order of its options, so one set of choices is
+ * one value: to Postgres, to a repeat of a press and to a confirmation. Nothing
+ * is dropped, so a double and an unknown choice are still refused. A list whose
+ * choices are read keeps the order it was sent in.
+ */
+export function inOptionOrder<Fields extends Record<string, unknown>>(
+  action: Pick<CatalogAction, "fields">,
+  given: Fields,
+): Fields {
+  const ordered: Record<string, unknown> = { ...given };
+  for (const { name, type, options } of action.fields) {
+    if (type !== "list" || options === undefined) continue;
+    const value = Object.hasOwn(given, name) ? choicesOf(given[name]) : null;
+    if (value !== null)
+      ordered[name] = [...value].sort(
+        (a, b) => options.indexOf(a) - options.indexOf(b),
+      );
+  }
+  return ordered as Fields;
+}
+
+/** The first way a list's value breaks the field, as Postgres would say it. */
+function listProblem(field: Field, value: unknown) {
+  const at = { field: field.name };
+  if (value === undefined || value === null) return null;
+  const chosen = choicesOf(value);
+  if (chosen === null)
+    return {
+      ...at,
+      code: "records.field_type" as const,
+      value: JSON.stringify(value),
+      rule: "a list of choices",
+    };
+  const { min, max } = listBounds(field);
+  if (chosen.length < min || chosen.length > max)
+    return {
+      ...at,
+      code: "records.choice_count" as const,
+      value: chosen.length,
+      rule: `at least ${String(min)} and at most ${String(max)} choices`,
+    };
+  const twice = chosen.find((each, index) => chosen.indexOf(each) !== index);
+  if (twice !== undefined)
+    return {
+      ...at,
+      code: "records.choice_repeated" as const,
+      value: twice,
+      rule: "each choice once",
+    };
+  const unknown = chosen.find(
+    (each) => field.options?.includes(each) === false,
+  );
+  if (unknown !== undefined)
+    return {
+      ...at,
+      code: "records.choice_unknown" as const,
+      value: unknown,
+      rule: `one of ${field.options?.join(", ") ?? ""}`,
+    };
+  return null;
+}
+
+/**
+ * The declaration Postgres holds a send's values to (declared_fields_problem). It
+ * knows the shape of a value: a picked row is its key, and a choice from a read is
+ * the text. Which key or text may be sent is the api's check at the press.
+ */
+export const declaredForDatabase = (fields: CatalogAction["fields"]) =>
+  fields.map((field) =>
+    field.type === "row"
+      ? { ...field, type: "text" as const, max: 1024 }
+      : // A list stays one: without options, Postgres holds each text's length.
+        field.type === "list" || field.options_from === undefined
+        ? field
+        : { ...field, type: "text" as const, max: 200 },
+  );
+
 /** A decimal as whole digits and the number of them after the point. */
 function scaled(text: string) {
   const [mantissa = "", exponent = "0"] = text.split("e");
@@ -107,6 +201,7 @@ function decimalOf(value: unknown, exactText: boolean): string | null {
 /** A value of another type than the field's is left to Postgres to refuse. */
 function limitProblem(field: Field, value: unknown, exactText: boolean) {
   const at = { field: field.name };
+  if (field.type === "list") return listProblem(field, value);
   if (field.type === "text" && typeof value === "string") {
     // Code points, as Postgres counts characters.
     const length = Array.from(value).length;
@@ -174,7 +269,9 @@ function narrows(field: Field, type: Field): boolean {
 }
 
 /**
- * Refuses a value outside a limit of the action that Postgres does not check:
+ * Refuses a value outside a limit of the action that Postgres does not check, and
+ * a list's value whatever Postgres checks: `within`, a policy and a kept answer
+ * read it before Postgres sees it. Else:
  * a max, min or options narrower than the record type's, which `mb check`
  * allows, and a minimum length of text, which Postgres never checks. Every
  * other field stays with Postgres, a connection action's included
@@ -190,16 +287,22 @@ export function checkLimits(
   for (const field of action.fields) {
     const type = types.get(field.name);
     const textMinimum = field.type === "text" && field.min !== undefined;
-    if (!textMinimum && (type === undefined || !narrows(field, type))) continue;
+    if (
+      field.type !== "list" &&
+      !textMinimum &&
+      (type === undefined || !narrows(field, type))
+    )
+      continue;
     const value = given[field.name];
     const problem = limitProblem(field, value, exactText);
     if (problem === null) continue;
     const nearest =
-      problem.code === "records.choice_unknown" && typeof value === "string"
+      problem.code === "records.choice_unknown" &&
+      typeof problem.value === "string"
         ? (field.options
             ?.map((option) => ({
               option,
-              distance: editDistance(value, option),
+              distance: editDistance(problem.value, option),
             }))
             .sort((a, b) => a.distance - b.distance)[0]?.option ?? null)
         : null;

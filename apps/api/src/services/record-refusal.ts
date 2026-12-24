@@ -13,6 +13,8 @@ const STATUS: Record<RecordRefusalCode, 400 | 403 | 404 | 409> = {
   "records.field_out_of_range": 400,
   "records.field_scale": 400,
   "records.choice_unknown": 400,
+  "records.choice_count": 400,
+  "records.choice_repeated": 400,
   "records.person_unknown": 400,
   "records.type_retired": 409,
   "records.type_unknown": 404,
@@ -46,6 +48,8 @@ const SUGGESTION: Record<RecordRefusalCode, string> = {
   "records.field_scale":
     "Send a number with no more decimals than the field declares.",
   "records.choice_unknown": "Send one of the field's options.",
+  "records.choice_count": "Send as many choices as the field takes.",
+  "records.choice_repeated": "Send each choice once.",
   "records.person_unknown": "Send the id of a person who can sign in.",
   "records.type_retired":
     "Write to a record type the project declares; this one was removed.",

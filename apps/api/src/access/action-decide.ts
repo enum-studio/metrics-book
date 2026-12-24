@@ -109,10 +109,14 @@ export type Sources<Typed extends Asked, Stop = never> = {
   datasets: () => Promise<
     readonly { name: string; attr: AccessResource["attr"] | null }[]
   >;
+  /** Whether they may do what else it rests on: its picked rows and the reads behind a choice. */
+  also?: () => Promise<boolean>;
   /** What was typed: asked only once they may run it. */
   typed: (datasets: readonly string[]) => Promise<Typed>;
   /** What else a press needs before its row is looked for. Anything but null ends it. */
   ready?: (typed: Typed) => Promise<Stop | null>;
+  /** The refusal of a picked row or choice that is not theirs to pick; null where all are. */
+  picked?: (typed: Typed) => Promise<ServiceError | null>;
   /** These columns of the row as this person sees them; null where they see no such row. */
   row: (
     columns: readonly string[],
@@ -168,7 +172,7 @@ async function decided<T>(
 /** May this person use the action at all, and query what it is about? */
 export async function mayRun(
   { principal, action, does }: Pick<Press, "principal" | "action" | "does">,
-  { datasets }: Pick<Sources<Asked>, "datasets">,
+  { datasets, also }: Pick<Sources<Asked>, "datasets" | "also">,
   authorizer: Authorizer,
 ) {
   if (onlyForPeople(principal, action))
@@ -191,6 +195,7 @@ export async function mayRun(
       asked,
     ),
   );
+  const rest = also === undefined || (await decided("run", also));
   return {
     datasets: about.map(({ name }) => name),
     /** The action itself. */
@@ -200,8 +205,18 @@ export async function mayRun(
       allowed.length === asked.length &&
       asked.length === about.length + runs.length &&
       (about.length > 0 || aboutNothing) &&
-      allowed.every(Boolean),
+      allowed.every(Boolean) &&
+      rest,
   };
+}
+
+/** Whether a value is one the person was given; of a list, each of one or more. */
+export function givenEach(held: readonly string[], value: unknown): boolean {
+  const values: unknown[] = Array.isArray(value) ? value : [value];
+  return (
+    values.length > 0 &&
+    values.every((each) => typeof each === "string" && held.includes(each))
+  );
 }
 
 /** Refuses a value the person was not given, as a row rule does for a read. */
@@ -214,7 +229,7 @@ function outsideWithin(
     if (field.within === undefined) continue;
     const held = assignedTexts(principal.attributes, field.within);
     const value = fields[field.name];
-    if (typeof value === "string" && held.includes(value)) continue;
+    if (givenEach(held, value)) continue;
     return new ServiceError(
       403,
       "actions.outside_within",
@@ -326,6 +341,16 @@ export async function admit<Typed extends Asked, Stop = never>(
       : outsideWithin(principal, action, typed.fields ?? {});
   if (outside !== null)
     return { refused: outside, reason: outside.code, by: "within", datasets };
+
+  // After `within`, and before the row and the action's own policy.
+  const unpicked = (await sources.picked?.(typed)) ?? null;
+  if (unpicked !== null)
+    return {
+      refused: unpicked,
+      reason: unpicked.code,
+      by: "within",
+      datasets,
+    };
 
   const row = await decided("row", () =>
     sources.row(columnsRead(action), typed, datasets),

@@ -219,7 +219,9 @@ export function createMetricBudget(
     );
     const runs =
       action !== undefined &&
-      (await mayRunEach(authorizer, person, [action])).every(Boolean);
+      (await mayRunEach(authorizer, person, [action], records.actions)).every(
+        Boolean,
+      );
     return {
       ...block,
       can_set: owns && runs,

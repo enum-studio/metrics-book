@@ -241,6 +241,8 @@ def _field_problem(
     kind = declared[field]
     if kind == "bool":
         return (f"{field} is a bool, and a row never ticks a box", drop)
+    if kind == "list":
+        return (f"{field} is a list, and a column holds one value", drop)
 
     def in_full(name: str) -> str:
         return qualified(inputs, name, known.names)

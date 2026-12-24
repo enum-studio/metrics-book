@@ -2,9 +2,12 @@ import type { ReactNode } from "react";
 import { ApiError } from "../../../api/client";
 import { Select } from "../../../shell/page";
 import { sentence } from "../../../shell/text";
+import { ChoicesField } from "./choices-field";
 import type { Action } from "./data";
 import { isWord } from "./action-limits";
 import { isLongText, LongText, ShortText } from "./long-text";
+import { LIST_FROM, PickList } from "./pick-list";
+import { RowField } from "./row-field";
 
 type Field = Action["fields"][number];
 
@@ -19,17 +22,24 @@ export function textOf(value: unknown, numbers: boolean): string {
 export function fieldValues(
   fields: readonly Field[],
   data: FormData,
-): Record<string, string | number | boolean> {
-  const values: Record<string, string | number | boolean> = {};
+): Record<string, string | number | boolean | string[]> {
+  const values: Record<string, string | number | boolean | string[]> = {};
   for (const field of fields) {
     const value = data.get(field.name);
     if (field.type === "bool") values[field.name] = data.has(field.name);
-    else if (typeof value === "string" && value !== "")
+    else if (field.type === "list") {
+      const chosen = data
+        .getAll(field.name)
+        .filter((each) => typeof each === "string");
+      if (chosen.length > 0) values[field.name] = chosen;
+    } else if (typeof value === "string" && value !== "")
       values[field.name] =
         field.type === "number"
           ? Number(value)
-          : // A form may send a text box's line breaks as two characters.
-            value.replaceAll("\r\n", "\n");
+          : field.type === "choice"
+            ? value
+            : // A form may send a text box's line breaks as two characters.
+              value.replaceAll("\r\n", "\n");
   }
   return values;
 }
@@ -46,8 +56,11 @@ export function ActionField({
   multiline = false,
   markOptional = false,
   number,
+  entityKey = null,
 }: {
   field: Field;
+  /** The row the action is about, which a read behind `options_from` starts from. */
+  entityKey?: string | null;
   /** The value the record holds now, when it is being edited. */
   current?: unknown;
   error: Error | null;
@@ -75,6 +88,60 @@ export function ActionField({
         {error.message} {error.detail.suggestion}
       </span>
     ) : null;
+  const legend = (
+    <>
+      {sentence(field.name)}
+      {markOptional && field.required !== true && (
+        <span className="text-ink-secondary"> optional</span>
+      )}
+    </>
+  );
+  if (field.type === "row")
+    return (
+      <RowField field={field} legend={legend}>
+        {refused}
+      </RowField>
+    );
+  if (field.options_from !== undefined)
+    return (
+      <ChoicesField
+        field={field}
+        from={field.options_from}
+        entityKey={entityKey}
+        legend={legend}
+      >
+        {refused}
+      </ChoicesField>
+    );
+  if (field.type === "list")
+    return (
+      <PickList
+        name={field.name}
+        legend={legend}
+        multiple={{ min: field.min ?? 0, max: field.max }}
+        required={field.required}
+        picks={(field.options ?? []).map((value) => ({
+          value,
+          label: sentence(value),
+        }))}
+      >
+        {refused}
+      </PickList>
+    );
+  if (field.type === "choice" && (field.options?.length ?? 0) > LIST_FROM)
+    return (
+      <PickList
+        name={field.name}
+        legend={legend}
+        required={field.required}
+        picks={(field.options ?? []).map((value) => ({
+          value,
+          label: sentence(value),
+        }))}
+      >
+        {refused}
+      </PickList>
+    );
   if (field.type === "text" && (multiline || isLongText(field)))
     return (
       <LongText field={field} defaultValue={textOf(current, false)}>

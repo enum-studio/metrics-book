@@ -357,6 +357,36 @@ it("lists a person's own sends, and never another person's", async () => {
   ]);
 });
 
+it("says of one send that it could not be decided, and still tells the others", async () => {
+  const cookie = await somebody();
+  const [good, bad] = [await send(cookie), await send(cookie, "move_tenant")];
+  const broken = appOf(actions, {
+    ...authorizer,
+    authorize: (principal, action, resources, options) =>
+      resources.some(({ id }) => id === "move_tenant")
+        ? Promise.reject(new Error("no answer"))
+        : authorizer.authorize(principal, action, resources, options),
+  });
+
+  const { status, sends, audit } = await list(cookie, "", broken);
+
+  expect(status).toBe(200);
+  expect(sends).toHaveLength(2);
+  expect(sends).toContainEqual(
+    expect.objectContaining({ send_id: good, opens: true }),
+  );
+  expect(sends).toContainEqual(
+    expect.objectContaining({
+      send_id: bad,
+      on: { label: UNREAD_ROW, visible: false, unnamed: "unread" },
+      opens: false,
+    }),
+  );
+  expect(audit).toEqual([
+    expect.objectContaining({ decision: "allow", status: "ok", rows: 2 }),
+  ]);
+});
+
 it("refuses everyone's sends to whoever is no administrator, and records it", async () => {
   await send(await somebody());
   const { status, answer, text, audit } = await list(

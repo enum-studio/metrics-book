@@ -20,6 +20,7 @@ import {
   pageResourcesOf,
   recordTypeResource,
   catalogUi,
+  type CatalogAction,
   type CatalogPage,
   type PageCatalog,
   type ProjectApp,
@@ -95,6 +96,7 @@ import {
   queryableEntities,
   visibleDatasets,
   mayRunEach,
+  entitiesOf,
 } from "./visibility.js";
 
 /** One entry of a shell group: a page the reader may view, or the goals app. */
@@ -1029,7 +1031,7 @@ export function createPageService({
     );
     if (sending.length > 0 && (await mayReadEveryones(authorizer, principal)))
       return "everyone";
-    const may = await mayRunEach(authorizer, principal, sending);
+    const may = await mayRunEach(authorizer, principal, sending, pages.actions);
     if (may.includes(true)) return "own";
     const { rows } = await pool
       .query<{ sent: boolean }>(
@@ -1040,6 +1042,30 @@ export function createPageService({
         throw unavailable(cause);
       });
     return rows[0]?.sent === true && "own";
+  }
+
+  /** Takes out each action that picks a row of a dataset the person may not query. */
+  async function dropUnpickable(
+    principal: Principal,
+    runnable: Map<string, CatalogAction>,
+  ) {
+    const rowsOf = ({ fields }: CatalogAction) =>
+      fields.flatMap(({ of }) => of ?? []);
+    const picked = [...new Set([...runnable.values()].flatMap(rowsOf))];
+    if (picked.length === 0) return;
+    const [queryable, memberships] = await Promise.all([
+      visibleDatasets(authorizer, catalog, principal, "query"),
+      Promise.all(
+        picked.map(async (entity) => ({
+          entity,
+          datasets: await recordDatasets(pool, { name: entity, entity }),
+        })),
+      ),
+    ]);
+    const seen = queryableEntities(memberships, new Set(queryable));
+    for (const [name, action] of runnable)
+      if (!rowsOf(action).every((entity) => seen.has(entity)))
+        runnable.delete(name);
   }
 
   /**
@@ -1070,12 +1096,13 @@ export function createPageService({
                   app.name === target.app && held.includes(target.permission),
               ),
           )
-        : await mayRunEach(authorizer, principal, offered);
+        : await mayRunEach(authorizer, principal, offered, pages.actions);
     const runnable = new Map(
       offered.flatMap((action, index) =>
         may[index] === true ? [[action.name, action] as const] : [],
       ),
     );
+    await dropUnpickable(principal, runnable);
     const held = await pausedNames(
       pool,
       opened.map(({ app }) => app.name),
@@ -1575,7 +1602,7 @@ export function createPageService({
             pages.value_names !== undefined ||
             pages.record_types.some((type) => type.entity !== undefined);
           const entities = new Set([
-            ...pages.actions.flatMap((action) => action.entity ?? []),
+            ...pages.actions.flatMap(entitiesOf),
             ...pages.record_types.flatMap((type) =>
               type.entity === undefined ? [] : [type.entity],
             ),
@@ -1591,7 +1618,7 @@ export function createPageService({
               queriesAnyway
                 ? visibleDatasets(authorizer, catalog, principal, "query")
                 : undefined,
-              mayRunEach(authorizer, principal, pages.actions),
+              mayRunEach(authorizer, principal, pages.actions, pages.actions),
               authorizeInChunks(authorizer, principal, "read", types),
               Promise.allSettled(
                 [...entities].map(async (entity) => ({

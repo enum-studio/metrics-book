@@ -3,21 +3,45 @@ import { spelled } from "../../../reports/unseen";
 import { sentence } from "../../../shell/text";
 import { figure } from "./action-limits";
 import type { Action } from "./data";
+import { labelOfPick, type PickedLabels } from "./pick-list";
 
-type Field = Pick<Action["fields"][number], "name" | "type">;
+type Field = Pick<Action["fields"][number], "name" | "type"> &
+  Partial<Pick<Action["fields"][number], "options">>;
+
+/**
+ * One choice, on one line. One the action's file declares is said in words. Any other is
+ * the service's or a row's own: it stands as it is, after what it was called when picked.
+ */
+function saidChoice(
+  value: string,
+  field: Field | undefined,
+  labels: PickedLabels | undefined,
+): string {
+  if (field?.options?.includes(value) === true) return spelled(sentence(value));
+  const label = labelOfPick(labels, field?.name ?? "", value);
+  return label === undefined || label === value
+    ? spelled(value)
+    : `${spelled(label)} (${spelled(value)})`;
+}
 
 /** One value of a field, as text on one side of a row. */
 function saidValue(
   value: unknown,
-  type: Field["type"] | undefined,
+  field: Field | undefined,
   unit: string | null | undefined,
+  labels?: PickedLabels,
 ): string {
   if (typeof value === "number") return figure(value, unit);
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (value === "") return "(empty)";
+  // A line for each choice, so one with a comma in it never reads as two.
+  if (Array.isArray(value) && value.every((each) => typeof each === "string"))
+    return value.map((each) => saidChoice(each, field, labels)).join("\n");
   if (typeof value !== "string") return spelled(JSON.stringify(value), true);
+  if (field?.type === "choice" || field?.type === "row")
+    return saidChoice(value, field, labels);
   // Marks that draw nothing or turn the text around are written out.
-  return spelled(type === "choice" ? sentence(value) : value, true);
+  return spelled(value, true);
 }
 
 /** Each value that is typed or asked with: the field in words, the value, the exact name. */
@@ -27,10 +51,12 @@ export const fieldRows = (
   unitOf: (name: string) => string | null | undefined,
   /** What a record that is edited holds now: a value that differs is said with it. */
   held?: Readonly<Record<string, unknown>>,
+  /** What the picked values were called in the form they were picked in. */
+  labels?: PickedLabels,
 ) =>
   Object.entries(values).map(([name, value]) => {
-    const type = fields.find((field) => field.name === name)?.type;
-    const said = saidValue(value, type, unitOf(name));
+    const field = fields.find((each) => each.name === name);
+    const said = saidValue(value, field, unitOf(name), labels);
     const before = held?.[name];
     // In a change, a side with nothing in it is said in one word.
     const was =
@@ -38,7 +64,7 @@ export const fieldRows = (
         ? said
         : before == null || before === ""
           ? "empty"
-          : saidValue(before, type, unitOf(name));
+          : saidValue(before, field, unitOf(name));
     const now = held !== undefined && value === "" ? "empty" : said;
     return [
       spelled(sentence(name)),

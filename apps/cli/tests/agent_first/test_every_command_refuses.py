@@ -48,6 +48,7 @@ REFUSALS = [
     ("blocks list --unknown", 2, "usage"),
     ("actions list", 2, NOT_A_PROJECT),
     ("actions show", 2, "usage"),
+    ("actions options add_note kind", 2, NOT_A_PROJECT),
     ("actions status", 2, "usage"),
     ("actions continue", 2, "usage"),
     ("actions sent --limit 0", 2, "usage"),

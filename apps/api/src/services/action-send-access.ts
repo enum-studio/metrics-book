@@ -3,10 +3,11 @@
  * was sent (action-sent.ts): one rule, so a line never says more than its status.
  */
 import type { Pool } from "pg";
-import { onlyForPeople, runResources, runsOf } from "../access/action-runs.js";
+import { givenEach, mayRun } from "../access/action-decide.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
 import { assignedTexts, type Principal } from "../access/principal.js";
+import { createActionRests } from "./action-rests.js";
 import { actionKeyDimension, visibleActionRows } from "./action-row-scope.js";
 import { actionBinding } from "./action-send.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
@@ -60,10 +61,9 @@ export const stillWithin = (
 ) =>
   action.fields.every((field) => {
     if (field.within === undefined) return true;
-    const value = fields?.[field.name];
-    return (
-      typeof value === "string" &&
-      assignedTexts(principal.attributes, field.within).includes(value)
+    return givenEach(
+      assignedTexts(principal.attributes, field.within),
+      fields?.[field.name],
     );
   });
 
@@ -83,6 +83,7 @@ export function createSendAccess({
   queries: Pick<QueryService, "queryDataset"> | undefined;
 }) {
   const declared = new Map(actions.map((action) => [action.name, action]));
+  const rests = createActionRests({ pool, authorizer, catalog, actions });
 
   /** The action of a send the person may still run, its row aside, or why not. */
   async function runnable(
@@ -109,21 +110,23 @@ export function createSendAccess({
       datasets.some((dataset) => !bound.has(dataset))
     )
       return CHANGED;
-    if (onlyForPeople(principal, action)) return REFUSED;
-    const resources: AccessResource[] = runResources(action, principal);
-    for (const dataset of datasets) {
-      const attr = await catalog.attributes(dataset);
+    const about: { name: string; attr: AccessResource["attr"] }[] = [];
+    for (const name of datasets) {
+      const attr = await catalog.attributes(name);
       if (attr === null) return CHANGED;
-      resources.push({ kind: "dataset", id: dataset, attr });
+      about.push({ name, attr });
     }
-    const allowed = await authorizer.authorize(
-      principal,
-      { ...runsOf(action), dataset: ["query"] },
-      resources,
+    // As a press is asked, what its fields pick and read included, though the send's
+    // scope holds only its own row's datasets.
+    const { all } = await mayRun(
+      { principal, action },
+      {
+        datasets: () => Promise.resolve(about),
+        also: () => rests.mayUse(principal, action),
+      },
+      authorizer,
     );
-    return allowed.length === resources.length && allowed.every(Boolean)
-      ? action
-      : REFUSED;
+    return all ? action : REFUSED;
   }
 
   /**

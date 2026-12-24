@@ -116,6 +116,7 @@ export function rowFill({
       const takes =
         text !== "" &&
         field.type !== "bool" &&
+        field.type !== "list" &&
         (field.type !== "number" || exactNumber(text)) &&
         (field.type !== "choice" || field.options?.includes(text) === true) &&
         (field.type !== "date" || plainDate(text));

@@ -1354,6 +1354,32 @@ export const declaredAction = action.extend({
     .optional(),
   fields: z.array(
     field.extend({
+      /** A `row` is the key of a model's row, picked from those the person may see. */
+      type: z.enum([
+        "text",
+        "number",
+        "date",
+        "bool",
+        "choice",
+        "list",
+        "person",
+        "row",
+      ]),
+      /** On a row field: the key dimension, the one that names a row, and where both stand. */
+      of: rowColumn.optional(),
+      label: rowColumn.optional(),
+      datasets: z.array(name).optional(),
+      /** On a choice: the read action whose table gives the choices, and its columns. */
+      options_from: z
+        .strictObject({
+          action: name,
+          value: snakeName,
+          label: snakeName,
+          /** The table of the read's result, and whether the read starts from a row. */
+          table: snakeName,
+          row: z.boolean(),
+        })
+        .optional(),
       /** The assigned value that must hold what is typed. */
       within: snakeName.optional(),
       /**
@@ -1382,7 +1408,7 @@ export const declaredAction = action.extend({
    * They leave the stack, so whoever presses is shown them and confirms them.
    */
   from_row: z.array(rowColumn).min(1).max(20).optional(),
-  /** The policy tags a column under `from_row` may leave with, for who may see them. */
+  /** The policy tags a column under `from_row`, and a picked key, may leave with, for who may see them. */
   unmask,
   /**
    * What the run of a handler is on, in the words a person reads. The handler gives a
@@ -1433,7 +1459,7 @@ export const declaredAction = action.extend({
       sensitive: z.boolean(),
       /** The permission's own policy, asked on top of its roles. */
       policy: z.string().optional(),
-      /** The tags the entity's key may leave with, as the app's file lists them. */
+      /** The tags the entity's key and a picked one may leave with, as the app's file lists them. */
       unmask,
       /** What a queued send is bound to: any change of it in git sends nothing. */
       digest: z.string().regex(/^[a-f0-9]{64}$/u),
@@ -1590,8 +1616,15 @@ const catalog = z
           );
         }, "decide_on names columns of the row the action starts from, each once")
         // Only a handler is given them, and only of the row the press names.
-        .refine(({ from_row, unmask, target, entity, starts_from }) => {
-          if (from_row === undefined) return unmask === undefined;
+        .refine(({ from_row, unmask, target, entity, starts_from, fields }) => {
+          if (from_row === undefined)
+            return (
+              unmask === undefined ||
+              ("connection" in target &&
+                fields.some(({ of }) => of !== undefined)) ||
+              ("connections" in target &&
+                fields.some(({ of }) => of !== undefined))
+            );
           const model = entity?.split(".")[0];
           return (
             "handler" in target &&
@@ -1599,7 +1632,7 @@ const catalog = z
             from_row.every((each) => each.split(".")[0] === model) &&
             new Set(from_row).size === from_row.length
           );
-        }, "from_row names columns of the row an action with a handler starts from, each once, and unmask stands beside it")
+        }, "from_row names columns of the row an action with a handler starts from, each once, and unmask stands beside it or a row field")
         .refine(
           ({ steps, target }) =>
             steps === undefined ||
@@ -1656,7 +1689,7 @@ const catalog = z
           context.addIssue({
             code: "custom",
             path: ["apps"],
-            message: `app ${named} lists the action ${each.name}, which unmasks a column of its row`,
+            message: `app ${named} lists the action ${each.name}, which unmasks a column of its row or a picked key`,
           });
     for (const { name: named, target, entity } of value.actions) {
       if (!("app" in target)) continue;

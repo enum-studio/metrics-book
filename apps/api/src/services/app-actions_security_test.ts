@@ -304,7 +304,7 @@ describe("who runs it", () => {
       via: "browser",
       client_id: null,
     };
-    expect(await mayRunEach(runs, principal, actions)).toEqual([
+    expect(await mayRunEach(runs, principal, actions, actions)).toEqual([
       false,
       false,
       false,
@@ -338,6 +338,7 @@ describe("who runs it", () => {
           via: "browser",
           client_id: null,
         },
+        [approve, action],
         [approve, action],
       );
     const north = await person(["buyer"], { desks: ["north"] });
@@ -374,7 +375,7 @@ describe("who runs it", () => {
       via: "browser",
       client_id: null,
     };
-    expect(await mayRunEach(authorizer, buyer, actions)).toEqual([
+    expect(await mayRunEach(authorizer, buyer, actions, actions)).toEqual([
       true,
       true,
       false,
@@ -473,7 +474,7 @@ describe("a service account", () => {
         client_id: "sa:test",
       };
       const by = everything();
-      expect(await mayRunEach(by, account, actions)).toEqual([
+      expect(await mayRunEach(by, account, actions, actions)).toEqual([
         false,
         false,
         false,
