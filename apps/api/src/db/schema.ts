@@ -4053,7 +4053,9 @@ export const paused = pgTable(
     check("paused_at_check", sql`isfinite(${t.pausedAt})`),
     check(
       "paused_reason_check",
-      sql`${t.reason} is null or (char_length(${t.reason}) between 1 and 200 and btrim(${t.reason})=${t.reason} and ${t.reason} !~ '[[:cntrl:]\\u0080-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]')`,
+      // Not `between`: first in a longer rule, a restored database writes it without the
+      // brackets a new one has, and the restore test compares the two.
+      sql`${t.reason} is null or (char_length(${t.reason}) >= 1 and char_length(${t.reason}) <= 200 and btrim(${t.reason})=${t.reason} and ${t.reason} !~ '[[:cntrl:]\\u0080-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]')`,
     ),
   ],
 );

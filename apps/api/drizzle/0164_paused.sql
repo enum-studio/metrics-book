@@ -6,7 +6,7 @@ CREATE TABLE "paused" (
 	CONSTRAINT "paused_name_check" CHECK ("paused"."name" ~ '^[a-z][a-z0-9_]{0,62}$'),
 	CONSTRAINT "paused_by_check" CHECK (length("paused"."paused_by") >= 1 and length("paused"."paused_by") <= 256),
 	CONSTRAINT "paused_at_check" CHECK (isfinite("paused"."paused_at")),
-	CONSTRAINT "paused_reason_check" CHECK ("paused"."reason" is null or (char_length("paused"."reason") between 1 and 200 and btrim("paused"."reason")="paused"."reason" and "paused"."reason" !~ '[[:cntrl:]\u0080-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'))
+	CONSTRAINT "paused_reason_check" CHECK ("paused"."reason" is null or (char_length("paused"."reason") >= 1 and char_length("paused"."reason") <= 200 and btrim("paused"."reason")="paused"."reason" and "paused"."reason" !~ '[[:cntrl:]\u0080-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'))
 );
 --> statement-breakpoint
 ALTER TABLE "action_send" DROP CONSTRAINT "action_send_reason_check";--> statement-breakpoint

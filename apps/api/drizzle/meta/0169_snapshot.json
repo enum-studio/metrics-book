@@ -6993,7 +6993,7 @@
         },
         "paused_reason_check": {
           "name": "paused_reason_check",
-          "value": "\"paused\".\"reason\" is null or (char_length(\"paused\".\"reason\") between 1 and 200 and btrim(\"paused\".\"reason\")=\"paused\".\"reason\" and \"paused\".\"reason\" !~ '[[:cntrl:]\\u0080-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]')"
+          "value": "\"paused\".\"reason\" is null or (char_length(\"paused\".\"reason\") >= 1 and char_length(\"paused\".\"reason\") <= 200 and btrim(\"paused\".\"reason\")=\"paused\".\"reason\" and \"paused\".\"reason\" !~ '[[:cntrl:]\\u0080-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]')"
         }
       },
       "isRLSEnabled": false
