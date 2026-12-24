@@ -389,7 +389,7 @@ class SnowflakeWarehouse(PruningWarehouse):
             field="warehouse.type",
             value=self.type,
             rule="Cloud benchmarks spend money.",
-            suggestion="Run sample benchmarks on a local warehouse.",
+            suggestion="Run mb ops bench on a duckdb copy of this project.",
         )
 
     @contextmanager

@@ -56,6 +56,7 @@ and add a line under Changes. Do not delete the row.
 | `apps.redirect_invalid` | current |
 | `apps.scope_not_allowed` | current |
 | `apps.wildcard` | current |
+| `benchmark_warehouse_bills` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
@@ -1283,6 +1284,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `benchmark_warehouse_bills` added: `mb ops bench` says that a
+  warehouse that bills each query has no place for a benchmark, where it said
+  `ops.request_failed` before.
 - 2026-12-23: `warehouse.build_not_ready` now refuses `snowflake` alone. A
   `bigquery` project builds, in early access.
 - 2026-12-23: `copy.type_refused` added: `mb check` refuses a mart column of a

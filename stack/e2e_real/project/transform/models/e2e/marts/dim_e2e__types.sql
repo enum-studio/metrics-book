@@ -1,6 +1,7 @@
 {{ config(materialized="table") }}
 
-{#- One row with a value of every type the lake holds, and one of nulls. -#}
+{#- One row with a value of every type the lake holds, and one of nulls. BigQuery
+    casts to no type with a size, such as numeric(10, 2). -#}
 {%- set on_bigquery = target.type == "bigquery" -%}
 {%- set values = [
     ("whole_number", "bigint", "int64", "9007199254740993"),
@@ -12,7 +13,7 @@
     ("local_moment", "timestamp", "datetime", "'2024-02-29 23:59:59.123456'"),
     ("moment", "timestamptz", "timestamp", "'2024-02-29 23:59:59.123456+00'"),
     ("amount", "decimal(38, 9)", "numeric", "'-12345678901234567890.123456789'"),
-    ("small_amount", "decimal(10, 2)", "numeric(10, 2)", "'-0.01'"),
+    ("small_amount", "decimal(10, 2)", "numeric", "'-0.01'"),
 ] %}
 
 select
@@ -35,5 +36,6 @@ select
     {% endfor %}
     cast(null as {{ "bytes" if on_bigquery else "blob" }}) as raw_bytes,
     cast(null as json) as document,
-    {{ "cast(null as array<string>)" if on_bigquery else "cast(null as varchar[])" }}
+    {# BigQuery stores a null array as an empty one, so both have the empty one. #}
+    {{ "cast([] as array<string>)" if on_bigquery else "cast([] as varchar[])" }}
     as words

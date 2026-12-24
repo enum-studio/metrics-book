@@ -89,7 +89,7 @@ type Stored = {
   git_sha: string | null;
   finished_at: Date | null;
   rollback_uncertain: boolean;
-  rollback_refused: boolean;
+  refused: boolean;
   result_count: string;
   result: unknown;
 };
@@ -105,7 +105,9 @@ const INSPECT = `select request.id,request.job,request.args->>'target' as target
     'RollbackError: export_unsealed_generation',
     'RollbackError: rollback_before_upgrade',
     'RollbackError: policy_tags.rollback_unrecorded'
-  ),false) as rollback_refused
+  ) or run.job='bench' and starts_with(
+    run.error,'WarehouseRefusal: benchmark_warehouse_bills: '
+  ),false) as refused
   from job_request request left join run on run.id=request.run_id and run.job=request.job
   left join lateral (
     select count(*)::text as result_count,jsonb_agg(body)->0 as result from (
@@ -441,7 +443,7 @@ export function createOpsJobs({
                 left.code.localeCompare(right.code) ||
                 left.field.localeCompare(right.field),
             );
-          } else if (stored.rollback_refused) {
+          } else if (stored.refused) {
             const parsed = resultSchema.safeParse(stored.result);
             if (
               stored.result_count !== "1" ||

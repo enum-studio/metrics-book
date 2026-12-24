@@ -3,12 +3,72 @@ sources:
     schema: raw_e2e_events
     tables: [{ name: events }]
 
+# Until a project's first run DuckDB serves each mart empty, so each says its types.
+definitions:
+  - &bigint "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+  - &timestamp "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
+  - &amount "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 4)' }}"
+  - &events
+    - { name: event_id, data_type: *bigint }
+    - { name: shop, data_type: string }
+    - { name: happened_on, data_type: date }
+    - { name: happened_timestamp, data_type: *timestamp }
+    - { name: updated_timestamp, data_type: *timestamp }
+    - { name: amount, data_type: *amount }
+    - { name: note, data_type: string }
+
 models:
   - name: fct_e2e__merged
     columns:
       - name: event_id
+        data_type: *bigint
         data_tests: [unique, not_null]
       - name: shop
+        data_type: string
         data_tests:
           - accepted_values:
               arguments: { values: [north, south, west] }
+      - { name: happened_on, data_type: date }
+      - { name: happened_timestamp, data_type: *timestamp }
+      - { name: updated_timestamp, data_type: *timestamp }
+      - { name: amount, data_type: *amount }
+      - { name: note, data_type: string }
+  - { name: fct_e2e__granted, columns: *events }
+  - { name: fct_e2e__expiring, columns: *events }
+  - { name: fct_e2e__overwritten, columns: *events }
+  - { name: fct_e2e__overwritten_by_copy, columns: *events }
+  - { name: fct_e2e__microbatched, columns: *events }
+  - { name: fct_e2e__day_deleted, columns: *events }
+  - name: fct_e2e__shops
+    columns:
+      - { name: shop, data_type: string }
+      - { name: events, data_type: *bigint }
+      - { name: amount, data_type: *amount }
+  - name: dim_e2e__types
+    columns:
+      - { name: row_number, data_type: *bigint }
+      - { name: whole_number, data_type: *bigint }
+      - name: fraction
+        data_type: "{{ 'float64' if target.type == 'bigquery' else 'double' }}"
+      - name: flag
+        data_type: "{{ 'bool' if target.type == 'bigquery' else 'boolean' }}"
+      - name: label
+        data_type: "{{ 'string' if target.type == 'bigquery' else 'varchar' }}"
+      - name: day
+        data_type: date
+      - name: clock
+        data_type: time
+      - name: local_moment
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
+      - name: moment
+        data_type: "{{ 'timestamp' if target.type == 'bigquery' else 'timestamptz' }}"
+      - name: amount
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38, 9)' }}"
+      - name: small_amount
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(10, 2)' }}"
+      - name: raw_bytes
+        data_type: "{{ 'bytes' if target.type == 'bigquery' else 'blob' }}"
+      - name: document
+        data_type: json
+      - name: words
+        data_type: "{{ 'array<string>' if target.type == 'bigquery' else 'varchar[]' }}"

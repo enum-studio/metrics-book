@@ -22,6 +22,7 @@ import httpx
 import pytest
 import yaml
 from e2e_account import DECOY_LABEL, Account, written
+from e2e_compare import answers_agree
 from e2e_project import add_own_models
 from e2e_redact import private_values, redacted
 from e2e_support import E2eStack, make_project, run, running_stack
@@ -29,7 +30,6 @@ from preflight import CORE_ROOT, CREDENTIAL, SCALE, STATE, Plan, preflight
 
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.semantic_rules.golden import read_golden
-from metrics_book.template_semantics.check import close
 
 EVIDENCE = STATE / "real_account.json"
 ADMIN = "dev@metrics-book.test"
@@ -38,6 +38,9 @@ END_DATE = "SOURCES__SAMPLE_ECOMMERCE__END_DATE"
 # The golden answers were recorded with these.
 GOLDEN_SCALE = 0.1
 GOLDEN_JOBS = {END_DATE: "2026-10-24", SEED: "42"}
+# The answers were recorded on DuckDB, which keeps four decimals of a divided amount.
+# BigQuery keeps nine, so a sum of such amounts differs by a share of itself.
+ROUNDING_SHARE = Decimal("0.000001")
 PROBE = {
     "dataset": "ecommerce_sales",
     "aql": "explore { measures { total_net_sales_excl_vat } }",
@@ -164,18 +167,16 @@ def paid(request: pytest.FixtureRequest) -> Iterator[Paid]:
 def golden_answer(client: httpx.Client, entry: dict[str, Any]) -> dict[str, Any]:
     query = {name: entry[name] for name in ("dataset", "aql")}
     response = client.post("/api/v1/query", json={**query, "limit": 1000})
-    rows = response.json()["result"]["records"] if response.status_code == 200 else []
+    whole = response.status_code == 200 and not response.json()["has_more"]
+    answer = response.json() if whole else {"result": {"records": []}, "columns": []}
+    rows = answer["result"]["records"]
+    asked = entry["expected"], rows, answer["columns"]
     tolerance = Decimal(str(entry.get("tolerance", 0)))
     return {
         "question": entry["question"],
         "status": response.status_code,
-        "passed": response.status_code == 200
-        and not response.json()["has_more"]
-        and len(rows) == len(entry["expected"])
-        and all(
-            close(want, got, tolerance)
-            for want, got in zip(entry["expected"], rows, strict=True)
-        ),
+        "passed": whole and answers_agree(*asked, tolerance, ROUNDING_SHARE),
+        "to_the_last_decimal": whole and answers_agree(*asked, tolerance, Decimal(0)),
         "expected": entry["expected"],
         "actual": rows,
     }

@@ -6,8 +6,10 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from decimal import Context, Decimal
+from decimal import Context, Decimal, InvalidOperation
 from typing import Any
+
+from metrics_book.template_semantics import check
 
 # More digits than any type of the lake has, so that nothing is rounded here.
 DIGITS = Context(prec=100)
@@ -167,3 +169,29 @@ def all_equal(served: Mapping[str, Rows], source: Mapping[str, Rows]) -> list[st
             f"{name}: {each}" for each in equal(served[name], source[name]).problems
         ]
     return problems
+
+
+def answers_agree(
+    expected: list[list[Any]],
+    actual: list[list[Any]],
+    columns: list[dict[str, Any]],
+    tolerance: Decimal,
+    share: Decimal,
+) -> bool:
+    """Whether each value is the expected one, dates by their day, or a number within
+    the question's own tolerance or this share of itself."""
+
+    def allowed(want: Any) -> Decimal:
+        try:
+            return max(tolerance, abs(Decimal(want)) * share)
+        except (InvalidOperation, TypeError, ValueError):
+            return tolerance
+
+    return len(expected) == len(actual) and all(
+        len(wanted) == len(got) == len(columns)
+        and all(
+            check.close([one], [other], allowed(one), [column])
+            for one, other, column in zip(wanted, got, columns, strict=True)
+        )
+        for wanted, got in zip(expected, actual, strict=True)
+    )

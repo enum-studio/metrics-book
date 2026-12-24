@@ -79,7 +79,7 @@ def test_a_mart_left_out_is_served_as_it_was_and_not_read(shop: Shop) -> None:
     assert shop.copied_marts(second) == {"dim_customers"}
     # Their partitions were not asked for either, and dim_customers is made anew.
     assert shop.cloud.readings == []
-    assert shop.cloud.copied == [
+    assert sorted(shop.cloud.copied) == [
         (run_schema(first.run_id), "fct_orders"),
         (run_schema(first.run_id), "fct_visits"),
     ]

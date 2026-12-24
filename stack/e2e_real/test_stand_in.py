@@ -20,6 +20,8 @@ from preflight import CREDENTIAL, SETTINGS, program_environment
 
 from metrics_book.dbt_profile import DEV_TARGET, write_profile
 from metrics_book.dbt_rules.harness import dev_harness
+from metrics_book.project.bigquery_types import lake_type
+from metrics_book_runner.warehouses.duckdb import read_marts
 
 RUN = Path(__file__).with_name("e2e_run.py")
 BY_PARTITIONS = {
@@ -95,6 +97,28 @@ def test_the_models_are_bigquerys_sql(compiled: dict[str, Any]) -> None:
         sql = compiled[name]["compiled_code"]
         # A function is an expression in parentheses.
         assert sqlglot.parse_one(sql, read="bigquery"), name
+
+
+def test_each_mart_says_its_types_as_a_stack_needs_to_start(
+    compiled: dict[str, Any], tmp_path: Path
+) -> None:
+    """serve_init makes each mart empty before the first run, so it needs them."""
+    manifest = tmp_path / "manifest.json"
+    marts = {name for name in compiled if name.startswith(("fct_e2e", "dim_e2e"))}
+    package = compiled["fct_e2e__merged"]["package_name"]
+    manifest.write_text(
+        json.dumps(
+            {
+                "metadata": {"project_name": package},
+                "nodes": {name: compiled[name] for name in marts},
+            }
+        )
+    )
+    types = read_marts(manifest, lake_type)
+    assert types.keys() == marts
+    for name, columns in types.items():
+        built = sqlglot.parse_one(compiled[name]["compiled_code"], read="bigquery")
+        assert [column for column, _ in columns] == built.named_selects, name
 
 
 def test_each_case_of_the_spec_has_a_model(compiled: dict[str, Any]) -> None:

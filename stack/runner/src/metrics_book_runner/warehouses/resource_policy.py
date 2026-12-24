@@ -1,6 +1,7 @@
 """Read the workspace policy and reserve spend before submitting warehouse work."""
 
 import json
+import sys
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -197,7 +198,12 @@ class _PipelineMonitor:
     def _observe(self, *, final: bool) -> bool:
         try:
             observation = self.meter.observe(final=final)
-        except Exception:
+        except Exception as error:
+            # The provider's own text may name an account, so only its kind is shown.
+            print(
+                f"mbr: warehouse monitoring failed ({type(error).__name__})",
+                file=sys.stderr,
+            )
             raise self._unavailable() from None
         if (
             type(observation.units) is not int

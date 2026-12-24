@@ -20,7 +20,7 @@ import pytest
 from bigquery_support import throwaway_service_account
 from cloud_build_support import Ledger
 from e2e_account import DECOY_LABEL, Account
-from e2e_compare import Rows, all_equal, close, equal
+from e2e_compare import Rows, all_equal, answers_agree, close, equal
 from e2e_redact import private_values, redacted
 from google.api_core.exceptions import NotFound
 from google.cloud import bigquery
@@ -464,3 +464,27 @@ def test_rounding_between_the_engines_is_named_and_anything_more_refused() -> No
     assert close(amount("10"), Rows(COLUMNS, [ROW, ROW])).problems
     empty = Rows(COLUMNS, [(*ROW[:2], None, None)])
     assert close(amount("0"), empty).problems
+
+
+@pytest.mark.parametrize(
+    ("actual", "agrees"),
+    [
+        ([["2026-09-01T00:00:00Z", "a", "293064.644165754", None]], True),
+        ([["2026-09-01", "a", "293064.6603", None]], True),
+        # Another day, text, amount or null, a value too many, or a row too few.
+        ([["2026-10-01T00:00:00Z", "a", "293064.6603", None]], False),
+        ([["2026-09-01", "b", "293064.6603", None]], False),
+        ([["2026-09-01", "a", "293065.6603", None]], False),
+        ([["2026-09-01", "a", None, None]], False),
+        ([["2026-09-01", "a", "293064.6603", "0"]], False),
+        ([["2026-09-01", "a", "293064.6603", None, "1"]], False),
+        ([], False),
+    ],
+)
+def test_an_answer_is_the_recorded_one_but_for_its_last_decimals(
+    actual: list[list[Any]], agrees: bool
+) -> None:
+    expected = [["2026-09-01", "a", "293064.6603", None]]
+    columns = [{"semantic_type": "date"}, {}, {}, {}]
+    share = Decimal("0.000001")
+    assert answers_agree(expected, actual, columns, Decimal(0), share) is agrees

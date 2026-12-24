@@ -158,7 +158,8 @@ def generate_artifacts(
     dbt reads warehouse metadata with `dbt_catalog_environment` and builds no
     models. A matching current build supplies compiled SQL; other provenance
     compiles anew, without the generic tests when this run built a selection:
-    its build compiled and ran the ones it selected. The profile is transform's
+    its build compiled and ran the ones it selected. So does a build with a
+    microbatch model, whose SQL dbt leaves out. The profile is transform's
     prod target and holds no password.
     With `run_id`, dbt reads that run's own build, published or not; without
     it, the served generation. `failed` describes this run's build though it is
@@ -221,7 +222,7 @@ def generate_artifacts(
             )
         except ArtifactTargetMismatchError:
             manifest = None
-        if manifest is not None:
+        if manifest is not None and (failed or not _leaves_out_sql(manifest)):
             metadata = manifest["metadata"]
             assert isinstance(metadata, dict)
             if metadata.get("adapter_type") == context.warehouse.dbt_target()["type"]:
@@ -253,6 +254,19 @@ def generate_artifacts(
         # What dbt parsed before this run built anything (dbt_parse.py).
         KEPT_PARSE.seed(context, out_dir)
     context.run_step(DOCS_STEP, "lineage", argv, environment)
+
+
+def _leaves_out_sql(manifest: Mapping[str, object]) -> bool:
+    """Whether a build's manifest lacks the SQL of a microbatch model: dbt compiles
+    one for each batch, and writes none of them on the model."""
+    nodes = manifest["nodes"]
+    assert isinstance(nodes, dict)
+    return any(
+        node["resource_type"] == "model"
+        and node["config"].get("incremental_strategy") == "microbatch"
+        and node.get("compiled_code") is None
+        for node in nodes.values()
+    )
 
 
 def read_artifacts(out_dir: Path) -> tuple[Artifact, Artifact]:

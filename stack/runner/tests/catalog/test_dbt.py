@@ -1485,6 +1485,57 @@ def test_docs_generate_leaves_out_the_evaluator_mb_check_runs(tmp_path: Path) ->
     assert argv[argv.index("--exclude") + 1] == "package:dbt_project_evaluator"
 
 
+@pytest.mark.parametrize(
+    ("strategy", "compiled", "anew"),
+    [
+        ("microbatch", {}, True),
+        ("microbatch", {"compiled_code": "select 1"}, False),
+        # Any other model without its SQL is a fault, which read_dbt refuses.
+        ("merge", {}, False),
+    ],
+)
+def test_the_sql_dbt_leaves_out_of_a_microbatch_model_is_compiled_anew(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    strategy: str,
+    compiled: dict[str, str],
+    anew: bool,
+) -> None:
+    run_id = "00000000-0000-0000-0000-000000000001"
+    model = {
+        "resource_type": "model",
+        "config": {"materialized": "incremental", "incremental_strategy": strategy},
+        **compiled,
+    }
+    manifest = {
+        "metadata": {"adapter_type": "fake"},
+        "nodes": {"test.one": {"resource_type": "test"}, "model.fct": model},
+    }
+    monkeypatch.setattr(
+        "metrics_book_runner.catalog.dbt.read_run_manifest", lambda *_, **__: manifest
+    )
+    steps: list[Sequence[str]] = []
+    whole_build = SimpleNamespace(fetchone=lambda: (GIT_SHA, False))
+    context = SimpleNamespace(
+        project=SimpleNamespace(root=tmp_path),
+        run_id=run_id,
+        git_sha=GIT_SHA,
+        connection=SimpleNamespace(execute=lambda *_: whole_build),
+        warehouse=SimpleNamespace(
+            dbt_catalog_environment=lambda **_: {"MB_RUN_ID": run_id},
+            dbt_target=lambda: {"type": "fake"},
+            dbt_catalog_target=lambda scratch: {"type": "fake"},
+            refuse_unsafe_build_file=lambda: None,
+        ),
+        run_step=lambda name, kind, argv, env: steps.append(argv),
+    )
+    generate_artifacts(cast(JobContext, context), tmp_path / "out")
+
+    [argv] = steps
+    assert ("--no-compile" not in argv) is anew
+    assert (tmp_path / "out/manifest.json").exists() is not anew
+
+
 GENERIC_ORDER_TESTS = """
 models:
   - name: fct_orders

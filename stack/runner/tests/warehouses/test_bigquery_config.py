@@ -3,8 +3,10 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import pytest
 from bigquery_support import (
@@ -20,6 +22,7 @@ from requests import Response
 from metrics_book.dbt_profile import write_profile
 from metrics_book.project import Project, WarehouseConfig
 from metrics_book.secrets import load_manifest
+from metrics_book_runner.jobs import bench
 from metrics_book_runner.warehouses import (
     StoragePart,
     WarehouseError,
@@ -70,6 +73,32 @@ def test_profile_names_secrets_and_dbt_parse_loads_them(
     }
 
 
+@pytest.mark.parametrize(
+    ("precision", "scale", "expected"),
+    [
+        # BigQuery refuses NUMERIC(38, 2): at most 29 digits go before the point.
+        (38, 2, "NUMERIC(31,2)"),
+        (38, 9, "NUMERIC(38,9)"),
+        (18, 4, "NUMERIC(18,4)"),
+        (38, 0, "BIGNUMERIC(38,0)"),
+        (38, 12, "BIGNUMERIC(38,12)"),
+        (None, None, "NUMERIC(38,9)"),
+    ],
+)
+def test_dlt_asks_for_decimals_bigquery_has(
+    monkeypatch: pytest.MonkeyPatch,
+    precision: int | None,
+    scale: int | None,
+    expected: str,
+) -> None:
+    monkeypatch.setenv(OWNER, json.dumps(throwaway_service_account()))
+    types = configured(CONFIG).dlt_destination().capabilities().get_type_mapper()
+    column: Any = {"name": "value", "data_type": "decimal"}
+    if precision is not None:
+        column |= {"precision": precision, "scale": scale}
+    assert types.to_destination_type(column, {"name": "t", "columns": {}}) == expected
+
+
 def test_settings_and_child_environment() -> None:
     from metrics_book_runner.warehouses.bigquery import child_environment
 
@@ -84,6 +113,26 @@ def test_settings_and_child_environment() -> None:
     }
     with pytest.raises(WarehouseError, match="benchmark_warehouse_bills"):
         configured(CONFIG).benchmark_size_bytes()
+
+
+def test_a_refused_benchmark_leaves_its_reason_as_the_result() -> None:
+    recorded: list[dict[str, Any]] = []
+    context: Any = SimpleNamespace(
+        warehouse=configured(CONFIG),
+        run_id=str(uuid4()),
+        git_sha="a" * 40,
+        redact=str,
+        _confirm_locks=lambda _: None,
+        record_step=lambda *_, detail, **__: recorded.append(detail["result"]),
+    )
+    # The api passes the reason on for a run whose error starts with this.
+    with pytest.raises(
+        WarehouseRefusal, match=r"^benchmark_warehouse_bills: "
+    ) as error:
+        bench.isolated_target(context)
+    [check] = recorded[0]["checks"]
+    assert (check["code"], check["passed"]) == ("benchmark_warehouse_bills", False)
+    assert check["suggestion"] == error.value.suggestion
 
 
 @pytest.mark.parametrize(
