@@ -185,7 +185,7 @@ A line in this folder can give a role a right, or send a person's token to a new
 address. So:
 
 - `mb init` adds owners for `/apps/`, `/handlers/`, `/actions/` and `/connections/` to the
-  project's `CODEOWNERS`. `mb upgrade` adds them only for the folders a project holds, above
+  project's `CODEOWNERS`. `mb upgrade` adds them only for the folders that hold a file, above
   its rules ([decision](../decisions/apps.md)).
 - `mb check` refuses a project with files in `apps/` or `handlers/` and no owner for
   the folder. The owner of a new folder is one the protected branch already names.

@@ -173,6 +173,16 @@ def add_secret_policies(root: Path) -> tuple[str, ...]:
     return SECRET_POLICIES
 
 
+def _holds(path: Path) -> bool:
+    """Whether there is something to review: a folder with only the .gitkeep that
+    mb init made holds nothing."""
+    if path.is_dir():
+        return any(
+            each.is_file() and each.name != ".gitkeep" for each in path.rglob("*")
+        )
+    return path.exists()
+
+
 def add_missing_owners(root: Path, owners: Path) -> None:
     """Give each of OWNED_WHEN_HELD that the project holds, and nothing owns, the
     owner of /access/, or else of CODEOWNERS itself. The lines go above every
@@ -193,7 +203,7 @@ def add_missing_owners(root: Path, owners: Path) -> None:
     everyone = frozenset(owner for rule in ownership.rules for owner in rule.owners)
     lines = []
     for name in OWNED_WHEN_HELD:
-        if name.rstrip("/") in own or not (root / name).exists():
+        if name.rstrip("/") in own or not _holds(root / name):
             continue
         try:
             ownership.require_data_owners(everyone, (name,))

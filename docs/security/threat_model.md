@@ -9795,7 +9795,8 @@ like an option cannot end a check early or point a tool at a planted config
 `check/end_of_options_security_test.py`).
 `mb upgrade` changes no line of a project's existing CODEOWNERS. It gives each of
 `apps/`, `handlers/`, `actions/`, `connections/`, `layouts/`, `shell/` and
-`styles.css` that the project holds and nobody owns the owner of the `/access/`
+`styles.css` that the project holds (a folder with only `.gitkeep` holds nothing) and
+nobody owns the owner of the `/access/`
 rule, or else of the `/.github/CODEOWNERS` rule. It never writes a placeholder, and
 writes nothing when it knows neither. The lines go above every rule and the last
 match wins, so no file loses its reviewer
