@@ -149,7 +149,10 @@ chain's orphan counts and first 100 keys, and names unpublished types as not che
 from and may call.
 `mb actions run NAME --entity-key KEY --field name=value --json` runs one
 through the API with your own sign-in. One that starts from nothing takes no
-`--entity-key`. An action on a connection is one press, sent once: the output
+`--entity-key`. One that changes something prints a link on stderr and waits: give the link to the
+person, who approves or declines it in their own browser. You cannot answer it. Declined is refused
+(`actions.not_approved`): do not ask again unless they say so. `--no-wait` says how it stands now.
+An action on a connection is one press, sent once: the output
 carries `press_id`, and after a lost answer the same command with
 `--press-id` asks again without a second send. A delete is refused with the
 text of what goes: show it to the person, and send back `--confirm` only when
@@ -161,8 +164,9 @@ means look at the service before doing it again. `effect` says what was done the
 `waiting` means that its handler looks again at `wakes_at`, by itself: ask after that time,
 and never send it again meanwhile.
 `continue_until` on the person's own send means that it stopped where it can go on:
-`mb actions continue SEND_ID --dry-run` shows what would go. Show them all of it, and run it with
-`--confirm-row` and the digest only when they say yes. Never start such an action over instead.
+`mb actions continue SEND_ID --dry-run` shows what would go. They press Continue under Sent in their
+own browser; from `mb` it runs on a development stack alone, with `--confirm-row` and the digest once
+they saw all of it and said yes. Never start such an action over instead.
 `steps` and `last_finished` say where a handler's run is or stopped, never what was done there.
 `run.result` is what a handler said, which its calls do not bear out: never report it as done.
 `mb actions sent --json` lists what you sent, newest first; an administrator adds

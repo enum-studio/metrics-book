@@ -511,11 +511,19 @@ around it. A person's own browser session, a service account and a guest press a
   shows what it was decided on: the row's name and values, the units, what the record holds now.
   Its `digest` names all of it, with the action's definition and what it goes to, keyed with the
   server's secret.
+- **What the digest holds stands on the page in words, and the other way round.** The record is read
+  through its history as the person, so row rules and masks hold: its key, its fields, the metric,
+  the period and what narrows it. A field the change leaves out is shown as emptied, since a new
+  version replaces all of them. A handler that may delete is shown as deleting. Where the record
+  cannot be read there is no Approve, and an assistant that asks for one gets
+  `assistants.record_unreadable`.
 - **An approval names that digest, and is held to the values themselves.** The page is worked out
   again. The press then gets the same facts as it is decided, and throws where one of them is not
   what was shown. The request is marked in the transaction that queues the send or saves the
   record (`assistant_request_answer`), with its row locked, so two presses, or a press and a
-  decline, count once.
+  decline, count once. Before that row it locks the consent and the choices, and refuses where the
+  assistant's level was lowered meanwhile. Whoever writes these tables keeps to that order: person,
+  consent, choices, request.
 - **Only the person's own browser session answers it,** not impersonated, from our own pages. The
   assistant that asked reads the outcome with `get_request`: the state and how far a send came.
   For everybody else there is no such request, in the same words.

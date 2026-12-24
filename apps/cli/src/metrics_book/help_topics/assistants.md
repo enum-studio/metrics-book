@@ -102,6 +102,10 @@ too. They see what would happen now, worked out as for a press of their own, and
 it in their own signed-in browser. No connector, `mb`, key or app can answer it, and to anybody else
 it does not exist.
 
+- The page names what the change is on: the record with its key and what it holds, or the metric, the
+  period and what narrows it. Old text stands under new, and a handler that may delete says so.
+- A person who may change a record and not read it cannot approve it. Asking for one is refused with
+  `assistants.record_unreadable`.
 - An approval counts for exactly what the page showed. Where the row, a total, a unit or the action
   itself changed, nothing is sent and the page shows what is new.
 - All four answers are asked again at the approval, and once more before the send leaves. The

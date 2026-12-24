@@ -16723,8 +16723,20 @@ connector causes a call to an outside service, and reads what an app's page read
   showed. The press is held to those values as it is decided, in the transaction that marks the
   request, and throws where the row, a total, a unit, the action's definition, what it goes to or the
   text is another one. Nothing is sent then, and the answer is the new page.
+- **The digest covers what the person was never told.** What an approval counts for is on the page in
+  words: the record by its key, with what it holds, the metric, the period and what narrows it, a
+  closed period that is filled, the old text under the new. What the page says is in the digest, also
+  its heading and the name on its link. A press that may delete says so, with the red button: a
+  handler with a DELETE operation as well as an action with `does: delete`. The confirmation goes to
+  the action only from a page that said it. The records come through their history as the person, with
+  its row rules and masks. Who may change a record and not read it cannot approve it, and nobody is
+  asked (`assistants.record_unreadable`). A test holds this for every kind of request.
 - **It counts twice.** The request's row is locked as it is answered, in the transaction of the send or
   the record. An answer that is not the first undoes that transaction.
+- **The level is lowered in the middle of an approval.** `assistant_request_answer` locks the consent
+  and the choices before the request, in the order in which a disconnect and a new choice take them,
+  and refuses where a switch the action needs is not at "Look and ask". So a choice or a disconnect
+  that was saved first wins, for a record as for a send, and neither waits for the other in a circle.
 - **A right ends while it waits.** The person, the file, the ceiling and the choice are read anew when
   it is shown, listed, answered, and once more before the send leaves. The end of a connection ends
   what it asked for, in the same transaction, by a trigger.
@@ -16732,8 +16744,10 @@ connector causes a call to an outside service, and reads what an app's page read
   as plain text, without control characters or direction marks. Headings and buttons come from the
   project's files. A client's name is marked "not checked" where nobody vouches for it.
 - **A request tells what is withheld.** One the person may no longer do, or whose row they may not see,
-  is not listed and not counted, and its page is one sentence without a name. The assistant reads a
-  state, never a value, a reason or which of the four said no.
+  is not listed and not counted, and its page is one sentence without a name. Alerts, the bell and
+  "What it did last" ask what the page asks: the row or the record by its own key, and the metric of a
+  target with its tags. The assistant reads a state, never a value, a reason or which of the four
+  said no.
 - **A flood of requests.** At most `MB_ASSISTANT_REQUESTS` wait for a person, 20 by default, counted
   under one lock. The same change asked twice while it waits is one. Each ends after a day.
 - **Values stay behind.** What was typed and shown is deleted as the request ends, and is in no backup
@@ -16742,7 +16756,8 @@ connector causes a call to an outside service, and reads what an app's page read
 What is left. A client that a person allowed the same scopes before is not asked again, and keeps
 its choices: they are in view under Settings. An api that stops after the provider took a consent and
 before the choices are stored leaves that consent, with no level the person had not chosen both
-before and now. A `look` that waits in the queue is asked again only
+before and now. A target that is over keeps its metric and not what narrowed it, so "What it did
+last" asks only for the metric then. A `look` that waits in the queue is asked again only
 where its action already is; the choice is asked again before its answer is given, not before it
 leaves. That is seconds. A person can approve without reading. The words of `tools_left_out` tell an assistant the names of apps its
 person switched on for it, and no others.

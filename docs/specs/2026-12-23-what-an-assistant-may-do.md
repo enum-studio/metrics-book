@@ -106,6 +106,13 @@ is never taken from the client, since it could be the assistant that says yes.
 typed values and the current values that were shown. If one of them has changed, the page
 shows the new state and asks again. A price that moved in between is not approved unseen.
 
+**The page and the press hold the same.** What the press is bound to and a person needs to judge
+is on the page in words, and what the page shows is in the press: a digest alone tells nobody
+which of two notes is hidden. So the page names the record with its key and what it holds, a
+target with its metric, both ends of its period and what narrows it, that a closed period is
+filled, old text under new, and that a press may delete. Where the person may not read the
+record, there is nothing to approve.
+
 **What the page may say.** Its heading and buttons come from git. What the assistant typed
 stands as plain text, without links, marked as written by the assistant. A client's name is
 marked as not verified unless the project registered it, since any client picks its own. A
@@ -219,7 +226,7 @@ account runs what its roles allow, as today.
 | The assistant opens the link itself | its own sign-in cannot press, and the page cannot be framed. An assistant that controls the person's browser is the person to us: the docs say so, and `press: sign_in` is for actions where that matters |
 | A person's answer is kept and handed to their assistant | the masks are part of the key a kept answer is found by, and are worked out for the assistant |
 | A link outlives a ceiling that got lower | both questions are asked each time the link is opened |
-| Rights are taken away while a request waits | all four are asked again at the press, and once more before it is sent |
+| Rights are taken away while a request waits | all four are asked again at the press, and once more before it is sent. The connection and its levels are locked while the press is marked |
 | A tool reveals that something exists | what is not allowed is not listed, and answers as unknown |
 | Many small runs add up | `run` has a limit for each person and day, counted in the database |
 | Nobody can say who did it, or why it was refused | the audit row names the person, the client, the tool, the level, who pressed, and which of the four said no |

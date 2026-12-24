@@ -26,7 +26,7 @@
     "feature": null,
     "order": 2,
     "section": "start",
-    "digest": "e1c79db13ec82a11",
+    "digest": "ffa2b21382df4f6f",
     "jobs": [
       {
         "title": "Connect Claude or ChatGPT",
@@ -201,7 +201,7 @@
     "feature": null,
     "order": 12,
     "section": "follow",
-    "digest": "efe0f27bd3e13397",
+    "digest": "cb9070ca8a1e6453",
     "jobs": [
       {
         "title": "Set an alert",
