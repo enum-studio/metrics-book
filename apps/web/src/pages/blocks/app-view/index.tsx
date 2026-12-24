@@ -12,7 +12,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import {
   accountQueryReference,
@@ -35,12 +34,10 @@ import {
 } from "../../../apps/gate";
 import { pastArrival } from "../../../reports/calls";
 import { announce } from "../../../shell/announce";
-import { useVacant } from "../../../shell/states";
 import { shownTheme } from "../../../shell/theme";
 import { PreviewIdentity } from "../../preview-context";
 import { shellQuery } from "../../data";
 import { usePdfLayout, usePrintMode } from "../../print-mode";
-import { usePageDefinition } from "../records/data";
 import type { BlockProps } from "../types";
 import { notInView, viewCalls } from "./calls";
 import {
@@ -48,44 +45,23 @@ import {
   isDeclaredHeight,
   viewAddress,
   type LiveView,
-  type ViewPage,
 } from "./data";
+import { said, saidInFile, useNamedView } from "./still";
 import "../../../apps/apps.css";
 
 /** How far ahead of the screen a view starts to load. */
 const NEAR = "400px";
 
-const said = (children: ReactNode) => (
-  <p className="text-meta text-ink-secondary" data-live-note>
-    {children}
-  </p>
-);
-
 export default function AppView({ inputs, filters, parameter }: BlockProps) {
-  // Nothing here is a figure to download.
-  useVacant();
-  const page: (ViewPage & { sections: unknown }) | undefined =
-    usePageDefinition();
+  const named = useNamedView(inputs);
   const print = usePrintMode();
   const pdf = usePdfLayout();
   const preview = useContext(PreviewIdentity);
-  const { view: from, height } = inputs;
-  if (typeof from !== "string")
-    throw new Error("A view's block names `view`, as <app>.<view>.");
-  const view =
-    page?.live_views !== undefined && Object.hasOwn(page.live_views, from)
-      ? page.live_views[from]
-      : undefined;
-  const app = from.split(".", 1)[0];
-  const label =
-    view?.label ?? page?.live_left_out?.find((each) => each.app === app)?.label;
+  const { page, from, view, label } = named;
+  const { height } = inputs;
   // A page that names no app at all: the project has apps off.
   if (label === undefined) return null;
-  if (print !== null || pdf || preview !== undefined)
-    // Once for each app, at its first view.
-    return firstOf(page?.sections, app) === from
-      ? said(`A view from ${label} is not in this file.`)
-      : null;
+  if (print !== null || pdf || preview !== undefined) return saidInFile(named);
   if (view === undefined)
     return said(
       page?.live_tagged?.includes(from)
@@ -108,20 +84,6 @@ export default function AppView({ inputs, filters, parameter }: BlockProps) {
       height={isDeclaredHeight(height) ? height : DEFAULT_HEIGHT}
     />
   );
-}
-
-/** The first view of this app among the page's blocks. */
-function firstOf(sections: unknown, app: string | undefined) {
-  const held = Array.isArray(sections)
-    ? (sections as { blocks: { app?: { view?: unknown } }[] }[])
-    : [];
-  return held
-    .flatMap((section) => section.blocks)
-    .map((block) => block.app?.view)
-    .find(
-      (view): view is string =>
-        typeof view === "string" && view.split(".", 1)[0] === app,
-    );
 }
 
 /** For a person on their own account alone: an app would show that person's own work. */

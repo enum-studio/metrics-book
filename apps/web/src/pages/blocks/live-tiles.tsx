@@ -12,9 +12,9 @@ import { usePdfLayout, usePrintMode } from "../print-mode";
 import { useCsvNotes } from "./block-csv";
 import { NoValue } from "./no-value";
 import { liveRefs, liveText, type LivePart } from "./table/live-data";
+import { liveMissing } from "./table/live-file";
 import {
   liveLoading,
-  liveMissing,
   liveName,
   liveNotes,
   LiveSilent,

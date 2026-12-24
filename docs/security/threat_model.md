@@ -12016,6 +12016,10 @@ Page previews use `/page-preview?path=<path>&theme=light|dark` and hashed
 JS/CSS/WOFF2 assets under `/page-preview/assets/`. The same live, one-role
 `report_preview` bearer check protects them, with no session fallback and
 `no-store`. Shared content and blocks render inside a memory-history router without the SPA shell.
+The bundle holds none of the bridge to a company's app: a view is drawn as the
+sentence that it is not in the file, and the frame, handshake, app calls, gate
+and tokens are imported by the app's own screens alone
+(`preview-bundle.test.ts` fails on an import of them).
 The page-only allowlist adds public brand JSON, look CSS, WOFF2 brand fonts,
 page answers, metric metadata, record-type reads and the exact
 `/api/v1/catalog/tree` read for the live page's prose link resolution.

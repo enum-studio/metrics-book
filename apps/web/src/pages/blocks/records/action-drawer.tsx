@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dateTimeFormat } from "@metrics-book/charts";
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { ApiError, api, read } from "../../../api/client";
 import { usePersonOnScreen } from "../../../api/account-reference";
 import { pressId } from "../../../api/press-id";
@@ -29,9 +29,8 @@ import {
   windowWords,
 } from "./action-limits";
 
-import { holdStopped } from "../../../apps/gate";
 import { refreshMenu } from "../../../api/stale-menu";
-import { useAppPress } from "../table/row-press";
+import { LiveSideContext } from "../live-side";
 import type { SignedInPageViewer } from "../../viewer";
 
 // Long enough that the press which asked to delete, held down or doubled, does
@@ -89,6 +88,7 @@ export function ActionDrawer({
   const [turn, setTurn] = useState(0);
   const app = "app" in action.target ? action.target : undefined;
   // The app may be paused, or taken from this person, while the panel is open.
+  const { useAppPress, holdStopped } = useContext(LiveSideContext);
   const appNow = useAppPress([action])(action);
   const stopped =
     app === undefined

@@ -62,7 +62,7 @@ import {
 } from "@metrics-book/charts/table-breakdown";
 import { brandQuery } from "../../../shell/brand";
 import { MASKED_VALUE, maskedValueTitle } from "../../../shell/policy-tags";
-import { useLiveColumns } from "./live-columns";
+import { LiveSideContext } from "../live-side";
 import { LIVE_KEYS } from "./live-data";
 import {
   DataNote,
@@ -155,8 +155,6 @@ import {
 } from "../drawn-marks";
 import { DrawnTable } from "./drawn";
 import { RowFilterButton, rowFilterValue, useRowFilter } from "./row-filter";
-import { useRowOpen } from "./row-open";
-import { useAppPress } from "./row-press";
 import { describeChange } from "../custom/metric-figures";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
@@ -300,6 +298,8 @@ function SplitTable({
   const pdf = usePdfLayout();
   const person = useQuery({ ...accountQueryReference, enabled: false });
   const brand = useQuery(brandQuery);
+  const { useRowOpen, useAppPress, useLiveColumns } =
+    useContext(LiveSideContext);
   const rowOpen = useRowOpen(asked.inputs["open"]);
   const appPress = useAppPress(page?.actions ?? []);
   const recordKey = tableRecordKey(
