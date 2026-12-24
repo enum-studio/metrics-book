@@ -29,7 +29,11 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.perf.format import format_rules, rules_path
 from metrics_book.project import FORMAT, ProjectError, find_root, parse_yaml
-from metrics_book.project.codeowners import parse_ownership
+from metrics_book.project.codeowners import (
+    CODEOWNERS_PATHS,
+    codeowners_files,
+    parse_ownership,
+)
 from metrics_book.secrets.stored import PLACEHOLDER_OWNERS
 from metrics_book.templates.lock import sha256
 from metrics_book.upgrade.changelog import (
@@ -183,19 +187,21 @@ def _holds(path: Path) -> bool:
     return path.exists()
 
 
-def add_missing_owners(root: Path, owners: Path) -> None:
+def add_missing_owners(root: Path, location: str) -> None:
     """Give each of OWNED_WHEN_HELD that the project holds, and nothing owns, the
-    owner of /access/, or else of CODEOWNERS itself. The lines go above every
+    owner of /access/, or else of the file at location itself, the CODEOWNERS
+    GitHub reads. The lines go above every
     rule: the last match wins, so each rule of the file still decides what it
     decided. A path with a line of its own is left alone, and with neither owner
     or a file that cannot be read nothing is written."""
+    owners = root / location
     content = owners.read_bytes()
     try:
-        ownership = parse_ownership(content, ".github/CODEOWNERS")
+        ownership = parse_ownership(content, location)
     except RefusalError:
         return
     own = {rule.pattern.strip("/"): rule.owners for rule in ownership.rules}
-    for path in ("access", ".github/CODEOWNERS"):
+    for path in ("access", location):
         if reviewer := [o for o in own.get(path, ()) if o not in PLACEHOLDER_OWNERS]:
             break
     else:
@@ -266,6 +272,8 @@ class UpgradeOutcome:
     policies: tuple[str, ...] = ()
     # The Secrets policies the project lacks and did not get.
     policies_missing: tuple[str, ...] = ()
+    # The CODEOWNERS files of a project with more than one, the read one first.
+    codeowners: tuple[str, ...] = ()
 
 
 def plan_upgrade(
@@ -462,6 +470,8 @@ def apply_upgrade(
         "AGENTS.md",
         LOCK_PATH,
         ".github/CODEOWNERS",
+        # The one upgrade writes to; no link is written through.
+        *codeowners_files(root)[:1],
         *locked_targets(),
     ):
         ensure_inside(root, root / relative)
@@ -585,16 +595,17 @@ def apply_upgrade(
         ignore.write_bytes(contents + separator + monitoring.encode() + b"\n")
     if conventions is not None:
         write_file(generated_conventions, render(conventions))
-    owners = root / ".github/CODEOWNERS"
-    if not owners.exists():
+    # A new .github/CODEOWNERS would hide one in the root or docs/ from GitHub.
+    owner_files = codeowners_files(root)
+    if not owner_files:
         write_file(
-            owners,
+            root / CODEOWNERS_PATHS[0],
             (ASSETS / "project/codeowners")
             .read_text()
             .replace("{{owner}}", "@your-github-handle"),
         )
     else:
-        add_missing_owners(root, owners)
+        add_missing_owners(root, owner_files[0])
     write_lock(root, plan.target_core)
     # Kept files must remain recognisable as edits on the next upgrade.
     path = root / LOCK_PATH
@@ -609,4 +620,5 @@ def apply_upgrade(
         tuple(migrated),
         added,
         () if present or added else SECRET_POLICIES[:2],
+        owner_files if len(owner_files) > 1 else (),
     )

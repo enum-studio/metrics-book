@@ -5,7 +5,11 @@ from pathlib import Path
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.project import Project
-from metrics_book.project.codeowners import parse_ownership
+from metrics_book.project.codeowners import (
+    codeowners_files,
+    move_first,
+    parse_ownership,
+)
 from metrics_book.secrets import SecretsError, load_manifest, provider_for
 from metrics_book.secrets.manifest import (
     CONTAINERS,
@@ -91,10 +95,20 @@ def check_review_owner(root: Path) -> None:
             "The project's .github/CODEOWNERS must be a readable regular file "
             "with supported ownership rules.",
             field=".github/CODEOWNERS",
-            suggestion="Restore .github/CODEOWNERS with /secrets/, /secrets.yml "
-            "and /.github/CODEOWNERS owned by your operator.",
+            suggestion=f"{move_first(root)}Restore .github/CODEOWNERS with "
+            "/secrets/, /secrets.yml and /.github/CODEOWNERS owned by your operator.",
         ) from error
     ownership = parse_ownership(content, ".github/CODEOWNERS")
+    # Where an earlier upgrade started this file beside the project's own, the check
+    # stops here, before the warning that names the other one.
+    others = " and ".join(codeowners_files(root)[1:])
+    unread = (
+        f" GitHub reads no owner named in {others}: move the lines that still count "
+        "into .github/CODEOWNERS, above its own lines since the last match wins, and "
+        "remove it."
+        if others
+        else ""
+    )
     if any(PLACEHOLDER_OWNERS.intersection(rule.owners) for rule in ownership.rules):
         raise refuse(
             codes.SECRETS_REFUSED,
@@ -102,7 +116,7 @@ def check_review_owner(root: Path) -> None:
             field=".github/CODEOWNERS",
             suggestion="Replace placeholder owners with your operator's real GitHub "
             "handle or team, as in mb init --code-owner <your-github-handle>, "
-            "and require code owner review on main.",
+            f"and require code owner review on main.{unread}",
         )
     owners = frozenset(owner for rule in ownership.rules for owner in rule.owners)
     operator = next(iter(sorted(owners)), "<your-github-handle>")
@@ -117,10 +131,10 @@ def check_review_owner(root: Path) -> None:
                     ".github/CODEOWNERS",
                     rule,
                     f"The project must own {rule}, including later overrides.",
-                    f"Add '{rule} {operator}' as the last line of "
+                    f"{move_first(root)}Add '{rule} {operator}' as the last line of "
                     ".github/CODEOWNERS. Use your operator's real GitHub handle or "
                     "team, as in mb init --code-owner <your-github-handle>, "
-                    "and require code owner review on main.",
+                    f"and require code owner review on main.{unread}",
                 )
             )
     if refusals:

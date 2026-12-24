@@ -31,6 +31,7 @@ from metrics_book.project.app_files import (
     compiled_app,
     load_app_files,
 )
+from metrics_book.project.codeowners import CODEOWNERS_PATHS, codeowners_files
 from metrics_book.project.pages import load_shell
 from metrics_book.project.ui import default_ui
 
@@ -362,8 +363,9 @@ def new(
     root = _root()
     made = new_app(name, origin=origin, owner=owner)
     changed, diff = write_app(root, made, starter, dry_run=dry_run)
+    owners_file = (codeowners_files(root) or CODEOWNERS_PATHS)[0]
     steps = [
-        "Give the folder an owner in .github/CODEOWNERS, in a change of its own that "
+        f"Give the folder an owner in {owners_file}, in a change of its own that "
         "is merged first: "
         + " and ".join(" ".join(line.split()) for line in made.owner_lines),
         f"Set label, owner, origin and the roles in {FOLDER}/{name}.yml, and what "

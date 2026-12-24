@@ -39,7 +39,7 @@ Commit the `.tgz` with your app, so a server and a colleague install the same by
 
 ## Run it beside a stack on your machine
 
-The app needs its files in your project first: `apps/app_starter.yml` and `actions/app_starter_receive_order.yml`, an owner for `/apps/` and `/actions/` in `.github/CODEOWNERS`, and an entry in `shell.yml`. `mb apps new` writes the two files and tells you the other two.
+The app needs its files in your project first: `apps/app_starter.yml` and `actions/app_starter_receive_order.yml`, an owner for `/apps/` and `/actions/` in your `CODEOWNERS`, and an entry in `shell.yml`. `mb apps new` writes the two files and tells you the other two.
 
 In your project:
 
