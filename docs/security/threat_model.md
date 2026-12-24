@@ -16613,3 +16613,51 @@ Tests: `styles_security_test.py`, `brand_image_security_test.py`,
 `brand/brand_security_test.ts`, `services/sync-review_security_test.ts` and the
 anonymous route snapshot (api), `kit_preview_security_test.py` (runner) and
 `filter-chips_browser_security_test.ts` (web).
+
+## Tools of a project for a person's assistant, 24 December 2026
+
+Spec: `docs/specs/2026-12-23-what-an-assistant-may-do.md`, step M2. A connector gets tools that
+the project declares: a read of an app, or an action that reads. New at the boundary: a
+connector causes a call to an outside service, and reads what an app's page reads.
+
+- **An assistant raises its own level.** What a person lets it do is in `assistant_choice`, which
+  hangs on their consent. Only the person's own browser session writes it
+  (`services/assistant-choices.ts`): the consent page and `PUT
+  /api/v1/me/connections/{id}/apps/{app}`, both held to this site's own origin. A connector, `mb`,
+  a declared app, a key, and somebody who views as the person are refused, and the refusal is in
+  `audit_event`. So are the changes, with what was there before.
+- **A wide choice outlives its connection.** The row is deleted with the consent by a foreign key,
+  in the same transaction: a disconnect, an administrator's revoke, sign out everywhere, access
+  that ends, a deleted client or person. A new consent replaces the choices whole. It is in no
+  backup.
+- **A forged form.** The consent page's answer is checked again against the person, the files and
+  the ceiling. One app or level that is not offered, or given twice, refuses the whole of it. The
+  provider's signed query stays the proof of who asks. The choices are stored after the provider
+  took the consent and before the client has its code; where they cannot be, it gets none.
+- **A tool shows more than its call allows, or a person learns what exists.** The list and the call
+  ask one function: the person, the file, the ceiling, the choice (`services/assistant-calls.ts`).
+  A tool that is withheld and a name that is none get the same words, and each costs one tool's
+  questions more than what is switched on. A read of an app and an action also ask their own
+  services again.
+- **Text from a service steers the assistant.** An answer names the app or service it is from and
+  says that it is data. The names and descriptions of tools come from the project's files, under
+  review.
+- **An assistant puts what it read into what it sends.** An action that reads may send typed fields
+  to a service the project declared. `mb check` warns of it (`assistants.sends_out`), and the
+  person switches that service on by itself. It is the most that a deceived assistant can do here:
+  a value the person may see, to a host the project chose. A column that must not leave carries a
+  tag the ceiling withholds.
+- **How much.** Every list and call is counted for the person, at ten times
+  `MB_APP_READS_PER_MINUTE`, refused ones too. A call then counts against the limits a person's own
+  press or read counts against. A list holds at most `MB_ASSISTANT_TOOLS`.
+
+What is left. A client that a person allowed the same scopes before is not asked again, and keeps
+its choices: they are in view under Settings. A send that waits in the queue is asked again only
+where its action already is; the choice is asked again before its answer is given, not before it
+leaves. That is seconds. The words of `tools_left_out` tell an assistant the names of apps its
+person switched on for it, and no others.
+
+Tests: `services/assistant-choices_security_test.ts`, `services/assistant-tools_security_test.ts`,
+`services/assistant-calls_security_test.ts`, `services/assistant-access_security_test.ts`,
+`auth/consent-choices_security_test.ts` and `mcp/project-tools_security_test.ts` (api),
+`checks/assistant_tools_security_test.py` (CLI).

@@ -1863,19 +1863,25 @@ def check_writes(
         Problem(
             file,
             1,
-            "No assistant comes through this door yet",
+            "No assistant comes through this door",
             "actions.assistant_door",
             "resourcePolicy.rules.condition",
             "assistant",
-            "No assistant comes through this door yet: an agent that uses mb counts "
-            "as the person",
+            "No action with this policy is a tool of an assistant, and an agent that "
+            "uses mb counts as the person",
             "Do not count on this rule to hold an agent back. Limit the person, or "
             "do not give the role that may run it to whoever hands their sign-in "
-            "to an agent.",
+            "to an agent. An action that reads comes through this door once its file "
+            "says assistants: look.",
             severity="warning",
         )
         for file, read in own_policies.items()
         if read.names_assistant
+        and not any(
+            d.document.get("policy") == file.stem
+            and d.document.get("assistants") == "look"
+            for d in definitions["actions"].values()
+        )
     ]
     if any(
         for_everyone(d.document) for d in definitions["actions"].values()

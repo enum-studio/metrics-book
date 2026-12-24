@@ -15,6 +15,9 @@ export const APP_PERSON_HEADER = "metrics-book-person";
 /** The most keys any setting allows; a deployment's own limit is lower by default. */
 export const APP_READ_MAX_KEYS = APP_READ_KEY_LIMIT.max;
 
+/** The periods a read takes, by name, as the filter bar has them. */
+export const APP_READ_PERIODS: readonly string[] = PERIODS.map((each) => each);
+
 const stored = z.union([z.string().max(1024), z.number(), z.boolean()]);
 
 export const appReadInput = z.strictObject({

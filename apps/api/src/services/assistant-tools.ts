@@ -29,6 +29,8 @@ export type Refuser = "person" | "file" | "ceiling" | "choice";
 
 /** What a person switches on for an action that writes our own records. */
 export const RECORDS = "@records";
+/** What a tool calls the key of the row its action starts from, beside its fields. */
+export const ROW_KEY = "entity_key";
 /** What clients take as the name of a tool. */
 const MOST_CHARACTERS = 64;
 
@@ -62,6 +64,7 @@ function levelOf(action: CatalogAction): AssistantLevel | null {
   // Nobody is there to confirm what an assistant looks up.
   return action.assistants === "look" &&
     action.confirm !== true &&
+    action.fields.every(({ name }) => name !== ROW_KEY) &&
     action.from_row === undefined
     ? "look"
     : null;

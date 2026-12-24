@@ -185,6 +185,7 @@ import { createRecordStore } from "./services/record-store.js";
 import { createActionEffects } from "./services/action-effects.js";
 import { createActionReleases } from "./services/action-release.js";
 import { createActionService } from "./services/actions.js";
+import { createAssistantCalls } from "./services/assistant-calls.js";
 import { createAssistantChoices } from "./services/assistant-choices.js";
 import { createAssistantAccess } from "./services/assistant-tools.js";
 import {
@@ -1041,6 +1042,25 @@ const accessManagement = createAccessManagement({
   password: config.signInProviders.password === true,
   pausable,
 });
+// An app's own page and its server read by it, and so do a person's assistants.
+const appReads = createAppReads({
+  days: dataDays,
+  apps: servedApps(pages),
+  authorizer,
+  audit,
+  catalog: catalogService,
+  datasets: catalog,
+  queries,
+  pool: limiterPool,
+  pages,
+  brand,
+  verify: appTokenVerifier(config.publicBaseUrl, signingKeys),
+  person: (id) => statedPerson(limiterPool, id),
+  limiter: appReadLimiter(limiterPool, config.appReadsPerMinute),
+  calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
+  server: appServerReadLimiter(limiterPool, config.appServerReadsPerMinute),
+  limits: { keys: config.appReadKeys, rows: config.appReadRows },
+});
 const app = createApp({
   signingKeys,
   days: dataDays,
@@ -1078,24 +1098,7 @@ const app = createApp({
         guests: guestLimiter,
       }),
     }),
-    appReads: createAppReads({
-      days: dataDays,
-      apps: servedApps(pages),
-      authorizer,
-      audit,
-      catalog: catalogService,
-      datasets: catalog,
-      queries,
-      pool: limiterPool,
-      pages,
-      brand,
-      verify: appTokenVerifier(config.publicBaseUrl, signingKeys),
-      person: (id) => statedPerson(limiterPool, id),
-      limiter: appReadLimiter(limiterPool, config.appReadsPerMinute),
-      calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
-      server: appServerReadLimiter(limiterPool, config.appServerReadsPerMinute),
-      limits: { keys: config.appReadKeys, rows: config.appReadRows },
-    }),
+    appReads,
     appWork: createAppWork({
       apps: servedApps(pages),
       authorizer,
@@ -1344,6 +1347,16 @@ const app = createApp({
   accessManagement,
   metricOwners,
   assistantChoices,
+  assistantCalls: createAssistantCalls({
+    access: assistantAccess,
+    pool: limiterPool,
+    audit,
+    logger,
+    actions: actionService,
+    reads: appReads,
+    calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
+    most: config.assistantTools,
+  }),
   adminPeople: createAdminPeople({
     accessRoles,
     actionRights: createActionRights({

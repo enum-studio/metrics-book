@@ -20,6 +20,7 @@ export type ToolServices = Required<
     | "questions"
     | "syncRequests"
     | "recordService"
+    | "assistantCalls"
   > & { metricRows?: MetricRows };
 export type ToolContext = {
   services: ToolServices;

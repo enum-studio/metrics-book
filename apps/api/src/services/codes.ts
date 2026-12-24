@@ -330,6 +330,7 @@ export const SERVICE_CODES = [
   ...NOT_FOUND_CODES,
   "ambiguous_name",
   "apps.paused",
+  "assistants.answer_late",
   "assistants.choice_refused",
   "app_changed",
   "app_token_refused",

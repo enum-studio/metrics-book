@@ -82,6 +82,7 @@ An ambiguous name lists only visible candidates.
 | `app_token_refused` | 403 | An app's token lasts 60 seconds and names one app. Read with the one the page just sent with its call. |
 | `app_work_limit` | 409 | End what no longer waits with `DELETE` on its address, or ask the operator to raise `MB_APP_OPEN_WORK`. |
 | `apps.paused` | 409 | Somebody who manages access paused the app. Wait until it is resumed. |
+| `assistants.answer_late` | 503 | The service has not answered an assistant's `look` yet. It only reads, so try again in a minute. |
 | `assistants.choice_refused` | 400 | Read what the connection may be given with `GET /api/v1/me/connections`, and send one of those levels for one of those apps. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
 | `chain_limit` | 409 | The day's runs by hand are used up. Wait until 00:00 UTC, or raise the setting `field` names in `stack.yml`. |

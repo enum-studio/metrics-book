@@ -74,6 +74,7 @@ import {
   adminPeopleRoutes,
 } from "./rest/admin-people.js";
 import type { AdminPeople } from "./services/admin-people.js";
+import type { AssistantCalls } from "./services/assistant-calls.js";
 import { assistantChoiceRoutes } from "./rest/assistant-choices.js";
 import {
   type AssistantChoices,
@@ -348,6 +349,8 @@ export type AppDeps = {
   adminPeople?: AdminPeople;
   /** What a person lets each connected assistant do; absent, the consent page asks nothing of it. */
   assistantChoices?: AssistantChoices;
+  /** The project's own tools for a person's assistant; absent, the connector has none. */
+  assistantCalls?: AssistantCalls;
   accessManagement?: AccessManagement;
   metricOwners?: MetricOwners;
   teamCuration?: TeamCuration;
@@ -885,6 +888,7 @@ export function createApp(
             questions: deps.questions,
             syncRequests: deps.syncRequests,
             recordService: deps.recordService,
+            assistantCalls: deps.assistantCalls,
             logger: deps.logger,
             info: serverInfo(brand, deps.auth.baseUrl),
           }

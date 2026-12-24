@@ -107,6 +107,11 @@ export const APP_SERVER_READ_LIMIT = {
   min: 120,
   max: 12000,
 } as const;
+/**
+ * The most tools of a project's own in the list of one connection. Clients take only so
+ * many, and choose worse among more. The operator sets it with MB_ASSISTANT_TOOLS.
+ */
+export const ASSISTANT_TOOL_LIMIT = { default: 40, min: 1, max: 200 } as const;
 /** Keys one read may name. The operator sets it with MB_APP_READ_KEYS. */
 export const APP_READ_KEY_LIMIT = { default: 200, min: 1, max: 1000 } as const;
 /**

@@ -62,8 +62,27 @@ reads:
    connected apps. Only their own signed-in browser changes it: no connector, `mb`, key or
    app can.
 
-All four are asked at every call. A tool that one of them holds back is not listed, and a
-call to it is answered as one that does not exist.
+All four are asked at every list and every call. A tool that one of them holds back is not
+listed, and a call to it is answered as one that does not exist. The audit log says which
+of the four said no: `use_assistant_tool`, with `refused_by` as `person`, `file`, `ceiling`
+or `choice`.
+
+A connection needs the scope `apps:use`, which a client asks for when a person connects it.
+One that was connected before has no tools of the project until it is connected again.
+
+## A call
+
+It goes the way a person's press goes, with the same checks, limits, masks and rows in the
+audit log. The action's own policy sees `via: assistant`. What comes back is marked with the
+name of the app or service it is from, and as data.
+
+A `look` on a service waits up to 25 seconds for the answer. A service that takes longer is
+refused with `assistants.answer_late`, and the assistant may ask again: it only reads.
+
+One list holds at most 40 tools of the project (`MB_ASSISTANT_TOOLS`, which the operator
+sets). An app whose tools do not all fit is left out whole. `tools_left_out` then tells the
+assistant which app that is and where the person switches another one off. An app or a
+service that is paused lists nothing.
 
 An action on a record of ours goes under Records, and one on a service under that service's
 `label`. One that calls two services needs both switched on.

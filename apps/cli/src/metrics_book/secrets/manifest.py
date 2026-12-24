@@ -252,6 +252,8 @@ PROJECT_RESERVED_NAMES = (
     # What an app's declared reads may take, likewise: calls, keys and rows.
     *("MB_APP_READS_PER_MINUTE", "MB_APP_READ_KEYS", "MB_APP_READ_ROWS"),
     "MB_APP_SERVER_READS_PER_MINUTE",
+    # How many tools of the project's own one assistant's list holds, likewise.
+    "MB_ASSISTANT_TOOLS",
     # What an app's work may take, likewise: calls, open pieces and messages.
     *("MB_APP_WORK_PER_MINUTE", "MB_APP_OPEN_WORK", "MB_APP_MESSAGES_PER_DAY"),
     "MB_APP_MESSAGES_PER_DAY_TOTAL",

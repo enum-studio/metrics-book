@@ -146,6 +146,13 @@ type Asker = {
   account?: string;
 };
 
+/** A person's own connected assistant, and nobody viewing as them. */
+const isAssistant = (caller: Principal) =>
+  caller.kind === "person" &&
+  caller.via === "mcp" &&
+  caller.connection?.kind === "oauth" &&
+  caller.impersonation === undefined;
+
 const forbidden = (message: string, suggestion: string) =>
   new ServiceError(403, "forbidden", message, undefined, {
     field: "request",
@@ -218,8 +225,9 @@ export function createAppReads(deps: AppReadsDeps) {
   /**
    * Who is asking: a person's own browser session, for themselves, or the app's
    * own service account, for itself or for the person whose token stands beside
-   * its credential. Nothing else reaches a read. An app that does not exist, is
-   * not the account's or that the person may not open answers alike.
+   * its credential, or their assistant, where the caller has asked what the person
+   * chose for it (assistant-calls.ts). Nothing else reaches a read. An app that does
+   * not exist, is not the account's or that the person may not open answers alike.
    */
   async function asker(
     caller: Principal,
@@ -228,6 +236,7 @@ export function createAppReads(deps: AppReadsDeps) {
     /** Who the token names (`claimedBy`). */
     claimed: string | null,
     person: (reader: Principal) => void,
+    assistant = false,
   ): Promise<Asker> {
     const app = byName.get(name);
     const opened = async (reader: Principal): Promise<OpenedApp> => {
@@ -269,7 +278,7 @@ export function createAppReads(deps: AppReadsDeps) {
         account: caller.id,
       };
     }
-    if (!ownBrowserSession(caller))
+    if (!ownBrowserSession(caller) && !(assistant && isAssistant(caller)))
       throw forbidden(
         "An app's read is for a person's own signed-in browser session, or for the app's own service account.",
         "Sign in to the web app, or use the credential of the account apps/<name>.yml names.",
@@ -802,6 +811,8 @@ export function createAppReads(deps: AppReadsDeps) {
       readName: string,
       input: AppReadInput,
       token?: string,
+      /** Only for the tools of a person's assistant, once what they chose was asked. */
+      assistant = false,
     ): Promise<AppReadAnswer> {
       // Names the project does not declare could be anything (audit-name.ts).
       const recorded = byName.has(name) ? name : invalidName(name);
@@ -848,10 +859,17 @@ export function createAppReads(deps: AppReadsDeps) {
             `app_server_read:${caller.id}`,
             "This app's server sent too many reads this minute.",
           );
-        const found = await asker(caller, name, token, claimed, (reader) => {
-          subject = reader;
-          account = caller.id;
-        });
+        const found = await asker(
+          caller,
+          name,
+          token,
+          claimed,
+          (reader) => {
+            subject = reader;
+            account = caller.id;
+          },
+          assistant,
+        );
         subject = found.reader;
         account = found.account;
         await refusePausedApp(deps.pool, found.app);
