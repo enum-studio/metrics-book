@@ -225,6 +225,8 @@ it("lets a person have one question in flight, however many are asked at once", 
 });
 
 it("stops blocking a person when their question is older than its deadline", async () => {
+  // The person's month is the limit under test; the project's day is smaller.
+  await set("project_day", null);
   await held(alex, 1_900_000);
   await age(alex, 25);
   await expect(reserve(alex, 100)).resolves.toEqual({ refused: "in_flight" });
