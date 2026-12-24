@@ -15320,7 +15320,10 @@ nothing. The preview job and its sealed browser take no part and gain no network
   runs in the app's own world, so nothing from it is trusted: facts that are no facts are
   one finding that nothing was checked, a class name is kept only as `mb-` and lower case
   letters, and every text is cut and holds no control character, in lists with a most.
-  A picture that does not finish within two minutes ends the run.
+  A picture that does not finish within two minutes ends the run, and so does closing
+  the browser after thirty seconds. The app's own CSS is read for colours typed by hand:
+  cut to a length, each value cut before it is searched, and the list to a most. A
+  stylesheet of another site, `app.css` among them, cannot be read by the page.
 - **What it writes.** PNGs under `.metrics_book/state/app-preview/<app>/`, files `0600` in
   folders `0700`, following no link. They show what the dev person may see on the
   development stack. The output lists what was blocked as scheme, host, port and path,

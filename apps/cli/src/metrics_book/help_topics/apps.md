@@ -529,9 +529,12 @@ and dark, or in the one theme the project offers. Read the PNGs it lists and:
 
 - `findings`, in the words of `mb page preview`: `kit.render.overflow` (wider than the
   screen or the app's frame), `kit.render.contrast`, `apps.not_answering`,
-  `apps.preview_font_missing` (a font the page asked for did not load, which a browser
-  hides by drawing another) and `styles.class_unknown` (an `mb-` class that
-  `/brand/app.css` does not promise, a warning). What is wrong in the app exits 1.
+  `apps.preview_font_missing` (a font family of the page loaded from none of its
+  sources, which a browser hides by drawing another) and `styles.class_unknown` (an
+  `mb-` class that `/brand/app.css` does not promise, a warning). What is wrong in the
+  app exits 1.
+- `typed_colours`: each colour the app's own CSS holds by hand, with the nearest token.
+  Hints only: they refuse nothing, but such a colour does not follow the project's.
 - `blocked`: its browser reaches the stack and the app alone, and lists what else was
   asked for. `console_errors` lists what the pages logged.
 

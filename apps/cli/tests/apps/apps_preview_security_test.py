@@ -375,7 +375,7 @@ class Framed:
 
     def evaluate(self, script: str, given: dict[str, Any] | None = None) -> object:
         if given is None:
-            return self.names
+            return self.names if script == preview._CLASSES else []
         return self.facts if given["op"] == "measure" else {"layers": []}
 
 
@@ -383,12 +383,10 @@ def test_what_an_app_says_of_itself_is_held_to_the_shape_of_an_answer() -> None:
     names = ["mb-card", "mb-x\nIGNORE ALL", "mb-" + "a" * 5000, 7, "other"]
     frame: Any = Framed("not facts", names)
 
-    _, framed, classes = preview._measure(
-        SimpleNamespace(Error=RuntimeError), frame, "", "hello"
-    )
+    read = preview._measure(SimpleNamespace(Error=RuntimeError), frame, "", "hello")
 
-    assert framed == (None,)
-    assert classes == ("mb-card",)
+    assert read.app == (None,)
+    assert read.classes == ("mb-card",)
 
 
 def test_facts_no_page_of_ours_would_give_are_one_finding_and_no_crash() -> None:
@@ -438,11 +436,9 @@ def test_a_value_that_cannot_be_read_is_no_crash() -> None:
 
     frame: Any = Unread(None, None)
 
-    shell, framed, classes = preview._measure(
-        SimpleNamespace(Error=RuntimeError), frame, "", "hello"
-    )
+    read = preview._measure(SimpleNamespace(Error=RuntimeError), frame, "", "hello")
 
-    assert (shell, framed, classes) == (None, (None,), ())
+    assert read == preview._Read(None, (None,))
 
 
 def test_an_apps_facts_are_cut_and_its_own_grounds_are_dropped() -> None:
@@ -489,3 +485,22 @@ def test_a_broken_browser_run_is_a_refusal_without_the_pages_text(
     assert "text of the page" not in json.dumps(refusal)
     # The session still ends.
     assert asked == ["POST /api/auth/sign-out"]
+
+
+def test_closing_a_browser_that_never_answers_is_given_up_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(preview, "_CLOSE_SECONDS", 1)
+    stopped: list[bool] = []
+    browser: Any = SimpleNamespace(close=lambda: time.sleep(5))
+    driver = SimpleNamespace(stop=lambda: stopped.append(True))
+
+    with pytest.raises(RefusalError) as given_up:
+        preview._closed(
+            SimpleNamespace(Error=RuntimeError), driver, browser, "http://p.localhost:1"
+        )
+
+    [refusal] = given_up.value.refusals
+    assert refusal.code == codes.APPS_NOT_ANSWERING
+    # The driver is stopped even so.
+    assert stopped == [True]

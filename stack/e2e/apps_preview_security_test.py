@@ -3,9 +3,12 @@ app on this machine: pictures are taken, and what the app's page asks of anybody
 else is blocked and listed (docs/specs/2026-12-23-apps-and-their-contracts.md, D15).
 
 The browser is the real one of this checkout (stack/dev/setup.sh installs it). The
-app and the server it must not reach are servers of this test."""
+app and the server it must not reach are servers of this test. WebRTC is tried
+against a UDP listener on the machine's own address, and tried without the
+switches too: a proof that a packet never comes holds only where one can."""
 
 import json
+import socket
 import subprocess
 import threading
 from collections.abc import Iterator
@@ -17,10 +20,23 @@ from typing import Any
 import bootstrap_prepare
 import pytest
 from e2e_support import CORE_ROOT, MB, local, run, running_stack
+from playwright.sync_api import sync_playwright
+
+from metrics_book.app_backends.preview import browser_args
 
 APP = "purchasing"
 # Eight shots, and Chromium's start.
 PREVIEW_SECONDS = 600
+# A font any browser reads, for the family whose second source loads.
+FONT = CORE_ROOT / "examples/ecommerce/brand/fonts/figtree-400.woff2"
+# What a page does to send a packet by itself.
+STUN = """
+  const peer = new RTCPeerConnection({
+    iceServers: [{ urls: "stun:STUNHOST:STUNPORT" }],
+  });
+  peer.createDataChannel("probe");
+  peer.createOffer().then((offer) => peer.setLocalDescription(offer));
+"""
 PAGE = """<!doctype html>
 <html lang="en">
 <head>
@@ -29,7 +45,11 @@ PAGE = """<!doctype html>
 <link rel="stylesheet" href="https://fonts.example.com/css?family=kept-out">
 <style>body { margin: 0; background: #ffffff; color: #111111 }
 @font-face { font-family: kept; src: url(/refused.woff2) }
-.kept { font-family: kept }</style>
+@font-face { font-family: later; src: url(/refused.woff2), url(/good.woff2) }
+@font-face { font-family: notfont; src: url(/page.woff2) }
+.kept { font-family: kept }
+.later { font-family: later }
+.notfont { font-family: notfont }</style>
 </head>
 <body>
 <p>Purchase orders</p>
@@ -38,7 +58,10 @@ PAGE = """<!doctype html>
 <span class="mb-buton">Receive</span>
 <img src="/away" alt="">
 <p class="kept">In a font the app's server refuses</p>
+<p class="later">In a font whose second source loads</p>
+<p class="notfont">In a font that is a web page</p>
 <script>
+STUNNED
   // The person the shell is signed in as is not the app's to read.
   for (const credentials of ["omit", "include"])
     fetch("STACK/api/v1/me", { credentials })
@@ -60,6 +83,7 @@ class App(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Page)
         self.stack = ""
         self.other = 0
+        self.stun = ("127.0.0.1", 0)
         self.asked: list[str] = []
         self.cookies: list[str] = []
 
@@ -82,6 +106,14 @@ class Page(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if self.path in ("/good.woff2", "/page.woff2"):
+            body = FONT.read_bytes() if self.path == "/good.woff2" else b"<html></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "font/woff2")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/away":
             self.send_response(302)
             self.send_header(
@@ -90,7 +122,9 @@ class Page(BaseHTTPRequestHandler):
             )
             self.end_headers()
             return
-        page = PAGE.replace("STACK", self.server.stack)
+        host, port = self.server.stun
+        stun = STUN.replace("STUNHOST", host).replace("STUNPORT", str(port))
+        page = PAGE.replace("STUNNED", stun).replace("STACK", self.server.stack)
         said = page.replace("OTHER", str(self.server.other)).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -119,6 +153,54 @@ class Heard(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+def own_address() -> str:
+    """This machine's address that is not loopback, which a browser does send to."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        # Choosing a route sends nothing.
+        probe.connect(("192.0.2.1", 9))
+        address: str = probe.getsockname()[0]
+    return address
+
+
+def listener() -> socket.socket:
+    heard = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    heard.bind(("0.0.0.0", 0))
+    return heard
+
+
+def reached(heard: socket.socket) -> bool:
+    heard.setblocking(False)
+    try:
+        heard.recvfrom(2048)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def sends_by_webrtc(arguments: list[str]) -> bool:
+    """Whether a browser started with these switches sends a page's packet."""
+    with listener() as heard, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, args=arguments)
+        try:
+            page = browser.new_page()
+            stun = STUN.replace("STUNHOST", own_address())
+            stun = stun.replace("STUNPORT", str(heard.getsockname()[1]))
+            page.set_content(f"<script>{stun}</script>")
+            page.wait_for_timeout(5000)
+        finally:
+            browser.close()
+        return reached(heard)
+
+
+def test_the_switches_shut_webrtc_which_is_open_without_them() -> None:
+    assert sends_by_webrtc([]), (
+        "this browser sends no packet even with no switch, so nothing here shows "
+        "that the switches shut anything"
+    )
+    # Port 9: the proxy is not needed to say what leaves by UDP.
+    assert not sends_by_webrtc(browser_args(9))
+
+
 def prepare(root: Path) -> None:
     bootstrap_prepare.prepare(root)
     local(root, "apps", "new", APP)
@@ -133,6 +215,7 @@ class Previewed:
     code: int
     document: dict[str, Any]
     printed: str
+    by_udp: bool
 
 
 @pytest.fixture(scope="module")
@@ -141,6 +224,8 @@ def previewed() -> Iterator[Previewed]:
     for server in (app, outside):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     app.other = outside.server_address[1]
+    udp = listener()
+    app.stun = (own_address(), udp.getsockname()[1])
     try:
         with running_stack(
             "duckdb", group="apps_preview_security_test", prepare=prepare
@@ -184,8 +269,10 @@ def previewed() -> Iterator[Previewed]:
                 completed.returncode,
                 document,
                 completed.stdout + completed.stderr,
+                reached(udp),
             )
     finally:
+        udp.close()
         for server in (app, outside):
             server.shutdown()
             server.server_close()
@@ -218,6 +305,8 @@ def test_what_the_app_asks_of_others_is_blocked_and_listed(
     }
 
     assert previewed.outside.heard == []
+    # Nor by WebRTC, which no proxy sees.
+    assert not previewed.by_udp
     assert {
         ("https", "fonts.example.com", 443, "/css"),
         ("http", "127.0.0.1", other, "/outside"),
@@ -251,14 +340,24 @@ def test_the_app_gets_neither_the_session_nor_the_profile(
     assert "/told" not in previewed.app.asked
 
 
-def test_a_font_the_app_did_not_get_is_said(previewed: Previewed) -> None:
-    lost = [
+def test_a_font_that_did_not_load_is_said_and_one_that_did_is_not(
+    previewed: Previewed,
+) -> None:
+    lost = {
         each["value"]
         for each in previewed.document["findings"]
         if each["code"] == "apps.preview_font_missing"
-    ]
+    }
 
-    assert [value.rsplit("/", 1)[1] for value in lost] == ["refused.woff2"], lost
+    # A refused file and a web page served as a font. Not the family whose second
+    # source loaded.
+    assert lost == {"kept", "notfont"}, previewed.document["findings"]
+
+
+def test_the_apps_own_colours_are_listed_as_hints(previewed: Previewed) -> None:
+    typed = {each["value"] for each in previewed.document["typed_colours"]}
+
+    assert {"#ffffff", "#111111", "#cccccc"} <= typed, typed
 
 
 def test_light_and_dark_are_two_pictures(previewed: Previewed) -> None:
