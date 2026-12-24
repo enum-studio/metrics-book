@@ -150,6 +150,10 @@ signed token as a Bearer to get another, as a GitHub App does.
 and `mb access resume connection shop` starts it again. Both are access changes: a person's
 `access:write` login, and an agent runs them only when a person tells it to.
 
+It stops the actions that send through this connection. Syncs and pipelines keep running,
+also a sync to the same service: a sync has a destination of its own in `syncs.yml`, and
+stops when a reviewed pull request takes it out and that is deployed.
+
 `--reason "Double orders"` says why, in one line of at most 200 characters. Only those who
 manage access read it, and the audit keeps it. To change it, resume and pause again. A
 person whose press is refused is told who made it, by display name, or `an administrator`

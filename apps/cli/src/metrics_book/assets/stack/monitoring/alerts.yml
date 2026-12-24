@@ -36,7 +36,7 @@ groups:
         for: 2m
       - alert: metrics_book_action_lane_stopped
         # 1 when the lane stops and each minute while it stays stopped, 0 each minute
-        # while it works. The last word counts, however old.
+        # while it works. The last word of the past day counts.
         expr: last_over_time(metrics_book_action_lane_stopped[1d]) == 1
         for: 2m
         annotations:

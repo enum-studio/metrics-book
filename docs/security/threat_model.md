@@ -9025,7 +9025,7 @@ Daily digests, question events and the messages about an app's work stay on the 
 The project enables channels in `stack.yml`. Their names
 `NOTIFY__EMAIL__API_KEY` and `NOTIFY__SLACK__TOKEN` must appear in `secrets.yml`
 with `used_by: [jobs]`. The API holds neither secret. The uid1003 dispatcher
-serializes notification delivery with other outbound work and supplies only
+serializes notification delivery with syncs and supplies only
 notification credentials to that child. Its consumer role has execute access
 to take/finish functions, no direct read of users, notifications or settings.
 The API enqueues delivery atomically with the already audited alert row.
@@ -13593,7 +13593,10 @@ may be on another host than the origin.
 - The token lives in the child's memory for that send. The answer's text, headers and
   tokens reach no result, record, error or log. A token that is not one printable line
   is refused before it can become a header.
-- A refresh token other than the one sent ends the send. It is not stored or logged.
+- A refresh token other than the one sent ends the send. It is not stored or logged. So a
+  service that changes its refresh token at each use is refused today (`token_changes`). A
+  build that stores the new one needs one lock per connection in Postgres, held from reading
+  the token until the new one is committed. A lock in a process does not do it.
 - The key of a `jwt`, or the JSON file that holds it, may have line breaks. Every
   other secret stays one line. Each is at most 8 KiB, and everything one lane's child
   receives shares 16 KiB (`MAX_CREDENTIAL_BYTES`): above that the lane refuses to start.
@@ -15732,6 +15735,10 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
   sender that is wrong or taken over gets no authorized send from it. `action_send_pause`, which
   the sender calls for a handler's further connections, can only end a send, and only for a name
   that is paused.
+- **Not a sync.** Syncs and pipelines keep running, also a sync that writes to the same
+  service. A sync stops when a reviewed pull request takes it out of `syncs.yml` and that is
+  deployed, or when an operator sets `sync_grant_consumer` to `NOLOGIN`, which also stops
+  every action send and notification. `NOLOGIN` ends no session that is already open.
 - **After a restore** what was paused at the backup is still paused. A pause made later is lost,
   and what it stopped runs again, so the operator checks the pauses before reopening traffic
   (`docs/operations/backup-restore.md`).

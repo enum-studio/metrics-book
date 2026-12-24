@@ -371,8 +371,9 @@ An API-issued single-use grant binds the canonical JSON body and a digest of
 origin, method, path and credential name. A changed declaration consumes the
 queued grant and records `connection_changed` without sending. The existing
 five-second, 32 KiB request and 64 KiB response bounds apply. Actions send once,
-with no retry, and use the same isolated dispatcher and uid-1003 cleanup lock
-as syncs. Only that action's declared credential reaches its child.
+with no retry, through the same isolated sender as syncs, in a lane of their own:
+uid 1005, a handler as uid 1004, and the lock `metrics_book.action_lane`. Only
+that action's declared credential reaches its child.
 
 Two limits hold for each caller, both constants, because a project has no reason
 to change them:
@@ -393,7 +394,7 @@ to change them:
 A person's send leaves only while they are not suspended and still hold every
 role they queued it with. The database checks that when the lane takes the send,
 so suspending a person or taking a role away needs to cancel nothing. This stops being right when a project queues sends in bulk, or
-when more than one lane sends.
+when more than one lane sends actions.
 
 Delivery activation is explicit operator work. `mb secrets provision
 --enable-delivery` prepares the reviewed project's role credentials and a
