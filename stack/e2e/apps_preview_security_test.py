@@ -26,7 +26,7 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="https://fonts.example.com/css?family=private">
+<link rel="stylesheet" href="https://fonts.example.com/css?family=kept-out">
 <style>body { margin: 0; background: #ffffff; color: #111111 }</style>
 </head>
 <body>
@@ -37,7 +37,7 @@ PAGE = """<!doctype html>
 <img src="/away" alt="">
 <script>
   parent.postMessage({ type: "mb.hello", contract: "trial-1" }, "STACK");
-  fetch("http://127.0.0.1:OTHER/outside?secret=private").catch(() => {});
+  fetch("http://127.0.0.1:OTHER/outside?secret=kept-out").catch(() => {});
   new WebSocket("ws://127.0.0.1:OTHER/socket");
 </script>
 </body>
@@ -69,7 +69,7 @@ class Page(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header(
                 "Location",
-                f"http://{APP}.localhost:{self.server.other}/stolen?secret=private",
+                f"http://{APP}.localhost:{self.server.other}/stolen?secret=kept-out",
             )
             self.end_headers()
             return
@@ -202,7 +202,7 @@ def test_what_the_app_asks_of_others_is_blocked_and_listed(
         # The redirect's own hop.
         ("http", f"{APP}.localhost", other, "/stolen"),
     } <= blocked, previewed.document["blocked"]
-    assert "private" not in previewed.printed
+    assert "kept-out" not in previewed.printed
     assert "session_token" not in previewed.printed
 
 

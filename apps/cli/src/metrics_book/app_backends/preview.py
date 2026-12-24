@@ -437,7 +437,8 @@ class _Visit:
     stack: str
     app_origin: str
     address: str
-    cookies: list[dict[str, Any]]
+    # As Playwright takes them.
+    cookies: list[Any]
     # The person's own profile as the shell reads it, and its headers.
     me: Mapping[str, Any]
     me_headers: dict[str, str]
@@ -454,7 +455,7 @@ class _Visit:
             accept_downloads=False,
         )
         try:
-            context.add_cookies(self.cookies)  # type: ignore[arg-type]
+            context.add_cookies(self.cookies)
             context.add_init_script(_GREETED % json.dumps(self.stack))
 
             def themed(route: "Route") -> None:
