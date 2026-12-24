@@ -111,8 +111,15 @@ it("gives no block's script an action on an app's operation, which the table's r
     expect(document.querySelectorAll("iframe")).toHaveLength(2);
   });
   await act(() => {
-    for (const frame of document.querySelectorAll("iframe"))
+    for (const frame of document.querySelectorAll("iframe")) {
+      // jsdom loads nothing into a frame, so its document gets a body here.
+      const doc = frame.contentDocument;
+      if (doc === null) throw new Error("Host document missing");
+      const html = doc.createElement("html");
+      html.append(doc.createElement("head"), doc.createElement("body"));
+      doc.replaceChildren(html);
       frame.dispatchEvent(new Event("load"));
+    }
     return Promise.resolve();
   });
   await vi.waitFor(() => {
