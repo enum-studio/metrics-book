@@ -1,5 +1,10 @@
 import type { Authorizer } from "../access/authorize.js";
-import type { PageCatalog, ProjectApp } from "../access/page-catalog.js";
+import {
+  linksOf,
+  type AppLink,
+  type PageCatalog,
+  type ProjectApp,
+} from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { Logger } from "../log.js";
 import { type OpenedApp, openApps } from "./apps.js";
@@ -36,6 +41,7 @@ export type LiveView = {
   permission: string;
   permission_label: string;
   links?: string[];
+  app_links?: AppLink[];
 };
 export type LiveColumns = {
   /** By `app.part`, as a table's or a tile block's `live` names it. */
@@ -99,8 +105,9 @@ function viewOf(
     permission_label:
       app.permissions[declared.permission]?.label ?? declared.permission,
     ...(app.links !== undefined && {
-      links: app.links.filter((path) => linked.has(path)),
+      links: linksOf(app).pages.filter((path) => linked.has(path)),
     }),
+    ...(linksOf(app).apps.length > 0 && { app_links: linksOf(app).apps }),
   };
 }
 
@@ -237,7 +244,7 @@ export async function liveColumns(
     }
     granted.push({ from, opened: held, view, declared });
   }
-  const links = granted.flatMap(({ opened: { app } }) => app.links ?? []);
+  const links = granted.flatMap(({ opened: { app } }) => linksOf(app).pages);
   const linked =
     links.length === 0 ? new Set<string>() : await mayOpen([...new Set(links)]);
   const views = Object.fromEntries(

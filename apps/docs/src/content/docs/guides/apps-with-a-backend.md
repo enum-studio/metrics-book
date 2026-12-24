@@ -16,7 +16,7 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 - [What waits for people](#tell-people-what-waits) (`work`): under Waiting for you on the inbox page and as a number beside the app's entry
 - The record types under `records`
 - Tables the app gives back (`feeds`), loaded each hour into `raw_<app>`, and [the models and dataset](#make-metrics-of-a-feed) of each
-- Opening the pages under `links`, for a person who may see them
+- Opening the pages under `links`, for a person who may see them, and [another app](#open-another-app)
 - [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`)
 - [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`)
 - [A table's row that opens the app](/docs/guides/pages/#open-an-app-from-a-table-row) (`opens`)
@@ -161,6 +161,22 @@ const stock = await figures.for(who).read("stock", { keys: ["A-1"] });
 The answer is the person's. Both are needed: the key alone answers with the service account's own numbers, for work no person waits for, and the token alone is refused. Ask again on the server for any number it acts on, since a browser can change what a page sends.
 
 A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. A read of two datasets runs two queries and counts twice. Every query of a read also counts against the person's query rate. The app's server sends at most 1200 calls a minute, for all people together, and one person's loop stops at their own limit first. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
+
+## Open another app
+
+An app's page may open what another app lists under `opens`, such as a supplier from a purchase order. List it under `links`, beside the pages:
+
+```yaml
+links:
+  - products/[product]
+  - { app: suppliers, opens: supplier }
+```
+
+```js
+await mb.open("S-204", { app: "suppliers", opens: "supplier" });
+```
+
+The key fills `{key}` in the entry's path, as one part of the address. An entry whose path has no `{key}` takes `null`. Metrics Book opens it only on the person's own press, for someone who holds the entry's permission in the other app, and while neither app is paused. A refusal says which of these it was. `mb check` refuses a link to an app or an entry that is not there (`apps.unknown_app`, `apps.unknown_open`).
 
 ## Act from the app's page
 

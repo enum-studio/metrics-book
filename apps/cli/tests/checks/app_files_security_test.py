@@ -867,6 +867,62 @@ def test_a_name_something_else_holds_is_refused(
     assert (code, field, value) == (codes.APPS_NAME_TAKEN, "name", name)
 
 
+@pytest.mark.parametrize(
+    ("link", "code", "field", "value", "suggestion"),
+    [
+        (
+            {"app": "supplier", "opens": "supplier"},
+            codes.APPS_UNKNOWN_APP,
+            "links[0].app",
+            "supplier",
+            "suppliers",
+        ),
+        (
+            {"app": "purchasing", "opens": "order"},
+            codes.APPS_UNKNOWN_APP,
+            "links[0].app",
+            "purchasing",
+            "suppliers",
+        ),
+        (
+            {"app": "suppliers", "opens": "supplie"},
+            codes.APPS_UNKNOWN_OPEN,
+            "links[0].opens",
+            "supplie",
+            "supplier",
+        ),
+    ],
+)
+def test_a_link_to_an_app_or_entry_that_is_not_there_is_refused(
+    root: Path,
+    link: dict[str, str],
+    code: str,
+    field: str,
+    value: str,
+    suggestion: str,
+) -> None:
+    other = {
+        "label": "Suppliers",
+        "owner": "ops@example.com",
+        "contract": "trial-1",
+        "origin": "https://suppliers.example.com",
+        "permissions": {"see": {"label": "See suppliers", "roles": ["finance"]}},
+        "screens": {"all": {"label": "All", "path": "/all", "permission": "see"}},
+        "opens": {"supplier": {"path": "/suppliers/{key}", "permission": "see"}},
+    }
+    declare(root, other, "suppliers")
+    declare(root, changed(lambda app: app.update(links=[link])))
+
+    [finding] = app_file_findings(root)
+    assert (finding["code"], finding["field"], finding["value"]) == (code, field, value)
+    assert suggestion in str(finding["suggestion"])
+
+    listed = {"app": "suppliers", "opens": "supplier"}
+    declare(root, changed(lambda app: app.update(links=[listed])))
+    assert found(root) == []
+    assert page_catalog_json(root)
+
+
 def test_names_fold_as_secret_names_do() -> None:
     assert folded("web-shop") == folded("Web_Shop") == folded("web.shop") == "WEB_SHOP"
     assert folded("webshop") != folded("web_shop")

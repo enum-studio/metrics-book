@@ -23,6 +23,7 @@ import {
   type ProjectApp,
   catalogDigest,
   isServed,
+  linksOf,
   offeredAction,
   unresolvedMenuEntries,
   validPagePath,
@@ -1036,7 +1037,7 @@ export function createPageService({
   ) {
     // The pages an app may open for this person, no other one named.
     const linked = await mayOpen(principal)(
-      opened.flatMap(({ app }) => app.links ?? []),
+      opened.flatMap(({ app }) => linksOf(app).pages),
     );
     const asked = new Set(opened.flatMap(({ app }) => app.actions ?? []));
     const offered = pages.actions.filter(({ name }) => asked.has(name));

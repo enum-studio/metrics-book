@@ -380,6 +380,9 @@ function OpenApp({
               onOpen={(page) => {
                 void navigate({ to: "/pages/$", params: { _splat: page } });
               }}
+              onOpenApp={(address) => {
+                router.history.push(address);
+              }}
               onToken={() => {
                 refusedFor.current = undefined;
               }}

@@ -626,6 +626,7 @@ it("says it is loading after a moment and that the app is silent after ten secon
         onUnsaved={heard}
         onNotice={heard}
         onOpen={heard}
+        onOpenApp={heard}
         onToken={heard}
         onPermissions={heard}
         onFailure={heard}

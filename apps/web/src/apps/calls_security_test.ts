@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
 import { CallRefused } from "./bridge";
 import { appCalls, MAX_NOTICE, MAX_TITLE, plainText } from "./calls";
+import type { ShellApp } from "./contract";
 import { tokenCall } from "./token";
 import { spelled } from "../reports/unseen";
 
@@ -42,6 +43,7 @@ afterEach(() => {
 function calls({ arrived = true } = {}) {
   const heard = {
     onOpen: vi.fn(),
+    onOpenApp: vi.fn(),
     onTitle: vi.fn(),
     onPath: vi.fn(),
     onUnsaved: vi.fn(),
@@ -54,7 +56,7 @@ function calls({ arrived = true } = {}) {
   const gate = {
     signal: new AbortController().signal,
     stop: vi.fn(),
-    check: vi.fn(() => Promise.resolve()),
+    check: vi.fn(() => Promise.resolve<readonly ShellApp[]>([])),
   };
   const made = appCalls({
     app: {
@@ -62,6 +64,10 @@ function calls({ arrived = true } = {}) {
       reads: ["stock"],
       labels: { see_orders: "See orders", edit_orders: "Change orders" },
       pages: ["products/[product]", "products/stock"],
+      app_links: [
+        { app: "suppliers", opens: "supplier" },
+        { app: "suppliers", opens: "new_supplier" },
+      ],
       records: ["product_note"],
       actions: [
         { name: "receive_order", label: "Receive order" },
@@ -151,6 +157,83 @@ it("opens a listed page on the person's own press, and nothing else", async () =
     }),
   ).rejects.toEqual(refused("forbidden"));
   expect(onOpen).not.toHaveBeenCalled();
+});
+
+/** The other app as the menu has it, for who may open its entries. */
+const SUPPLIERS = {
+  name: "suppliers",
+  label: "Suppliers",
+  permissions: ["see_suppliers"],
+  labels: { see_suppliers: "See suppliers", add_suppliers: "Add suppliers" },
+  opens: {
+    supplier: { path: "/suppliers/{key}", permission: "see_suppliers" },
+    new_supplier: { path: "/suppliers/new", permission: "see_suppliers" },
+    unlisted: { path: "/all", permission: "see_suppliers" },
+  },
+} as unknown as ShellApp;
+const LINK = { key: "A 1/2", app: "suppliers", opens: "supplier" };
+
+it("opens another app's listed entry, with the key as one segment", async () => {
+  const { run, gate, onOpenApp, onOpen } = calls();
+  gate.check.mockResolvedValue([SUPPLIERS]);
+  await run("open", LINK);
+  expect(onOpenApp).toHaveBeenLastCalledWith(
+    "/apps/suppliers/suppliers/A%201%2F2",
+  );
+  await run("open", { key: null, app: "suppliers", opens: "new_supplier" });
+  expect(onOpenApp).toHaveBeenLastCalledWith("/apps/suppliers/suppliers/new");
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
+it("opens no entry the file does not list, and none without a press or a fitting key", async () => {
+  const { run, gate, onOpenApp } = calls();
+  gate.check.mockResolvedValue([SUPPLIERS]);
+  for (const request of [
+    { ...LINK, opens: "unlisted" },
+    { ...LINK, app: "purchasing" },
+    { ...LINK, key: ".." },
+    { ...LINK, key: null },
+    { ...LINK, opens: "new_supplier" },
+    { ...LINK, page: "products/stock" },
+    { key: "A-1", app: "suppliers" },
+  ])
+    await expect(run("open", request)).rejects.toEqual(refused("forbidden"));
+  pressed = false;
+  await expect(run("open", LINK)).rejects.toEqual(refused("forbidden"));
+  expect(onOpenApp).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["the person cannot open the app", [], "app_not_found", "none of its"],
+  [
+    "it is paused",
+    [{ ...SUPPLIERS, paused: { at: "2026-01-02T10:00:00Z" } }],
+    "apps.paused",
+    "Suppliers is paused",
+  ],
+  [
+    "the permission is lacked",
+    [{ ...SUPPLIERS, permissions: [] }],
+    "forbidden",
+    "See suppliers",
+  ],
+])("says why another app does not open: %s", async (_, apps, code, said) => {
+  const { run, gate, onOpenApp } = calls();
+  gate.check.mockResolvedValue(apps as readonly ShellApp[]);
+  await expect(run("open", LINK)).rejects.toEqual(
+    expect.objectContaining({
+      code,
+      message: expect.stringContaining(said) as string,
+    }),
+  );
+  expect(onOpenApp).not.toHaveBeenCalled();
+});
+
+it("opens no other app once its own is paused", async () => {
+  const { run, gate, onOpenApp } = calls();
+  gate.check.mockRejectedValueOnce(new CallRefused("apps.paused", "Closed."));
+  await expect(run("open", LINK)).rejects.toEqual(refused("apps.paused"));
+  expect(onOpenApp).not.toHaveBeenCalled();
 });
 
 it("takes an address inside the app alone, and not faster than a person moves", async () => {

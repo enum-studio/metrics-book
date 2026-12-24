@@ -15065,6 +15065,15 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **The app's page.** The package says hello to one exact origin and takes a port only from
   that origin and its parent window, so another site that frames the app gets nothing. It
   sends the token to the page's own origin alone and follows no redirect with it.
+- **One app opening another.** `mb.open` reaches another app's `opens` entry only where the
+  caller's file lists it under `links`, which `mb check` holds to apps and entries that exist
+  and `apps/` review decides. The shell takes it on the person's own press alone. It reads the
+  menu again, so it opens nothing while either app is paused, gone or lacking the entry's
+  permission, and the other app's backend still checks its own token. The key is the only thing
+  that crosses: at most 512 characters with no control sign, encoded into the entry's `{key}` so
+  it cannot leave the path. A caller can put into it anything its page holds, so a link listed in
+  review lets data of one app reach the other. A refusal tells the calling app whether the
+  person holds that entry's permission (`apps/web/src/apps/calls_security_test.ts`).
 - **`mb apps verify`** calls an app from the machine of who runs it, with nothing secret
   (`docs/security/agents.md`, rule 4). What the app answers chooses no address: `protected`
   is a plain path on the same origin. All its answers together have one minute, none is

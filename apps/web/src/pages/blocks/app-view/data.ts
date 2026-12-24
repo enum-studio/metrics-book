@@ -23,6 +23,8 @@ export type LiveView = {
   permission_label: string;
   /** The pages of the project the view may open, of those the person may see. */
   links?: readonly string[];
+  /** Other apps' entries the view may open, as the app's file lists them. */
+  app_links?: { app: string; opens: string }[];
 };
 
 export type ViewPage = LivePage & {

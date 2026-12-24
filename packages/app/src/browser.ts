@@ -225,10 +225,19 @@ export type MetricsBook = {
    */
   height(pixels: number): Promise<void>;
   /**
-   * Opens a page listed under `links`, written exactly as the file has it, at
-   * one key; `null` for a page without one. Only on the person's own press.
+   * Opens something listed under `links`, at one key; `null` for what takes
+   * none. A page is its path, written exactly as the file has it. Another app's
+   * entry under `opens` is `{ app, opens }`. Only on the person's own press.
+   *
+   * Another app refuses with `app_not_found` (the person holds none of its
+   * permissions, or it is stopped), `apps.paused`, or `forbidden` (they lack
+   * the entry's permission, the link is not listed, or the key does not fit).
+   * This page stays open.
    */
-  open(key: string | number | null, page: string): Promise<void>;
+  open(
+    key: string | number | null,
+    to: string | { app: string; opens: string },
+  ): Promise<void>;
   /**
    * A read listed under `reads`: governed numbers with the person's own rows
    * and masks. There is no query to send: the file names the metrics.
@@ -429,8 +438,13 @@ export function connect({
     async height(pixels) {
       await call("height", pixels);
     },
-    async open(key, page) {
-      await call("open", { key, page });
+    async open(key, to) {
+      await call(
+        "open",
+        typeof to === "string"
+          ? { key, page: to }
+          : { key, app: to.app, opens: to.opens },
+      );
     },
     read: (name, ask) =>
       call("read", { read: name, ...ask }) as Promise<ReadAnswer>,

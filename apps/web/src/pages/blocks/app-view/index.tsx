@@ -397,6 +397,9 @@ function ViewFrame({
             params: { _splat: page },
           });
         },
+        onOpenApp: (address) => {
+          void latest.current.navigate({ href: address });
+        },
         onNotice: (text) => {
           announce(`${view.label}: ${text}`);
         },

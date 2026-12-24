@@ -151,6 +151,8 @@ export type FrameEvents = {
   onUnsaved: (unsaved: boolean) => void;
   onNotice: (text: string) => void;
   onOpen: (page: string) => void;
+  /** Another app, at an address of ours. */
+  onOpenApp: (address: string) => void;
   /** The api gave the app a token. */
   onToken: () => void;
   /** The api says the person holds something else than the screen was told. */
@@ -336,6 +338,9 @@ export function AppFrame({
         arrived: pastArrival(),
         onOpen: (page) => {
           tell().onOpen(page);
+        },
+        onOpenApp: (address) => {
+          tell().onOpenApp(address);
         },
         onTitle: (title) => {
           tell().onTitle(title);

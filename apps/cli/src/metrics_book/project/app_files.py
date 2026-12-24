@@ -187,6 +187,7 @@ def app_file_problems(
         found += _permission_problems(app, project.roles)
         found += _policy_problems(root, app)
         found += _reference_problems(app, project)
+        found += _link_problems(app, apps)
         found += _field_problems(app, project)
         found += _view_problems(app)
         found += _read_problems(app, project)
@@ -664,7 +665,8 @@ def _reference_problems(app: AppFile, project: _Known) -> Iterator[AppFileProble
         ("links", codes.APPS_UNKNOWN_PAGE, project.pages, "a page under pages/"),
     ):
         for index, name in enumerate(document.get(key, ())):
-            if name not in choices:
+            # Another app's entry under links is `_link_problems`' to judge.
+            if isinstance(name, str) and name not in choices:
                 yield _unknown(app, (key, index), code, name, choices, kind)
     for name, entry in document.get("work", {}).items():
         if entry["screen"] not in document["screens"]:
@@ -686,6 +688,35 @@ def _reference_problems(app: AppFile, project: _Known) -> Iterator[AppFileProble
                 screen["icon"],
                 icons,
                 "a lucide icon the sidebar draws, in kebab-case",
+            )
+
+
+def _link_problems(app: AppFile, apps: Sequence[AppFile]) -> Iterator[AppFileProblem]:
+    """An entry of `links` that names another app's entry under opens (D12)."""
+    others = {each.name: each for each in apps if each.name != app.name}
+    for index, link in enumerate(app.document.get("links", ())):
+        if isinstance(link, str):
+            continue
+        name, entry = link["app"], link["opens"]
+        if name not in others:
+            yield AppFileProblem(
+                app.path,
+                ("links", index, "app"),
+                codes.APPS_UNKNOWN_APP,
+                name,
+                "A link names another app in apps/; the app moves within itself",
+                _near(name, others) or f"Add apps/{name}.yml, or remove the link",
+            )
+            continue
+        opens = others[name].document.get("opens", {})
+        if entry not in opens:
+            yield AppFileProblem(
+                app.path,
+                ("links", index, "opens"),
+                codes.APPS_UNKNOWN_OPEN,
+                entry,
+                f"The entry is one under opens in apps/{name}.yml",
+                _near(entry, opens) or f"Declare opens.{entry} in apps/{name}.yml",
             )
 
 

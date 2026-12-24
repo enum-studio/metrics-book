@@ -4,6 +4,7 @@ import { HOLDS, permissionResources } from "../access/action-runs.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
   catalogUi,
+  linksOf,
   type PageCatalog,
   type ProjectApp,
 } from "../access/page-catalog.js";
@@ -249,7 +250,8 @@ export function shellApp(
 ) {
   const { app, held: permissions } = opened;
   const paused = held.get(app.name);
-  const pages = (app.links ?? []).filter((path) => visible.has(path));
+  const links = linksOf(app);
+  const pages = links.pages.filter((path) => visible.has(path));
   const actions = (app.actions ?? []).flatMap((name) => {
     const found = runnable.get(name);
     if (found === undefined) return [];
@@ -308,6 +310,9 @@ export function shellApp(
     reads: readsOf(opened),
     records: app.records ?? [],
     pages,
+    // What the app's page may ask to open elsewhere. The shell decides each
+    // press from the other app's own entry in this answer.
+    ...(links.apps.length > 0 && { app_links: links.apps }),
     opens: app.opens ?? {},
   };
 }
