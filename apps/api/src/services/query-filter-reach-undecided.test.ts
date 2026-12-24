@@ -720,17 +720,16 @@ describe("a list that a condition outside it narrows", () => {
     expect(reaches(definition, "one_way", open)).toBeUndefined();
   });
 
-  it("is undecided beside another filter outside it, whichever way joins lead", () => {
-    // Compiled on anfra 0.28.0: the second filter makes the first one count.
+  it("counts the query's other filters as such a condition", () => {
+    // Compiled on anfra 0.28.0: the second filter makes the first one count,
+    // and only where the joins lead it back to the list.
     const both = (second: string) => ({ filters: ["orders.channel", second] });
-    for (const direction of ["one_way", "two_way"] as const) {
-      const beside = (metric: string, second: string) =>
-        reaches(metric, direction, [], both(second));
-      expect(beside("daily", "rates.rate")).toBeUndefined();
-      expect(beside("daily", "dates.month")).toBe(false);
-      expect(beside("daily", "orders.channel")).toBe(false);
-      expect(beside("returns.cost", "rates.rate")).toBe(false);
-    }
+    expect(reaches("daily", "two_way", [], both("rates.rate"))).toBeUndefined();
+    expect(reaches("daily", "one_way", [], both("rates.rate"))).toBe(false);
+    expect(reaches("daily", "two_way", [], both("dates.month"))).toBe(false);
+    expect(reaches("returns.cost", "two_way", [], both("rates.rate"))).toBe(
+      false,
+    );
   });
 
   it("is undecided beside a breakdown outside it, or one nobody can name", () => {

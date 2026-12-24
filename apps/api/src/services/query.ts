@@ -2469,10 +2469,10 @@ export function queryLists(
  * one budget; once that is spent, every answer left is that nobody can tell.
  * `asked` holds the fields all of it is narrowed by, and those it is broken down
  * by, or that nobody can name those. anfra finds the rows a metric lists together
- * with both, through whatever connects them. So for such a metric a filter is
- * ruled out only where it is the one thing asked about a model outside the list.
- * Beside a breakdown none is ruled out for a metric worked out over the rows of
- * the answer, such as a rank.
+ * with a breakdown, through whatever connects them, so beside one outside the
+ * list no filter is ruled out. Another filter counts as a condition around the
+ * metric. Beside any breakdown no filter is ruled out for a metric worked out
+ * over the rows of the answer, such as a rank.
  */
 export function filterCheck(
   definition: ShowDataset,
@@ -2486,16 +2486,12 @@ export function filterCheck(
   budget = new WorkBudget(FILTERS_WORK),
 ) {
   const { breakdowns = [] } = asked;
-  const filters = [...new Set(asked.filters)];
   const modelOf = (field: string) => field.slice(0, field.indexOf("."));
-  const narrowing = new Set(filters.map(modelOf));
+  const narrowing = new Set((asked.filters ?? []).map(modelOf));
   const withOthers = (listed: ReadonlySet<string>) => {
     const outside = (field: string) => !listed.has(modelOf(field));
     return (
-      listed.size > 0 &&
-      (breakdowns === "unknown" ||
-        breakdowns.some(outside) ||
-        filters.filter(outside).length > 1)
+      listed.size > 0 && (breakdowns === "unknown" || breakdowns.some(outside))
     );
   };
   let spent = false;
