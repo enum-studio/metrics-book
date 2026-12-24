@@ -361,7 +361,7 @@ def test_a_read_whose_handler_calls_a_write_sends_nothing(
     # The files say it: the send is refused before the handler starts.
     root = crm(tmp_path / "listed", body, does="read")
     row, _, run = ran(database, root, digest="0" * 64)
-    assert (row, run) == (("failed", "request_refused"), None)
+    assert (row, run) == (("failed", "request_refused"), {"calls": []})
     # Only the code says it: the call is refused.
     root = crm(tmp_path / "called", body, does="read", uses=["find"])
     row, _, run = ran(database, root)
