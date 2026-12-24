@@ -716,9 +716,16 @@ const ME = {
 const receive = { name: "receive_order", key: "PO-1" };
 
 /** The frame open while the app is not paused; the menu the tab holds stays so. */
-async function openThenPause() {
+async function openThenPause(guest = false) {
+  const uses = { ...USES, ...(guest && { guest }) };
+  const visitor = { id: "anonymous", kind: "anonymous" as const };
   const { router } = await openAt("/apps/purchasing/orders", (client) => {
-    client.setQueryData(shellQuery.queryKey, shellWith(USES));
+    client.setQueryData(shellQuery.queryKey, shellWith(uses));
+    if (guest)
+      client.setQueryData(
+        meQuery.queryKey,
+        (me) => me && { ...me, ...visitor },
+      );
     // This client reads nothing by itself. The page reads the menu again once
     // the app is stopped, as it does with the app's own client.
     client.setQueryDefaults(shellQuery.queryKey, {
@@ -732,15 +739,19 @@ async function openThenPause() {
       data:
         path === "/api/v1/shell"
           ? shellWith(
-              state.paused ? { ...USES, version: "v2", paused: PAUSED } : USES,
+              state.paused ? { ...uses, version: "v2", paused: PAUSED } : uses,
             )
           : path === "/api/v1/me"
-            ? ME
+            ? { ...ME, ...(guest && visitor) }
             : path === "/api/v1/actions/{name}"
               ? { allowed: true, text: "", fields: [] }
               : null,
       response: new Response(null, {
-        headers: { "x-answered-for": "person:viewer:v1" },
+        headers: {
+          "x-answered-for": guest
+            ? "anonymous:anonymous:v1"
+            : "person:viewer:v1",
+        },
       }),
     })) as never);
   const asked = () => (got.mock.calls as unknown[][]).map(([path]) => path);
@@ -967,6 +978,49 @@ it("keeps the api's refusal of an action in place when the app then says missing
   });
   expect(await app.ask("missing", "edit_orders")).toMatchObject({ ok: false });
   expect(alerts()).toEqual(["Your limit is 100."]);
+  await release();
+});
+
+it("leaves it to the app's page to tell a guest of their send, and shows a refusal", async () => {
+  const { app, asked } = await openThenPause(true);
+  const post = vi.spyOn(api, "POST").mockResolvedValue({
+    data: { send_id: "s1", status: "pending" },
+    response: new Response(),
+  });
+  const confirmed = async () => {
+    press(true);
+    await app.send("action", receive);
+    const button = () =>
+      dialog()?.querySelector<HTMLButtonElement>("button.primary");
+    // It stands though the api answers for the visitor, who is no person.
+    await shows(() => {
+      expect(button()?.disabled).toBe(false);
+    });
+    await change(() => {
+      button()?.click();
+    });
+  };
+  await confirmed();
+  await shows(() => {
+    expect(app.heard.filter((each) => "id" in each)).toMatchObject([
+      { ok: true, value: { id: "s1", status: "pending" } },
+    ]);
+  });
+  expect(document.querySelector("dialog[data-side-sheet]")).toBeNull();
+  expect(asked().filter((path) => String(path).includes("sends"))).toEqual([]);
+  await release();
+
+  post.mockRejectedValue(
+    new ApiError(
+      429,
+      "actions.guest_day",
+      "That's 5 orders today. Come back tomorrow.",
+    ),
+  );
+  await confirmed();
+  await shows(() => {
+    expect(alerts()).toEqual(["That's 5 orders today. Come back tomorrow."]);
+  });
   await release();
 });
 

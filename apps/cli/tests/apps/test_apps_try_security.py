@@ -394,6 +394,8 @@ def test_a_malformed_key_is_not_repeated(root: Path, nothing_is_sent: None) -> N
 def test_without_an_operation_it_lists_them(root: Path, nothing_is_sent: None) -> None:
     document, _ = run("purchasing")
 
-    [listed] = document["operations"]
-    assert listed["name"] == "receive_order"
-    assert listed["command"] == "mb apps try purchasing receive_order --object <key>"
+    listed = {each["name"]: each["command"] for each in document["operations"]}
+    assert listed == {
+        name: f"mb apps try purchasing {name} --object <key>"
+        for name in ("receive_order", "send_order")
+    }

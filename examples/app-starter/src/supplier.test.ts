@@ -46,7 +46,7 @@ it("hands on the supplier's words when it refuses", async () => {
   const url = await pretend();
   expect(await client(url).place(order(1001), "send-1")).toEqual({
     outcome: "refused",
-    message: "We cannot deliver more than 1,000 of one product",
+    message: "We cannot deliver more than 1,000 of one product.",
   });
   expect(await client(url, "wrong").place(order(1), "send-2")).toEqual({
     outcome: "not_taken",

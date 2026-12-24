@@ -366,7 +366,7 @@ export function drawDraft(
       ? el(
           "p",
           { class: "mb-notice" },
-          `It is not certain whether ${order.supplier.name} got this order. Soon after the first try you can send it again, and it is ordered once. Later, ask them first and say below what they told you.`,
+          `It is not certain whether ${order.supplier.name} got this order. Soon after the first try you can send it again, and it is ordered once.${catalog.guest ? "" : " Later, ask them first and say below what they told you."}`,
         )
       : order?.problem
         ? el(
@@ -404,7 +404,10 @@ export function drawDraft(
       el(
         "div",
         { class: "side" },
-        order?.unsure && page.mayEdit && checkedBox(page, order),
+        order?.unsure &&
+          page.mayEdit &&
+          !catalog.guest &&
+          checkedBox(page, order),
         totals,
         !catalog.guest &&
           el(

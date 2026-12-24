@@ -175,6 +175,11 @@ async function followed(
   signal: AbortSignal,
   judge: (answer: Response) => void,
   gate: Gate,
+  /**
+   * For a guest of an open demo, who has no list of sends: the action this page
+   * started the send with, by the send's id.
+   */
+  pressed?: ReadonlyMap<string, string>,
 ) {
   await gate.check(signal);
   const refused = (error: unknown): never => {
@@ -183,21 +188,30 @@ async function followed(
     if (error.kind === APP_GONE) gate.stop("gone");
     throw new CallRefused(error.kind, error.message);
   };
-  const { sends } = await answered(
-    api
-      .GET("/api/v1/action-sends", {
-        params: { query: { limit: 100 } },
-        signal,
-      })
-      .then((answer) => {
-        judge(answer.response);
-        return answer;
-      }),
-  ).catch(refused);
-  const line = sends.find(
-    (send) =>
-      send.send_id === id && actions.some(({ name }) => name === send.action),
-  );
+  const listed = async () => {
+    const { sends } = await answered(
+      api
+        .GET("/api/v1/action-sends", {
+          params: { query: { limit: 100 } },
+          signal,
+        })
+        .then((answer) => {
+          judge(answer.response);
+          return answer;
+        }),
+    ).catch(refused);
+    return sends.find(
+      (send) =>
+        send.send_id === id && actions.some(({ name }) => name === send.action),
+    );
+  };
+  const asGuest = pressed?.get(id);
+  const line =
+    pressed === undefined
+      ? await listed()
+      : asGuest === undefined
+        ? undefined
+        : { action: asGuest, status: undefined };
   if (line === undefined)
     throw new CallRefused(
       "not_found",
@@ -206,7 +220,11 @@ async function followed(
   // A person who may no longer see its row still learns how it stands. An app
   // that is gone, or paused, learns nothing.
   const hidden = (error: unknown) =>
-    error instanceof ApiError && error.kind === SEND_GONE ? {} : refused(error);
+    line.status !== undefined &&
+    error instanceof ApiError &&
+    error.kind === SEND_GONE
+      ? {}
+      : refused(error);
   const {
     status = line.status,
     result,
@@ -409,6 +427,7 @@ export function appCalls({
     | "reads"
     | "records"
     | "actions"
+    | "guest"
   >;
   /** The id of the person on the screen. */
   person: string;
@@ -492,6 +511,7 @@ export function appCalls({
       throw new CallRefused(kind, message);
     },
   };
+  const pressed = app.guest === true ? new Map<string, string>() : undefined;
   // Asked before the dialog and again after it: a pause may come while it
   // stands open, which also closes it.
   // One action runs at a time, so this is what the last dialog called its row.
@@ -654,6 +674,7 @@ export function appCalls({
       const id = answer.send_id;
       // A record write is done; a send is still on its way.
       if (id === undefined) return { status: "done" };
+      pressed?.set(id, action.name);
       onSent({
         id,
         label: action.label,
@@ -667,7 +688,7 @@ export function appCalls({
         throw forbidden("Pass the id that action answered");
       if (!mayFollow())
         throw tooMany("Too many asks at once. Ask every few seconds.");
-      return followed(app, id, signal, mine, gate);
+      return followed(app, id, signal, mine, gate, pressed);
     },
     token(args, signal) {
       if (!maySign())

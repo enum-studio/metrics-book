@@ -1,4 +1,4 @@
-// The app for an open demo: guests may draft orders, and the supplier is the
+// The app for an open demo: guests draft and send orders, and the supplier is the
 // pretend one, in this process and on this machine alone. It is given no other:
 // demoSettings refuses to start where SUPPLIER_URL is set.
 import { randomBytes } from "node:crypto";

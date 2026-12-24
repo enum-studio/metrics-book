@@ -77,7 +77,9 @@ it("refuses in words more than 1,000 of one product", async () => {
     units: 1001,
   });
   expect(status).toBe(422);
-  expect(said.message).toBe("We cannot deliver more than 1,000 of one product");
+  expect(said.message).toBe(
+    "We cannot deliver more than 1,000 of one product.",
+  );
 });
 
 it("takes a bounded order, and keeps the newest alone", async () => {

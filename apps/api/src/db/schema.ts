@@ -3548,6 +3548,11 @@ export const actionSend = pgTable(
      * goes after a day. Null before that, and where nothing was left to read.
      */
     effect: text("effect"),
+    /**
+     * Only a guest's send has one: a digest, under a key the api holds, of the
+     * address it came from, which the hour's cap counts by. The api cannot read it.
+     */
+    guestAddress: text("guest_address"),
   },
   (t) => [
     check(
@@ -3564,7 +3569,13 @@ export const actionSend = pgTable(
     ),
     check(
       "action_send_requester_check",
-      sql`length(${t.requestedBy}) >= 1 and length(${t.requestedBy}) <= 256 and ${t.requestedByKind} in ('person','service_account')`,
+      sql`length(${t.requestedBy}) >= 1 and length(${t.requestedBy}) <= 256 and (${t.requestedByKind} in ('person','service_account') or (${t.requestedByKind} = 'anonymous' and ${t.requestedBy} ~ '^guest:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'))`,
+    ),
+    // One step, asked once, of nothing in the warehouse: a guest's send never waits
+    // for a wake or a release, and nobody goes on with it.
+    check(
+      "action_send_guest_check",
+      sql`case when ${t.requestedByKind} = 'anonymous' then ${t.waits} = 0 and ${t.continues} is null and ${t.stepNames} is null and ${t.actionEntity} is null and (${t.guestAddress} is null or ${t.guestAddress} ~ '^[a-f0-9]{64}$') else ${t.guestAddress} is null end`,
     ),
     check(
       "action_send_state_check",
@@ -3660,6 +3671,9 @@ export const actionSend = pgTable(
     index("action_send_waiting_idx")
       .on(t.wakesAt)
       .where(sql`${t.status} = 'waiting'`),
+    index("action_send_guest_idx")
+      .on(t.requestedAt)
+      .where(sql`${t.requestedByKind} = 'anonymous'`),
   ],
 );
 export const actionSendGrant = pgTable(
@@ -4039,7 +4053,9 @@ export const paused = pgTable(
     check("paused_at_check", sql`isfinite(${t.pausedAt})`),
     check(
       "paused_reason_check",
-      sql`${t.reason} is null or (char_length(${t.reason}) between 1 and 200 and btrim(${t.reason})=${t.reason} and ${t.reason} !~ '[[:cntrl:]\\u0080-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]')`,
+      // Not `between`: first in a longer rule, a restored database writes it without the
+      // brackets a new one has, and the restore test compares the two.
+      sql`${t.reason} is null or (char_length(${t.reason}) >= 1 and char_length(${t.reason}) <= 200 and btrim(${t.reason})=${t.reason} and ${t.reason} !~ '[[:cntrl:]\\u0080-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]')`,
     ),
   ],
 );
@@ -4553,8 +4569,20 @@ export const deliveryConfiguration = pgTable(
     digest: text("digest").notNull(),
     actionBindings: text("action_bindings").array().notNull(),
     channels: text("channels").array().notNull(),
+    /**
+     * The bindings a guest of an open demo may send: empty where anonymous access is
+     * off. The take asks here too, so a deploy without one ends what still waits.
+     */
+    guestActions: text("guest_actions")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
   },
   (table) => [
+    check(
+      "delivery_configuration_guest_actions",
+      sql`array_position(${table.guestActions},null) is null`,
+    ),
     check("delivery_configuration_singleton", sql`${table.singleton}`),
     check(
       "delivery_configuration_project",

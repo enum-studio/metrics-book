@@ -11,7 +11,11 @@ import { CLI_CLIENT_ID } from "../auth/client-ids.js";
 import { describeError } from "../auth/database-errors.js";
 import { readDatabaseUrl, readProjectRoot } from "../config.js";
 import { createLogger, type Logger } from "../log.js";
-import { deliveryConfiguration } from "./delivery-configuration.js";
+import { loadAnonymous } from "../access/anonymous.js";
+import {
+  deliveryConfiguration,
+  guestBindings,
+} from "./delivery-configuration.js";
 import type { DeliveryConfiguration } from "../services/delivery-configuration.js";
 
 // src/db and dist/db sit at the same depth, so this finds apps/api/drizzle
@@ -222,20 +226,24 @@ export async function deployProjectConfiguration(
   migratorUrl: string,
   catalog: Pick<PageCatalog, "record_types">,
   configuration: DeliveryConfiguration,
+  /** The bindings that guests of an open demo may send; none where that is off. */
+  guestActions: readonly string[] = [],
 ): Promise<void> {
   await withMigrationLock(migratorUrl, async (client) => {
     await client.query("begin");
     try {
       const result = await client.query(
-        `insert into delivery_configuration(singleton,project_name,digest,action_bindings,channels)
-          values(true,$1,$2,$3,$4) on conflict(singleton) do update
-          set digest=excluded.digest,action_bindings=excluded.action_bindings,channels=excluded.channels
+        `insert into delivery_configuration(singleton,project_name,digest,action_bindings,channels,guest_actions)
+          values(true,$1,$2,$3,$4,$5) on conflict(singleton) do update
+          set digest=excluded.digest,action_bindings=excluded.action_bindings,channels=excluded.channels,
+            guest_actions=excluded.guest_actions
           where delivery_configuration.project_name=excluded.project_name returning singleton`,
         [
           configuration.project,
           configuration.digest,
           configuration.actions,
           configuration.channels,
+          guestActions,
         ],
       );
       if (result.rowCount !== 1)
@@ -257,9 +265,13 @@ if (import.meta.main) {
   await removeUnusedClients(url, createLogger("info"));
   const root = readProjectRoot(process.env);
   const catalog = loadPageCatalog(root);
+  // From here on the take asks the database, so a deploy with anonymous access off, or
+  // without `guests: true`, ends the sends of guests that still wait.
+  const open = loadAnonymous(root, process.env.ALLOW_ANONYMOUS_ACCESS) !== null;
   await deployProjectConfiguration(
     url,
     catalog,
     deliveryConfiguration(root, catalog),
+    open ? guestBindings(catalog) : [],
   );
 }

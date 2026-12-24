@@ -367,12 +367,12 @@ How a visitor gets an id is in [auth](auth.md#give-a-visitor-of-the-demo-an-id-o
 What it means for an app:
 
 - **The app has to say it takes guests,** with `metricsBook({ guests: true })`. `person` refuses
-  one otherwise. Code that keeps a row for `who.id`, or shares rows among everyone it lets in,
+  one otherwise, and `operations({ guests: true })` their actions. Code that keeps a row for `who.id`, or shares rows among everyone it lets in,
   would do it for a stranger without knowing.
 - **`person.guest` is the one new field,** and it is absent for people. The id begins with
   `guest:`, which no person's does, and the two are held to go together.
-- **The shell gives a guest a small app:** its open screens, and no read, record, action, link,
-  work, part or view. The api leaves them out of the menu's answer and refuses them besides, and
+- **The shell gives a guest a small app:** its open screens, the actions that take guests, and no
+  read, record, link, work, part or view. The api leaves them out of the menu's answer and refuses them besides, and
   `guest: true` on the app is what lets the web app draw it for a visitor.
 - **The starter keeps guests' orders apart,** in memory (`src/guests.ts`) and never in the database
   of the team's. So no list, column, feed or operation can mix them, and a restart ends them.
@@ -384,11 +384,17 @@ What it means for an app:
   it, since everybody who copies the starter would get its files.
 - **A guest types no text.** The note is refused, so nobody can leave words for another reader
   or in a log.
+- **A guest's order is sent as a person's is:** the shell's dialog, the queue and one signed call.
+  No faked answer on the screen, and no second way in. The app holds a guest to ten sent orders, on
+  top of the five a day of Metrics Book, since it cannot see that count.
+- **The app's page tells a guest where the order is,** and no panel of the shell's does. The panel
+  points to Sent, which a guest has none of, and two that ask after one send use up what the demo
+  lets a visitor ask. What the api refuses the shell still shows, as for a person.
 - **An open demo has the pretend supplier alone.** `src/demo.ts` starts it in the same process and
   refuses a `SUPPLIER_URL`, so no setting can turn a stranger's order into a real one.
 
-Stops being right when a guest may send an order: the starter then needs a limit for each
-guest's sent orders, and the shell an action that is open to guests.
+Stops being right when a second action takes guests: the caps count sends of any action, and their
+words on the screen say orders.
 
 ## Left for a later step
 

@@ -261,7 +261,7 @@ function OpenApp({
   const { confirm, dialog } = useActionConfirm(
     app.actions.map((action) => ({ ...action, confirm: true })),
     app.label,
-    `person:${person}`,
+    `${app.guest === true ? "anonymous" : "person"}:${person}`,
   );
   const { watch, watched } = useSendWatch();
   const [sent, setSent] = useState<AppSend>();
@@ -365,6 +365,9 @@ function OpenApp({
               }}
               confirm={confirm}
               onSent={(send) => {
+                // The app's own page tells a guest: they have no list of sends, and
+                // two that ask for one answer use up what the demo lets them ask.
+                if (app.guest === true) return;
                 watch(send.id);
                 setSent(send);
               }}

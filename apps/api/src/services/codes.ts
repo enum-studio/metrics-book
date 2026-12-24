@@ -263,6 +263,8 @@ export const SERVICE_CODES = [
   "actions.not_continued",
   "actions.outcome_unknown",
   "actions.outside_within",
+  "actions.guest_waiting",
+  "actions.guest_day",
   "actions.paused",
   "actions.key_held",
   "actions.app_changed",

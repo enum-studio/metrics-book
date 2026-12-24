@@ -682,6 +682,9 @@ What a waiting action kept for its next look (`action_send_wait`) is in no backu
 woken after a restore: the sender ends one it finds as `sender_failed`. The same table holds what
 an action kept for its Continue, so no send from before the backup can be continued after it.
 
+Taking migration 0174 down deletes what an open demo's guests sent, with its grants, also what was
+on its way. What people sent stays.
+
 Taking migration 0173 down closes the apps to an open demo's guests. The audit rows of their visits
 stay until the nightly cleanup of anonymous history.
 

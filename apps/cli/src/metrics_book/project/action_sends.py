@@ -22,6 +22,9 @@ from metrics_book.project.app_operations import BODY_BYTES, AppOperation
 from metrics_book.project.apps import bare_origin
 from metrics_book.project.connection_operations import ConnectionOperation, Verdict
 
+# What the id of a guest of an open demo begins with (apps/api/src/auth/app-token.ts).
+GUEST_PREFIX: Final = "guest:"
+
 # Each way one exchange can end, and the reason the database keeps for it.
 FAILURES: Final[Mapping[str, str | None]] = {
     "ok": None,
@@ -125,8 +128,10 @@ def app_body(
     """What an app is sent in place of the stored body, which the database made and
     `withheld` checked. The asker's assigned values are those that the take just held
     the person to. `environ` says where the stack is, as PUBLIC_BASE_URL."""
-    # Only a person runs one, and only on an object with a key.
-    if kind != "person" or not key:
+    # Only a person runs one, or a guest of an open demo, and only on an object with a
+    # key. The database takes an anonymous send from a guest alone.
+    guest = kind == "anonymous" and person.startswith(GUEST_PREFIX)
+    if not (kind == "person" or guest) or not key:
         raise NoEnvelopeError
     stack = bare_origin(environ["PUBLIC_BASE_URL"])
     if stack is None:
@@ -135,9 +140,10 @@ def app_body(
         stack=stack,
         send_id=send_id,
         person=person,
-        assigned=assigned if isinstance(assigned, dict) else {},
+        assigned=assigned if isinstance(assigned, dict) and not guest else {},
         key=key,
         fields=fields,
+        guest=guest,
     )
     if len(body) > BODY_BYTES:
         raise NoEnvelopeError

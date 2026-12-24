@@ -147,6 +147,42 @@ it("carries out a signed call, with what was signed", async () => {
   expect(received()).toBe(1);
 });
 
+it("takes a guest's call only where the app says so, and marks who it is", async () => {
+  const { store, received } = sqlite();
+  const guest = {
+    id: "guest:3f0e",
+    name: "Guest",
+    guest: true,
+    attributes: {},
+  };
+  const asked = (person: object) =>
+    signed({ body: JSON.stringify(envelope({ person })) });
+  const refused = await app(store, KEY)(asked(guest), OPERATION, receive);
+  expect(refused.status).toBe(400);
+  const takes = operations({
+    key: KEY,
+    stack: STACK,
+    origin: ORIGIN,
+    store,
+    guests: true,
+  });
+  // The id and the word go together, for a guest and for a person.
+  for (const person of [
+    { ...guest, guest: undefined },
+    { ...guest, guest: "true" },
+    { ...guest, id: "person-1" },
+  ])
+    expect((await takes(asked(person), OPERATION, receive)).status).toBe(400);
+  expect(received()).toBe(0);
+  let who: OperationCall["person"] | undefined;
+  const answer = await takes(asked(guest), OPERATION, (call, database) => {
+    who = call.person;
+    return receive(call, database);
+  });
+  expect(answer.status).toBe(200);
+  expect(who).toEqual({ id: "guest:3f0e", attributes: {}, guest: true });
+});
+
 it("takes one good signature among several", async () => {
   const { store } = sqlite();
   const at = now();

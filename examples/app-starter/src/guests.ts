@@ -8,8 +8,9 @@ import { firstOrders } from "./catalog.ts";
 import type { Order } from "./orders.ts";
 import type { Orders } from "./store.ts";
 
-/** The most drafts of one guest. */
+/** The most drafts of one guest, and apart from them the most orders they sent. */
 const MOST_DRAFTS = 3;
+const MOST_SENT = 10;
 /**
  * The most orders of all guests. Over it the one that was left alone the longest
  * goes, and nobody is refused. At ALL_CHANGES a minute that takes about ten
@@ -23,6 +24,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 
 export const FULL = `You have ${String(MOST_DRAFTS)} drafts. Delete one first.`;
+export const SENT_ALL = `A guest sends ${String(MOST_SENT)} orders at most.`;
 export const BUSY = "The demo is busy. Try again in a moment.";
 
 /** Metrics Book gives a guest an id that begins like this, and no person one. */
@@ -110,6 +112,11 @@ export function openGuests(now: () => number) {
       all += 1;
       return true;
     },
+    /** Whether this guest sent as many orders as one may, on top of Metrics Book's own limits. */
+    sentAll: (owner: string) =>
+      of(owner)
+        .all()
+        .filter(({ state }) => state !== "draft").length >= MOST_SENT,
     /** Why this guest can start no order now, or nothing. */
     full(owner: string): string | undefined {
       const open = of(owner)

@@ -93,7 +93,7 @@
             "type": "string",
             "pattern": "^(?!default$)[a-z][a-z0-9_]{0,62}(?<!_test)$",
             "patternErrorMessage": "policy is a name in snake_case, like own_desk; not default, and not ending in _test, which Cerbos reads as a test",
-            "suggestion": "Write the name alone, like policy: own_desk, for access/policies/actions/own_desk.yaml."
+            "suggestion": "Write the name alone, like own_desk, for access/policies/actions/own_desk.yaml."
           }
         },
         "suggestion": "Write it as {label: what a person can do, roles: [buyer]}."

@@ -77,6 +77,7 @@ import { readableValueNames } from "./value-names.js";
 import { ServiceError } from "./service-error.js";
 import {
   appsOnScreen,
+  guestActionsOf,
   openApps,
   servedApps,
   shellApp,
@@ -1055,7 +1056,21 @@ export function createPageService({
     );
     const asked = new Set(opened.flatMap(({ app }) => app.actions ?? []));
     const offered = pages.actions.filter(({ name }) => asked.has(name));
-    const may = await mayRunEach(authorizer, principal, offered);
+    // For a visitor of an open demo Cerbos has said which permissions a guest holds, as
+    // the app was opened. An action is theirs where it takes guests, and by no other way.
+    const taking = guestActionsOf(servedApps(pages), offered);
+    const may =
+      principal.kind === "anonymous"
+        ? offered.map(
+            ({ name, target }) =>
+              taking.has(name) &&
+              "app" in target &&
+              opened.some(
+                ({ app, held }) =>
+                  app.name === target.app && held.includes(target.permission),
+              ),
+          )
+        : await mayRunEach(authorizer, principal, offered);
     const runnable = new Map(
       offered.flatMap((action, index) =>
         may[index] === true ? [[action.name, action] as const] : [],

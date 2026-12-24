@@ -40,10 +40,13 @@ class AppOperation(ConnectionOperation):
         assigned: Mapping[str, object],
         key: str,
         fields: str,
+        guest: bool = False,
     ) -> bytes:
         """The body that is signed: what is asked for, by whom, here and nowhere
-        else. It holds the person's id and no address of theirs. `fields` is the JSON
-        the database holds, so no number loses a digit on its way."""
+        else. It holds the person's id and no address of theirs. A guest
+        of an open demo is said to be one, by the name their token has, and has no
+        assigned values. `fields` is the JSON the database holds, so no number loses a
+        digit on its way."""
         document = {
             "contract": self.contract,
             "stack": stack,
@@ -53,6 +56,7 @@ class AppOperation(ConnectionOperation):
             "id": send_id,
             "person": {
                 "id": person,
+                **({"name": "Guest", "guest": True} if guest else {}),
                 "attributes": {
                     name: assigned[name]
                     for name in self.attributes

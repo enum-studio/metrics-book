@@ -4676,6 +4676,8 @@ export interface components {
         | "actions.not_continued"
         | "actions.outcome_unknown"
         | "actions.outside_within"
+        | "actions.guest_waiting"
+        | "actions.guest_day"
         | "actions.paused"
         | "actions.key_held"
         | "actions.app_changed"
@@ -5648,7 +5650,7 @@ export interface operations {
               };
               who?: {
                 /** @enum {string} */
-                kind: "person" | "service_account";
+                kind: "person" | "service_account" | "guest";
                 name: string | null;
               };
             }[];

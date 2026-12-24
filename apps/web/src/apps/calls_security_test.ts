@@ -76,6 +76,7 @@ function calls({
   mayInterrupt = true,
   metrics = [] as ShellAppMetric[],
   reads = ["stock"],
+  guest = false,
 } = {}) {
   const heard = {
     onName: vi.fn(() => true),
@@ -123,13 +124,15 @@ function calls({
         { app: "suppliers", opens: "supplier" },
         { app: "suppliers", opens: "new_supplier" },
       ],
-      records: ["product_note"],
+      // The menu gives a guest no records and no reads (services/apps.ts there).
+      records: guest ? [] : ["product_note"],
       actions: [
         { name: "receive_order", label: "Receive order" },
         { name: "add_supplier", label: "Add supplier", starts_from: "nothing" },
       ],
+      ...(guest && { guest: true }),
     },
-    person: "p-1",
+    person: guest ? "anonymous" : "p-1",
     permissions: () => ["see_orders"],
     arrived: () => arrived,
     mayInterrupt: () => mayInterrupt,
@@ -1023,6 +1026,58 @@ it("follows a send of a listed action, and hands over nothing from the destinati
   for (const id of [OTHER, "11111111-2222-4333-8444-555555555555"])
     await expect(run("sent", id)).rejects.toEqual(refused("not_found"));
   await expect(run("sent", "../sends")).rejects.toEqual(refused("forbidden"));
+});
+
+it("follows a guest's own press by its id alone, and asks for no list", async () => {
+  const visitor = { "x-answered-for": "anonymous:anonymous:v1" };
+  queued();
+  const get = vi.spyOn(api, "GET").mockResolvedValue({
+    data: { id: "anonymous", send_id: ORDER, status: "done", effect: "all" },
+    response: new Response(null, { headers: visitor }),
+  } as never);
+  const { run } = calls({ guest: true });
+  // Before the press there is no such send, whoever's it is.
+  await expect(run("sent", ORDER)).rejects.toEqual(refused("not_found"));
+  await run("action", receive);
+  await expect(run("sent", ORDER)).resolves.toEqual({
+    id: ORDER,
+    action: "receive_order",
+    status: "done",
+  });
+  expect(get).not.toHaveBeenCalledWith(
+    "/api/v1/action-sends",
+    expect.anything(),
+  );
+  expect(get).toHaveBeenLastCalledWith(
+    "/api/v1/actions/sends/{id}",
+    expect.objectContaining({
+      params: { path: { id: ORDER }, query: { app: "purchasing" } },
+    }),
+  );
+  // Another guest's, or a day later their own: nothing is said of it.
+  get.mockResolvedValue({
+    error: { error: "action_not_found", message: "Not there" },
+    response: new Response(null, { status: 404, headers: visitor }),
+  });
+  await expect(run("sent", ORDER)).rejects.toEqual(refused("action_not_found"));
+});
+
+it("refuses a guest a record list and our metrics' words and cards, as it refuses records", async () => {
+  const get = vi.spyOn(api, "GET");
+  const { run, onName } = calls({ guest: true, reads: [] });
+  const box = { left: 0, top: 0, width: 10, height: 10 };
+  for (const [call, args] of [
+    ["records", { type: "product_note", keys: ["A-1"] }],
+    ["recordList", { type: "product_note" }],
+    ["format", { name: "units", value: 1 }],
+    ["change", { name: "units", value: 2, base: 1 }],
+    ["metricName", { name: "units", state: "named" }],
+    ["metricName", { name: "units", state: "pointed", box }],
+    ["metricName", { name: "units", state: "kept", box }],
+  ] as const)
+    await expect(run(call, args), call).rejects.toEqual(refused("forbidden"));
+  expect(get).not.toHaveBeenCalled();
+  expect(onName).not.toHaveBeenCalled();
 });
 
 /** The person's list with one done send, and the status of it for this app. */

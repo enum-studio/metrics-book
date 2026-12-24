@@ -1,0 +1,11 @@
+# Sends an order of the public demo to its pretend supplier. A visitor without a
+# sign-in may press it, since the operation's permission says `guests: true`, and the
+# database holds what they send to its limits. It has no field a guest types text in:
+# the page fills each from the draft, and the app refuses one that is not the draft's.
+label: Send order
+target: { app: app_starter, operation: send_order }
+fields:
+  - { name: supplier, type: text, max: 100, required: true }
+  - { name: products, type: text, max: 2000, required: true }
+  - { name: wanted_by, type: date, required: true }
+  - { name: amount, type: number, required: true, min: 0, unit: DKK }
