@@ -566,7 +566,7 @@ def test_a_hidden_primary_key_offers_it_on_no_other_dimension(project: Path) -> 
             "dimension partner_id { type: 'text' primary_key: true hidden: true }",
         )
     )
-    write_connected(project, {"entity": NAMED}, NAMED)
+    write_connected(project, {**CONNECTED[0], "entity": NAMED}, NAMED)
     [found] = refused(project)
     assert "hidden" in str(found.rule)
     assert found.suggestion == (
@@ -575,7 +575,7 @@ def test_a_hidden_primary_key_offers_it_on_no_other_dimension(project: Path) -> 
 
 
 def test_a_drawn_table_is_not_held_to_the_key(project: Path) -> None:
-    write_connected(project, {}, "partners.country", draw="bars")
+    write_connected(project, CONNECTED[0], "partners.country", draw="bars")
     assert refused(project) == []
 
 
@@ -605,11 +605,11 @@ def refused_on(root: Path, key: str) -> None:
 )
 def test_a_connections_action_is_refused_on_rows_with_another_key(
     project: Path,
-    visits: None,
     changes: dict[str, Any],
     rows: str | list[dict[str, str]],
     shown: str,
 ) -> None:
+    visits(project)
     write_connected(project, {**changes, "entity": NAMED}, rows)
     [found] = refused(project)
     for each in (NAMED, shown):
