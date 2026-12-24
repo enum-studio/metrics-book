@@ -21,8 +21,9 @@ import pytest
 from cloud_build_support import Ledger, Server, run_schema, served_path
 from e2e_compare import ROUNDING, Rows, all_equal, close
 from google.api_core.exceptions import BadRequest
+from preflight import STEPS
 
-from metrics_book.output.refusal import RefusalError
+from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.project import Project
 from metrics_book_runner.context import JobContext, StepFailed
 from metrics_book_runner.jobs import copy_raw, load, transform
@@ -197,8 +198,9 @@ class Scenario:
         save: Callable[[], None],
         policy_limit: int | None,
         moves: bool,
+        only: tuple[str, ...] = (),
     ) -> None:
-        self.moves = moves
+        self.moves, self.only = moves, only
         self.stack, self.cloud, self.today = stack, cloud, today
         self.evidence, self.save = evidence, save
         self.policy_limit = stack.load_limit = policy_limit
@@ -213,7 +215,7 @@ class Scenario:
         return any((self.root / "transform").glob(f"**/{name}.sql"))
 
     def run(self, reference: Mapping[str, Rows]) -> None:
-        for step in (
+        steps = (
             lambda found: self.first_run(found, reference),
             self.changed_run,
             self.unchanged_run,
@@ -227,9 +229,22 @@ class Scenario:
             # The stand-in's raw data is not in its folder. The runner's own
             # test_raw_copy makes the same move with real dlt and dbt.
             *([self.move_to_duckdb] if self.moves else []),
-        ):
-            name = getattr(step, "__name__", "")
-            name = "first_run" if name == "<lambda>" else name
+        )
+        named = {
+            "first_run" if step.__name__ == "<lambda>" else step.__name__: step
+            for step in steps
+        }
+        if wrong := sorted(set(self.only) - named.keys()):
+            raise refuse(
+                "e2e_steps",
+                "Each name is one step of the run.",
+                field=STEPS,
+                value=" ".join(wrong)[:200],
+                suggestion=f"The steps are {', '.join(named)}.",
+            )
+        for name, step in named.items():
+            if self.only and name not in ("first_run", *self.only):
+                continue
             print(f"\ne2e: {name}", flush=True)
             found: dict[str, Any] = {"status": "failed"}
             self.evidence["steps"][name] = found
@@ -554,7 +569,8 @@ class Scenario:
         earlier = set(self.events_in(MERGED))
         event = self.one_more(7)
         for path in e2e_project.LATER.rglob("*.sql"):
-            (self.root / path.relative_to(e2e_project.LATER)).unlink()
+            later = self.root / path.relative_to(e2e_project.LATER)
+            later.unlink(missing_ok=True)
         self.stack.project = e2e_project.on_duckdb(
             self.root, {"path": str(self.stack.folder / "build/build.duckdb")}
         )

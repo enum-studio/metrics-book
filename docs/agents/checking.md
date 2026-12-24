@@ -213,6 +213,7 @@ this run's installation made.
 | `MB_E2E_MAX_BILLED_BYTES` | Optional. The most the whole run may bill, checked after each step: 50 GiB unless set |
 | `MB_E2E_DROP_DATASETS` | Optional. Datasets already in the project, with commas between them, that the test deletes first |
 | `MB_E2E_LEAVE_OUT` | Optional. The test's own models to go without, once one is known to fail |
+| `MB_E2E_STEPS` | Optional. Only these steps after the first run, with commas between them, to look into one that failed. A run of some steps proves only those |
 | `MB_E2E_KEEP` | Optional. `1` keeps the datasets of this run. The next run then needs them in `MB_E2E_DROP_DATASETS` |
 
 ```bash

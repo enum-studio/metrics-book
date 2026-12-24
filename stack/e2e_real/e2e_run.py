@@ -82,6 +82,7 @@ def scenario(
     connect: Callable[[Stack], Any],
     policy_limit: int | None,
     moves: bool,
+    only: tuple[str, ...] = (),
 ) -> None:
     """The build on DuckDB, then every step in the cloud that connect gives."""
     environment(patch, plan.scale)
@@ -106,6 +107,7 @@ def scenario(
         save=save,
         policy_limit=policy_limit,
         moves=moves,
+        only=only,
     ).run(reference)
 
 
@@ -144,6 +146,7 @@ def real(folder: Path, patch: pytest.MonkeyPatch, output: Path) -> None:
             connect=connect,
             policy_limit=plan.total_bytes,
             moves=True,
+            only=plan.steps,
         )
         evidence["status"] = "passed"
     finally:
@@ -186,6 +189,7 @@ def started(plan: Plan) -> dict[str, Any]:
         "scale": plan.scale,
         "sample_day": date.fromisoformat(SAMPLE_DAY).isoformat(),
         "left_out": list(plan.leave_out),
+        "only_steps": list(plan.steps),
         "steps": {},
     }
 
