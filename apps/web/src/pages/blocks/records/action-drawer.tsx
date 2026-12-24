@@ -21,6 +21,8 @@ import {
   type ResultRow,
   sendState,
 } from "../table/action-send";
+import { ContinueDialog } from "../table/action-continue";
+import { canContinue } from "../table/action-steps";
 import { RecordList } from "./list";
 import { ActionField, fieldValues, textOf } from "./action-field";
 import { isLongText } from "./long-text";
@@ -247,8 +249,13 @@ export function ActionDrawer({
   }, [asked]);
   const unread = asked !== undefined && seen !== asked;
 
+  /** The send that goes on from the one before it, once the person continued. */
+  const [continued, setContinued] = useState<string>();
+  const [continuing, setContinuing] = useState(false);
   const sendId =
-    write.data?.status === "pending" ? write.data.send_id : undefined;
+    write.data?.status === "pending"
+      ? (continued ?? write.data.send_id)
+      : undefined;
   const send = useQuery({
     ...actionSendQuery(sendId ?? "", usePersonOnScreen()),
     enabled: sendId !== undefined,
@@ -260,6 +267,16 @@ export function ActionDrawer({
       : sendState(send.data, gaveUp(send.error));
   // Over, and known to be: what is left of a limit is worth reading again.
   const settled = state === "done" || state === "failed" || state === "part";
+  // It goes on from where it stopped, and is never also started over from here. That
+  // holds as well once it was continued, in this tab or in another.
+  const goesOn =
+    settled && send.data !== undefined && canContinue(send.data) && !reads;
+  const wasContinued =
+    continued !== undefined || send.data?.continued_by !== undefined;
+  const follow = (next: string) => {
+    setContinued(next);
+    onSent?.(next);
+  };
 
   const formId = useId();
   const overId = useId();
@@ -529,6 +546,7 @@ export function ActionDrawer({
     if (unconfirmed !== undefined) write.reset();
   };
   const retry = () => {
+    setContinued(undefined);
     setPress(pressId());
     setLost(false);
     setConfirmed(false);
@@ -650,6 +668,18 @@ export function ActionDrawer({
             Create another
           </button>
         )}
+        {goesOn && (
+          <button
+            type="button"
+            className="mb-button primary h-11 flex-[1_1_10rem]"
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              if (event.detail <= 1) setContinuing(true);
+            }}
+          >
+            Continue
+          </button>
+        )}
         <button
           // One button from waiting to done, so it keeps the focus.
           type="button"
@@ -657,13 +687,13 @@ export function ActionDrawer({
           onClick={(event) => {
             // The second click of a double click would close an unseen result.
             if (event.detail > 1) return;
-            if (state === "failed") retry();
+            if (state === "failed" && !goesOn && !wasContinued) retry();
             else close();
           }}
         >
           {state === "done"
             ? "Done"
-            : state === "failed"
+            : state === "failed" && !goesOn && !wasContinued
               ? "Change and try again"
               : "Close"}
         </button>
@@ -742,11 +772,13 @@ export function ActionDrawer({
           />
         ) : (
           <ActionSendStatus
+            key={sendId}
             sendId={sendId}
             confirms={"operation" in action.target}
             done={action.done}
             rows={resultRows()}
             typed={created ? typedRows() : undefined}
+            openNext={follow}
             after={
               // Only where our own numbers hold such a row at all.
               action.does === "create" && action.entity !== undefined
@@ -932,6 +964,22 @@ export function ActionDrawer({
           />
         )}
       </form>
+      {continuing && sendId !== undefined && (
+        <ContinueDialog
+          sendId={sendId}
+          label={label}
+          about={
+            entityKey === null ? null : { key: entityKey, name: rowName?.text }
+          }
+          close={() => {
+            setContinuing(false);
+          }}
+          onSent={(next) => {
+            setContinuing(false);
+            follow(next);
+          }}
+        />
+      )}
       {reads && write.isPending && (
         <div className={ANSWER}>
           <ActionResult state="waiting" title="Asking" said={[]} />

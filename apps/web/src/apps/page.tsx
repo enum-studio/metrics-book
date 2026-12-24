@@ -26,6 +26,10 @@ import {
   actionSendQuery,
   sendState,
 } from "../pages/blocks/table/action-send";
+import {
+  ContinueDialog,
+  SendFooter,
+} from "../pages/blocks/table/action-continue";
 import { useSendWatch } from "../pages/blocks/table/send-watch";
 import { shellQuery } from "../pages/data";
 import { RowName } from "../pages/blocks/records/row-name";
@@ -447,6 +451,10 @@ function OpenApp({
           close={() => {
             setSent(undefined);
           }}
+          follow={(id) => {
+            watch(id);
+            setSent({ ...sent, id });
+          }}
         />
       )}
       <LeaveGuard
@@ -498,16 +506,23 @@ function RefusedPanel({
   );
 }
 
-/** What came of the send the person just confirmed. */
+/**
+ * What came of the send the person just confirmed. Where it can be continued they do so
+ * here: the app's page is told of none of that.
+ */
 function SentPanel({
   app,
   sent: { id, label, key, name },
   close,
+  follow,
 }: {
   app: Pick<ShellApp, "name" | "label" | "origin">;
   sent: AppSend;
   close: () => void;
+  /** Shows the send that goes on from this one in its place. */
+  follow: (sendId: string) => void;
 }) {
+  const [continuing, setContinuing] = useState(false);
   const send = useQuery(actionSendQuery(id, usePersonOnScreen()));
   const state = sendState(send.data, false);
   // The server sends to public https addresses alone, so one to an app on this
@@ -525,16 +540,19 @@ function SentPanel({
       onClose={close}
       width="sm:max-w-md"
       footer={
-        <div className="w-full px-1">
-          <button type="button" className="mb-button w-full" onClick={close}>
-            Close
-          </button>
-        </div>
+        <SendFooter
+          send={send.data}
+          goOn={() => {
+            setContinuing(true);
+          }}
+          close={close}
+        />
       }
     >
       <ActionSendStatus
         sendId={id}
         confirms
+        openNext={follow}
         rows={
           key === null
             ? []
@@ -547,6 +565,17 @@ function SentPanel({
           waits to be delivered from this computer, for ten minutes at most.
           After that it ends, and nothing was sent.
         </p>
+      )}
+      {continuing && (
+        <ContinueDialog
+          sendId={id}
+          label={label}
+          about={key === null ? null : { key, name: name?.text }}
+          close={() => {
+            setContinuing(false);
+          }}
+          onSent={follow}
+        />
       )}
     </SideSheet>
   );

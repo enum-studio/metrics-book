@@ -945,6 +945,43 @@ const line = async (cookie: string, id: string, served = app, query = "") => {
   return answer.sends.find((each) => each.send_id === id);
 };
 
+it("tells an app's page of a send that can be continued no more than of any other", async () => {
+  const cookie = await sender();
+  const id = await launch(cookie, 1, 2);
+  await consumer.query(
+    `select public.action_send_finish_kept($1,'{"product":"p1"}',true,$2::jsonb)`,
+    [
+      id,
+      JSON.stringify({
+        status: "failed",
+        cause: null,
+        message: "The pictures were refused",
+        error: null,
+        calls: [recorded(201), recorded(422)],
+      }),
+    ],
+  );
+  expect(await status(cookie, id)).toHaveProperty("continue_until");
+  const next = z.looseObject({ send_id: z.string() }).parse(
+    await body(
+      await from(app, `/api/v1/actions/sends/${id}/continue`, {
+        method: "POST",
+        headers: { origin: BASE, cookie, "content-type": "application/json" },
+        body: JSON.stringify({ press_id: randomUUID() }),
+      }),
+    ),
+  ).send_id;
+  expect(await status(cookie, id)).toMatchObject({ continued_by: next });
+  expect(await status(cookie, next)).toMatchObject({ continues: id });
+  for (const send of [id, next]) {
+    const told = await forApp(cookie, send, "desk");
+    expect(told).toMatchObject({ send_id: send });
+    for (const key of ["continue_until", "continued_by", "continues", "run"])
+      expect(told).not.toHaveProperty(key);
+    expect(JSON.stringify(told)).not.toMatch(/continue|p1|pictures/iu);
+  }
+});
+
 it("says what is finished and what is running, and names no step not reached", async () => {
   const cookie = await sender();
   const id = await sent(cookie, "launch_product", {

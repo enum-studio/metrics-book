@@ -6,7 +6,8 @@ job later, or fetch a file for a row.
 **Built:** credentials and signing in for a token (below), `GET`, `DELETE` and
 `{entity_key}` in a path, what an action does, handlers with several connections, and
 results, through the API, the sender and `mb` (below), and the screens that start an
-action from nothing and show its result, and a handler that waits (`again`, "Waiting" below).
+action from nothing and show its result, a handler that waits (`again`, "Waiting" below), and one that a person continues (`resume`,
+"Continuing" below).
 **Not built:** files and saved records. Each key and handler call of the specs that is not built says "not
 built yet" with what to use today, so nobody takes it for a typing mistake
 (`metrics_book.project.not_built`, `handlers/child.py`). Without a handler an action sends one fixed JSON body, and gets back
@@ -194,12 +195,13 @@ worker that has it, so that no other ends it.
 
 - `action.entity_key`, `action.fields`, `action.person` (id, email and roles) and
   `action.id` (usable as an idempotency key), `action.chain_id` and `action.state` ("Waiting"
-  below).
+  and "Continuing" below).
 - `call(operation, path=, query=, json= or form=, expect=)`: one declared operation. It
   returns the status, the JSON or the bytes. A 4xx or 5xx is an answer the
   handler reads, not a failure.
 - `action.step(name)`: what the run is on, by a name under `steps` ("Named steps" below).
-- `action.done(...)`, `action.fail(message)` and `action.again(after=, state=)`.
+- `action.done(...)`, `action.fail(message)`, the same with `resume=True, state=`, and
+  `action.again(after=, state=)`.
 
 An action ends within its declared `limits`, 10 minutes of work by default and at most an hour,
 and after 100 calls by default. Longer work belongs in a scheduled job. Nothing is
@@ -426,7 +428,8 @@ asks after:
   send or the write fails and nothing happens. Settling takes the lock of the total too, so none
   is kept just after another press counted it out.
 - **Only what surely did nothing is left out:** a send that failed for a reason other than
-  `sender_failed`, the line its status draws between `failed` and `unknown`.
+  `sender_failed`, the line its status draws between `failed` and `unknown`. So is one that a
+  person continued: the send that goes on from it holds the amount ("Continuing" below).
 - **Before the send leaves** the total is read as it stands for that send: what counted when it
   was pressed, itself included. Sends that wait together would otherwise refuse each other.
 - **Each unit is a sum of its own** (`unit`). 1,000 EUR and 1,000 DKK are never added up, so a
@@ -737,8 +740,8 @@ then would hold the one lane that sends for everyone. So it ends its run with `a
 is run again.
 
 - **The same send, not a new one.** One row, one press, one audit trail, one amount held. Its status
-  is `waiting`, with the time it wakes. `action.chain_id` is the send's own id today. It has a
-  name of its own because continuing after a failure will be a new send with the same chain.
+  is `waiting`, with the time it wakes. `action.chain_id` is the send's own id, or that of
+  the first of its chain where a person continued one ("Continuing" below).
 - **A wake is taken once, by Postgres.** What the handler kept is deleted in the statement that hands
   it to the sender, and only the sender that holds the send can read it. A run that dies after that
   has nothing left to start from, and ends `unknown`. It is never run again from the old state,
@@ -780,16 +783,77 @@ everyone who uses it.
 **Reconsider when** people wait for jobs longer than an hour, which needs a schedule and a
 notification rather than a panel, or when they ask to stop one send of their own.
 
+## Continuing
+
+24 December 2026. A run of several calls can stop halfway, and starting over would do the first
+part twice. So a handler ends with `action.fail(message, resume=True, state={...})`, and the person
+who sent it goes on from there.
+
+- **A new send, not the same one.** The person looks and says yes a second time, so it has a press,
+  a decision, an audit row that names the first send, a grant and the ten minutes of its own. The
+  first send stays as it ended. `action_send.continues` names the one before and `chain_id` the first.
+- **Only where every call of the chain can be told:** a 2xx, or a 4xx other than 408. After a lost
+  answer, a 408 or a 5xx nobody knows what was done, and going on would guess. A 5xx to a read
+  counts too: the rule has to be one that an author can remember. The host decides it from its own
+  record of the calls, whatever the handler asks.
+  The database judges the same record again (`action_send_goes_on`): when the sender ends the send,
+  when a screen asks whether to offer Continue, and at the press.
+- **Only where something was done.** Where no call that writes went through, starting again is the
+  same and simpler. A Continue under "Nothing was done" would say two things at once.
+- **Only while its record has room.** The record of a chain holds every call of it, and the database
+  takes 512 KiB. A run that did everything and could not write that down would read as one that
+  nobody can tell of. So nothing is kept once the calls that one more run may make could pass it.
+- **Such a send ends as `destination_refused`,** and the database takes a time to continue until with
+  no other reason. What it did is kept in `wrote`, so it holds its part of a total where it wrote.
+- **What was kept moves to the new send in the transaction that queues it.** So it is given once,
+  and two presses at once give one run: the second finds the row locked, and then the send that goes
+  on from it. Where the new send never runs, because a sender was down or access went, the state
+  is gone and the chain ends there, which the person reads. The other choice, to give it back, could run the same part twice.
+- **The api names no value.** The request holds a press id and what the person confirmed. Action, row
+  and fields are read from the first send, and the database compares the two sends again: action,
+  connection, operation, digest, row, fields, units and steps.
+- **Changed means that it could act differently:** the digest of the action with its handler and
+  connection, the steps, and the units of its amounts. The steps are in no digest ("Named steps"
+  above), so where they alone changed, what was kept stays until its day is over. It is refused all
+  the same, and no run gets it. A label, a policy or the roles may change:
+  they are asked anew at the press.
+- **They still hold all they had.** The check a take makes (`action_send_held`) is made at the press:
+  every role and assigned value of the first send. That is stricter than a new press, since what was
+  kept was read with that access.
+- **The columns of the row are read again,** other than at a wake: here somebody looks. The values the
+  first send gave stay for the 24 hours too, to say which changed. The api shows an old value only of
+  a column that it has just read in the clear for this person.
+- **A pause leaves the button.** It ends, and the state is still there, so the press says that the
+  connection is paused. Lost access takes the button away.
+- **Calls, steps, time and waits count from zero,** since it was allowed anew. A chain is continued five
+  times at most, held by the database, so a handler that always stops does not go on for ever.
+- **A step that finished stays finished,** and the one it stopped in counts when it finishes. The calls
+  of the earlier runs stand in the record of the new send, so `effect` speaks of the whole job. A
+  refusal the chain went on from is no part left undone.
+- **An amount counts with the last send of its chain,** from the time of that one. While a Continue is
+  being decided both count, and the api takes off what the first counts for, read after the
+  reservation. So a press beside it can be refused a moment too early, and no limit can be passed.
+  Where the first send held nothing any more, the new one is counted like any press.
+- **For a person alone.** A service account has nobody who looks. The page of an app is told nothing
+  of it, and an assistant has no tool for it: Continue stands in our panel, on Sent and in
+  `mb actions continue`.
+- **An older sender takes no such send,** since it would run the handler from its start: the function it
+  calls passes over them, and they run out after ten minutes. A newer sender on an older database
+  finds none of its functions and sends nothing.
+
+**Reconsider when** people come back after a weekend to go on, which 24 hours do not allow, or when
+somebody else than the sender has to finish a job.
+
 ## Not in this design
 
 Client certificates, AWS signing, a sign-in script, a refresh token that changes,
 sending files. [What an action
-can do](../specs/2026-12-23-what-an-action-can-do.md) proposes them, and the [apps spec](../specs/2026-12-23-apps-and-their-contracts.md) (D6) proposes
-continuing after a failure.
+can do](../specs/2026-12-23-what-an-action-can-do.md) proposes them.
 
 ## Built in steps
 
-1. Credentials, handlers, the sender and action tests. Built. So is waiting.
+1. Credentials, handlers, the sender and action tests. Built. So are waiting and
+   continuing.
 2. Results, files and saved records. Results are built.
 3. The screens and `mb.sent`. Built.
 4. An actions lane of their own, so a person waiting for a label is not queued

@@ -1088,6 +1088,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0168_action_send_steps",
           "0169_action_send_waits",
           "0170_app_visit",
+          "0171_action_send_continue",
         ]);
         const migrationHashes = await Promise.all(
           allEntries.map(async ({ tag }) => ({
@@ -1207,6 +1208,29 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           ).rows[0]?.inserts;
         expect(await intentInserts()).toBe(false);
         const afterDown: Record<string, () => Promise<void>> = {
+          "0171_action_send_continue": async () => {
+            const { rows } = await upgrade.query(
+              `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and (starts_with(proname,'action_send_continue') or proname in ('action_send_goes_on','action_send_held','action_send_finish_kept','action_total_carried')
+                      or prosrc like '%continue%' and prosrc like '%action_send%')) as functions,
+                  (select array_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text) from pg_proc p where p.pronamespace='public'::regnamespace
+                    and p.proname in ('action_send_take','action_send_next')) as taking,
+                  (select count(*)::int from information_schema.columns where table_schema='public' and table_name='action_send'
+                    and column_name in ('continues','chain_id','continued','continue_until')) as columns,
+                  (select count(*)::int from pg_class where relname in ('action_send_continues_idx','action_send_continue_until_idx')) as indexes`,
+            );
+            expect(rows).toEqual([
+              {
+                functions: 0,
+                taking: [
+                  "action_send_next()",
+                  "action_send_take(uuid,text,text,text,text)",
+                ],
+                columns: 0,
+                indexes: 0,
+              },
+            ]);
+          },
           "0170_app_visit": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.app_visit') as relation,
@@ -1565,6 +1589,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
         }
         // Every check above ran, in down order: a skipped down file fails here.
         expect(ran).toEqual([
+          "0171_action_send_continue",
           "0170_app_visit",
           "0169_action_send_waits",
           "0168_action_send_steps",

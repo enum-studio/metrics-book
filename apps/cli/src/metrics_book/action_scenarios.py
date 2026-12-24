@@ -333,7 +333,14 @@ def _test_faults(
                 f"{name} writes a record, so a press is done or refused",
                 "{outcome: done}",
             )
-        if sent := {"responses", "wakes", "requests", "steps", "waits"} & {
+        if sent := {
+            "responses",
+            "wakes",
+            "continues",
+            "requests",
+            "steps",
+            "waits",
+        } & {
             *test,
             *test["expect"],
         }:

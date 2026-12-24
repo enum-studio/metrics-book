@@ -84,7 +84,7 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
     },
     {
       text: "Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system",
-      opens: ["run_action"],
+      opens: ["run_action", "continue_action_send"],
     },
     {
       text: "Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may",

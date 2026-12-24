@@ -329,6 +329,8 @@ def test_annotation_action_reaches_server_with_metric_dates_and_dimension(
 class Server:
     """Stands in for the api: keeps the bodies, then answers or fails."""
 
+    operation = "run_action"
+
     def __init__(self, failure: dict[str, object] | None = None) -> None:
         self.bodies: list[dict[str, object]] = []
         self.failure = failure
@@ -340,7 +342,7 @@ class Server:
         from metrics_book.output.refusal import refuse
 
         body = request["body"]
-        assert operation_id == "run_action" and isinstance(body, dict)
+        assert operation_id == self.operation and isinstance(body, dict)
         self.bodies.append(body)
         if self.failure is not None:
             error = refuse(codes.USAGE, "No answer.", suggestion="Look again.")
@@ -391,6 +393,38 @@ def test_each_run_is_a_new_press_unless_one_is_named(
         "press_id": press,
         "confirm": "seen",
     }
+
+
+def test_a_continue_names_the_send_and_its_own_press_and_no_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from metrics_book.commands import actions
+
+    server = Server()
+    server.operation = "continue_action_send"
+    monkeypatch.setattr(actions, "remote_client", lambda url: server)
+
+    def goes_on(*arguments: str) -> dict[str, object]:
+        result = CliRunner().invoke(
+            app, ["actions", "continue", "s1", *arguments, "--json"]
+        )
+        document = json.loads(result.stdout)
+        assert isinstance(document, dict)
+        return document
+
+    press = goes_on("--confirm-row", "d1")["press_id"]
+    assert isinstance(press, str)
+    goes_on("--press-id", press, "--confirm", "seen")
+    assert "press_id" not in goes_on("--dry-run")
+    assert server.bodies == [
+        {"press_id": press, "row_digest": "d1"},
+        {"press_id": press, "confirm": "seen"},
+        {},
+    ]
+    # A lost answer is asked for again under the same press, as for any other.
+    server.failure = {"request_may_have_reached_server": True}
+    [refusal] = goes_on("--press-id", press)["refusals"]  # type: ignore[misc]
+    assert f"--press-id {press}" in refusal["suggestion"]
 
 
 def test_a_record_write_and_a_dry_run_carry_no_press(

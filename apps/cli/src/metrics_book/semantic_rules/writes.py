@@ -1123,6 +1123,7 @@ def check_writes(
                 waits.pause_seconds,
                 max(waits.total_seconds, waits.pause_seconds + 1),
             ),
+            d.document.get("does") == "read",
         ):
             found.append(
                 Problem(

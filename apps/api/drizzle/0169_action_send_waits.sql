@@ -49,6 +49,11 @@ BEGIN
       AND may_have_written IS NOT NULL AND jsonb_typeof(ran)='object') IS NOT TRUE THEN
     RAISE check_violation USING CONSTRAINT='action_send_waits_check';
   END IF;
+  -- As the table's own checks. A row that fails one of those stands in the server's log.
+  IF (kept_state IS JSON OBJECT AND octet_length(kept_state)<=8192
+      AND calls_made BETWEEN 0 AND 1000 AND worked_ms BETWEEN 0 AND 3600000) IS NOT TRUE THEN
+    RAISE check_violation USING CONSTRAINT='action_send_wait_state_check';
+  END IF;
   observed=clock_timestamp();
   last_look=held.started_at+make_interval(secs=>total_seconds);
   wakes=observed+make_interval(secs=>pause_seconds);

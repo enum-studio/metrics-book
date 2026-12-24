@@ -13,10 +13,11 @@ export function createDeliveryReconciliation(
   let running: Promise<void> | undefined;
   let keeping: Promise<void> | undefined;
   async function reconcile(): Promise<void> {
-    await pool.query("select public.delivery_reconcile($1,$2)", [
-      configuration.project,
-      configuration.digest,
-    ]);
+    // The second deletes what a stopped send kept to go on from, once that is over.
+    await pool.query(
+      "select public.delivery_reconcile($1,$2),public.action_send_continue_over($1,$2)",
+      [configuration.project, configuration.digest],
+    );
   }
   function keep(): void {
     keeping ??= keepEffects()

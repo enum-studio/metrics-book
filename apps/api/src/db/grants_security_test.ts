@@ -3173,6 +3173,34 @@ it("pins every sync_owner relation, column, sequence and schema privilege", asyn
 
 const PAGE_DELIVERY_FUNCTIONS = [
   [
+    "action_send_continue",
+    ["uuid", "uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "action_send_continue_over",
+    ["text", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "action_send_continue_problem",
+    ["uuid", "text", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "action_send_continue_row",
+    ["uuid", "text", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
     "action_send_ended",
     ["timestamp with time zone", "uuid"],
     true,
@@ -3337,6 +3365,15 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["sync_grant_consumer"],
   ],
   [
+    "action_send_finish_kept",
+    ["uuid", "text", "boolean", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  ["action_send_goes_on", ["jsonb"], false, "pg_catalog, pg_temp", []],
+  ["action_send_held", ["uuid"], true, "pg_catalog, pg_temp", []],
+  [
     "action_send_keep_effect",
     ["uuid", "text"],
     true,
@@ -3353,6 +3390,13 @@ const PAGE_DELIVERY_FUNCTIONS = [
   [
     "action_send_next",
     [],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
+    "action_send_next",
+    ["boolean"],
     true,
     "pg_catalog, pg_temp",
     ["sync_grant_consumer"],
@@ -3465,6 +3509,13 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["sync_grant_consumer"],
   ],
   [
+    "action_send_take",
+    ["uuid", "text", "text", "text", "text", "boolean"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
     "action_send_wait",
     [
       "uuid",
@@ -3495,6 +3546,13 @@ const PAGE_DELIVERY_FUNCTIONS = [
     true,
     "pg_catalog, pg_temp",
     ["sync_grant_consumer"],
+  ],
+  [
+    "action_total_carried",
+    ["uuid", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
   ],
   ["action_total_drop", ["uuid[]"], true, "pg_catalog, pg_temp", ["api_rw"]],
   [
@@ -4064,6 +4122,10 @@ async function pageDeliveryColumns(
 
 const ACTION_STATUS_COLUMNS = [
   "action",
+  "chain_id",
+  "continue_until",
+  "continued",
+  "continues",
   "effect",
   "finished_at",
   "id",

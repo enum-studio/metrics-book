@@ -172,10 +172,34 @@ export function holdTotals(
   principal: Principal,
   action: CatalogAction,
   dryRun: boolean,
+  /** The send this press goes on from, whose place in each total it takes. */
+  earlier?: string,
 ) {
   let reserved: string[] = [];
   let answer:
     Promise<Refusal | { refused?: undefined; rows: Used[] }> | undefined;
+
+  /**
+   * Without what the send before counts for: the new one holds the same amount in its
+   * place, and is not counted beside it. Read after the reservation, so an amount that
+   * leaves the window in between is never taken off without having been counted.
+   */
+  async function inPlace(rows: Used[], asked: string): Promise<Used[]> {
+    if (earlier === undefined) return rows;
+    const { rows: less } = await pool.query<Used>(
+      `select u.total,u.unit,(u.used::numeric-coalesce(c.amount,0))::text as used
+        from jsonb_to_recordset($2::jsonb) as u(total text,unit text,used text)
+          left join public.action_total_carried($1,$3::jsonb) c on c.total=u.total and c.unit=u.unit`,
+      [
+        earlier,
+        JSON.stringify(
+          rows.map(({ total, unit, used }) => ({ total, unit, used })),
+        ),
+        asked,
+      ],
+    );
+    return less;
+  }
 
   async function reserve(
     press: string,
@@ -192,7 +216,7 @@ export function holdTotals(
           from jsonb_to_recordset($4::jsonb) as a(name text,unit text,only_person boolean,seconds integer,amounts jsonb)`,
         [...who, asked],
       );
-      return { rows };
+      return { rows: await inPlace(rows, asked) };
     }
     try {
       const { rows } = await pool.query<Used & { id: string }>(
@@ -200,7 +224,7 @@ export function holdTotals(
         [...who, press, asked],
       );
       reserved = rows.map(({ id }) => id);
-      return { rows };
+      return { rows: await inPlace(rows, asked) };
     } catch (cause) {
       const used = z
         .object({ constraint: z.literal("action_total_press_used") })

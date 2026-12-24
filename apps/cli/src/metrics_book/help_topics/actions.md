@@ -163,13 +163,15 @@ works it out from the calls:
 |---|---|
 | `effect: all` | `done`, or "Done" |
 | `effect: none` | "Nothing was done", with "Change and try again" |
-| `effect: part` | "Only part of it was done" |
+| `effect: part` | "Only part of it was done", with Continue where the handler can go on |
 | `effect: unknown`, or none | "We cannot tell if it went through" |
 | not finished | "Sending" |
 
 Under the heading stands the handler's own message, else the api's advice. Where the
 effect is `part` or `unknown` the advice always stands, since it says where to look, the
-message below it. After `part` or `unknown` the panel has no button that sends again. For a handler, whoever sent it also
+message below it. After `part` or `unknown` the panel has no button that sends again. Where
+the handler said that it can go on, a button Continue goes on from there and does nothing twice
+("Let the person continue" below), and what is done already stands in place of the advice, as the finished steps where the file has them. For a handler, whoever sent it also
 sees the calls that write as steps, each with its operation and connection in words, for
 24 hours. Where the action's file has `steps`, those stand there in place of the calls, also after
 24 hours, and below them the calls that did not go through. Unless all was done, the writes that
@@ -899,13 +901,14 @@ def run(action, call):
 | `action.row["products.product_name"]` | a column of the row under `from_row`, read by the api at the press ("What our data says of the row" below) |
 | `action.person` | `id`, `email` and `roles` of who asked; `email` may be `None` |
 | `action.id` | this send's own id, for a service that takes an idempotency key |
-| `action.chain_id` | the id of the whole job, the same in every run of it. Give this one to a service that takes a key |
-| `action.state` | what the last run kept with `action.again`; `{}` in the first run ("Look again later" below) |
+| `action.chain_id` | the id of the whole job, the same in every run of it, also after a Continue. Give this one to a service that takes a key |
+| `action.state` | what the last run kept with `action.again` or `resume=True`; `{}` in the first run ("Look again later" and "Let the person continue" below) |
 | `call(operation, path=, query=, json= or form=, expect=)` | one operation under `uses`. `path` fills every `{name}` of its path. `expect` lists the refusals you reckon with |
 | `.status`, `.ok`, `.json`, `.text` | the answer. A 4xx or 5xx is an answer too, so ask `.ok`. It is false for a 200 that holds a refusal, or cannot be read for one, where the connection has `refused_at` |
 | `action.step("Add the pictures")` | what the run is on now, by a name under `steps` ("Say what it is on" below) |
 | `return action.done(name=value)` | the end, with the values `result` declares |
 | `return action.fail("...")` | the end, with a sentence for the person |
+| `return action.fail("...", resume=True, state={...})` | the same, and the person may continue from here |
 | `return action.again(after=30, state={...})` | the end of this run alone: the handler is run again in so many seconds |
 
 **Several services:** `target: {connections: [shop, books], handler: add_product}`, at most
@@ -1036,15 +1039,80 @@ say "Running", the step, and "Looks again at 14:20". The person can close the pa
 button that stops it: `mb access pause` on the app or a connection it uses ends it at its next
 look, and everything else that goes there with it.
 
+**Let the person continue.** A run of several calls may stop halfway: the product is made, and
+the shop refuses the pictures. Starting over would make the product twice. So keep what the next
+run needs, and the person gets the button Continue:
+
+```python
+# handlers/launch_product.py
+def run(action, call):
+    product = action.state.get("product")
+    if product is None:
+        action.step("Create the product")
+        made = call(
+            "create_product",
+            json={"title": action.fields["title"], "ref": action.chain_id},
+        )
+        if not made.ok:
+            return action.fail("The shop did not take the product.")
+        product = made.json["id"]
+    action.step("Add the pictures")
+    added = call("add_pictures", path={"id": product}, json={})
+    if not added.ok:
+        return action.fail(
+            "The shop refused the pictures.", resume=True, state={"product": product}
+        )
+    action.step("Publish")
+    if not call("publish", path={"id": product}, json={}).ok:
+        return action.fail(
+            "The shop did not publish it.", resume=True, state={"product": product}
+        )
+    return action.done()
+```
+
+The person sees which steps are finished and presses Continue, in the panel, on Sent, or in our
+panel over an app's page. They see what goes again, confirm, and the handler runs with `action.state`.
+
+- **It is a new send**, with an `action.id` and an audit row of its own. It is asked about like
+  any press: roles, the action's policy, the row and the limits as they are now. `action.chain_id`
+  stays that of the first send.
+- **The same action, row and values.** Nobody can change what was typed. The columns under
+  `from_row` are read again: the person sees which changed since, and confirms them.
+- **For whoever sent it, once, for 24 hours**, and only while they have every role and value they
+  had then. After that, or once a deployment changed what the action may do, its handler or its
+  connection, what was kept is gone. Where only `steps` changed it is refused all the same.
+- **Not where nothing was done.** When no call that writes went through, starting again is the
+  same and simpler. So nothing is kept, and the person gets "Change and try again".
+- **Only where every call can be told.** After a lost answer, a 408 or a 5xx, also of a read,
+  nobody knows what was done, so nothing is kept and there is no Continue. `mb actions test` says
+  why as `not_continued`. A 4xx is fine.
+- **`state` is as for `action.again`**: a dict of JSON values, not empty, at most 8 KiB. The next
+  run gets it once. It is in no backup, no audit, no log and no answer of the API. No text in it
+  may hold the character NUL, which goes for `action.again` too.
+- **Calls, steps and time count from zero**, since the run was allowed anew. The steps and the
+  calls of the runs before stand with its own. At most 5 times in a row; after that it is a plain
+  failure. The record of all their calls has 512 KiB, and nothing is kept once the calls that one
+  more run may make could pass it. Only an action with `calls` near 1000 comes that far.
+- **Once it is pressed, what was kept belongs to the new send.** Where that one never runs,
+  because the sender was down for ten minutes or access went, the chain ends, and the person
+  reads that it cannot be continued any more.
+- **A running total counts it once.** The amount counts with the last send of the chain, from the
+  time of that one.
+- `mb check` refuses `resume=True` with no state, in an action with `does: read`, and in a
+  handler that never reads `action.state` (`actions.handler_resume_invalid`).
+
+`mb actions status` and `mb actions sent` say with `continue_until` that a send can be continued,
+and `mb actions continue <send_id> --dry-run` shows what would go. The page of an app is told
+nothing of it: the button is in our own screens alone.
+
 **It computes and calls, and nothing else.** It has no network, file, environment,
 process or secret. It imports only modules that compute, such as `json`, `datetime`, `re`,
 `decimal` and `hashlib` (`actions.handler_import` lists them). Secrets and tokens are taken
 out of every answer before the handler reads it. It prints nothing: a `print` fails it.
 
-**Not built yet.** `action.fail(..., resume=True)`, `action.save` and `.file` on an answer say so in the
-handler's test and at a run, with what to do instead. `mb check` says the same of the
-keys `saves` and `rows`, a field's `options_from`, the
-field types `list` and `row` and a result of type `file`.
+**Not built yet.** `action.save` and `.file` on an answer say so in the handler's test and at a
+run, with what to do instead. `mb check` says the same of the keys `saves` and `rows`, a field's
+`options_from`, the field types `list` and `row` and a result of type `file`.
 
 **Another row is not reached by its key.** `{entity_key}` in a path takes only the key of
 the action's own row. What goes into other path fields, the query and the body is the
@@ -1080,7 +1148,8 @@ One send or handler runs at a time, for everyone, so keep a handler short. A sen
 it stays pending, and the person sees "Sending". A send that has not run yet and is still
 waiting ten minutes after the press ends as `grant_expired`: the person reads "Nothing was done" and "Nothing was sent: it
 waited too long for the sender.", what it held of a total is given back, and they may press
-again. The default `timeout_seconds` of 600 is those same ten minutes, so set it as low as
+again. One that goes on from another send ends there too, and what was kept for it is gone: they
+read "It waited too long for the sender. It cannot be continued any more." and what to check. The default `timeout_seconds` of 600 is those same ten minutes, so set it as low as
 the work allows. A sync does not wait for a handler, nor a handler for a sync, so both may
 reach the same service at once.
 
@@ -1155,6 +1224,41 @@ a clock of its own. `responses` are those of the first run, and `wakes` has one 
 - `mb check` also makes faults: a lost answer, an error and nonsense. In a test of up to 5 wakes
   every call of every run gets them, as for a handler that never waits. In a longer one only the
   first and the last call of each operation do.
+
+**Where the person may continue, the test says what the next run gets.** `continues` has one entry
+for each time they press Continue, after the runs above it. `expect` of the test is for its first
+run, and each entry has its own:
+
+```yaml
+# tests/actions/launch_product.yml
+- name: the pictures are refused, and then taken
+  entity_key: P-10
+  fields: {title: Red mug}
+  responses:
+    - {operation: create_product, status: 201, json: {id: p1}}
+    - {operation: add_pictures, status: 422, json: {}}
+  expect:
+    fail: The shop refused the pictures.
+    requests:
+      - {operation: create_product, json: {title: Red mug, ref: test-1}}
+      - {operation: add_pictures, path: {id: p1}, json: {}}
+  continues:
+    - responses:
+        - {operation: add_pictures, status: 201, json: {}}
+        - {operation: publish, json: {}}
+      expect:
+        requests:
+          - {operation: add_pictures, path: {id: p1}, json: {}}
+          - {operation: publish, path: {id: p1}, json: {}}
+        result: {}
+```
+
+- `action.id` is `test-1` in the first run, `test-2` in the next, and `action.chain_id` stays
+  `test-1`.
+- `row: {price: 25}` in an entry gives the columns that hold something else by then. The fields
+  are those of the first run, so an entry has none. It may have `wakes`.
+- In the answer of `mb actions test` each such run is a test of its own. `can_continue` under
+  `ended` says that the person could continue, and `not_continued` why they could not.
 
 `responses` are in the order the handler calls. `requests` may leave out a call that only
 reads, and names every one that writes. `entity_key` and `person: {id, email, roles}`

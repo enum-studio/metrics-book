@@ -8,7 +8,8 @@ A message is a length and a JSON object. The handler's side speaks first after
     host     answer  {type, status, ok, body}
     handler  step    {type, step}        a place in `steps`, from 1; gets no answer
     handler  done    {type, values}      the last message
-    handler  fail    {type, message}     the last message
+    handler  fail    {type, message}     the last message; with `state` where the
+                                         person may continue from here
     handler  again   {type, after, state}   the last message: wake it in so many seconds
     handler  error   {type, error, line, message}   the last message
     handler  unconfined  {type}          the last message: nothing of it ran
@@ -20,6 +21,7 @@ the standard library is imported here: the handler's process loads it.
 
 import json
 import os
+import re
 import select
 import struct
 import time
@@ -30,9 +32,16 @@ HEAD = struct.Struct(">I")
 # A result is at most 1 MiB, and JSON may write a character as six.
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 _CHUNK = 65536
-# What a handler may keep between two runs, as JSON text. The database holds the same
+# What a handler may keep for a later run, as JSON text. The database holds the same
 # bound (action_send_wait_state_check).
 MAX_STATE_BYTES = 8192
+# As JSON text writes the character NUL. After an even number of backslashes: a text may
+# also hold a backslash and the letters.
+_NUL = re.compile(r"(?<!\\)(?:\\\\)*\\u0000")
+NUL_REFUSED = (
+    "state holds the character NUL, which Postgres keeps in no JSON value. Take it "
+    "out, or keep an id and read the rest again"
+)
 
 
 class HandlerGoneError(Exception):
@@ -45,6 +54,11 @@ class HandlerSilentError(Exception):
 
 class ProtocolError(Exception):
     """What came over the pipe is not a message."""
+
+
+def holds_nul(text: str) -> bool:
+    """Whether a value or a name in this JSON text has the character NUL."""
+    return _NUL.search(text) is not None
 
 
 def _not_json(_: str) -> NoReturn:

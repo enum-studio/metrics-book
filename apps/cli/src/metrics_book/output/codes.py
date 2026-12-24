@@ -909,6 +909,7 @@ ACTIONS_HANDLER_CALL_UNDECLARED: Final = "actions.handler_call_undeclared"
 ACTIONS_HANDLER_IMPORT: Final = "actions.handler_import"
 ACTIONS_HANDLER_INVALID: Final = "actions.handler_invalid"
 ACTIONS_HANDLER_MISSING: Final = "actions.handler_missing"
+ACTIONS_HANDLER_RESUME_INVALID: Final = "actions.handler_resume_invalid"
 ACTIONS_HANDLER_STEP_UNDECLARED: Final = "actions.handler_step_undeclared"
 ACTIONS_HANDLER_WAIT_UNDECLARED: Final = "actions.handler_wait_undeclared"
 ACTIONS_HANDLER_UNTESTED: Final = "actions.handler_untested"
@@ -1266,6 +1267,7 @@ ACTIONS_FIELD_RESERVED: Final = "actions.field_reserved"
 ACTIONS_FIELD_REQUIRED: Final = "actions.field_required"
 ACTIONS_PRESS_ID_REQUIRED: Final = "actions.press_id_required"
 ACTIONS_PRESS_REUSED: Final = "actions.press_reused"
+ACTIONS_NOT_CONTINUED: Final = "actions.not_continued"
 ACTIONS_OUTCOME_UNKNOWN: Final = "actions.outcome_unknown"
 ACTIONS_REFUSED: Final = "actions.refused"
 ACTIONS_PAUSED: Final = "actions.paused"
@@ -1322,6 +1324,7 @@ ACTIONS_CODES: Final = (
     ACTIONS_CONNECTION_NOT_YET,
     ACTIONS_PRESS_ID_REQUIRED,
     ACTIONS_PRESS_REUSED,
+    ACTIONS_NOT_CONTINUED,
     ACTIONS_OUTCOME_UNKNOWN,
     ACTIONS_OUTSIDE_WITHIN,
     ACTIONS_PAUSED,

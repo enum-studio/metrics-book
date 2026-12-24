@@ -530,3 +530,75 @@ it("names the row first and its key beside it, and says where the name is hidden
     "Order 9",
   ]);
 });
+
+it("has Continue on the line of a send that stopped where it can go on, and on no other", async () => {
+  const stopped: Partial<Sent> = {
+    status: "unknown",
+    effect: "part",
+    message: "The pictures were refused",
+    steps: [{ name: "Create the product", state: "finished", finished: 1 }],
+  };
+  const until = new Date(Date.now() + 60_000).toISOString();
+  await openAt("/sent", (client) => {
+    seeded([
+      sent("a", { ...stopped, continue_until: until }),
+      sent("b", { ...stopped, continue_until: new Date(0).toISOString() }),
+      sent("c", { ...stopped, continued_by: "a" }),
+      sent("d"),
+    ])(client);
+    client.setQueryDefaults(["pages", "continue"], { enabled: true });
+  });
+  const lines = [...document.querySelectorAll("main tr.data-row")];
+  expect(
+    lines.map((row) => row.querySelectorAll("button[aria-haspopup]").length),
+    // The line, and what it offers or names.
+  ).toEqual([2, 1, 2, 1]);
+  expect(lines[0]?.textContent).toContain("Done already: Create the product");
+  expect(lines[2]?.textContent).toContain("You continued this.");
+  const post = vi
+    .spyOn(api, "POST")
+    .mockReturnValue(new Promise(() => undefined));
+  press("Continue: Order supplies");
+  await settled();
+  // It asks what goes first. Nothing is sent by the press itself.
+  expect(post.mock.calls).toEqual([
+    [
+      "/api/v1/actions/sends/{id}/continue",
+      expect.objectContaining({
+        params: { path: { id: "a" }, query: { dry_run: true } },
+      }),
+    ],
+  ]);
+  const [dialog] = [...document.querySelectorAll("dialog[open]")];
+  expect(dialog?.getAttribute("aria-label")).toBe("Continue Order supplies");
+});
+
+it("opens the send that goes on from one, from its line and from its panel", async () => {
+  const stopped: Partial<Sent> = { status: "unknown", effect: "part" };
+  const sends = [
+    sent("b", { label: "The next", continues: "a" }),
+    sent("a", { ...stopped, label: "The first", continued_by: "b" }),
+  ];
+  await openAt("/sent", seeded(sends));
+  const panel = () =>
+    document.querySelector("dialog[open]")?.getAttribute("aria-label");
+  const follow = (where: string) => {
+    act(() => {
+      document
+        .querySelector<HTMLButtonElement>(`${where} button.underline`)
+        ?.click();
+    });
+  };
+  follow("main tr.data-row");
+  expect(panel()).toBe("The next");
+  close();
+  await openAt("/sent", seeded(sends));
+  act(() => {
+    document
+      .querySelectorAll<HTMLButtonElement>("main tr.data-row .row-link")[1]
+      ?.click();
+  });
+  expect(panel()).toBe("The first");
+  follow("dialog[open]");
+  expect(panel()).toBe("The next");
+});

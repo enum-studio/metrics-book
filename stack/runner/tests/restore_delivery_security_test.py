@@ -198,7 +198,15 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
         assert connection.execute(
             "select count(*) from audit_event where id=%s", (audit_id,)
         ).fetchone() == (1,)
+        # What a send kept to be continued with is in no backup, so none may be offered.
+        offered = "select count(*) from action_send where continue_until is not null"
+        connection.execute(
+            "update action_send set continue_until=finished_at+interval '1 hour' "
+            "where status='failed' and reason='destination_refused'"
+        )
+        assert connection.execute(offered).fetchone() == (1,)
         connection.execute(recovery_finalization())
+        assert connection.execute(offered).fetchone() == (0,)
         assert connection.execute(action_query).fetchall() == after_actions
         assert connection.execute(event_query, (user,)).fetchall() == after_events
         assert connection.execute(channel_query).fetchall() == after_channels

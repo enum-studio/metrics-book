@@ -42,6 +42,7 @@ An ambiguous name lists only visible candidates.
 | `actions.field_required` | 400 | Send a value for every field the action requires. |
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
 | `actions.key_held` | 403 | Nothing was sent. The key's column has a policy tag that the app's operation does not unmask, or that this person sees masked. Act in the app instead. |
+| `actions.not_continued` | 409 | Nothing was sent. `value` says why the send cannot be continued: look at what it did, under Sent, and start again with what is missing. |
 | `actions.outcome_unknown` | 500 | The record write may have been saved. Look at the row and its history before you send it again. |
 | `actions.outside_within` | 403 | Send one of your own values, which `rule` lists. When you have none, ask whoever manages access for one. |
 | `actions.paused` | 409 | Nothing was sent. Ask whoever manages access when the app or the connection in `value` is resumed, then press again. |

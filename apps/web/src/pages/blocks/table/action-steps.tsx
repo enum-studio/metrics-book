@@ -119,8 +119,73 @@ export const lastFinished = ({ last_finished }: Steps) =>
     ? []
     : [`The last step that finished: ${last_finished}`];
 
+/** How a send stands in a chain of those that a person continued. */
+export type Chain = Pick<Send, "continue_until" | "continues" | "continued_by">;
+
+/** Whether the person may still go on with it. After that the api refuses it too. */
+export const canContinue = ({ continue_until }: Chain, now = Date.now()) =>
+  continue_until !== undefined && Date.parse(continue_until) > now;
+
+/** Of a send that another one goes on from: what is missing is that one's to do. */
+const NEXT = "the send that goes on from it";
+export const CONTINUED = `You continued this. See ${NEXT}.`;
+
+/** A line under a result's heading. Of one that was continued, `next` opens the send it names. */
+export function SaidLine({
+  text,
+  next,
+  className = "",
+}: {
+  text: string;
+  next?: (() => void) | undefined;
+  className?: string;
+}) {
+  const [before, after] = text.split(NEXT);
+  return (
+    <p className={`break-words text-ink-secondary ${className}`}>
+      {text === CONTINUED && next !== undefined ? (
+        <>
+          {before}
+          <button
+            type="button"
+            className="cursor-pointer text-left text-ink underline underline-offset-2"
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              if (event.detail <= 1) next();
+            }}
+          >
+            {NEXT}
+          </button>
+          {after}
+        </>
+      ) : (
+        text
+      )}
+    </p>
+  );
+}
+
+export const doneAlready = (names: readonly string[]) =>
+  `Done already: ${names.join(", ")}`;
+
+const finishedOf = ({ steps = [] }: Steps) =>
+  steps.filter(({ state }) => state === "finished").map(({ name }) => name);
+
+type Effect = { effect?: Send["effect"] };
+/**
+ * Of one that can be continued, what is not done again, where anything is done. Nothing
+ * where the finished steps are `drawn` below it.
+ */
+export function keptWords(send: Steps & Effect, drawn = false) {
+  const finished = finishedOf(send);
+  if (finished.length > 0) return drawn ? [] : [doneAlready(finished)];
+  return send.effect === "part" ? ["What is done already stays done."] : [];
+}
+
 /** The one line for a list: the step it is on, or the last that finished. */
-export function stepWords(send: Steps): string | undefined {
+export function stepWords(send: Steps & Chain & Effect): string | undefined {
+  if (canContinue(send)) return keptWords(send)[0];
+  if (send.continued_by !== undefined) return CONTINUED;
   const running = send.steps?.find(({ state }) => state === "running");
   return running ? `Now: ${running.name}` : lastFinished(send)[0];
 }

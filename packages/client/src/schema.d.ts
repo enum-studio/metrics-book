@@ -73,7 +73,7 @@ export interface paths {
     };
     /**
      * List what was sent
-     * @description What went to a service through an action on a connection, a handler or an app, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives, with `wakes_at` and `waits` of one whose handler waits. `on` names the row by its entity and key, and in `name`, beside `key`, by what the project's pages call it (`name_hidden` where that is masked for the caller, `not_in_data` where the row was not in the data when it was sent, which stays so and gives no name), where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), `unnamed` says which as `hidden`, `changed` or `unread`, and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. `steps` and `last_finished` are those of get_action_send, where that answers the caller, and also on a send of their own whose action has changed since. No value that was typed is in the answer. `local` is there, for 24 hours, where a developer's own machine delivered the send to an app that runs on it, and not the sender. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page. Each call takes one token of the caller's query allowance, 60 a minute; over it the answer is 429 rate_limited with Retry-After.
+     * @description What went to a service through an action on a connection, a handler or an app, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives, with `wakes_at` and `waits` of one whose handler waits. `on` names the row by its entity and key, and in `name`, beside `key`, by what the project's pages call it (`name_hidden` where that is masked for the caller, `not_in_data` where the row was not in the data when it was sent, which stays so and gives no name), where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), `unnamed` says which as `hidden`, `changed` or `unread`, and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. `steps` and `last_finished` are those of get_action_send, where that answers the caller, and also on a send of their own whose action has changed since. `continue_until`, `continues` and `continued_by` are those of get_action_send, on the caller's own sends. No value that was typed is in the answer. `local` is there, for 24 hours, where a developer's own machine delivered the send to an app that runs on it, and not the sender. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page. Each call takes one token of the caller's query allowance, 60 a minute; over it the answer is 429 rate_limited with Retry-After.
      */
     get: operations["list_action_sends"];
     put?: never;
@@ -93,11 +93,31 @@ export interface paths {
     };
     /**
      * Get the status of an action send
-     * @description Reads an action send's status, effect, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. status `waiting` means that the action's handler ended a run and is run again at `wakes_at`, by itself: it needs nothing from the caller. `waits` counts how often it has. A send that waited is asked about again at each wake, and ends there where the action changed, what it calls was paused, or the caller may no longer do it; `reason` says which and `advice` in a sentence, and `effect` what was done before. `effect` says what it did at the service: `none`, `part` (at least one write was done, and the run did not finish cleanly or another write was not done), `all`, or `unknown`, where nobody can tell. It is null before the send ended. It is kept with the send, so it reads the same after 24 hours, when the record of the calls is gone. What counts as a write is what the connection does not declare as a read. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, each call with `write` and, where it waited, the calls of every run together, while they may still run the action on that row. Where a handler said done and the send failed, or its effect is `part` or `unknown`, there is no `result`: status, effect and advice say how it stands, and what the handler said is in `run.result`. `result_shape` stands beside `result` and says what each value is, by the action's file. `answer` says what became of what a send that did all of it gave back: `shown` in `result`, `expired` once its 24 hours are over, `theirs` where only whoever asked may read it, as for an admin who reads another person's send, and `withheld` where the caller asked for it and may not be told now. `does` stands beside it: whether the action creates, reads, updates or deletes. With `app` the answer is for the page of that app, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. It is told only of a send the caller made, of an action that app's file lists, else the answer of a missing one; every tagged column of `result` is masked, also for a caller who may see it, and there is no `run`, no `steps`, no `last_finished` and no `waits`, and one that waits reads `sending`. `steps` is there for an action whose file names steps: each step the run of its handler came to, once, in the file's order, in the words the file had when the send was queued. `state` is `running` for the one it is on, `finished` for one after which the next was named or the run ended done, and `stopped` for the one in which it ended otherwise; `finished` counts how many times it finished, which a loop makes more than one. A step the run has not come to is not in it. `last_finished` names the step that finished last of a run that ended without doing all of it, and is null where none did. Both say where the handler was; what was done at the service is for `effect` alone. They are kept with the send.
+     * @description Reads an action send's status, effect, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. status `waiting` means that the action's handler ended a run and is run again at `wakes_at`, by itself: it needs nothing from the caller. `waits` counts how often it has. A send that waited is asked about again at each wake, and ends there where the action changed, what it calls was paused, or the caller may no longer do it; `reason` says which and `advice` in a sentence, and `effect` what was done before. `effect` says what it did at the service: `none`, `part` (at least one write was done, and the run did not finish cleanly or another write was not done), `all`, or `unknown`, where nobody can tell. It is null before the send ended. It is kept with the send, so it reads the same after 24 hours, when the record of the calls is gone. What counts as a write is what the connection does not declare as a read. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, each call with `write` and, where it waited, the calls of every run together, while they may still run the action on that row. Where a handler said done and the send failed, or its effect is `part` or `unknown`, there is no `result`: status, effect and advice say how it stands, and what the handler said is in `run.result`. `result_shape` stands beside `result` and says what each value is, by the action's file. `answer` says what became of what a send that did all of it gave back: `shown` in `result`, `expired` once its 24 hours are over, `theirs` where only whoever asked may read it, as for an admin who reads another person's send, and `withheld` where the caller asked for it and may not be told now. `does` stands beside it: whether the action creates, reads, updates or deletes. With `app` the answer is for the page of that app, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. It is told only of a send the caller made, of an action that app's file lists, else the answer of a missing one; every tagged column of `result` is masked, also for a caller who may see it, and there is no `run`, no `steps`, no `last_finished` and no `waits`, and one that waits reads `sending`. `steps` is there for an action whose file names steps: each step the run of its handler came to, once, in the file's order, in the words the file had when the send was queued. `state` is `running` for the one it is on, `finished` for one after which the next was named or the run ended done, and `stopped` for the one in which it ended otherwise; `finished` counts how many times it finished, which a loop makes more than one. A step the run has not come to is not in it. `last_finished` names the step that finished last of a run that ended without doing all of it, and is null where none did. Both say where the handler was; what was done at the service is for `effect` alone. They are kept with the send. `continue_until` is there for whoever sent it, where it stopped at a place its handler can go on from: until then they may go on with continue_action_send, which does not repeat what is done. It is never there after a call that nobody can tell of. `continues` names the send this one goes on from, whose steps and calls stand with its own, and `continued_by` the one that goes on from this. The page of an app is told none of the three.
      */
     get: operations["get_action_send"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/actions/sends/{id}/continue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Continue a send that stopped
+     * @description Goes on with a send that stopped where its handler can go on, which get_action_send says with `continue_until`. Only the person who sent it may, once, within 24 hours, and while they still have every role and assigned value they had then. It is a new send: it is decided, limited, audited and sent like any other press of the action, its audit row names the send it goes on from and the first of the chain, and it has a press_id of its own. The action, the row and the typed values are those of the first send: the request names none. Values of the row under `from_row` are read again, and have to be confirmed again with row_digest. Its handler gets what the run before kept, the steps that finished stay finished, and calls and time count from zero. What the first send holds of a running total passes to the new one, so it counts once. dry_run=true sends nothing and gives what a person confirms: `row`, and in `continues` the steps that `finished`, the typed `fields`, the columns that `changed` since with what each was, and the `services` it goes to. Refused with actions.not_continued, whose `value` says why: `again` (continued already), `nothing` (it did not stop where it can go on), `untold` (nobody can tell how far it came), `often` (continued 5 times), `late` (over 24 hours), `access` (the person has lost access they had) or `changed` (the action is another one now). A send of somebody else answers as a missing one. The same press_id answers with the send it queued (repeated: true). Agents run it against a production project only when a person tells them to.
+     */
+    post: operations["continue_action_send"];
     delete?: never;
     options?: never;
     head?: never;
@@ -4631,6 +4651,7 @@ export interface components {
         | "actions.connection_not_yet"
         | "actions.press_id_required"
         | "actions.press_reused"
+        | "actions.not_continued"
         | "actions.outcome_unknown"
         | "actions.outside_within"
         | "actions.paused"
@@ -5535,6 +5556,9 @@ export interface operations {
             sends: {
               action: string;
               advice: string | null;
+              continue_until?: string;
+              continued_by?: string;
+              continues?: string;
               effect: ("none" | "part" | "all" | "unknown") | null;
               finished_at: string | null;
               label: string;
@@ -5721,6 +5745,9 @@ export interface operations {
             advice: string | null;
             /** @enum {string} */
             answer?: "shown" | "expired" | "theirs" | "withheld";
+            continue_until?: string;
+            continued_by?: string;
+            continues?: string;
             /** @enum {string} */
             does?: "create" | "read" | "update" | "delete";
             effect: ("none" | "part" | "all" | "unknown") | null;
@@ -5852,6 +5879,316 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  continue_action_send: {
+    parameters: {
+      query?: {
+        dry_run?: boolean;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          confirm?: string;
+          /** Format: uuid */
+          press_id?: string;
+          row_digest?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            changes?: {
+              /** Format: date */
+              attach_from: string;
+              attach_grain: string;
+              attach_metric: string;
+              /** Format: date */
+              attach_to: string;
+              backfill?: boolean;
+              /** @enum {string} */
+              change: "new" | "changed" | "unchanged";
+              id: string;
+              narrow?: {
+                [key: string]: string;
+              };
+              new: string;
+              old: string | null;
+              version: number;
+            }[];
+            confirm?: string;
+            continues?: {
+              changed: {
+                name: string;
+                was: string | boolean | null;
+              }[];
+              fields: {
+                name: string;
+                type: string;
+                unit: string | null;
+                value: components["schemas"]["__schema0"];
+              }[];
+              finished: string[];
+              services: string[];
+            };
+            counts?: {
+              changed: number;
+              new: number;
+              total: number;
+              unchanged: number;
+            };
+            record: {
+              id: string;
+              version: number;
+            } | null;
+            repeated?: boolean;
+            replaced?: {
+              /** Format: date */
+              attach_from: string;
+              attach_grain: string;
+              attach_metric: string;
+              /** Format: date */
+              attach_to: string;
+              id: string;
+              narrow?: {
+                [key: string]: string;
+              };
+              value: string;
+            }[];
+            row?: {
+              columns: {
+                format?: string;
+                label?: string;
+                name: string;
+                type: string | null;
+                value: string | boolean | null;
+              }[];
+              digest: string;
+              name?: {
+                dimension: string;
+                hidden: boolean;
+                key_label?: string;
+                /** @constant */
+                not_in_data?: true;
+                text: string | null;
+              };
+              read_at: string;
+            };
+            send_id?: string;
+            /** @enum {string} */
+            status: "done" | "dry_run" | "pending";
+          };
+        };
+      };
+      /** @description Queued for the isolated jobs lane. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            changes?: {
+              /** Format: date */
+              attach_from: string;
+              attach_grain: string;
+              attach_metric: string;
+              /** Format: date */
+              attach_to: string;
+              backfill?: boolean;
+              /** @enum {string} */
+              change: "new" | "changed" | "unchanged";
+              id: string;
+              narrow?: {
+                [key: string]: string;
+              };
+              new: string;
+              old: string | null;
+              version: number;
+            }[];
+            confirm?: string;
+            continues?: {
+              changed: {
+                name: string;
+                was: string | boolean | null;
+              }[];
+              fields: {
+                name: string;
+                type: string;
+                unit: string | null;
+                value: components["schemas"]["__schema0"];
+              }[];
+              finished: string[];
+              services: string[];
+            };
+            counts?: {
+              changed: number;
+              new: number;
+              total: number;
+              unchanged: number;
+            };
+            record: {
+              id: string;
+              version: number;
+            } | null;
+            repeated?: boolean;
+            replaced?: {
+              /** Format: date */
+              attach_from: string;
+              attach_grain: string;
+              attach_metric: string;
+              /** Format: date */
+              attach_to: string;
+              id: string;
+              narrow?: {
+                [key: string]: string;
+              };
+              value: string;
+            }[];
+            row?: {
+              columns: {
+                format?: string;
+                label?: string;
+                name: string;
+                type: string | null;
+                value: string | boolean | null;
+              }[];
+              digest: string;
+              name?: {
+                dimension: string;
+                hidden: boolean;
+                key_label?: string;
+                /** @constant */
+                not_in_data?: true;
+                text: string | null;
+              };
+              read_at: string;
+            };
+            send_id?: string;
+            /** @enum {string} */
+            status: "done" | "dry_run" | "pending";
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -6184,6 +6521,20 @@ export interface operations {
               version: number;
             }[];
             confirm?: string;
+            continues?: {
+              changed: {
+                name: string;
+                was: string | boolean | null;
+              }[];
+              fields: {
+                name: string;
+                type: string;
+                unit: string | null;
+                value: components["schemas"]["__schema0"];
+              }[];
+              finished: string[];
+              services: string[];
+            };
             counts?: {
               changed: number;
               new: number;
@@ -6259,6 +6610,20 @@ export interface operations {
               version: number;
             }[];
             confirm?: string;
+            continues?: {
+              changed: {
+                name: string;
+                was: string | boolean | null;
+              }[];
+              fields: {
+                name: string;
+                type: string;
+                unit: string | null;
+                value: components["schemas"]["__schema0"];
+              }[];
+              finished: string[];
+              services: string[];
+            };
             counts?: {
               changed: number;
               new: number;

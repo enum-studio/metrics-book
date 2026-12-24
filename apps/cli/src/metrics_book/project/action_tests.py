@@ -28,8 +28,10 @@ from metrics_book.handlers.host import (
     Earlier,
     HandlerCall,
     HandlerEnding,
+    Kept,
     Reply,
     Waiting,
+    continued,
     is_refusal,
     run_handler,
 )
@@ -237,7 +239,9 @@ def run_action_tests(
     definition, declared = _action(root, name)
     cases = read_tests(root, name)
     people = read_people(root) if any("who" in case for case in cases) else {}
+    # Beside each test, how each Continue it names went.
     found = []
+    after: list[ActionTest] = []
     for case in cases:
         if case["expect"].get("outcome") == "refused":
             asked = {"not_run": "mb check asks whether it is refused"}
@@ -246,16 +250,18 @@ def run_action_tests(
             )
             continue
         person = person_of(people, name, case)
-        found.append(_run(definition, declared, case, place_of(name, case), person))
+        first, *more = _run(definition, declared, case, place_of(name, case), person)
+        found.append(first)
+        after += more
     if unwritten and declared.handler is not None:
         # Where a test itself fails, what is made from it says nothing new.
         for case, test in zip(cases, tuple(found), strict=True):
             if ends_done(case) and not test.refusals:
                 person = person_of(people, name, case)
                 where = place_of(name, case)
-                found += _unwritten(definition, declared, case, where, person)
+                after += _unwritten(definition, declared, case, where, person)
                 break
-    return tuple(found)
+    return (*found, *after)
 
 
 def _invalid(field: str, value: str, rule: str, suggestion: str) -> RefusalError:
@@ -347,6 +353,15 @@ class _Played:
         return tuple(_shown(call) for call in self.calls)
 
 
+@dataclass(frozen=True)
+class _From:
+    """The run that a person continued: what it kept, and where this one begins."""
+
+    kept: Kept
+    earlier: Earlier
+    number: int
+
+
 # What takes the place of one answer: the call's number, and a reply or None for lost.
 type _Instead = tuple[int, Reply | None]
 
@@ -362,6 +377,7 @@ def _play(
     person: Mapping[str, Any],
     instead: _Instead | None = None,
     secrets: tuple[str, ...] = (),
+    begins: _From | None = None,
 ) -> _Played:
     waiting = _answers(declared, case)
     calls: list[HandlerCall] = []
@@ -408,7 +424,8 @@ def _play(
     holds = [] if for_everyone(definition.document) else definition.document["roles"]
     steps: list[int] = []
     action = {
-        "id": "test-1",
+        "id": f"test-{1 if begins is None else begins.number}",
+        "chain_id": "test-1",
         "entity_key": key_of(case),
         "fields": case.get("fields", {}),
         "row": leaving_row(declared, case),
@@ -442,7 +459,11 @@ def _play(
     chain = _Chain(declared)
     wakes = list(case.get("wakes", ()))
     unused: list[dict[str, Any]] = []
-    ending: HandlerEnding = run("{}", FIRST_RUN, chain.waited)
+    ending: HandlerEnding = (
+        run("{}", FIRST_RUN, chain.waited)
+        if begins is None
+        else run(begins.kept.state, begins.earlier, chain.waited)
+    )
     # Without a wake in the test nobody says what comes back, so it ends there.
     while ending.status == "waiting" and wakes:
         unused += waiting
@@ -568,9 +589,55 @@ def _run(
     case: Mapping[str, Any],
     where: str,
     person: Mapping[str, Any],
-) -> ActionTest:
+) -> Iterator[ActionTest]:
+    """How the test went, and after it each run that `continues` names."""
     _check_input(definition, declared, case, where)
     played = _play(definition, declared, case, person)
+    yield _went(declared, case, where, played)
+    for number, more in enumerate(case.get("continues", ())):
+        place = f"{where}.continues.{number}"
+        name = f"{case['name']}, continued" + (f" {number + 1}" if number else "")
+        ending = played.ending
+        if ending.kept is None:
+            why = ending.detail or "it did not end with action.fail(..., resume=True)"
+            yield ActionTest(
+                printable(name),
+                (),
+                {"not_run": why},
+                None,
+                (
+                    _failed(
+                        place,
+                        why,
+                        "A test continues only a run that stopped where it can go on",
+                        "Correct the handler, the answers of the run before, or remove "
+                        "it.",
+                    ),
+                ),
+            )
+            return
+        # The same action, row and values. Only what the row holds may have changed.
+        again = {
+            **{key: each for key, each in case.items() if key != "continues"},
+            "responses": [],
+            "wakes": [],
+            **more,
+            "name": name,
+            **(
+                {"row": {**case.get("row", {}), **more["row"]}} if "row" in more else {}
+            ),
+        }
+        _check_input(definition, declared, again, place)
+        begins = _From(
+            ending.kept, continued(ending.calls, ending.kept.wrote), number + 2
+        )
+        played = _play(definition, declared, again, person, begins=begins)
+        yield _went(declared, again, place, played)
+
+
+def _went(
+    declared: DeclaredAction, case: Mapping[str, Any], where: str, played: _Played
+) -> ActionTest:
     ending, sent = played.ending, played.sent
     ended = _ended(ending)
     expect = case["expect"]
@@ -682,7 +749,9 @@ def _unwritten_faults(
     played: _Played, ended: Mapping[str, Any], where: str, reply: Reply | None
 ) -> Iterator[Refusal]:
     ending = played.ending
-    if MADE_UP_SECRET in json.dumps([played.sent, ended, played.states], default=str):
+    kept = ending.kept and ending.kept.state
+    held = [played.sent, ended, played.states, kept]
+    if MADE_UP_SECRET in json.dumps(held, default=str):
         yield Refusal(
             codes.SCENARIOS_FAILED,
             where,
@@ -835,7 +904,12 @@ def _ended(ending: HandlerEnding) -> dict[str, Any]:
     if ending.status == "done":
         return {"result": dict(ending.result or {})}
     if ending.message is not None:
-        return {"fail": ending.message}
+        return {
+            "fail": ending.message,
+            **({"can_continue": True} if ending.kept is not None else {}),
+            # Its handler asked for that, and the run was not one to go on from.
+            **({"not_continued": ending.detail} if ending.detail else {}),
+        }
     # `unknown`: a call that writes was made, so the person is told to go and look.
     said = {
         "status": ending.status,

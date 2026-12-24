@@ -94,6 +94,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "run_action",
         "get_action_limits",
         "get_action_send",
+        "continue_action_send",
         "list_action_sends",
     }
     assert action_operations <= operations

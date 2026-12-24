@@ -260,6 +260,7 @@ export const SERVICE_CODES = [
   "actions.connection_not_yet",
   "actions.press_id_required",
   "actions.press_reused",
+  "actions.not_continued",
   "actions.outcome_unknown",
   "actions.outside_within",
   "actions.paused",

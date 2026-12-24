@@ -614,6 +614,7 @@ UPDATE public.action_send
 SET status='failed', reason='sender_failed',
     finished_at=greatest(clock_timestamp(),coalesce(started_at,requested_at))
 WHERE status IN ('pending','waiting','sending');
+UPDATE public.action_send SET continue_until=NULL WHERE continue_until IS NOT NULL;
 UPDATE public.notification_delivery
 SET status='failed', reason='sender_failed'
 WHERE channel IN ('email','slack') AND status IN ('pending','sending');
@@ -674,7 +675,13 @@ more than their limit: up to what was done since the backup, once more. Where th
 take the action's roles away until then, or lower the limit in its policy.
 
 What a waiting action kept for its next look (`action_send_wait`) is in no backup, so none is
-woken after a restore: the sender ends one it finds as `sender_failed`.
+woken after a restore: the sender ends one it finds as `sender_failed`. The same table holds what
+an action kept for its Continue, so no send from before the backup can be continued after it.
+
+Taking migration 0171 down takes Continue away: what was kept for it goes, and a send that goes on
+from another and has not ended does so, as `sender_failed` where a call may have changed something,
+else as `connection_changed`. A running total then counts each send of such a chain, so a limit is
+reached sooner until its `within` has passed.
 
 Taking migration 0170 down drops the visits of apps (`app_visit`). The older api writes one audit
 row for each token again. The audit rows stay.

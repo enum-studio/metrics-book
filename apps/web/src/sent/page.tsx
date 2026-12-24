@@ -13,7 +13,16 @@ import {
   RESULT_DOTS,
   resultWords,
 } from "../pages/blocks/table/action-send";
-import { stepWords, underWay } from "../pages/blocks/table/action-steps";
+import {
+  ContinueDialog,
+  SendFooter,
+} from "../pages/blocks/table/action-continue";
+import {
+  canContinue,
+  SaidLine,
+  stepWords,
+  underWay,
+} from "../pages/blocks/table/action-steps";
 import { RowName } from "../pages/blocks/records/row-name";
 import { shellQuery } from "../pages/data";
 import { type Column, DataRow, DataTable } from "../shell/data-table";
@@ -106,7 +115,16 @@ function OnRow({ on }: { on: NonNullable<Sent["on"]> }) {
   );
 }
 
-function Result({ sent }: { sent: Sent }) {
+function Result({
+  sent,
+  goOn,
+  follow,
+}: {
+  sent: Sent;
+  goOn: () => void;
+  follow: (sendId: string) => void;
+}) {
+  const next = sent.continued_by;
   const { state, title, said } = resultWords({
     ...sent,
     done: sent.when_done?.title,
@@ -125,10 +143,31 @@ function Result({ sent }: { sent: Sent }) {
       <div className="min-w-0">
         {title}
         {lines.map((each) => (
-          <p key={each} className="text-meta break-words text-ink-secondary">
-            {each}
-          </p>
+          <SaidLine
+            key={each}
+            text={each}
+            className="text-meta"
+            next={
+              next === undefined
+                ? undefined
+                : () => {
+                    follow(next);
+                  }
+            }
+          />
         ))}
+        {canContinue(sent) && (
+          <button
+            type="button"
+            className="mb-button mt-2"
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              if (event.detail <= 1) goOn();
+            }}
+          >
+            Continue<span className="sr-only">: {sent.label}</span>
+          </button>
+        )}
       </div>
     </div>
   );
@@ -139,11 +178,15 @@ function SentTable({
   sends,
   everyone,
   open,
+  goOn,
+  follow,
 }: {
   label: string;
   sends: readonly Sent[];
   everyone: boolean;
   open: (sent: Sent) => void;
+  goOn: (sent: Sent) => void;
+  follow: (sendId: string) => void;
 }) {
   return (
     <DataTable
@@ -192,7 +235,14 @@ function SentTable({
                 </span>
               )),
             ...(everyone ? [sent.who && whose(sent.who)] : []),
-            <Result key="result" sent={sent} />,
+            <Result
+              key="result"
+              sent={sent}
+              goOn={() => {
+                goOn(sent);
+              }}
+              follow={follow}
+            />,
           ]}
         />
       ))}
@@ -201,7 +251,17 @@ function SentTable({
 }
 
 /** What came of one send, in the panel that a press opens. */
-function SentPanel({ sent, close }: { sent: Sent; close: () => void }) {
+function SentPanel({
+  sent,
+  close,
+  goOn,
+  follow,
+}: {
+  sent: Sent;
+  close: () => void;
+  goOn: () => void;
+  follow: (sendId: string) => void;
+}) {
   return (
     <SideSheet
       label={sent.label}
@@ -220,16 +280,11 @@ function SentPanel({ sent, close }: { sent: Sent; close: () => void }) {
       onClose={close}
       // A table that came back gets the room it has in the panel of its action.
       width="sm:max-w-md lg:has-[[data-result-table]]:max-w-3xl"
-      footer={
-        <div className="w-full px-1">
-          <button type="button" className="mb-button w-full" onClick={close}>
-            Close
-          </button>
-        </div>
-      }
+      footer={<SendFooter send={sent} goOn={goOn} close={close} />}
     >
       <ActionSendStatus
         sendId={sent.send_id}
+        openNext={follow}
         line={sent}
         done={sent.when_done?.title}
         confirms={sent.when_done?.confirmed}
@@ -266,12 +321,21 @@ export default function SentPage() {
   const everyone = show === "everyone";
   const list = useInfiniteQuery(sentListQuery(everyone));
   const [pressed, setPressed] = useState<Sent>();
+  /** The one somebody is about to continue, and then the send that goes on from it. */
+  const [continuing, setContinuing] = useState<Sent>();
+  const [follows, setFollows] = useState<string>();
   const sends = list.data?.pages.flatMap((page) => page.sends) ?? [];
   // The line as the list has it now, which may have ended since the press.
   const opened =
-    sends.find((sent) => sent.send_id === pressed?.send_id) ?? pressed;
+    sends.find((sent) => sent.send_id === (follows ?? pressed?.send_id)) ??
+    pressed;
   const refetch = () => {
     void list.refetch();
+  };
+  const follow = (next: string) => {
+    setFollows(next);
+    // It is newer than the line that names it, which may be all this list has.
+    if (!sends.some(({ send_id }) => send_id === next)) refetch();
   };
   const more = () => {
     void list.fetchNextPage();
@@ -334,7 +398,12 @@ export default function SentPage() {
               label={everyone ? "Sent by everyone" : "Sent by you"}
               sends={sends}
               everyone={everyone}
-              open={setPressed}
+              open={(sent) => {
+                setFollows(undefined);
+                setPressed(sent);
+              }}
+              goOn={setContinuing}
+              follow={follow}
             />
             {list.error && list.isFetchNextPageError ? (
               <Unread error={list.error} retry={more} />
@@ -358,7 +427,30 @@ export default function SentPage() {
           key={opened.send_id}
           sent={opened}
           close={() => {
+            setFollows(undefined);
             setPressed(undefined);
+          }}
+          goOn={() => {
+            setContinuing(opened);
+          }}
+          follow={follow}
+        />
+      )}
+      {continuing && (
+        <ContinueDialog
+          sendId={continuing.send_id}
+          label={continuing.label}
+          about={
+            continuing.on?.key === undefined
+              ? null
+              : { key: continuing.on.key, name: continuing.on.name }
+          }
+          close={() => {
+            setContinuing(undefined);
+          }}
+          onSent={(next) => {
+            setContinuing(undefined);
+            setFollows(next);
           }}
         />
       )}

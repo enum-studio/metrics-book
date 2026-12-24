@@ -229,6 +229,7 @@ export const openApiApp = createApp({
     limits: notCalled,
     status: notCalled,
     sent: notCalled,
+    continueSend: notCalled,
   },
   apps: {
     token: notCalled,
@@ -475,6 +476,7 @@ export const contractDependencies = {
     limits: invalidInput,
     status: invalidInput,
     sent: invalidInput,
+    continueSend: invalidInput,
   },
   apps: {
     token: invalidInput,
