@@ -319,6 +319,18 @@ opens from a small (?) beside the title and which an agent reads with the page.
 - `prose` belongs on a page of `kind: guide`. `pages: {prose_blocks:
   guides_only}` in `conventions.yml` makes `mb check` hold a project to that.
 
+## Page layouts
+
+- Reach for one of the core's layouts first. Add a file under `layouts/` when
+  several pages share a shape that none of them has, never for one page.
+- Keep a layout to a few rows and columns, so a reader finds the same thing in
+  the same place on every page and a phone can stack it.
+- Put a look in the brand first and in `styles.css` last. The stylesheet stays
+  small: it adjusts what the brand cannot say, it does not draw the app again.
+
+The limits are in `conventions.yml`: `layouts.max_layouts`, `layouts.max_rows`,
+`layouts.max_columns`, `layouts.max_classes` and `styles.max_bytes`.
+
 ## Dimension names
 
 A dimension is named like the mart column it reads, so the column rules in
