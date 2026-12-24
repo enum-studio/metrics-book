@@ -128,9 +128,17 @@ export function createSendAccess({
         resources.push({ kind: "dataset", id: dataset, attr });
       }
     }
+    let asked = runsOf(action);
+    for (const { options_from: from } of action.fields) {
+      if (from === undefined) continue;
+      const read = declared.get(from.action);
+      if (read === undefined) return CHANGED;
+      resources.push(...runResources(read, principal));
+      asked = { ...runsOf(read), ...asked };
+    }
     const allowed = await authorizer.authorize(
       principal,
-      { ...runsOf(action), dataset: ["query"] },
+      { ...asked, dataset: ["query"] },
       resources,
     );
     return allowed.length === resources.length && allowed.every(Boolean)

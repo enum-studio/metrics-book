@@ -18,6 +18,7 @@ import {
   Undecided,
 } from "../access/action-decide.js";
 import { unitsOf } from "../access/action-question.js";
+import { choicesIn, type ReadAnswer } from "./action-choices.js";
 import type {
   AccessResource,
   AttributeValue,
@@ -127,7 +128,10 @@ export const needsRelease = (
 ): boolean =>
   action.policy !== undefined ||
   action.fields.some(
-    (field) => field.within !== undefined || field.type === "row",
+    (field) =>
+      field.within !== undefined ||
+      field.type === "row" ||
+      field.options_from !== undefined,
   );
 
 /**
@@ -142,11 +146,22 @@ export function createActionDecision({
   catalog,
   queries,
   digestKey = randomBytes(32),
+  actions = [],
+  answered,
 }: {
   pool: Pick<Pool, "query"> & ReadPool;
   authorizer: Authorizer;
   catalog: DatasetCatalog;
   queries: Pick<QueryService, "queryDataset"> | undefined;
+  /** The project's actions, where the reads behind `options_from` are found. */
+  actions?: readonly CatalogAction[];
+  /** The person's newest kept answer of a read (action-choices.ts). */
+  answered?: (
+    principal: Principal,
+    requestId: string,
+    read: CatalogAction,
+    entityKey: string | null,
+  ) => Promise<ReadAnswer | null>;
   /** What a row's digest is keyed with (rowDigestKey). Without it, this process's own. */
   digestKey?: Buffer | undefined;
 }) {
@@ -287,6 +302,82 @@ export function createActionDecision({
   /** The datasets the rows of a `row` field are read in, as the catalog stands now. */
   const rowDatasets = (action: CatalogAction, of: string) =>
     recordDatasets(pool, { name: action.name, entity: of });
+
+  const readOf = (name: string) =>
+    actions.find((each) => each.name === name && each.does === "read");
+
+  /** May they run every read a choice comes from, and query what it is about? */
+  async function mayRead(
+    principal: Principal,
+    action: CatalogAction,
+  ): Promise<boolean> {
+    for (const { options_from: from } of action.fields) {
+      if (from === undefined) continue;
+      const read = readOf(from.action);
+      if (read === undefined) return false;
+      const press = {
+        principal,
+        action: read,
+        type: undefined,
+        written: undefined,
+      };
+      const { all } = await mayRun(
+        press,
+        { datasets: datasetsOf(press, {}) },
+        authorizer,
+      );
+      if (!all) return false;
+    }
+    return true;
+  }
+
+  const restsOn = async (principal: Principal, action: CatalogAction) =>
+    (await mayPick(principal, action)) && (await mayRead(principal, action));
+
+  /**
+   * The refusal of a choice that is not in the person's own newest answer of the
+   * read, or null. Where they have none it is refused alike. It holds no value.
+   */
+  async function unfetched(
+    { principal, requestId, action }: Request,
+    fields: Readonly<Record<string, unknown>>,
+    entityKey: string | null,
+  ): Promise<ServiceError | null> {
+    for (const field of action.fields) {
+      const value = fields[field.name];
+      const from = field.options_from;
+      if (from === undefined || value === undefined || value === null) continue;
+      const read = readOf(from.action);
+      let choices: string[] = [];
+      if (read !== undefined)
+        try {
+          if (answered === undefined)
+            throw new Error("Kept answers are unavailable");
+          const answer = await answered(
+            principal,
+            requestId,
+            read,
+            read.entity === undefined ? null : entityKey,
+          );
+          choices = answer === null ? [] : choicesIn(from, read, answer);
+        } catch (cause) {
+          if (!refuses(cause)) throw new Undecided("row", cause);
+        }
+      if (typeof value !== "string" || !choices.includes(value))
+        return new ServiceError(
+          409,
+          "actions.choice_not_fetched",
+          `${field.name}: not one of the choices you were given. Open the form again.`,
+          undefined,
+          {
+            field: field.name,
+            rule: `a choice of your own answer of ${from.action} from the last 24 hours`,
+            suggestion: "Open the form again, and pick from the list.",
+          },
+        );
+    }
+    return null;
+  }
 
   /** May they query every dataset a row is picked from? */
   async function mayPick(
@@ -635,7 +726,7 @@ export function createActionDecision({
         press,
         {
           datasets: datasetsOf(press, target),
-          also: () => mayPick(press.principal, press.action),
+          also: () => restsOn(press.principal, press.action),
         },
         authorizer,
       ),
@@ -656,8 +747,17 @@ export function createActionDecision({
         {
           ...body,
           datasets: datasetsOf(request, target),
-          also: () => mayPick(request.principal, request.action),
-          picked: (typed) => unpicked(request, typed.fields ?? {}),
+          also: () => restsOn(request.principal, request.action),
+          picked: async (typed) =>
+            (await unpicked(request, typed.fields ?? {})) ??
+            (await unfetched(
+              request,
+              typed.fields ?? {},
+              ("entity_key" in typed &&
+                typeof typed.entity_key === "string" &&
+                typed.entity_key) ||
+                null,
+            )),
           email: () => emailOf(request.principal),
           row: async (columns, typed, datasets) => {
             const found = await rowOf(request, datasets, typed, columns);

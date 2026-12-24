@@ -396,6 +396,7 @@ export function createActionRights(deps: {
   // What a press and a person's own limits are decided with. No row is named
   // here, so it queries nothing.
   const decision = createActionDecision({
+    actions: pages.actions,
     pool,
     authorizer,
     catalog,

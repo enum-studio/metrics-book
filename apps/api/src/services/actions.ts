@@ -37,6 +37,7 @@ import {
   startsFromRow,
   unfinished,
 } from "./action-decision.js";
+import { newestAnswer } from "./action-choices.js";
 import { declaredForDatabase } from "./action-limits.js";
 import type { ActionLimits } from "./action-limits-shown.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
@@ -673,12 +674,27 @@ export function createActionService({
   guests,
   appVersion,
 }: ActionDeps) {
+  const status = createActionStatus({
+    actions,
+    connections,
+    apps,
+    pool,
+    logger,
+    authorizer,
+    catalog,
+    audit,
+    queries,
+    tagPolicies,
+    maskingKey,
+  });
   const decision = createActionDecision({
     pool,
     authorizer,
     catalog,
     queries,
     digestKey,
+    actions,
+    answered: newestAnswer(pool, status),
   });
   const byName = new Map(actions.map((action) => [action.name, action]));
 
@@ -2072,19 +2088,7 @@ export function createActionService({
     limits,
     /** The press's own questions, which a release asks again (action-release.ts). */
     decision,
-    status: createActionStatus({
-      actions,
-      connections,
-      apps,
-      pool,
-      logger,
-      authorizer,
-      catalog,
-      audit,
-      queries,
-      tagPolicies,
-      maskingKey,
-    }),
+    status,
     /** What was sent, the caller's own or everyone's (action-sent.ts). */
     sent: createSentList({
       actions,
