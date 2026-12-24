@@ -21,6 +21,7 @@ the standard library is imported here: the handler's process loads it.
 
 import json
 import os
+import re
 import select
 import struct
 import time
@@ -34,6 +35,13 @@ _CHUNK = 65536
 # What a handler may keep for a later run, as JSON text. The database holds the same
 # bound (action_send_wait_state_check).
 MAX_STATE_BYTES = 8192
+# As JSON text writes the character NUL. After an even number of backslashes: a text may
+# also hold a backslash and the letters.
+_NUL = re.compile(r"(?<!\\)(?:\\\\)*\\u0000")
+NUL_REFUSED = (
+    "state holds the character NUL, which Postgres keeps in no JSON value. Take it "
+    "out, or keep an id and read the rest again"
+)
 
 
 class HandlerGoneError(Exception):
@@ -46,6 +54,11 @@ class HandlerSilentError(Exception):
 
 class ProtocolError(Exception):
     """What came over the pipe is not a message."""
+
+
+def holds_nul(text: str) -> bool:
+    """Whether a value or a name in this JSON text has the character NUL."""
+    return _NUL.search(text) is not None
 
 
 def _not_json(_: str) -> NoReturn:

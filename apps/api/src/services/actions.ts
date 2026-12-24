@@ -992,18 +992,22 @@ export function createActionService({
       const accepted = await repeats();
       if (accepted !== null) return accepted;
       // Asked again as the send is queued, where nothing can come in between.
-      if (continued !== undefined)
-        await onRecord(async () => {
-          const problem = await continueProblem(
-            pool,
-            principal,
-            continued.send,
-          ).catch((cause: unknown) => {
-            throw unavailable(cause);
-          });
+      if (continued !== undefined) {
+        const problem = await onRecord(() =>
+          continueProblem(pool, principal, continued.send).catch(
+            (cause: unknown) => {
+              throw unavailable(cause);
+            },
+          ),
+        );
+        // Perhaps by this very press, which another request queued since it was asked after.
+        const first = problem === "again" ? await repeats() : null;
+        if (first !== null) return first;
+        await onRecord(() => {
           if (problem === "missing") throw notFound("action_not_found");
           if (problem !== null) throw continueRefused(problem);
         });
+      }
       // Before the row, and the same for every key, so a no tells nothing of one.
       await onRecord(async () => {
         const held = await decision.keyHeld(principal, action);

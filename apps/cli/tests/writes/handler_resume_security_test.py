@@ -4,6 +4,8 @@ What the person may do with it is the api's and the database's:
 action-continue_security_test.ts, and handler_resume_security_test.py of the runner.
 """
 
+import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -13,8 +15,16 @@ from handler_support import NAME, handler_action, source, test_file
 from writes_support import KEY, write
 
 from metrics_book.handlers import child
-from metrics_book.handlers.host import CallRecord, continued
+from metrics_book.handlers.host import (
+    MAX_RECORD_BYTES,
+    CallRecord,
+    HandlerEnding,
+    continued,
+    run_handler,
+)
+from metrics_book.handlers.protocol import Channel, holds_nul
 from metrics_book.output.refusal import RefusalError
+from metrics_book.project.action_kinds import DeclaredAction, load_declared_action
 from metrics_book.project.action_tests import (
     MADE_UP_SECRET,
     ActionTest,
@@ -58,6 +68,8 @@ def asks(**changes: Any) -> child.Action:
         ({"resume": True, "state": ["t1"]}, "dict of JSON values"),
         ({"resume": True, "state": {"task": float("nan")}}, "dict of JSON values"),
         ({"resume": True, "state": {"task": "x" * 8192}}, "at most 8192"),
+        ({"resume": True, "state": {"task": "t\0"}}, "character NUL"),
+        ({"resume": True, "state": {"task": [{"\0": 1}]}}, "character NUL"),
     ],
 )
 def test_a_state_that_cannot_be_kept_is_refused_in_words(
@@ -65,6 +77,105 @@ def test_a_state_that_cannot_be_kept_is_refused_in_words(
 ) -> None:
     with pytest.raises(child.HandlerError, match=said):
         asks().fail("Stopped", **given)
+
+
+def test_a_state_may_hold_a_backslash_and_the_letters_of_a_nul() -> None:
+    state = {"task": "\\u0000", "path": "a\\\\u0000"}
+    assert asks().fail("Stopped", resume=True, state=state).message["state"] == state
+    # A wait keeps its state in the same table.
+    waits = {"pause_seconds": 5, "wakes": 3, "total_seconds": 60}
+    with pytest.raises(child.HandlerError, match="character NUL"):
+        asks(_waits=waits).again(after=5, state={"task": "\0"})
+    assert holds_nul('{"a":"\\\\\\u0000"}')
+
+
+class Pipe(Channel):
+    """A handler's process that sends these messages, whatever child.py would refuse."""
+
+    def __init__(self, *messages: dict[str, Any]) -> None:
+        self.messages = list(messages)
+
+    def send(self, message: Any, deadline: float) -> None:
+        return
+
+    def receive(self, deadline: float) -> dict[str, Any]:
+        return self.messages.pop(0)
+
+
+def ends(
+    declared: DeclaredAction, calls: tuple[CallRecord, ...], **stop: Any
+) -> HandlerEnding:
+    """How a run ends that asks for a Continue after these calls of its chain."""
+    return run_handler(
+        Pipe({"type": "fail", "message": "Stopped", "state": {"task": "t1"}, **stop}),
+        declared,
+        {"entity_key": None, "fields": {}},
+        send=lambda *_: pytest.fail("It calls nothing"),
+        finish=lambda values: values,
+        deadline=0,
+        earlier=continued(calls, True),
+    )
+
+
+MADE_ONE = CallRecord("crm.create_task", 201, 1, True)
+REFUSED_ONE = CallRecord("crm.create_task", 422, 1, True)
+FOUND_ONE = CallRecord("crm.find", 200, 1, False)
+
+
+def test_the_trusted_side_refuses_such_a_state_too(declared: Path) -> None:
+    handler_action(declared, "return action.done()")
+    action = load_declared_action(declared, NAME)
+    ending = ends(action, (MADE_ONE,), state={"task": "t1-kept\0"})
+    assert (ending.cause, ending.kept) == ("handler_protocol", None)
+    assert "character NUL" in str(ending.detail)
+    assert "t1-kept" not in str(ending)
+
+
+@pytest.mark.parametrize(
+    ("calls", "why"),
+    [
+        ((MADE_ONE, REFUSED_ONE, FOUND_ONE), None),
+        # A read whose answer holds a refusal has done nothing nobody knows of.
+        ((MADE_ONE, replace(FOUND_ONE, refused=True)), None),
+        # Nothing was done: starting again is the same.
+        ((), "nothing was done yet"),
+        ((REFUSED_ONE,), "nothing was done yet"),
+        ((FOUND_ONE, REFUSED_ONE), "nothing was done yet"),
+        ((MADE_ONE, replace(MADE_ONE, refused=True)), "nobody can tell"),
+        ((MADE_ONE, replace(MADE_ONE, unclear=True)), "nobody can tell"),
+        ((MADE_ONE, replace(MADE_ONE, status=302)), "nobody can tell"),
+        ((MADE_ONE, replace(FOUND_ONE, status=500)), "nobody can tell"),
+        ((MADE_ONE, replace(FOUND_ONE, status=None)), "nobody can tell"),
+    ],
+)
+def test_only_calls_that_can_be_told_and_did_something_are_gone_on_from(
+    calls: tuple[CallRecord, ...], why: str | None, declared: Path
+) -> None:
+    handler_action(declared, "return action.done()")
+    ending = ends(load_declared_action(declared, NAME), calls)
+    assert (ending.kept is None) == (why is not None)
+    assert why is None or why in str(ending.detail)
+
+
+@pytest.mark.parametrize(("letters", "runs"), [(1, 2), (30, 1), (63, 0)])
+def test_a_chain_keeps_nothing_once_one_more_run_could_outgrow_its_record(
+    letters: int, runs: int, declared: Path
+) -> None:
+    """The database takes no larger record, and a run that did everything would then
+    read as one that nobody can tell of. `runs` of 1,000 calls each leave room."""
+    handler_action(declared, "return action.done()", limits={"calls": 1000})
+    connection, operation = "c" * letters, "o" * letters
+    action = replace(
+        load_declared_action(declared, NAME), uses=((connection, operation),)
+    )
+    call = CallRecord(f"{connection}.{operation}", 201, 3_600_000, True)
+    kept = [ends(action, (call,) * 1000 * each).kept is not None for each in (1, 2, 3)]
+    assert kept == [each <= runs for each in (1, 2, 3)]
+    # What was kept has room for the next run and for the words beside its calls.
+    longest = replace(call, status=None, write=False, expected=False)
+    for each in range(1, runs + 1):
+        record = [vars(call)] * 1000 * each + [vars(longest)] * 1000
+        assert len(json.dumps(record)) + 6 * 500 + 1000 <= MAX_RECORD_BYTES
 
 
 def test_a_continued_run_has_the_first_send_s_chain() -> None:
@@ -154,22 +265,32 @@ def test_a_test_says_what_the_continued_run_gets_and_does(declared: Path) -> Non
 def test_a_chain_goes_on_more_than_once_under_the_first_send_s_id(
     declared: Path,
 ) -> None:
-    fails = {"fail": "The task was not made", "requests": [MAKES]}
+    fails = {"fail": "The note was refused"}
     tests = ran(
         declared,
-        responses=[REFUSED],
-        expect=fails,
+        expect={**fails, "requests": [MAKES, NOTES]},
         continues=[
-            {"responses": [REFUSED], "expect": fails},
-            {
-                "responses": [MADE, NOTED],
-                "expect": {"result": {}, "requests": [MAKES, NOTES]},
-            },
+            {"responses": [REFUSED], "expect": {**fails, "requests": [NOTES]}},
+            {"responses": [NOTED], "expect": {"result": {}, "requests": [NOTES]}},
         ],
     )
     assert [test.refusals for test in tests] == [(), (), ()]
-    # Nothing was written before the last run, so the first two did nothing.
-    assert [test.status for test in tests] == ["failed", "failed", "done"]
+    assert [test.status for test in tests] == ["unknown", "unknown", "done"]
+
+
+def test_a_run_that_did_nothing_is_started_again_and_not_continued(
+    declared: Path,
+) -> None:
+    first, second = ran(
+        declared,
+        responses=[REFUSED],
+        expect={"fail": "The task was not made", "requests": [MAKES]},
+        continues=[{"responses": [NOTED], "expect": {"result": {}}}],
+    )
+    assert (first.refusals, first.status) == ((), "failed")
+    assert "can_continue" not in first.ended
+    assert "nothing was done yet" in first.ended["not_continued"]
+    assert [refusal.code for refusal in second.refusals] == ["actions.test_failed"]
 
 
 @pytest.mark.parametrize(

@@ -235,7 +235,7 @@ it("deletes what was kept to continue with once a day is over or the action is a
       expect(await take(client, id)).toBe(id);
       await client.query("set local role sync_grant_consumer");
       await client.query(
-        `select public.action_send_finish_kept($1,'{"job":1}',true,'{"calls":[]}')`,
+        `select public.action_send_finish_kept($1,'{"job":1}',true,'{"calls":[{"status":201,"write":true}]}')`,
         [id],
       );
       await client.query("reset role");

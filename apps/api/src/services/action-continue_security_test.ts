@@ -260,8 +260,8 @@ const keep = (id: string, wrote = true, state: string = `{"job":"${STATE}"}`) =>
       ran(wrote ? [recorded(201), recorded(422)] : [recorded(422)], "Refused"),
     ],
   );
-/** The handler made the product and stopped in its second step, where it can go on. */
-const stop = async (id: string, wrote = true) => {
+/** Taken by the sender, and in its second step. */
+const runs = async (id: string) => {
   // The api's yes, for an action with a policy of its own.
   await consumer.query("select id from public.action_send_next(true)");
   await migrator.query(
@@ -271,15 +271,21 @@ const stop = async (id: string, wrote = true) => {
   expect(await take(id)).toBe(id);
   await step(id, 1);
   await step(id, 2);
-  expect((await keep(id, wrote)).rows).toEqual([{ may: true }]);
+  return id;
+};
+/** The handler made the product and stopped in its second step, where it can go on. */
+const stop = async (id: string) => {
+  expect((await keep(await runs(id))).rows).toEqual([{ may: true }]);
   return id;
 };
 const stopped = async (cookie: string) => stop(await pressed(cookie));
-const stoppedPay = async (cookie: string, amount: number, wrote = true) => {
+const queuedPay = async (cookie: string, amount: number) => {
   const answer = await paid(cookie, amount);
   expect(answer.status).toBe(202);
-  return stop(String((await body(answer)).send_id), wrote);
+  return String((await body(answer)).send_id);
 };
+const stoppedPay = async (cookie: string, amount: number) =>
+  stop(await queuedPay(cookie, amount));
 const read = async (cookie: string, id: string, served = app) =>
   body(
     await from(served, `/api/v1/actions/sends/${id}`, { headers: { cookie } }),
@@ -610,6 +616,9 @@ describe("a Continue is refused", () => {
     ] as const) {
       await holds([...roles], attributes);
       expect(await refused(await go(cookie, id))).toEqual(not("access"));
+      // Nor is it offered to them meanwhile.
+      expect(await read(cookie, id)).not.toHaveProperty("continue_until");
+      expect(await line(cookie, id)).not.toHaveProperty("continue_until");
     }
     // Without the action's own role it is refused as any press of it is.
     await holds(["viewer"], { markets: ["DK"] });
@@ -654,6 +663,54 @@ describe("a Continue is refused", () => {
     expect(await read(cookie, odd)).not.toHaveProperty("continue_until");
   });
 
+  it("where the calls do not bear it out, whatever the sender keeps or the row says", async () => {
+    const cookie = await person();
+    for (const calls of [
+      [recorded(201), recorded(null)],
+      [recorded(201), recorded(500)],
+      [recorded(201), recorded(408)],
+      [recorded(201), recorded(500, false)],
+      [recorded(201), { ...recorded(200), refused: true }],
+      [recorded(201), { ...recorded(200), unclear: true }],
+      // Nothing was done: starting again is the same.
+      [recorded(422)],
+      [recorded(200, false), recorded(422)],
+      [],
+    ]) {
+      const id = await pressed(cookie);
+      expect(await take(id)).toBe(id);
+      const { rows } = await consumer.query(
+        `select public.action_send_finish_kept($1,'{"a":1}',true,$2::jsonb) as may`,
+        [id, ran(calls)],
+      );
+      expect(rows).toEqual([{ may: false }]);
+      expect(await held()).toEqual({ states: 0, rows: 0 });
+      // As if it had been kept: it is judged again where it is offered and at the press.
+      await migrator.query(
+        "update action_send set continue_until=finished_at+interval '1 hour' where id=$1",
+        [id],
+      );
+      await migrator.query(
+        `insert into action_send_wait(send_id,state,calls,ran_ms) values($1,'{"a":1}',0,0)`,
+        [id],
+      );
+      expect(await read(cookie, id)).not.toHaveProperty("continue_until");
+      expect(await line(cookie, id)).not.toHaveProperty("continue_until");
+      expect(await refused(await go(cookie, id))).toEqual(not("untold"));
+      await clear();
+    }
+  });
+
+  it("where what it kept is gone within its day, and not for its time", async () => {
+    const cookie = await person();
+    for (const table of ["action_send_wait", "action_send_result"]) {
+      const id = await stopped(cookie);
+      await migrator.query(`delete from ${table} where send_id=$1`, [id]);
+      expect(await read(cookie, id)).not.toHaveProperty("continue_until");
+      expect(await refused(await go(cookie, id))).toEqual(not("nothing"));
+    }
+  });
+
   it("where its action, its handler or its connection is another one now", async () => {
     const cookie = await person();
     const id = await stopped(cookie);
@@ -692,6 +749,8 @@ describe("a Continue is refused", () => {
     await migrator.query(
       "insert into paused(name,paused_by) values('shop','operator')",
     );
+    // It stays on offer, since a pause ends: the press says that it is paused.
+    expect(await read(cookie, id)).toHaveProperty("continue_until");
     expect(
       await refused(await go(cookie, id, { row_digest: shown.digest })),
     ).toMatchObject({ error: "actions.paused" });
@@ -747,6 +806,33 @@ describe("a Continue is refused", () => {
     expect(await sends()).toBe(2);
   });
 
+  it("not for the same press twice at the same moment, which is told the one send", async () => {
+    const cookie = await person();
+    const id = await stopped(cookie);
+    const { row: shown } = await asked(cookie, id);
+    const press = { press_id: randomUUID(), row_digest: shown.digest };
+    // The first is queued between the second's look for its own press and its next question.
+    const query = pool.query.bind(pool) as (...asked: unknown[]) => unknown;
+    let first: Awaited<ReturnType<typeof body>> | undefined;
+    let began = false;
+    const asks = async (...given: unknown[]) => {
+      if (!began && String(given[0]).includes("continue_problem($1")) {
+        began = true;
+        first = await body(await go(cookie, id, press));
+      }
+      return query(...given);
+    };
+    const between = vi
+      .spyOn(pool, "query")
+      .mockImplementation((...given: unknown[]) => asks(...given) as never);
+    const second = await body(await go(cookie, id, press)).finally(() => {
+      between.mockRestore();
+    });
+    expect(first?.send_id).toEqual(expect.any(String));
+    expect(second).toMatchObject({ send_id: first?.send_id, repeated: true });
+    expect(await sends()).toBe(2);
+  });
+
   it("once it was continued five times, and the sixth stop keeps nothing", async () => {
     const cookie = await person();
     let id = await stopped(cookie);
@@ -773,7 +859,7 @@ describe("a Continue is refused", () => {
       try {
         await client.query("begin");
         await client.query(
-          "update action_send set requested_at=now() where id=$1",
+          "update action_send_grant set issued_at=issued_at where send_id=$1",
           [send],
         );
         return await client.query("select public.action_send_continue($1,$2)", [
@@ -795,8 +881,22 @@ describe("a Continue is refused", () => {
         id,
       ]),
     ).rejects.toMatchObject({ constraint: "action_send_press_used" });
+    // Nor one that was queued since this transaction began, by another one.
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      await client.query("select now()");
+      const plain = await pressed(cookie);
+      await expect(
+        client.query("select public.action_send_continue($1,$2)", [plain, id]),
+      ).rejects.toMatchObject({ constraint: "action_send_press_used" });
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
     for (const state of [
       "{}",
+      " { } ",
       "[1]",
       "not json",
       `{"a":"${"x".repeat(8192)}"}`,
@@ -805,6 +905,35 @@ describe("a Continue is refused", () => {
       await take(send);
       await expect(keep(send, true, state)).rejects.toMatchObject({
         constraint: "action_send_wait_state_check",
+        // No word of it for the server's log.
+        detail: undefined,
+      });
+    }
+    // What jsonb cannot hold is never read as that. The sender refuses it in words.
+    const odd = await pressed(cookie);
+    await take(odd);
+    await expect(
+      keep(odd, true, String.raw`{"a":"\u0000"}`),
+    ).resolves.toMatchObject({ rows: [{ may: true }] });
+  });
+
+  it("nor is a state a wait cannot keep written to the server's log", async () => {
+    const cookie = await person();
+    for (const [state, calls] of [
+      ["[1]", 1],
+      [`{"a":"${"x".repeat(8192)}"}`, 1],
+      ['{"a":1}', 1001],
+    ] as const) {
+      const id = await pressed(cookie);
+      await take(id);
+      await expect(
+        consumer.query(
+          "select public.action_send_wait($1,5,600,3,$2,$3,1,true,$4::jsonb)",
+          [id, state, calls, ran([recorded(201)])],
+        ),
+      ).rejects.toMatchObject({
+        constraint: "action_send_wait_state_check",
+        detail: undefined,
       });
     }
   });
@@ -835,10 +964,24 @@ describe("the totals of an action", () => {
     expect(await used()).toBe("1000");
   });
 
-  it("are asked anew where the first send gave its part back", async () => {
+  it("hold nothing for a first send that did nothing, which has no Continue", async () => {
     const cookie = await person();
-    // It wrote nothing, so it holds nothing.
-    const id = await stoppedPay(cookie, 600, false);
+    const id = await runs(await queuedPay(cookie, 600));
+    expect((await keep(id, false)).rows).toEqual([{ may: false }]);
+    expect(await used()).toBe("0");
+    expect(await refused(await go(cookie, id))).toEqual(not("nothing"));
+    expect((await paid(cookie, 1000)).status).toBe(202);
+    expect(await used()).toBe("1000");
+    expect(await held()).toMatchObject({ states: 0 });
+  });
+
+  it("are asked anew where the first send no longer counts", async () => {
+    const cookie = await person();
+    const id = await stoppedPay(cookie, 600);
+    // Its amount has left the window of a day, and what it kept has not run out.
+    await migrator.query(
+      "update action_total set reserved_at=reserved_at-interval '25 hours'",
+    );
     expect(await used()).toBe("0");
     expect((await paid(cookie, 500)).status).toBe(202);
     expect((await go(cookie, id)).status).toBe(403);
@@ -899,7 +1042,9 @@ describe("a sender from before", () => {
       effect: "part",
       last_finished: STEPS[0],
     });
-    expect(told.advice).toBeTypeOf("string");
+    expect(told.advice).toMatch(
+      /^It waited too long for the sender\. It cannot be continued any more\. /u,
+    );
   });
 
   it("does not run one whose state is gone, as after a restore", async () => {

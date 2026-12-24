@@ -128,6 +128,57 @@ def test_after_a_call_nobody_can_tell_of_nothing_is_kept(
     assert len(transport.requests) == 2
 
 
+def test_each_run_of_a_chain_may_name_as_many_steps_as_the_first(
+    tmp_path: Path,
+    connection: Connection,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = crm(
+        tmp_path,
+        """
+        for _ in range(600):
+            action.step("Create the product")
+        call("create", path={"list": 1}, json={})
+        if action.state:
+            return action.done()
+        return action.fail("Stopped", resume=True, state={"runs": 1})
+        """,
+        steps=STEPS,
+    )
+    answers(monkeypatch, MADE, OK)
+    first = queued(connection, root)
+    assert run(connection, root, first)
+    second = continued(connection, root, first)
+    assert run(connection, root, second)
+    assert stands(connection, second) == ("done", None, 0)
+    # The one it stopped in is finished once the next run names it again.
+    query = "select step_counts from action_send where id=%s"
+    assert one(connection, query, second) == ([1199, 0, 0],)
+
+
+def test_where_nothing_was_done_nothing_is_kept(
+    tmp_path: Path,
+    connection: Connection,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = crm(
+        tmp_path,
+        """
+        if not call("create", path={"list": 1}, json={}).ok:
+            return action.fail("Refused", resume=True, state={"tried": 1})
+        return action.done(**action.state)
+        """,
+    )
+    answers(monkeypatch, REFUSED)
+    send_id = queued(connection, root)
+    assert run(connection, root, send_id)
+    assert stands(connection, send_id) == ("failed", "destination_refused", 0)
+    assert not may_continue(connection, send_id)
+    assert left_behind(connection) == []
+
+
 def test_a_run_that_is_lost_spends_what_was_kept(
     tmp_path: Path,
     connection: Connection,

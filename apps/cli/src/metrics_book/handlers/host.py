@@ -16,10 +16,12 @@ from urllib.parse import parse_qs
 
 from metrics_book.handlers.protocol import (
     MAX_STATE_BYTES,
+    NUL_REFUSED,
     Channel,
     HandlerGoneError,
     HandlerSilentError,
     ProtocolError,
+    holds_nul,
 )
 from metrics_book.project.action_kinds import (
     DeclaredAction,
@@ -31,6 +33,11 @@ MAX_MESSAGE_CHARACTERS = 500
 # How often a run may say which step it is on, a loop included. The database holds the
 # same bound (action_send_step).
 MAX_STEPS_NAMED = 1000
+# The record of a job, with the calls of every run before this one. The database holds
+# the same bound (action_send_result_shape_check).
+MAX_RECORD_BYTES = 524_288
+# What stands in it beside the calls: a sentence of the handler, and where it stopped.
+_RECORD_HEAD_BYTES = 8192
 _CONTENT_TYPES = {
     "json": "application/json",
     "form": "application/x-www-form-urlencoded",
@@ -203,17 +210,46 @@ def continued(calls: tuple[CallRecord, ...], wrote: bool) -> Earlier:
     )
 
 
-def _untold(calls: list[CallRecord]) -> CallRecord | None:
-    """The first call after which nobody can tell what was done. A service that did it
-    may have answered with an error too, so only a 2xx with no refusal in it and a 4xx
-    say how a call stands."""
+def _taken(call: CallRecord) -> bool:
+    """A 2xx, with no refusal in it where the call writes."""
+    answered = call.status is not None and 200 <= call.status < 300
+    return answered and not (call.write and (call.refused or call.unclear))
+
+
+def _not_continued(declared: DeclaredAction, calls: list[CallRecord]) -> str | None:
+    """Why the person may not go on from here, whatever the handler asks, or None. The
+    database holds the sender to what is said of the calls (action_send_goes_on)."""
+    if declared.reads_only:
+        return "it only reads, so it is asked again and not continued"
     for call in calls:
-        taken = call.status is not None and 200 <= call.status < 300
-        if call.write and (call.refused or call.unclear):
-            taken = False
-        if not (taken or is_refusal(call.status)):
-            return call
+        # A service that did it may have answered with an error too, so only a 2xx with
+        # no refusal in it and a 4xx say how a call stands.
+        if not (_taken(call) or is_refusal(call.status)):
+            return (
+                f"{call.operation} answered {call.status}, so nobody "
+                "can tell what was done, and it cannot be continued"
+            )
+    if not any(call.write and _taken(call) for call in calls):
+        return "nothing was done yet, so it is started again and not continued"
+    if _record_bytes(calls) + _next_run_bytes(declared) > MAX_RECORD_BYTES:
+        return (
+            f"the record of its {len(calls)} calls has no room left for the "
+            f"{declared.limits.calls} that one more run may make, so it cannot be "
+            "continued. Lower limits.calls in the action's file"
+        )
     return None
+
+
+def _record_bytes(calls: list[CallRecord]) -> int:
+    return len(json.dumps([vars(each) for each in calls], ensure_ascii=False).encode())
+
+
+def _next_run_bytes(declared: DeclaredAction) -> int:
+    """The most that one more run adds: every call it may make, by its longest name."""
+    name = max((".".join(pair) for pair in declared.uses), key=len, default="")
+    # No call runs for longer than the action, an hour at most.
+    longest = CallRecord(name, None, 3_600_000, False, False)
+    return _RECORD_HEAD_BYTES + declared.limits.calls * _record_bytes([longest])
 
 
 def is_refusal(status: object) -> bool:
@@ -517,8 +553,8 @@ def run_handler(
                     state = _state_text(message["state"])
                     if state is None:
                         raise ProtocolError
-                    untold = _untold(calls)
-                    if untold is None and not declared.reads_only:
+                    detail = _not_continued(declared, calls)
+                    if detail is None:
                         return HandlerEnding(
                             "unknown" if wrote else "failed",
                             "handler_said_so",
@@ -529,12 +565,6 @@ def run_handler(
                             calls=tuple(calls),
                             kept=Kept(state, wrote),
                         )
-                    detail = (
-                        "it only reads, so it is asked again and not continued"
-                        if untold is None
-                        else f"{untold.operation} answered {untold.status}, so nobody "
-                        "can tell what was done, and it cannot be continued"
-                    )
                 return HandlerEnding(
                     "unknown" if wrote else "failed",
                     "handler_said_so",
@@ -571,8 +601,8 @@ def run_handler(
         return ended("handler_timeout", "sender_failed")
     except HandlerGoneError:
         return ended("handler_ended", "sender_failed")
-    except ProtocolError:
-        return ended("handler_protocol", "sender_failed")
+    except ProtocolError as error:
+        return ended("handler_protocol", "sender_failed", detail=str(error) or None)
     except Exception:
         # Nobody foresaw it. Before the first call nothing has left, and the caller
         # says why it stopped. After it, only "look first" is safe to say.
@@ -605,9 +635,13 @@ def _state_text(state: object) -> str | None:
         return None
     try:
         text = json.dumps(state, ensure_ascii=False, allow_nan=False)
-        return text if len(text.encode()) <= MAX_STATE_BYTES else None
+        if len(text.encode()) > MAX_STATE_BYTES:
+            return None
     except ValueError:
         return None
+    if holds_nul(text):
+        raise ProtocolError(NUL_REFUSED)
+    return text
 
 
 def _sentence(text: str, clean: Callable[[str], str]) -> str:

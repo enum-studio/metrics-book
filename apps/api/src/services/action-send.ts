@@ -191,23 +191,32 @@ function whyStopped(
   { waits = 0, paused_name: paused = null, continues = null }: Partial<Waited>,
   { connections = [], unnamed = false }: Did,
 ): string | undefined {
-  if (reason === "wait_over") return ADVICE.wait_over;
-  if (waits === 0 && continues === null) return undefined;
-  switch (reason) {
-    case "grant_expired":
-      return "It waited too long for the sender.";
-    case "connection_changed":
-      return "The action changed while it waited.";
-    // True also where only the row changed, and for whoever else reads the send.
-    case "access_changed":
-      return "It is no longer allowed.";
-    case "paused":
-      return paused === null || unnamed
-        ? "An app or a connection it uses was paused."
-        : `${serviceName(connections, paused)} was paused.`;
-    default:
-      return undefined;
-  }
+  if (waits === 0 && continues === null)
+    return reason === "wait_over" ? ADVICE.wait_over : undefined;
+  const why = () => {
+    switch (reason) {
+      case "wait_over":
+        return ADVICE.wait_over;
+      case "grant_expired":
+        return "It waited too long for the sender.";
+      case "connection_changed":
+        return "The action changed while it waited.";
+      // True also where only the row changed, and for whoever else reads the send.
+      case "access_changed":
+        return "It is no longer allowed.";
+      case "paused":
+        return paused === null || unnamed
+          ? "An app or a connection it uses was paused."
+          : `${serviceName(connections, paused)} was paused.`;
+      default:
+        return undefined;
+    }
+  };
+  const said = why();
+  // What it was to go on from was given to it, and is gone with it.
+  return said === undefined || continues === null
+    ? said
+    : `${said} It cannot be continued any more.`;
 }
 
 export const sendRun = z.object({

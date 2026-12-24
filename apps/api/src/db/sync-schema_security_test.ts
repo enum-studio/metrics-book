@@ -1211,7 +1211,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0171_action_send_continue": async () => {
             const { rows } = await upgrade.query(
               `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
-                    and (starts_with(proname,'action_send_continue') or proname in ('action_send_held','action_send_finish_kept','action_total_carried')
+                    and (starts_with(proname,'action_send_continue') or proname in ('action_send_goes_on','action_send_held','action_send_finish_kept','action_total_carried')
                       or prosrc like '%continue%' and prosrc like '%action_send%')) as functions,
                   (select array_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text) from pg_proc p where p.pronamespace='public'::regnamespace
                     and p.proname in ('action_send_take','action_send_next')) as taking,

@@ -255,6 +255,7 @@ FUNCTIONS = frozenset(
         "action_send_continue_problem",
         "action_send_continue_row",
         "action_send_finish_kept",
+        "action_send_goes_on",
         "action_send_held",
         "action_send_scope",
         "action_send_take",

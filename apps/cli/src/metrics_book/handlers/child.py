@@ -24,7 +24,9 @@ from metrics_book.handlers.confine import confine
 from metrics_book.handlers.modules import ALLOWED, INTERNAL, importable
 from metrics_book.handlers.protocol import (
     MAX_STATE_BYTES,
+    NUL_REFUSED,
     HandlerGoneError,
+    holds_nul,
     read_blocking,
     write_blocking,
 )
@@ -168,7 +170,8 @@ def _check_state(state: object) -> None:
     try:
         if not isinstance(state, dict):
             raise TypeError
-        size = len(_json_text(state).encode())
+        text = _json_text(state)
+        size = len(text.encode())
     except (TypeError, ValueError, RecursionError):
         raise HandlerError(
             "state is a dict of JSON values: text, numbers, true, false, None, "
@@ -184,6 +187,8 @@ def _check_state(state: object) -> None:
             f"state holds {size} bytes as JSON, and at most {MAX_STATE_BYTES} are "
             "kept. Keep an id, and read the rest again"
         )
+    if holds_nul(text):
+        raise HandlerError(NUL_REFUSED)
 
 
 @dataclass(frozen=True)

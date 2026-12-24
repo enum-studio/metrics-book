@@ -3371,6 +3371,7 @@ const PAGE_DELIVERY_FUNCTIONS = [
     "pg_catalog, pg_temp",
     ["sync_grant_consumer"],
   ],
+  ["action_send_goes_on", ["jsonb"], false, "pg_catalog, pg_temp", []],
   ["action_send_held", ["uuid"], true, "pg_catalog, pg_temp", []],
   [
     "action_send_keep_effect",

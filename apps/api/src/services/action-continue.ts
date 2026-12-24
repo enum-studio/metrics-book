@@ -34,7 +34,7 @@ const WORDS: Record<
     "Look at the send that goes on from it, under Sent.",
   ],
   nothing: [
-    "There is nothing here to continue. It did not stop where it can go on, or the action has changed since.",
+    "There is nothing here to continue. It did not stop where it can go on, or what it kept for that is gone, as after a change of the action.",
     "Look at what it did, then start again with what is missing.",
   ],
   untold: [
@@ -146,19 +146,26 @@ export async function changedColumns(
   });
 }
 
-/** The columns of `action_send`, as `s`, that say how a send stands in its chain. */
-export const CHAIN_COLUMNS =
-  "s.continues,s.continue_until,(select c.id from public.action_send c where c.continues=s.id) as continued_by";
+/**
+ * The columns of `action_send`, as `s`, that say how a send stands in its chain. The
+ * database judges once whether it can be continued, for the offer as for the press: by
+ * its calls, its time, what was kept and what the person still holds.
+ */
+export const CHAIN_COLUMNS = `s.continues,s.continue_until,(select c.id from public.action_send c where c.continues=s.id) as continued_by,
+  s.continue_until is not null and public.action_send_continue_problem(s.id,s.requested_by,s.requested_by_kind) is null as goes_on`;
 export type InChain = {
   continues: string | null;
   continue_until: Date | null;
   continued_by: string | null;
+  goes_on: boolean;
 };
 
 export const sendChain = {
   /**
    * It stopped where its handler can go on, and until then whoever sent it may continue
-   * it. Absent wherever that would be refused for a reason known now.
+   * it. Absent once it was, once the action is another one, and while they lack what they
+   * had when they sent it. It stays while a connection is paused, which a press then says,
+   * and the press asks anew what depends on the row, the policy and the totals.
    */
   continue_until: z.string().optional(),
   /** The send it goes on from. */
@@ -177,7 +184,13 @@ export const sameSteps = (action: CatalogAction, kept: KeptSteps) =>
  */
 export function toldChain(
   principal: Principal,
-  { continues, continue_until, continued_by, ...kept }: InChain & KeptSteps,
+  {
+    continues,
+    continue_until,
+    continued_by,
+    goes_on,
+    ...kept
+  }: InChain & KeptSteps,
   effect: string | null,
   action: CatalogAction | undefined,
 ): z.infer<z.ZodObject<typeof sendChain>> {
@@ -185,11 +198,10 @@ export function toldChain(
     action !== undefined &&
     principal.kind === "person" &&
     principal.impersonation === undefined &&
-    continued_by === null &&
     continue_until !== null &&
-    continue_until.getTime() > Date.now() &&
-    // The sender keeps nothing after a call that nobody can tell of. This holds it to it.
-    (effect === "none" || effect === "part") &&
+    goes_on &&
+    // Never beside "Nothing was done": starting again is the same, and simpler.
+    effect === "part" &&
     sameSteps(action, kept);
   return {
     ...(may && { continue_until: continue_until.toISOString() }),

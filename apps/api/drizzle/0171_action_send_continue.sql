@@ -9,7 +9,7 @@ CREATE UNIQUE INDEX "action_send_continues_idx" ON "action_send" USING btree ("c
 CREATE INDEX "action_send_continue_until_idx" ON "action_send" USING btree ("continue_until") WHERE "action_send"."continue_until" is not null;--> statement-breakpoint
 ALTER TABLE "action_send" ADD CONSTRAINT "action_send_continues_check" CHECK (("action_send"."continues" is null and "action_send"."chain_id" is null and "action_send"."continued" = 0) or ("action_send"."continues" is not null and "action_send"."chain_id" is not null and "action_send"."continues" <> "action_send"."id" and "action_send"."chain_id" <> "action_send"."id" and "action_send"."continued" >= 1 and "action_send"."continued" <= 5 and "action_send"."requested_by_kind" = 'person'));--> statement-breakpoint
 ALTER TABLE "action_send" ADD CONSTRAINT "action_send_continue_until_check" CHECK ("action_send"."continue_until" is null or ("action_send"."status" = 'failed' and "action_send"."reason" = 'destination_refused' and "action_send"."started_at" is not null and "action_send"."continued" < 5 and "action_send"."requested_by_kind" = 'person' and "action_send"."continue_until" > "action_send"."finished_at" and "action_send"."continue_until" <= "action_send"."finished_at" + interval '24 hours'));--> statement-breakpoint
-ALTER TABLE "action_send" ADD CONSTRAINT "action_send_steps_check" CHECK (("action_send"."step_names" is null and "action_send"."step_counts" is null and "action_send"."step_now" is null and "action_send"."step_before" is null) or ("action_send"."step_names" is not null and "action_send"."step_counts" is not null and cardinality("action_send"."step_names") between 1 and 20 and array_position("action_send"."step_names", null) is null and array_position("action_send"."step_names", '') is null and length(array_to_string("action_send"."step_names", '')) <= 1200 and cardinality("action_send"."step_counts") = cardinality("action_send"."step_names") and array_position("action_send"."step_counts", null) is null and 0 <= all("action_send"."step_counts") and 1000 >= all("action_send"."step_counts") and ("action_send"."step_now" is null or ("action_send"."step_now" >= 1 and "action_send"."step_now" <= cardinality("action_send"."step_names"))) and ("action_send"."step_before" is null or (("action_send"."step_now" is not null or "action_send"."continues" is not null) and "action_send"."step_before" >= 1 and "action_send"."step_before" <= cardinality("action_send"."step_names")))));
+ALTER TABLE "action_send" ADD CONSTRAINT "action_send_steps_check" CHECK (("action_send"."step_names" is null and "action_send"."step_counts" is null and "action_send"."step_now" is null and "action_send"."step_before" is null) or ("action_send"."step_names" is not null and "action_send"."step_counts" is not null and cardinality("action_send"."step_names") between 1 and 20 and array_position("action_send"."step_names", null) is null and array_position("action_send"."step_names", '') is null and length(array_to_string("action_send"."step_names", '')) <= 1200 and cardinality("action_send"."step_counts") = cardinality("action_send"."step_names") and array_position("action_send"."step_counts", null) is null and 0 <= all("action_send"."step_counts") and 1000 * ("action_send"."continued" + 1) >= all("action_send"."step_counts") and ("action_send"."step_now" is null or ("action_send"."step_now" >= 1 and "action_send"."step_now" <= cardinality("action_send"."step_names"))) and ("action_send"."step_before" is null or (("action_send"."step_now" is not null or "action_send"."continues" is not null) and "action_send"."step_before" >= 1 and "action_send"."step_before" <= cardinality("action_send"."step_names")))));
 --> statement-breakpoint
 -- Whether a person still holds what they had when a send was queued: they are not
 -- suspended, have every role the api decided with, and every value they were assigned. A
@@ -164,40 +164,62 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT n.id,n.connection,n.waits FROM public.action_send_next(false) n
 $$;
 --> statement-breakpoint
--- As before, and what the send that a person continued left, for the first run after it.
+-- As before, and what the send that a person continued left, for the first run after it. The
+-- steps named are those of this send: the ones it was given with stand in its counts too.
 CREATE OR REPLACE FUNCTION public.action_send_wake(send uuid)
 RETURNS TABLE(state text,calls integer,ran_ms integer,wrote boolean,run jsonb,step_now integer,steps_named integer)
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   WITH given AS (
     DELETE FROM public.action_send_wait w USING public.action_send s
       WHERE w.send_id=send AND s.id=send AND s.status='sending' AND (s.waits>0 OR s.continues IS NOT NULL)
-      RETURNING w.state,w.calls,w.ran_ms,s.wrote,s.step_now,s.step_counts
+      RETURNING w.state,w.calls,w.ran_ms,s.wrote,s.step_now,s.step_counts,s.continues
   )
   SELECT g.state,g.calls,g.ran_ms,g.wrote,
       (SELECT r.run FROM public.action_send_result r WHERE r.send_id=send),g.step_now,
       (SELECT coalesce(sum(each),0)::integer FROM unnest(g.step_counts) each)
+        -coalesce((SELECT sum(each)::integer-(p.step_now IS NOT NULL)::integer
+          FROM public.action_send p,unnest(p.step_counts) each WHERE p.id=g.continues GROUP BY p.id),0)
     FROM given g
 $$;
 --> statement-breakpoint
 -- As before. A send that goes on from another is on no step before its handler names one,
--- and the last that finished is then still that of the send before.
+-- and the last that finished is then still that of the send before. The sender holds each run to
+-- 1,000 of them, so a chain names no more than that for each of its sends.
 CREATE OR REPLACE FUNCTION public.action_send_step(send uuid,step integer) RETURNS boolean
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   UPDATE public.action_send SET step_counts[step]=step_counts[step]+1,step_before=coalesce(step_now,step_before),step_now=step
     WHERE id=send AND status='sending' AND step BETWEEN 1 AND cardinality(step_names)
-      AND (SELECT sum(each) FROM unnest(step_counts) each)<1000
+      AND (SELECT sum(each) FROM unnest(step_counts) each)<1000*(continued+1)
     RETURNING true
 $$;
 --> statement-breakpoint
--- A handler stopped where it can go on, and every call of it got an answer that says how it
--- stands. What it kept, and the values of the row it was given, stay for 24 hours, so that
--- the person may continue. False where the send ends and nobody may: a chain is continued
--- five times at most, and only by a person.
+-- Whether there is something to go on from, by the record of every call of the chain. Each got
+-- an answer that says how it stands: a 2xx, with no refusal in it where it writes, or a 4xx
+-- other than 408. And a call that writes went through, or starting again would be the same. The
+-- sender judges the same (handlers/host.py), and this holds it to it.
+CREATE FUNCTION public.action_send_goes_on(ran jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce(bool_and((c.done OR (c.status>=400 AND c.status<500 AND c.status<>408)) IS TRUE)
+      AND bool_or((c.done AND c.write) IS TRUE),false)
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(ran->'calls')='array' THEN ran->'calls' ELSE '[]' END) AS made(call),
+      LATERAL (SELECT CASE WHEN jsonb_typeof(call->'status')='number' THEN (call->>'status')::numeric END,
+        call->'write' IS DISTINCT FROM 'false') AS said(status,write),
+      LATERAL (SELECT said.status,said.write,said.status>=200 AND said.status<300 AND NOT (said.write
+        AND (coalesce(call->'refused','false')<>'false' OR coalesce(call->'unclear','false')<>'false'))) AS c(status,write,done)
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.action_send_goes_on(jsonb) FROM public;
+--> statement-breakpoint
+-- A handler stopped where it can go on. What it kept, and the values of the row it was given,
+-- stay for 24 hours, so that the person may continue. False where the send ends and nobody
+-- may: its calls do not bear it out, a chain is continued five times at most, and only by a
+-- person. What was kept is never read as jsonb: a value that it cannot hold would be an error
+-- that names it, in the server's log.
 CREATE FUNCTION public.action_send_finish_kept(send uuid,kept_state text,may_have_written boolean,ran jsonb) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE held public.action_send; row_columns jsonb;
 BEGIN
-  IF (kept_state IS JSON OBJECT AND octet_length(kept_state)<=8192 AND kept_state::jsonb<>'{}'
+  IF (kept_state IS JSON OBJECT AND octet_length(kept_state)<=8192 AND kept_state !~ '^\s*\{\s*\}\s*$'
       AND may_have_written IS NOT NULL AND jsonb_typeof(ran)='object') IS NOT TRUE THEN
     RAISE check_violation USING CONSTRAINT='action_send_wait_state_check';
   END IF;
@@ -205,7 +227,7 @@ BEGIN
   -- As any other end, which drops both. It raises where this sender does not hold the send.
   PERFORM public.action_send_finish(send,'failed','destination_refused',NULL,ran);
   UPDATE public.action_send s SET wrote=s.wrote OR may_have_written,
-      continue_until=CASE WHEN s.continued<5 AND s.requested_by_kind='person' THEN s.finished_at+interval '24 hours' END
+      continue_until=CASE WHEN s.continued<5 AND s.requested_by_kind='person' AND public.action_send_goes_on(ran) THEN s.finished_at+interval '24 hours' END
     WHERE s.id=send RETURNING * INTO held;
   IF held.continue_until IS NULL THEN RETURN false; END IF;
   INSERT INTO public.action_send_wait(send_id,state,calls,ran_ms) VALUES(send,kept_state,0,0);
@@ -223,7 +245,7 @@ GRANT EXECUTE ON FUNCTION public.action_send_finish_kept(uuid,text,boolean,jsonb
 -- the action is the same one is the api's to say, and is held again below.
 CREATE FUNCTION public.action_send_continue_problem(earlier uuid,caller_id text,caller_kind text) RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE held public.action_send;
+DECLARE held public.action_send; ran jsonb;
 BEGIN
   SELECT * INTO held FROM public.action_send s
     WHERE s.id=earlier AND s.requested_by=caller_id AND s.requested_by_kind=caller_kind;
@@ -235,11 +257,13 @@ BEGIN
       WHEN held.reason='destination_refused' AND held.continued>=5 THEN 'often'
       ELSE 'nothing' END;
   END IF;
-  IF held.continue_until<=clock_timestamp()
-    OR NOT EXISTS(SELECT FROM public.action_send_wait w WHERE w.send_id=earlier)
-    OR NOT EXISTS(SELECT FROM public.action_send_result r WHERE r.send_id=earlier AND r.run IS NOT NULL) THEN
-    RETURN 'late';
+  IF held.continue_until<=clock_timestamp() THEN RETURN 'late'; END IF;
+  SELECT r.run INTO ran FROM public.action_send_result r WHERE r.send_id=earlier;
+  -- Neither is in a backup.
+  IF ran IS NULL OR NOT EXISTS(SELECT FROM public.action_send_wait w WHERE w.send_id=earlier) THEN
+    RETURN 'nothing';
   END IF;
+  IF NOT public.action_send_goes_on(ran) THEN RETURN 'untold'; END IF;
   IF NOT public.action_send_held(earlier) THEN RETURN 'access'; END IF;
   RETURN NULL;
 END $$;
@@ -248,7 +272,8 @@ REVOKE ALL ON FUNCTION public.action_send_continue_problem(uuid,text,text) FROM 
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.action_send_continue_problem(uuid,text,text) TO api_rw;
 --> statement-breakpoint
--- Makes a send that was queued a moment ago, in this transaction, go on from an earlier one.
+-- Makes a send that this transaction queued go on from an earlier one. Its grant is written as
+-- it is queued and by nothing else before it is taken, so the grant's own transaction says it.
 -- What that one kept moves to it, so it is given once, whatever becomes of the new send. The
 -- two are held to be the same action, row and values here, and not on the api's word.
 CREATE FUNCTION public.action_send_continue(send uuid,earlier uuid) RETURNS void
@@ -260,7 +285,8 @@ BEGIN
   -- The same press again. One that queued another send names that one, and changes nothing.
   IF fresh.continues=earlier THEN RETURN; END IF;
   IF fresh.id IS NULL OR fresh.continues IS NOT NULL OR fresh.status<>'pending'
-    OR fresh.requested_at<transaction_timestamp() THEN
+    OR NOT EXISTS(SELECT FROM public.action_send_grant g
+      WHERE g.send_id=send AND g.xmin=pg_current_xact_id()::xid) THEN
     RAISE check_violation USING CONSTRAINT='action_send_press_used';
   END IF;
   problem=public.action_send_continue_problem(earlier,fresh.requested_by,fresh.requested_by_kind);

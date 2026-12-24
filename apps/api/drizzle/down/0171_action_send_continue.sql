@@ -184,6 +184,8 @@ drop function public.action_send_continue_problem(uuid,text,text);
 --> statement-breakpoint
 drop function public.action_send_finish_kept(uuid,text,boolean,jsonb);
 --> statement-breakpoint
+drop function public.action_send_goes_on(jsonb);
+--> statement-breakpoint
 drop function public.action_send_held(uuid);
 --> statement-breakpoint
 alter table public.action_send drop constraint action_send_continue_until_check;
@@ -207,5 +209,9 @@ alter table public.action_send drop column continued;
 alter table public.action_send drop column chain_id;
 --> statement-breakpoint
 alter table public.action_send drop column continues;
+--> statement-breakpoint
+-- A chain counts further than one send. The older check allows 1,000 of each step.
+update public.action_send set step_counts=(select array_agg(least(count,1000) order by place)
+    from unnest(step_counts) with ordinality as had(count,place)) where 1000 < any(step_counts);
 --> statement-breakpoint
 alter table public.action_send add constraint action_send_steps_check CHECK (("action_send"."step_names" is null and "action_send"."step_counts" is null and "action_send"."step_now" is null and "action_send"."step_before" is null) or ("action_send"."step_names" is not null and "action_send"."step_counts" is not null and cardinality("action_send"."step_names") between 1 and 20 and array_position("action_send"."step_names", null) is null and array_position("action_send"."step_names", '') is null and length(array_to_string("action_send"."step_names", '')) <= 1200 and cardinality("action_send"."step_counts") = cardinality("action_send"."step_names") and array_position("action_send"."step_counts", null) is null and 0 <= all("action_send"."step_counts") and 1000 >= all("action_send"."step_counts") and ("action_send"."step_now" is null or ("action_send"."step_now" >= 1 and "action_send"."step_now" <= cardinality("action_send"."step_names"))) and ("action_send"."step_before" is null or ("action_send"."step_now" is not null and "action_send"."step_before" >= 1 and "action_send"."step_before" <= cardinality("action_send"."step_names")))));
