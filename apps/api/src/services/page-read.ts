@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   pageFilters,
   withBlockChoices,
+  type DataDays,
 } from "@metrics-book/charts/page-filters";
 import { figureRanges } from "@metrics-book/charts/page-queries";
 import type { Principal } from "../access/principal.js";
@@ -37,8 +38,10 @@ import {
   type PageLookups,
   type RefusedPart,
 } from "./page-asks.js";
+import { GROUPS_WAIT_MS, narrowedBy } from "./shared-lists.js";
 import {
   partAnswer,
+  type PageAsk,
   planPage,
   type OwnAsk,
   type PlannedQuery,
@@ -225,6 +228,8 @@ export type PageReadLine =
   | {
       done: true;
       queries: number;
+      /** The days the read's periods end on, which a page held open compares with its own. */
+      days: DataDays;
       timings: {
         query: number;
         dataset: string;
@@ -329,7 +334,12 @@ type Deps = {
     ): Promise<
       Pick<
         PageAnswer,
-        "sections" | "filter_definitions" | "filters" | "parameter" | "areas"
+        | "sections"
+        | "filter_definitions"
+        | "filters"
+        | "parameter"
+        | "areas"
+        | "days"
       > &
         Partial<
           Pick<PageAnswer, "record_types" | "exports" | "header" | "kind">
@@ -345,6 +355,7 @@ type Deps = {
     | "weekStarts"
     | "metricWithholding"
     | "fieldsMissed"
+    | "measureGroups"
   >;
   datasets: Pick<
     DatasetCatalog,
@@ -353,7 +364,6 @@ type Deps = {
   /** Answers the page's alerts blocks inside the read. */
   alerts?: Pick<AlertService, "evaluateInRead">;
   limiter: RateLimiter;
-  now?: () => Date;
   /** The bytes an anonymous read may send, its stop line included. */
   anonymousAnswerBytes?: number;
   /** How long an anonymous read may run before it stops; tests shorten it. */
@@ -414,6 +424,52 @@ const UNAPPLIED_WAIT_MS = 2_000;
 const SPARK_PART = /:(?:spark|previous_spark)$/u;
 
 export function createPageRead(deps: Deps) {
+  /**
+   * The plan's `apart`: figures that count the same thing by different joins
+   * read in queries of their own, as do those whose joins nobody can read. Only
+   * a dataset the page asks two figures of is looked up. Where the lookup
+   * itself fails they stay together: the query service checks each query
+   * again and refuses it rather than answer wrong.
+   */
+  async function measuresKeptApart(
+    asks: readonly PageAsk[],
+  ): Promise<Pick<Parameters<typeof planPage>[1], "apart">> {
+    const read = deps.queries.measureGroups;
+    if (read === undefined) return {};
+    const asked = new Map<string, Set<string>>();
+    for (const ask of asks)
+      if (ask.kind === "scalar")
+        asked.set(
+          ask.dataset,
+          (asked.get(ask.dataset) ?? new Set()).add(ask.metric),
+        );
+    const signal = AbortSignal.timeout(GROUPS_WAIT_MS);
+    const groupings = new Map(
+      await Promise.all(
+        [...asked]
+          .filter(([, metrics]) => metrics.size > 1)
+          .map(
+            async ([dataset]) =>
+              [
+                dataset,
+                await read(dataset, signal).catch(() => undefined),
+              ] as const,
+          ),
+      ),
+    );
+    return {
+      apart: (group) => {
+        const [first] = group;
+        const grouping = first && groupings.get(first.dataset);
+        if (!first || !grouping) return [[...group]];
+        return grouping(
+          group.map((ask) => ask.metric),
+          [first.date, ...narrowedBy(first.input)],
+        ).map((metrics) => group.filter((ask) => metrics.includes(ask.metric)));
+      },
+    };
+  }
+
   /** Decides the page as reading it does, then plans its queries. */
   async function prepare(
     principal: Principal,
@@ -424,15 +480,14 @@ export function createPageRead(deps: Deps) {
   ) {
     const input = pageReadInput.parse(raw);
     const page = await deps.pages.getPage(principal, path, requestId, "plan");
-    // An export reads its page as of the day it was asked for, as its
-    // renderer draws it (docs/specs/2026-12-02-page-query-planner.md, D5).
-    const today =
-      principal.page_export?.reference_date ??
-      (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
+    // The page's own days, so this read and what draws it end on the same
+    // one. An export reads its page as of the day it was asked for
+    // (docs/specs/2026-12-02-page-query-planner.md, D5).
+    const { days } = page;
     const filters = pageFilters(
       page.filter_definitions ?? [],
       input.filters ?? {},
-      { today, weekStarts: deps.queries.weekStarts, shown: page.filters },
+      { ...days, weekStarts: deps.queries.weekStarts, shown: page.filters },
     );
     refuseOpenFilters(page.filter_definitions ?? [], input.filters ?? {});
     const entity = page.parameter;
@@ -458,39 +513,47 @@ export function createPageRead(deps: Deps) {
       withHeaderMetrics(sections, page.header),
       withholding,
     );
+    const only = input.blocks === undefined ? undefined : new Set(input.blocks);
+    const asked = (days: DataDays) => {
+      const own = { ...filters, days };
+      return pageAsks(
+        {
+          sections,
+          filters: own,
+          figures: (ref) =>
+            figureRanges(own, page.filters.length > 0, days, ref),
+          parameter:
+            entity === null
+              ? null
+              : {
+                  dimension: entity.dimension,
+                  value: input.parameter ?? entity.value,
+                  ...(entity.choices !== undefined && {
+                    choices: entity.choices,
+                  }),
+                },
+          ...(page.kind !== undefined && { kind: page.kind }),
+          ...(page.header !== undefined && { header: page.header }),
+          skipHeader: options.skipHeader === true,
+          anonymous: principal.kind === "anonymous",
+          exported: principal.page_export !== undefined,
+          areas: page.areas,
+          recordTypes: page.record_types,
+          closedTrends: options.closedTrends === true,
+        },
+        lookups,
+        only,
+      );
+    };
     const {
       asks: found,
       refused,
       closed: closedTrends,
       opens,
-    } = await pageAsks(
-      {
-        sections,
-        today,
-        filters,
-        figures: figureRanges(filters, page.filters.length > 0, today),
-        parameter:
-          entity === null
-            ? null
-            : {
-                dimension: entity.dimension,
-                value: input.parameter ?? entity.value,
-                ...(entity.choices !== undefined && {
-                  choices: entity.choices,
-                }),
-              },
-        ...(page.kind !== undefined && { kind: page.kind }),
-        ...(page.header !== undefined && { header: page.header }),
-        skipHeader: options.skipHeader === true,
-        anonymous: principal.kind === "anonymous",
-        exported: principal.page_export !== undefined,
-        areas: page.areas,
-        recordTypes: page.record_types,
-        closedTrends: options.closedTrends === true,
-      },
-      lookups,
-      input.blocks === undefined ? undefined : new Set(input.blocks),
-    );
+    } = await asked(days);
+    // What the page's bound counts (`planPage`): the same lookups, each once.
+    const { late, ...shared } = days;
+    const onTime = late === undefined ? undefined : (await asked(shared)).asks;
     await withholding?.record(requestId);
     const alerts =
       principal.kind === "anonymous" ||
@@ -522,15 +585,18 @@ export function createPageRead(deps: Deps) {
     };
     // A spark is dropped as an ask, never as a planned query, so a query it
     // shares with a drawn part still reads for that part.
-    const asks = options.figuresOnly
-      ? found.filter((ask) => ask.kind !== "own" || !SPARK_PART.test(ask.part))
-      : found;
+    const drawn = (asks: PageAsk[]) =>
+      options.figuresOnly
+        ? asks.filter((ask) => ask.kind !== "own" || !SPARK_PART.test(ask.part))
+        : asks;
+    const asks = drawn(found);
     const deferKpiComparisons =
       input.defer_kpi_comparison_series === true &&
       (principal.kind === "person" || options.interactive === true) &&
       principal.page_export === undefined;
     const scope = principal.page_export;
     const plan = planPage(asks, {
+      ...(await measuresKeptApart(asks)),
       ...(scope && {
         waterfall: waterfallExportPlan(scope, [
           filters.range,
@@ -538,6 +604,7 @@ export function createPageRead(deps: Deps) {
         ]),
       }),
       deferKpiComparisons,
+      onTime: onTime && drawn(onTime),
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
     if (scope === undefined) {
@@ -555,6 +622,7 @@ export function createPageRead(deps: Deps) {
       });
       return {
         input,
+        days,
         asks: eager,
         deferred,
         planned: plan,
@@ -569,6 +637,7 @@ export function createPageRead(deps: Deps) {
     const { planned, outside } = exportScoped(scope, plan);
     return {
       input,
+      days,
       asks,
       deferred: [],
       planned,
@@ -593,16 +662,21 @@ export function createPageRead(deps: Deps) {
     let descriptorNames: string[] | undefined;
     let descriptors:
       ReturnType<PageReadCatalog["pageMetricDescriptors"]> | undefined;
-    const metrics = new Map<string, ReturnType<PageReadCatalog["getMetric"]>>();
-    const metric = (ref: MetricRef) => {
-      const name = `${ref.dataset}.${ref.metric}`;
-      let answer = metrics.get(name);
-      if (answer === undefined) {
-        answer = catalog.getMetric(principal, { name });
-        metrics.set(name, answer);
-      }
-      return answer;
+    // The page is planned twice where a source is behind, and a lookup can
+    // write an audit row: each name is asked for once.
+    const once = <K, T>(keyOf: (asked: K) => string, ask: (asked: K) => T) => {
+      const answers = new Map<string, T>();
+      return (asked: K) => {
+        const name = keyOf(asked);
+        const answer = answers.get(name) ?? ask(asked);
+        answers.set(name, answer);
+        return answer;
+      };
     };
+    const nameOf = (ref: MetricRef) => `${ref.dataset}.${ref.metric}`;
+    const metric = once(nameOf, (ref: MetricRef) =>
+      catalog.getMetric(principal, { name: nameOf(ref) }),
+    );
     let tree: ReturnType<PageReadCatalog["catalogTree"]> | undefined;
     const catalogTree = () =>
       (tree ??= catalog.catalogTree(principal, { value_dates: true }));
@@ -634,9 +708,14 @@ export function createPageRead(deps: Deps) {
       async datasets() {
         return (await catalogTree()).datasets.map((dataset) => dataset.name);
       },
-      schema: (name) => catalog.tableSchema(principal, { name }),
+      schema: once(
+        (name: string) => name,
+        (name) => catalog.tableSchema(principal, { name }),
+      ),
       ...(withholding !== undefined && {
-        withheld: (ref) => withholding.withheld(ref.dataset, ref.metric),
+        withheld: once(nameOf, (ref: MetricRef) =>
+          withholding.withheld(ref.dataset, ref.metric),
+        ),
       }),
       async metrics() {
         return listedMetricsOf((await catalogTree()).domains);
@@ -672,6 +751,7 @@ export function createPageRead(deps: Deps) {
       if (principal.prefetch !== undefined) await opening;
       const {
         input,
+        days,
         asks,
         planned,
         refused,
@@ -752,6 +832,7 @@ export function createPageRead(deps: Deps) {
             requestId,
             prepaid,
             input.inline_complete === true,
+            days,
             options.stores,
             unapplied,
             emit,
@@ -771,6 +852,7 @@ export function createPageRead(deps: Deps) {
     requestId: string,
     prepaid: PrepaidRead,
     inlineComplete: boolean,
+    days: DataDays,
     stores: PageReadOptions["stores"],
     unapplied: (signal: AbortSignal) => Promise<UnappliedFigure[]>,
     emit: (line: PageReadLine) => Promise<void> | void,
@@ -1099,6 +1181,7 @@ export function createPageRead(deps: Deps) {
       await send({
         done: true,
         queries: planned.length,
+        days,
         timings,
         ...(missed.length > 0 && { unapplied: missed }),
       });

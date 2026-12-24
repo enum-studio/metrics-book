@@ -118,6 +118,15 @@ class PipelineSettings:
         return any(columns.pseudonymize for columns in self.resources.values())
 
 
+def find_packages(pipelines: Path) -> list[str]:
+    """The packages in name order; a folder without __init__.py is not one."""
+    if not pipelines.is_dir():
+        return []
+    return sorted(
+        path.name for path in pipelines.iterdir() if (path / "__init__.py").is_file()
+    )
+
+
 def settings_path(project_root: Path, package: str) -> Path:
     return project_root / FOLDER / package / FILE
 

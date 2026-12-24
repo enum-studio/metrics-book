@@ -1,4 +1,12 @@
+import {
+  filtersFor,
+  metricKey,
+  type PeriodFilters,
+  withDaysOf,
+} from "@metrics-book/charts/page-filters";
+import { mapHeatOf } from "@metrics-book/charts/page-queries";
 import { statementLines } from "@metrics-book/charts/profit-and-loss";
+import { waterfallOf, waterfallRefs } from "@metrics-book/charts/waterfall";
 
 /**
  * A metric a block names, as the page file wrote it. `limited` is set where
@@ -85,4 +93,55 @@ export function drawnRefsOf(
     else if (limited === true) had.limited = true;
   }
   return [...once.values()];
+}
+
+/**
+ * A page's filters as one block reads them. A block has one day for all its
+ * changes, so its rows and lines can be compared: that of the metric whose
+ * sources are furthest behind. Tiles are numbers of their own, each with its
+ * own day (`filtersFor`); a script that draws them is told only the days of
+ * its own metrics. A list of figures (`metrics`, `areas`) keeps every day too, for
+ * each figure to take its own. A script that names no metrics is told the
+ * page's day alone.
+ */
+export function filtersOfBlock<T extends PeriodFilters>(
+  kind: string,
+  inputs: Readonly<Record<string, unknown>>,
+  filters: T,
+): T {
+  const metrics = metricsOfBlock(kind, inputs);
+  if (kind === "kpi_tiles")
+    return withDaysOf(filters, (name) => metrics.includes(name));
+  const scripted = kind === "custom" || inputs.draw !== undefined;
+  return metrics.length === 0 && scripted
+    ? withDaysOf(filters, () => false)
+    : filtersFor(filters, metrics);
+}
+
+/**
+ * The metrics whose days a block's changes end on, as `dataset.metric`. In a
+ * table these are the columns that show a change: a late source behind another
+ * column holds none of them back.
+ */
+export function metricsOfBlock(
+  kind: string,
+  inputs: Readonly<Record<string, unknown>>,
+): string[] {
+  const waterfall = kind === "waterfall" ? waterfallOf(inputs) : null;
+  const heat = kind === "map" ? mapHeatOf(inputs) : null;
+  if (kind === "table" && inputs.draw === undefined) {
+    const changing = listOf(
+      (Array.isArray(inputs.columns) ? inputs.columns : []).filter(
+        (column) => isRecord(column) && column.change !== undefined,
+      ),
+    );
+    if (changing.length > 0) return changing.map((ref) => metricKey(ref));
+  }
+  // A figure explained, whose days the api takes from the same metric.
+  if (kind === "bridge" || kind === "drivers")
+    return refOf(inputs.metric).map((ref) => metricKey(ref));
+  return [
+    ...(waterfall ? waterfallRefs(waterfall) : drawnRefsOf(kind, inputs)),
+    ...(heat ? [heat.metric] : []),
+  ].map((ref) => metricKey(ref));
 }

@@ -105,6 +105,10 @@
           "kind": { "enum": ["period", "compare", "currency", "dimension"] },
           "dimension": { "type": "string", "minLength": 1 },
           "default": { "type": ["string", "number", "boolean", "null"] },
+          "pick": {
+            "enum": ["one"],
+            "description": "A reader picks one value of this dimension filter at a time, and another replaces it. Empty still means all. A link or call with several is refused."
+          },
           "narrowed": {
             "type": "boolean",
             "description": "A dimension filter's list is narrowed by the other chosen filters on attributes of the same rows. false lists every value."
@@ -128,6 +132,7 @@
             "then": {
               "not": {
                 "anyOf": [
+                  { "required": ["pick"] },
                   { "required": ["narrowed"] },
                   { "required": ["under"] }
                 ]

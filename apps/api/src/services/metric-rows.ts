@@ -790,10 +790,18 @@ const maskedReason = (
 const named = (left: readonly Field[]) =>
   left.filter(({ hidden }) => !hidden).map(labelOf);
 
-/** Whether anfra refused the query's own AQL, as it does one it cannot join. */
+/**
+ * Whether the query's own AQL was refused: anfra cannot join it, or would
+ * answer it wrong (shared-lists.ts). Asking for less may then pass.
+ */
 const uncompiled = (error: unknown) =>
   error instanceof ServiceError &&
-  (error.code === "invalid_query" || error.code === "unrelated_dimensions");
+  [
+    "invalid_query",
+    "unrelated_dimensions",
+    "measures_not_together",
+    "measure_counts_two_ways",
+  ].includes(error.code);
 
 /** A query's refusal as a reason to show, or null when it is another failure. */
 function refusedFor(

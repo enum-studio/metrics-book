@@ -102,6 +102,14 @@ describe("a dimension with a default", () => {
 describe("arrivalSearch", () => {
   const declared = [PERIOD, COUNTRY];
 
+  it("leaves two values of a pick: one filter for the reader, not the shared one", () => {
+    expect(
+      arrivalSearch({ country: ["DK", "SE"] }, [{ ...COUNTRY, pick: "one" }], {
+        country: ["NO"],
+      }),
+    ).toBeUndefined();
+  });
+
   it("fills each declared filter from the shared state and keeps the rest of the address", () => {
     expect(
       arrivalSearch({ metric_search: "net" }, declared, {

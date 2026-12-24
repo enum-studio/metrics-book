@@ -34,6 +34,8 @@ import {
 } from "../page-read";
 import {
   pairSteps,
+  filtersFor,
+  metricKey,
   sparkRanges,
   type PageFilters,
   type Range,
@@ -132,7 +134,13 @@ function seriesData(answer: QueryAnswer | null) {
 
 const scope = (filters: PageFilters, parameter: Parameter) => ({
   input: scopedInput(filters.input, parameter),
-  key: [filters.range, filters.comparison, filters.input, parameter],
+  key: [
+    filters.range,
+    filters.comparison,
+    filters.whole,
+    filters.input,
+    parameter,
+  ],
 });
 
 /**
@@ -159,7 +167,7 @@ const fromPart = (
  */
 export const tileQuery = (
   ref: MetricRef,
-  filters: PageFilters,
+  page: PageFilters,
   parameter: Parameter,
   sparkline: boolean,
   descriptor?: PageMetricRead,
@@ -167,8 +175,9 @@ export const tileQuery = (
   deferComparisonSpark = false,
   /** The block reads without the page's period (`period: false`). */
   undated = false,
-) =>
-  queryOptions({
+) => {
+  const filters = filtersFor(page, [metricKey(ref)]);
+  return queryOptions({
     ...readKeyed(
       [
         "pages",
@@ -230,25 +239,29 @@ export const tileQuery = (
           : fromPart(client, signal, source, part, date).then(seriesData);
       // A period that is over draws the weeks it holds whole (`sparkRanges`).
       const weeks = sparkRanges(filters);
-      const [value, comparison, spark, previousSpark] = await Promise.all([
-        scalar(filters.range, "current"),
-        filters.comparison === null
-          ? null
-          : scalar(filters.comparison, "comparison"),
-        sparkline ? series(weeks.range, "spark") : null,
-        sparkline && !deferComparisonSpark && weeks.comparison !== null
-          ? series(weeks.comparison, "previous_spark")
-          : null,
-      ]);
+      const [value, comparison, whole, spark, previousSpark] =
+        await Promise.all([
+          scalar(filters.range, "current"),
+          filters.comparison === null
+            ? null
+            : scalar(filters.comparison, "comparison"),
+          filters.whole === undefined ? null : scalar(filters.whole, "whole"),
+          sparkline ? series(weeks.range, "spark") : null,
+          sparkline && !deferComparisonSpark && weeks.comparison !== null
+            ? series(weeks.comparison, "previous_spark")
+            : null,
+        ]);
       const summary: TileSummary = {
         ...display,
         value: value.value,
         comparison: comparison?.value ?? null,
+        ...(whole && { whole: whole.value }),
         ...pairSpark(spark?.points, previousSpark?.points, filters),
       };
       return { ...summary, data: { current: value, comparison, spark } };
     },
   });
+};
 
 /** Read exactly the governed weekly series that the eager page planner would run. */
 export const comparisonSparkQuery = (source: PartSource) => {
@@ -280,6 +293,11 @@ export const comparisonSparkQuery = (source: PartSource) => {
 export type TileSummary = TileDisplay & {
   value: number | null;
   comparison: number | null;
+  /**
+   * The value over the period's complete days, where the shown one holds more
+   * (`PageFilters.whole`). A change is this one's on `comparison` (`changeBase`).
+   */
+  whole?: number | null;
   spark: Point[];
   /** The comparison of each of the spark's weeks (`pairSpark`); none when the page does not compare. */
   previousSpark?: Point[];
@@ -337,6 +355,8 @@ async function scalarReads(
           "invalid_query",
           "unrelated_dimensions",
           "query_sql_too_large",
+          "measures_not_together",
+          "measure_counts_two_ways",
           "forbidden",
         ].includes(error.kind)
       )
@@ -353,7 +373,7 @@ async function scalarReads(
 
 export const tileGroupQuery = (
   refs: readonly MetricRef[],
-  filters: PageFilters,
+  page: PageFilters,
   parameter: Parameter,
   sparkline: boolean,
   viewer: PageViewer,
@@ -366,7 +386,8 @@ export const tileGroupQuery = (
       "pages",
       "tile-group",
       refs,
-      scope(filters, parameter).key,
+      scope(page, parameter).key,
+      page.days?.late,
       sparkline,
       viewer,
       ...(descriptors === undefined ? [] : [descriptors]),
@@ -374,7 +395,7 @@ export const tileGroupQuery = (
     ],
     retry: false,
     queryFn: async ({ client, signal }): Promise<TileRead[]> => {
-      const { input } = scope(filters, parameter);
+      const { input } = scope(page, parameter);
       const definitions = await Promise.all(
         refs.map((ref, index) =>
           Promise.resolve(
@@ -425,7 +446,11 @@ export const tileGroupQuery = (
         const display = tileDefinition(definition.value, ref);
         const date = definition.value.values?.date;
         if (date) {
-          const key = JSON.stringify([ref.dataset, date]);
+          const key = JSON.stringify([
+            ref.dataset,
+            date,
+            filtersFor(page, [metricKey(ref)]).through,
+          ]);
           const group = groups.get(key) ?? [];
           group.push({ index, ref, display, date });
           groups.set(key, group);
@@ -443,6 +468,11 @@ export const tileGroupQuery = (
       });
       await Promise.all(
         [...groups.values()].map(async (tiles) => {
+          // Tiles of one group end on one day: that is what groups them.
+          const filters = filtersFor(
+            page,
+            tiles.slice(0, 1).map(({ ref }) => metricKey(ref)),
+          );
           const series = (range: Range) =>
             Promise.allSettled(
               tiles.map(({ ref, date }) =>
@@ -458,12 +488,15 @@ export const tileGroupQuery = (
               ),
             );
           const weeks = sparkRanges(filters);
-          const [current, comparison, sparks, previousSparks] =
+          const [current, comparison, wholes, sparks, previousSparks] =
             await Promise.all([
               scalarReads(client, signal, tiles, filters.range, input),
               filters.comparison === null
                 ? null
                 : scalarReads(client, signal, tiles, filters.comparison, input),
+              filters.whole === undefined
+                ? null
+                : scalarReads(client, signal, tiles, filters.whole, input),
               sparkline ? series(weeks.range) : null,
               sparkline && weeks.comparison !== null
                 ? series(weeks.comparison)
@@ -473,9 +506,10 @@ export const tileGroupQuery = (
             const value = current[index];
             if (value === undefined) throw new Error("Tile value missing");
             const before = comparison?.[index];
+            const whole = wholes?.[index];
             const spark = sparks?.[index];
             const previousSpark = previousSparks?.[index];
-            const rejected = [value, before, spark, previousSpark].find(
+            const rejected = [value, before, whole, spark, previousSpark].find(
               (result) => result?.status === "rejected",
             );
             if (rejected?.status === "rejected") {
@@ -491,6 +525,7 @@ export const tileGroupQuery = (
                 value: value.status === "fulfilled" ? value.value : null,
                 comparison:
                   before?.status === "fulfilled" ? before.value : null,
+                ...(whole?.status === "fulfilled" && { whole: whole.value }),
                 ...pairSpark(
                   spark?.status === "fulfilled" ? spark.value.points : [],
                   previousSpark?.status === "fulfilled"

@@ -99,6 +99,7 @@ export function createOpsMetrics({
   eventLoop,
   warehouse,
   anfraDown,
+  anfraOutOfMemory,
 }: {
   pool: Pool;
   act: OpsAction;
@@ -108,6 +109,8 @@ export function createOpsMetrics({
   warehouse?: ResourceWarehouse;
   /** How many anfra processes do not answer; nothing while unknown. */
   anfraDown?: () => number | undefined;
+  /** Queries anfra had no memory for, since the api started. */
+  anfraOutOfMemory?: () => { retried: number; refused: number };
 }): OpsMetrics {
   const observer = createAuthFailureObserver();
   const accounts = [...access.serviceAccounts.values()].toSorted(
@@ -247,6 +250,10 @@ export function createOpsMetrics({
         for (const { route, count } of observer.snapshot())
           sample("auth_failures_total", count, { route });
         sample("anfra_processes_down", anfraDown?.() ?? null);
+        for (const [outcome, count] of Object.entries(
+          anfraOutOfMemory?.() ?? {},
+        ))
+          sample("anfra_out_of_memory_total", count, { outcome });
         const delay = eventLoop.last();
         if (delay !== undefined) {
           sample("event_loop_delay_ms", delay.p99Ms, { quantile: "0.99" });

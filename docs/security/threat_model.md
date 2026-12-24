@@ -419,6 +419,9 @@ file and grants no read or write operation.
   inventory at `GET /api/v1/catalog/syncs` returns a bounded projection of
   the current build's declarations after the existing ops list authorizes
   live syncs, and the caller must be able to describe every listed dataset.
+  Everyone who sees a source sees whether it is a one-time copy, and the day it
+  was copied, as `pipeline.yml` declares it (`one_time_copy`). That needs no
+  right to read load history.
   Anonymous callers can see projected inert sample definitions for allowed
   datasets only. Neither response reads source code, credentials, destination
   URLs, or warehouse rows.
@@ -441,8 +444,8 @@ file and grants no read or write operation.
   generation, or the last recorded before it. Reading timestamps requires describe and query on every
   dataset reached by a node and an explicit unscoped dataset in the baked and
   published catalogs. A walk stops at withheld nodes and omits their labels
-  and timestamps. No refresh facts are included with delegated export or
-  preview credentials. After a newer publish that no catalog job has recorded,
+  and timestamps. A delegated export or preview credential gets no refresh
+  facts here, only the `days` described below. After a newer publish that no catalog job has recorded,
   the last recorded dates are still answered; they can only be older than what
   is served. After a rollback to a run older than the recorded one, with any
   rollback between the recorded run's publish and the served one's, or with no
@@ -455,6 +458,23 @@ file and grants no read or write operation.
   learn that a metric they may see reads a live table they may not, or one the
   catalog hides. Without it, a period looked complete while a source they could
   not see had stopped. Test: `catalog_security_test.ts`.
+- A second walk looks past withheld nodes (`liveInputDays`): it finds, for every
+  metric, when the raw tables behind it were last read, so that two readers of one
+  metric get the same change. Page and shell answers, the page read's last line,
+  the exports and the previews carry its result as `days`: the project's date, the day
+  most metrics share, and `late`, one calendar day for each metric with a source behind
+  it. The shared day is the commonest over every metric, also hidden ones and those of
+  datasets the caller may not see. Metric values, goals, bridge and drivers send no
+  `days`, but the periods they answer end by the same day. A page's numbers run to today and
+  its changes to that day, so a change can be worked out from three values, each decided and
+  masked as the first is. `late` names only metrics of
+  datasets the caller may describe, row-scoped ones included, and does not ask for query
+  as the refresh evidence above does. It names a hidden metric only where the page they
+  may view draws it. An export's renderer gets it for the pinned datasets alone. A drawing script gets the page's day and the days of the metrics its
+  block names, never another's (`drawn-refs.test.ts`). No table, source, count or time of day leaves. A caller
+  can so learn that a metric they may see has some source that was last read on a given
+  day. The days are read after the page's own decision, and an export keeps those of
+  the request that made it. Test: `data-days_security_test.ts`.
 
 - `GET /api/v1/shell` and `GET /api/v1/pages/{path}` authenticate for the API
   resource before validating input, send `Cache-Control: no-store`, and are
@@ -909,8 +929,8 @@ file and grants no read or write operation.
   page export's row conditions when the principal is a page export. Metric
   names and dates in the AQL come from the catalog, and `from`, `to`,
   `compare_from` and `compare_to` are ISO dates at most 3,660 days apart;
-  without dates the routes read a guide's last 90 days against the same days a
-  year before. A bridge walks at most 6 levels and draws at most 40 lines in
+  without dates the routes read a guide's 90 days to the metric's last complete
+  day against the same days a year before. A bridge walks at most 6 levels and draws at most 40 lines in
   all, the asked metric's own terms included; an answer the cap cut says
   `truncated: true`. Drivers read at most 12 influences. The anonymous caller
   reaches both routes. The request takes one query token from the demo
@@ -936,7 +956,8 @@ file and grants no read or write operation.
   `anonymous_security_test.ts` and `spa_security_test.ts`.
 - Book and area answers carry `value`, `comparison` and `change` for the
   metrics they list (Metrics Book guides, 30 November 2026), over the
-  answer's `period`: the last 90 days against the same days a year before.
+  answer's `period`: the 90 days to the last complete day of the slowest of them,
+  against the same days a year before.
   Only metrics the caller's `catalogTree` holds are listed, so a hidden
   metric is never read or named. The listed metrics are grouped by dataset
   and values date. Each group is one query service read per range, every
@@ -1671,7 +1692,8 @@ file and grants no read or write operation.
   and from every other caller's own `query` bucket. The receipt then covers
   that principal's queries in that request without a further token, and
   another principal's query on it pays its own `query` bucket.
-  `services/page-read.ts` runs at most 40 (`MAX_PAGE_QUERIES`), a batch per
+  `services/page-read.ts` runs at most 40 (`MAX_PAGE_QUERIES`), or 120 where figures that cannot
+  share a query are split (`MAX_SPLIT_QUERIES`), a batch per
   dataset, and for a browser session's read it also runs an alerts block's
   value queries on its receipt (`AlertRead.query`). So a caller outside a browser session pays one limiter token for each distinct dataset a page read plans: a page read pays every planned dataset's batch as it starts, and a dataset's queries wait for its payment and are refused with it. A person reading through a browser session
   (`via: "browser"` with a session credential, an impersonated read included,
@@ -1917,8 +1939,17 @@ file and grants no read or write operation.
   them, because a revocation names a person, a client and a session. Signing out
   of that browser session ends it at once too. Issuing locks the person,
   then the session, then the code, the order a sign-out takes, so neither can make
-  Postgres give the other up. What it made outlives it: an API key for at most
-  90 days, a signing key until it is revoked. The approval page says that too.
+  Postgres give the other up. What it made outlives its hour: an API key for at
+  most 90 days, a signing key until its account's `max_key_age_days` or until it
+  is revoked, and an unused set-password link for the rest of its 24 hours. The
+  approval page says that too. Revoking the grant ends its unused links
+  (`password_link_live`), and so do Sign out everywhere, a new password and a
+  suspension of the person who made them; lifting the suspension brings none
+  back. None works while that person holds no role. One who only lost the admin
+  role keeps the links they made. The keys stay until somebody revokes
+  them. An ordinary sign-out, or ending one browser session, ends no link. After
+  the hour the grant is not listed: Sign out everywhere or a newer link for the
+  address ends its links then. Tests: `password_security_test`.
 - The shipped CLI selects an origin before credentials: leaf `--url`, then
   `MB_URL`, then the saved active origin. Credential precedence is `MB_API_KEY`,
   then `MB_CLIENT_ID` with `MB_PRIVATE_KEY_FILE`, then that origin's device login.
@@ -4228,7 +4259,15 @@ string must close on its own line, and a `limit:` must be the only one and a
 plain number, so that the scan and anfra read the same text
 (`apps/api/src/semantic/aql-text.ts`). For every caller a filter's value holds
 no U+2028 or U+2029, and no `(`, quote or `//` after a `)` unless its field is
-declared as text, so that a value stays a value. `matches`, regular expressions,
+declared as text, so that a value stays a value. For a reader without a row rule
+the api itself writes one kind of filter value into AQL: `is` with one value on
+a field declared as text goes to anfra as the condition `field == 'value'`
+(`apps/api/src/semantic/one-value-filter.ts`). `aqlLiteral` escapes the quote,
+the backslash, `$` and line ends, and a value with any other control character
+stays a filter. The checks before anfra read the filter as it was asked, and the
+proofs on the compiled SQL read what anfra was sent
+(`one-value-filter_security_test.ts`, `query-one-value-filter_security_test.ts`).
+`matches`, regular expressions,
 arithmetic, casts, comments and every other function or operator word are
 refused with
 `403 row_scoped_expression` after Cerbos and before anfra, audited
@@ -4301,10 +4340,11 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   resolved. The address comes only from that resolver, never from a request;
   the allowlist, admission, Cerbos and audit run before an address is chosen.
   A target names a replica only from that answer; any other falls back to
-  one of its addresses. A call goes to a second replica only when the first
-  refused the connection (ECONNREFUSED before any answer), so it read no
-  byte, and only once; no warehouse ran it, so the retry budget below does
-  not count it. A dropped connection, a broken answer or any failure after
+  one of its addresses. A call goes to a second replica in two cases, and only
+  once. The first refused the connection (ECONNREFUSED before any answer), so
+  it read no byte; no warehouse ran it, so the retry budget below does not
+  count it. Or the first answered that the query ended for lack of memory, as
+  described below, which the budget counts. A dropped connection, a broken answer or any failure after
   anfra may have read the call is never sent again by this path, and a call
   meant for one replica (its health check, its dataset load after a
   restart) is never moved (`anfra-processes_security_test.ts`).
@@ -4313,11 +4353,17 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or
   503 `sidecar_unavailable` (other codes, and a 500 whose visible message is
-  anfra's "Relationship not found", are not resent), with the
+  anfra's "Relationship not found", are not resent), or after a 422
+  `query_failed` whose message starts with DuckDB's own out-of-memory error and names no full
+  scratch disk, with the
   byte-identical admitted body inside the same deadline and, for a query, the
-  same query slot. A streamed query can also be resent for either code in a
+  same query slot. A streamed query can also be resent for any of these in a
   failed end event before any rows are collected or rows or columns reach the
   caller, never after. HTTP and stream failures share the one retry.
+  After an out-of-memory answer the second attempt goes to another replica, never
+  the same one, so a stack with one replica and a call meant for one get none. The
+  first has answered that its query ended, so none runs twice at once
+  (`docs/decisions/anfra.md`, "The exception for a full memory").
   Evidence: on 24 November 2026 the Linux VM scale 1 Postgres previews failed
   1 of 2 runs with HTTP 200 and a sidecar reset in the stream end event before
   compilation, columns or rows.
@@ -4416,8 +4462,9 @@ SQL for the same request. What replaces anfra's second compile as the control:
   compile digest, UTC day, data source, columns and SQL. It is checked in
   constant time before any row enters memory: the boot's read-back, a read on a
   miss and the compile ahead's look-up. A wrong or missing MAC is a miss: the
-  row is deleted and logged without its SQL. Only a compile this process made
-  is ever given one. Without a masking key no row is read back.
+  row is deleted and logged without its SQL. The delete takes only the row
+  version that was refused, never one written since under the same MAC. Only a
+  compile this process made is ever given one. Without a masking key no row is read back.
 - **Masking needs the compile's columns.** A SQL run's header names columns
   and types only, so the compile's own columns travel with the SQL, under the
   MAC. Their names must equal the plan's outputs before it is sent, and the
@@ -4837,7 +4884,7 @@ from runtime resolution to the merge.
   shared the same way: a catalog sync during the read that newly marks a
   dataset row scoped, or changes its digest, refuses the read's later queries
   only at the next read, for at most the read's remaining queries (40 for a
-  page, 120 for goals), as the gap between a publish and its catalog sync
+  page, 120 for a page whose figures are split and for goals), as the gap between a publish and its catalog sync
   already allowed for every query.
   Keying these caches on the semantic source digest closes both.
 - **A query masks by the policies its digest covers, 13 December 2026.** The
@@ -5648,7 +5695,8 @@ the route in `apps/api/src/rest/pages.ts`.
   ignored; period and comparison come from fixed lists and become computed
   dates. Dimension filter values and the entity value reach the query only as
   structured `input` filters, never as AQL text, the same input a block's own
-  `POST /query` sends. The AQL is built by the builders the browser uses
+  `POST /query` sends. The query service alone turns one kind of them into an
+  escaped condition for anfra (B3, `one-value-filter.ts`). The AQL is built by the builders the browser uses
   (`packages/charts/src/page-queries.ts`) from the page's blocks and the
   catalog's dates. The planner may leave a table out using the reader's own
   `record_types` from `getPage`, and never adds an ask from them; the
@@ -5687,7 +5735,14 @@ the route in `apps/api/src/rest/pages.ts`.
   later counts them as a whole read merges them. An export counts the same,
   with one exception. A waterfall over days the export's pinned periods do not
   cover reads each of its periods in a query of its own, so that export can be
-  refused where the page opens.
+  refused where the page opens. Figures that anfra would answer wrong beside
+  each other are read in queries of their own ("Measures one query would
+  answer wrong" in B3). Neither those nor the
+  queries over the complete days of a running period (`readsCompleteDays`)
+  count toward the 40, since a reader's period adds the latter; the full plan holds at most
+  120 (`MAX_SPLIT_QUERIES`) and is refused past it. Only the page's files in git,
+  the period a reader picks and a source that is behind decide how many there are. The 40
+  count the page as it is with every source on time.
   Each one it asks for later is a query request of its own. The read pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
   dataset and each further dataset draws one more, as a goals read does. A
@@ -6361,6 +6416,42 @@ caller can already read, so the counts reveal no more than that such a rule
 is declared and its primary dataset visible.
 Tests: `page-read_security_test.ts` ("an alerts block").
 
+#### Measures one query would answer wrong, 23 December 2026
+
+The api refuses a query whose measures count the same thing by different joins
+(`measures_not_together`, `measure_counts_two_ways`), since anfra answers such a
+query wrong (`docs/decisions/semantic.md`). It is a check for right numbers, not
+a permission: it grants nothing, and the row-plan, masking and function proofs
+still run on anfra's compiled SQL for every query it lets through or splits.
+
+- **Order.** It runs after Cerbos and the first audit row, and before anfra. Who
+  may not query the dataset gets the same answer as before.
+- **Work.** It reads text a caller writes, on the event loop. One query may take
+  500,000 steps (`WorkBudget`) and nest 400 brackets. A text is charged by its
+  length before it is scanned, and a definition is scanned once per query. A word
+  over 200 characters is not read. What is kept for each set of filters and joins
+  is found by numbers, not by the caller's words, since a map takes as long as
+  its keys are. Past a limit the
+  check gives up, and the query runs with `warnings_not_checked`. Tests count
+  steps and the characters scanned and used as keys, not time
+  (`shared-lists.test.ts`).
+- **What a refusal says.** The caller's own measures, cut at 2,000 characters. It
+  names no join, no model from a definition and no row rule. Its message calls a
+  metric by its label, except a hidden one. The dataset's description gives the
+  same label to who may read it.
+- **Residual.** Two measures that run together for one reader and are refused for
+  another show that a row rule applies, and trying more pairs narrows down the
+  model it is on. No rule value and no row shows.
+  `row_scoped_expression` already says that a rule applies.
+- **A failed lookup.** A page whose lookup fails or takes over 5 s keeps the figures
+  together, and the query service checks each query again. If only the joins are
+  still unread by then, a figure that switches a join gets a query of its own.
+  Where the dataset's definitions cannot be read, each figure does, up to the
+  120. A query that is checked while they are unreadable, a direct one too, runs
+  without the check, and a wrong number can show. The lookup reads
+  definitions and joins, never rows, and runs before the read's token clears, as
+  the rest of the plan does.
+
 ### B4: jobs, serve_init and Postgres (`data`)
 
 Record number precision is enforced by the database's existing field validator.
@@ -6943,17 +7034,22 @@ DuckDB external access is not a sandbox against a malicious catalog.
   Its crontab requests use that Unix socket without a database credential.
   The worker passes its configured schedule names plus `expire_query_results`
   to four handlers. A message has at most 256 bytes and a 100 ms read deadline.
-  Only those names are admitted, with empty arguments and a fixed author.
+  Only those names are admitted, with a fixed author. An entry of `stack.yml`
+  that names its `sources` is asked for as the job and the entry's number, such
+  as `load:2`, and the worker adds the sources it read from `stack.yml` itself:
+  no argument crosses the socket. Every other name has empty arguments.
   A transaction advisory lock serializes each job's admission across handlers
   and workers; chain ticks coalesce against any pending chain through the
   database's partial unique index. For other jobs an untaken socket request
-  refuses another only while it is younger than the job's `max_wait_seconds`.
+  for the same sources refuses another only while it is younger than the
+  entry's `max_wait_seconds`.
   Stale rows for those jobs remain queued for recorded skips and do not
   suppress fresh ticks. When
   `max_wait_seconds` equals the cron period, jitter can make a fresh tick look
   stale, which costs one lost tick and a gap of about 30 s, and never a double
   run. This bounds
-  fresh pending rows, not requests per minute when the worker takes them
+  fresh pending rows, one for each job and list of sources in `stack.yml`, not
+  requests per minute when the worker takes them
   quickly. A trusted uid 1001 caller can request a configured catalog job and
   spend embedding money; project steps cannot reach the socket.
   Database connections and statements have 2-second bounds. Clients retry a
@@ -10973,7 +11069,7 @@ every way of naming a hidden object.
 | B1: a declared app's own site is compromised                                                                            | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, Access, usage report) and the stack's operations, until the grant ends                                                                                                                                                                                                                                                                                                                                                                                                                                          | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, the app's own sign-out ends it at the revocation endpoint, and removing the app from `access/apps.yml` ends every grant at the next deploy; a token with `profile` adds only the person's own `/me`, and the person's own lists and every personal write stay with their own browser session or the CLI; a reviewed pull request is the only way to declare an app or an origin |
 | B1: password sign-in turned off leaves its sessions                                                                     | removing `password` from `sign_in.providers` hides the form and the link page only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | password people's sessions and OAuth grants last until they expire; the operator removes their assignments to end them at once (`docs/decisions/password_sign_in.md`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | B1: an office behind one address shares the per-client limit                                                            | Better Auth counts 5 sign-ins a minute per client address, and its refusals reach no audit row, being answered before the plugin runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | a sixth attempt in the minute waits a minute; the plugin's refusals, per-address counts included, are audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| B1: a set-password link is a bearer secret in a URL                                                                     | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 24 hours, single use, revoked by a newer link; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one; it sets nothing once the person's password assignment is gone; a restore brings back no link and no password, so every password person needs a new one                                                                                                                                                                                                                                                                                                                     |
+| B1: a set-password link is a bearer secret in a URL                                                                     | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 24 hours, single use, revoked by a newer link, ended with the grant it was made with; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one; it sets nothing once the person's password assignment is gone; a restore brings back no link and no password, so every password person needs a new one                                                                                                                                                                                                                                                                                                                     |
 | B1: a guesser holds a password person's address                                                                         | five failures from any clients hold the address for every client without a known device, the right password included, doubling to 15 minutes and renewed while guessing goes on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | the person's known devices (a browser that signed in with the address or set its password in the last 30 days) are counted alone, so guessers never hold them; a person held on a new device asks for a new link, and setting the password makes that device known; existing sessions are unaffected; on a shared browser, setting a password drops the cookie's entries for other addresses until their next sign-in                                                                                                                                                                                                                                                                                                             |
 | B1: a stolen known-device cookie                                                                                        | the cookie is HttpOnly and on `/sign-in` alone, so taking it needs the browser or its profile                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | it signs no one in; it adds the device's count at one address to the address's (5, then the backoff, from any networks), at most twice the guesses, and lets its holder slow that one device; it lapses after 30 days or when `AUTH_SECRET` changes; a new link gives the person a device the holder lacks                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | B1: scrypt costs memory and time per attempt                                                                            | each sign-in and each password set hashes with about 32 MiB, unknown addresses included                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | the per-client limit allows 5 a minute on each route; scrypt's cost barely grows with the input, whose length the 1 MiB body limit and the forms' 4096-character field limit bound; a new password is at most 128 characters, and sign-in hashes a longer one only to answer like a wrong one                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -10990,7 +11086,7 @@ every way of naming a hidden object.
 | Owner deliberately opens their own data                                                                                 | a stock Dockerfile build argument, an anonymous-file mount, a compose volume override, a changed mb or a custom Dockerfile can bypass the check                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | every route requires the explicit flag; the check guards mistakes, not the owner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Public demo exposes old warehouse rows                                                                                  | the file checks and template labels do not inspect warehouse contents; converting a real project in place can retain rows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | deploy the demo with a fresh volume; the file check prevents mistakes and does not inspect rows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | B1: a flood of anonymous requests refuses sign-ins and token requests with 503 while it lasts                           | every request of Better Auth's counted routes writes a count on the count pool, which a flood fills; anonymous preview refusals also use that count pool and reach the audit pool and table up to 60 rows per trusted address and 300 across all addresses per rolling minute; junk credentials are unverified and get the same bounds; the counts then wait out their deadline and are refused, and nobody is let through uncounted                                                                                                                                                                                                                                                           | the count pool is not the one that checks tokens, so a token already issued keeps working until the flood saturates the api process itself; each refused count costs one deadlined statement; no proxy rate limit is configured today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| B1: one person's browser session reads up to 240 pages a minute                                                         | a person clicking through pages with the next page prefetched must not be refused; each page read is capped at 40 queries and 40 alert queries before any runs, and every query is decided by Cerbos and audited, so a scripted session (its own cookie or a stolen one) can ask up to 19,200 queries a minute where the per-batch count allowed 2,400, and write two `audit_event` rows for each, cached answers included                                                                                                                                                                                                                                                                     | query admission shares the anfra lanes fairly between readers, so other people keep their share, but the session's interactive lane can delay agent and background work; anfra and the warehouse cap what runs at once; a goals read still pays by batch; the bucket is the person's own, so a session that hits it refuses only itself                                                                                                                                                                                                                                                                                                                                                                                           |
+| B1: one person's browser session reads up to 240 pages a minute                                                         | a person clicking through pages with the next page prefetched must not be refused; each page read is capped at 40 queries, or 120 where figures that cannot share one are split, and 40 alert queries before any runs, and every query is decided by Cerbos and audited, so a scripted session (its own cookie or a stolen one) can ask up to 19,200 queries a minute, or 38,400 on a page split to its bound, where the per-batch count allowed 2,400, and write two `audit_event` rows for each, cached answers included                                                                                                                                                                                                                                                                     | query admission shares the anfra lanes fairly between readers, so other people keep their share, but the session's interactive lane can delay agent and background work; anfra and the warehouse cap what runs at once; a goals read still pays by batch; the bucket is the person's own, so a session that hits it refuses only itself                                                                                                                                                                                                                                                                                                                                                                                           |
 | B1: Better Auth's metadata and key set are served without a limit                                                       | `/.well-known/**` and `/jwks` are public documents that every client fetches, so they are not counted                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `/jwks` writes nothing (the signing key exists before the api listens); each request is one read on the main pool                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B1: every SPA asset request reads the session                                                                           | each `/assets/:name` request checks the session and its person, like a screen, so no file of the app reaches someone signed out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | one session read on the main pool per asset; a signed-in browser keeps an asset a year (`private, immutable`, hashed names), so it asks again only after a deploy                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | A CLI sign-in ends with the browser session that approved it                                                            | its tokens carry that session's `sid`, so the facts a sign-in proved are never more than a day old                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | at most 24 h; `mb login` again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -12522,10 +12618,16 @@ all bindings and consumes the grant once before returning the sending row.
 An expired take marks the send failed with `grant_expired`. Taking a person's
 send also reads their access as it is then: when they are suspended, gone, or no
 longer hold a role they queued it with, it ends as `access_changed` and nothing
-is sent. Row attributes are not compared, so a send that waits when only those
-change may still leave within its ten minutes. A service account's
-waiting sends are not checked again, and revoking a key, a session or a connector
-ends none that wait: they leave or expire within ten minutes. Removing the
+is sent. The same happens when their row attributes are not the ones they asked
+with, when they signed out everywhere or set a new password since, or when the
+sign-in of `mb` they asked with was revoked. A service account's send ends so
+when the key it asked with, an API key or a signing key, was revoked. The queue
+keeps the request's time, the attributes and the key's id in `action_send_grant`
+for this. Three things are not compared: a row rule or a role that a deploy
+changed in the definitions, the row's own values, and an ordinary sign-out or one
+ended browser session, which stops no send. Such a send leaves or expires within
+its ten minutes. A send that waited through the upgrade that brought this ends as
+`access_changed`. Removing the
 action's connection binding ends them. Finishing accepts
 only done or a failure from the closed reason list, and only once after take.
 

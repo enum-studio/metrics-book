@@ -208,6 +208,11 @@ export async function endGrant(
  * Ends everything a person holds: every client's grant, as a revoke ends one,
  * then every browser session. Sign-out everywhere and a password set from an
  * admin's link both run it inside their own transaction.
+ *
+ * The row with no client comes last. It ends what no session or token holds:
+ * the unused set-password links the person made and the sends they have
+ * waiting. Deleting a session waits for a link being made with it, so the row
+ * is always later than that link.
  */
 export async function endEverything(
   db: PoolClient,
@@ -222,6 +227,9 @@ export async function endEverything(
   for (const row of rows)
     await endGrant(db, { userId, clientId: row.client_id, sessionId: null });
   await db.query("delete from session where user_id = $1", [userId]);
+  await db.query("insert into oauth_revocation (user_id) values ($1)", [
+    userId,
+  ]);
 }
 
 /**

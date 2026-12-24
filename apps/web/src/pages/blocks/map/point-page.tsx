@@ -3,10 +3,12 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { useMemo } from "react";
 import { Loading } from "../../../shell/states";
+import { readable } from "../../../shell/text";
 import { useShownTheme } from "../../../shell/theme";
 import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { PinnedBlock } from "../../content";
 import { pageQuery } from "../../data";
+import { openFilters } from "../../filters";
 import { PageReadContext, pageReadQuery } from "../../page-read";
 import { usePageFilters } from "../../use-filters";
 import { usePageViewer } from "../../viewer";
@@ -31,6 +33,8 @@ export default function PointPage({ path }: { path: string }) {
     );
   }, [address, shown]);
   const filters = usePageFilters(search, shown);
+  // The page waits for a choice here as on its own screen, where it is made.
+  const [open] = openFilters(page.data?.filter_definitions ?? [], search);
   const read = pageReadQuery(path, search, null, viewer ?? null);
   useQuery({
     ...read,
@@ -38,7 +42,8 @@ export default function PointPage({ path }: { path: string }) {
     ...(!(
       page.data !== undefined &&
       filters !== undefined &&
-      viewer !== undefined
+      viewer !== undefined &&
+      open === undefined
     ) && { enabled: false }),
   });
   return (
@@ -56,6 +61,13 @@ export default function PointPage({ path }: { path: string }) {
         <BlockFailure error={page.error} />
       ) : page.data === undefined || filters === undefined ? (
         <Loading what="the page" />
+      ) : open !== undefined ? (
+        <p className="text-ink-secondary">
+          This page {open.needed === undefined ? "shows one" : "needs a"}{" "}
+          {readable(open.name).toLowerCase()}
+          {open.needed === undefined && " at a time"}. Open the full page to
+          choose.
+        </p>
       ) : (
         <PageReadContext.Provider value={read}>
           {page.data.sections.map((section, at) => (

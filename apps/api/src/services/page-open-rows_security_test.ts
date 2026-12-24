@@ -146,6 +146,7 @@ async function read(
     records: {},
   } as unknown as Parameters<typeof createPageMarkdown>[0];
   const answer = {
+    days: { today: "2026-11-25", through: "2026-11-24" },
     path: "sales/overview",
     title: "Sales",
     family: null,

@@ -79,6 +79,11 @@ Its `comparison` says what the trend compared with, `start`, `end` and `name`,
 or null. Name the comparison from it, not from `filters.compare`: a trend by
 month compares with a year earlier whatever the page compares. To draw the
 period's totals, draw `kpi_tiles`: their `value` and `comparison` follow the page.
+Work a change out from `whole ?? value`: `whole` is there while `value` holds today,
+which is not over, and covers the days `comparison` is of. A statement's data has
+`whole` beside `current`, and a map's a third answer after the comparison. A
+trend's last point can hold today while its comparison stops a day earlier: show
+no change for a step with a day after `filters.through`.
 A record from `mb.records` or `mb.recordList` names its writer in `author_name`,
 which is null where there is no name to give and is never an address; draw it
 with `textContent`.

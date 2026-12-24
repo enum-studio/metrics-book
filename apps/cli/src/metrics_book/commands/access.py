@@ -455,7 +455,9 @@ def password_link(
     must have an active assignment or a pending invitation for provider
     password. The link works once, lives 24 hours and revokes the address's
     earlier links; setting a password with it ends the person's sessions, so
-    the same command resets a forgotten password. Nothing is emailed: the link
+    the same command resets a forgotten password. It outlasts the grant's hour,
+    and ends unused when the grant is revoked or its maker signs out
+    everywhere. Nothing is emailed: the link
     is printed here once and never stored or logged. Give it to the person
     yourself. Agents run this only when a person tells them to.
 

@@ -350,18 +350,18 @@ it("prints ordinary PDFs without controls, keeping the table's order, page size 
   expect(
     document.querySelector(".print-table tbody a")?.getAttribute("href"),
   ).toContain("/pages/example/2026-11-02");
-  expect(document.querySelector(".print-table + p")?.textContent).toBe(
-    "Rows 1–2 of 3",
-  );
+  expect(
+    document.querySelector("div:has(> .print-table) + p")?.textContent,
+  ).toBe("Rows 1–2 of 3");
   expect(text()).not.toMatch(/Search rows|All \(3\)/);
   expect(document.querySelector("[data-download]")).toBeNull();
   expect(document.querySelector(".print-table thead button")).toBeNull();
   close();
   await openAt("/pages/sales/overview?export=pdf&table.0.0.page=1", seedPaged);
   expect(document.querySelectorAll(".print-table tbody tr")).toHaveLength(1);
-  expect(document.querySelector(".print-table + p")?.textContent).toBe(
-    "Rows 3–3 of 3",
-  );
+  expect(
+    document.querySelector("div:has(> .print-table) + p")?.textContent,
+  ).toBe("Rows 3–3 of 3");
   close();
   await openAt(
     "/pages/sales/overview",
@@ -383,9 +383,9 @@ it("keeps the row count when an ordinary PDF table fits on one page", async () =
     seed(page({ title: "Days", blocks: [{ table: DAYS }] })),
   );
   expect(document.querySelectorAll(".print-table tbody tr")).toHaveLength(3);
-  expect(document.querySelector(".print-table + p")?.textContent).toBe(
-    "3 rows",
-  );
+  expect(
+    document.querySelector("div:has(> .print-table) + p")?.textContent,
+  ).toBe("3 rows");
 });
 
 it("puts the brand's footer in the page margin, written as one CSS string", async () => {

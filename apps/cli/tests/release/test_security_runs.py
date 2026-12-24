@@ -167,8 +167,15 @@ def test_a_run_of_another_commit_does_not_count(tmp_path):
     ]
 
 
-def test_a_log_that_names_no_security_test_is_reported(tmp_path):
-    folder = proof(tmp_path / "one", ["2 checks: 2 passed"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "2 checks: 2 passed",
+        "[gw0] [ 50%] PASSED stack/runner/tests/test_lock.py::test_a ",
+    ],
+)
+def test_a_log_that_names_no_security_test_is_reported(tmp_path, line):
+    folder = proof(tmp_path / "one", [line])
     value = refused(Git(RUNNER_CHANGE), [folder])
     assert value["ignored_results"][0]["reason"] == "its log names no security test"
 
@@ -217,6 +224,86 @@ def test_version_lines_alone_need_no_area_and_a_real_change_does():
 def test_a_file_that_belongs_to_no_area_needs_every_security_file():
     value = refused(Git({"uv.lock": '+name = "x"\n'}), [])
     assert value["required"] == FILES
+
+
+PLAIN = "stack/runner/tests/jobs/rollback_test.py"
+GATED = "stack/e2e/test_gated.py"
+UNBUILT = "apps/site/src/pages/test_ask.py"
+SITE_PAGE = "apps/site/src/pages/test_links.py"
+HELPER = "stack/runner/src/runner/restore_test.py"
+
+
+def ids_in(*paths: str) -> str:
+    return "".join(f"{p}::test_one[duckdb]\n{p}::test_two\n" for p in paths)
+
+
+@pytest.fixture
+def repository(tmp_path):
+    """Five test files and a module that only has a test's name.
+
+    pytest leaves GATED out of its area, and cannot import UNBUILT."""
+    for path in (GATED, UNBUILT, HELPER):
+        (tmp_path / path).parent.mkdir(parents=True)
+        text = "def run(): ..." if path == HELPER else "def test_one(): ..."
+        (tmp_path / path).write_text(text + "\n")
+
+    def run(argv, cwd, *, env=None, stream=False):
+        if argv[0] == "uv":
+            target = argv[-1]
+            if target in ("apps/site", UNBUILT):
+                listing = ids_in(SITE_PAGE) if target == "apps/site" else ""
+                raise subprocess.CalledProcessError(2, argv, output=listing)
+            if target == GATED:
+                return ids_in(GATED)
+            return ids_in(*(p for p in (PLAIN, RUNNER, E2E) if p.startswith(target)))
+        if argv[1] == "rev-parse":
+            return COMMIT + "\n"
+        assert argv[2:] == list(release.PYTEST_PATHSPECS)
+        return "\n".join([PLAIN, RUNNER, E2E, GATED, UNBUILT, SITE_PAGE, HELPER])
+
+    return tmp_path, run
+
+
+def test_pytest_runs_names_what_pytest_finds_and_no_run_passed(repository):
+    root, run = repository
+    folder = proof(root / "one", [passed(RUNNER), one_of_two(E2E)])
+    other = proof(root / "two", [passed(PLAIN)], sha="b" * 40)
+    empty = proof(root / "three", ["2 checks: 2 passed"])
+    result = release.pytest_runs(root, "1.2.3", [folder, other, empty], run=run)
+    assert result["ok"] and (result["found"], result["passed"]) == (5, 1)
+    assert result["not_run"] == sorted([PLAIN, GATED, SITE_PAGE])
+    assert result["partly_run"] == [E2E] and result["failed"] == []
+    assert result["not_collected"] == [UNBUILT]
+    assert result["ignored_results"] == [
+        dict(results=str(other), reason="another commit"),
+        dict(results=str(empty), reason="its log names no test found"),
+    ]
+
+
+@pytest.mark.parametrize("path", [PLAIN, GATED, UNBUILT])
+def test_pytest_runs_keeps_a_failure_although_a_later_run_passed(repository, path):
+    root, run = repository
+    bad = proof(root / "bad", [f"FAILED {path}::test_two - AssertionError"])
+    files = (PLAIN, RUNNER, E2E, GATED, SITE_PAGE)
+    good = proof(root / "good", [passed(p) for p in files])
+    result = release.pytest_runs(root, "1.2.3", [bad, good], run=run)
+    assert result["failed"] == [path]
+    assert result["passed"] == (5 if path == UNBUILT else 4)
+    assert result["not_run"] == []
+
+
+def test_security_runs_stops_when_pytest_cannot_collect(tmp_path):
+    folder = proof(tmp_path / "one", [passed(path) for path in NEEDED])
+    git = Git(RUNNER_CHANGE)
+
+    def broken(argv, cwd, **options):
+        listing = git(argv, cwd, **options)
+        if argv[0] == "uv":
+            raise subprocess.CalledProcessError(2, argv, output=listing)
+        return listing
+
+    with pytest.raises(subprocess.CalledProcessError):
+        release.security_runs(Path("."), "1.2.3", [folder], run=broken)
 
 
 def test_a_repository_with_no_previous_tag_is_refused():

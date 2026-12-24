@@ -18,7 +18,9 @@ pipelines/shopify/
 - `pipelines/<name>/__init__.py` defines `source`. dlt resolves its
   arguments from config and secrets, so in a container they come from
   environment variables named `SOURCES__<NAME>__<ARG>`
-  (`SOURCES__SHOPIFY__ACCESS_TOKEN`).
+  (`SOURCES__SHOPIFY__ACCESS_TOKEN`). `secrets.yml` declares each name, a
+  setting's too: jobs drop a name it does not declare. A setting such as a mode
+  lists its `plain_values` there, or its value counts as a secret.
 - The runner runs it as pipeline `<name>` into dataset `raw_<name>`,
   through the warehouse's dlt destination. Nothing in the package names a
   destination, so the package loads into any warehouse the project picks.
@@ -329,6 +331,13 @@ nobody knows it.
 | yields nothing at all | it asked nobody: no login yet, or a file that has not changed | "No new rows since 8 Dec 2026", once 36 hours have passed |
 | yields nothing, and no row ever came | the source waits for its first load | "Not loaded yet" |
 
+The first two also decide which day a Page's changes end on (`docs/decisions/pages.md`,
+"A change ends on the last complete day"). A resource that asked its source moves that
+day on, with rows or without. One that yields nothing leaves it where it was, so every
+change over its table ends there too. Yield `[]` for a file that you looked at and
+know to be still current, and mark a copy that never changes again as `frozen`. Yield
+nothing when a new file should have come and did not.
+
 So a resource that asks for changes and gets none yields the empty page it got.
 `RESTClient.paginate` does that by itself. A filter the source adds to a resource
 runs first: one that leaves out every row leaves nothing to see.
@@ -499,6 +508,34 @@ section is where the schedule is read. A source's owner is the owner of its
 Known quirks are the facts a newcomer would otherwise learn by breaking
 something: limits, late-arriving records, fields the system fills only
 sometimes.
+
+## Schedules
+
+The chain loads every source and then builds. An entry of `schedules` in
+`stack.yml` can also load some of them more often:
+
+```yaml
+schedules:
+  - job: chain
+    cron: "20 2 * * *"
+    max_wait_seconds: 3600
+  - job: load
+    cron: "5 * * * *"
+    max_wait_seconds: 600
+    sources: [shopify]
+```
+
+- **`load` with `sources`** loads these packages and no other. The rest keep the
+  rows and the load times they had. It does not load the published records, and it
+  builds nothing: the next build reads the new rows.
+- **A job of the project's own** (`jobs/<name>.py`) gets the list as
+  `ctx.args["sources"]`, and decides what it means.
+- **No other core job takes `sources`**, and each name must be a package in
+  `pipelines/`. `mb check` refuses anything else.
+- **By hand:** `mbr run load --args '{"sources": ["shopify"]}'`.
+
+A chain with `skip_load` still needs a whole load that ended well. A later load of some
+sources that failed holds such a chain back until each of them has loaded well again.
 
 ## Tests
 

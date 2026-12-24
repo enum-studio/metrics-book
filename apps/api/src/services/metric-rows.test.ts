@@ -9,6 +9,7 @@ import { type RowsAnswer, rowsInput } from "./metric-rows-shapes.js";
 import type { ResultTally } from "./query-results-store.js";
 import type { LeaveOut, LeftOut } from "./row-sieve.js";
 import type { QueryAnswer, QueryService } from "./query.js";
+import type { ServiceCode } from "./codes.js";
 import { ServiceError } from "./service-error.js";
 
 // The queries a list is made of, and what is said of their answers. What they
@@ -122,7 +123,7 @@ function rowsOf(
     open?: boolean;
     direction?: "one_way" | "two_way";
     /** Whether a count of the rows is refused beside the number. */
-    uncounted?: boolean;
+    uncounted?: boolean | ServiceCode;
     /** Whether the other model's column is a hidden field. */
     unlisted?: boolean;
   } = {},
@@ -160,7 +161,13 @@ function rowsOf(
     ran.push({ aql });
     options?.onMasking?.({ masked, unmasked: [], catalog: "" }, () => []);
     if (uncounted && aql.includes("rows: "))
-      return Promise.reject(new ServiceError(403, "masked_field_use", "No."));
+      return Promise.reject(
+        new ServiceError(
+          403,
+          uncounted === true ? "masked_field_use" : uncounted,
+          "No.",
+        ),
+      );
     if (options?.tally === undefined) return Promise.resolve(answered(figures));
     const next = lists.shift() ?? {};
     if (next instanceof ServiceError) return Promise.reject(next);
@@ -441,8 +448,11 @@ describe("a column of another model", () => {
     expect(ran).toHaveLength(2);
   });
 
-  it("stays and is said to be unchecked where a tag refuses the count", async () => {
-    const { read, ran } = rowsOf({ value: "2" }, { uncounted: true });
+  it.each([
+    ["a tag refuses the count", "masked_field_use"],
+    ["it cannot stand beside the number", "measures_not_together"],
+  ] as const)("stays and is said to be unchecked where %s", async (_, code) => {
+    const { read, ran } = rowsOf({ value: "2" }, { uncounted: code });
     expect(await read("units")).toMatchObject({
       status: "adds_up",
       value: "2",

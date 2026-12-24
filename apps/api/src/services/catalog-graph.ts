@@ -49,6 +49,7 @@ export const GRAPH_STATEMENT = `select
         'freshness_run_id', attrs->'freshness_run_id',
         'transformed_at', attrs->'transformed_at',
         'ingested_at', attrs->'ingested_at',
+        'read_at', attrs->'read_at',
         'freshness_inputs_incomplete', attrs->'freshness_inputs_incomplete',
         'frozen', attrs->'frozen')),
       attrs->'row_scoped', attrs->'aliases'))

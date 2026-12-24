@@ -1828,8 +1828,9 @@ def test_warning_oracle(
     if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse):
         # One observation per candidate and use, refused breakdowns included,
         # so the count follows the template: 10,954 pairs until #694 added
-        # late_delivery_rate, two order fields and the city fields of the map.
-        assert len(every_candidate) == 11255
+        # late_delivery_rate, two order fields and the city fields of the map,
+        # 11,255 until #914 joined the city fields to ecommerce_sales too.
+        assert len(every_candidate) == 11411
         assert sorted(tuple(r[:4]) for r in observations) == sorted(
             (d, m, f, kind)
             for d, m, f in candidates

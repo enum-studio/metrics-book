@@ -60,7 +60,7 @@ export function createRailQueries(deps: {
   );
   if (!declared || !served(deps.shell.ui ?? DEFAULT_UI, "pages"))
     return undefined;
-  return async (principal, requestId, at) => {
+  return async (principal, requestId) => {
     const shell = await deps.pages.getShell(principal, requestId);
     const badges = railBadges(shell);
     if (badges.length === 0) return [];
@@ -81,7 +81,7 @@ export function createRailQueries(deps: {
           throw error;
       }
     return railRequests(shell, (badge) => dates.get(badge) ?? null, {
-      today: new Date(at ?? Date.now()).toISOString().slice(0, 10),
+      ...shell.days,
       weekStarts: deps.weekStarts,
     });
   };
