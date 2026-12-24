@@ -475,7 +475,9 @@ confirm: true
       operation or writes a record has no `fill`.
     - Where the person changes a filled value, the panel says so under the field, from what it
       started as to what stands there, `100 to 120`, with numbers compared as numbers and
-      written unrounded. It says nothing once the value is changed back.
+      written unrounded: as the table writes a column with a number format, and by their
+      digits where that format would round them. It says nothing once the value is changed
+      back.
     - `mb check` and `mb build` refuse, with the fix (`pages.app_action`): an action not in
       `actions`, neither on an app's operation nor with a handler, or one no row can offer
       (`does: create`, `does: read` without `entity`, an app's operation without `entity`);
@@ -578,7 +580,8 @@ secret. This spec adds what trying real integrations showed was missing.
   lists may have. [How it is built](../decisions/connections.md).
 - **The row by its name.** Built. Every dialog that asks for an action says what it is for, the
   name first and the key beside it, so a person can tell that it is what the app's page showed.
-  The panel heads with the name alone and puts the key on the line below.
+  The panel heads with the name alone and puts the key on the line below, after the label of
+  the key's own column (`SKU LT-9482`), or `Number` where the column has none.
   The api reads the name as the person, from the `label:` the project's pages already have for
   those rows, also for an app's operation with an `entity`. The press is bound to it as to the
   row's values, by the same digest. The page that asked is told no name. An object the app made

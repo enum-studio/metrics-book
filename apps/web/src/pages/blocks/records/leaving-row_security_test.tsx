@@ -515,7 +515,7 @@ it("heads the panel with the row's name, its key below, and confirms that name",
   await until(() => {
     expect(title()?.textContent).toBe("Hold · Red mug");
   });
-  expect(under()).toBe("P-1 · Goes to Shop");
+  expect(under()).toBe("Number P-1 · Goes to Shop");
   // Nothing of the row leaves, so nothing says so.
   expect(place()).toBe("");
   await press();
@@ -525,6 +525,27 @@ it("heads the panel with the row's name, its key below, and confirms that name",
     expect(posted).toHaveLength(1);
   });
   expect(posted[0]).toMatchObject({ entity_key: "P-1", row_digest: "one" });
+});
+
+it("says what the key is by the label of its column", async () => {
+  const row = called("Red mug", "one");
+  server({
+    readings: [
+      [
+        200,
+        { ...LIMITS, row: { ...row, name: { ...row.name, key_label: "SKU" } } },
+      ],
+    ],
+  });
+  show(HOLD);
+  await until(() => {
+    expect(title()?.textContent).toBe("Hold · Red mug");
+  });
+  expect(under()).toBe("SKU P-1 · Goes to Shop");
+  // The key stands by itself, so nothing around it can turn it.
+  expect(title()?.parentElement?.querySelector("p bdi")?.textContent).toBe(
+    "P-1",
+  );
 });
 
 it("shows the new name after a rename, and asks again", async () => {
@@ -564,7 +585,7 @@ it("keeps a name that reads as a key apart from the key", async () => {
   await until(() => {
     expect(title()?.textContent).toBe("Hold · P-2 <U+202E>(P-3)");
   });
-  expect(under()).toBe("P-1 · Goes to Shop");
+  expect(under()).toBe("Number P-1 · Goes to Shop");
   expect(title()?.querySelector("bdi")?.textContent).toBe("P-2 <U+202E>(P-3)");
 });
 

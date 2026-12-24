@@ -638,7 +638,8 @@ the 30 seconds that 50 actions may cost.
 - **One dialog for a script's press.** The shell first asked about the action and then, once the api
   refused, about the values or the delete. Two questions in a row teach a person to press without
   reading. It asks the api first now (`GET /api/v1/actions/{name}`, and for a delete a dry run, since
-  only that gives `confirm` for the very values), and the script's call waits. A second dialog means
+  only that gives `confirm` for the very values), and the script's call waits. A press without a key
+  is asked about the same way, since only the api can say that it deletes. A second dialog means
   that something changed. The price is a request before each dialog.
 - **A format never rounds what is confirmed.** A number is written as its dimension's `format` says,
   and by its digits where the format would leave some out.

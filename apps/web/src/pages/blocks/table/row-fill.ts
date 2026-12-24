@@ -29,6 +29,53 @@ const exactNumber = (text: string) => {
   return written !== null && written === decimal(String(Number(text)));
 };
 
+/** The column each field of the action is filled from, by `fill` of its table. */
+function filledFrom(
+  fill: unknown,
+  action: Action,
+  columns: readonly TableColumn[],
+) {
+  const named = inputsOf(inputsOf(fill)[action.name]);
+  return (field: string) =>
+    columns.find(
+      (each) =>
+        (each.kind === "dimension" || each.kind === "metric") &&
+        each.where === undefined &&
+        (each.name === named[field] ||
+          (each.dataset !== undefined &&
+            `${each.dataset}.${each.name}` === named[field])),
+    );
+}
+
+/**
+ * The number format of the column each number field is filled from, where the table
+ * writes that column by one, so the panel writes it the same way.
+ */
+export function fillFormats({
+  fill,
+  action,
+  columns,
+  formats,
+}: {
+  fill: unknown;
+  action: Action;
+  columns: readonly TableColumn[];
+  /** The formats the table writes its columns by, by column name. */
+  formats: Readonly<Record<string, string | null>>;
+}): Readonly<Record<string, string>> {
+  const from = filledFrom(fill, action, columns);
+  return Object.fromEntries(
+    action.fields.flatMap(({ name, type }): [string, string][] => {
+      const column = from(name);
+      const format =
+        type === "number" && column?.kind === "metric"
+          ? formats[column.name]
+          : undefined;
+      return format == null ? [] : [[name, format]];
+    }),
+  );
+}
+
 /**
  * What an action's panel starts with from a row, by `fill` of its table
  * (D5): the text of each field it names a column for, as the row holds it. A
@@ -50,18 +97,10 @@ export function rowFill({
   /** Whether this reader gets the column masked or not at all. */
   hidden: (column: TableColumn) => boolean;
 }): Readonly<Record<string, string>> {
-  const named = inputsOf(inputsOf(fill)[action.name]);
+  const from = filledFrom(fill, action, columns);
   return Object.fromEntries(
     action.fields.flatMap((field): [string, string][] => {
-      const ref = named[field.name];
-      const column = columns.find(
-        (each) =>
-          (each.kind === "dimension" || each.kind === "metric") &&
-          each.where === undefined &&
-          (each.name === ref ||
-            (each.dataset !== undefined &&
-              `${each.dataset}.${each.name}` === ref)),
-      );
+      const column = from(field.name);
       if (column === undefined || hidden(column)) return [];
       const value = row[column.name];
       if (

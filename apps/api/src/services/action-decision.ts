@@ -482,6 +482,20 @@ export function createActionDecision({
         }
         if (found !== null && !("held" in found) && found.columns.length > 0)
           shown = await labelled(found.columns);
+        // Beside a name, what the key is: its own column's label, which the person
+        // already reads the row by. Not in the digest: the row is the same row.
+        if (
+          found !== null &&
+          !("held" in found) &&
+          found.name?.text != null &&
+          keyDimension !== null
+        ) {
+          const { label }: { label?: string } = (
+            await described([keyDimension])
+          )(keyDimension);
+          if (label !== undefined)
+            found = { ...found, name: { ...found.name, key_label: label } };
+        }
       } catch (cause) {
         if (!refuses(cause)) throw new Undecided("row", cause);
       }

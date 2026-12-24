@@ -179,6 +179,18 @@ it("says a changed number whole, and nothing once it is the same number again", 
   expect(changes()).toEqual(["1,234.5678 to empty"]);
 });
 
+it("writes a changed number as the table writes its column, and by its digits where that would round", async () => {
+  await show({
+    answer: table(100, null),
+    more: { formats: { sales: "#,##0.00" } },
+  });
+  await open();
+  await type("amount", "1200");
+  expect(changes()).toEqual(["100.00 to 1,200.00"]);
+  await type("amount", "1200.125");
+  expect(changes()).toEqual(["100.00 to 1,200.125"]);
+});
+
 it("says a changed text, and nothing once it is changed back", async () => {
   await show({ answer: table(30, "Two pallets\r\nby Friday") });
   await open();
