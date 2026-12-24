@@ -196,7 +196,8 @@ test. Nothing is done before its area's check passes.
 
 Two tests run a project on a real BigQuery account. They cost money, so only a
 maintainer runs them, by hand. No check, light set or workflow collects
-`stack/e2e_real`. An agent never runs them and never asks for the key.
+`stack/e2e_real`. An agent runs them only when a maintainer asks for that run, and never
+asks for the key.
 
 Each needs a Google Cloud project used for nothing else, with billing on, and a
 service account with the role in `apps/docs/src/content/docs/deploy/warehouses.md`. The test refuses a

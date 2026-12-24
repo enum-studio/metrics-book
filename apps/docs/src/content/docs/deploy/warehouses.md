@@ -23,7 +23,7 @@ Postgres is the app database. It holds sign-in, the audit log, the catalog index
 
 BigQuery loads your sources and transforms them. The finished marts are copied to DuckDB on your server, and DuckDB serves them. A question is answered on your server, so BigQuery does not bill it.
 
-**Early access:** BigQuery is not yet supported. No recorded run against a real account proves this setup.
+**Early access:** BigQuery is not yet supported. The whole stack has passed once on a real account, with a small example shop on a laptop. It has not been tried on a server or with a large mart.
 
 ```yaml
 warehouse:
@@ -78,9 +78,11 @@ For a large mart, write both settings in the model:
 - **One changed row reads its whole partition again.** So let the model write only rows that are new or changed. A `merge` that writes old rows again, with the same values, makes each of their partitions count as changed.
 - `hour`, `day`, `month` and `year` work, on a `DATE`, `DATETIME` or `TIMESTAMP` column. BigQuery cuts partitions in UTC.
 - A mart is read whole the first time, after `full_refresh`, and when its columns, types, partitioning or sort keys changed. It is also read whole when it changed in more than 500 separate stretches of dates, or when a row dated before 1960 or after 2159 changed.
-- **Leave `persist_docs` off for a large mart.** It makes dbt change the table's description after the build. The copy cannot tell that from a write it has not seen, so it reads the mart whole.
+- **Leave dbt's `persist_docs` and `grants` off for a large mart.** They make dbt change the table's description or its access after the build. The copy cannot tell that from a write it has not seen, so it reads the mart whole, on every run.
 - **Do not end a run with a delete of whole days.** A day that is gone leaves no trace in BigQuery's record, so the copy reads the mart whole. To keep only the last months, delete in a `pre_hook`, before the merge, or set `partition_expiration_days`.
 - `require_partition_filter: true` works on a mart with such a partition. On a mart partitioned any other way the run is refused with `copy.plan_refused`, before BigQuery bills the copy.
+
+Two things look different from a build on `duckdb`. BigQuery's `NUMERIC` keeps nine decimals where the shop template keeps four on DuckDB, so a divided amount can differ in its last decimals. BigQuery stores a null array as an empty one, so the server gets an empty list.
 
 After the copy, each mart must have as many rows on the server as in BigQuery. If a mart that was copied by its partitions has not, the run reads that mart whole, once. It does the same with every mart it would have copied by partitions when BigQuery would read more than those partitions for one of them. The run's list of steps then shows `marts_copy` twice, the first one failed. If the rows still differ, the run is refused with `copy.rows_differ` and the served run stays.
 

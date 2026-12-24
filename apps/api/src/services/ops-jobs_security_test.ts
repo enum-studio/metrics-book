@@ -1372,6 +1372,41 @@ it("polling returns only the fixed rollback uncertainty check", async () => {
   ).toBe("ops_request_failed");
 });
 
+it("a failed benchmark shows its reason only when the warehouse refused it", async () => {
+  const made = await jobs.enqueue(context(admin), "bench", { scale: 0.1 });
+  const refused = {
+    ...report("benchmark"),
+    items: [],
+    checks: [
+      {
+        code: "benchmark_warehouse_bills",
+        field: "warehouse.type",
+        value: "bigquery",
+        rule: "This warehouse bills each query.",
+        passed: false,
+        suggestion: "Run it on a duckdb copy.",
+        evidence: "failed" as const,
+      },
+    ],
+  };
+  const run = await complete(made, "failed", refused);
+  const shown = async (error: string) => {
+    await migrator.query("update run set error=$2 where id=$1", [run, error]);
+    const { result } = await jobs.request(context(admin), made.request_id);
+    return result?.checks.map((check) => check.code);
+  };
+
+  expect(
+    await shown("WarehouseRefusal: benchmark_warehouse_bills: It bills."),
+  ).toEqual(["benchmark_warehouse_bills"]);
+  for (const error of [
+    "PRIVATE ERROR",
+    "WarehouseRefusal: publish_foreign_marts: PRIVATE",
+    "PRIVATE WarehouseRefusal: benchmark_warehouse_bills: It bills.",
+  ])
+    expect(await shown(error)).toEqual(["ops_request_failed"]);
+});
+
 it("inspection refuses malformed or ambiguous results and orders scalar reports", async () => {
   const made = await jobs.enqueue(context(reader), "ops_disk", {});
   const runId = await complete(made);

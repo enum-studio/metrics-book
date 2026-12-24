@@ -49,6 +49,11 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 
 **Fixed**
 
+- A first load into BigQuery under a daily warehouse limit failed with `warehouse_pipeline_monitor_unavailable`. dlt asks for its own tables before it makes them, and the job monitor waited for the billed bytes of that failed query, which BigQuery never gives.
+- A project with a `microbatch` model failed its chain at the catalog, after publishing, on every warehouse. dbt leaves such a model's compiled SQL out of what a build writes, so the catalog now has dbt compile the project again.
+- `mb ops bench` on a `bigquery` project now says why it is refused, and what to run instead. It said only that the job failed.
+- One unanswered question about a running BigQuery job no longer stops a load or a build under a daily warehouse limit. The monitor asks again for up to 30 seconds, and the log names the kind of error.
+- A `number` field of a record, and any source column such as `decimal(38, 2)`, could not be loaded into BigQuery, which takes at most 29 digits before the point. The column now has that many, and a larger number fails the load.
 - Two metrics that count the same thing, such as days or shops, by different joins no longer spoil
   each other's number. Asked for in one query under a filter, the second one was worked out from
   the first one's days or shops, and could be too low or empty without a warning. A Page now reads
