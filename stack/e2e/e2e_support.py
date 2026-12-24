@@ -1939,6 +1939,7 @@ OWN_MODULES = (
     "test_upgrade_from_wheel",
     "test_navigation_preview",
     "test_app_press",
+    "apps_preview_security_test",
 )
 # Tests that start a stack of their own, each one its own xdist unit.
 OWN_STACKS = (

@@ -83,6 +83,11 @@ and add a line under Changes. Do not delete the row.
 | `apps.policies_outdated` | current |
 | `apps.policy_invalid` | current |
 | `apps.policy_untested` | current |
+| `apps.preview_no_address` | current |
+| `apps.preview_no_frame` | current |
+| `apps.preview_no_holder` | current |
+| `apps.preview_not_installed` | current |
+| `apps.preview_not_local` | current |
 | `apps.redirect_invalid` | current |
 | `apps.scope_not_allowed` | current |
 | `apps.screen_unreachable` | current |
@@ -1430,6 +1435,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `apps.preview_not_installed`, `apps.preview_no_address`,
+  `apps.preview_not_local`, `apps.preview_no_holder` and `apps.preview_no_frame`
+  added for `mb apps preview`, which also returns `styles.class_unknown` in its
+  findings as a warning.
 - 2026-12-24: `actions.unknown_app`, `actions.app_unlisted` and `actions.secret_undeclared`
   added for an action on an app's operation: the app must be one of the project's, its file
   must list the action, and `secrets.yml` must name its signing key. `pages.app_action`

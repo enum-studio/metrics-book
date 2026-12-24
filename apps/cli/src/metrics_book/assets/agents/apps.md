@@ -18,6 +18,12 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
   `mb apps verify <name>` asks the app.
   `mb apps try <name>` sends one of its operations to the app on this machine,
   signed with the local key; it says nothing about who may run it.
+  `mb apps preview <name> --json` takes pictures of the app in the shell of your own
+  development stack, at four sizes, light and dark: read the PNGs it lists, `findings`
+  and `blocked`. It needs the stack started with `mb dev up --app`, and Playwright,
+  which its refusal says how to install: run that command, mb downloads nothing
+  itself. `--role` looks as a dev person who holds the role. Where nobody does, ask
+  the person before you run the `mb access` command the refusal prints.
   On a development stack a press reaches that app only while
   `mb apps try <name> --queued --watch` runs, which delivers it (`mb help apps`, also
   for `--app`, which a file that names a deployed origin needs).

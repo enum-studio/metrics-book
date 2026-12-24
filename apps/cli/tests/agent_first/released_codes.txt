@@ -148,6 +148,11 @@ apps.permission_unheld
 apps.policies_outdated
 apps.policy_invalid
 apps.policy_untested
+apps.preview_no_address
+apps.preview_no_frame
+apps.preview_no_holder
+apps.preview_not_installed
+apps.preview_not_local
 apps.provides_key
 apps.redirect_invalid
 apps.scope_not_allowed

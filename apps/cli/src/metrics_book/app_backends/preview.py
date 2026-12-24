@@ -1,0 +1,832 @@
+"""mb apps preview: pictures of an app in the real shell of this checkout's
+development stack, at four sizes in the modes the project offers
+(docs/specs/2026-12-23-apps-and-their-contracts.md, D13 and D15).
+
+The browser is one on the developer's machine, started for the run with nothing of
+anybody's own profile, and it reaches the stack and the app through preview_proxy
+alone. It signs in as a dev person through the dev sign-in; the session lives in
+this process and the browser, and is never printed or written. The findings are
+the page preview's (metrics_book.kit.render), from the same measuring script."""
+
+import difflib
+import importlib
+import json
+import os
+import re
+import shlex
+import sys
+import time
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
+from dataclasses import asdict, dataclass, field
+from functools import cache
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final, Literal
+from urllib.parse import urlsplit
+
+import httpx
+
+from metrics_book.app_backends.local_delivery import marked_stack
+from metrics_book.app_backends.preview_proxy import Gate, Proxy, Target
+from metrics_book.app_backends.try_operation import local_address
+from metrics_book.assets import ASSETS
+from metrics_book.dev.process import Executor
+from metrics_book.dev.workspace import SOURCE_ROOTS, Workspace, is_trusted_core
+from metrics_book.kit.render import (
+    PROJECT,
+    SIZES,
+    UNMEASURED,
+    Measurement,
+    Roles,
+    layout_findings,
+    size_name,
+    text_findings,
+)
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal, RefusalError, refuse
+from metrics_book.palettes.resolve import resolve_project
+from metrics_book.project import parse_yaml
+from metrics_book.project.app_files import AppFile
+from metrics_book.project.app_origins import development_stack
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, Frame, Page, Playwright, Request, Route
+
+# The extra `preview` of apps/cli/pyproject.toml pins the same one.
+PLAYWRIGHT: Final = "1.64.1"
+ADMIN: Final = "dev@metrics-book.test"
+FOLDER: Final = Path(".metrics_book/state/app-preview")
+_PICTURE: Final = re.compile(r"\d+x\d+-(light|dark)\.png")
+# How long the shell may take to draw the app's frame, and then the app to be
+# greeted. The shell itself says an app is silent after 10 seconds.
+_FRAME_SECONDS: Final = 12.0
+_HELLO_SECONDS: Final = 15.0
+# A page has settled when nothing was asked for this long, or after the most.
+_QUIET_SECONDS: Final = 0.5
+_SETTLE_SECONDS: Final = 10.0
+_CONSOLE_LINES: Final = 50
+_CONSOLE_CHARS: Final = 500
+_QUERY: Final = re.compile(r"((?:https?|wss?)://[^\s?#'\"]+)[?#][^\s'\")]*")
+_TOKEN: Final = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]*")
+# Told in the app's frame: the shell took its hello and gave it a port.
+_GREETED: Final = """
+addEventListener("message", (event) => {
+  if (window !== window.top && event.origin === %s &&
+      event.data && event.data.type === "mb.port")
+    window.__mbPreviewGreeted = true;
+});
+"""
+_CLASSES: Final = """
+() => [...new Set([...document.querySelectorAll("[class]")].flatMap((element) =>
+  [...element.classList].filter((name) => /^mb-[a-z0-9-]{1,60}$/.test(name))
+))].slice(0, 200)
+"""
+
+State = Literal["hello", "silent", "no_frame"]
+
+
+def install_command() -> str:
+    """The one command that puts the browser beside this mb. It is run by whoever
+    reads the refusal: mb downloads nothing itself."""
+    if SOURCE_ROOTS and is_trusted_core(SOURCE_ROOTS[0]):
+        # A checkout's own environment has the package, and uv run makes it first.
+        root = shlex.quote(str(SOURCE_ROOTS[0]))
+        return f"uv --directory {root} run playwright install --only-shell chromium"
+    python = shlex.quote(sys.executable)
+    return (
+        f"uv pip install --python {python} playwright=={PLAYWRIGHT} && "
+        f"{python} -m playwright install --only-shell chromium"
+    )
+
+
+def _not_installed(what: str) -> RefusalError:
+    return refuse(
+        codes.APPS_PREVIEW_NOT_INSTALLED,
+        f"mb apps preview takes its pictures with a browser on this machine, and "
+        f"{what}. The command below installs it, a download of about 200 MB; mb "
+        "downloads nothing itself",
+        field="playwright",
+        value="not installed",
+        suggestion=install_command(),
+    )
+
+
+def _playwright() -> Any:
+    try:
+        return importlib.import_module("playwright.sync_api")
+    except ImportError:
+        raise _not_installed("Playwright is not installed") from None
+
+
+def app_path(name: str, path: str | None) -> str:
+    """The shell's address of the app's screen: /apps/<app> and --path."""
+    if path is None:
+        return f"/apps/{name}"
+    plain = path.partition("?")[0]
+    if (
+        not re.fullmatch(r"/[\x21-\x7e]*", path)
+        or path.startswith("//")
+        or any(mark in path for mark in ("#", "\\"))
+        or any(part in (".", "..") for part in plain.split("/"))
+    ):
+        raise refuse(
+            codes.USAGE_CONFLICT,
+            "--path is an address inside the app: it starts with one /, and has no "
+            "space, #, backslash or .. part",
+            field="--path",
+            suggestion=f"mb apps preview {name} --path /",
+            exit_code=2,
+        )
+    return f"/apps/{name}{path}"
+
+
+def started_origin(name: str, app_origins: str) -> str:
+    """Where the running stack was told the app is, held to this machine."""
+    given = dict(
+        entry.strip().partition("=")[::2]
+        for entry in app_origins.split(",")
+        if entry.strip()
+    )
+    example = f"http://{name.replace('_', '-')}.localhost:5174"
+    kept = [
+        f"--app {other}={origin}"
+        for other, origin in given.items()
+        if other != name
+        and re.fullmatch(r"[a-z0-9_]+", other)
+        and local_address(origin)
+    ]
+    command = " ".join(["mb dev up", *kept, f"--app {name}={example}"])
+    if name not in given:
+        raise refuse(
+            codes.APPS_PREVIEW_NO_ADDRESS,
+            f"the running stack was not started with an address of {name} on this "
+            "machine",
+            field=name,
+            suggestion=command,
+        )
+    origin = given[name]
+    if local_address(origin) is None:
+        # Never the address itself: a pasted one can hold a password.
+        raise refuse(
+            codes.APPS_PREVIEW_NOT_LOCAL,
+            "mb apps preview opens an app on this machine alone: http on localhost, "
+            "127.0.0.1, [::1] or a name under .localhost",
+            field="APP_ORIGINS",
+            suggestion=command,
+        )
+    return origin
+
+
+def stack_addresses(
+    name: str, workspace: Workspace, executor: Executor
+) -> tuple[str, str]:
+    """The stack's own address and the app's, or a refusal."""
+    configured = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
+    if configured and not development_stack(configured):
+        raise refuse(
+            codes.APPS_PREVIEW_NOT_LOCAL,
+            "PUBLIC_BASE_URL names a deployed stack, and mb apps preview is for a "
+            "development stack alone",
+            field="PUBLIC_BASE_URL",
+            suggestion="Run it where mb dev up runs, with PUBLIC_BASE_URL unset.",
+        )
+    host = name.replace("_", "-")
+    stack = marked_stack(
+        workspace,
+        executor,
+        not_local=codes.APPS_PREVIEW_NOT_LOCAL,
+        unanswered="Read mb dev logs api, then run the preview again.",
+        stopped=f"mb dev up --app {name}=http://{host}.localhost:5174",
+    )
+    if local_address(stack.url) is None:
+        raise refuse(
+            codes.APPS_PREVIEW_NOT_LOCAL,
+            "the running stack's address is not one of this machine",
+            field="stack",
+            suggestion="Start it with mb dev up.",
+        )
+    return stack.url, started_origin(name, stack.app_origins)
+
+
+def target(origin: str) -> Target:
+    address = local_address(origin)
+    assert address is not None
+    host = urlsplit(origin).hostname
+    assert host is not None
+    return Target(host, address.port, address.hosts)
+
+
+def _stack_refused(what: str) -> RefusalError:
+    return refuse(
+        codes.DEV_REFUSED,
+        f"The development stack did not {what}.",
+        field="stack",
+        suggestion="Read mb dev logs api, then run the preview again.",
+    )
+
+
+def sign_in(url: str, email: str) -> httpx.Client:
+    """A dev person's session, through the dev sign-in of a development stack."""
+    client = httpx.Client(
+        base_url=url,
+        headers={"Origin": url},
+        timeout=30,
+        trust_env=False,
+        # The api closes an idle connection after a second.
+        limits=httpx.Limits(keepalive_expiry=0.5),
+    )
+    try:
+        answer = client.post("/api/auth/dev/sign-in", json={"email": email})
+    except httpx.HTTPError:
+        client.close()
+        raise _stack_refused("answer the dev sign-in") from None
+    if answer.status_code != 200:
+        client.close()
+        raise _stack_refused(f"sign {email} in, and answered {answer.status_code}")
+    return client
+
+
+def _read(client: httpx.Client, path: str, **parameters: str) -> dict[str, Any]:
+    try:
+        answer = client.get(path, params=parameters)
+        answer.raise_for_status()
+        found: dict[str, Any] = answer.json()
+    except (httpx.HTTPError, ValueError):
+        raise _stack_refused(f"answer {path}") from None
+    return found
+
+
+def holder(admin: httpx.Client, role: str, url: str) -> str:
+    """A dev person whom an assignment already gives the role. Nothing here changes
+    access: where nobody holds it, the refusal names the command that would."""
+    held: list[str] = []
+    parameters = {"limit": "200"}
+    while True:
+        page = _read(admin, "/api/v1/admin/access/assignments", **parameters)
+        held += [
+            row["email"]
+            for row in page["assignments"]
+            if row["provider"] == "dev"
+            and row["state"] == "active"
+            and row["email"]
+            and role in row["roles"]
+        ]
+        if page["next_cursor"] is None:
+            break
+        parameters["cursor"] = page["next_cursor"]
+    if held:
+        return min(held, key=lambda email: (email != ADMIN, email))
+    listed = _read(admin, "/api/v1/admin/access/roles")
+    known = [each["role"] for each in listed["roles"]]
+    near = [] if role in known else difflib.get_close_matches(role, known, n=1)
+    if near:
+        # A misspelt role is never turned into an assignment of its own.
+        raise refuse(
+            codes.APPS_PREVIEW_NO_HOLDER,
+            "nobody on the development stack holds the role, and the project names "
+            "no such role",
+            field="--role",
+            value=role,
+            suggestion=f"--role {shlex.quote(near[0])}",
+        )
+    local = re.sub(r"[^a-z0-9]+", "-", role.lower()).strip("-") or "preview"
+    raise refuse(
+        codes.APPS_PREVIEW_NO_HOLDER,
+        "nobody on the development stack holds the role. A person, or an agent a "
+        "person told to, gives it to a dev person with the command below, after "
+        f"mb login --scopes access:write --url {url}",
+        field="--role",
+        value=role,
+        suggestion="mb access assignments create --provider dev --email "
+        f"{local}@metrics-book.test --role {shlex.quote(role)} --url {url}",
+    )
+
+
+@dataclass(frozen=True)
+class Shot:
+    width: int
+    height: int
+    mode: str
+    state: State
+    png: bytes
+    # The shell's facts, then the app frame's and its own frames'.
+    shell: Mapping[str, object] | None
+    app: tuple[Mapping[str, object] | None, ...]
+    classes: tuple[str, ...]
+
+
+@dataclass
+class Heard:
+    """What the pages said on the console, each line once."""
+
+    lines: dict[str, None] = field(default_factory=dict)
+
+    def add(self, text: str, url: str = "") -> None:
+        line = f"{text} ({url})" if url else text
+        line = _TOKEN.sub("[token]", _QUERY.sub(r"\1", line))[:_CONSOLE_CHARS]
+        if len(self.lines) < _CONSOLE_LINES:
+            self.lines[line] = None
+
+
+def browser_args(proxy_port: int) -> list[str]:
+    """Chromium's switches: every request goes to the proxy, loopback ones too, no
+    name is looked up beside it, and nothing leaves by UDP."""
+    return [
+        f"--proxy-server=http://127.0.0.1:{proxy_port}",
+        "--proxy-bypass-list=<-loopback>",
+        "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
+        "--disable-quic",
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+        "--disable-background-networking",
+        "--dns-prefetch-disable",
+    ]
+
+
+def _launch(api: Any, playwright: "Playwright", proxy_port: int) -> "Browser":
+    try:
+        return playwright.chromium.launch(headless=True, args=browser_args(proxy_port))
+    except api.Error as error:
+        said = str(error)
+        if "Executable doesn't exist" in said:
+            raise _not_installed("its Chromium is not downloaded") from None
+        raise _not_installed(f"its Chromium did not start: {said[:300]}") from None
+
+
+def _wait_for_app(api: Any, page: "Page") -> State:
+    deadline = time.monotonic() + _FRAME_SECONDS
+    while page.query_selector("iframe.app-frame") is None:
+        if time.monotonic() > deadline:
+            return "no_frame"
+        page.wait_for_timeout(100)
+    deadline = time.monotonic() + _HELLO_SECONDS
+    while time.monotonic() < deadline:
+        if page.query_selector("iframe.app-frame[data-silent]") is not None:
+            return "silent"
+        element = page.query_selector("iframe.app-frame")
+        frame = None if element is None else element.content_frame()
+        if frame is not None:
+            # A frame between two documents has nothing to ask.
+            with suppress(api.Error):
+                if frame.evaluate("window.__mbPreviewGreeted === true"):
+                    return "hello"
+        page.wait_for_timeout(100)
+    return "silent"
+
+
+def _settle(api: Any, page: "Page", asked: "set[Request]") -> None:
+    started = quiet = time.monotonic()
+    while (now := time.monotonic()) - started < _SETTLE_SECONDS:
+        if asked:
+            quiet = now
+        elif now - quiet >= _QUIET_SECONDS:
+            break
+        page.wait_for_timeout(100)
+    for frame in page.frames:
+        with suppress(api.Error):
+            frame.evaluate("document.fonts.ready.then(() => true)")
+    page.wait_for_timeout(200)
+
+
+def _measure(
+    api: Any, page: "Page", script: str, state: State
+) -> tuple[
+    Mapping[str, object] | None,
+    tuple[Mapping[str, object] | None, ...],
+    tuple[str, ...],
+]:
+    """The measuring script's facts of the shell and of the app's frames, None where
+    it could not run, and the app's mb- classes."""
+
+    def facts(frame: "Page | Frame") -> dict[str, Any] | None:
+        try:
+            found: dict[str, Any] = frame.evaluate(script, {"op": "measure"})
+        except api.Error:
+            return None
+        return found
+
+    shell = facts(page)
+    element = page.query_selector("iframe.app-frame")
+    frame = None if element is None else element.content_frame()
+    if state != "hello" or element is None or frame is None:
+        return shell, (), ()
+    framed: list[Mapping[str, object] | None] = []
+    classes: dict[str, None] = {}
+    pending = [frame]
+    while pending:
+        current = pending.pop(0)
+        found = facts(current)
+        if found is not None and current is frame:
+            # What the shell paints behind the frame, where the app paints nothing.
+            with suppress(api.Error):
+                ground = page.evaluate(script, {"op": "ground", "element": element})
+                found["ground_layers"] = ground["layers"]
+        framed.append(found)
+        with suppress(api.Error):
+            classes.update(dict.fromkeys(current.evaluate(_CLASSES)))
+        pending += current.child_frames
+    return shell, tuple(framed), tuple(classes)
+
+
+@dataclass(frozen=True)
+class _Visit:
+    """What every shot of a run shares."""
+
+    api: Any
+    browser: "Browser"
+    stack: str
+    app_origin: str
+    address: str
+    cookies: list[dict[str, Any]]
+    # The person's own profile as the shell reads it, and its headers.
+    me: Mapping[str, Any]
+    me_headers: dict[str, str]
+    script: str
+    gate: Gate
+    heard: Heard
+
+    def shot(self, width: int, height: int, mode: Literal["light", "dark"]) -> Shot:
+        context = self.browser.new_context(
+            viewport={"width": width, "height": height},
+            color_scheme=mode,
+            reduced_motion="reduce",
+            service_workers="block",
+            accept_downloads=False,
+        )
+        try:
+            context.add_cookies(self.cookies)  # type: ignore[arg-type]
+            context.add_init_script(_GREETED % json.dumps(self.stack))
+
+            def themed(route: "Route") -> None:
+                # The mode of this shot, over whatever the dev person had chosen;
+                # nothing is stored.
+                if route.request.method != "GET":
+                    route.continue_()
+                    return
+                route.fulfill(
+                    status=200,
+                    headers=self.me_headers,
+                    body=json.dumps({**self.me, "theme": mode}),
+                )
+
+            context.route(f"{self.stack}/api/v1/me", themed)
+            asked: set[Request] = set()
+
+            def requested(request: "Request") -> None:
+                asked.add(request)
+                self.gate.seen(request.url)
+
+            def ended(request: "Request") -> None:
+                # A function of its own: Playwright writes on a handler, which a
+                # set's own method does not take.
+                asked.discard(request)
+
+            context.on("request", requested)
+            context.on("requestfinished", ended)
+            context.on("requestfailed", ended)
+            page = context.new_page()
+            page.on("websocket", lambda socket: self.gate.seen(socket.url))
+            page.on(
+                "console",
+                lambda said: (
+                    self.heard.add(said.text, str(said.location.get("url", "")))
+                    if said.type == "error"
+                    else None
+                ),
+            )
+            page.on("pageerror", lambda error: self.heard.add(str(error)))
+            try:
+                page.goto(self.stack + self.address, timeout=30_000)
+                state = _wait_for_app(self.api, page)
+                _settle(self.api, page, asked)
+                png = page.screenshot(animations="disabled")
+            except self.api.Error as error:
+                raise _stack_refused(
+                    f"show the page at {size_name(width, height)} {mode}: "
+                    f"{str(error).splitlines()[0][:200]}"
+                ) from None
+            shell, app, classes = _measure(self.api, page, self.script, state)
+            return Shot(width, height, mode, state, png, shell, app, classes)
+        finally:
+            context.close()
+
+
+@cache
+def promised_classes() -> frozenset[str]:
+    """The kit classes /brand/app.css promises an app (packages/kit/promise.yml)."""
+    path = ASSETS / "kit/promise.yml"
+    document: Any = parse_yaml(path.name, path.read_text(encoding="utf-8"))
+    return frozenset(document["classes"])
+
+
+def findings(
+    shots: Sequence[Shot],
+    colours: Mapping[str, Mapping[str, str]],
+    label: str,
+    origin: str,
+) -> list[dict[str, object]]:
+    """What the shots show, in the page preview's words and codes. The app's own are
+    errors, the shell's are information, and a class is a warning."""
+    found: dict[tuple[object, ...], dict[str, object]] = {}
+
+    def add(each: Measurement, *key: object, severity: str | None = None) -> None:
+        line = each.to_json()
+        if severity is not None:
+            line["severity"] = severity
+        found.setdefault(key or (each.size, each.mode, each.code, each.field), line)
+
+    for shot in shots:
+        size = size_name(shot.width, shot.height)
+        roles = Roles(colours[shot.mode])
+        for index, facts in enumerate((shot.shell, *shot.app)):
+            if facts is None:
+                name = "the shell" if index == 0 else f"the app's frame {index}"
+                add(
+                    Measurement(
+                        codes.KIT_RENDER_ERROR,
+                        size,
+                        shot.mode,
+                        name,
+                        UNMEASURED,
+                        f"The measuring script could not run in {name} at {size} "
+                        f"{shot.mode}; nothing in it was checked.",
+                        "Run it again; a frame that navigated away during the shot "
+                        "is the usual cause.",
+                        PROJECT,
+                    )
+                )
+                continue
+            for each in text_findings(facts, roles, size, shot.mode):
+                if each.code == codes.KIT_RENDER_CONTRAST:
+                    add(each)
+            for each in layout_findings(facts, shot.width, size, shot.mode):
+                if each.code == codes.KIT_RENDER_OVERFLOW:
+                    add(each)
+        if shot.state == "silent":
+            add(
+                Measurement(
+                    codes.APPS_NOT_ANSWERING,
+                    size,
+                    shot.mode,
+                    "app",
+                    origin,
+                    f"{label} isn't answering: no hello in 10 seconds.",
+                    f"Run the app at {origin}. Its page says hello before its load "
+                    "ends, and its frame-ancestors names this stack.",
+                    PROJECT,
+                ),
+                "silent",
+            )
+        if shot.state == "no_frame":
+            add(
+                Measurement(
+                    codes.APPS_PREVIEW_NO_FRAME,
+                    size,
+                    shot.mode,
+                    "app",
+                    None,
+                    "The shell drew no frame of the app.",
+                    f"Read {size}-{shot.mode}.png: it shows what the shell said, "
+                    "such as no access or a paused app.",
+                    PROJECT,
+                ),
+                "no_frame",
+            )
+        promised = promised_classes()
+        for name in shot.classes:
+            if name in promised:
+                continue
+            near = difflib.get_close_matches(name, promised, n=1, cutoff=0)
+            add(
+                Measurement(
+                    codes.STYLES_CLASS_UNKNOWN,
+                    size,
+                    shot.mode,
+                    f".{name}",
+                    name,
+                    "/brand/app.css does not promise this class, so it may draw "
+                    "nothing in the project's colours.",
+                    f".{near[0]}",
+                    PROJECT,
+                ),
+                "class",
+                name,
+                severity="warning",
+            )
+    return list(found.values())
+
+
+def refusals(found: Sequence[Mapping[str, object]]) -> tuple[Refusal, ...]:
+    """The errors among the findings, each once."""
+    refused: dict[tuple[object, ...], Refusal] = {}
+    for each in found:
+        if each["severity"] != "error":
+            continue
+        value = each["value"]
+        refused.setdefault(
+            (each["code"], each["field"], value),
+            Refusal(
+                str(each["code"]),
+                str(each["field"]),
+                value if isinstance(value, str | float | int) else None,
+                str(each["rule"]),
+                None if each["suggestion"] is None else str(each["suggestion"]),
+            ),
+        )
+    return tuple(refused.values())
+
+
+def _folder(root: Path, app: str) -> int:
+    """The app's folder of pictures as a descriptor, emptied of earlier ones. No
+    step follows a link, and the two folders are kept to their owner."""
+    current = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for index, part in enumerate((*FOLDER.parts, app)):
+            with suppress(FileExistsError):
+                os.mkdir(part, dir_fd=current)
+            try:
+                inside = os.open(
+                    part,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                    dir_fd=current,
+                )
+            except OSError:
+                shown = "/".join((*FOLDER.parts, app)[: index + 1])
+                raise refuse(
+                    codes.FILESYSTEM,
+                    "a step to the pictures is a link or no folder",
+                    field=shown,
+                    suggestion=f"rm {shown}",
+                ) from None
+            os.close(current)
+            current = inside
+            if index >= len(FOLDER.parts) - 1:
+                os.fchmod(current, 0o700)
+        for entry in os.listdir(current):
+            if _PICTURE.fullmatch(entry):
+                os.unlink(entry, dir_fd=current)
+    except BaseException:
+        os.close(current)
+        raise
+    return current
+
+
+def _written(folder: int, name: str, data: bytes) -> None:
+    # A new file only: a link put under the name since the folder was emptied is
+    # refused, never written through.
+    descriptor = os.open(
+        name,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+        dir_fd=folder,
+    )
+    with os.fdopen(descriptor, "wb") as file:
+        file.write(data)
+
+
+@dataclass(frozen=True)
+class Preview:
+    url: str
+    stack: str
+    origin: str
+    signed_in_as: str
+    pictures: list[dict[str, object]]
+    findings: list[dict[str, object]]
+    console_errors: list[str]
+    blocked: list[dict[str, object]]
+
+    def details(self) -> dict[str, object]:
+        return asdict(self)
+
+
+def preview(
+    root: Path,
+    declared: AppFile,
+    workspace: Workspace,
+    executor: Executor,
+    *,
+    role: str | None = None,
+    path: str | None = None,
+) -> Preview:
+    api = _playwright()
+    address = app_path(declared.name, path)
+    stack, origin = stack_addresses(declared.name, workspace, executor)
+    _, palette = resolve_project(root)
+    colours: dict[str, Mapping[str, str]] = dict(palette)
+    script = (ASSETS / "kit/kit_measure.js").read_text(encoding="utf-8")
+    gate = Gate([target(stack), target(origin)])
+    heard = Heard()
+    admin = sign_in(stack, ADMIN)
+    person = admin
+    try:
+        email = ADMIN if role is None else holder(admin, role, stack)
+        if email != ADMIN:
+            person = sign_in(stack, email)
+        cookies = [
+            {
+                "name": cookie.name,
+                "value": cookie.value,
+                "url": stack,
+                "httpOnly": True,
+                "sameSite": "Lax",
+            }
+            for cookie in person.cookies.jar
+        ]
+        try:
+            me = person.get("/api/v1/me")
+            me.raise_for_status()
+            profile = me.json()
+        except (httpx.HTTPError, ValueError):
+            raise _stack_refused("answer /api/v1/me") from None
+        me_headers = {
+            name: value
+            for name, value in me.headers.items()
+            if name.lower()
+            not in (
+                "connection",
+                "content-encoding",
+                "content-length",
+                "set-cookie",
+                "transfer-encoding",
+            )
+        }
+        with Proxy(gate) as proxy, api.sync_playwright() as playwright:
+            browser = _launch(api, playwright, proxy.port)
+            try:
+                visit = _Visit(
+                    api,
+                    browser,
+                    stack,
+                    origin,
+                    address,
+                    cookies,
+                    profile,
+                    me_headers,
+                    script,
+                    gate,
+                    heard,
+                )
+                folder = _folder(root, declared.name)
+                try:
+                    shots: list[Shot] = []
+                    pictures: list[dict[str, object]] = []
+                    for width, height in SIZES:
+                        for mode in ("light", "dark"):
+                            # A project that offers one mode draws that one alone.
+                            if mode not in colours:
+                                continue
+                            shot = visit.shot(width, height, mode)
+                            file = f"{size_name(width, height)}-{mode}.png"
+                            _written(folder, file, shot.png)
+                            shots.append(shot)
+                            pictures.append(
+                                {
+                                    "file": (FOLDER / declared.name / file).as_posix(),
+                                    "size": size_name(width, height),
+                                    "mode": mode,
+                                    "app": shot.state,
+                                }
+                            )
+                finally:
+                    os.close(folder)
+            finally:
+                browser.close()
+    finally:
+        # The session ends with the run.
+        for client in {admin, person}:
+            with suppress(httpx.HTTPError):
+                client.post("/api/auth/sign-out", json={})
+            client.close()
+    return Preview(
+        stack + address,
+        stack,
+        origin,
+        email,
+        pictures,
+        findings(shots, colours, str(declared.document["label"]), origin),
+        list(heard.lines),
+        [asdict(each) for each in gate.blocked()],
+    )
+
+
+def text(made: Preview) -> str:
+    """The same answer for a person, a line for each thing."""
+    lines = [f"Pictures of {made.url}, signed in as {made.signed_in_as}:"]
+    lines += [f"  {each['file']}" for each in made.pictures]
+    if made.findings:
+        lines.append("Findings:")
+        lines += [
+            f"  {each['severity']} {each['code']} {each['size']}-{each['mode']} "
+            f"{each['field']}: {each['rule']} {each['suggestion'] or ''}".rstrip()
+            for each in made.findings
+        ]
+    if made.blocked:
+        lines.append("Blocked, so the pictures were taken without:")
+        lines += [
+            f"  {each['scheme']} {each['host']}:{each['port']}{each['path']}"
+            for each in made.blocked
+        ]
+    if made.console_errors:
+        lines.append("Console errors:")
+        lines += [f"  {line}" for line in made.console_errors]
+    return "\n".join(lines)
