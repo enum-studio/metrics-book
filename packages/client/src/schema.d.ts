@@ -4268,12 +4268,12 @@ export interface components {
       permissions: {
         label: string;
         name: string;
-        /** @description The roles that hold it, in the file's order. Nobody else does, an administrator neither, and a policy of the project may refuse some of them. */
+        /** @description The roles that give it now, as the policies decide: those the app's file lists first, then any other that a policy of the project allows. A role the policies refuse is not listed. */
         roles: {
           /** @description The name a team's home gives it, else its own in words. */
           label: string;
-          /** @description How many people hold it now, through any rule. Suspended people do not count. */
-          people: number;
+          /** @description How many people hold the role now, all of whom have the permission. Suspended people do not count. 0 when nobody holds it yet. Null when some of its holders have the permission and others do not, or there were too many to ask about each. */
+          people: number | null;
           role: string;
         }[];
         /** @description It shows what most colleagues should not see. */
@@ -7676,11 +7676,11 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description How many actions the project has, as many as who may do what with each lists. */
-            actions: number;
+            /** @description How many actions the project has, as many as who may do what with each lists. Left out for a reader without admin/read_access. */
+            actions?: number;
             next_cursor: string | null;
-            /** @description How many apps and connections the project has, as many as what can be paused lists. */
-            pausable: number;
+            /** @description How many apps and connections the project has, as many as what can be paused lists. Left out for a reader without admin/read_access. */
+            pausable?: number;
             people: {
               access_now: ("allow" | "deny") | null;
               assignments?: {

@@ -6,6 +6,7 @@ import {
 import { useId, useState, type ReactNode } from "react";
 import { refreshMenu } from "../api/stale-menu";
 import { DataSpan, DataTable } from "../shell/data-table";
+import { fullMoment, momentWords } from "../shell/dates";
 import { EmptyState, ErrorState, Loading } from "../shell/states";
 import {
   changePause,
@@ -14,8 +15,7 @@ import {
   type Pauses,
 } from "./access";
 import { Modal } from "./modal";
-import { clockTime, shortDate } from "./ops/format";
-import { BUTTON, INPUT, Refused, stamp } from "./ui";
+import { BUTTON, INPUT, Refused } from "./ui";
 
 type App = Pauses["apps"][number];
 type Connection = Pauses["connections"][number];
@@ -30,19 +30,6 @@ const together = new Intl.ListFormat("en-GB", {
 const number = (value: number) => value.toLocaleString("en-GB");
 /** The database refuses a longer reason. */
 const REASON_MOST = 200;
-
-/** In UTC, as the rest of Access. "14:05" today, else "2 Nov, 14:05", with the year where it is another. */
-function since(at: string, now = new Date()) {
-  const when = new Date(at);
-  const time = clockTime(when.getTime());
-  if (when.toISOString().slice(0, 10) === now.toISOString().slice(0, 10))
-    return time;
-  const year =
-    when.getUTCFullYear() === now.getUTCFullYear()
-      ? ""
-      : ` ${String(when.getUTCFullYear())}`;
-  return `${shortDate(when.getTime())}${year}, ${time}`;
-}
 
 /** Applies one change, shows it at once and reads again what can be paused. */
 function useChange() {
@@ -92,9 +79,13 @@ function Title({
       {paused !== null && (
         <>
           <span className="mt-2 font-medium text-warning">
-            Paused by {paused.by.name ?? paused.by.email},{" "}
-            <time dateTime={paused.at} title={`${stamp(paused.at)} UTC`}>
-              {since(paused.at)} UTC
+            Paused by {paused.by.name ?? paused.by.email}{" "}
+            <time
+              dateTime={paused.at}
+              title={fullMoment(paused.at)}
+              className="whitespace-nowrap"
+            >
+              {momentWords(paused.at)}
             </time>
           </span>
           {paused.reason !== null && <span>{paused.reason}</span>}
@@ -135,9 +126,11 @@ function Who({ roles }: Pick<Permission, "roles">) {
     >
       <span>{label}</span>{" "}
       <span className="text-meta whitespace-nowrap text-ink-secondary">
-        {people === 0
-          ? "nobody yet"
-          : `${number(people)} ${people === 1 ? "person" : "people"}`}
+        {people === null
+          ? "some of them"
+          : people === 0
+            ? "nobody yet"
+            : `${number(people)} ${people === 1 ? "person" : "people"}`}
       </span>
     </span>
   ));

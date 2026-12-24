@@ -37,6 +37,18 @@ export function momentWords(value: string, now = new Date()): string {
   return `${near ? day.toLowerCase() : `on ${day}`} at ${time}`;
 }
 
+/** The whole moment by the reader's own clock, with its zone: "2 Nov 2026, 14:05 CET". */
+export const fullMoment = (value: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "short",
+  }).format(new Date(value));
+
 export function calendarDate(value: string, grain: TrendGrain = "day"): string {
   const day = formatResultCell(value, { semantic_type: "date" });
   if (grain === "year") return day.slice(0, 4);

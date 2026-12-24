@@ -4856,7 +4856,7 @@
                   "type": "string"
                 },
                 "roles": {
-                  "description": "The roles that hold it, in the file's order. Nobody else does, an administrator neither, and a policy of the project may refuse some of them.",
+                  "description": "The roles that give it now, as the policies decide: those the app's file lists first, then any other that a policy of the project allows. A role the policies refuse is not listed.",
                   "items": {
                     "additionalProperties": false,
                     "properties": {
@@ -4865,10 +4865,17 @@
                         "type": "string"
                       },
                       "people": {
-                        "description": "How many people hold it now, through any rule. Suspended people do not count.",
-                        "maximum": 9007199254740991,
-                        "minimum": 0,
-                        "type": "integer"
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "How many people hold the role now, all of whom have the permission. Suspended people do not count. 0 when nobody holds it yet. Null when some of its holders have the permission and others do not, or there were too many to ask about each."
                       },
                       "role": {
                         "type": "string"
@@ -11938,7 +11945,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "actions": {
-                      "description": "How many actions the project has, as many as who may do what with each lists.",
+                      "description": "How many actions the project has, as many as who may do what with each lists. Left out for a reader without admin/read_access.",
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -11947,7 +11954,7 @@
                       "type": ["string", "null"]
                     },
                     "pausable": {
-                      "description": "How many apps and connections the project has, as many as what can be paused lists.",
+                      "description": "How many apps and connections the project has, as many as what can be paused lists. Left out for a reader without admin/read_access.",
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -12171,7 +12178,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["people", "next_cursor", "actions", "pausable"],
+                  "required": ["people", "next_cursor"],
                   "type": "object"
                 }
               }

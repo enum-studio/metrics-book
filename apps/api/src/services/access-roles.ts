@@ -545,7 +545,8 @@ export function createAccessRoles(deps: {
     restricted_domain_datasets: countByDomain(datasets),
   });
 
-  const read = async (): Promise<AccessRoles> => {
+  /** Every role the workspace knows, those that matter most first. */
+  const readKnown = async () => {
     const [project, { rows }] = await Promise.all([
       readProject(),
       // access_person is what a person's next request gets: every rule that
@@ -582,6 +583,10 @@ export function createAccessRoles(deps: {
         ...names.filter(isFolder),
       ]),
     ];
+    return { project, held, accounts, all };
+  };
+  const read = async (): Promise<AccessRoles> => {
+    const { project, held, accounts, all } = await readKnown();
     const described = await describeRoles(all.slice(0, ROLE_LIMIT), project);
     return {
       roles: described.map((each) => ({
@@ -652,6 +657,17 @@ export function createAccessRoles(deps: {
         running = undefined;
       })),
     /**
+     * The names alone, in the same order and without a limit, and what a declared
+     * team's home calls it. Cerbos is asked nothing.
+     */
+    known: async (): Promise<KnownRole[]> => {
+      const { project, all } = await readKnown();
+      return all.map((role) => ({
+        role,
+        heading: project.headings.get(role) ?? null,
+      }));
+    },
+    /**
      * One person at a time, and at most HELD_WAITING behind: each asks Cerbos
      * some hundred questions, and every request of every reader shares that
      * queue. Null when the line is full.
@@ -671,7 +687,11 @@ export function createAccessRoles(deps: {
     },
   };
 }
-export type AccessRolesReader = ReturnType<typeof createAccessRoles>;
+export type KnownRole = { role: string; heading: string | null };
+export type AccessRolesReader = Pick<
+  ReturnType<typeof createAccessRoles>,
+  "list" | "held"
+>;
 
 const CORE_ROLES: readonly string[] = ["admin", "viewer", "ops_reader"];
 /** How many reads of one person's rights wait while another runs. */

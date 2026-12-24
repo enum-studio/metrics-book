@@ -3,6 +3,7 @@ import {
   calendarDate,
   dateWords,
   dayHeading,
+  fullMoment,
   localDay,
   momentWords,
   periodLabel,
@@ -28,6 +29,7 @@ it("writes a moment in a sentence by the reader's own clock", () => {
   expect(momentWords("2026-11-02T13:05:00Z", now)).toBe(
     "on 2 Nov 2026 at 14:05",
   );
+  expect(fullMoment("2026-11-02T13:05:00Z")).toBe("2 Nov 2026, 14:05 CET");
 });
 it.each([
   ["2026-10-01", "2026-11-01", "October 2026"],
