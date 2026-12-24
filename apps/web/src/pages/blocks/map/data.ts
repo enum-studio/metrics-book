@@ -32,7 +32,7 @@ import type { Direction } from "../../../charts/change";
 import { tileDefinition } from "../data";
 import { scopedInput, type Parameter } from "../types";
 
-export type MapPeriod = "current" | "comparison";
+export type MapPeriod = "current" | "comparison" | "whole";
 
 /** A map's points for one metric over one period, as the block draws them. */
 export type MapAnswer = {
@@ -195,6 +195,7 @@ export const mapQuery = (
         anonymous,
         filters.range,
         filters.comparison,
+        filters.whole,
         filters.input,
         parameter,
         ...(descriptor === undefined ? [] : [descriptor]),
@@ -216,9 +217,13 @@ export const mapQuery = (
         dated: date !== null,
       };
       const range: Range | null =
-        period === "current" ? filters.range : filters.comparison;
+        period === "current"
+          ? filters.range
+          : period === "whole"
+            ? (filters.whole ?? null)
+            : filters.comparison;
       const built =
-        range === null || (period === "comparison" && date === null)
+        range === null || (period !== "current" && date === null)
           ? null
           : mapAql(inputs, ref.metric, { date, range, anonymous });
       if (built === null)

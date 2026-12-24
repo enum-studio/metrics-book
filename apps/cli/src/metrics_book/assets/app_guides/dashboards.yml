@@ -10,17 +10,17 @@ sections:
   blocks:
   - prose:
       text: |
-        A data app is a page built for one job your team does, on your company's metrics. Its filter bar sits at the top. The period chip sets the days every number covers. It runs from Today to Last year, with Month to date and Last 30 days in between. Your team chose the period a page opens on.
+        A data app is a page built for one job your team does, on your company's metrics. Its filter bar sits at the top. The period chip sets the days every number covers. It runs from Today to Last year, with Month to date and Last 30 days in between. A period that is still running includes today so far, and the chip shows its dates. Your team chose the period a page opens on.
 - title: Compare it with the period before or last year
   blocks:
   - prose:
       text: |
-        The Compare chip measures each change against the period before, the same days last year, or nothing. Press `C` to turn the comparison on or off.
+        The Compare chip measures each change against the period before, the same days last year, or nothing. While a period is running, the change leaves today out, since today is not over: on 10 May, 1 to 9 May this year is measured against 1 to 9 May last year. The change then says "to 9 May". Press `C` to turn the comparison on or off.
 - title: Narrow every number with a filter
   blocks:
   - prose:
       text: |
-        Press **+ Filter**, or `F`, to add one, such as a channel or a market, and tick as many values as you need. Each filter shows as a chip: press its × to remove it. Some pages open with their main filters in view. Remove one you do not need, and press **Default** to get them back. A report about one customer or store first asks you to choose which.
+        Press **+ Filter**, or `F`, to add one, such as a channel or a market, and tick as many values as you need. Some filters take one value at a time: picking another replaces it, and picking the same one again takes it off. Each filter shows as a chip: press its × to remove it. Some pages open with their main filters in view. Remove one you do not need, and press **Default** to get them back. A report about one customer or store first asks you to choose which.
 
         A filter's list can hold only the values that fit your other filters: it then says "Narrowed by", and **Show all** lists the rest. A value you chose that no longer fits is kept and marked "no match" until you remove it.
 

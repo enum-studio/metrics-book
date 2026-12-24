@@ -69,6 +69,7 @@ const VALUES: NonNullable<Metric["values"]> = {
   breakdown: "none",
 };
 const SHELL: Shell = {
+  days: { today: "2026-12-02", through: "2026-12-01" },
   guides: [],
   guide_jobs: [],
   groups: [],

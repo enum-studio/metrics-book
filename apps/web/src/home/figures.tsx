@@ -23,6 +23,7 @@ import { comparisonLabel, periodLabel } from "../catalog/values/breakdown";
 import { LineView } from "../charts/line";
 import { valuesPartSteps } from "../charts/to-date";
 import { compactValue } from "../pages/blocks/kpi-tiles";
+import { toDay } from "../pages/ends-apart";
 import { brandQuery } from "../shell/brand";
 import { TAP } from "./parts";
 import { tileReads } from "./tile-reads";
@@ -265,12 +266,15 @@ export function PinnedFigure({
           </>
         )}
       </span>
-      {/* Two lines kept on a phone, where it breaks after the comma. */}
+      {/* The lines it breaks into are kept while it loads: three on a phone,
+          two where four tiles share the row. */}
       <span
-        className="block min-h-5 text-meta text-ink-muted max-md:min-h-10"
+        className="block min-h-5 text-meta text-ink-muted max-md:min-h-15 xl:min-h-10"
         data-home-period
       >
-        {answer !== undefined && <PeriodWords answer={answer} />}
+        {answer !== undefined && brand.data !== undefined && (
+          <PeriodWords answer={answer} locale={brand.data.locale} />
+        )}
       </span>
       <span className="block h-8 min-w-0" aria-hidden={answer === undefined}>
         {answer !== undefined && brand.data !== undefined && (
@@ -287,19 +291,28 @@ export function PinnedFigure({
 }
 
 /**
- * What the number covers, in the values page's own words: "Last 90 days, vs
- * last year". A narrow tile breaks it after the comma, never inside a part.
+ * What the number covers: "Last 90 days to 22 Dec, vs last year". The day is
+ * the last complete one, so a reader sees why a page's number, which holds
+ * today, is another. A narrow tile breaks it between the parts, never inside one.
  */
-function PeriodWords({ answer }: { answer: Values }) {
-  const period = periodLabel(answer.period);
-  if (answer.compare === "none")
-    return <span className="whitespace-nowrap">{period}</span>;
+function PeriodWords({ answer, locale }: { answer: Values; locale: string }) {
+  const until = toDay(answer.to, locale);
+  const compared = answer.compare !== "none";
   return (
     <>
-      <span className="whitespace-nowrap">{period},</span>{" "}
+      <span className="whitespace-nowrap">{periodLabel(answer.period)}</span>{" "}
       <span className="whitespace-nowrap">
-        vs {comparisonLabel(answer.compare).toLowerCase()}
+        {until}
+        {compared && ","}
       </span>
+      {compared && (
+        <>
+          {" "}
+          <span className="whitespace-nowrap">
+            vs {comparisonLabel(answer.compare).toLowerCase()}
+          </span>
+        </>
+      )}
     </>
   );
 }
@@ -332,10 +345,7 @@ function Trend({
     ],
     [current, label],
   );
-  const toDate = useMemo(
-    () => valuesPartSteps(answer, new Date().toISOString().slice(0, 10)),
-    [answer],
-  );
+  const toDate = useMemo(() => valuesPartSteps(answer), [answer]);
   const drawn = lines[0]?.values.filter((value) => value !== null).length ?? 0;
   if (drawn < 2) return null;
   return (

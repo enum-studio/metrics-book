@@ -192,7 +192,7 @@ export default function CityBlock({
       ),
     [count, metrics],
   );
-  const period = (at: number, which: "current" | "comparison") => {
+  const period = (at: number, which: "current" | "comparison" | "whole") => {
     const ref = metrics[at] ?? { dataset: "", metric: "" };
     const planned = mapMetricPlanned(at);
     const descriptor = descriptors[at];
@@ -215,7 +215,9 @@ export default function CityBlock({
           filtering ||
           searching ||
           (at === 0 && index === metrics.length)
-        : at === index && compared);
+        : at === index &&
+          compared &&
+          (which === "comparison" || filters.whole !== undefined));
     return on ? query : { ...query, enabled: false };
   };
   // The mix is the last choice of the picker: the first metric's points,
@@ -270,23 +272,42 @@ export default function CityBlock({
       : [{ data: mixed, error: first?.error ?? mixRead.error }]),
   ];
   const comparison = useQuery(period(index, "comparison"));
+  const whole = useQuery(period(index, "whole"));
   const current = answers[index];
   const latest = current?.data;
   const before = compared ? comparison.data : undefined;
+  // The points over complete days, which a change is of where the map's own hold more.
+  const done = compared && filters.whole !== undefined ? whole.data : undefined;
   const ready =
     latest !== undefined &&
     // An average or a mix waits for the counts that say which places to trust.
     (latest.amount || counting?.isPending !== true) &&
-    (!compared || !latest.dated || before !== undefined);
+    (!compared ||
+      !latest.dated ||
+      (before !== undefined &&
+        (filters.whole === undefined || done !== undefined)));
   // The map stays up while another metric or period is read, showing the last
   // answer whole: its name, its numbers and its changes belong together.
-  type Shown = { index: number; now: MapAnswer; before?: MapAnswer };
+  type Shown = {
+    index: number;
+    now: MapAnswer;
+    before?: MapAnswer;
+    done?: MapAnswer;
+  };
   const [held, setHeld] = useState<Shown>();
   if (
     ready &&
-    (held?.now !== latest || held.before !== before || held.index !== index)
+    (held?.now !== latest ||
+      held.before !== before ||
+      held.done !== done ||
+      held.index !== index)
   )
-    setHeld({ index, now: latest, ...(before && { before }) });
+    setHeld({
+      index,
+      now: latest,
+      ...(before && { before }),
+      ...(done && { done }),
+    });
 
   // A metric this reader may not see leaves the picker and the filters, for as
   // long as the block is open: who may see it does not change with a filter.
@@ -362,7 +383,8 @@ export default function CityBlock({
   const changes = useMemo(() => {
     const found = new Map<string, PointChange>();
     if (held?.before === undefined || brand === undefined) return found;
-    const { format, direction, points } = held.now;
+    const { format, direction } = held.now;
+    const { points } = held.done ?? held.now;
     const earlier = new Map(
       held.before.points.map((point) => [pointId(point), point.value]),
     );
@@ -486,7 +508,7 @@ export default function CityBlock({
 
   if (scope === null && viewerFailure !== null)
     return <BlockFailure error={viewerFailure} />;
-  const error = current?.error ?? comparison.error;
+  const error = current?.error ?? comparison.error ?? whole.error;
   // A metric that fails leaves the one before it up, as long as that one
   // still answers the page's filters.
   const standing =

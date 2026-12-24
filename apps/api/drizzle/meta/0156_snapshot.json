@@ -1,5 +1,5 @@
 {
-  "id": "66a10c62-28cb-48ae-87b5-d67aef25736b",
+  "id": "9aeffc67-5dbd-452f-98a9-437965246651",
   "prevId": "ef863d6b-aef2-44f8-ba9b-6b127c369532",
   "version": "7",
   "dialect": "postgresql",
@@ -623,6 +623,24 @@
         "consumed_at": {
           "name": "consumed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asked_at": {
+          "name": "asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_attributes": {
+          "name": "caller_attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_key": {
+          "name": "caller_key",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -5483,7 +5501,7 @@
           "name": "client_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "session_id": {
           "name": "session_id",
@@ -5559,7 +5577,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "oauth_revocation_scope_check": {
+          "name": "oauth_revocation_scope_check",
+          "value": "\"oauth_revocation\".\"client_id\" is not null or \"oauth_revocation\".\"session_id\" is null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.page_export": {
@@ -6071,6 +6094,18 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -13580,38 +13615,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.installation": {
-      "name": "installation",
-      "schema": "",
-      "columns": {
-        "singleton": {
-          "name": "singleton",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "installation_singleton_check": {
-          "name": "installation_singleton_check",
-          "value": "\"installation\".\"singleton\""
-        }
-      },
       "isRLSEnabled": false
     }
   },

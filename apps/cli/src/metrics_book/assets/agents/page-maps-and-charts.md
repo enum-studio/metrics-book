@@ -104,7 +104,7 @@ on the first day instead. Both balances need dated metrics without `rollup:sum`.
 List one to eight signed steps. Each uses a dated metric or a sum of two to four
 terms. A sum or filtered step needs a label. `better` takes `up`, `down` or
 `neither`. Set `compare: false` to omit comparison, or `completed_days: true`
-to exclude unfinished days from both periods. `empty_start: zero` treats an
+to draw complete days only, without today. `empty_start: zero` treats an
 observed empty opening as zero. The chart opens zoomed. Set `scale: zero`
 to show the full balances. The table and chart use the page's filters.
 

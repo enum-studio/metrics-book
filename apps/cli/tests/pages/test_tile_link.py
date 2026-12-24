@@ -232,3 +232,11 @@ def test_a_link_opens_a_page_of_the_project_with_no_parameter(
     project: Path, link: str, code: str
 ) -> None:
     assert code in refused(project, {**DANISH, "link": link})
+
+
+def test_a_link_passes_one_value_to_a_pick_one_filter(project: Path) -> None:
+    shell = yaml.safe_load((project / "shell.yml").read_text())
+    next(f for f in shell["filters"] if f["name"] == "country")["pick"] = "one"
+    (project / "shell.yml").write_text(yaml.safe_dump(shell))
+    entry = {**DANISH, "where": {"country": ["DK", "SE"]}, "link": "sales/orders"}
+    assert refused(project, entry) == [codes.PAGES_FILTER_CONFLICT]

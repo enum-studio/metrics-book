@@ -120,6 +120,39 @@ little memory for this project's queries, not that a table is missing.
 This stops being right when anfra itself waits for memory, or answers with a code of its
 own for a full one.
 
+### One picked value goes to anfra as a condition
+
+23 December 2026. A page sends its filters beside the AQL, in `input.filters`. For a filter there,
+anfra 0.28.0 and 0.29.0 write `LEFT JOIN` all the way to the filtered field. The same filter as
+`==`, in the AQL or in `input.conditions`, gets `INNER JOIN`. The answers are the same, but with the
+first DuckDB joins and adds up the rows of every other value too, and drops them at the end.
+
+Measured on a made-up model, five measures by market with one team picked, DuckDB with 4 threads and
+no scratch disk:
+
+| Sent as | LEFT and INNER joins | Memory limit it passes with | It fails with |
+|---|---|---|---|
+| `input.filters` | 54 and 23 | 280 MiB | 190 MiB |
+| `input.conditions` | 14 and 63 | 130 MiB | 90 MiB |
+
+So the api sends an `is` filter with one value as a condition
+(`apps/api/src/semantic/one-value-filter.ts`), under all of these conditions:
+
+- The field is declared `type: 'text'`, so the value can only be compared as text.
+- The value has an AQL literal. `aqlLiteral` writes it, with its escapes.
+  A stored name with a line end is found in neither form: anfra 0.28 indents the SQL it writes,
+  inside the quoted text too.
+- The gate before anfra takes the condition: at most 4,096 bytes, and nothing that reads like
+  a call that can grow without a limit. "Open space (large)" stays a filter for that.
+- No row rule applies to the reader. A rule is a filter too, and its proof reads the joins.
+
+Several values keep the `LEFT JOIN` as a condition too, so they stay a filter. So does every other
+operator. Every check, warning and mask reads the filter as it was asked. Only what anfra is
+sent changes, and the keys of its kept SQL and answers with it.
+
+This stops being right when anfra writes the same joins for both. A test in
+`query-one-value-filter_security_test.ts` compiles both and fails then, and the file can go.
+
 ### What goes when the worker pool ships
 
 On 15 December 2026 anfra's maintainers advised against running the compiler
@@ -1483,7 +1516,9 @@ What the core does:
    is called, all fields of one request under one step budget, and the
    refusal names the field (`input.conditions[0].expr`). A filter's `values`
    are data anfra compares with, so they are not read as AQL: a value may
-   hold quotes or the word "space". `/core.query.compile` is not scanned: it
+   hold quotes or the word "space". The one value the api itself moves into a
+   condition ("One picked value goes to anfra as a condition") is scanned, and
+   stays a filter where the scan would refuse it. `/core.query.compile` is not scanned: it
    builds SQL and never runs it. A field added to the input schema is read
    too, because the test lists every string field.
 

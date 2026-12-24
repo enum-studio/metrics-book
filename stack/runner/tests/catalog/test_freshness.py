@@ -126,10 +126,18 @@ def test_freshness_uses_the_served_build_and_its_last_verified_inputs(
             },
             "raw_table:raw_shop.orders": {
                 "ingested_at": "2026-11-17T01:00:01Z",
+                "read_at": "2026-11-17T01:00:00Z",
+                "freshness_run_id": original,
+            },
+            # Its last load failed: nothing counts as loaded, and what the load
+            # before it read still says how far the data goes.
+            "raw_table:raw_other.orders": {
+                "read_at": "2026-11-17T01:00:00Z",
                 "freshness_run_id": original,
             },
             "raw_table:raw_records.orders": {
                 "ingested_at": "2026-11-17T02:00:01Z",
+                "read_at": "2026-11-17T02:00:00Z",
                 "freshness_run_id": original,
             },
         }
@@ -194,6 +202,7 @@ def test_a_deploys_own_catalog_job_keeps_the_load_times(
         },
         "raw_table:raw_shop.orders": {
             "ingested_at": "2026-12-11T01:00:01Z",
+            "read_at": "2026-12-11T01:00:00Z",
             "freshness_run_id": served,
         },
     }
@@ -316,6 +325,77 @@ def _loaded(
         for id, evidence in read_freshness(context, graph).items()
         if "ingested_at" in evidence
     }
+
+
+def test_a_source_that_answers_with_nothing_new_was_still_read(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`read_at` moves with every load whose source answered, rows or not, and
+    stays where a load asked nobody. `ingested_at` moves with rows only."""
+    connection = context.connection
+
+    def load(hour: int, detail: dict[str, object]) -> str:
+        run = start_run(
+            connection, job="chain", trigger="manual", git_sha=context.git_sha
+        )
+        steps: list[tuple[str, str, int, dict[str, object] | None]] = [
+            ("shop", "dlt_pipeline", hour, None),
+            ("shop.orders", "dlt_resource", hour, detail),
+            ("dbt build", "dbt_build", hour + 1, None),
+            ("model.example.fct_orders", "dbt_model", hour + 1, None),
+            ("publish", "publish", hour + 1, {"run_id": run}),
+        ]
+        for name, kind, at, extra in steps:
+            insert_step(
+                connection,
+                run_id=run,
+                name=name,
+                kind=kind,
+                started_at=datetime(2026, 12, 9, at, tzinfo=UTC),
+                wall_ms=1000,
+                status="passed",
+                detail=extra,
+            )
+        return run
+
+    graph = Graph(
+        [
+            Node("source:shop", "source", "source", "shop"),
+            Node("raw_table:raw_shop.orders", "raw_table", "raw", "orders"),
+            Node(
+                "dbt_model:fct_orders",
+                "dbt_model",
+                "mart",
+                "fct_orders",
+                attrs={"unique_id": "model.example.fct_orders"},
+            ),
+        ],
+        [
+            Edge(
+                "dbt_model:fct_orders",
+                "raw_table:raw_shop.orders",
+                "table",
+                "depends_on",
+            )
+        ],
+    )
+
+    def seen(run: str) -> tuple[object, object]:
+        monkeypatch.setattr(
+            type(context.warehouse), "current_run", lambda warehouse: run
+        )
+        table = read_freshness(context, graph)["raw_table:raw_shop.orders"]
+        return table["ingested_at"], table["read_at"]
+
+    first = ("2026-12-09T01:00:01Z", "2026-12-09T01:00:00Z")
+    assert seen(load(1, {"tables": {"orders": 9}})) == first
+    # Answered, with no table to name.
+    assert seen(load(4, {"answered": True, "tables": {}})) == (
+        first[0],
+        "2026-12-09T04:00:00Z",
+    )
+    # Asked nobody: the read before it stands.
+    assert seen(load(7, {"tables": {}})) == (first[0], "2026-12-09T04:00:00Z")
 
 
 def test_a_load_is_no_news_to_a_model_the_build_skipped(

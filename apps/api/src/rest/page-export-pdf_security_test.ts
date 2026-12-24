@@ -41,6 +41,7 @@ import { createApp } from "../app.js";
 import { createMetricOwners } from "../services/metric-owners.js";
 import { createRecordService } from "../services/records.js";
 import { createRecordStore } from "../services/record-store.js";
+import { clockDays } from "../services/clock-days.js";
 import { createPageService } from "../services/pages.js";
 import { createPageExports } from "../services/page-exports.js";
 import { createSearchService } from "../services/search.js";
@@ -119,6 +120,8 @@ function application(
     audit: fixture.audit,
     catalog: datasets,
     catalogService: runtime.catalog,
+    // An export takes its day from the page.
+    days: clockDays(options.now),
   });
   const pageExports = createPageExports({
     ui: DEFAULT_UI,
@@ -1317,10 +1320,12 @@ it("pins a windowed month trend to its own months and last year's, and no earlie
           : [];
       })[0];
     if (condition === undefined) throw new Error("Missing pinned period");
-    // The window, 13 months to the period's end, and the same months a year earlier.
+    // The window, 13 months to today, and the same months a year earlier, to the
+    // last complete day.
     expect(condition).toContain(">= @2025-12-01 and");
     expect(condition).toContain(">= @2024-12-01 and");
-    expect(condition).toContain("<= @2025-12-05)");
+    expect(condition).toContain("<= @2025-12-04)");
+    expect(condition).not.toContain("@2025-12-05");
     const earliest = [...condition.matchAll(/@(\d{4}-\d{2}-\d{2})/gu)]
       .map((match) => match[1] ?? "")
       .sort()[0];

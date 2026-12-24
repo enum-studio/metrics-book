@@ -292,6 +292,23 @@ def _settings(given: Settings) -> list[Check]:
                 codes.WEEK_STARTS_UNKNOWN, "brand.week_starts", day, WEEK_DAYS, "a day"
             )
         )
+    if (zone := settings.get("time_zone")) is not None:
+        # A city names its zone. An abbreviation is only spelled like a wrong one.
+        near = [
+            name
+            for name in _time_zones()
+            if "/" in zone or name.lower().endswith(f"/{zone.lower()}")
+        ]
+        checks.append(
+            verdict(
+                codes.TIME_ZONE_UNKNOWN,
+                "brand.time_zone",
+                zone,
+                "an IANA time zone like Europe/Copenhagen",
+                zone in _time_zones(),
+                nearest_name(zone, near) or "UTC",
+            )
+        )
     if (locale := settings.get("locale")) is not None:
         checks.append(
             verdict(
@@ -326,6 +343,12 @@ def _settings(given: Settings) -> list[Check]:
             )
         )
     return checks
+
+
+@cache
+def _time_zones() -> tuple[str, ...]:
+    """The zones CLDR places in a territory, so no machine's own list decides."""
+    return ("UTC", *sorted({*get_global("zone_territories")} - {"Etc/Unknown"}))
 
 
 def _footer(footer: str) -> list[Check]:

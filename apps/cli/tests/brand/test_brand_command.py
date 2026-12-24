@@ -123,12 +123,16 @@ def test_locale_help_describes_number_formatting_only() -> None:
 
 
 def test_locale_sets_the_tag_the_currency_and_the_first_day(project: Path) -> None:
-    run("brand", "locale", "da-DK", "--currency", "DKK", "--week-starts", "monday")
+    run(
+        *("brand", "locale", "da-DK", "--currency", "DKK"),
+        *("--week-starts", "monday", "--time-zone", "Europe/Copenhagen"),
+    )
 
     assert load_project(project).stack.brand == {
         "locale": "da-DK",
         "currency": "DKK",
         "week_starts": "monday",
+        "time_zone": "Europe/Copenhagen",
     }
 
 

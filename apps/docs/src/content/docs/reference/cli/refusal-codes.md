@@ -827,6 +827,7 @@ and add a line under Changes. Do not delete the row.
 | `template.refused` | current |
 | `template.sample_not_installed` | current |
 | `template.unknown` | current |
+| `time_zone_unknown` | current |
 | `transaction.busy` | current |
 | `transaction.rollback_failed` | current |
 | `transform_full_refresh_invalid` | current |

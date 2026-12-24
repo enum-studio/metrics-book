@@ -50,8 +50,11 @@ function element(name, attributes = {}, ...children) {
   return made;
 }
 
-const totals = entries.map(({ value, comparison }) => ({
+// `whole` is the value over complete days, sent where the shown one holds an
+// unfinished day too: that is what the comparison period is set against.
+const totals = entries.map(({ value, comparison, whole = value }) => ({
   now: Number.isFinite(value) ? value : 0,
+  done: Number.isFinite(whole) ? whole : 0,
   then: Number.isFinite(comparison) ? comparison : null,
 }));
 
@@ -77,6 +80,7 @@ function grossToNet() {
     from,
     to,
     then: totals[index].then,
+    done: totals[index].done,
   });
   const marked = gross.now - markdowns.now;
   return [
@@ -89,15 +93,23 @@ function grossToNet() {
   ];
 }
 
+const dayText = (day) =>
+  new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(`${day}T00:00:00Z`));
+
 function whatMoved() {
   const [net, orders, before] = totals;
   if (totals.some(({ then }) => then === null)) return null;
+  // Both ends are over complete days, so an unfinished one moves nothing.
   // Orders move sales at last period's value of an order; the rest of the
   // move in sales before refunds is what each order was worth.
   const perOrder = orders.then === 0 ? 0 : before.then / orders.then;
-  const fromOrders = (orders.now - orders.then) * perOrder;
+  const fromOrders = (orders.done - orders.then) * perOrder;
   const byOrders = net.then + fromOrders;
-  const byValue = net.then + before.now - before.then;
+  const byValue = net.then + before.done - before.then;
   const row = (name, kind, from, to) => ({ name, kind, from, to });
   return [
     // The names the page's filters use for the two periods.
@@ -109,12 +121,12 @@ function whatMoved() {
     ),
     row("Orders", "move", net.then, byOrders),
     row("Average order value", "move", byOrders, byValue),
-    row("Refunds", "move", byValue, net.now),
+    row("Refunds", "move", byValue, net.done),
     row(
-      filters?.period === "year_to_date" ? "This year" : "This period",
+      `${filters?.period === "year_to_date" ? "This year" : "This period"}${filters?.whole ? ` to ${dayText(filters.whole.end)}` : ""}`,
       "total",
       0,
-      net.now,
+      net.done,
     ),
   ];
 }
@@ -126,7 +138,10 @@ if (rows === null) {
     element(
       "p",
       { class: "none" },
-      "Choose a comparison period to see what moved.",
+      // Today, and a period on its first day, have no complete day to compare.
+      filters?.soFar && filters.compare !== "none"
+        ? "No complete day to compare yet."
+        : "Choose a comparison period to see what moved.",
     ),
   );
 } else {
@@ -158,13 +173,13 @@ if (rows === null) {
     "aria-label": moved ? "What moved net sales" : "From gross to net sales",
   });
   for (const each of rows) {
-    const { name, kind, from, to, then } = each;
+    const { name, kind, from, to, then, done } = each;
     const total = kind === "total";
     const change = to - from;
     const number = figure(each);
     // The comparison period's total of the same row, as a change on hover.
     const against = then
-      ? `, ${(((Math.abs(change) - then) / Math.abs(then)) * 100).toFixed(1)}% against the comparison period`
+      ? `, ${(((done - then) / Math.abs(then)) * 100).toFixed(1)}% against the comparison period`
       : "";
     const start = at(
       total ? Math.max(low, Math.min(0, to)) : Math.min(from, to),

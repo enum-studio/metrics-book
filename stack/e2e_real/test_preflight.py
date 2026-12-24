@@ -115,7 +115,7 @@ def test_nothing_starts_without_each_thing_a_maintainer_sets(
     for name in ("max_bytes_billed_per_query", "max_chain_runs_per_day"):
         settings = json.dumps({**SETTING, name: 2**50})
         assert refusal({**environ, SETTINGS: settings}).field.endswith(name)
-    unknown = json.dumps({**SETTING, "reader_service_account": "someone"})
+    unknown = json.dumps({**SETTING, "nobodys_setting": "someone"})
     assert refusal({**environ, SETTINGS: unknown}).value == "invalid settings"
 
 

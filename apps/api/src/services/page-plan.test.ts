@@ -1,4 +1,5 @@
-import { pageFilters } from "@metrics-book/charts/page-filters";
+import { pageFilters, type Range } from "@metrics-book/charts/page-filters";
+import { readsCompleteDays } from "@metrics-book/charts/page-queries";
 import { describe, expect, it } from "vitest";
 import CASES from "./page-plan-cases.json" with { type: "json" };
 import { pageAsks, type PageReadContext } from "./page-asks.js";
@@ -10,6 +11,7 @@ import {
   partAnswer,
   periodScalarAql,
   planPage,
+  type PageAsk,
   type ScalarAsk,
 } from "./page-plan.js";
 
@@ -115,6 +117,45 @@ describe("planPage", () => {
     expect(() => planPage(asks, { ...open, apart: each })).toThrow(
       ServiceError,
     );
+  });
+
+  it("does not count a running period's complete days toward the page's limit", () => {
+    const table = (part: string): OwnAsk => ({
+      kind: "own",
+      block: "a",
+      priority: 0,
+      part,
+      dataset: "sales",
+      aql: part,
+      input: undefined,
+    });
+    const asks = [
+      table("table"),
+      table("table_comparison:sales"),
+      table("table_whole:sales"),
+      table("table_total_whole:sales"),
+    ];
+    expect(planPage(asks, { ...open, maxQueries: 2 })).toHaveLength(4);
+    expect(() => planPage(asks, { ...open, maxQueries: 1 })).toThrow(
+      ServiceError,
+    );
+  });
+
+  it("counts the page as it is when every source is on time", () => {
+    const early = { start: prior.start, end: "2025-11-30" };
+    const asked = (sales: Range) => [
+      scalar("a", 0, "rent", prior),
+      scalar("b", 1, "sales", sales),
+    ];
+    // Under a row rule each period is a query of its own.
+    const options = { ruled: () => true, maxQueries: 1 };
+    expect(() => planPage(asked(early), options)).toThrow(ServiceError);
+    expect(
+      planPage(asked(early), { ...options, onTime: asked(prior) }),
+    ).toHaveLength(2);
+    expect(() =>
+      planPage(asked(prior), { ...options, onTime: asked(early) }),
+    ).toThrow(ServiceError);
   });
 
   it("does not count the split toward the page's limit", () => {
@@ -587,11 +628,11 @@ describe("the cases mb check counts alike", () => {
         {},
         { today: "2026-10-31", weekStarts: "monday" },
       );
-      const { range, comparison } = filters;
+      const { range, comparison, whole } = filters;
       const context: PageReadContext = {
         sections: page.sections,
         filters,
-        figures: { range, comparison },
+        figures: () => ({ range, comparison, whole }),
         parameter: page.entity
           ? { dimension: "orders.id", value: "o-1" }
           : null,
@@ -618,17 +659,22 @@ describe("the cases mb check counts alike", () => {
         metrics: () => Promise.resolve([]),
       });
       const ruled = (dataset: string) => page.ruled?.includes(dataset) ?? false;
-      const planned = planPage(asks, { ruled, maxQueries: Infinity });
+      // What a running period adds is not the author's (`readsCompleteDays`).
+      const authored = asks.filter(({ part }) => !readsCompleteDays(part));
+      const planned = planPage(authored, { ruled, maxQueries: Infinity });
       expect(planned).toHaveLength(page.queries);
       // The browser's read leaves the tiles' comparison series for later. It is
       // refused where the whole page is, and never for waiting with them.
-      const browser = () =>
-        planPage(asks, { ruled, deferKpiComparisons: true });
+      const browser = (read: readonly PageAsk[]) =>
+        planPage(read, { ruled, deferKpiComparisons: true });
       if (page.queries > MAX_PAGE_QUERIES)
-        expect(browser).toThrow(
+        expect(() => browser(asks)).toThrow(
           expect.objectContaining({ value: page.queries }) as Error,
         );
-      else expect(browser().length).toBeLessThanOrEqual(page.queries);
+      else {
+        expect(browser(authored).length).toBeLessThanOrEqual(page.queries);
+        expect(() => browser(asks)).not.toThrow();
+      }
       if (page.move === undefined) return;
       let refusal: unknown;
       try {

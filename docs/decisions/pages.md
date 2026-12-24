@@ -1458,6 +1458,71 @@ This stops being right if a record type's `edit` rule must show on the screen be
 
 Edit and Hide key on the note's latest version author, the only author the records answer carries. Postgres checks the creator (`created_by`) for `edit: own`, so a note another person last changed can lose its controls for its creator, and a person who last changed another's note sees them: the database refuses the write. This stops being right when the records answer carries the creator.
 
+## A change ends on the last complete day
+
+Decided 23 December 2026. A running period ends today, and so did the range it
+compares with. Four hours of today stood against a whole day a year ago, and every
+running number looked worse than it was. Home and Goals had rules of their own, so
+one metric could show three changes on one morning.
+
+The number keeps today: a reader who asks for this month expects today's orders in it.
+The change compares complete days only, and says to which day ("to 22 Dec"). So a page
+reads three values where it read two: the period (`range`), its complete days (`whole`)
+and the same days before (`comparison`). `periodRanges` in
+`packages/charts/src/page-filters.ts` is the one rule, and
+`apps/api/src/services/data-days.ts` the one place that works out the day. The browser
+never reads its own clock for it: the page's answer carries `days`, and the screen, the
+page read, exports, previews, Markdown, `get_page`, Home, Goals and the queries compiled
+ahead all use them.
+
+We first built the other way, with the number itself ending yesterday. It needs no third
+value, but the newest day then shows nowhere, and a tile disagrees with a list of
+today's orders beside it.
+
+- **The third value costs a query only where periods never shared one.** Tiles and
+  statement lines of one dataset and date field share a query over all their periods. A
+  table and a map read each period in a query of its own, and so does any number under a
+  row rule: each sends one more. We tried one query for a table's comparison and complete
+  days. A measure limited to its own days no longer says which metric it is, so a reader
+  with a masked column in the table lost the changes, the compiled query could not be
+  kept, and a row that only one period has counted as a row of both.
+  `whole` is absent where the change is of the shown number itself.
+- **A tile and its chart agree.** A trend draws today as its last point, marked as
+  unfinished, so its points add up to the tile. The comparison line stops at the last
+  complete day, and an unfinished step shows no change.
+- **Guides, a metric's page, Home and Goals show complete days only.** They read fixed
+  windows such as the last 90 days, where today adds nothing.
+- **Which day.** A day is complete for a metric once every raw table behind it was
+  read after that day ended in `brand.time_zone`. `read_at`, which the catalog job
+  records per table, is the start of the newest load that passed and in which the
+  table's source answered, with new rows or without. The start counts, since a source
+  read across midnight was asked before the day ended. A load at noon therefore
+  completes yesterday and never today.
+- **What does not count.** A frozen table, and a table without a read on record. A
+  metric with neither goes by when the served dbt build started.
+- **One late source holds back its own changes only.** `days.through` is the day most
+  metrics share and `days.late` names those behind it. A tile and a listed figure have
+  their own day. A table, a trend, a waterfall, a map, an equation, a bridge and a
+  drivers block have one day for all their changes, the slowest one's, so their parts
+  add up. Only the change stops there: the numbers of every block cover the same period.
+- **The reader's rights play no part.** The day follows every source, also one the
+  reader may not see, so two readers never get different numbers. Only the date
+  leaves, and only for metrics of datasets they may see (`threat_model.md`).
+- **No complete day yet.** Today, and a period on its first day, show the day so far
+  and compare nothing. The filter bar says so beside its dates. Below 1280 px it has no
+  room for them, so one line under the page's title says it.
+- **A resource that yields nothing at all counts as not read.** It may have asked
+  nobody. A pipeline that looked and knows its file is still current yields an empty
+  page (`docs/standards/pipelines.md`). Guessing here would call a day complete
+  that is not.
+
+Alerts keep their own period, whole days, weeks and months in UTC, until they wait for
+a late source too. `read_at` says when we read, not how far the source itself had come:
+a copy that lags behind its own source still looks complete.
+
+This stops being right if a source reports how far its own data reaches. That date
+would then take the place of the time of the read.
+
 ## A period that is over draws whole steps only
 
 A month read by week used to draw its first and last weeks with the one day each
@@ -1476,9 +1541,9 @@ compares with. A trend's `window` keeps its steps and ends on the last whole one
 Where days of the period are left out, the app's own chart, `get_page` and the
 Markdown export say which days are held, and the chart's notes still cover the
 whole period: a note on a day left out is listed and marks no point. A `draw`
-script is given the points and notes, not the days. A running period is unchanged: its
-first step may hold fewer days and its last is "so far", with the hollow dot and
-those words in its tooltip. The line to it is solid: dashes and dots are kept for
+script is given the points and notes, not the days. A running period keeps every
+step: its first may hold fewer days, and its last is "to date" while it holds a day
+that is not complete, with the hollow dot and those words in its tooltip. The line to it is solid: dashes and dots are kept for
 comparisons and plans.
 
 A tile's number is still the whole period, so a sparkline's points add up to less
@@ -1646,3 +1711,21 @@ number can never exist for this entity. The page file now says the second
   through the export's own recorded query (`docs/security/threat_model.md`).
 
 This stops being right when a block other than tiles needs the same rule.
+
+## A filter may take one value, and several are refused
+
+`pick: one` on a dimension filter in `shell.yml` (23 December 2026). It sits on
+the filter, unlike `needed`, because what it says is about the dimension: the
+numbers of two teams side by side under one heading may answer no question.
+
+- **None still means all.** A page that waits for a choice says `needed: one`.
+- **Several are refused, never trimmed.** The first of two values from an old
+  link or a call would give a number that looks right and answers another
+  question. `openFilters` holds the page back, the api answers
+  `pages.filter_takes_one`, and the web app offers the named values to choose
+  from. A saved view stays as saved until its reader saves it again.
+- **A value remembered from another page is not carried** when it holds
+  several, as for `needed: one`.
+
+Stops being right when one page needs to compare values of a filter that other
+pages take one at a time. The option then belongs on the page's entry.

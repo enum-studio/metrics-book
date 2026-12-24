@@ -1,6 +1,4 @@
 import { waterfallOf, waterfallRanges } from "@metrics-book/charts/waterfall";
-import { useContext } from "react";
-import { PageDefinition } from "../../definition-context";
 import { useQuery } from "@tanstack/react-query";
 import { brandQuery } from "../../../shell/brand";
 import { waterfallCsv } from "../csv";
@@ -19,8 +17,7 @@ import { WaterfallFigure } from "./figure";
 
 export default function Waterfall({ inputs, filters }: BlockProps) {
   const spec = waterfallOf(inputs);
-  const referenceDate = useContext(PageDefinition)?.reference_date;
-  const ranges = spec && waterfallRanges(spec, filters, referenceDate);
+  const ranges = spec && waterfallRanges(spec, filters);
   const viewer = usePageViewer(true);
   const identityError = usePageViewerFailure();
   const descriptors = usePageMetricDescriptors(viewer);
@@ -68,7 +65,7 @@ export default function Waterfall({ inputs, filters }: BlockProps) {
                   waterfallCsv(
                     rows,
                     { openingDate, closingDate: ranges.range.end },
-                    ranges.comparison !== null,
+                    ranges,
                   )
               : undefined
           }
