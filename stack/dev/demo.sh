@@ -91,24 +91,30 @@ live_dir() {
   [ -f "$root/live" ] && cat "$root/live" || true
 }
 
-# The ports the edge names and those of every stack here, one a line. A stack
-# that is down keeps its ports: the edge would serve whatever took them.
+# Every number after a colon in the edge's file, which its ports are among, and the
+# ports of every stack here, one a line. A stack that is down keeps its ports: the
+# edge would serve whatever took them.
 held_ports() {
-  local file
+  local file folder text
+  folder=$(dirname "$caddyfile")
+  if [ -d "$folder" ] && [ ! -x "$folder" ]; then
+    die "$folder cannot be entered, so the edge's ports are unknown"
+  fi
   if [ -e "$caddyfile" ]; then
-    [ -r "$caddyfile" ] || die "$caddyfile is unreadable, so the edge's ports are unknown"
-    sed -n 's/^.*reverse_proxy [^ ]*:\([0-9][0-9]*\).*$/\1/p' "$caddyfile"
+    text=$(cat "$caddyfile") || die "$caddyfile is unreadable, so the edge's ports are unknown"
+    grep -oE ':[0-9]+' <<< "$text" | tr -d : || true
   fi
   for file in "$root"/*/stack.env; do
     [ -e "$file" ] || continue
-    [ -r "$file" ] || die "$file is unreadable, so its ports are unknown"
-    sed -n -e 's/^port=//p' -e 's/^app_port=//p' "$file"
+    text=$(cat "$file") || die "$file is unreadable, so its ports are unknown"
+    sed -n -e 's/^port=//p' -e 's/^app_port=//p' <<< "$text"
   done
 }
 
 free_port() {
   local port=${1:-${DEMO_PORT:-18790}} held
-  held=$(held_ports)
+  # Outside POSIX mode set -e ends at a command substitution.
+  held=$(held_ports) || exit 1
   while grep -qx "$port" <<< "$held" || ss -ltnH "( sport = :$port )" | grep -q .; do
     [ $# -gt 0 ] || [ -z "${DEMO_PORT:-}" ] ||
       die "port $port is taken, or a stack here or the edge holds it; set DEMO_PORT to a free one"
@@ -432,12 +438,27 @@ apply() {
   check "$dir"
 }
 
+# Whether the containers on the ports of the stack in $1 are its own: a check asks a
+# port, and any stack of the same version would pass it. mb names a stack's
+# containers by the path of its project.
+answers_itself() {
+  local dir=$1 project app_port
+  project=mb_$(printf '%s' "$(cd "$dir/project" && pwd -P)" | sha256sum | cut -c1-8)
+  [ -n "$(docker ps --quiet --filter "publish=$(of_stack "$dir" port)" --filter "name=^$project-api-")" ] ||
+    return 1
+  app_port=$(of_stack "$dir" app_port)
+  [ -z "$app_port" ] ||
+    [ -n "$(docker ps --quiet --filter "publish=$app_port" --filter "name=^$(app_name "$dir")$")" ]
+}
+
 switch_to() {
   local dir port version
   dir=$(stack_dir "$1")
   ! grep -q '^commit=' "$dir/stack.env" ||
     die "$dir was built from a commit nobody released, so it never goes live"
   check_ranges rollback
+  answers_itself "$dir" ||
+    die "$dir is not up on its own ports; the live demo is unchanged"
   visit "$dir" || die "the stack in $dir failed a visitor check; the live demo is unchanged"
   port=$(sed -n 's/^port=//p' "$dir/stack.env")
   version=$(sed -n 's/^version=//p' "$dir/stack.env")

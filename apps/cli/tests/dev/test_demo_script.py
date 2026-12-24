@@ -37,6 +37,13 @@ if args[:2] == ["image", "ls"]:
     print("sha256:tools")
 elif args[:2] == ["network", "ls"]:
     print("c0ffee")
+elif args[0] == "ps" and Path(os.environ["STUBS"], "other").exists() and (
+    named := re.search(r"publish=(\d+) --filter name=\^(\S+)", " ".join(args))
+):
+    # Who listens on a port: "<port> <container>" lines.
+    listens = Path(os.environ["STUBS"], "other").read_text().split("\n")
+    if any(re.match(rf"{named[1]} {named[2]}", line) for line in listens):
+        print("c0ffee")
 elif args[0] == "ps" and Path(os.environ["STUBS"], "no-edge").exists():
     print("mb_0001e240" if any("publish=" in a for a in args) else "", end="")
 elif args[0] == "ps":
@@ -433,6 +440,62 @@ def test_a_try_never_takes_the_ports_of_a_stack_that_is_down(
     [tried] = [each for each in demo.root.glob("0.5.40-*")]
     ports = re.findall(r"port=(\d+)", (tried / "stack.env").read_text())
     assert ports == ["18792", "18793"]
+
+
+@pytest.mark.parametrize(
+    "upstream",
+    [
+        "reverse_proxy @app 127.0.0.1:18790",
+        "reverse_proxy  localhost:3000 localhost:18790",
+        "to http://[::1]:18790",
+    ],
+)
+def test_a_port_the_edge_names_is_held_however_it_is_written(
+    demo: Demo, upstream: str
+) -> None:
+    demo.caddyfile.write_text(f"demo.example.com {{\n\t{upstream}\n}}\n")
+
+    assert demo.run("try", "0.5.40").returncode == 0
+
+    [tried] = demo.root.iterdir()
+    assert "\nport=18791\n" in (tried / "stack.env").read_text()
+
+
+@pytest.mark.parametrize("unreadable", ["the edge's file", "a stack's file"])
+def test_no_stack_is_built_when_a_port_may_be_held_unseen(
+    demo: Demo, unreadable: str
+) -> None:
+    # A folder in the file's place: root cannot read it either.
+    if unreadable == "the edge's file":
+        demo.caddyfile.unlink()
+        demo.caddyfile.mkdir()
+    else:
+        (demo.root / "0.5.39-20200101T000000Z/stack.env").mkdir(parents=True)
+    before = sorted(demo.root.iterdir())
+
+    done = demo.run("try", "0123456789abcdef0123456789abcdef01234567")
+
+    assert done.returncode == 1
+    assert "is unreadable, so" in done.stderr and "building" not in done.stderr
+    assert sorted(demo.root.iterdir()) == before
+
+
+def test_a_switch_wants_the_stacks_own_containers_on_its_ports(demo: Demo) -> None:
+    stack = demo.deploy(app=APP)
+    (stack / "project").mkdir(exist_ok=True)
+    live = demo.caddyfile.read_text()
+    own = hashlib.sha256(f"{stack}/project".encode()).hexdigest()[:8]
+    api, app = f"18790 mb_{own}-api-1", f"18791 metrics-book-demo-orders-{stack.name}"
+    for listens, status in (
+        (f"18790 mb_0001e240-api-1\n{app}", 1),
+        (f"{api}\n18791 metrics-book-demo-orders-another", 1),
+        (f"{api}\n{app}", 0),
+    ):
+        (demo.stubs / "other").write_text(listens)
+        done = demo.run("switch", str(stack))
+        assert done.returncode == status, done.stderr
+        assert ("not up on its own ports" in done.stderr) == bool(status)
+        assert demo.caddyfile.read_text() == live
 
 
 def test_a_port_that_is_held_cannot_be_asked_for(demo: Demo) -> None:
