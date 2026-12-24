@@ -27,11 +27,17 @@ export function readAskKey(
   settings: AskSettings,
   environment: Record<string, string | undefined>,
 ): string | null {
-  const name = KEY_NAMES[settings.provider];
-  const key = environment[name];
+  // Each read by its own name: the test of the secret manifest looks for that.
+  const key = {
+    anthropic: environment.ANTHROPIC_API_KEY,
+    openai: environment.OPENAI_API_KEY,
+    gemini: environment.GEMINI_API_KEY,
+  }[settings.provider];
   if (key === undefined || key === "") return null;
   if (!/^[!-~]+$/.test(key))
-    throw new Error(`${name} must be one header value of visible ASCII`);
+    throw new Error(
+      `${KEY_NAMES[settings.provider]} must be one header value of visible ASCII`,
+    );
   return key;
 }
 
