@@ -15,6 +15,7 @@ import { UNSEEN } from "../reports/unseen";
 import { appAddress } from "./address";
 import { bucket, CallRefused, type Call } from "./bridge";
 import type { ShellApp } from "./contract";
+import { APP_PAUSED, type Gate } from "./gate";
 
 /** The longest title and notice the shell draws; more is cut. */
 export const MAX_TITLE = 120;
@@ -71,6 +72,7 @@ async function readData(
   request: unknown,
   signal: AbortSignal,
   judge: (answer: Response) => void,
+  gate: Gate,
 ) {
   if (!record(request) || typeof request.read !== "string")
     throw forbidden("Pass the read's name");
@@ -101,6 +103,7 @@ async function readData(
     );
   } catch (error) {
     if (signal.aborted || !(error instanceof ApiError)) throw error;
+    if (error.kind === APP_PAUSED) gate.stop("paused");
     throw new CallRefused(error.kind, error.message);
   }
 }
@@ -227,6 +230,7 @@ export function appCalls({
   onUnsaved,
   onNotice,
   token,
+  gate,
   confirm = () => Promise.resolve(false),
   onSent = () => undefined,
   onRefused = () => undefined,
@@ -248,6 +252,8 @@ export function appCalls({
   onUnsaved: (unsaved: boolean) => void;
   onNotice: (text: string) => void;
   token: Call;
+  /** Asked before the shell reads records, sends an action or opens a page. */
+  gate: Gate;
   /** The shell's own dialog. Without one, no action runs. */
   confirm?: Confirm;
   /** A send was queued. */
@@ -257,9 +263,9 @@ export function appCalls({
 }): Readonly<Record<string, Call>> {
   const openPage = pageOpener(
     undefined,
-    (page) => {
+    async (page) => {
+      await gate.check(standing);
       onOpen(page);
-      return Promise.resolve();
     },
     app.pages,
     "app",
@@ -277,9 +283,13 @@ export function appCalls({
   // Each ask after a send reads the person's sends, out of their queries.
   const mayFollow = bucket(5, 0.2);
   const mine = answeredFor(person);
-  const asks: Confirm = async (save, signal) => {
-    if (await confirm(save, signal)) {
+  // Asked before the dialog and again after it: a pause may come while it
+  // stands open, which also closes it.
+  const asks: Confirm = async (save) => {
+    await gate.check(standing);
+    if (await confirm(save, gate.signal)) {
       await stillSignedIn(mine);
+      await gate.check(standing);
       return true;
     }
     throw new CallRefused(
@@ -327,6 +337,7 @@ export function appCalls({
     async records(request, signal) {
       if (!mayRead())
         throw tooMany("Too many reads at once. Ask for more keys in one call.");
+      await gate.check(signal);
       const answer = await readRecords(
         app.records,
         request,
@@ -351,7 +362,7 @@ export function appCalls({
     read(request, signal) {
       if (!mayAsk())
         throw tooMany("Too many reads at once. Ask for more keys in one call.");
-      return readData(app, request, signal, mine);
+      return readData(app, request, signal, mine, gate);
     },
     actions() {
       return app.actions.map(({ name, label }) => ({ name, label }));

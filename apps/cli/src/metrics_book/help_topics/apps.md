@@ -436,6 +436,8 @@ action on the app is refused (`actions.paused`), and a send that waits ends as f
 reason `paused`, with nothing sent. It ends when the sender or the api next reaches it, so
 until then it can still show as pending. Nothing is deleted: open work
 is listed again when the app is resumed. A message that was due meanwhile is not sent later.
+A page that was open loses its frame at its next token or `mb.read`, or its next call of
+`records`, `open` or `action`. Until then it can stay on screen and talk to its own server.
 A token given before the pause works for the rest of its minute, and what the app does in
 sessions of its own goes on. The metrics its service account may query as any account are not
 stopped: revoke its key for that.

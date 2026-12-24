@@ -29,6 +29,7 @@ import { useSendWatch } from "../pages/blocks/table/send-watch";
 import { shellQuery } from "../pages/data";
 import { useActionConfirm } from "../reports/action-confirm";
 import { announce } from "../shell/command-menu";
+import { momentWords } from "../shell/dates";
 import { Sheet } from "../shell/shell";
 import { SideSheet } from "../shell/side-sheet";
 import { ErrorState, Loading } from "../shell/states";
@@ -154,6 +155,19 @@ export default function AppPage() {
         in, ask the people who run Metrics Book here for access to the app{" "}
         <code>{opened.name}</code>.
       </Message>
+    );
+  // No frame, so nothing of the app loads and no token is asked for.
+  if (app.paused !== undefined)
+    return (
+      <Sheet wide>
+        <div className="app-paused">
+          <h1 className="page-title">{app.label} is paused</h1>
+          <p>
+            {app.paused.by} paused it {momentWords(app.paused.at)}. You can open
+            it again when it is resumed.
+          </p>
+        </div>
+      </Sheet>
     );
   if (!drawableOrigin(app.origin, window.location))
     return (

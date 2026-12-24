@@ -49,6 +49,12 @@ function calls({ arrived = true } = {}) {
     onRefused: vi.fn(),
     confirm: vi.fn(() => Promise.resolve(true)),
   };
+  // The menu still has the app; page.test.tsx drives the real one.
+  const gate = {
+    signal: new AbortController().signal,
+    stop: vi.fn(),
+    check: () => Promise.resolve(),
+  };
   const made = appCalls({
     app: {
       name: "purchasing",
@@ -62,6 +68,7 @@ function calls({ arrived = true } = {}) {
     permissions: () => ["see_orders"],
     arrived: () => arrived,
     token: () => "token",
+    gate,
     ...heard,
   });
   const run = (name: string, args?: unknown) =>
@@ -70,7 +77,7 @@ function calls({ arrived = true } = {}) {
       if (call === undefined) throw new Error(`No call ${name}`);
       resolve(call(args, signal));
     });
-  return { ...heard, made, run };
+  return { ...heard, gate, made, run };
 }
 
 const refused = (code: string) => expect.objectContaining({ code }) as Error;
@@ -575,4 +582,23 @@ it.each([
   const { call, onFailure } = token();
   await expect(call(undefined, signal)).rejects.toEqual(refused("app_changed"));
   expect(onFailure).toHaveBeenCalledWith(what);
+});
+
+it("stops the app when a read is refused for its pause, and for nothing else", async () => {
+  const refuse = (code: string) =>
+    vi
+      .spyOn(api, "POST")
+      .mockRejectedValue(new ApiError(409, code, "Refused."));
+  const other = calls();
+  refuse("app_changed");
+  await expect(other.run("read", { read: "stock" })).rejects.toEqual(
+    refused("app_changed"),
+  );
+  expect(other.gate.stop).not.toHaveBeenCalled();
+  const paused = calls();
+  refuse("apps.paused");
+  await expect(paused.run("read", { read: "stock" })).rejects.toEqual(
+    refused("apps.paused"),
+  );
+  expect(paused.gate.stop).toHaveBeenCalledWith("paused");
 });

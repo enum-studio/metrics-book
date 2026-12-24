@@ -1,11 +1,12 @@
 import { api, ApiError, read } from "../api/client";
 import type { operations } from "../api/schema";
 import { CallRefused } from "./bridge";
+import { APP_PAUSED } from "./gate";
 
 type TokenAnswer =
   operations["create_app_token"]["responses"][200]["content"]["application/json"];
 
-export type TokenFailure = "changed" | "gone";
+export type TokenFailure = "changed" | "gone" | "paused";
 
 /**
  * The app's `mb.token()`: a fresh statement of the person for each call the
@@ -33,7 +34,7 @@ export function tokenCall({
   part?: string;
   /** What the person holds, as the api just decided it. */
   onPermissions: (permissions: readonly string[]) => void;
-  /** The person, the origin or the app is no longer what the screen shows. */
+  /** The app is paused, or it, the person or the origin is no longer what the screen shows. */
   onFailure: (failure: TokenFailure) => void;
 }) {
   let asked: { by: AbortSignal; answer: Promise<TokenAnswer> } | undefined;
@@ -51,7 +52,8 @@ export function tokenCall({
       return { token, expires_at, permissions };
     } catch (error) {
       if (signal.aborted || !(error instanceof ApiError)) throw error;
-      if (error.status === 409) onFailure("changed");
+      if (error.status === 409)
+        onFailure(error.kind === APP_PAUSED ? "paused" : "changed");
       // A part is refused once its permission or what may leave for it is gone.
       if (error.status === 404 || (part !== undefined && error.status === 403))
         onFailure("gone");

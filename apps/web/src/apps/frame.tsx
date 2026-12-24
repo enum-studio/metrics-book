@@ -10,8 +10,9 @@ import { Loading } from "../shell/states";
 import { shownTheme, useShownTheme } from "../shell/theme";
 import { openBridge, type Bridge } from "./bridge";
 import type { Confirm } from "../reports/calls";
-import { appCalls, type AppSend } from "./calls";
+import { answeredFor, appCalls, type AppSend } from "./calls";
 import type { ShellApp } from "./contract";
+import { appGate } from "./gate";
 import { framesBlocked, reloadOnce } from "./policy";
 import { tokenCall, type TokenFailure } from "./token";
 
@@ -277,6 +278,12 @@ export function AppFrame({
   const channel = useBridgedFrame(app, (send) => {
     let held: readonly string[] = app.permissions;
     const tell = () => latest.current.events;
+    // Paused or gone: nothing more is answered, and the menu is read again,
+    // which takes the frame away and says why.
+    const gate = appGate(app.name, answeredFor(person), () => {
+      channel.bridge.current?.close();
+      tell().onFailure("changed");
+    });
     return {
       // Another document: what the one before it said of itself is gone.
       onDocument: () => {
@@ -296,6 +303,7 @@ export function AppFrame({
       calls: appCalls({
         app,
         person,
+        gate,
         permissions: () => held,
         arrived: pastArrival(),
         onOpen: (page) => {
@@ -338,7 +346,8 @@ export function AppFrame({
             tell().onPermissions();
           },
           onFailure: (failure) => {
-            tell().onFailure(failure);
+            if (failure === "paused") gate.stop("paused");
+            else tell().onFailure(failure);
           },
         }),
       }),

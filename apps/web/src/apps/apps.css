@@ -55,6 +55,20 @@
   background: var(--mb-surface);
 }
 
+/* In the middle of the place the app has, as nothing else stands there. */
+.app-paused {
+  display: grid;
+  place-content: center;
+  gap: var(--space-2);
+  max-inline-size: 28rem;
+  min-block-size: calc(100dvh - 12rem);
+  margin-inline: auto;
+  text-align: center;
+  color: var(--mb-ink-secondary);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
 /* One line whatever the app calls itself. The title it gives itself gives way
    first, and the declared name only where it alone is wider than the line. */
 .app-title {
