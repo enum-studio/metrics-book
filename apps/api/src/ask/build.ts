@@ -129,7 +129,8 @@ export function blockOf(
     return null;
   if (
     (kind === "kpi_tiles" && (rows !== null || columns !== null)) ||
-    (kind === "trend" && columns !== null) ||
+    (kind === "trend" &&
+      (columns !== null || chosen.some(({ undated }) => undated))) ||
     (kind === "table" && (rows === null || columns !== null)) ||
     (kind === "pivot" &&
       (rows === null || columns === null || rows === columns))
@@ -190,7 +191,14 @@ export function blockOf(
         };
       kind = "table";
     }
-    if (kind === "table") return { title, rows, columns: figures };
+    if (kind === "table")
+      return {
+        title,
+        rows,
+        columns: figures,
+        // As `mb build` marks a table no period narrows.
+        ...(chosen.every(({ undated }) => undated) && { dates: "all" }),
+      };
     return {
       title,
       rows,

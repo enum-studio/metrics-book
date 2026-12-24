@@ -3196,6 +3196,11 @@ export interface components {
       /** @description What a found or a made answer shows, by label: its metrics and what splits them. */
       read_as?: {
         by: string[];
+        /**
+         * @description Which of the metrics have a date the period narrows.
+         * @enum {string}
+         */
+        dated: "all" | "some" | "none";
         metrics: string[];
       };
       /** Format: date-time */

@@ -16,6 +16,8 @@ export type ListMetric = {
   definition: string;
   /** The `model.field`s it may be split or filtered by, as splitsOf gives them. */
   splits: readonly Split[];
+  /** It has no date, so no period narrows it. */
+  undated?: true;
 };
 
 export type Split = {

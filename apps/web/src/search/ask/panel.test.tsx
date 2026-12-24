@@ -6,6 +6,7 @@ import { pageQuery, type Page } from "../../pages/data";
 import { close, openAt, OVER, PAGE } from "../../pages/test-open";
 import { meQuery } from "../../shell/theme";
 import type { AskAnswer, AskUse } from "./data";
+import { readAs } from "./words";
 
 // Ask AI on the search page (docs/specs/2026-12-23-ask-in-search.md,
 // decisions 2, 3 and 7), in the app's own router against an api that answers
@@ -46,7 +47,11 @@ const USE: AskUse = {
 const ID = "7e6a1c52-0c1e-4a51-9f0e-3b1a55d0a001";
 const read = {
   id: ID,
-  read_as: { metrics: ["Net sales excl VAT"], by: [] as string[] },
+  read_as: {
+    metrics: ["Net sales excl VAT"],
+    by: [] as string[],
+    dated: "all",
+  },
   period: "year_to_date",
   compare: null,
   values: [],
@@ -276,6 +281,18 @@ it("draws a new block by name, says nobody reviewed it and how it was read", asy
   });
   // No export, no file (decision 7).
   expect(panel()?.querySelector("[data-download]")).toBeNull();
+});
+
+it("claims no period for a metric that has no date", () => {
+  const words = (dated: "all" | "some" | "none") =>
+    readAs(
+      { ...MADE, read_as: { ...read.read_as, dated } },
+      "last_month",
+      (value) => value,
+    );
+  expect(words("all")).toMatch(/, last month$/u);
+  expect(words("some")).toMatch(/, last month where a metric has a date$/u);
+  expect(words("none")).toMatch(/, all dates$/u);
 });
 
 it("copies a new block for a page file", async () => {

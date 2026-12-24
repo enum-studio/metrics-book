@@ -50,7 +50,11 @@ export function readAs(
       ({ field, label, values }) =>
         `${label}: ${values.map((value) => nameOf(value, field)).join(" or ")}`,
     ),
-    period?.replaceAll("_", " ") ?? "",
+    read?.dated === "none"
+      ? "all dates"
+      : period === undefined
+        ? ""
+        : `${period.replaceAll("_", " ")}${read?.dated === "some" ? " where a metric has a date" : ""}`,
     compare ? COMPARED[compare] : "",
   ]
     .filter((part) => part !== "")

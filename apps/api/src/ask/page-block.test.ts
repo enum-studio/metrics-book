@@ -54,14 +54,19 @@ describe("a new block as a page file writes it", () => {
         table: {
           title: "Net sales by Channel",
           rows: "orders.channel",
-          columns: ["sales.net"],
+          columns: [{ metric: "sales.net" }],
         },
       },
     ]);
     expect(
       written({ metrics: ["sales.net", "sales.margin"], rows: "orders.new" }),
     ).toEqual([
-      { table: { rows: "orders.new", columns: ["sales.net", "sales.margin"] } },
+      {
+        table: {
+          rows: "orders.new",
+          columns: [{ metric: "sales.net" }, { metric: "sales.margin" }],
+        },
+      },
     ]);
   });
 

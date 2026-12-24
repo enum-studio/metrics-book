@@ -159,6 +159,9 @@ export const askAnswerShape = z
       .object({
         metrics: z.array(z.string()),
         by: z.array(z.string()),
+        dated: z
+          .enum(["all", "some", "none"])
+          .describe("Which of the metrics have a date the period narrows."),
       })
       .optional()
       .describe(
@@ -249,11 +252,16 @@ function shown(
   const { open } = answer;
   if (answer.outcome === "none") return { outcome: "none", banner, open };
   const { by, period, compare, values } = answer;
+  const held = drawn.flatMap((key) => metrics.get(key) ?? []);
+  const undated = held.filter((each) => each.undated).length;
+  const dated: "all" | "some" | "none" =
+    undated === 0 ? "all" : undated < held.length ? "some" : "none";
   const read = {
     // A figure withheld from this person is not on their list, so not named.
     read_as: {
-      metrics: drawn.flatMap((key) => metrics.get(key)?.label ?? []),
+      metrics: held.map(({ label }) => label),
       by,
+      dated,
     },
     period,
     compare,

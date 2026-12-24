@@ -91,6 +91,7 @@ export function catalogEntries(
           },
           fields,
         ),
+        ...(attrs.values.date === undefined && { undated: true as const }),
       },
     ];
   });

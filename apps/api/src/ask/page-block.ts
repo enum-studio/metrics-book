@@ -45,7 +45,8 @@ export function pageBlock(
   for (const { metric, dataset, label, where } of figures) {
     const key = `${dataset}.${metric}`;
     if (where === undefined) {
-      listed.push(key);
+      // A table's column written as a bare name is a dimension.
+      listed.push(kind === "table" ? { metric: key } : key);
       continue;
     }
     const splits = metrics.get(key)?.splits ?? [];

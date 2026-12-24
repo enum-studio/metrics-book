@@ -57,6 +57,7 @@ describe("catalogEntries", () => {
         alsoCalled: ["revenue"],
         definition: "Money taken.",
         splits: [{ field: "orders.country", label: "country" }],
+        undated: true,
       },
     ]);
   });

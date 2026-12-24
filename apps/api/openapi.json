@@ -843,6 +843,11 @@
                 },
                 "type": "array"
               },
+              "dated": {
+                "description": "Which of the metrics have a date the period narrows.",
+                "enum": ["all", "some", "none"],
+                "type": "string"
+              },
               "metrics": {
                 "items": {
                   "type": "string"
@@ -850,7 +855,7 @@
                 "type": "array"
               }
             },
-            "required": ["metrics", "by"],
+            "required": ["metrics", "by", "dated"],
             "type": "object"
           },
           "resets_at": {
