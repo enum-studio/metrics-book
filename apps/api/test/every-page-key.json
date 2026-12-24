@@ -2176,6 +2176,14 @@
                 "app": "purchasing",
                 "name": "order"
               },
+              "actions": [
+                "hold_order"
+              ],
+              "fill": {
+                "hold_order": {
+                  "comment": "number_of_orders"
+                }
+              },
               "exports": [
                 "present",
                 "markdown",

@@ -729,7 +729,19 @@ of an app in `apps/` (`mb help apps`, "A write that matters").
 - **A page's table offers it from a row** when the operation has an `entity` in the app's
   file and the table's `rows` are that entity. List it under `actions:` of the table. The
   button opens the same panel as any action, which says "Goes to Purchasing" and always asks
-  once more before it sends. The row gives the key alone; the person types the fields.
+  once more before it sends. The row gives the key; the person types the fields, unless the
+  table's `fill` says which of its columns they start from.
+- `fill:` on the table starts a field from a column of the pressed row, such as
+  `fill: {approve_order: {comment: owner}}`: by action, then field, a column as `columns`
+  names it. Nothing is matched by name. The person sees each value and may change it, and
+  the api takes what is posted, as for a typed field. A column masked for the person or empty
+  on the row leaves the field empty, as does a value a `choice` field does not list or a
+  `date` field's value that is not a plain date. The values are taken when the panel opens.
+  When data has loaded since the row was read, the panel says as of when it was. `mb check`
+  and `mb build` refuse an action not in `actions`, a field the action does not declare, a
+  `bool`, a `number` fed by something not numeric, and a column that is live, a change, a
+  record, limited by `where`, the row's key, named twice or given several values for one row
+  by `segments` (`pages.app_action`).
 - With an `entity`, each press is held to the rows the person may see, from the app's own page
   and `mb actions run` too, and they need the right to query the entity's datasets. A key
   column with a policy tag leaves only where the operation's `unmask` names the tag and the

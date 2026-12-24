@@ -15213,6 +15213,9 @@ sync lane signs and sends it. None of the three trusts the one before it for all
     with the code that draws the menu (`appVersion` in `services/pages.ts`) and refuses another
     one. It is a guard against acting on an old screen and no right: a caller may leave it out,
     and every check above still holds.
+  - *Fields from the row.* A table's `fill` is prefill in the browser of what the person already
+    sees, never of a masked value; the api trusts only what is sent, and is not told where it
+    came from.
   - *The page.* Its answer marks an action whose key is held back, and the table then draws words
     and no button, as for a masked key and a paused app. The browser decides nothing.
   - *Blocks' scripts.* A `custom` block or a drawn block is given no name of an action whose

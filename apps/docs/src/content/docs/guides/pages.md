@@ -812,12 +812,20 @@ operations:
 # a page
 - table:
     rows: purchase_orders.order_id
-    columns: [purchase_value]
+    columns: [purchase_value, purchase_orders.note]
     actions: [approve_order]
+    fill:
+      approve_order:
+        amount: purchase_value
+        comment: purchase_orders.note
 ```
 
 - Who holds the operation's `permission` gets the button. It opens the panel every action has, which says where the request goes and asks once more before it sends.
-- The row gives its key and nothing else. The person types the action's fields.
+- The row gives its key. The person types the action's fields, unless `fill` says which columns of the table they start from.
+- `fill` is by action, then field, a column as `columns` names it. The example is for an action with a number field `amount` and a text field `comment`. Nothing is matched by name. The person sees each value and can change it, and what stands in the panel is what is sent.
+- A column that is masked for the person, or empty on the row, leaves its field empty. So does a value a `choice` field does not list, and a `date` field's value that is not a plain date. A number stands as the row holds it, not rounded or formatted.
+- The values are taken when the panel opens. When data has loaded since the row was read, the panel says "Filled from the row, as of" that time.
+- A column that fills is a plain metric or dimension column: not a live, change or record column, not one limited by `where`, not the row's key, and not one that `segments` give several values for one row. A `bool` field is never filled, and a `number` field takes a numeric column.
 - The key is checked at every press against the rows the person may see. A column with a policy tag needs `unmask: [tag]` on the operation, and then each reader's own right decides. A row whose key is masked says so in place of the button.
 - While the app is paused, the row says that instead. When the app, or what the person may do in it, has changed since the Page was drawn, nothing is sent and they are told to reload.
 - The app's own server decides for each object, such as refusing an order that is already closed.

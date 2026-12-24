@@ -460,8 +460,23 @@ confirm: true
     yet: its frame ends when the version changes, and the shell reads the menu before each send.
   - **A paused app** has words in place of the button, and a panel that stood open sends nothing.
   - It uses the panel every action has, which says "Goes to Purchasing" and always asks once more.
-  - **Next, not built:** fields that start from the row's visible columns, never from a masked one.
-    Today the row gives its key alone and the person types the fields. Assistants follow with D14.
+  - **Fields may start from the row.** A table says which column each field starts from, `fill:
+    {approve_order: {comment: owner}}`, by action, field and a column as `columns` names it.
+    Nothing is matched by name. The person sees each value and may change it. The api takes what
+    was posted, as for a typed field, and is not told that a value came from a row.
+    - `mb check` and `mb build` refuse, with the fix (`pages.app_action`): an action not in
+      `actions` or not on an app's operation; a field the action does not declare, or a `bool`;
+      a column that is not one plain metric or dimension column of the table (a live, change or
+      record column, one limited by `where`, the row's key, or a name that stands twice); a
+      column that segments give several values for one row; and a `number` field fed by a
+      column that is not numeric. A table with a breakdown offers no action at all.
+    - A column masked or withheld for this person, or empty on the row, leaves its field empty,
+      never with the masked value. So does a value a `choice` field does not list, or a `date`
+      field's value that is not a plain date. A number stands as the row holds it.
+    - The values are taken when the panel opens. A later read of the table changes nothing.
+    - Where the row was read before a data load the page knows of, also one that lands while
+      the panel is open, the panel says "Filled from the row, as of" the time of the read.
+    - Without `fill`, the row gives its key alone. Assistants follow with D14.
 - **The permission is the operation's own,** named in the app's file. The action has no
   `roles:`, so a second action cannot open the same operation to more people. Cerbos is
   asked `app_permission: hold` where it is asked `run` for another action, in every place
