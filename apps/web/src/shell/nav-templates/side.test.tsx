@@ -62,6 +62,31 @@ const counts = {
 };
 
 describe("the template side", () => {
+  it("writes an entry's note at the end of its row, also where only icons show", () => {
+    for (const compact of [false, true]) {
+      const nav = navObject(input({ team: "supply", compact }));
+      const noted: NavObject = {
+        ...nav,
+        entries: nav.entries.map((group) => ({
+          ...group,
+          ...(group.entries && {
+            entries: group.entries.map((entry) =>
+              entry.kind === "app" ? { ...entry, note: "Paused" } : entry,
+            ),
+          }),
+        })),
+      };
+      draw(noted);
+      const row = document.querySelector<HTMLElement>(
+        '[data-to="app:purchasing/orders"]',
+      );
+      expect(row?.lastElementChild?.textContent).toBe("Paused");
+      expect(row?.title).toBe(compact ? "Purchase orders, Paused" : "");
+      act(() => root?.unmount());
+      document.body.replaceChildren();
+    }
+  });
+
   it("draws the entries of the object, by id, and no other link", () => {
     const nav = navObject(input({ team: "supply", counts }));
     draw(nav);

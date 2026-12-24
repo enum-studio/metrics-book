@@ -156,6 +156,28 @@ accepts is checked and not run.
   and in an action's refusal, and can ask that person. `apps.paused` names nobody, because the
   web app hands it on to the app's page, and a service account is told no name. The reason is
   written for those who manage access, and may say what a suspicion is.
+- **Access asks Cerbos which roles give a permission.** It asks what the token route asks,
+  `open` on the app and `hold` on the permission, about every role the file or the workspace
+  names. So a project's own rule shows: one that refuses a role takes it off the line, and one
+  that allows a role the file does not list puts it on.
+  - Each person who holds the role is asked about as themselves, with that role alone and then
+    with all their roles. Where all of them have the permission the line says how many. Where
+    some do, it says "some of them", and where none does the role is left out. A role nobody
+    holds is asked about for a person without attributes and reads "nobody yet".
+  - One read makes about 2,000 checks, on some 1,000 holders in a project whose apps fit one
+    check of 50. The first holder of each role comes before the second of any. A role with
+    holders who were not asked about reads "some of them".
+  - A permission that a person has only with two roles together is listed under those of theirs
+    that the file names, else under all of them, as "some of them". So is a role the file lists
+    where none asked about has the permission but not all its holders were asked.
+  - What this misses: a role the file does not list, that only holders past the bound have a
+    permission through, is left out. So is a role nobody holds whose rule needs an attribute,
+    though somebody given both would be allowed. A role that only a policy names is in no list,
+    and the workspace's roles past the first 100, the core's, the teams and the held ones first,
+    are not asked about unless an app's file names them. A rule that reads the clock is
+    answered for now.
+  - Stops being right when a project has so many people that most lines read "some of them".
+- **`can_change` is Cerbos's answer, for the buttons alone.** Each change is decided again.
 - **The api counts what waits for a handler.** Which actions may call a connection stands in
   the deployed files, not in the send, so the api names them to `action_send_waiting`.
 - **It is asked at each use and kept nowhere,** so it holds from the next request on. A token

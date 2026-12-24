@@ -32,6 +32,7 @@ style.textContent = `
   .tabs { flex-basis: 100%; margin: 0 0 var(--mb-space-1) var(--mb-space-4); padding-inline-start: var(--mb-space-1); border-inline-start: 1px solid var(--mb-border); }
 
   .count { padding: 0 var(--mb-space-2); border-radius: var(--mb-radius-pill); background: var(--mb-badge); color: var(--mb-badge-ink); font-size: var(--mb-type-label); font-weight: 600; line-height: var(--mb-leading-label); font-variant-numeric: tabular-nums; }
+  .note { flex: none; font-size: var(--mb-type-label); font-weight: 400; }
   .square .count { position: absolute; top: 0; right: 0; padding: 0 var(--mb-space-1); }
   .search { flex: none; margin: 0 var(--mb-space-2) var(--mb-space-2); border: 1px solid var(--mb-border); background: var(--mb-surface); }
   .key { padding: 0 var(--mb-space-2); border: 1px solid var(--mb-border); border-radius: var(--mb-radius-chip); }
@@ -216,6 +217,7 @@ const row = (entry) => {
       entry.icon && mb.icon(entry.icon),
       label,
       ...count(entry),
+      entry.note && make("span", compact ? "hidden" : "note", entry.note),
     ),
   );
   if (tabs.length > 0) {

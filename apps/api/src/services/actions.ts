@@ -1039,16 +1039,6 @@ export function createActionService({
       );
     if (!attached && target.metric !== undefined)
       throw await refuse(limitsTarget(action, "metric", false));
-    // As a press of it is answered.
-    const paused = await pausedAction(
-      principal,
-      pool,
-      connections,
-      action,
-    ).catch(async (cause: unknown) => {
-      throw cause instanceof ServiceError ? await refuse(cause) : cause;
-    });
-    if (paused !== null) throw await refuse(paused);
     // A press of a target whose value is withheld from them answers so too.
     if (declared !== undefined && holdsTargets(declared))
       try {
@@ -1078,6 +1068,17 @@ export function createActionService({
         throw await undecided(cause);
       });
     if (most === null) throw await missing("row_not_queryable", dataset);
+    // As a press of it is answered, and only past its row: whoever may not act on
+    // that row hears of no pause.
+    const paused = await pausedAction(
+      principal,
+      pool,
+      connections,
+      action,
+    ).catch(async (cause: unknown) => {
+      throw cause instanceof ServiceError ? await refuse(cause) : cause;
+    });
+    if (paused !== null) throw await refuse(paused);
     await audited("allow", most.answer.allowed ? "accepted" : "never_allowed", {
       ...(dataset !== undefined && { dataset }),
       ...(masking && { masking }),

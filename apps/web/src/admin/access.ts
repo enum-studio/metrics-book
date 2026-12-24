@@ -79,6 +79,31 @@ export const personActionsQuery = (id: string) =>
       ),
   });
 
+export type Pauses =
+  operations["list_access_pauses"]["responses"][200]["content"]["application/json"];
+/** What can be paused, what is, and what people can do in each app. */
+export const pausesQuery = queryOptions({
+  queryKey: ["access", "pauses"],
+  queryFn: () => read(api.GET("/api/v1/admin/access/pauses")),
+  // How many sends wait is asked again each time the tab is opened.
+  staleTime: 0,
+});
+export type PauseChange = {
+  kind: "app" | "connection";
+  name: string;
+  /** Pauses with this reason, "" for none; left out, it resumes. */
+  reason?: string;
+};
+export const changePause = ({ kind, name, reason }: PauseChange) => {
+  const params = { path: { kind, name } };
+  const path = "/api/v1/admin/access/pauses/{kind}/{name}";
+  return read(
+    reason === undefined
+      ? api.DELETE(path, { params })
+      : api.PUT(path, { params, body: reason === "" ? {} : { reason } }),
+  );
+};
+
 export const changeAccess = (change: AccessChange) =>
   read(api.POST("/api/v1/admin/access/changes", { body: change }));
 

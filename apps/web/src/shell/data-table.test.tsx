@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
-import { DataGroup, DataRow, DataTable } from "./data-table";
+import { DataGroup, DataRow, DataSpan, DataTable } from "./data-table";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 let root: Root | undefined;
@@ -173,5 +173,33 @@ it("keeps a matrix a table: its header names the values, so no cell carries a ca
   ).toBeNull();
   expect(document.querySelector("thead th:last-child")?.textContent).toBe(
     "Sales",
+  );
+});
+
+it("spans what is done with a group over its lines, and names no value that stands alone", () => {
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <DataTable label="Apps" head={["App", "Can", "Who", "Do"]} grouped>
+        <DataSpan
+          title="Purchasing"
+          lines={[
+            { key: "see", cells: ["See orders", "Viewer"] },
+            { key: "approve", cells: ["Approve orders", "Buyer"] },
+          ]}
+          actions={<button type="button">Pause</button>}
+        />
+      </DataTable>,
+    );
+  });
+  const [first, second] = [...document.querySelectorAll("tr.data-row")];
+  const actions = first?.querySelector("td.data-actions");
+  expect(actions?.getAttribute("rowspan")).toBe("2");
+  expect(actions?.textContent).toBe("Pause");
+  expect(first?.lastElementChild).toBe(actions);
+  expect(second?.textContent).toBe("Approve ordersBuyer");
+  expect(document.querySelector("td[data-label]")).toBeNull();
+  expect(document.querySelector("tbody")?.className).toBe(
+    "data-span data-pairs",
   );
 });

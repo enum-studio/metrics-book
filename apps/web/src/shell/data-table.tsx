@@ -286,19 +286,29 @@ export function DataParts({
  * Rows that share their first cell, such as an action and a line for each role
  * that may run it. The cell heads them and spans them in the table, and they
  * are one card together: each line's first cell names it, without a heading,
- * and every other value stands under its column's heading. The table is
- * `grouped`, and each line's `cells` follow `head` after its first column.
+ * and every other value stands under its column's heading, unless it is the
+ * line's only one. The table is `grouped`, and each line's `cells` follow `head`
+ * after its first column. `actions` are for all the lines together: they span
+ * them in the last column, and stand beside the title on a card.
  */
 export function DataSpan({
   title,
   lines,
+  actions,
 }: {
   title: ReactNode;
   lines: readonly { key: string; cells: readonly ReactNode[] }[];
+  actions?: ReactNode;
 }) {
   const head = useHead();
+  // A name and one value beside it need no heading between them.
+  const pairs = lines.every(({ cells }) => cells.length <= 2);
   return (
-    <tbody role="rowgroup" className="data-span" data-group>
+    <tbody
+      role="rowgroup"
+      className={joined("data-span", pairs && "data-pairs")}
+      data-group
+    >
       {lines.map(({ key, cells }, line) => (
         <tr key={key} role="row" className="data-row">
           {line === 0 && (
@@ -315,12 +325,19 @@ export function DataSpan({
             <td
               key={labelOf(head[index + 1])}
               role="cell"
-              data-label={index === 0 ? undefined : labelOf(head[index + 1])}
+              data-label={
+                index === 0 || pairs ? undefined : labelOf(head[index + 1])
+              }
               className="data-cell break-words"
             >
               <div className="data-value">{cell}</div>
             </td>
           ))}
+          {line === 0 && actions !== undefined && (
+            <td role="cell" rowSpan={lines.length} className="data-actions">
+              {actions}
+            </td>
+          )}
         </tr>
       ))}
     </tbody>

@@ -22,6 +22,8 @@ type PolicyFile =
   | "record_type.yaml"
   | "policy_tag.yaml"
   | "admin.yaml"
+  | "app.yaml"
+  | "app_permission.yaml"
   | "secret.yaml";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
