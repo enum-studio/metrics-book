@@ -392,34 +392,181 @@ export async function handle(request: Request): Promise<Response> {
 
 A refusal is 401 for the token, 403 for a permission and 503 when the public keys cannot be read. Store `who.id` as the person's key: an address and a name can change.
 
-A token lives one minute, and the check allows 30 seconds for clocks that differ. So a role you take away stops working in the app within 90 seconds.
+A token lives one minute, and the check allows 30 seconds for clocks that differ. So a role you take away stops working in the app within 90 seconds, or two minutes where your server's clock is 30 seconds behind.
 
 ### When your server draws the pages
 
-A link, a form or a picture cannot carry a token. An app that draws its pages on its server, or that has a sign-in of its own today, keeps the person signed in with a cookie instead. Answer one path with `session`:
+A link, a picture or a download cannot carry a token. An app that draws its pages on its server, or that has a sign-in of its own today, keeps the person signed in with a cookie instead. An app whose page asks for everything with `mb.fetch` needs none, and the starter has none.
+
+This is such an app, whole, in two files. The server draws a list of orders and one order, on Node's own server:
 
 ```ts
+// server.ts: npm install @metrics-book/app, then node server.ts
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage } from "node:http";
+import {
+  metricsBook,
+  need,
+  type Person,
+  Refused,
+} from "@metrics-book/app/server";
+
+const stack = "https://metrics.example.com"; // your Metrics Book
+const origin = "https://purchasing.example.com"; // `origin` in apps/purchasing.yml
 const { person, session } = metricsBook({ stack, origin });
 
-if (new URL(request.url).pathname === "/metrics-book/session")
-  return session(request);
+const orders = new Map([
+  ["PO-1042", "open"],
+  ["PO-1043", "open"],
+]);
+
+const escaped = (text: string) =>
+  text.replace(/[&<>"']/g, (each) => `&#${each.charCodeAt(0)};`);
+
+/** A page, with the id of the person it is drawn for: page.js needs it. */
+const page = (who: Person | undefined, content: string) =>
+  new Response(
+    `<!doctype html>
+<meta charset="utf-8">
+<title>Purchasing</title>
+<script type="module" src="/page.js"></script>
+<body hidden data-person="${escaped(who?.id ?? "")}">
+${content}
+</body>`,
+    {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": `frame-ancestors ${stack}`,
+      },
+    },
+  );
+
+const script = async (address: string | URL) =>
+  new Response(await readFile(new URL(address), "utf8"), {
+    headers: { "Content-Type": "text/javascript; charset=utf-8" },
+  });
+
+function content(id: string | undefined): string {
+  if (id === undefined)
+    return `<h1>Orders</h1>${[...orders]
+      .map(([id, state]) => `<p><a href="/orders/${id}">${id}</a>: ${state}</p>`)
+      .join("")}`;
+  return `<h1>${escaped(id)}</h1><p>${orders.get(id) ?? "There is no such order"}</p>
+<form method="post" action="/orders/${encodeURIComponent(id)}"><button>Receive</button></form>`;
+}
+
+async function answer(request: IncomingMessage): Promise<Response> {
+  // Node and Express give a path here, not a whole address.
+  const { pathname } = new URL(request.url ?? "/", origin);
+  if (pathname === "/metrics-book/session") return session(request);
+  if (pathname === "/page.js")
+    return script(new URL("page.js", import.meta.url));
+  if (pathname === "/metrics-book-app.js")
+    return script(import.meta.resolve("@metrics-book/app/browser"));
+
+  const [, id] = /^\/orders\/([\w-]+)$/.exec(pathname) ?? [];
+  if (request.method === "POST") {
+    need(await person(request), "edit_orders");
+    if (id !== undefined && orders.has(id)) orders.set(id, "received");
+    return Response.json({ id });
+  }
+  let who: Person | undefined;
+  try {
+    who = await person(request);
+    need(who, "see_orders");
+    return page(who, content(id));
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    // Nobody yet, or a person who lacks the permission. A page with the script
+    // either way: never JSON, and never a redirect to a sign-in.
+    return page(who, `<p>${escaped(error.message)}</p>`);
+  }
+}
+
+createServer(async (request, response) => {
+  const answered = await answer(request).catch((error: unknown) =>
+    error instanceof Refused
+      ? error.response()
+      : new Response("It went wrong.", { status: 500 }),
+  );
+  response.writeHead(answered.status, Object.fromEntries(answered.headers));
+  response.end(await answered.text());
+}).listen(Number(process.env.PORT ?? 3000));
 ```
 
-Start it in the page, and show nothing before it is ready:
+The script is the same on every page:
+
+```js
+// page.js
+import { connect } from "/metrics-book-app.js";
+
+// First, before any await.
+const mb = connect({ stack: "https://metrics.example.com" });
+const here = location.pathname + location.search;
+
+// The address in Metrics Book follows the page, and the page follows its sidebar.
+mb.path(here).catch(() => undefined);
+mb.on("path", (path) => location.replace(path));
+
+// A form goes with a token, so nothing typed in is lost when the cookie is over.
+document.addEventListener("submit", async (event) => {
+  // A search or a filter changes nothing: the browser sends it as it is.
+  if (event.target.method !== "post") return;
+  event.preventDefault();
+  const body = new FormData(event.target, event.submitter);
+  try {
+    const answer = await mb.fetch(event.target.action, { method: "POST", body });
+    if (answer.ok) location.reload();
+    else await mb.notice((await answer.json()).message);
+  } catch {
+    await mb.notice("We don't know if that was saved. Look before you send it again.");
+  }
+});
+
+try {
+  const { held } = await mb.session("/metrics-book/session", {
+    drawnFor: document.body.dataset.person,
+  });
+  if (!held) {
+    // This browser keeps no cookie here, so the page comes with a token instead.
+    const html = await (await mb.fetch(here)).text();
+    const drawn = new DOMParser().parseFromString(html, "text/html");
+    document.body.replaceChildren(...drawn.body.childNodes);
+  }
+} catch (error) {
+  // The person may not open the app, or something did not answer.
+  const again = document.createElement("button");
+  again.textContent = "Try again";
+  again.onclick = () => location.reload();
+  document.body.replaceChildren(error.message, " ", again);
+}
+document.body.hidden = false;
+```
+
+What each part is for:
+
+- **The first page of a visit is drawn for nobody.** The browser asks for it before there is a cookie. `mb.session` then gets one and loads the page again, once. So answer a request without a person with a page that has the script, with status 200, which `mb apps verify` asks for too. A 401 in JSON or a redirect to a sign-in ends the visit there.
+- **The page says whom it was drawn for.** `drawnFor` is `who.id` as the server wrote it, or nothing. Another person may have used this browser a minute ago, or be signed in in another tab. The page is shown at once where it was drawn for the person in front of it, and loaded again where it was not. Keep it hidden until then.
+- **It rejects when no session started,** and then nothing is shown unless you show it. What may pass, such as your server restarting, is tried again for about 20 seconds first.
+- **Your own users.** `who.id` is the person's key: find your own user by it on each request, and make one the first time. Start no session of your own beside this one, and end one that you have: it would keep a right that was taken away, and it may be another person's. Rights come from `who.permissions`.
+- **Change nothing on a GET,** and ask for a person's [numbers](#the-apps-server) in a call of `mb.fetch`: Metrics Book reads with a token of the last minute alone.
+
+In Express the session's path is a route, and the answer is written back the same way:
 
 ```ts
-const mb = connect({ stack: "https://metrics.example.com" });
-const { held } = await mb.session("/metrics-book/session").ready;
-document.body.hidden = false; // the server sends <body hidden>
+app.all("/metrics-book/session", async (request, response) => {
+  const answered = await session(request);
+  response
+    .status(answered.status)
+    .set(Object.fromEntries(answered.headers))
+    .send(await answered.text());
+});
 ```
 
-`person` and `need` stay as they are: `person` takes the token or the cookie. The cookie is the newest token, and the page trades a new one every 45 seconds while it is in use. What a person can do is always what the newest token says. A role you take away stops working within two minutes, and signing out of Metrics Book ends the session at once.
+The cookie is the newest token, and the page trades a new one every 45 seconds while it is in use. What a person can do is always what the newest token says. A role you take away stops working within two minutes, also where your server's clock is 30 seconds off, and signing out of Metrics Book ends the session at once.
 
-- `held` is false where the browser keeps no cookie in a frame. Use `mb.fetch` there: it always sends a token.
-- Send the pages with `Cache-Control: no-store`, and change nothing on a GET.
-- Ask for a person's numbers in a call of `mb.fetch`: Metrics Book reads with a token of the last minute alone.
-
-An app whose page asks for everything with `mb.fetch` needs no session. The starter has none. [The package's README](https://github.com/enum-studio/metrics-book/tree/main/packages/app#keep-the-person-signed-in) has the rest.
+**Some browsers keep no cookie in a frame.** Then `held` is false, and the page above asks for itself with a token: links go on working, a picture or a download behind `person` does not. Where your app and Metrics Book are under one domain, such as `purchasing.example.com` and `metrics.example.com`, browsers keep it unless the person blocks all cookies. Under two domains it takes Chrome or Edge 126, Firefox 141 or Safari 26.2, or later.
 
 ### In Python
 
@@ -504,7 +651,7 @@ def need(claims, permission):
 
 [`vectors.json`](https://github.com/enum-studio/metrics-book/blob/main/packages/app/vectors.json) in `@metrics-book/app` holds public test keys and tokens, one for each way a token can be wrong. A token is its three `parts` joined with a dot. Give your check the file's `keys`, `stack` and `origin`, and test that it accepts exactly those marked `valid`. The file needs no clock set. The Python above and the package both pass it.
 
-A server that keeps a session takes the same token from the cookie `__Host-mb_app`, for less than 120 seconds after its `iat`, whatever its `exp` says. Anything but GET and HEAD needs your own origin in `Origin`, and a token in the header always wins. The file's `cookies` hold one request each: set the clock to its `now`, and take it exactly where it is `valid`.
+A server that keeps a session takes the same token from the cookie `__Host-mb_app`, with the same check, for less than 90 seconds after its `iat` whatever its `exp` says. Anything but GET and HEAD needs your own origin in `Origin`, and a token in the header always wins. Split the `Cookie` header at `;`, strip spaces and tabs alone, and refuse two cookies of the name. Python's `str.strip()` strips more, and then takes a cookie that a page of another host under your domain planted. The file's `cookies` hold one request each: set the clock to its `now`, and take it exactly where it is `valid`.
 
 ## Say what the app knows
 

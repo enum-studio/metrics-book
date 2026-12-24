@@ -76,8 +76,11 @@ accepts is checked and not run.
   `app_permissions_changed`), not one for each token. `app_visit_record` writes the visit and its
   row in one transaction before the token is signed. The key of a visit has the person, since the
   browser makes its id, and the part, since each part or view has permissions of its own: a page
-  with two parts would otherwise change its permissions with every token. The visits are in no
-  backup. A refused token still has a row each time, bounded by the tokens a minute.
+  with two parts would otherwise change its permissions with every token. The row holds the
+  session and when it was opened: the same id from another session, or a day later, is another
+  opening, so an id that is used again hides none for longer. The nightly retention job deletes
+  the visits opened over a day ago (`app_visit_prune`). They are in no backup. A refused token
+  still has a row each time, bounded by the tokens a minute.
 - **`/apps/*` is the section `apps`, apart from `pages`.** A project can have its own apps in
   our navigation and none of our pages. Off means no entry, no card, 404 and no token.
 - **A name nobody may open costs what an unknown one does.** Each token asks Cerbos about
@@ -137,19 +140,34 @@ accepts is checked and not run.
   token there needs no secret of the app's, no store and nothing new signed, and a right is never
   older than the token. Stops being right when a token no longer fits in a cookie, 4 KB: the browser
   then keeps none, and the page goes on with the header.
-- **Two minutes, decided by the maintainer on 24 December 2026.** It is 90 seconds and the 30 of
-  leeway from when the token was made. The page trades every 45 seconds, so one lost trade costs
-  nothing. It must not grow to hide a slow one.
-- **The browser drops it 90 seconds after the trade,** whatever the app server's clock says. The
-  server counts from when the token was made, so a kept copy ends as well.
+- **Two minutes at most, decided by the maintainer on 24 December 2026,** with 30 seconds of clock skew
+  either way. The cookie is taken for 90 seconds after its token was made, by the app server's clock,
+  as long as the token in the header is. A clock 30 seconds behind makes that two minutes. The page
+  trades 45 seconds after it asked for the last token, and gives a trade 10 seconds. So one lost
+  trade costs nothing while the clocks agree. Where the server's is 30 seconds ahead, the cookie is
+  over 15 seconds after a lost trade, and the next page is drawn again. It must not grow to hide
+  a slow one.
+- **The browser drops it when the server would refuse it,** so 90 seconds after the trade at the
+  latest. The server counts from when the token was made, so a kept copy ends as well.
+- **The page says whom it was drawn for** (`drawnFor`), and nothing asks whose the cookie is. With two
+  tabs open the cookie may have become another person's since the page was drawn. A page that was
+  drawn for the token's person is shown before its trade is answered: the server knew them by a
+  cookie that was good a moment ago.
+- **A page that is told to forget names whom it knew** (`Mb-Person`), and the server leaves the cookie
+  of anyone else. So a tab the last person left open does not sign out the next. A page drawn for nobody
+  has no name to send and drops whatever is there: the next page is then loaded once more.
+- **It is refused in a view, before a token is asked for.** A view runs the same script on the app's
+  origin, and its refusals would drop the cookie of the whole app. `mb.session` asks for the
+  actions first, which a view has none of and the shell answers by itself.
 - **An `Origin` that is there must be the app's own, also on a read.** That is more than a change
   needs. It costs a page of the app nothing, since a browser sends none with its reads, and it
   closes a web socket, which is a GET.
 - **A page that was drawn for nobody is loaded again once,** as one drawn for someone else is. An
   app that draws on its server has nothing to show before that. The page remembers in the tab's
   storage that it did, so it cannot go round.
-- **A refusal ends the session and a fault does not.** The codes of a fault are listed in
-  `browser.ts`, so a code nobody thought of ends it.
+- **A refusal ends the session and a fault does not.** Metrics Book's codes of a fault are listed in
+  `browser.ts`, so a code of its nobody thought of ends it. The app's own server is judged by its
+  status, 401 and 403 alone, since a proxy before it answers in words of its own.
 - **The shell tells the apps of a sign-out before it asks for it,** over a `BroadcastChannel`, since
   the button stands on another screen than the app. Where the message is lost, the 2 minutes hold.
 - **The starter does not use it.** Its page asks for everything with `mb.fetch`, which is simpler and
@@ -231,7 +249,7 @@ accepts is checked and not run.
 - **The frame's address stays in the page's policy.** The web app decides to show the pause, and
   a frame without a token shows nothing of ours. An open page is told by nobody, so the shell
   reads the menu before it answers `records`, `open` or `action`. It asks for no token there,
-  as each one writes an audit row. What a tab has heard stands until it has read the menu again or is reloaded:
+  as each one counts against the person's allowance. What a tab has heard stands until it has read the menu again or is reloaded:
   a failed read draws no frame and offers to try again.
 - **Its service account keeps its other rights.** A pause stops the app's own routes. The metrics
   it may query as any service account are stopped by revoking its key.

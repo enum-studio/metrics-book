@@ -50,6 +50,7 @@ const ports: MessagePort[] = [];
 afterEach(() => {
   bridge?.close();
   for (const port of ports.splice(0)) port.close();
+  vi.restoreAllMocks();
 });
 
 function start(calls: Record<string, Call> = {}) {
@@ -273,7 +274,19 @@ it("refuses a flood of calls, a new hello does not start it over, and a flood th
 });
 
 it("opens a handful of ports for a flood of hellos", () => {
+  vi.spyOn(performance, "now").mockReturnValue(0);
   const { frame } = start();
   for (let at = 0; at < 500; at += 1) say(frame);
   expect(frame.given.length).toBeLessThanOrEqual(11);
+});
+
+it("gives a port to each page of an app that loads one every second", () => {
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  const { frame, opened } = start();
+  for (let page = 1; page <= 50; page += 1) {
+    clock.mockReturnValue(page * 1000);
+    say(frame);
+    opened.loaded();
+    expect(frame.given).toHaveLength(page);
+  }
 });

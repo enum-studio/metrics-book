@@ -790,7 +790,7 @@ it.each([
     await isPaused();
     expect(dialog()).toBeNull();
     expect(asked()).not.toContain("/api/v1/records/{type}");
-    // No token either: each one writes an audit row.
+    // No token either: each one counts against the person's allowance.
     expect(post).not.toHaveBeenCalled();
     expect(app.heard.filter((each) => "id" in each)).toEqual([]);
     await release();

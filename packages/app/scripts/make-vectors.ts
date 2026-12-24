@@ -152,28 +152,51 @@ type Sent = {
   claims?: Record<string, unknown>;
   /** The person of a token in the Authorization header beside the cookie. */
   beside?: string;
+  /** The cookie's name as it arrives, where it is not the one the app sets. */
+  named?: string;
+  /** Another cookie after it, by its name, of another person. */
+  second?: string;
 };
+const NAME = "__Host-mb_app";
 const cookie = (
   name: string,
   valid: boolean,
-  { age = 0, method = "GET", origin: from = null, claims: more, beside }: Sent,
+  {
+    age = 0,
+    method = "GET",
+    origin: from = null,
+    claims: more,
+    beside,
+    named = NAME,
+    second,
+  }: Sent,
 ) => ({
   name,
   valid,
   now: made + age,
   method,
   origin: from,
-  cookie: parts({ claims: { ...minute, ...more } }),
+  sent: [
+    { name: named, parts: parts({ claims: { ...minute, ...more } }) },
+    ...(second === undefined
+      ? []
+      : [
+          {
+            name: second,
+            parts: parts({ claims: { ...minute, sub: "person-2" } }),
+          },
+        ]),
+  ],
   ...(beside !== undefined && {
     authorization: parts({ claims: { ...minute, sub: beside } }),
   }),
 });
 const cookies = [
   cookie("a read, just made", true, {}),
-  cookie("a read, 119 seconds old", true, { age: 119 }),
-  cookie("a read, 120 seconds old", false, { age: 120 }),
-  cookie("120 seconds old, and says it lives until 2100", false, {
-    age: 120,
+  cookie("a read, 89 seconds old", true, { age: 89 }),
+  cookie("a read, 90 seconds old", false, { age: 90 }),
+  cookie("90 seconds old, and says it lives until 2100", false, {
+    age: 90,
     claims: { exp: claims.exp },
   }),
   cookie("made 31 seconds from now", false, { age: -31 }),
@@ -206,11 +229,22 @@ const cookies = [
     beside: claims.sub,
   }),
   cookie("beside a token of another person", false, { beside: "person-2" }),
+  cookie("two cookies of the name", false, { second: NAME }),
+  // A sibling host can set these names, since they do not begin with __Host-. A check
+  // that strips more than spaces and tabs around a name takes them for the app's own.
+  ...Object.entries({ "U+00A0": "\u00a0", "U+FEFF": "\ufeff" }).flatMap(
+    ([code, before]) => [
+      cookie(`${code} before the name`, false, { named: before + NAME }),
+      cookie(`${code} before the name of a second one`, true, {
+        second: before + NAME,
+      }),
+    ],
+  ),
 ];
 
 const file = {
   about:
-    "Tokens to run a check against, in any language. Test data: the keys were made for this file and thrown away, and no Metrics Book uses them. A token is its three parts joined with a dot. Serve or load keys, check each token for this stack and origin, and accept exactly those marked valid. cookies is for an app that keeps a session: each is one request with the token in the cookie __Host-mb_app. Set the clock to now, and take the request exactly where it is marked valid.",
+    "Tokens to run a check against, in any language. Test data: the keys were made for this file and thrown away, and no Metrics Book uses them. A token is its three parts joined with a dot. Serve or load keys, check each token for this stack and origin, and accept exactly those marked valid. cookies is for an app that keeps a session: each is one request, with its cookies under sent in that order. The app's own is __Host-mb_app, and some names have a character before that. Set the clock to now, and take the request, as person-1, exactly where it is marked valid.",
   contract,
   stack,
   origin,
@@ -224,5 +258,9 @@ const file = {
 };
 writeFileSync(
   fileURLToPath(new URL("../vectors.json", import.meta.url)),
-  await format(JSON.stringify(file), { parser: "json" }),
+  // An invisible character is written as its code.
+  (await format(JSON.stringify(file), { parser: "json" })).replace(
+    /[^\n -~]/gu,
+    (each) => `\\u${each.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  ),
 );

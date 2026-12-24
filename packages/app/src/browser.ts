@@ -133,9 +133,10 @@ export type ReadAnswer = {
  * - `unknown_call`, `not_available`: this version of Metrics Book has no such call
  * - `failed`: anything else. Try again
  *
- * `session` also: `ended` (the person signed out while it started) and
- * `other_person` (the page was drawn for someone else, and still is after it was
- * loaded again), and what your own server refuses with, such as `invalid_token`.
+ * `session` also: `ended` (the person signed out while it started), `invalid_token`
+ * (your own server refused the token), `not_available` (a view on a page has no
+ * session) and `other_person` (your server still draws the page for someone else,
+ * or for nobody, after it was loaded again).
  *
  * `token` and `fetch` also: `app_not_found` (the person may no longer open the
  * app), `unauthorized` (signed out), `unavailable`, `unreachable` and `unknown`.
@@ -307,18 +308,24 @@ export type MetricsBook = {
   fetch(input: string | URL, init?: RequestInit): Promise<Response>;
   /**
    * Keeps the person signed in to your server with a cookie, for an app that draws
-   * its pages there. `path` is where your server answers with `session(request)`.
-   * The page trades a new token for the cookie every 45 seconds while it is open
-   * and in use. The cookie ends within two minutes of the last one, and at once
-   * when Metrics Book refuses a token or says that the person signs out.
+   * its pages there. `path` is where your server answers with `session(request)`,
+   * and `drawnFor` the `id` of the person it drew this page for, as it wrote it into
+   * the page, or nothing for nobody. The page trades a new token for the cookie every
+   * 45 seconds while it is open and in use. The cookie ends within two minutes of the
+   * last one, and at once when Metrics Book refuses a token or says that the person
+   * signs out.
    *
-   * `ready` resolves when the cookie holds, or when it is known that this browser
-   * keeps none. Show nothing of the person before it. Where the server drew this
-   * page for nobody or for someone else, the page is loaded again first, once, and
-   * `ready` stays open until then. It rejects with why no session started: call
-   * `session` again to try again.
+   * Show nothing of the page before it resolves. It does so at once where the page
+   * was drawn for the person in front of it. Where it was drawn for nobody or for
+   * someone else, the page is loaded again first, once, and the promise stays open.
+   * What may pass, such as your server not answering, is tried again for about 20 seconds.
+   * It rejects with why no session started: say so, and call `session` again or load
+   * the page again to try again.
    */
-  session(path: string): { readonly ready: Promise<Session> };
+  session(
+    path: string,
+    page: { drawnFor: string | null | undefined },
+  ): Promise<Session>;
 };
 
 /** The shell says "isn't answering" after the same time. */
@@ -331,7 +338,14 @@ const record = (value: unknown): value is Record<string, unknown> =>
 const RENEW_MS = 45_000;
 /** And this soon after a try that said nothing of the person. */
 const RETRY_MS = 10_000;
-/** What such a try is refused with. Any other refusal ends the session. */
+/** One trade takes no longer than this, the token and the app's server together. */
+const TRADE_MS = 10_000;
+/** The first is tried again sooner, since nothing is shown yet, and given up after this. */
+const START_MS = 20_000;
+/**
+ * What Metrics Book refuses such a try with. Any other refusal of its ends the
+ * session. The app's own server ends it with 401 and 403 alone (`ask`).
+ */
 const FAULTS: ReadonlySet<string> = new Set([
   "connection_failed",
   "failed",
@@ -363,21 +377,66 @@ function wasReloaded(): boolean {
 const refusesPerson = (error: unknown) =>
   error instanceof CallRefused && !FAULTS.has(error.code);
 
-function keepSession(address: URL, token: () => Promise<Token>) {
+/** Whom a token names. It came from Metrics Book itself, and the app's server checks it. */
+function personOf(token: string): string {
+  const text = (token.split(".")[1] ?? "")
+    .replaceAll("-", "+")
+    .replaceAll("_", "/");
+  const bytes = Uint8Array.from(atob(text), (each) => each.charCodeAt(0));
+  const claims: unknown = JSON.parse(new TextDecoder().decode(bytes));
+  if (record(claims) && typeof claims.sub === "string") return claims.sub;
+  throw new CallRefused("failed", "The token names nobody.");
+}
+
+/** What is waited for, or why the signal says to wait no longer. */
+function unless<Value>(signal: AbortSignal, asked: Promise<Value>) {
+  return new Promise<Value>((resolve, reject) => {
+    const stopped = () => {
+      reject(signal.reason as Error);
+    };
+    if (signal.aborted) stopped();
+    signal.addEventListener("abort", stopped, { once: true });
+    asked.then(resolve, reject).finally(() => {
+      signal.removeEventListener("abort", stopped);
+    });
+  });
+}
+
+function keepSession(
+  address: URL,
+  {
+    token,
+    drawnFor,
+    notInView,
+  }: {
+    token: () => Promise<Token>;
+    drawnFor: string | undefined;
+    /** Refuses in a view on a page, whose token is for its one part. */
+    notInView: () => Promise<void>;
+  },
+) {
   let stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  /** When the last trade passed, also while the machine slept. */
+  /** When the token of the last trade that passed was asked for. */
   let renewed = -Infinity;
   let renewing = false;
   let running = false;
+  /** Whose cookie this page may drop: whom it was drawn for, then its newest token's. */
+  let known = drawnFor;
 
   /** Whose the cookie is, after the call. */
-  const ask = async (init?: RequestInit): Promise<string | null> => {
+  const ask = async (init: RequestInit): Promise<string | null> => {
     const response = await fetch(address, {
-      signal: stop.signal,
       ...init,
       cache: "no-store",
       redirect: "error",
+    }).catch(() => {
+      init.signal?.throwIfAborted();
+      // The browser's own words for it say nothing to the person who reads them.
+      throw new CallRefused(
+        "unreachable",
+        "This app's server could not be reached. Try again.",
+      );
     });
     const answer: unknown = await response.json().catch(() => null);
     const said = record(answer) ? answer : {};
@@ -387,50 +446,84 @@ function keepSession(address: URL, token: () => Promise<Token>) {
     )
       return said.person;
     throw new CallRefused(
-      typeof said.error === "string" ? said.error : "failed",
+      // By the status alone: whatever stands before the app has words of its own.
+      response.status === 401 || response.status === 403
+        ? "invalid_token"
+        : "failed",
       typeof said.message === "string"
         ? said.message
         : `${address.pathname} answered ${String(response.status)}, not as session(request) does.`,
     );
   };
-  const trade = async (given: Promise<Token>) => {
-    const { signal } = stop;
-    const { token: fresh } = await given;
+  /** Runs one try, which ends with the session and in good time, whatever hangs. */
+  const within = async <Value>(
+    run: (signal: AbortSignal) => Promise<Value>,
+  ): Promise<Value> => {
+    const late = new AbortController();
+    const timeout = setTimeout(() => {
+      late.abort(
+        new CallRefused(
+          "no_answer",
+          "No new session within 10 seconds. Try again.",
+        ),
+      );
+    }, TRADE_MS);
+    const signal = AbortSignal.any([stop.signal, late.signal]);
+    try {
+      return await unless(signal, run(signal));
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+  /** A new token, whom it names and when it was asked for. */
+  const newToken = async (signal: AbortSignal) => {
+    const at = Date.now();
+    const { token: fresh } = await unless(signal, token());
+    known = personOf(fresh);
+    return { fresh, at, person: known };
+  };
+  type Given = Awaited<ReturnType<typeof newToken>>;
+  const trade = async ({ fresh, at }: Given, signal: AbortSignal) => {
     // Nothing is traded once the person signed out, whenever the token was made.
     signal.throwIfAborted();
-    const person = await ask({
+    await ask({
       method: "POST",
       headers: { Authorization: `Bearer ${fresh}` },
       signal,
     });
-    renewed = Date.now();
-    return person;
+    signal.throwIfAborted();
+    renewed = at;
   };
   /** The cookie goes, also when this page does at the same moment. */
   const drop = async () => {
     renewed = -Infinity;
     clearTimeout(timer);
     // Where the server does not hear it, the cookie runs out by itself.
-    await ask({ method: "DELETE", keepalive: true, signal: null }).catch(
-      () => undefined,
-    );
+    await within((signal) =>
+      ask({
+        method: "DELETE",
+        keepalive: true,
+        signal,
+        ...(known !== undefined && {
+          headers: { "Mb-Person": encodeURIComponent(known) },
+        }),
+      }),
+    ).catch(() => undefined);
   };
   const later = (delay: number) => {
     clearTimeout(timer);
     timer = setTimeout(() => void renew(), delay);
   };
-  const renew = async () => {
-    // A page nobody looks at lets its cookie run out, and starts again below.
-    if (
-      renewing ||
-      (document.visibilityState === "hidden" && !document.hasFocus())
-    )
-      return;
+  /** Trades this token, or a new one, and sets the time of the next. */
+  const keep = async (given?: Given) => {
+    if (renewing) return;
     renewing = true;
     const { signal } = stop;
     try {
-      await trade(token());
-      later(RENEW_MS);
+      await within(async (signal) => {
+        await trade(given ?? (await newToken(signal)), signal);
+      });
+      later(renewed + RENEW_MS - Date.now());
     } catch (error) {
       if (signal.aborted) return;
       if (refusesPerson(error)) await drop();
@@ -439,45 +532,73 @@ function keepSession(address: URL, token: () => Promise<Token>) {
       renewing = false;
     }
   };
+  const renew = async () => {
+    // A page nobody looks at lets its cookie run out, and starts again below.
+    if (document.visibilityState === "hidden" && !document.hasFocus()) return;
+    await keep();
+  };
 
-  const start = async (): Promise<Session> => {
-    const { signal } = stop;
-    const again = wasReloaded();
-    const given = token();
-    given.catch(() => undefined);
-    // Before the trade: whom the server drew this page for, if for anyone.
-    const drawnFor = await ask({ signal });
-    const person = await trade(given);
-    // The browser may have kept nothing, or somebody else's.
-    const held = (await ask({ signal })) === person;
-    if (!held) await drop();
-    if (drawnFor !== person && (held || drawnFor !== null)) {
-      if (!again) {
-        sessionStorage.setItem(RELOADED, "1");
-        location.reload();
-        return new Promise(() => undefined);
-      }
-      if (drawnFor !== null)
-        throw new CallRefused(
-          "other_person",
-          "This page was drawn for someone else. Open the app again.",
-        );
-    }
-    if (held) {
+  /** Whether the page was loaded again. Not known before it is known to be no view. */
+  let again: boolean | undefined;
+  /** One try to start. */
+  const open = async (signal: AbortSignal): Promise<Session | "reload"> => {
+    await unless(signal, notInView());
+    again ??= wasReloaded();
+    const given = await newToken(signal);
+    if (given.person === drawnFor) {
+      // The server knew them by the cookie, so it holds: the page is shown, and the
+      // trade goes on behind it.
       running = true;
-      later(RENEW_MS);
       document.addEventListener("visibilitychange", () => {
         if (Date.now() - renewed >= RENEW_MS) void renew();
       });
+      void keep(given);
+      return { held: true };
     }
-    return { held };
+    await trade(given, signal);
+    if (drawnFor === undefined) {
+      // The browser may have kept nothing, or somebody else's.
+      const held = (await ask({ signal })) === given.person;
+      if (!held) {
+        await drop();
+        return { held };
+      }
+    }
+    if (!again) return "reload";
+    throw new CallRefused(
+      "other_person",
+      drawnFor === undefined
+        ? "The cookie holds, and your server still draws this page for nobody. Does it write the person's id into the page?"
+        : "This page was drawn for someone else. Open the app again.",
+    );
+  };
+  const start = async (): Promise<Session> => {
+    const began = Date.now();
+    for (let wait = 1_000; ; wait = Math.min(2 * wait, RETRY_MS)) {
+      const { signal } = stop;
+      try {
+        const found = await within(open);
+        if (found !== "reload") return found;
+        sessionStorage.setItem(RELOADED, "1");
+        location.reload();
+        return await new Promise<never>(() => undefined);
+      } catch (error) {
+        if (refusesPerson(error)) {
+          // The cookie of the page before this one goes too, but never for a view:
+          // it is the whole app's.
+          if (again !== undefined && !signal.aborted) await drop();
+          throw error;
+        }
+        if (Date.now() + wait - began > START_MS) throw error;
+        await unless(
+          signal,
+          new Promise((resolve) => setTimeout(resolve, wait)),
+        );
+      }
+    }
   };
   return {
-    ready: start().catch(async (error: unknown) => {
-      // The cookie of the page before this one goes too.
-      if (refusesPerson(error)) await drop();
-      throw error;
-    }),
+    ready: start(),
     /** Metrics Book says so before the person's session there ends. */
     end() {
       stop.abort(
@@ -623,13 +744,23 @@ export function connect({
   };
   // Metrics Book counts each call for a token, five at once and then one a
   // second, so those of one moment share one. The next asks for a fresh one.
-  let asked: Promise<Token> | undefined;
-  const token = () =>
-    (asked ??= (call("token") as Promise<Token>).finally(() => {
-      asked = undefined;
-    }));
+  // One that is never answered holds up no other.
+  let asked: { at: number; answer: Promise<Token> } | undefined;
+  const token = () => {
+    if (asked !== undefined && Date.now() - asked.at < ANSWER_MS)
+      return asked.answer;
+    const mine = {
+      at: Date.now(),
+      answer: (call("token") as Promise<Token>).finally(() => {
+        if (asked === mine) asked = undefined;
+      }),
+    };
+    asked = mine;
+    return mine.answer;
+  };
 
-  let kept: { readonly ready: Promise<Session> } | undefined;
+  let kept: Promise<Session> | undefined;
+  let endKept: (() => void) | undefined;
 
   return {
     ready,
@@ -690,22 +821,40 @@ export function connect({
       headers.set("Authorization", `Bearer ${fresh}`);
       return fetch(url, { ...init, headers, redirect: "error" });
     },
-    session(path) {
-      if (kept === undefined) {
-        const address = new URL(path, location.href);
-        if (address.origin !== location.origin)
-          throw new CallRefused(
+    session(path, { drawnFor }) {
+      if (kept !== undefined) return kept;
+      const address = new URL(path, location.href);
+      if (address.origin !== location.origin)
+        return Promise.reject(
+          new CallRefused(
             "other_origin",
             `mb.session sends the person's token to ${location.origin} alone, not to ${address.origin}.`,
-          );
-        const { ready, end } = keepSession(address, token);
-        kept = { ready };
-        // Also of one that did not start: the cookie may be there from before.
-        listeners.ended.add(end);
-        ready.catch(() => {
-          kept = undefined;
-        });
-      }
+          ),
+        );
+      const { ready, end } = keepSession(address, {
+        token,
+        drawnFor: drawnFor || undefined,
+        // It has no actions either, and Metrics Book says so without asking its api.
+        notInView: async () => {
+          await call("actions").catch((error: unknown) => {
+            throw error instanceof CallRefused && error.code === "not_available"
+              ? new CallRefused(
+                  "not_available",
+                  "A view on a page has no session. Use mb.fetch in it.",
+                )
+              : error;
+          });
+        },
+      });
+      // Also of one that did not start: the cookie may be there from before. The
+      // newest alone, however often it is asked again.
+      if (endKept !== undefined) listeners.ended.delete(endKept);
+      endKept = end;
+      listeners.ended.add(end);
+      kept = ready;
+      ready.catch(() => {
+        kept = undefined;
+      });
       return kept;
     },
   };

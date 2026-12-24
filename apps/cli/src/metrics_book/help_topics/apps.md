@@ -492,16 +492,26 @@ and needs none:
 ```ts
 const { person, session } = metricsBook({ stack, origin });
 if (path === "/metrics-book/session") return session(request); // on the server
-const { held } = await mb.session("/metrics-book/session").ready; // in the page
+const { held } = await mb.session("/metrics-book/session", { drawnFor }); // in the page
 ```
 
 `person` then takes the token or the cookie, with nothing else changed. The page trades a
 new token every 45 seconds while it is in use, and the session is over within two minutes of
 the last one: at once when the person signs out, and at the next trade when they lose the
-app. Show nothing before `ready`, since the page may be drawn for nobody or for the last
-person and is then loaded again once. `held` is false where the browser keeps no cookie in a
-frame: use `mb.fetch` there. A change by cookie needs the app's own `Origin`, so change
-nothing on a GET. A person's numbers need a call of `mb.fetch`, which brings a new token.
+app.
+
+- `drawnFor` is the person's `id` as the server wrote it into the page, or nothing where
+  `person` refused. A page drawn for nobody or for someone else is loaded again once, so
+  answer a request without a person with a page that has the script, status 200, never with
+  JSON or a redirect. Show nothing before the call resolves.
+- It rejects after about 20 seconds when something does not answer, and at once when the
+  person may not open the app: draw that, or the page stays blank.
+- `held` is false where the browser keeps no cookie in a frame: use `mb.fetch` there.
+- A change by cookie needs the app's own `Origin`, so change nothing on a GET. Send a form
+  that people type in with `mb.fetch`. A person's numbers need `mb.fetch` too.
+- A view on a page has no session (`not_available`).
+
+The guide below has such an app whole, in two files.
 
 Three more things the app needs:
 

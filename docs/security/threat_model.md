@@ -15523,49 +15523,70 @@ An app that draws its pages on its server may keep the person signed in there wi
 own: our api gets no new route, and signs nothing new.
 
 - **What the cookie is.** The newest token of `use: app`, as `__Host-mb_app` with `HttpOnly`, `Secure`,
-  `SameSite=None` and `Partitioned`. No other host can set the name. It opens nothing that the token
-  does not.
-- **How old it may be.** The app's server takes it for less than 120 seconds after its token was made,
-  whatever `exp` it names, and refuses one from more than 30 seconds ahead. The browser drops it 90
-  seconds after the trade at the latest. The page trades a new token every 45 seconds while it is
-  looked at or used.
+  `SameSite=None` and `Partitioned`. No other host can set the name. A browser lets one set a name with a
+  character such as U+00A0 before it, so the check strips spaces and tabs alone. It opens nothing that
+  the token does not.
+- **How old it may be.** The app's server takes it for less than 90 seconds after its token was made, by
+  its own clock and whatever `exp` it names, and refuses one from more than 30 seconds ahead. That is two
+  minutes at most, with 30 seconds of clock skew either way. The browser drops it then at the latest. The
+  page trades a new token 45 seconds after it asked for the last, while it is looked at or used, and gives
+  up a trade after 10 seconds.
 - **When it ends.** `POST /api/v1/apps/{name}/token` reads the session, the ban and Cerbos on each
   token. At the first refusal the page drops the cookie and asks for no more until the person comes
   back to it. The web app tells the apps' pages of every tab before it asks for a sign-out, and one
-  whose app is paused or gone before its port closes.
+  whose app is paused or gone before its port closes. The app's own server ends it with 401 and 403
+  alone. The page names whom it knew as it drops the cookie, and the server leaves one of somebody else.
+  A view, whose refusals say nothing of the app, starts no session and drops nothing.
 - **A page of a sibling host.** A browser sends the cookie for it too, and `SameSite` would not stop a
   sibling. A change by cookie needs the app's own `Origin`, exactly. Anything but GET and HEAD is a
   change, an upgrade too, and a missing `Origin` is refused. A read with another `Origin` is refused as
   well. The trade and the drop need it as well, so no other page can sign a browser in as someone or out.
+- **A page that frames it.** The cookie signs the person in inside whatever page frames the app, and its own
+  `Origin` is right there. So such an app sends `frame-ancestors` for Metrics Book alone with each page,
+  or another page could draw something over its buttons. The guide and the README say so, and
+  `mb apps verify` fails a page that does not.
 - **What is never taken.** The token of a part or a view, another app's or another stack's, two cookies
   of the name, and the cookie as the token of a trade, which would renew itself. `part` and `provides`
   read no cookie. A token in the header wins, also when it is refused, and a request with a live cookie
   of someone else beside it is refused.
-- **Another person at that browser.** The page asks whom its server drew it for before it trades, and
-  compares that with the token's person. Where they differ it is loaded again once and `ready` stays
-  open. The page has to show nothing before `ready`: the README says how. Where loading again does not
-  help, it refuses and drops the cookie.
+- **Another person at that browser.** The server writes into the page whom it drew it for, and `mb.session`
+  compares that with the token's person. Where they differ the page is loaded again once and the call stays
+  open. It does not ask whose the cookie is: another tab may have changed that since. The page has
+  to show nothing before the call resolves: the README says how. Where loading again does not help, it
+  refuses and drops the cookie.
 - **Numbers.** `/api/v1` refuses a person's token after 65 seconds as before, so a server cannot read
   with an old cookie. The package says to ask with a new token.
-- **The audit.** `app_visit` holds for a day who has which app open and a digest of what they hold there.
-  Only `app_visit_record` writes it, with its audit row in the same transaction, before a token is signed.
-  No role reads it, and it is in no backup. The visit's id is the browser's own word, so it counts beside
-  the person and never alone.
+- **The audit.** `app_visit` holds who opened which app, from which session, and a digest of what they hold
+  there. The nightly retention job deletes what was opened over a day ago, so a row lives two days at
+  most while that job runs. Only `app_visit_record` writes it, with its audit row in the same transaction,
+  before a token is signed. No role reads it, and it is in no backup. The visit's id is the browser's own
+  word, so it counts beside the person and the session, and for a day: used again after that or from
+  another session, it is another opening.
 
 Residual risks:
 
-- A right that was taken away can work for up to 2 minutes in such an app, by its server's clock. A
-  clock that is 30 seconds behind takes a copied cookie 30 seconds longer than that.
+- A right that was taken away can work for 90 seconds in such an app, and for up to 2 minutes where its
+  server's clock is 30 seconds behind. A clock that is further behind is not covered: the browser still
+  drops the cookie 90 seconds after the trade, and a copy of it lives as much longer.
 - Whoever can run script in the app's own page can act as the person while it is open, as with the token.
   They cannot read the cookie.
 - A frame that dies untold leaves the cookie for at most 90 seconds. Until then the app's server answers that
-  browser as the last person. `Partitioned` keeps the cookie to frames inside Metrics Book, in a browser that
-  knows the word.
-- A page that shows something before `ready` can show it to the next person.
+  browser as the last person. `Partitioned` keeps the cookie to pages under Metrics Book's own site, in a
+  browser that knows the word. Where the app is on that site too, as `purchasing.example.com` beside
+  `metrics.example.com` is, that is no limit: the cookie also goes with the app opened in a tab of its own
+  and with a frame on a sibling's page.
+- Where someone signs in over another without a sign-out, a trade of the last person that is still on its
+  way can put their cookie back until the next trade, 45 seconds at most. Pages stay right, since each
+  names its person. A picture or a download asked for in that time is answered as the last person.
+- A page that shows something before `mb.session` resolves, or that names somebody else than its server drew it
+  for, can show it to the next person.
+- A server on Bun gets the cookies with characters like U+00A0 already stripped, so there a sibling host can
+  plant one: it signs the browser in as the sibling's choice, or locks it out as a second cookie. Node is
+  the supported server.
 - The audit no longer says how often a token was given, so a page that asks in a loop shows only when the
   allowance is spent.
 
-Tests: `packages/app/src/session_security_test.ts` and `vectors_security_test.ts`,
+Tests: `packages/app/src/session_security_test.ts`, `vectors_security_test.ts` and `package.test.ts`,
 `apps/api/src/rest/apps_security_test.ts`, `apps/api/src/db/grants_security_test.ts`, and in
 `apps/web/src/apps` `signing-out_security_test.ts` and `page.test.tsx`.
 

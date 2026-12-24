@@ -23,14 +23,15 @@ which is the file, its checks, policies and catalog, and `mb apps list` and `sho
 ([decisions](../decisions/apps.md)); pausing an app or a connection (D2) in the api, `mb`, Access, the
 sender and the feeds job; and of B2 the token, the frame and the bridge with
 `can`, `title`, `path`, `unsaved`, `notice`, `open` for pages, `records` and `token`. An app
-opens in the web app. Of B2 also `/brand/app.css` (D13), whose names `packages/kit/promise.yml` lists. Not built of B2: the table of visits. Of B3:
+opens in the web app. Of B2 also `/brand/app.css` (D13), whose names `packages/kit/promise.yml`
+lists, and the table of visits (D3). Of B3:
 `@metrics-book/app`, the starter with a server and no database, `mb apps new` and `verify`,
 `mb dev up --app`, and the reads (D7, and asking for a person in D18). Step 9: the feeds job (D8), the
 package's `feed`, the starter's feed and `mb apps feed`. Step 10: the routes for work and
 people (D9, D10), the messages, the web app's list and counts, and the package's `work`.
 `mb apps try` is built (D15), and `mb apps preview` (D13): in the themes the project offers,
-with a browser on the developer's machine. Not built of B3: the SDK's session for an app that
-has its own (D3).
+with a browser on the developer's machine. Also of B3 the SDK's session, for an app that draws its
+pages on its server or has a session of its own (D3).
 
 ## The design on one page
 
@@ -387,8 +388,9 @@ decides through Cerbos and signs:
   2 minutes, which is how long taking a role away can take in such an app. The SDK does this,
   with no secret and no store in the app, no route of ours and nothing new signed.
   - **The page trades a new token every 45 seconds** while it is open and somebody looks at it
-    or uses it. The cookie is taken for 90 seconds after its token was made, plus the leeway of
-    30, by the app server's clock. The browser drops it 90 seconds after the trade at the latest.
+    or uses it. The cookie is taken for 90 seconds after its token was made, by the app server's
+    clock, as the token in a header is. With a clock that is 30 seconds behind that is the 2
+    minutes. The browser drops it then at the latest.
   - **We sign one only while the person's session is live,** they are not suspended and they hold
     `open`. The first refusal makes the page drop the cookie. A fault, such as the api not
     answering, does not, and changes nothing of the 2 minutes.
@@ -404,14 +406,16 @@ decides through Cerbos and signs:
     two of different people is refused.
   - **Some browsers keep no cookie in a frame.** The page finds out by asking its server, and then
     goes on sending the token.
-  - **Someone else may sign in while the last person's cookie lives.** The page compares whom its
-    server drew it for with whom the shell's token names, and is loaded again once where they
-    differ, before it shows anything. A page drawn for nobody is loaded again the same way, since
-    its server knows the person only from then on.
+  - **Someone else may sign in while the last person's cookie lives.** The server writes into the
+    page whom it drew it for. The page compares that with whom the shell's token names, and is
+    loaded again once where they differ, before it shows anything. A page drawn for nobody is
+    loaded again the same way, since its server knows the person only from then on.
+  - **A view of an app on a page starts none.** Its token is for that one part.
 
 The api writes one `audit_event` when a person opens an app and another when their
-permissions change during the visit. The table `app_visit` holds the visit and a
-digest of its permissions for a day, so it is not one row a minute. A part or a view of an
+permissions change during the visit. The table `app_visit` holds the visit, its session and a
+digest of its permissions for a day, so it is not one row a minute. The same visit from another
+session, or a day after it was opened, is another opening. A part or a view of an
 app counts as an opening of its own. The visit and its audit row are written in one
 transaction before the token is signed, and nothing is signed when that fails.
 

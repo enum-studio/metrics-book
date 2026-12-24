@@ -835,7 +835,7 @@ describe("who gets none", () => {
     ]);
   });
 
-  it("keeps a visit to its person, and opens again a day after the last token", async () => {
+  it("keeps a visit to its person, and opens again a day after it was opened, however often it was used since", async () => {
     const visit = randomUUID();
     const other = await personOf(await signIn(built, ["buyer"]));
     // The same id from another browser is that person's own opening.
@@ -845,11 +845,14 @@ describe("who gets none", () => {
       (await visited(visit)).map(({ principal_id }) => principal_id),
     ).toEqual([buyer.id, other.id]);
 
-    await migrator.query(
-      "update app_visit set seen_at=now()-interval '25 hours' where id=$1",
-      [visit],
-    );
-    expect((await ask(buyer, { visit })).status).toBe(200);
+    // Twenty hours on it is the same opening, and five hours after that it is not.
+    for (const age of ["20 hours", "5 hours"]) {
+      await migrator.query(
+        "update app_visit set opened_at=opened_at-$2::interval where id=$1",
+        [visit, age],
+      );
+      expect((await ask(buyer, { visit })).status).toBe(200);
+    }
     expect(
       (await visited(visit)).map(({ action, principal_id }) => [
         action,
@@ -860,12 +863,34 @@ describe("who gets none", () => {
       ["open_app", other.id],
       ["open_app", buyer.id],
     ]);
-    // What is over is gone, and what is left names no permission.
+    // The nightly job takes what is over, and what is left names no permission.
+    await migrator.query("select app_visit_prune()");
     const { rows } = await migrator.query(
       "select person_id,octet_length(permissions_digest) as digest from app_visit where id=$1",
       [visit],
     );
     expect(rows).toEqual([{ person_id: buyer.id, digest: 32 }]);
+  });
+
+  it("writes an opening for each session that uses the id of a visit", async () => {
+    const visit = randomUUID();
+    const open = async () => {
+      expect((await ask(buyer, { visit })).status).toBe(200);
+    };
+    await open();
+    await open();
+    expect(await visited(visit)).toHaveLength(1);
+    // As if another session of the same person had opened it.
+    await migrator.query(
+      "update app_visit set session_id='another-session' where id=$1",
+      [visit],
+    );
+    await open();
+    await open();
+    expect((await visited(visit)).map(({ action }) => action)).toEqual([
+      "open_app",
+      "open_app",
+    ]);
   });
 
   it("keeps no visit whose audit row could not be written, and no row without its visit", async () => {

@@ -92,8 +92,9 @@ export type Gate = {
   stop: (why: Stopped) => void;
   /**
    * Reads the menu now, and stops and refuses where it no longer has the app
-   * open. It asks for no token: each one writes an audit row. Answers with the
-   * person's apps as that read has them.
+   * open. It asks for no token: each one counts against the person's allowance,
+   * and a refused one writes an audit row. Answers with the person's apps as that
+   * read has them.
    */
   check: (signal: AbortSignal) => Promise<readonly ShellApp[]>;
 };

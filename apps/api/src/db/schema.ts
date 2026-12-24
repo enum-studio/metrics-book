@@ -3956,10 +3956,10 @@ export const sensitiveHolder = pgTable(
 );
 
 /**
- * One person's opening of an app, or of one part or view of it, for a day after its last
- * token (docs/specs/2026-12-23-apps-and-their-contracts.md, D3). It is what makes the
+ * One person's opening of an app, or of one part or view of it, until the first night over
+ * a day later (docs/specs/2026-12-23-apps-and-their-contracts.md, D3). It is what makes the
  * audit one row an opening and one a change of what the person holds, and not one a
- * token. Only app_visit_record reads or writes it.
+ * token. Only app_visit_record reads or writes it, and app_visit_prune deletes from it.
  */
 export const appVisit = pgTable(
   "app_visit",
@@ -3973,7 +3973,9 @@ export const appVisit = pgTable(
     /** The part or view its tokens are for; empty for the app's own screen. */
     part: text("part").notNull(),
     permissionsDigest: bytea("permissions_digest").notNull(),
-    seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+    /** The session that opened it: the same id from another one is another opening. */
+    sessionId: text("session_id"),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
   },
   (t) => [
     primaryKey({
@@ -3986,8 +3988,8 @@ export const appVisit = pgTable(
       "app_visit_digest_check",
       sql`octet_length(${t.permissionsDigest}) = 32`,
     ),
-    check("app_visit_seen_check", sql`isfinite(${t.seenAt})`),
-    index("app_visit_seen_idx").on(t.seenAt),
+    check("app_visit_opened_check", sql`isfinite(${t.openedAt})`),
+    index("app_visit_opened_idx").on(t.openedAt),
   ],
 );
 
