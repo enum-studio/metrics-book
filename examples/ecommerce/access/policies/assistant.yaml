@@ -16,7 +16,8 @@
 #   app     the app it belongs to
 #   does    what an action does, such as read, update or delete
 #   tags    a dataset's tags without its labels, and a policy tag's own name
-#   level   "" until actions have a level
+#   level   what its file says under assistants:, look or ask, on the questions of an
+#           action and of a read of an app. "" where the file says nothing
 #   client  an app from access/apps.yml by name. "" for every other client, since
 #           it chose its own name
 #
