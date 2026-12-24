@@ -516,9 +516,11 @@ it("says what each value of a result is, by the action's file and without its ta
 
 it("masks a result by what the person may see when they look, not when they pressed", async () => {
   // Whoever may see the tag reads the column, until they no longer may.
-  const cookie = await signIn(built, ["account_manager", "pii_reader"], {
-    markets: ["DK"],
-  });
+  const cookie = await signIn(
+    built,
+    ["account_manager", "viewer", "pii_reader"],
+    { markets: ["DK"] },
+  );
   const id = await made(cookie);
   const clear = await status(cookie, id);
   expect(clear.result).toEqual(MADE);
@@ -580,7 +582,12 @@ it("answers an app for no other action and no other person's send", async () => 
 });
 
 it("tells the page of a paused app nothing, nor one its person may no longer open", async () => {
-  const cookie = await sender();
+  // The app opens for a viewer. The sales data the action is about does for either.
+  const cookie = await signIn(
+    built,
+    ["account_manager", "viewer", "sales_viewer"],
+    { markets: ["DK"] },
+  );
   const id = await made(cookie);
   expect(await forApp(cookie, id, "desk")).toMatchObject({ answer: "shown" });
   const unknown = randomUUID();
