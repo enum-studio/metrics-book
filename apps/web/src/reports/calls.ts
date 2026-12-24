@@ -374,7 +374,7 @@ export async function readRecordList(
 
 // A record's key is text; a page's address holds no control character, and a
 // browser reads a whole segment of one or two dots as a step up the path.
-const KEY = /^(?!\.{1,2}$)[^\p{Cc}]{1,512}$/u;
+export const KEY = /^(?!\.{1,2}$)[^\p{Cc}]{1,512}$/u;
 
 /**
  * Opens one of the declared pages at one key. The script names the key, and may

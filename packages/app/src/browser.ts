@@ -209,6 +209,14 @@ export type MetricsBook = {
    * `need`. A permission the app's file does not declare is refused.
    */
   can(permission: string): Promise<boolean>;
+  /**
+   * Your server refused with `missing_permission`: Metrics Book says so itself,
+   * with your app's name and the permission's words from its file. It refuses
+   * a permission the file does not declare or the person holds, and a view. It
+   * also refuses while your page lacks focus or a panel of Metrics Book's is
+   * open, and says each permission once until your page is opened again.
+   */
+  missing(permission: string): Promise<void>;
   /** The title after the app's name. */
   title(text: string): Promise<void>;
   /** The page moved: its path and query, for the address bar. */
@@ -225,10 +233,19 @@ export type MetricsBook = {
    */
   height(pixels: number): Promise<void>;
   /**
-   * Opens a page listed under `links`, written exactly as the file has it, at
-   * one key; `null` for a page without one. Only on the person's own press.
+   * Opens something listed under `links`, at one key; `null` for what takes
+   * none. A page is its path, written exactly as the file has it. Another app's
+   * entry under `opens` is `{ app, opens }`. Only on the person's own press.
+   *
+   * Another app refuses with `forbidden` (the link is not listed, the person
+   * cannot open that app or lacks the entry's permission, or the key does not
+   * fit), `apps.paused`, or `app_not_found` (stopped or taken from them since
+   * this page was drawn). This page stays open.
    */
-  open(key: string | number | null, page: string): Promise<void>;
+  open(
+    key: string | number | null,
+    to: string | { app: string; opens: string },
+  ): Promise<void>;
   /**
    * A read listed under `reads`: governed numbers with the person's own rows
    * and masks. There is no query to send: the file names the metrics.
@@ -429,8 +446,16 @@ export function connect({
     async height(pixels) {
       await call("height", pixels);
     },
-    async open(key, page) {
-      await call("open", { key, page });
+    async missing(permission) {
+      await call("missing", permission);
+    },
+    async open(key, to) {
+      await call(
+        "open",
+        typeof to === "string"
+          ? { key, page: to }
+          : { key, app: to.app, opens: to.opens },
+      );
     },
     read: (name, ask) =>
       call("read", { read: name, ...ask }) as Promise<ReadAnswer>,

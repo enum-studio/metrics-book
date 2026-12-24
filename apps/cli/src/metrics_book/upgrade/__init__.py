@@ -29,6 +29,8 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.perf.format import format_rules, rules_path
 from metrics_book.project import FORMAT, ProjectError, find_root, parse_yaml
+from metrics_book.project.codeowners import parse_ownership
+from metrics_book.secrets.stored import PLACEHOLDER_OWNERS
 from metrics_book.templates.lock import sha256
 from metrics_book.upgrade.changelog import (
     ChangelogEntry,
@@ -48,6 +50,17 @@ SECRET_POLICIES = (
     "access/policies/secret.yaml",
     "access/policies/secret_readers.yaml",
     "access/tests/secret_test.yaml",
+)
+# What a change to can give a role a right, send a token somewhere or run for
+# everyone, so mb upgrade gives each one a project holds an owner.
+OWNED_WHEN_HELD = (
+    "apps/",
+    "handlers/",
+    "actions/",
+    "connections/",
+    "layouts/",
+    "shell/",
+    "styles.css",
 )
 MACRO_NAME = re.compile(r"{%[-+]?\s*macro\s+(\w+)")
 JINJA_COMMENT = re.compile(r"{#.*?#}", re.DOTALL)
@@ -158,6 +171,52 @@ def add_secret_policies(root: Path) -> tuple[str, ...]:
         ensure_inside(root, root / relative)
         write_file(root / relative, shipped[relative])
     return SECRET_POLICIES
+
+
+def _holds(path: Path) -> bool:
+    """Whether there is something to review: a folder with only the .gitkeep that
+    mb init made holds nothing."""
+    if path.is_dir():
+        return any(
+            each.is_file() and each.name != ".gitkeep" for each in path.rglob("*")
+        )
+    return path.exists()
+
+
+def add_missing_owners(root: Path, owners: Path) -> None:
+    """Give each of OWNED_WHEN_HELD that the project holds, and nothing owns, the
+    owner of /access/, or else of CODEOWNERS itself. The lines go above every
+    rule: the last match wins, so each rule of the file still decides what it
+    decided. A path with a line of its own is left alone, and with neither owner
+    or a file that cannot be read nothing is written."""
+    content = owners.read_bytes()
+    try:
+        ownership = parse_ownership(content, ".github/CODEOWNERS")
+    except RefusalError:
+        return
+    own = {rule.pattern.strip("/"): rule.owners for rule in ownership.rules}
+    for path in ("access", ".github/CODEOWNERS"):
+        if reviewer := [o for o in own.get(path, ()) if o not in PLACEHOLDER_OWNERS]:
+            break
+    else:
+        return
+    everyone = frozenset(owner for rule in ownership.rules for owner in rule.owners)
+    lines = []
+    for name in OWNED_WHEN_HELD:
+        if name.rstrip("/") in own or not _holds(root / name):
+            continue
+        try:
+            ownership.require_data_owners(everyone, (name,))
+        except RefusalError:
+            lines.append(f"/{name} {' '.join(reviewer)}")
+    if not lines:
+        return
+    rows = content.splitlines(keepends=True)
+    top = next(i for i, row in enumerate(rows) if not row.lstrip().startswith(b"#"))
+    end = b"\r\n" if b"\r\n" in content else b"\n"
+    added = ("# Added by mb upgrade, reviewed like access/. A later line wins.", *lines)
+    rows[top:top] = [line.encode() + end for line in added]
+    owners.write_bytes(b"".join(rows))
 
 
 def refuse_macro_conflicts(root: Path) -> None:
@@ -534,6 +593,8 @@ def apply_upgrade(
             .read_text()
             .replace("{{owner}}", "@your-github-handle"),
         )
+    else:
+        add_missing_owners(root, owners)
     write_lock(root, plan.target_core)
     # Kept files must remain recognisable as edits on the next upgrade.
     path = root / LOCK_PATH

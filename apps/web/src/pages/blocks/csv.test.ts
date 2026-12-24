@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { csvText, tabbedText, tileCsv, trendCsv, waterfallCsv } from "./csv";
+import {
+  csvText,
+  csvWithNotes,
+  tabbedText,
+  tileCsv,
+  trendCsv,
+  waterfallCsv,
+} from "./csv";
 import { drawnCsv, scriptCsv } from "./custom/csv";
 
 const points = (...values: (number | null)[]) =>
@@ -100,5 +107,18 @@ describe("the CSV of a drawing", () => {
     ).toBe("market,visits\r\n'=cmd,2\r\n");
     for (const refused of ["a,b", [["a", { b: 1 }]], [{ a: 1 }]])
       expect(() => scriptCsv(refused)).toThrow(/mb\.csv takes/);
+  });
+});
+
+describe("a CSV that says what it does not hold", () => {
+  it("heads an empty column with each sentence, and adds no line", () => {
+    const written = 'name,sales\r\n"two\r\nlines, ""quoted""",2\r\n,3';
+    expect(csvWithNotes(written, ["Not here.", "Nor this, either."])).toBe(
+      'name,sales,Not here.,"Nor this, either."\r\n"two\r\nlines, ""quoted""",2,,\r\n,3,,\r\n',
+    );
+  });
+
+  it("is the same file where there is nothing to say", () => {
+    expect(csvWithNotes("name\r\na\r\n", [])).toBe("name\r\na\r\n");
   });
 });

@@ -10,6 +10,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { api, ApiError, read } from "../api/client";
 import { shellQueryKey } from "../pages/shell-key";
 import { CallRefused } from "./bridge";
+import type { ShellApp } from "./contract";
 
 /** The api's code for what a paused app asks. */
 export const APP_PAUSED = "apps.paused";
@@ -91,9 +92,10 @@ export type Gate = {
   stop: (why: Stopped) => void;
   /**
    * Reads the menu now, and stops and refuses where it no longer has the app
-   * open. It asks for no token: each one writes an audit row.
+   * open. It asks for no token: each one writes an audit row. Answers with the
+   * person's apps as that read has them.
    */
-  check: (signal: AbortSignal) => Promise<void>;
+  check: (signal: AbortSignal) => Promise<readonly ShellApp[]>;
 };
 
 export function appGate(
@@ -129,6 +131,7 @@ export function appGate(
       else if (app.paused !== undefined) stop("paused");
       if (stopped.signal.aborted)
         throw new CallRefused(APP_PAUSED, "This app is closed.");
+      return shell.apps ?? [];
     },
   };
 }

@@ -10,7 +10,7 @@ import { api } from "../../api/client";
 import { pageQuery, type Page } from "../data";
 import { entityQuery } from "../entity";
 import { pageFilters } from "../filters";
-import { close, openAt, PAGE, SHELL, TODAY } from "../test-open";
+import { close, csvWritten, openAt, PAGE, SHELL, TODAY } from "../test-open";
 import { tileQuery } from "./data";
 
 const FILTERS = pageFilters(
@@ -165,6 +165,14 @@ it("draws the metric tiles while the app hangs, and keeps the live tile's place"
       .querySelector("[data-metric-count]")
       ?.getAttribute("data-metric-count"),
   ).toBe("2");
+});
+
+it("says after the tiles in its CSV that the live figures are not in it", async () => {
+  await show({ app: answered({ rows: { "": { today: 1250 } } }) });
+  const written = await csvWritten();
+  expect(written).toBe(
+    "metric,value,comparison\r\nNet sales,1200,\r\nLive columns from Purchasing are not in this file.,,\r\n",
+  );
 });
 
 it("asks a part without `by` for the empty key, on any page", async () => {

@@ -4,6 +4,7 @@ import { HOLDS, permissionResources } from "../access/action-runs.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
   catalogUi,
+  linksOf,
   type PageCatalog,
   type ProjectApp,
 } from "../access/page-catalog.js";
@@ -230,6 +231,15 @@ const readsOf = ({ app, held }: OpenedApp): string[] =>
   );
 
 /**
+ * The links to other apps this person may follow: those they may open. A browser
+ * is told of no other app.
+ */
+export const openableLinks = (
+  app: ProjectApp,
+  openable: { has: (name: string) => boolean },
+) => linksOf(app).apps.filter((link) => openable.has(link.app));
+
+/**
  * One app as the shell shows it to a person who may open it. `visible` holds
  * the pages this person may open: the others the file lists are not named.
  */
@@ -246,10 +256,13 @@ export function shellApp(
   held: ReadonlyMap<string, Held>,
   /** Every action of the project, whoever may run it. */
   declared: PageCatalog["actions"],
+  /** The names of the apps this person may open. */
+  openable: ReadonlySet<string> = new Set(),
 ) {
   const { app, held: permissions } = opened;
   const paused = held.get(app.name);
-  const pages = (app.links ?? []).filter((path) => visible.has(path));
+  const others = openableLinks(app, openable);
+  const pages = linksOf(app).pages.filter((path) => visible.has(path));
   const actions = (app.actions ?? []).flatMap((name) => {
     const found = runnable.get(name);
     if (found === undefined) return [];
@@ -291,6 +304,7 @@ export function shellApp(
           permissions,
           attributesFor(app, principal),
           pages,
+          others,
           actions,
           sends,
           ...(paused === undefined ? [] : ["paused"]),
@@ -308,6 +322,9 @@ export function shellApp(
     reads: readsOf(opened),
     records: app.records ?? [],
     pages,
+    // What the app's page may ask to open elsewhere. The shell decides each
+    // press from the other app's own entry in this answer.
+    ...(others.length > 0 && { app_links: others }),
     opens: app.opens ?? {},
   };
 }

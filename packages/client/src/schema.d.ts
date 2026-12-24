@@ -27885,6 +27885,10 @@ export interface operations {
             live_views?: {
               [key: string]: {
                 app: string;
+                app_links?: {
+                  app: string;
+                  opens: string;
+                }[];
                 contract: string;
                 entity?: string;
                 label: string;
@@ -32615,6 +32619,10 @@ export interface operations {
                 /** @constant */
                 starts_from?: "nothing";
                 to?: string;
+              }[];
+              app_links?: {
+                app: string;
+                opens: string;
               }[];
               label: string;
               labels: {

@@ -185,6 +185,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.column_role_needs_draw` | current |
 | `pages.column_role_pair` | current |
 | `pages.column_role_repeated` | current |
+| `pages.record_key` | current |
 | `pages.statement_fact` | current |
 | `pages.about_missing` | current |
 | `pages.block_part_dropped` | current |
@@ -1445,6 +1446,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `pages.record_key` added, a warning: a table lists a record action with an
+  `entity` where the table's key is not the primary key of the entity's model.
 - 2026-12-24: `pages.app_action` also refuses a table that lists an action on a connection with
   an `entity` where the table's key is not the primary key of the entity's model.
 - 2026-12-24: `pages.app_action` also refuses a table's `fill` that a row cannot give an app

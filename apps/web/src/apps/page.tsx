@@ -363,6 +363,13 @@ function OpenApp({
               onRefused={(label, message) => {
                 setRefused({ label, message });
               }}
+              onMissing={(label, message) => {
+                // An api refusal not drawn yet is never written over.
+                setRefused((standing) => standing ?? { label, message });
+              }}
+              covered={() =>
+                refused !== undefined || sent !== undefined || dialog !== null
+              }
               onPath={(next) => {
                 const { location } = router.history;
                 const written = location.pathname + location.search;
@@ -379,6 +386,9 @@ function OpenApp({
               }}
               onOpen={(page) => {
                 void navigate({ to: "/pages/$", params: { _splat: page } });
+              }}
+              onOpenApp={(address) => {
+                router.history.push(address);
               }}
               onToken={() => {
                 refusedFor.current = undefined;
@@ -450,7 +460,11 @@ function OpenApp({
 
 type Refused = { label: string; message: string };
 
-/** The api's own words on an action it refused, which the app is not told. */
+/**
+ * What was refused, in words the app did not write: the api's own on an action,
+ * which the app is not told, or the permission the app's server said the person
+ * lacks, as its file words it.
+ */
 function RefusedPanel({
   refused: { label, message },
   close,

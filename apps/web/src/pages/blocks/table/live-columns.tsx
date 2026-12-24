@@ -16,6 +16,7 @@ import {
 } from "./live-data";
 import {
   liveLoading,
+  liveMissing,
   liveName,
   liveNotes,
   LiveSilent,
@@ -226,6 +227,8 @@ export function useLiveColumns({
     /** The live cells of a row no app was asked about, such as the Total. */
     blank: drawing ? [] : drawn.map((): ReactNode => ""),
     under,
+    /** What a CSV of the table says, since it holds none of these columns. */
+    missing: liveMissing(page, refs),
     /** The live columns as a drawing's data names them, beside its metrics. */
     columns: (drawing ? drawn : []).map(({ ref, part, column }) => ({
       name: `${ref.from}.${ref.column}`,

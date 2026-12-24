@@ -233,15 +233,21 @@
       "suggestion": "Write a list of record types, like [supplier_note]."
     },
     "links": {
-      "description": "The pages under pages/ the app's page may open.",
+      "description": "What the app's page may open outside itself: pages under pages/, and other apps' entries under opens.",
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "type": "string",
+        "type": ["string", "object"],
         "minLength": 1,
-        "suggestion": "Write a page's path under pages/, like products/overview."
+        "additionalProperties": false,
+        "required": ["app", "opens"],
+        "properties": {
+          "app": { "$ref": "#/$defs/name" },
+          "opens": { "$ref": "#/$defs/name" }
+        },
+        "suggestion": "Write a page's path, like products/overview, or another app's entry, like {app: suppliers, opens: supplier}."
       },
-      "suggestion": "Write a list of pages, like [products/overview]."
+      "suggestion": "Write a list, like [products/overview, {app: suppliers, opens: supplier}]."
     },
     "reads": {
       "type": "object",

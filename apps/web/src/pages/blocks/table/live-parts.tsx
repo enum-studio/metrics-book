@@ -216,6 +216,25 @@ export function LiveSilent({
   );
 }
 
+/** What names an app to this reader, or nothing where the page names none. */
+function labelsOf(page: LivePage | undefined, froms: readonly string[]) {
+  const labelOfApp = (app: string) =>
+    page?.live_left_out?.find((entry) => entry.app === app)?.label ??
+    Object.values(page?.live_parts ?? {}).find((part) => part.app === app)
+      ?.label;
+  return [...new Set(froms.flatMap((each) => labelOfApp(appOf(each)) ?? []))];
+}
+
+/** What a printed page, a picture or a CSV says of the live columns it never holds. */
+export const liveMissing = (
+  page: LivePage | undefined,
+  refs: readonly LiveRef[],
+) =>
+  labelsOf(
+    page,
+    refs.map((ref) => ref.from),
+  ).map((label) => `Live columns from ${label} are not in this file.`);
+
 /** One line for each app whose columns are not here, and why. */
 export function liveNotes({
   page,
@@ -230,17 +249,8 @@ export function liveNotes({
   /** What is given but not asked about, and why. */
   unasked?: { froms: readonly string[]; why: string };
 }): ReactNode[] {
-  const labelOfApp = (app: string) =>
-    page?.live_left_out?.find((entry) => entry.app === app)?.label ??
-    Object.values(page?.live_parts ?? {}).find((part) => part.app === app)
-      ?.label;
-  const labels = (from: readonly string[]) => [
-    ...new Set(from.flatMap((each) => labelOfApp(appOf(each)) ?? [])),
-  ];
-  if (file)
-    return labels(refs.map((ref) => ref.from)).map((label) =>
-      line(label, `Live columns from ${label} are not in this file.`),
-    );
+  const labels = (froms: readonly string[]) => labelsOf(page, froms);
+  if (file) return liveMissing(page, refs).map((said) => line(said, said));
   // The page answer holds no part this person may not have.
   const absent = refs
     .map((ref) => ref.from)

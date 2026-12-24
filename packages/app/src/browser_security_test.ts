@@ -313,8 +313,10 @@ it("sends each call the shell answers in the words of the contract", async () =>
   await mb.unsaved(true);
   await mb.notice("Saved");
   await mb.height(320);
+  await mb.missing("edit_orders");
   await mb.open("17", "products/[product]");
   await mb.open(null, "stock");
+  await mb.open("S-1", { app: "suppliers", opens: "supplier" });
   await expect(mb.records("product_note", ["a", 2])).resolves.toEqual({
     records: [],
   });
@@ -342,8 +344,13 @@ it("sends each call the shell answers in the words of the contract", async () =>
     { call: "unsaved", args: true },
     { call: "notice", args: "Saved" },
     { call: "height", args: 320 },
+    { call: "missing", args: "edit_orders" },
     { call: "open", args: { key: "17", page: "products/[product]" } },
     { call: "open", args: { key: null, page: "stock" } },
+    {
+      call: "open",
+      args: { key: "S-1", app: "suppliers", opens: "supplier" },
+    },
     { call: "records", args: { type: "product_note", keys: ["a", 2] } },
     { call: "read", args: { read: "stock", keys: ["a"] } },
     { call: "read", args: { read: "stock" } },

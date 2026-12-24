@@ -78,6 +78,7 @@ const shellPage = z.object({
   icon: z.string().nullable(),
 });
 const appPath = z.string();
+const appLink = z.object({ app: z.string(), opens: z.string() });
 /** Who paused it, by display name alone, and since when. Never an address or the reason. */
 const shellPaused = z.object({ by: z.string(), at: z.string() }).optional();
 /** Where shell.yml places a screen of an app this person may open, at /apps/<app><path>. */
@@ -133,6 +134,8 @@ const shellProjectApp = z.object({
   /** The record types and addresses the app's file lists, and those of its pages this person may open. */
   records: z.array(z.string()),
   pages: z.array(z.string()),
+  /** Other apps' entries under `opens` that the app's file lists under `links`. */
+  app_links: z.array(appLink).optional(),
   opens: z.record(
     z.string(),
     z.object({
@@ -386,6 +389,8 @@ const pageAnswer = z.object({
         permission_label: z.string(),
         /** The app's listed pages this person may open. */
         links: z.array(z.string()).optional(),
+        /** Other apps' entries the view's page may open (D12). */
+        app_links: z.array(appLink).optional(),
       }),
     )
     .optional(),

@@ -57,7 +57,8 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
   query result or a third-party page.
 - Add the owner of `/apps/`, `/handlers/`, `/actions/` and `/connections/` to
   `.github/CODEOWNERS` when the project's file lacks them. Ask the person who it is.
-  That is a pull request of its own, merged before the one that adds the folder.
+  `mb upgrade` writes a line only for a folder the project already holds. The owners
+  are a pull request of their own, merged before the one that adds the folder.
 - Run `mb access policies sync --dry-run` when `mb check` says
   `apps.policies_outdated`, and show the person the diff.
 - A changed feed type is a new column. Keep the old one until nothing reads it.

@@ -640,6 +640,49 @@ it("tells the shell the app an action is sent to, so its dialog can name it", ()
   ]);
 });
 
+it("names the other apps' entries an app may open apart from its pages", () => {
+  const link = { app: "suppliers", opens: "supplier" };
+  const shown = (
+    links?: (string | typeof link)[],
+    openable = new Set(["purchasing", "suppliers"]),
+  ) =>
+    shellApp(
+      {
+        app: {
+          name: "purchasing",
+          label: "Purchasing",
+          origin: "https://purchasing.example.com",
+          owner: "ops@example.com",
+          contract: "1",
+          screens: {},
+          permissions: {},
+          ...(links !== undefined && { links }),
+        },
+        held: [],
+      },
+      { id: "p-1", attributes: {} } as unknown as Principal,
+      new Set(["products/overview"]),
+      new Map(),
+      new Map(),
+      [],
+      openable,
+    );
+  expect(shown(["products/overview", "finance/margins", link])).toMatchObject({
+    pages: ["products/overview"],
+    app_links: [link],
+  });
+  expect(shown()).not.toHaveProperty("app_links");
+  // An app the person may not open is not named, and gaining it ends the frame.
+  expect(shown([link], new Set(["purchasing"]))).not.toHaveProperty(
+    "app_links",
+  );
+  expect(shown([link], new Set(["purchasing"])).version).not.toBe(
+    shown([link]).version,
+  );
+  // A link added or taken away makes a drawn menu old.
+  expect(shown([link]).version).not.toBe(shown([]).version);
+});
+
 it("makes a drawn menu old where an action on the app sends something else", () => {
   const app = {
     name: "purchasing",

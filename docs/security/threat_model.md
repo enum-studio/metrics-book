@@ -9771,7 +9771,7 @@ Conventions controls below name implementation and proof files relative to
 | Nested conventions sources are refused below a project root, including template roots inside a project | `conventions/nested.py`, `conventions/check.py`, `checks/conventions.py`, `checks/registry.py` (`per_selection`) | `conventions/conventions_check_security_test.py::test_nested_template_conventions_are_refused`, `conventions/conventions_check_security_test.py::test_untracked_nested_conventions_are_refused`, `conventions/conventions_check_security_test.py::test_choosing_checks_again_sees_a_nested_conventions_file_added_in_between`, `conventions/conventions_check_security_test.py::test_the_refusal_reads_git_even_after_checks_were_chosen`, `check/test_check_conventions.py::test_a_second_check_in_one_process_sees_a_nested_conventions_file`, `conventions/conventions_check_security_test.py::test_gitignored_nested_conventions_do_not_change_the_check` |
 | Reasons and exact targets remain quoted data                                                           | `conventions/load.py`, `conventions/render.py`                                                                   | `conventions/conventions_load_security_test.py::test_exception_names_are_bounded_identifiers`, `conventions/conventions_load_security_test.py::test_exception_paths_are_canonical_plain_text`, `conventions/conventions_render_security_test.py::test_reasons_and_targets_cannot_escape_quoted_data`, `conventions/conventions_render_security_test.py::test_reasons_stay_ascii_json_without_entity_or_autolink_decoding`                                                                                                                                                                                                                                     |
 | JSON exposes changed, off and exception counts, and warns for missing review owners                    | `commands/check.py`, `conventions/check.py`                                                                      | `check/test_check_conventions.py::test_json_counts_effective_changes_and_warns_without_owners`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Init names owners for conventions and standards; upgrade preserves existing CODEOWNERS                 | `assets/project/codeowners`, `upgrade/__init__.py`                                                               | `init/test_codeowners.py::test_init_names_the_reviewer_of_every_sensitive_path`, `upgrade/test_upgrade_conventions.py::test_upgrade_regenerates_conventions_and_keeps_codeowners`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Init names owners for conventions and standards; upgrade preserves the lines of an existing CODEOWNERS | `assets/project/codeowners`, `upgrade/__init__.py`                                                               | `init/test_codeowners.py::test_init_names_the_reviewer_of_every_sensitive_path`, `upgrade/test_upgrade_conventions.py::test_upgrade_regenerates_conventions_and_keeps_codeowners`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 CODEOWNERS coverage warns; repository branch protection must require owner review.
 Exceptions and `off` entries waive configurable style rules per target, and one
@@ -9793,7 +9793,21 @@ Every check and `mb fmt` pass file operands after `--`, so a project file named
 like an option cannot end a check early or point a tool at a planted config
 (`conventions/conventions_check_security_test.py::test_option_like_file_names_cannot_skip_the_check`,
 `check/end_of_options_security_test.py`).
-`mb upgrade` keeps a project's existing CODEOWNERS, so a project made before
+`mb upgrade` changes no line of a project's existing CODEOWNERS. It gives each of
+`apps/`, `handlers/`, `actions/`, `connections/`, `layouts/`, `shell/` and
+`styles.css` that the project holds (a folder with only `.gitkeep` holds nothing) and
+nobody owns the owner of the `/access/`
+rule, or else of the `/.github/CODEOWNERS` rule. It never writes a placeholder, and
+writes nothing when it knows neither. The lines go above every rule and the last
+match wins, so no file loses its reviewer
+(`upgrade/test_upgrade_command.py::test_upgrade_puts_missing_owners_above_every_rule`,
+`::test_upgrade_takes_no_path_from_its_reviewer`,
+`::test_upgrade_owns_no_folder_the_project_lacks`,
+`::test_upgrade_leaves_an_owner_file_it_has_nothing_to_add_to`).
+A folder that stays unowned is reported for `apps/`, `handlers/` and `shell/` only;
+without syncs no check asks for an owner of `actions/`, `connections/`, `layouts/`
+or `styles.css`.
+A project made before
 conventions existed has no owner for `/conventions.yml` or `/standards/` until a
 person adds one; `mb check --json` warns until then.
 The default style group includes only locked paths that the bundled template of
@@ -15061,6 +15075,30 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **The app's page.** The package says hello to one exact origin and takes a port only from
   that origin and its parent window, so another site that frames the app gets nothing. It
   sends the token to the page's own origin alone and follows no redirect with it.
+- **A panel at the app's word.** `mb.missing` names a declared permission the person lacks,
+  and the shell takes every word from the app's file. It draws the panel only while the app's
+  frame has focus and no refusal, confirm dialog or sent panel of its own stands, and once a
+  permission in the life of a frame, so an app can neither cover the dialog that confirms an
+  action, take the place of the api's refusal nor open it again as it is closed
+  (`apps/web/src/apps/page.test.tsx`, `apps/web/src/apps/calls_security_test.ts`).
+- **One app opening another.** `mb.open` reaches another app's `opens` entry only where the
+  caller's file lists it under `links`, which `mb check` holds to apps and entries that exist
+  and `apps/` review decides. The shell takes it on the person's own press alone. It reads the
+  menu again, so it opens nothing while either app is paused, gone or lacking the entry's
+  permission, and the other app's backend still checks its own token. The key is the only thing
+  that crosses: at most 512 characters with no control sign, encoded into the entry's `{key}` so
+  it cannot leave the path. A caller can put into it anything its page holds, so a link listed in
+  review lets data of one app reach the other. The shell's answer and a view's (`app_links`) hold
+  only the links to apps the person may open, so the browser is told of no other app. A link
+  left out answers as one the file does not list, and an `open` whose frame has gone does
+  nothing (`apps/api/src/rest/apps_security_test.ts`,
+  `apps/web/src/apps/calls_security_test.ts`).
+- **What a refused `open` still tells.** The calling app knows its own file, so for a link it
+  lists, "no such link for you" says the person may not open that app, and it learns this with
+  no press. A refusal asking for a press says they may. With a press it also learns whether
+  that app is paused, whether it has been taken from them since the page was drawn, whether it
+  still has the entry, and whether they hold the entry's permission, by that permission's
+  label. A view learns the same as the app's own screen, once the person's focus is in it.
 - **`mb apps verify`** calls an app from the machine of who runs it, with nothing secret
   (`docs/security/agents.md`, rule 4). What the app answers chooses no address: `protected`
   is a plain path on the same origin. All its answers together have one minute, none is

@@ -1194,7 +1194,9 @@ export const projectApp = z
       .optional(),
     actions: z.array(name).optional(),
     records: z.array(name).optional(),
-    links: z.array(name).optional(),
+    links: z
+      .array(z.union([name, z.strictObject({ app: name, opens: name })]))
+      .optional(),
     reads: z
       .record(
         appName,
@@ -1703,6 +1705,15 @@ export function familyProblems(
 
 export type PageCatalog = z.infer<typeof catalog>;
 export type ProjectApp = z.infer<typeof projectApp>;
+
+/** Another app's entry under `opens`, as an app's `links` lists it (D12). */
+export type AppLink = { app: string; opens: string };
+
+/** An app's `links`: pages of the project by path, and other apps' entries. */
+export const linksOf = ({ links = [] }: Pick<ProjectApp, "links">) => ({
+  pages: links.filter((each) => typeof each === "string"),
+  apps: links.filter((each) => typeof each !== "string"),
+});
 
 /**
  * What the project's web app serves, read from the catalog: the one place an
