@@ -1,7 +1,8 @@
 import { createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vectors from "@metrics-book/app/vectors.json" with { type: "json" };
@@ -724,6 +725,35 @@ it("hands the app a request's body, up to its limit", async () => {
   const refused = await send("PUT", new Uint8Array(MAX_BODY_BYTES + 1));
   expect(refused.status).toBe(413);
   expect(await refused.json()).toMatchObject({ error: "too_large" });
+  // Without a length up front it is counted as it comes, and a server that is
+  // open to everyone takes less.
+  const short = await listening(
+    nodeListener(
+      async (request) => new Response(await request.text()),
+      vectors.origin,
+      4,
+    ),
+  );
+  const streamed = (text: string) =>
+    fetch(short, {
+      method: "POST",
+      body: new Blob([text]).stream(),
+      duplex: "half",
+    } as RequestInit);
+  expect(await (await streamed("four")).text()).toBe("four");
+  expect((await streamed("fives")).status).toBe(413);
+});
+
+it("turns a stranger away before the body has come", async () => {
+  const address = await listening(nodeListener(app, vectors.origin));
+  const socket = connect(Number(new URL(address).port), "127.0.0.1");
+  // A megabyte is said to follow, and one byte does.
+  socket.write(
+    `POST /api/orders HTTP/1.1\r\nHost: x\r\nContent-Length: ${String(MAX_BODY_BYTES)}\r\n\r\n{`,
+  );
+  const [answer] = (await once(socket, "data")) as [Buffer];
+  expect(answer.toString()).toMatch(/^HTTP\/1\.1 401 /u);
+  socket.destroy();
 });
 
 it("lets its Metrics Book frame the page, and nobody else", async () => {
@@ -779,7 +809,7 @@ const [ONE, OTHER] = [
   "3f0e6f43-1f3f-4a57-9d2c-0d7a3c1d5b11",
   "8c2f4a86-6f55-4c1e-8c0e-5a1f2f7f3c22",
 ];
-const FULL = "That's 3 open orders. Finish one first.";
+const FULL = "You have 3 drafts. Delete one first.";
 const BUSY = "The demo is busy. Try again in a moment.";
 type Listed = {
   orders: (Seen & { read_only?: true })[];
@@ -912,7 +942,7 @@ it("shows a guest the first orders to look at, whatever your people did", async 
   expect(team.orders.some((each) => "read_only" in each)).toBe(false);
 });
 
-it("gives a guest three open orders, and says which way out there is", async () => {
+it("gives a guest three drafts, and says which way out there is", async () => {
   open();
   const drafts = [];
   for (let at = 0; at < 3; at += 1) drafts.push(await drafted(guest(ONE)));
@@ -935,53 +965,117 @@ it("gives a guest three open orders, and says which way out there is", async () 
   await drafted(guest(ONE));
 });
 
-it("keeps 2,000 orders of guests in all, each for a day", async () => {
+it("keeps 6,000 orders of guests in all, and then drops the one left alone the longest", async () => {
   open();
-  // One minute takes 600 changes, so the minutes go by here.
-  for (let at = 0; at < 2000; at += 1) {
-    if (at % 600 === 0) clock += 60_000;
-    await drafted(guest(`filler-${String(Math.floor(at / 3))}`));
-  }
-  clock += 60_000;
-  const refused = await change("POST", "/api/orders", DRAFT, guest(ONE));
-  expect(refused.status).toBe(409);
-  expect(await refused.json()).toMatchObject({ message: BUSY });
-  // Your people's own orders are not held up by them.
+  /** Drafts of others, three each. One minute takes 600, so the minutes go by. */
+  let made = 0;
+  const others = async (count: number) => {
+    for (const last = made + count; made < last; made += 1) {
+      if (made % 500 === 0) clock += 60_000;
+      await drafted(guest(`filler-${String(Math.floor(made / 3))}`));
+    }
+  };
+  const mine = await drafted(guest(ONE));
+  const kept = await drafted(guest(ONE));
+  const there = async ({ id }: { id: string }) =>
+    (await ask(`/api/orders/${id}`, guest(ONE))).status;
+  await others(3000);
+  // A change is a sign of life.
+  const saved = await change(
+    "PUT",
+    `/api/orders/${kept.id}`,
+    { ...DRAFT, version: kept.version },
+    guest(ONE),
+  );
+  expect(saved.status).toBe(200);
+  await others(2998);
+  expect([await there(mine), await there(kept)]).toEqual([200, 200]);
+  await others(1);
+  expect([await there(mine), await there(kept)]).toEqual([404, 200]);
+  // Nobody is refused, and your people's own orders are not touched.
+  await drafted(guest(OTHER));
   expect((await save(DRAFT)).status).toBe(201);
-  clock += 24 * 60 * 60_000;
-  expect((await listed(guest("filler-0"))).orders).toHaveLength(6);
-  await drafted(guest(ONE));
+  expect((await ask("/api/orders/PO-1052", holding("see_orders"))).status).toBe(
+    200,
+  );
 });
 
 it("takes 30 changes a minute of one guest, and 600 of all of them", async () => {
   open();
-  const nothing = (id: string) =>
-    change("DELETE", "/api/orders/PO-9999", undefined, guest(id));
-  const statuses = async (id: string, times: number) => {
-    const found = [];
-    for (let at = 0; at < times; at += 1)
-      found.push((await nothing(id)).status);
-    return found;
-  };
   clock = Math.ceil(clock / 60_000) * 60_000;
-  expect(await statuses(ONE, 30)).toEqual(Array(30).fill(404));
+  /** Drafts an order, or saves it again: `count` changes that are made. */
+  const latest = new Map<string, Seen>();
+  const changes = async (id: string, count: number) => {
+    const answers = [];
+    for (let at = 0; at < count; at += 1) {
+      const before = latest.get(id);
+      const answer = await change(
+        before ? "PUT" : "POST",
+        before ? `/api/orders/${before.id}` : "/api/orders",
+        { ...DRAFT, version: before?.version },
+        guest(id),
+      );
+      answers.push(answer.status);
+      if (answer.ok)
+        latest.set(id, ((await answer.json()) as { order: Seen }).order);
+    }
+    return answers;
+  };
+  const operation = async (key: string, id: string) =>
+    (
+      await app(
+        call(
+          key,
+          `limit-${key}-${id}`,
+          { person: { id: `guest:${id}`, attributes: {} } },
+          "receive_order",
+        ),
+      )
+    ).status;
+  await changes(ONE, 1);
+  const { id, version } = latest.get(ONE)!;
+  /** Changes that are refused for what they ask. */
+  const refusals = async () => {
+    for (const [method, path, body, status] of [
+      ["DELETE", "/api/orders/PO-9999", undefined, 404],
+      ["PUT", "/api/orders/PO-9999", DRAFT, 404],
+      ["POST", `/api/orders/${id}/checked`, { has: true }, 404],
+      ["DELETE", "/api/orders/PO-1042?version=1", undefined, 409],
+      ["PUT", `/api/orders/${id}`, { ...DRAFT, version: version - 1 }, 409],
+      ["POST", "/api/orders", { ...DRAFT, note: "Watches" }, 400],
+      ["POST", "/api/nothing", {}, 404],
+    ] as const)
+      expect(
+        (await change(method, path, body, guest(ONE))).status,
+        `${method} ${path}`,
+      ).toBe(status);
+    expect(await operation("PO-9999", ONE)).toBe(404);
+  };
+  // Far more than the minute has, and none of them counts.
+  for (let at = 0; at < 100; at += 1) await refusals();
+  expect(new Set(await changes(ONE, 29))).toEqual(new Set([200]));
   // Far over their own, which takes nothing from the others.
-  expect(await statuses(ONE, 700)).toEqual(Array(700).fill(429));
-  const refused = await nothing(ONE);
+  expect(new Set(await changes(ONE, 700))).toEqual(new Set([429]));
+  expect(await operation(id, ONE)).toBe(429);
+  const refused = await change(
+    "DELETE",
+    `/api/orders/${id}?version=${String(latest.get(ONE)!.version)}`,
+    undefined,
+    guest(ONE),
+  );
+  expect(refused.status).toBe(429);
   expect(await refused.json()).toEqual({ error: "busy", message: BUSY });
   expect(refused.headers.get("retry-after")).toBe("60");
   for (let at = 0; at < 19; at += 1)
-    expect(await statuses(`filler-${String(at)}`, 30)).toEqual(
-      Array(30).fill(404),
-    );
+    expect(await changes(`filler-${String(at)}`, 30)).not.toContain(429);
   // The 601st change of the minute, by somebody new.
-  expect((await nothing(OTHER)).status).toBe(429);
+  expect(await changes(OTHER, 1)).toEqual([429]);
   // Looking is no change, and people are not held to it.
   expect((await ask("/api/orders", guest(ONE))).status).toBe(200);
   expect((await save(DRAFT)).status).toBe(201);
   clock += 60_000;
-  expect((await nothing(OTHER)).status).toBe(404);
-  expect((await nothing(ONE)).status).toBe(404);
+  expect(await changes(OTHER, 1)).toEqual([201]);
+  expect(await changes(ONE, 1)).toEqual([200]);
 });
 
 it("ends a guest's orders after a day, or when the server starts again", async () => {

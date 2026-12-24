@@ -117,14 +117,10 @@ export function drawList(
     else page.go("/orders/new");
   });
   screen.replaceChildren(
-    el(
-      "header",
-      { class: "head" },
-      el("h1", {}, "Orders"),
-      page.mayEdit && add,
-    ),
+    // Metrics Book writes the app's name over the app, so nobody sees it twice.
+    el("h1", { class: "unseen" }, "Orders"),
     guest?.pretend ? el("p", { class: "quiet pretend" }, PRETEND) : "",
-    tabs,
+    el("div", { class: "head" }, tabs, page.mayEdit && add),
     rows.length === 0
       ? el("p", { class: "quiet" }, "No orders here.")
       : el(

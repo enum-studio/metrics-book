@@ -93,12 +93,21 @@ b {
   margin-bottom: var(--mb-space-4);
 }
 
+/* A heading for those who hear the page */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Open, Received, All */
 .pretend {
-  margin: calc(-1 * var(--mb-space-3)) 0 var(--mb-space-4);
+  margin-bottom: var(--mb-space-3);
 }
 .tabs {
-  margin-bottom: var(--mb-space-3);
   padding: 0;
   background: none;
 }

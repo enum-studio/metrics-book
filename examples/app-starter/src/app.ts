@@ -219,9 +219,11 @@ export function createApp(config: Config) {
     // call, in one transaction with the call's id.
     const run = (change: Parameters<typeof operation>[2], as: typeof SEND) =>
       operation(request, as, async (call, tx) => {
-        // An order that is not this person's is not there.
+        const { id } = call.person;
+        // An order that is not this person's is not there, and asking for it is
+        // no change.
         const answer =
-          isGuest(call.person.id) && !guests.mayChange(call.person.id)
+          isGuest(id) && ordersOf(id).order(call.key) && !guests.mayChange(id)
             ? { status: 429, body: { message: BUSY } }
             : await change(call, tx);
         // What a person does here is in this app's log, and in Metrics Book's.
@@ -253,14 +255,17 @@ export function createApp(config: Config) {
     const who = await person(request);
     // Your people share their orders. Each guest of an open demo has their own.
     const orders = ordersOf(who.id);
-    if (who.guest && request.method !== "GET" && !guests.mayChange(who.id))
-      return Response.json(
-        { error: "busy", message: BUSY },
-        {
-          status: 429,
-          headers: { "Cache-Control": "no-store", "Retry-After": "60" },
-        },
-      );
+    /** Asked right before a change is made: what is refused counts for nobody. */
+    const tooMany = () =>
+      who.guest && !guests.mayChange(who.id)
+        ? Response.json(
+            { error: "busy", message: BUSY },
+            {
+              status: 429,
+              headers: { "Cache-Control": "no-store", "Retry-After": "60" },
+            },
+          )
+        : undefined;
 
     if (asked === "GET /api/orders") {
       need(who, "see_orders");
@@ -329,6 +334,8 @@ export function createApp(config: Config) {
       // Only what the person saw is deleted.
       const version = new URL(request.url).searchParams.get("version");
       if (version !== String(old.change)) return json(CHANGED, 409);
+      const busy = tooMany();
+      if (busy) return busy;
       orders.remove(id);
       return json({ deleted: id });
     }
@@ -364,6 +371,8 @@ export function createApp(config: Config) {
           : undefined;
       if (!old && full !== undefined)
         return json({ error: "too_many", message: full }, 409);
+      const busy = tooMany();
+      if (busy) return busy;
       if (!who.guest) store.meet(who.id, who.name ?? who.email);
       const order: Order = {
         ...draft,

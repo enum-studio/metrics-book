@@ -14,4 +14,14 @@ for name, area, command, owns in (
         is_dockerfile,
     ),
 ):
-    register(Check(name, area, words(command), owns, needs_docker=True))
+    register(
+        Check(
+            name,
+            area,
+            words(command),
+            owns,
+            needs_docker=True,
+            # A file that was moved or deleted is there for no tool to read.
+            existing_files_only=True,
+        )
+    )

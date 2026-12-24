@@ -1,30 +1,35 @@
 /**
  * The guests of an open demo: visitors nobody signed in, each with orders of
- * their own that nobody else sees. They are kept in memory alone, for a day or
- * until this server starts again. An app for your people alone needs none of it:
- * leave `guests` out of the settings, and no guest gets in.
+ * their own that nobody else sees. They are kept in memory alone, for a day at
+ * most and no longer than this server runs. An app for your people alone needs
+ * none of it: leave `guests` out of the settings, and no guest gets in.
  */
 import { firstOrders } from "./catalog.ts";
 import type { Order } from "./orders.ts";
 import type { Orders } from "./store.ts";
 
-/** The most open orders of one guest, and the most orders of all of them. */
-const MOST_OPEN = 3;
-const MOST = 2000;
+/** The most drafts of one guest. */
+const MOST_DRAFTS = 3;
+/**
+ * The most orders of all guests. Over it the one that was left alone the longest
+ * goes, and nobody is refused. At ALL_CHANGES a minute that takes about ten
+ * minutes, so nobody loses an order they are working on.
+ */
+const MOST = 6000;
 /** The most changes a minute, of one guest and of all of them. */
 const CHANGES = 30;
 const ALL_CHANGES = 600;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 
-export const FULL = `That's ${String(MOST_OPEN)} open orders. Finish one first.`;
+export const FULL = `You have ${String(MOST_DRAFTS)} drafts. Delete one first.`;
 export const BUSY = "The demo is busy. Try again in a moment.";
 
 /** Metrics Book gives a guest an id that begins like this, and no person one. */
 export const isGuest = (id: string) => id.startsWith("guest:");
 
 export function openGuests(now: () => number) {
-  /** Oldest first, as a Map keeps them. */
+  /** The one that was changed last stands last, as a Map keeps them. */
   const kept = new Map<string, { owner: string; until: number; doc: string }>();
   const sending = new Set<string>();
   const asked = new Map<string, number>();
@@ -42,10 +47,7 @@ export function openGuests(now: () => number) {
     asked.delete(id);
   };
   const dropOld = () => {
-    for (const [id, { until }] of kept) {
-      if (until > now()) return;
-      drop(id);
-    }
+    for (const [id, { until }] of kept) if (until <= now()) drop(id);
   };
   const read = (doc: string) => JSON.parse(doc) as Order;
 
@@ -71,11 +73,16 @@ export function openGuests(now: () => number) {
         const found = kept.get(order.id);
         if (found && found.owner !== owner)
           throw new Error(`${order.id} is not this guest's`);
+        kept.delete(order.id);
         kept.set(order.id, {
           owner,
           until: found?.until ?? now() + DAY_MS,
           doc: JSON.stringify({ ...order, change: ++change }),
         });
+        for (const [id] of kept) {
+          if (kept.size <= MOST) break;
+          drop(id);
+        }
       },
       nextId: () => `PO-${String(++last)}`,
       remove(id) {
@@ -86,7 +93,10 @@ export function openGuests(now: () => number) {
   };
   return {
     of,
-    /** Counts one change, or says no. A guest over their own does not use up everybody's. */
+    /**
+     * Counts one change that is about to be made, or says no. Ask it last, so that
+     * a refused change uses up nobody's: neither does one over a guest's own.
+     */
     mayChange(owner: string): boolean {
       const current = Math.floor(now() / MINUTE_MS);
       if (current !== minute) {
@@ -105,11 +115,7 @@ export function openGuests(now: () => number) {
       const open = of(owner)
         .all()
         .filter(({ state }) => state === "draft");
-      return open.length >= MOST_OPEN
-        ? FULL
-        : kept.size >= MOST
-          ? BUSY
-          : undefined;
+      return open.length >= MOST_DRAFTS ? FULL : undefined;
     },
   };
 }

@@ -11,4 +11,10 @@ const settings = demoSettings(process.env);
 const supplierToken = randomBytes(32).toString("hex");
 const supplierUrl = startPretendSupplier(supplierToken, 5175);
 const config = { ...settings, supplierUrl, supplierToken };
-serve(createApp(config), config);
+// Anybody at all may write to it, so it holds little for each and not for long.
+serve(createApp(config), config, {
+  bodyBytes: 16 * 1024,
+  connections: 50,
+  headersMs: 3000,
+  requestMs: 5000,
+});

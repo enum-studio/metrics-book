@@ -18,6 +18,10 @@ export type Page = {
   changed: (error: unknown) => boolean;
   /** Reads an order again and draws it, with a sentence above it. */
   redraw: (id: string, text: string) => void;
+  /** Whether the server knows no such order, or not as this reader's. */
+  missing: (error: unknown) => boolean;
+  /** Reads the list again and says why a guest's draft is not in it. */
+  ended: (id: string) => void;
 };
 
 type Child = Node | string | false | null | undefined;

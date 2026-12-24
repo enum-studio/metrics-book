@@ -70,12 +70,16 @@ The sample may hold one app that a visitor opens as a guest and drafts orders in
 `stack/dev/demo.sh` does not start it yet, so the live demo has none. It needs:
 
 - `add_demo_app` of `metrics_book.demo_app` on the project, after the sample is installed.
-- The image of `examples/app-starter/Dockerfile`, on an origin of its own over `https`, with
+- The image of `stack/dev/demo_orders.Dockerfile`, on an origin of its own over `https`, with
   `METRICS_BOOK_URL` and `APP_ORIGIN`. It needs no secret and no volume. Run it with a read-only
-  file system, no capabilities and one copy: its orders are in its memory.
+  file system, no capabilities, a memory limit of 256 MiB and one copy: its orders are in its
+  memory. It takes 50 connections, 16 KiB a request and five seconds to send one.
 - `APP_ORIGINS` on the api with that origin.
 
 All guests share 600 tokens a minute, `MB_APP_GUEST_TOKENS_PER_MINUTE` on the api.
+Before the live demo gets the app, the edge must pass on each visitor's own address
+([Harden the edge](#harden-the-edge)). Until then all visitors behind one Cloudflare location
+share one allowance, and one of them can use it up.
 
 ## Deploy a release
 

@@ -38,6 +38,7 @@ function showTheme(theme: Theme) {
 mb.on("theme", showTheme);
 
 const NO_ANSWER = "The orders are not answering. Try again.";
+const ENDED = "That draft is over a day old, so it is gone.";
 
 /** The server's refusal, as one sentence for the person. */
 class Refusal extends Error {
@@ -156,6 +157,15 @@ const page: Page = {
       return void mb.notice(text || `${id} is saved`);
     void draw(`/orders/${id}`).then(() => {
       if (text) status.textContent = text;
+    });
+  },
+  missing: (error) => error instanceof Refusal && error.code === "not_found",
+  ended: (id) => {
+    if (!["/orders", "/orders/new", `/orders/${id}`].includes(shown))
+      return void mb.notice(ENDED);
+    void mb.path("/orders");
+    void draw("/orders").then(() => {
+      status.textContent = ENDED;
     });
   },
 };

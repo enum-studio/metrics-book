@@ -87,6 +87,19 @@ export function drawDraft(
   /** Somebody else saved it, or it is deleted: this screen saves no more. */
   let stale = false;
 
+  /**
+   * Whether a guest's draft is gone. After a day in an open tab they are a new
+   * guest, who has none of the old one's drafts.
+   */
+  function ended(error: unknown) {
+    if (!catalog.guest || !saved || !page.missing(error)) return false;
+    stale = true;
+    dirty = false;
+    void page.mb.unsaved(false);
+    page.ended(saved.id);
+    return true;
+  }
+
   /** One save at a time, each with the draft as it is then. */
   function save() {
     clearTimeout(timer);
@@ -114,6 +127,7 @@ export function drawDraft(
           void page.mb.unsaved(false);
         }
       } catch (error) {
+        if (ended(error)) return;
         if (saved && page.changed(error)) {
           stale = true;
           dirty = false;
@@ -315,6 +329,7 @@ export function drawDraft(
         page.go("/orders");
       })
       .catch((error: unknown) => {
+        if (ended(error)) return;
         if (saved && page.changed(error))
           return page.redraw(saved.id, page.words(error));
         page.say(page.words(error));

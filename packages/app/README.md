@@ -259,7 +259,7 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.fetch(url, init)` | `fetch` with the person's token, to the page's own origin only. A redirect is an error |
 | `mb.can(permission)` | Whether to draw a button. The server still refuses with `need` |
 | `mb.missing(permission)` | After `missing_permission`: Metrics Book says what to ask an administrator for, in the words of your file. Not in a view |
-| `mb.title(text)`, `mb.path(path)` | The title and the address in Metrics Book, as the person moves |
+| `mb.title(text)`, `mb.path(path)` | The title and the address in Metrics Book, as the person moves. Metrics Book writes the app's name over the app, so its first page needs no title |
 | `mb.unsaved(true)` | Metrics Book asks before the person leaves |
 | `mb.notice(text)` | A short message under the app's name |
 | `mb.height(px)` | In a view on a page only: how high its block is, a whole number from 60 to 800 |
