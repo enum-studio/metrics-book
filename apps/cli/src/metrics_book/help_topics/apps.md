@@ -61,7 +61,51 @@ These are the required keys, with `description` as the one optional line.
   submodule in either folder is refused, since its files change unreviewed. A project below the repository's root
   is warned too, since GitHub reads only the repository's own `CODEOWNERS`.
 
-The optional contracts. Every name in them must exist, and each entry names the
+## A finer rule: `policy:`
+
+```yaml
+permissions:
+  approve_orders:
+    label: Approve purchase orders
+    roles: [buyer]
+    policy: own_desk
+```
+
+`policy: own_desk` names `access/policies/actions/own_desk.yaml`, a Cerbos policy of
+yours, as `policy:` in an action does (mb help actions):
+
+```yaml
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: own_desk
+  rules:
+    - actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          expr: '"north" in P.attr.desks'
+```
+
+A person holds the permission only when a role in `roles` gives it and the policy
+allows `submit`. So the file narrows and never widens. It may read `P.id`,
+`P.roles`, `P.attr.principal_kind`, the values assigned to the person, `R.attr.app`,
+`R.attr.permission`, `R.attr.roles`, `R.attr.writes` and `R.attr.sensitive`. It is
+told no typed field, no row, no email and no door: what is inside the app is its
+backend's to decide. A value the person lacks refuses.
+
+`mb access policies new own_desk` writes the file and a test to change into your
+rule. `mb check` refuses a `policy:` with no file (`apps.unknown_policy`), a file
+that cannot decide it (`apps.policy_invalid`) and one without a test in
+`access/tests` that allows and one that refuses a person (`apps.policy_untested`).
+While the file is missing, or Cerbos cannot be asked, nobody gets the permission.
+The token, the sidebar, actions on the app's operations, reads, work, the people an
+app reads and the Access tab all follow it.
+
+## The optional contracts
+
+Every name in them must exist, and each entry names the
 permission it needs:
 
 | Key | What it declares |
@@ -430,7 +474,7 @@ has the check in Python.
 `mb access resume app purchasing` starts it again. Both are access changes: a person's
 `access:write` login, and an agent runs them only when a person tells it to.
 `mb access pauses` lists what is paused, by whom, since when and why. `--reason "..."` says
-why, in one line of at most 200 characters, to those who manage access alone. Who may open the
+why, in one line of at most 200 characters, only to those who can read Access or the audit log. Who may open the
 app reads in the navigation who paused it, by display name, and never an address or the
 reason. The app itself is told no name. Access has the same under Apps, with what people can do
 in each app and which roles may, as the policies decide now: how many people hold each, or
@@ -444,7 +488,8 @@ reason `paused`, with nothing sent. It ends when the sender or the api next reac
 until then it can still show as pending. Nothing is deleted: open work
 is listed again when the app is resumed. A message that was due meanwhile is not sent later.
 A page that was open loses its frame at its next token or `mb.read`, or its next call of
-`records`, `open` or `action`. Until then it can stay on screen and talk to its own server.
+`records`, `open` or `action`. The shell then says that the app is paused and that what was not
+saved in it is lost. Until then it can stay on screen and talk to its own server.
 A token given before the pause works for the rest of its minute, and what the app does in
 sessions of its own goes on. The metrics its service account may query as any account are not
 stopped: revoke its key for that.

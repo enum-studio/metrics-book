@@ -219,7 +219,13 @@ def permitted(**change: Any) -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     "change",
-    [{"roles": []}, {"roles": ["lead"]}, {"writes": False}, {"sensitive": True}],
+    [
+        {"roles": []},
+        {"roles": ["lead"]},
+        {"writes": False},
+        {"sensitive": True},
+        {"policy": "own_desk"},
+    ],
 )
 def test_who_holds_the_permission_is_in_the_digest(change: dict[str, Any]) -> None:
     before = app_operation_digest("purchasing", APP, "approve_order")
@@ -319,6 +325,60 @@ def test_can_asks_for_the_permission_and_refuses_an_account(
         assert (code, no["decided_by"]) == (1, "permission")
     code, no = can("--role", "buyer", "--service-account")
     assert (code, no["allowed"]) == (1, False)
+
+
+def test_can_asks_the_permissions_own_policy_too(
+    root: Path, testkit_cerbos: Cerbos, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(root, "apps/purchasing.yml", permitted(policy="own_desk"))
+    policy = root / "access/policies/actions/own_desk.yaml"
+    policy.parent.mkdir(parents=True, exist_ok=True)
+    rule = {
+        "actions": ["submit"],
+        "effect": "EFFECT_ALLOW",
+        "roles": ["*"],
+        "condition": {"match": {"expr": '"north" in P.attr.desks'}},
+    }
+    policy.write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "api.cerbos.dev/v1",
+                "resourcePolicy": {
+                    "resource": "action",
+                    "version": "own_desk",
+                    "rules": [rule],
+                },
+            }
+        )
+    )
+    [action] = [
+        each
+        for each in json.loads(page_catalog_json(root))["actions"]
+        if each["name"] == "approve_order"
+    ]
+    assert action["target"]["policy"] == "own_desk"
+    monkeypatch.chdir(root)
+
+    def can(*args: str) -> dict[str, Any]:
+        command = ["actions", "can", "approve_order", "--role", "buyer", *args]
+        said: dict[str, Any] = json.loads(
+            CliRunner().invoke(mb, [*command, "--json"]).stdout
+        )
+        return said
+
+    yes = can("--attr", "desks=north")
+    assert (yes["allowed"], len(yes["questions"])) == (True, 2)
+    assert [each["action"] for each in yes["questions"]] == ["hold", "submit"]
+    no = can("--attr", "desks=south")
+    assert (no["allowed"], no["decided_by"], no["policy"]) == (
+        False,
+        "permission",
+        "own_desk",
+    )
+    # A value nobody gave is asked for, not taken for a no.
+    left_out = can()
+    assert left_out["allowed"] is None
+    assert left_out["missing"] == ["--attr desks=<values>"]
 
 
 def test_a_file_that_reads_wrongly_is_no_crash_of_the_secrets(root: Path) -> None:

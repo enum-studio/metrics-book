@@ -2352,7 +2352,7 @@ it("asks before it pauses, says what stops, and sends the reason", async () => {
   const why = front().querySelector("input");
   expect(why?.maxLength).toBe(200);
   expect(why?.closest("label")?.textContent).toBe(
-    "WhyOptional, only administrators see it",
+    "WhyOptional, only people who can read Access or the audit log see it",
   );
   type(why, " Wrong prices ");
   vi.mocked(changePause).mockResolvedValueOnce({

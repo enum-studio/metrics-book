@@ -219,7 +219,11 @@ without knowing its roles.
   **`sensitive: true`** one that shows what most colleagues should not see.
   Access shows both words, and the change preview names them first.
 - **A finer rule is a Cerbos policy of the project's own,** named with `policy:`
-  ([what an action can do](2026-12-23-what-an-action-can-do.md), R2).
+  ([what an action can do](2026-12-23-what-an-action-can-do.md), R2). It lies with the
+  actions' policies, `access/policies/actions/<name>.yaml`, and is asked `submit` after
+  `hold`. Both must say yes, so it only narrows the roles. It hears the person, their
+  assigned values and the permission: `app`, `permission`, `roles`, `writes` and
+  `sensitive`. No field, row, email or door. A missing file or a missing value refuses.
 - **Teams and single people** need nothing new. Roles already come from teams,
   sign-in rules and direct assignments, and Access shows where each came from.
 
@@ -270,7 +274,7 @@ restore keeps the pauses of the backup; one made later has to be made again. Git
 still says what exists: pausing changes no definition.
 
 A pause takes an optional reason: one line of plain text, at most 200 characters, which the
-table refuses otherwise. It is in the audit row, and only those who manage access read it.
+table refuses otherwise. It is in the audit row, and only those who can read Access or the audit log see it.
 They also read who paused it, by name and address, how many sends still pending a pause ends
 as not sent, and for a connection the host its file points at and the actions that go through
 it. Access shows this on a tab Apps, where the project has an app or a connection: who owns
@@ -414,7 +418,8 @@ confirm: true
 - **The permission is the operation's own,** named in the app's file. The action has no
   `roles:`, so a second action cannot open the same operation to more people. Cerbos is
   asked `app_permission: hold` where it is asked `run` for another action, in every place
-  that decides or lists one, so a policy that lets everyone `run` opens none. `decide_on` with
+  that decides or lists one, so a policy that lets everyone `run` opens none. The
+  permission's own `policy:` is asked there too. `decide_on` with
   typed fields and a `policy:` then work as for any action, so "approve up to 1,000" is a
   rule here too.
 - **Only a person runs one.** The api refuses a service account in code, a dry run too,
@@ -424,7 +429,7 @@ confirm: true
   database refuses it if the person is suspended, or no longer holds a role or an
   assigned value they asked with. The send also names a digest of what git declares of the
   operation: app, name, path, permission, contract, origin and attributes, and the
-  permission's roles, `writes` and `sensitive`. When a deployment
+  permission's roles, `writes`, `sensitive` and `policy`. When a deployment
   has changed one of them, nothing is sent. A send that waits longer than ten minutes expires.
 - **The request is signed** by the Standard Webhooks scheme, which connections
   support today, with `CONNECTION__PURCHASING__SIGNING_KEY`. Each environment has
@@ -931,6 +936,9 @@ refusal has a code, the value, the rule and a suggestion.
 | `apps.name_taken` | a connection, pipeline, frontend or core screen has the name, compared as secrets are named | refused |
 | `apps.unknown_permission`, `apps.unknown_action`, `apps.unknown_record_type`, `apps.unknown_page` | a name the project lacks | refused, with the nearest |
 | `apps.unknown_role` | a role no person, team, page or policy uses, close to one that is | warned, with the nearest |
+| `apps.unknown_policy` | a permission's `policy:` names no file in `access/policies/actions/` | refused, with a likely typo's name |
+| `apps.policy_invalid` | that file is not a policy of `submit`, or reads what Cerbos is not told of a permission | refused |
+| `apps.policy_untested` | no test in `access/tests` allows it, or none refuses a person | refused |
 | `apps.permission_unheld` | no role holds a permission | warned |
 | `apps.screen_unreachable` | nobody who may open the app can see a screen | warned |
 | `apps.sensitive_for_everyone` | a `sensitive` permission is held by the role everyone has | refused |

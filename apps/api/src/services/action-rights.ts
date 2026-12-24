@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
-import { runResource } from "../access/action-runs.js";
+import { runResources, runsOf } from "../access/action-runs.js";
 import { questionOf } from "../access/action-decide.js";
 import { type Door, openQuestion } from "../access/action-question.js";
 import type { Authorizer, Plan } from "../access/authorize.js";
@@ -492,12 +492,16 @@ export function createActionRights(deps: {
         once(JSON.stringify([holder.id]), async () => {
           if (authorizer.decide === undefined)
             throw new Error("the authorizer gives no decision");
-          const { allowed } = await authorizer.decide(
-            asPerson(holder),
-            "app" in action.target ? "hold" : "run",
-            runResource(action),
-          );
-          return allowed;
+          for (const resource of runResources(action))
+            for (const asked of runsOf(action)[resource.kind] ?? []) {
+              const { allowed } = await authorizer.decide(
+                asPerson(holder),
+                asked,
+                resource,
+              );
+              if (!allowed) return false;
+            }
+          return true;
         }),
       /** Whether several of the action's roles give together what each gives. */
       async addsUp(policy: string, holder: Who): Promise<boolean> {
@@ -648,8 +652,14 @@ export function createActionRights(deps: {
         ? { conditions: [], more: authorizer.sharedReadsMore === true }
         : await standInReading(action, policy, both);
     let kept = all;
+    // What the permission's own policy decides on is in none of these words.
+    const narrowed =
+      "app" in action.target && action.target.policy !== undefined;
     let more =
-      said.more || holders.length === 0 || holders.length > HOLDER_LIMIT;
+      said.more ||
+      narrowed ||
+      holders.length === 0 ||
+      holders.length > HOLDER_LIMIT;
     for (const batch of batchesOf(holders.slice(0, HOLDER_LIMIT))) {
       // Nobody who is left can change the line.
       if (more && kept.length === 0) break;

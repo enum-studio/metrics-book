@@ -138,7 +138,7 @@ it("asks an app's permission of a person, and never of a service account", async
   expect(await decideCase(asked, holds)).toEqual({ id: "1", allowed: true });
   expect(questions).toEqual([
     [
-      { action: ["run"], app_permission: ["hold"], dataset: ["query"] },
+      { app_permission: ["hold"], action: ["submit"], dataset: ["query"] },
       [["app_permission", "purchasing.edit_orders"]],
     ],
   ]);

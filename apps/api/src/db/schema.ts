@@ -3835,7 +3835,7 @@ export const paused = pgTable(
     pausedAt: timestamp("paused_at", { withTimezone: true })
       .notNull()
       .default(sql`clock_timestamp()`),
-    /** Why, for those who manage access: never told to who only meets the pause. */
+    /** Why, for those who read Access or the audit log: never told to who only meets the pause. */
     reason: text("reason"),
   },
   (t) => [

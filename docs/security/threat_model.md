@@ -14970,6 +14970,17 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **Who decides.** Cerbos: `open` on the `app` and `hold` on each `app_permission`, on
   each token. A person who holds no permission may not open the app. Cerbos or the audit
   log failing gives 503 and no token.
+- **A permission's own policy.** `policy:` under a permission names a file in
+  `access/policies/actions/`. `decideApps` asks it `submit` beside `hold`, and holds the
+  permission only when both say yes. So the file narrows and never widens, also when it
+  allows everyone or when a principal policy answers `submit`. A missing file, a missing
+  value or a condition that errors refuses. The token, the shell, frames, reads, live
+  parts, work, the people list, messages and the Access tab all decide through that one
+  function. An action on the app's operation asks the same two questions (`runResources` in
+  `access/action-runs.ts`), and the digest of its send holds the policy's name. Every role of a
+  sensitive permission with a policy is guarded, whoever the policy lets in now. The file is reviewed with `access/`, `mb check` holds it to what Cerbos is
+  told and asks for a test of both answers, and it refuses a principal policy that could
+  answer `submit` in its place.
 - **How often.** A person's apps get 120 tokens a minute together
   (`MB_APP_TOKENS_PER_MINUTE`), counted before Cerbos is asked. The first refusal of a
   minute is recorded and the rest are not.
@@ -15430,7 +15441,7 @@ Residual risks:
   seconds (`APP_TOKEN_SECONDS`), and for up to 30 more where the app allows that much clock
   leeway. What the app does with its own sessions is its own.
 - A page open at the pause. The shell takes the frame away when a token or a read is refused
-  with `apps.paused`, and reads the menu before it answers `records`, `open` or `action`, for an
+  with `apps.paused`, says that what was not saved in it is lost, and reads the menu before it answers `records`, `open` or `action`, for an
   action again after the person confirms. So nothing of the project is read, opened or sent
   through the shell after the pause. Calls that do not read the menu (`sent`, `can`, `title`,
   `path`, `notice`, `unsaved`) are answered until the shell learns of it, `sent` with where the

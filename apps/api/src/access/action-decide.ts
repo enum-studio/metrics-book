@@ -1,7 +1,7 @@
 import { checkFields, checkLimits } from "../services/action-limits.js";
 import { mayNotRun } from "../services/action-words.js";
 import { notFound, ServiceError } from "../services/service-error.js";
-import { onlyForPeople, runResource, RUNS } from "./action-runs.js";
+import { onlyForPeople, runResources, runsOf } from "./action-runs.js";
 import {
   doorOf,
   refusalRule,
@@ -162,23 +162,28 @@ export async function mayRun(
   const aboutNothing =
     !("records" in action.target) && action.entity === undefined;
   const about = aboutNothing ? [] : await decided("datasets", datasets);
+  const runs = runResources(action);
   const asked: AccessResource[] = [
-    runResource(action),
+    ...runs,
     ...about.flatMap(({ name, attr }) =>
       attr === null ? [] : [{ kind: "dataset" as const, id: name, attr }],
     ),
   ];
   const allowed = await decided("run", () =>
-    authorizer.authorize(principal, { ...RUNS, dataset: ["query"] }, asked),
+    authorizer.authorize(
+      principal,
+      { ...runsOf(action), dataset: ["query"] },
+      asked,
+    ),
   );
   return {
     datasets: about.map(({ name }) => name),
     /** The action itself. */
-    run: allowed[0] === true,
+    run: runs.every((_, index) => allowed[index] === true),
     /** The action and every dataset it is about. */
     all:
       allowed.length === asked.length &&
-      asked.length === about.length + 1 &&
+      asked.length === about.length + runs.length &&
       (about.length > 0 || aboutNothing) &&
       allowed.every(Boolean),
   };

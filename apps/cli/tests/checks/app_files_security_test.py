@@ -552,6 +552,166 @@ def test_a_wrong_declaration_is_refused_by_the_check_and_the_build(
     assert [each.code for each in refused.value.refusals] == [code]
 
 
+def own_policy(
+    root: Path,
+    name: str = "own_desk",
+    *,
+    condition: str = 'P.attr.desk == "north"',
+    version: str | None = None,
+    answers: tuple[str, ...] = ("EFFECT_ALLOW", "EFFECT_DENY"),
+) -> None:
+    """A permission's own policy, and a suite that expects these answers of it."""
+    write(
+        root,
+        f"access/policies/actions/{name}.yaml",
+        {
+            "apiVersion": "api.cerbos.dev/v1",
+            "resourcePolicy": {
+                "resource": "action",
+                "version": version or name,
+                "rules": [
+                    {
+                        "actions": ["submit"],
+                        "effect": "EFFECT_ALLOW",
+                        "roles": ["*"],
+                        "condition": {"match": {"expr": condition}},
+                    }
+                ],
+            },
+        },
+    )
+    cases = {f"case_{index}": answer for index, answer in enumerate(answers)}
+    write(
+        root,
+        f"access/tests/{name}_test.yaml",
+        {
+            "name": "Desk",
+            "principals": {
+                "person": {
+                    "id": "person",
+                    "roles": ["buyer"],
+                    "attr": {"principal_kind": "person", "desk": "north"},
+                }
+            },
+            "resources": {
+                case: {"kind": "action", "id": case, "policyVersion": name}
+                for case in cases
+            },
+            "tests": [
+                {
+                    "name": "Each answer",
+                    "input": {
+                        "principals": ["person"],
+                        "resources": list(cases),
+                        "actions": ["submit"],
+                    },
+                    "expected": [
+                        {
+                            "principal": "person",
+                            "resource": case,
+                            "actions": {"submit": answer},
+                        }
+                        for case, answer in cases.items()
+                    ],
+                }
+            ],
+        },
+    )
+
+
+def narrowed(policy: str) -> dict[str, Any]:
+    return set_at("permissions", "see_orders", "policy", value=policy)
+
+
+def test_a_permission_with_a_policy_of_its_own_passes_and_is_compiled(
+    root: Path,
+) -> None:
+    own_policy(root)
+    declare(root, narrowed("own_desk"))
+
+    assert app_file_findings(root) == []
+    [app] = json.loads(page_catalog_json(root))["apps"]
+    assert app["permissions"]["see_orders"]["policy"] == "own_desk"
+
+
+@pytest.mark.parametrize(
+    ("policy", "written", "code", "suggestion"),
+    [
+        (
+            "own_desk",
+            None,
+            codes.APPS_UNKNOWN_POLICY,
+            "mb access policies new own_desk",
+        ),
+        ("own_dsk", {}, codes.APPS_UNKNOWN_POLICY, "own_desk"),
+        ("own_desk", {"version": "other"}, codes.APPS_POLICY_INVALID, "version"),
+        (
+            "own_desk",
+            {"condition": 'R.attr.row.status == "open"'},
+            codes.APPS_POLICY_INVALID,
+            "P.roles",
+        ),
+        (
+            "own_desk",
+            {"condition": 'R.attr.name == "see_orders"'},
+            codes.APPS_POLICY_INVALID,
+            "R.attr.app",
+        ),
+        (
+            "own_desk",
+            {"condition": 'P.attr.email == "buyer@example.com"'},
+            codes.APPS_POLICY_INVALID,
+            "P.id",
+        ),
+        (
+            "own_desk",
+            {"answers": ("EFFECT_ALLOW",)},
+            codes.APPS_POLICY_UNTESTED,
+            "policyVersion: own_desk",
+        ),
+        (
+            "own_desk",
+            {"answers": ("EFFECT_DENY",)},
+            codes.APPS_POLICY_UNTESTED,
+            "submit",
+        ),
+    ],
+)
+def test_a_permission_policy_that_cannot_decide_is_refused(
+    root: Path,
+    policy: str,
+    written: dict[str, Any] | None,
+    code: str,
+    suggestion: str,
+) -> None:
+    if written is not None:
+        own_policy(root, **written)
+    declare(root, narrowed(policy))
+
+    [finding] = app_file_findings(root)
+    assert (finding["code"], finding["field"], finding["value"]) == (
+        code,
+        "permissions.see_orders.policy",
+        policy,
+    )
+    assert suggestion in str(finding["suggestion"])
+    assert "severity" not in finding
+    with pytest.raises(RefusalError) as refused:
+        page_catalog_json(root)
+    assert [each.code for each in refused.value.refusals] == [code]
+
+
+@pytest.mark.parametrize(
+    "policy", ["default", "Own Desk", "own_desk_test", "actions/own_desk.yaml"]
+)
+def test_a_permission_policy_named_wrongly_is_refused(root: Path, policy: str) -> None:
+    declare(root, narrowed(policy))
+
+    [finding] = app_file_findings(root)
+    assert finding["code"] == codes.APPS_INVALID
+    assert finding["suggestion"]
+
+
 def test_a_tagged_column_passes_with_unmask_and_an_empty_tag_list_passes(
     root: Path,
 ) -> None:

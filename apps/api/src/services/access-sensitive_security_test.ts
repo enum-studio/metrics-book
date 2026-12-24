@@ -443,6 +443,71 @@ describe("giving one to yourself", () => {
     ).toBe(5);
   });
 
+  it("is refused for the value alone that the permission's own policy asks for", async () => {
+    // Nobody holds the value yet, so no reading of who has it can find the role.
+    const cerbos = startCerbosPolicy(
+      {},
+      {
+        "actions/north_desk.yaml": `
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: north_desk
+  rules:
+    - actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          expr: '"north" in P.attr.desks'
+`,
+      },
+    );
+    try {
+      const { see_orders, edit_orders } = app().permissions;
+      if (see_orders === undefined || edit_orders === undefined)
+        throw new Error("The app has both");
+      const narrowed = managing(
+        [
+          app({
+            permissions: {
+              see_orders,
+              edit_orders,
+              see_cost: {
+                label: "See what suppliers charge",
+                roles: ["lead"],
+                sensitive: true,
+                policy: "north_desk",
+              },
+            },
+          }),
+        ],
+        createAuthorizer(cerbos.url),
+      );
+      await owner.query(
+        `update access_assignment set roles='{admin,lead}' where accepted_user_id='admin'`,
+      );
+      await owner.query(`update "user" set groups='{desk}' where id='admin'`);
+      await narrowed.readSensitive();
+      expect(
+        (await owner.query("select role,sure from sensitive_role")).rows,
+      ).toEqual([{ role: "lead", sure: false }]);
+      await expect(
+        apply(
+          create({
+            idp_group: "desk",
+            roles: ["viewer"],
+            attributes: { desks: ["north"] },
+          }),
+          narrowed,
+        ),
+      ).rejects.toMatchObject(self);
+    } finally {
+      await owner.query(`update "user" set groups='{}' where id='admin'`);
+      cerbos.close();
+    }
+  }, 120_000);
+
   it("is allowed, recorded and told once no other administrator could do it", async () => {
     await apply({ kind: "suspend", person_id: "second", reason: "On leave" });
     await apply(await grown(["admin", "lead"]));

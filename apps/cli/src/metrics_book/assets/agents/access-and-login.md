@@ -51,9 +51,9 @@ gives the link to that person alone.
 `mb access pauses --json` lists the project's apps and connections, which are
 paused, by whom and why, and how many waiting sends a pause ends. `mb access
 pause app NAME` and `mb access pause connection NAME` stop one for everyone at
-once, `--reason` says why to those who manage access, and `mb access resume`
-starts it again. Both are access changes: an agent runs them only when a person
-tells it to.
+once, `--reason` says why to those who can read Access or the audit log, and
+`mb access resume` starts it again. Both are access changes: an agent runs them
+only when a person tells it to.
 
 Read team homes with `mb curation home --json` or `mb curation teams view ROLE`.
 A team is a role named under `teams:` on a group in `shell.yml`; only those have

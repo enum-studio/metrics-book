@@ -76,11 +76,16 @@ export function createAppRights({
         ...known.slice(0, ROLE_LIMIT).map(({ role }) => role),
       ]),
     ];
-    // One question is a check of the app and one of each permission, 50 at a time,
-    // and a holder is asked about at most twice.
+    // One question is a check of the app and one of each permission, two for one
+    // with a policy of its own, 50 at a time, and a holder is asked about at most
+    // twice.
     const checks = Math.ceil(
       apps.reduce(
-        (sum, { permissions }) => sum + 1 + Object.keys(permissions).length,
+        (sum, { permissions }) =>
+          Object.values(permissions).reduce(
+            (more, { policy }) => more + (policy === undefined ? 1 : 2),
+            sum + 1,
+          ),
         0,
       ) / CHUNK,
     );
@@ -281,6 +286,12 @@ export function createAppRights({
         for (const role of named.length > 0 ? named : roles) also(key, role);
       }
     });
+    // The policy of a permission narrows what its roles give, by a value that nobody
+    // may hold yet. So each of its roles is guarded, and the database takes any change
+    // of whoever holds one for a gain.
+    for (const [key, { permission }] of byKey)
+      if (permission.policy !== undefined)
+        for (const role of permission.roles) also(key, role);
     const bare = new Map<string, ReadonlySet<string>>();
     await inBatches(
       [

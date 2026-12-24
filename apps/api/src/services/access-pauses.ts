@@ -20,7 +20,7 @@ export const pauseBody = z
       .string()
       .optional()
       .describe(
-        "Why, for those who manage access: one line of plain text, at most 200 characters. Empty means none.",
+        "Why, for those who can read Access or the audit log: one line of plain text, at most 200 characters. Empty means none.",
       ),
   })
   .meta({ id: "PauseRequest" });

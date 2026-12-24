@@ -92,6 +92,7 @@ def app_operation_digest(name: str, app: Mapping[str, Any], operation: str) -> s
             sorted(permission.get("roles", ())),
             permission.get("writes") is True,
             permission.get("sensitive") is True,
+            *([permission["policy"]] if "policy" in permission else []),
         ],
         ensure_ascii=False,
         separators=(",", ":"),
@@ -123,6 +124,7 @@ def compiled_app_target(
         "permission": entry["permission"],
         "roles": list(permission.get("roles", ())),
         "sensitive": permission.get("sensitive") is True,
+        **({"policy": permission["policy"]} if "policy" in permission else {}),
         "digest": app_operation_digest(name, app, operation),
     }
 

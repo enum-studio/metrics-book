@@ -83,6 +83,13 @@
           "sensitive": {
             "type": "boolean",
             "description": "Whether it shows what most colleagues should not see."
+          },
+          "policy": {
+            "description": "The permission's own Cerbos policy, access/policies/actions/<policy>.yaml, asked submit on top of the roles. It can only narrow who holds the permission.",
+            "type": "string",
+            "pattern": "^(?!default$)[a-z][a-z0-9_]{0,62}(?<!_test)$",
+            "patternErrorMessage": "policy is a name in snake_case, like own_desk; not default, and not ending in _test, which Cerbos reads as a test",
+            "suggestion": "Write the name alone, like policy: own_desk, for access/policies/actions/own_desk.yaml."
           }
         },
         "suggestion": "Write it as {label: what a person can do, roles: [buyer]}."

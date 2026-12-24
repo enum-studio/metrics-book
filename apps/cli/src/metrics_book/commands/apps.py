@@ -130,7 +130,11 @@ def _permission_line(name: str, permission: dict[str, Any]) -> str:
     ]
     holders = ", ".join(permission["roles"]) or "nobody"
     noted = f" ({', '.join(marks)})" if marks else ""
-    return f"  {permission['label']}{noted}: {holders}  [{name}]"
+    narrowed = f", as the policy {permission['policy']} narrows it"
+    return (
+        f"  {permission['label']}{noted}: {holders}"
+        f"{narrowed if 'policy' in permission else ''}  [{name}]"
+    )
 
 
 def _contract_lines(key: str, entries: Any) -> list[str]:

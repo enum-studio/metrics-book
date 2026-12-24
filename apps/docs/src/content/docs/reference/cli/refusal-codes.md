@@ -81,6 +81,8 @@ and add a line under Changes. Do not delete the row.
 | `apps.owner_unreviewed` | current |
 | `apps.permission_unheld` | current |
 | `apps.policies_outdated` | current |
+| `apps.policy_invalid` | current |
+| `apps.policy_untested` | current |
 | `apps.redirect_invalid` | current |
 | `apps.scope_not_allowed` | current |
 | `apps.screen_unreachable` | current |
@@ -96,6 +98,7 @@ and add a line under Changes. Do not delete the row.
 | `apps.unknown_metric` | current |
 | `apps.unknown_page` | current |
 | `apps.unknown_permission` | current |
+| `apps.unknown_policy` | current |
 | `apps.unknown_policy_tag` | current |
 | `apps.unknown_record_type` | current |
 | `apps.unknown_role` | current |

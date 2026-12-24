@@ -109,6 +109,10 @@ class ActionPolicy:
     unfinished: bool = False
     # Whether a condition tells an assistant apart, which no press is yet.
     names_assistant: bool = False
+    # The names a condition reads under R.attr and under P.attr, for a caller
+    # that tells Cerbos less than an action's press does (project/app_files.py).
+    resource_reads: frozenset[str] = frozenset()
+    person_reads: frozenset[str] = frozenset()
 
 
 def action_policy_files(root: Path) -> list[Path]:
@@ -340,6 +344,24 @@ def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]
     return reads, unnamed
 
 
+def _attributes(expressions: list[str]) -> tuple[frozenset[str], frozenset[str]]:
+    """The names read under R.attr and under P.attr."""
+    codes = [_close_dots(_without_text(each)) for each in expressions]
+    resource = {
+        parts[1]
+        for code in codes
+        for found in _RESOURCE.finditer(code)
+        if len(parts := found[1].split(".")[1:]) > 1 and parts[0] == "attr"
+    }
+    person = {
+        found[1]
+        for code in codes
+        for found in _PRINCIPAL.finditer(code)
+        if found[1] is not None
+    }
+    return frozenset(resource), frozenset(person)
+
+
 _DOOR = re.compile(r"\.\s*(?:via|asked_via|principal_kind)\b")
 _ASSISTANT = re.compile(r"""(["'])assistant\1""")
 
@@ -452,6 +474,7 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
         frozenset(_texts(expressions)),
         unfinished,
         _names_assistant(expressions),
+        *_attributes(expressions),
     )
 
 

@@ -644,7 +644,8 @@ def pause(
     reason: Annotated[
         str | None,
         typer.Option(
-            help="Why: one line, at most 200 characters, for those who manage access."
+            help="Why: one line, at most 200 characters, for those who can read "
+            "Access or the audit log."
         ),
     ] = None,
     url: UrlOption = None,

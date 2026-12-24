@@ -1,4 +1,4 @@
-import { onlyForPeople, runResource, RUNS } from "../access/action-runs.js";
+import { onlyForPeople, runResources, runsOf } from "../access/action-runs.js";
 import {
   type AccessResource,
   type Authorizer,
@@ -39,22 +39,41 @@ export async function mayRunEach(
   principal: Principal,
   actions: readonly CatalogAction[],
 ): Promise<boolean[]> {
-  // Two operations may ask for one permission, and Cerbos takes each id once.
-  const asked = new Map<string, AccessResource>();
+  // Two operations may ask for one permission, and Cerbos takes each id once. The
+  // project's own actions are asked apart, since an app's are asked something else.
+  const asked = new Map<
+    ReturnType<typeof runsOf>,
+    Map<string, AccessResource>
+  >();
   const wanted = actions.map((action) => {
     if (onlyForPeople(principal, action)) return undefined;
-    const resource = runResource(action);
-    const key = `${resource.kind}\0${resource.id}`;
-    asked.set(key, resource);
-    return key;
+    const runs = runsOf(action);
+    const same = asked.get(runs) ?? new Map<string, AccessResource>();
+    asked.set(runs, same);
+    return runResources(action).map((resource) => {
+      const key = `${resource.kind}\0${resource.id}`;
+      same.set(key, resource);
+      return { same, key };
+    });
   });
-  const decisions = await authorizeInChunks(authorizer, principal, RUNS, [
-    ...asked.values(),
-  ]);
-  const allowed = new Set(
-    [...asked.keys()].filter((_, index) => decisions[index] === true),
+  const allowed = new Map(
+    await Promise.all(
+      [...asked].map(async ([runs, same]) => {
+        const decisions = await authorizeInChunks(authorizer, principal, runs, [
+          ...same.values(),
+        ]);
+        const yes = [...same.keys()].filter(
+          (_, index) => decisions[index] === true,
+        );
+        return [same, new Set(yes)] as const;
+      }),
+    ),
   );
-  return wanted.map((key) => key !== undefined && allowed.has(key));
+  return wanted.map(
+    (each) =>
+      each?.every(({ same, key }) => allowed.get(same)?.has(key) === true) ===
+      true,
+  );
 }
 
 /**

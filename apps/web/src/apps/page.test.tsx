@@ -392,6 +392,8 @@ it("says who paused an app and since when, loads nothing of it and asks no token
   expect(main()).toContain(
     "Alex Winther paused it on 2 Nov 2026 at 13:05. You can open it again when it is resumed.",
   );
+  // Nothing of it stood here, so nothing is lost.
+  expect(document.querySelector("#main [role=alert]")).toBeNull();
   expect(document.querySelector("#main time")?.getAttribute("title")).toBe(
     "2 Nov 2026, 13:05 UTC",
   );
@@ -419,7 +421,10 @@ it("takes the open frame away when the app is paused, and gives it back when res
   expect(first?.isConnected).toBe(false);
   expect(frame()).toBeNull();
   expect(heading()).toBe("Purchasing is paused");
+  const lost = "You had it open. What you had not saved in it is lost.";
+  expect(document.querySelector("#main [role=alert]")?.textContent).toBe(lost);
   await shown({});
+  expect(main()).not.toContain(lost);
   expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/orders`);
 });
 

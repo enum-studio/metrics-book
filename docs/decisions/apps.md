@@ -155,7 +155,11 @@ accepts is checked and not run.
 - **Other people get a name, never an address or the reason.** They read it in the navigation
   and in an action's refusal, and can ask that person. `apps.paused` names nobody, because the
   web app hands it on to the app's page, and a service account is told no name. The reason is
-  written for those who manage access, and may say what a suspicion is.
+  written for those who can read Access or the audit log, and may say what a suspicion is.
+- **An open page goes, and the shell says so.** The frame is the app's own page and can still
+  talk to the app's server, so leaving it in place would let it send. The paused screen says
+  that what was not saved is lost, also where the app never told of unsaved changes, since the
+  shell cannot know.
 - **Access asks Cerbos which roles give a permission.** It asks what the token route asks,
   `open` on the app and `hold` on the permission, about every role the file or the workspace
   names. So a project's own rule shows: one that refuses a role takes it off the line, and one
@@ -207,6 +211,9 @@ accepts is checked and not run.
   clock, one person's id or a value only the identity provider would bring. A policy whose
   refusal ends when a person loses another role is seen only for a role that is not `sure`. More
   than 200 rules with values are not all asked. What it misses is told at the next reading that sees it.
+- **A permission with `policy:` guards every role of its `roles:`.** The policy may turn on a
+  value that nobody holds yet, and then no reading would find the role. A role is `sure` only
+  where the policy lets in everyone who holds it, and somebody without values too.
 - **A deployed file or policy counts,** with the cause `reading` and nobody as its maker. Nobody is
   refused then: the change was reviewed in git.
 - **The inbox alone.** The notice names a colleague and what they may see, so it does not leave the
@@ -226,6 +233,26 @@ accepts is checked and not run.
 5 seconds. That took about 2.2 seconds on a server under load, so 2,000 would not fit: a
 higher cap needs the telling split into several statements.
 
+## A permission's own policy
+
+- **It is a second question, never another policy for the first.** `hold` is asked of the
+  shipped `app_permission` policy as before, and `submit` of the named policy beside it, in
+  one call (`permissionResources` in `access/action-runs.ts`). Both must say yes. So the file cannot widen `roles:`, and no
+  place that asks about a permission can forget it.
+- **It lies with the actions' policies,** as `resource: action`. So `mb check` reads it with
+  the same reader, a principal policy that could answer `submit` is refused as for an
+  action, and `mb access policies new` writes one. An action and a permission may share a
+  file that reads only the person and the app.
+- **An action on an app's operation asks it too,** at the press, the release and in every list,
+  before the action's own policy. The build copies the name into the action and its digest, so a
+  policy named later stops what waits.
+- **It hears no email and no door.** A token, the Access tab and the people an app reads
+  must get the same answer, and only a request knows its door.
+- **A test for both answers,** in `access/tests`, and the refusal is of a person: a service
+  account is refused by `hold` whatever the file says.
+- **A role nobody holds, whose policy needs an assigned value,** is not listed on the Access
+  tab, as for any rule that needs one.
+
 ## Left for a later step
 
 `mb apps preview`, and an app that trades the token for a session of its own.
@@ -239,6 +266,7 @@ targets the app. An operation that no action uses needs none.
 
 - When a contract is run: `SERVED` in `commands/apps.py` gains it, or `mb apps show` keeps
   saying "not served yet".
-- When a permission takes a `policy:` of its own, the schema gains the key.
+- When a permission's rule needs what only a request says, such as the door or a verified
+  email: every place that decides a permission would have to send it.
 - When `contract: 1` is released, `CONTRACTS` in `project/app_files.py` gains it, and
   `CONTRACT` in both entries of `packages/app`.
