@@ -113,7 +113,7 @@ export function useActionConfirm(
         ? await lookAtRecord(save.name, target.records, body.record_id, signal)
         : undefined;
     const found: Look = save.row
-      ? { row: save.row.values }
+      ? { row: save.row.values, units: save.row.units }
       : ((await save.look?.()) ?? {});
     // What was read of the row, or of the record, is somebody else's to see.
     const theirs =

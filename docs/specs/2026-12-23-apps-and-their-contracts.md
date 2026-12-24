@@ -468,10 +468,10 @@ confirm: true
     Nothing is matched by name. The person sees each value and may change it. The api takes what
     was posted, as for a typed field, and is not told that a value came from a row.
     - An action with a handler that a row offers takes `fill` too, with the same rules for
-      columns and values. The tags are read from the action's own `unmask` as from an
-      operation's (`fill_tags` in `row_fill.py`, `fillTags` in `part-keys.ts`), and an action
-      has one only beside `from_row` (D6). Without it a tagged column is refused and left
-      out. An action that sends one
+      columns and values, but no tagged column, whatever the action's `unmask` says
+      (`fill_tags` in `row_fill.py`, `fillTags` in `part-keys.ts`). A filled value is kept
+      with the send and in backups for good, where a value under `from_row` (D6) is deleted
+      when the send ends, so a tagged column is listed there. An action that sends one
       operation or writes a record has no `fill`.
     - Where the person changes a filled value, the panel says so under the field, from what it
       started as to what stands there, `100 to 120`, with numbers compared as numbers and
@@ -489,8 +489,9 @@ confirm: true
       field's value that is not a plain date. A number stands as the row holds it, so a
       percentage fills as its ratio, and a `number` field stays empty where `Number()` would
       round the value.
-    - A tagged column, dimension or metric, needs `unmask`: every tag it carries under the
-      operation's list, as for the key. `mb check` and `mb build` refuse the column
+    - For an app's operation a tagged column, dimension or metric, needs `unmask`: every tag
+      it carries under the operation's list, as for the key. The value is then kept with the
+      send and in backups. `mb check` and `mb build` refuse the column
       otherwise. The page's answer asks again with the tags the column carries now and whether
       this person sees them in the clear, and leaves the field out of `fill` where not, or
       where it cannot tell. In a project with policy tags a metric cannot be told between a

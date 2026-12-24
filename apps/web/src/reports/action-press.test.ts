@@ -533,3 +533,75 @@ it("says in the dialog, and not to the script, that a column of the row is hidde
   expect(String(error)).not.toMatch(/purchase price|products\.cost/iu);
   expect(wire.sent).toEqual([]);
 });
+
+it("keeps no press of a save the api refused and the person then left", async () => {
+  const body = { entity_key: "P-49", fields: {} };
+  wire.row = VALUES("one", "10");
+  wire.answers.push(
+    rowRefusal("actions.row_changed", VALUES("two", "12")),
+    pending,
+  );
+  const error: unknown = await listing(
+    (save) => (save.row === undefined ? drawn(save) : false),
+    body,
+  ).catch((reason: unknown) => reason);
+  expect(asked).toHaveLength(2);
+  expect(String(error)).toContain("did not confirm");
+  expect(String(error)).not.toContain(MAYBE_GONE);
+  const [refused] = sent();
+  let looked: object | undefined;
+  await listing(async (save) => {
+    const seen = await save.look?.();
+    looked = seen;
+    return seen === undefined || { seen };
+  }, body);
+  // Nothing was sent, so the dialog does not say that it may have been.
+  expect(looked).toMatchObject({ row: { digest: "one" } });
+  expect(looked).not.toHaveProperty("again");
+  expect(sent()[0]?.press_id).not.toBe(refused?.press_id);
+});
+
+it("keeps the press of a save that was cut off on its way", async () => {
+  const body = { entity_key: "P-50", fields: {} };
+  wire.row = VALUES("one", "10");
+  // The api asked once, the person said yes, and the page closed on the second try.
+  wire.answers.push(
+    rowRefusal("actions.row_changed", VALUES("two", "12")),
+    new DOMException("The page closed.", "AbortError"),
+    pending,
+  );
+  await expect(listing(drawn, body)).rejects.toThrow();
+  const id = sent()[1]?.press_id;
+  let looked: object | undefined;
+  await listing(async (save) => {
+    const seen = await save.look?.();
+    looked = seen;
+    return seen === undefined || { seen };
+  }, body);
+  expect(looked).toMatchObject({ again: true });
+  expect(sent()[0]?.press_id).toBe(id);
+});
+
+it("keeps what the numbers count in a second dialog", async () => {
+  wire.row = VALUES("one", "10");
+  wire.says = { fields: [{ name: "stock_level", unit: "EUR" }] };
+  wire.answers.push(
+    new ApiError(
+      409,
+      "actions.unconfirmed",
+      "This deletes P-51.",
+      undefined,
+      undefined,
+      { field: "confirm", value: "token", rule: null, suggestion: null },
+    ),
+    rowRefusal("actions.row_changed", VALUES("two", "12")),
+    pending,
+  );
+  await listing(drawn, { entity_key: "P-51", fields: { stock_level: 1200 } });
+  const [, deletes, changed] = asked;
+  expect(asked).toHaveLength(3);
+  expect(await deletes?.look?.()).toMatchObject({
+    units: { stock_level: "EUR" },
+  });
+  expect(changed?.row?.units).toEqual({ stock_level: "EUR" });
+});

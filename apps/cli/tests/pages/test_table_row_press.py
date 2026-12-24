@@ -469,40 +469,42 @@ def test_an_apps_action_no_row_can_offer_has_no_fill(
     assert says in str(found.rule)
 
 
-@pytest.mark.parametrize("column", ["partners.country", "countries"])
+# This replaced the rule that an action's own `unmask` let a tagged column fill: a
+# filled value is kept with the send and in backups for good, and one under `from_row`
+# is deleted when the send ends.
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {},
+        {"from_row": ["partners.joined_date"]},
+        {"from_row": ["partners.joined_date"], "unmask": ["pii"]},
+    ],
+)
+@pytest.mark.parametrize(
+    ("column", "way_out"),
+    [
+        (
+            "partners.country",
+            f"List it under from_row instead, with unmask: [pii] in "
+            f"actions/{HANDLED}.yml, or remove text from fill.{HANDLED}",
+        ),
+        # from_row takes no metric.
+        (
+            "countries",
+            f"Name a column with no policy tag, or remove text from fill.{HANDLED}",
+        ),
+    ],
+)
 def test_a_tagged_column_fills_no_field_of_a_handler(
-    project: Path, column: str
+    project: Path, column: str, way_out: str, changes: dict[str, Any]
 ) -> None:
     tag_country(project)
-    write_handled(project, {"text": column}, columns=[column])
+    write_handled(project, {"text": column}, columns=[column], **changes)
     [found] = refused(project)
     assert found.field == f"sections.0.blocks.0.table.fill.{HANDLED}.text"
     assert "is tagged pii" in str(found.rule)
-    assert "names no tags" in str(found.rule)
-    assert "no policy tag" in str(found.suggestion)
-    # An `unmask` on the action is read as an operation's is. The action's schema
-    # takes one only beside `from_row` (the test below).
-    write_handled(project, {"text": column}, columns=[column], unmask=["pii"])
-    assert refused(project) == []
-
-
-@pytest.mark.parametrize("column", ["partners.country", "countries"])
-def test_a_handlers_own_unmask_lets_a_tagged_column_fill(
-    project: Path, column: str
-) -> None:
-    tag_country(project)
-    row = {"from_row": ["partners.joined_date"]}
-    write_handled(project, {"text": column}, columns=[column], **row)
-    [found] = refused(project)
-    assert found.field == f"sections.0.blocks.0.table.fill.{HANDLED}.text"
-    assert "is tagged pii" in str(found.rule)
-    assert f"unmask: [pii] to actions/{HANDLED}.yml" in str(found.suggestion)
-    # Another tag than the column's own lets nothing out.
-    write_handled(project, {"text": column}, columns=[column], **row, unmask=["pay"])
-    [found] = refused(project)
-    assert "is tagged pii" in str(found.rule)
-    write_handled(project, {"text": column}, columns=[column], **row, unmask=["pii"])
-    assert refused(project) == []
+    assert "in backups for good" in str(found.rule)
+    assert found.suggestion == way_out
 
 
 def test_a_metric_of_another_dataset_is_no_column_of_the_table(project: Path) -> None:

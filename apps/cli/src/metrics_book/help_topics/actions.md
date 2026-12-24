@@ -79,8 +79,9 @@ custom or drawn block sends is not checked there.
 fields start from, `fill: {hold_order: {comment: owner}}`, by action, then field, a column
 as `columns` names it. It is for an action with a handler that a row offers, and for one on
 an app's operation; the rules for columns and values are those under "An operation of your
-own app" below. For a handler's action a tagged column fills only where the action has
-`from_row` and its own `unmask` names the tag, and only for a person who sees it in the clear.
+own app" below. A column with a policy tag never fills a field of a handler's action, whatever
+its `unmask` says: a filled value is kept with the send and in backups for good, and a value
+under `from_row` is deleted when the send ends. List the column there instead.
 An action that sends one operation, writes a record or starts from
 nothing has no `fill`. Where the person changes a filled value, the panel says under that
 field what it started from and what stands there now, such as `100 to 120`.
@@ -109,7 +110,8 @@ and where two differ (`actions.row_names_differ`): write `label:` on the entity'
 - A key that no row has, such as of a thing made in an app a moment ago, goes on with the key
   alone and "Not in our data yet, so check the number" (`row.name.not_in_data`). When the row
   has arrived with a name before the press, nothing is sent and the refusal shows the name
-  (`actions.row_changed`). Sent keeps the key alone, also after the next load.
+  (`actions.row_changed`). Sent keeps the key
+  with "Not in our data when this was sent", also after the next load.
 - It stays a missing action, in the same words as a row that is not theirs, where a row rule is
   on any dataset of the `entity`, or nobody can tell whether one is. So it does for an action
   that needs the row: one with `from_row`, or with a policy that reads columns of it
@@ -820,8 +822,8 @@ of an app in `apps/` (`mb help apps`, "A write that matters").
   rounded on the way. A number fills as the row holds it, so a percentage fills as its ratio:
   a cell that shows 12.3% fills 0.123. A column with a policy tag, dimension or metric, fills
   only where the operation's `unmask` names every one of its tags and the person sees them in
-  the clear; a tag added by a later run counts too, and the field then opens empty. The values
-  are taken when the panel opens. `mb check`
+  the clear; a tag added by a later run counts too, and the field then opens empty. A filled
+  value is kept with the send and in backups for good, also a tagged one. The values are taken when the panel opens. `mb check`
   and `mb build` refuse an action not in `actions` or that no row can offer, such as an
   operation with no `entity`, a field the action does not declare, a
   `bool`, a `number` fed by something not numeric, and a column that is live, a change, a
@@ -1074,7 +1076,8 @@ is now masked, or has a new tag, ends the send. The values are those the person 
 
 A policy hears nothing of `from_row`: list a column under `decide_on.row` too where a rule needs
 it. A column under `from_row` cannot also fill a field of the same action in a table's `fill`
-(`actions.from_row_filled`).
+(`actions.from_row_filled`). `unmask` is for `from_row` alone: `fill` takes no tagged column of
+such an action.
 
 A test gives each column under `row`, by its name without the model, and `null` for an empty one:
 

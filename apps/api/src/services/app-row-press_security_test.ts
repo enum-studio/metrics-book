@@ -475,7 +475,7 @@ describe("a column an action's fields start from", () => {
     name: "hold_order",
     target: { connection: "crm", handler: "hold_order" },
   };
-  /** One whose file names the tag, for its fields as for its `from_row`. */
+  /** One whose file names the tag, which counts for its `from_row` alone. */
   const listed: CatalogAction = {
     ...handled,
     name: "list_order",
@@ -634,13 +634,14 @@ describe("a column an action's fields start from", () => {
         list_order: left,
         send_task: {},
       });
-      // A handler's action whose file names no tag gives none, whatever this person
-      // may see. One that names it gives the value to who sees it in the clear.
+      // A handler's action gives none, whatever its file unmasks and this person may
+      // see. This replaced the rule that its own `unmask` let the value through: a
+      // filled value is kept with the send and in backups for good.
       expect(await filled("pii_reader")).toEqual({
         approve_order: left,
         approve_tagged: fields,
         hold_order: left,
-        list_order: fields,
+        list_order: left,
         send_task: {},
       });
     },
@@ -713,7 +714,7 @@ describe("a column an action's fields start from", () => {
       approve_order: {},
       approve_tagged: { comment: NOTE },
       hold_order: {},
-      list_order: { comment: NOTE },
+      list_order: {},
       send_task: {},
     });
   });

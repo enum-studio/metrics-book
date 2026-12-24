@@ -122,13 +122,13 @@ def fill_tags(
     action: Mapping[str, Any], unmask: Callable[[str, str], Collection[str]]
 ) -> Collection[str]:
     """Which policy tags this action's fill may carry: those its app's operation
-    lists under `unmask`, or for a handler's action its own `unmask`, the list that
-    `from_row` is held to as well."""
+    lists under `unmask`. A handler's action takes none, whatever its own `unmask` says:
+    a field's value is kept with the send and in backups for good, where one under
+    `from_row` is deleted when the send ends."""
     target = action["target"]
     if "app" in target:
         return unmask(str(target["app"]), str(target.get("operation")))
-    named = action.get("unmask")
-    return named if isinstance(named, list) else []
+    return ()
 
 
 def _no_row(name: str, action: Mapping[str, Any], known: Columns) -> str | None:
@@ -305,18 +305,17 @@ def _field_problem(
         tags = ", ".join(sorted(carried))
         target = definition["target"]
         if "app" not in target:
-            if "from_row" not in definition:
-                # Its schema takes an unmask only beside from_row.
-                return (
-                    f"{ref} is tagged {tags}, and {action} names no tags its fields "
-                    "may start from",
-                    f"Name a column with no policy tag, {or_drop}",
-                )
+            # from_row takes dimensions of the entity's own model alone.
+            listable = (
+                shape == "dimension" and in_full(name).rpartition(".")[0] == model
+            )
             return (
-                f"{ref} is tagged {tags}, and its value would leave for an outside "
-                "service",
-                f"Add unmask: [{tags}] to actions/{action}.yml so the person's own "
-                f"right decides, {or_drop}",
+                f"{ref} is tagged {tags}, and a filled value is kept with the send and "
+                "in backups for good",
+                f"List it under from_row instead, with unmask: [{tags}] in "
+                f"actions/{action}.yml, {or_drop}"
+                if listable
+                else f"Name a column with no policy tag, {or_drop}",
             )
         app, operation = str(target["app"]), str(target.get("operation"))
         return (

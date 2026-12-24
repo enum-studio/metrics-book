@@ -64,7 +64,7 @@ export type Look = {
   /** It deletes, with the confirmation of these very values where the api gave it. */
   deletes?: { confirm?: string | undefined };
   /** What a number counts, by its field. */
-  units?: Readonly<Record<string, string | null>>;
+  units?: Readonly<Record<string, string | null>> | undefined;
   /** The same save got no answer before, so it may have gone through. */
   again?: true;
 };
@@ -75,7 +75,8 @@ export type Look = {
  * the row's name, the values that leave with it, and that it deletes. The script that
  * asked is told of none. A second one comes only where something is not as it was
  * shown: `row` has the values as they are now, with what was `before` and one sentence
- * on it, and `deletes` the api's words of what goes where nothing had said so.
+ * on it, and `deletes` the api's words of what goes where nothing had said so. Both
+ * keep the `units` of the first look.
  */
 export type Save = {
   name: string;
@@ -86,6 +87,7 @@ export type Save = {
     before?: LeavingRow | undefined;
     said: string;
     deletes?: true;
+    units?: Look["units"];
   };
   look?: () => Promise<Look>;
 };
@@ -178,6 +180,9 @@ async function post(
   /** The row as the person last had it on the screen. */
   let seen = named ?? shown?.row;
   let deletes = shown?.deletes !== undefined;
+  const units = shown?.units;
+  /** This press, now or before, left without an answer, so it may have gone through. */
+  let unanswered = kept !== undefined;
   /** Asks the person what the refusal asks, or throws what the script is told. */
   const ask = async (error: unknown) => {
     if (!(error instanceof ApiError)) throw error;
@@ -190,7 +195,7 @@ async function post(
       value !== press.confirm
     ) {
       const now = row ?? seen ?? about;
-      const look = () => Promise.resolve({ row: now });
+      const look = () => Promise.resolve({ row: now, units });
       const answer = await confirm(
         { name, body, deletes: error.message, look },
         signal,
@@ -218,6 +223,7 @@ async function post(
       const asked = {
         values: row,
         said,
+        units,
         ...(seen !== undefined && { before: seen }),
         ...(deletes && { deletes: true as const }),
       };
@@ -235,6 +241,7 @@ async function post(
       try {
         return await send();
       } catch (error) {
+        unanswered ||= !refusedBy(error);
         await ask(error);
       }
   };
@@ -248,14 +255,12 @@ async function post(
       lost.delete(saved);
       throw error;
     }
-    const refused =
-      error instanceof ApiError && error.status >= 400 && error.status < 500;
     // An edit or a hide writes a record, and there a 503 `unavailable` says
     // nothing was written.
     if ("record_id" in body) {
       if (
         !(error instanceof ApiError) ||
-        refused ||
+        refusedBy(error) ||
         (error.status === 503 && error.kind === "unavailable")
       )
         throw error;
@@ -263,13 +268,16 @@ async function post(
     }
     // A refusal of a repeat says nothing of the first try: a press that was
     // once lost is kept until an answer to it comes. A new one that the api
-    // refused queued nothing.
-    if (kept !== undefined || !refused) lost.set(saved, press);
-    if (!(error instanceof ApiError) || (refused && kept === undefined))
-      throw error;
+    // refused queued nothing, also where the person then said no to a second dialog.
+    if (unanswered) lost.set(saved, press);
+    if (!(error instanceof ApiError) || !unanswered) throw error;
     throw withAdvice(error, MAYBE_GONE);
   }
 }
+
+/** The api said no to the request itself, so nothing came of it. */
+const refusedBy = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500;
 
 /** A refusal whose sentence names the row, for a script: it is told no name of ours. */
 const rowUntold = ({ status, kind }: ApiError) =>

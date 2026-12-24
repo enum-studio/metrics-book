@@ -96,8 +96,13 @@ const HEAD: readonly Column[] = [
 function OnRow({ on }: { on: NonNullable<Sent["on"]> }) {
   return (
     <RowName
-      name={{ text: on.name ?? null, hidden: on.name_hidden === true }}
+      name={{
+        text: on.name ?? null,
+        hidden: on.name_hidden === true,
+        ...(on.not_in_data && { not_in_data: true }),
+      }}
       entityKey={on.key ?? on.label}
+      missing="Not in our data when this was sent"
     />
   );
 }

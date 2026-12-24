@@ -198,7 +198,7 @@
             "description": "The unique key of a model, when the object's key is one. A page's table whose rows are this entity may then offer the action from a row, and each press is held to the rows the person may see. Without it the action is for the app's own page alone."
           },
           "unmask": {
-            "description": "Policy tags whose keys may leave for the app, for a person who may see them. Without it a tagged entity is refused.",
+            "description": "Policy tags whose keys, and columns under a table's fill, may leave for the app, for a person who may see them. A filled value is kept with the send and in backups. Without it a tagged entity or fill column is refused.",
             "type": "array",
             "uniqueItems": true,
             "minItems": 1,

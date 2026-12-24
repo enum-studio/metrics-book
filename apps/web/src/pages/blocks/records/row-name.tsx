@@ -21,6 +21,7 @@ export function RowName({
   was,
   entityKey,
   alone = false,
+  missing = "Not in our data yet, so check the number",
 }: {
   name: Name;
   /** What it was called when the person last saw it, where that is another name. */
@@ -28,6 +29,8 @@ export function RowName({
   entityKey: string;
   /** The name without its key, which the caller puts elsewhere. */
   alone?: boolean;
+  /** What stands beside a key that no row has: advice for whoever is about to confirm. */
+  missing?: string;
 }) {
   // Marks that draw nothing or turn the text around are written out, and each part
   // stands by itself, so a name cannot pose as the key beside it.
@@ -45,8 +48,7 @@ export function RowName({
   if (name?.not_in_data === true)
     return (
       <span className="[overflow-wrap:anywhere]">
-        {key}{" "}
-        <span className={aside}>Not in our data yet, so check the number</span>
+        {key} <span className={aside}>{missing}</span>
       </span>
     );
   const text = calledBy(name, entityKey);

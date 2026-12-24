@@ -237,7 +237,8 @@ change each, the panel then says `100 to 120` under the field, and the api takes
 posted. A masked or empty value leaves the field empty. Only a plain metric or dimension
 column fills, never a bool field, and a number field takes a numeric one
 (`pages.app_action`). A tagged column needs every tag under the operation's `unmask` in
-the app's file, and a handler's action takes none, or `mb check` refuses it.
+the app's file, and a handler's action takes none, or `mb check` refuses it: list that
+column under the action's `from_row`. A filled value is kept with the send and in backups.
 
 `breakdown: orders.city` lets a reader open a row and see its values of a finer
 dimension under it, with the same columns. In a list of `rows` it goes in the

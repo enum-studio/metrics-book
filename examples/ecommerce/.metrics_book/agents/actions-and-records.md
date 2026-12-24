@@ -181,7 +181,9 @@ through the API with your own sign-in. One that starts from nothing takes no
 carries `press_id`, and after a lost answer the same command with
 `--press-id` asks again without a second send. A delete is refused with the
 text of what goes: show it to the person, and send back `--confirm` only when
-they say yes. `mb actions status SEND_ID --wait` says how it ended; `unknown`
+they say yes. An action that asks to confirm, or has `from_row`, prints the row's name
+and values: show them to the person, and send `--confirm-row` with the digest it
+prints only when they say yes. `mb actions status SEND_ID --wait` says how it ended; `unknown`
 means look at the service before doing it again. `effect` says what was done there:
 `none`, `part`, `all` or `unknown`. Only `none` is safe to do again as it was.
 `run.result` is what a handler said, which its calls do not bear out: never report it as done.

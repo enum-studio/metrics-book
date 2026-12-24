@@ -596,7 +596,8 @@ the 30 seconds that 50 actions may cost.
   so `decide_on.row` hands them over as numbers and leaves out one a double cannot hold. A value
   that is sent on must not change on the way.
 - **A table of their own** (`action_send_row`), not the send's `fields`: those stay for good and are
-  in the backup. The api writes it in the transaction that queues the send, the sender reads it
+  in the backup. So a table's `fill` takes no tagged column for such an action, whatever `unmask`
+  says. The api writes it in the transaction that queues the send, the sender reads it
   through one function while it holds the send, and a trigger deletes it when the send ends.
   A trigger, since about ten functions end a send, and one that forgot would leave values
   behind. Backups leave its rows out. The sender refuses a send whose values are not exactly the
@@ -654,8 +655,8 @@ name, then its key, and so does the page Sent.
   are "try again". Two rows with the key, a masked key, and a key no row can have, such as a word
   where keys are numbers, are not found as before.
 - **What was not known stays so.** `action_send.row_not_in_data` keeps it with the send and
-  `row_not_in_data` with the audit row, so Sent gives the key alone also after the next load: a name
-  there would say that the person had read it.
+  `row_not_in_data` with the audit row, so Sent gives the key with "Not in our data when this was
+  sent" also after the next load: a name there would say that the person had read it.
 
 **Reconsider when** a project with row rules needs its apps to act on things newer than the last
 load, or a project needs another name in the dialog than its pages show.

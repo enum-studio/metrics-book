@@ -114,7 +114,7 @@ permission it needs:
 | `service_account` | the account in `access/service_accounts.yml` the backend signs in as, for this app alone |
 | `attributes` | the assigned row values the app receives about the person, like `[markets]`. Lists of text alone: a value that is a number arrives as an empty list |
 | `opens` | what a page or another app may open here: a `path` with `{key}`, and an `entity` that is a model's unique key |
-| `operations` | what the backend accepts from an action: `path`, `object`, and a permission with `writes: true`. With `entity`, a model's unique key, a page's table may offer the action from a row; `unmask` lists the tags that key may leave with |
+| `operations` | what the backend accepts from an action: `path`, `object`, and a permission with `writes: true`. With `entity`, a model's unique key, a page's table may offer the action from a row; `unmask` lists the tags that key, and a column that fills a field, may leave with: a filled value is kept with the send and in backups |
 | `actions`, `records` | the actions and record types the app's page may ask for |
 | `links` | what `mb.open` may open: pages under `pages/`, and `{app: suppliers, opens: supplier}`, another app's entry under `opens` |
 | `reads` | governed numbers: `permission`, `rows`, `metrics`, `filters` and `unmask` |

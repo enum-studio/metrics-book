@@ -207,27 +207,30 @@ def fill_refusals(root: Path) -> list[Problem]:
     ]
 
 
-def test_a_tagged_column_fills_a_field_only_where_the_action_unmasks_it(
+def test_a_tagged_column_fills_no_field_and_leaves_under_from_row(
     declared: Path,
 ) -> None:
-    sends(declared, CREATED)
+    # The first two are refused also with `unmask`, which was allowed before: what fills
+    # a field is kept with the send and in backups for good. The way out passes.
     table_fills(declared, EMAIL)
-    [problem] = fill_refusals(declared)
-    assert f"{EMAIL} is tagged pii" in str(problem.rule)
-    assert f"unmask: [pii] to actions/{NAME}.yml" in str(problem.suggestion)
-    with pytest.raises(RefusalError):
-        page_catalog_json(declared)
+    for unmask in (None, ["pii"]):
+        sends(declared, CREATED, unmask=unmask)
+        [problem] = fill_refusals(declared)
+        assert f"{EMAIL} is tagged pii" in str(problem.rule)
+        assert "List it under from_row instead" in str(problem.suggestion)
+        with pytest.raises(RefusalError):
+            page_catalog_json(declared)
 
-    # Allowed, and what is built says both to the api, which asks again.
-    sends(declared, CREATED, unmask=["pii"])
+    sends(declared, EMAIL, unmask=["pii"])
+    table_fills(declared, CREATED)
     assert codes(declared) == []
     assert fill_refusals(declared) == []
     catalog = json.loads(page_catalog_json(declared))
     [action] = [each for each in catalog["actions"] if each["name"] == NAME]
-    assert (action["from_row"], action["unmask"]) == ([CREATED], ["pii"])
+    assert (action["from_row"], action["unmask"]) == ([EMAIL], ["pii"])
     [page] = [each for each in catalog["pages"] if each["path"] == "desk"]
     table = page["sections"][0]["blocks"][0]["table"]
-    assert table["fill"] == {NAME: {"note": EMAIL}}
+    assert table["fill"] == {NAME: {"note": CREATED}}
 
 
 @pytest.mark.parametrize("rows", [KEY, "customer_id"])

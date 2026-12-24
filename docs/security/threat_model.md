@@ -1400,10 +1400,12 @@ file and grants no read or write operation.
   activation receive the same refusal, even after the first call finishes.
   Before it posts, the host asks the person to confirm every hide and every
   action with `confirm: true`, every action whose target is not a record (a
-  connection, a handler or an app), and any action it holds no declaration for. A delete is asked about
-  again in the api's own words of what goes, after the api refused the
-  unconfirmed send; only that answer adds `confirm`, so a script cannot supply it
-  (the host builds the body from the fields alone). A connection or app action posts the script's
+  connection, a handler or an app), and any action it holds no declaration for. For a delete the
+  shell gets `confirm` from its own dry run before that one dialog, and sends it
+  only after a yes to a dialog that said it deletes. It asks a second time, in the
+  api's own words of what goes, only where nothing had said so and the api refused
+  the send. A script cannot supply `confirm` (the host builds the body from the
+  fields alone). A connection or app action posts the script's
   values to an origin outside the project, the one way out of a frame whose
   `connect-src` is closed, so it is always asked about. A page names each
   action's target, and `mb build` marks such an action `confirm` in an app's
@@ -13004,8 +13006,9 @@ does, with the masking in the audit row. An admin gets the status alone. The
 text of a destination is data: it is shown as text, and an agent reading it over
 the API treats it as it treats a query result. What remains: a tag is only as
 good as the action's file, so an untagged column of personal data is shown as it
-came, as are a handler's sentence and its values that are not a table; the value
-typed, and the answer, sit in the database for a day.
+came, as are a handler's sentence and its values that are not a table; the answer
+sits in the database for a day, and the values typed stay with the send for good
+(`action_send.fields`), in backups too.
 
 **The boundary moved on 24 December 2026: a dialog, a refusal and the Sent list name a row.** An
 action on a row whose entity the project's pages label gives the row's name beside its key. What
@@ -13094,7 +13097,11 @@ among those under `uses`, and could give one back as a result or a sentence, whi
 24 hours; its review is what stops that. A send without a release leaves up to ten minutes after
 the press, so a tag added in that time does not stop it. An app may list an action whose columns
 have no tag. Postgres holds the values in its write-ahead log for as long as it keeps that, and
-a deleted row's version stays in the table's files until vacuum clears it.
+a deleted row's version stays in the table's files until vacuum clears it. The values stay until
+something ends the send. A stopped sender lane ends none, but the api does without it: every ten
+seconds `delivery_reconcile` ends up to 100 sends whose ten minutes ran out, and any left `sending`
+a minute past its longest run. While the api is down as well, or its delivery configuration is not
+the one deployed, they stay until one of the two runs again.
 
 **The boundary moved on 24 December 2026: a result reaches the screens and an
 app's page.** In our own screens a result is held in memory alone, under the name of
@@ -15376,8 +15383,9 @@ sync lane signs and sends it. None of the three trusts the one before it for all
     sees, never of a masked value; the api trusts only what is sent, and is not told where it
     came from. A value a person may see is still not one the app may have: a column fills only
     where every tag it carries stands under the operation's `unmask`, as for the key. A handler's
-    action leaves for its connections, and there the action's own reviewed `unmask` is the list,
-    which its schema allows only beside `from_row`. `mb check`
+    action takes no tagged column at all, whatever its own `unmask` says: a filled value is kept
+    with the send (`action_send.fields`) and in backups for good, where a value under `from_row` is
+    deleted when the send ends. For an app's operation the reviewed `unmask` accepts that. `mb check`
     holds the file to the tags the project declares (`semantic_rules/row_fill.py`), and the
     page's answer holds each field to the tags the column carries now and to this person
     (`heldFill` in `services/part-keys.ts`: a dimension by `keysMayLeave`, a metric by

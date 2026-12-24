@@ -312,18 +312,19 @@ async function columnTags(
 
 /**
  * The tags a column may carry and still start a field of this action: those an
- * app's operation lists under `unmask`. An action with a handler takes them from
- * its own `unmask`, which its `from_row` is held to as well. Undefined for an
- * action whose fields start from no row.
+ * app's operation lists under `unmask`. An action with a handler takes none, whatever
+ * its own `unmask` says: a field's value is kept with the send and in backups for good,
+ * where one the api reads under `from_row` is deleted when the send ends. Undefined for
+ * an action whose fields start from no row.
  */
 function fillTags(
-  action: Pick<CatalogAction, "target" | "starts_from" | "unmask">,
+  action: Pick<CatalogAction, "target" | "starts_from">,
 ): readonly string[] | undefined {
   const { target } = action;
   if ("app" in target) return target.unmask ?? [];
-  if (!("handler" in target) || action.starts_from === "nothing")
-    return undefined;
-  return action.unmask ?? [];
+  return "handler" in target && action.starts_from !== "nothing"
+    ? []
+    : undefined;
 }
 
 /**
@@ -335,10 +336,7 @@ function fillTags(
 export async function heldFill(
   deps: RowDeps,
   principal: Principal,
-  actions: readonly Pick<
-    CatalogAction,
-    "name" | "target" | "starts_from" | "unmask"
-  >[],
+  actions: readonly Pick<CatalogAction, "name" | "target" | "starts_from">[],
   sections: Sections,
 ): Promise<Sections> {
   const unmaskOf = (action: string) => {

@@ -161,8 +161,16 @@ it("shows what a value was beside what it is, and who the row was", async () => 
   now.name = { dimension: "products.title", text: "Blue mug", hidden: false };
   await ask({
     ...SAVE,
-    row: { values: now, before: row("1249.5", "one"), said: "It changed." },
+    row: {
+      values: now,
+      before: row("1249.5", "one"),
+      said: "It changed.",
+      units: { stock_level: "DKK" },
+    },
   });
+  // The api's own unit, which the first dialog had, and not the declared one.
+  expect(said()).toContain("DKK");
+  expect(said()).not.toContain("EUR");
   expect(said()).toContain("It changed.");
   expect(said()).toContain("Price1,249.5 to 1,399");
   expect(said()).toContain("SeasonAutumn");
