@@ -7,7 +7,32 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+There is a database migration, which the api applies when it starts.
+
+**Added**
+
+- Search finds the chart or table a page already shows: `search` answers it as kind `block`, with its page, among the blocks its reader may see. A hit is `strong` when the block holds at least half of the asked words, and beside a strong one the app's All view lists no weak one.
+- Every data block on a page takes `title` and `about:`, the questions it answers. `mb check` warns about what is missing or repeated (`pages.block_about_missing`, `pages.block_title_missing`, `pages.block_title_repeated`, `pages.block_question_repeated`); it refuses only for a section your project marks `required`. A title is your choice: `off: [pages.block_title_missing]` in `conventions.yml` turns that warning off.
+- A block's question can carry `opens: {split: ...}` where a table answers it only after a button. Search answers that press with the hit, and `mb check` refuses a split the table does not offer (`pages.about_opens_not_offered`).
+- `mb check` warns when what a block shows changed since the merge base with `main` and its questions did not (`pages.block_question_stale`).
+- `mb quality --questions` asks each block's own questions of the search of `mb dev` and says where each block came.
+- `get_page` and the Markdown export head each block with its `title` and list its questions under it.
+- A link with `#block=<section>.<block>-<key>` opens a page at that block. The page answer carries each block's key in `block_keys`.
+- The panel behind a report's (?) lists its charts and tables under their titles, with the questions each one answers.
+- ⌘K lists up to three charts and tables that answer what you type, above its pages.
+- `documentation.block` in `conventions.yml` sets what a block documents, `mb conventions show` lists the sections of every documentation type, and `mb conventions apply` writes a project's block sections into its agent files.
+- Ask AI in search, off until a project turns it on. A person types a question and gets one block a page has, or a new one made from your metrics, with a line that says how the question was read. The provider gets the question and names, never a figure. `ask_in_search` in `stack.yml` names the provider, Claude, OpenAI or Gemini, and the model; a policy says who may ask. [Ask AI in search](/docs/guides/ask-ai/)
+- `mb ask limits show` and `mb ask limits set`, and a settings page, hold what a project and each person may spend on AI. They start at 1 US dollar a day and 10 a month for the project and 2 a month for each person, and cover search embeddings too where Ask AI is on.
+
+**Changed**
+
+- The app draws a block's `title` above every data block that has one, the same whatever draws the block. Only key numbers drawn by the app showed theirs before. A saved block in your space does not repeat the name its card shows.
+- The sample shop's blocks say which questions they answer, and those a section's title does not already name have a title.
+- `mb quality --local` has one more check for each page: the share of its blocks that say what they answer. Its page scores fall until you write the lines. The score the app and the API show counts no blocks.
+
+**Fixed**
+
+- A chart's picture in a PowerPoint no longer shows the screen's controls, such as the metric tabs, the switch between chart and table and the download button. The chart takes their room, and the shown metric's name stands above it as text.
 
 ## 0.5.38 (2026-12-24)
 
@@ -33,19 +58,7 @@ There is a database migration, which the api applies when it starts.
 
 **Added**
 
-- Search finds the chart or table a page already shows: `search` answers it as kind `block`, with its page, among the blocks its reader may see. A hit is `strong` when the block holds at least half of the asked words, and beside a strong one the app's All view lists no weak one.
-- Every data block on a page takes `title` and `about:`, the questions it answers. `mb check` warns about what is missing or repeated (`pages.block_about_missing`, `pages.block_title_missing`, `pages.block_title_repeated`, `pages.block_question_repeated`); it refuses only for a section your project marks `required`. A title is your choice: `off: [pages.block_title_missing]` in `conventions.yml` turns that warning off.
-- A block's question can carry `opens: {split: ...}` where a table answers it only after a button. Search answers that press with the hit, and `mb check` refuses a split the table does not offer (`pages.about_opens_not_offered`).
-- `mb check` warns when what a block shows changed since the merge base with `main` and its questions did not (`pages.block_question_stale`).
-- `mb quality --questions` asks each block's own questions of the search of `mb dev` and says where each block came.
-- `get_page` and the Markdown export head each block with its `title` and list its questions under it.
-- A link with `#block=<section>.<block>-<key>` opens a page at that block. The page answer carries each block's key in `block_keys`.
-- The panel behind a report's (?) lists its charts and tables under their titles, with the questions each one answers.
-- ⌘K lists up to three charts and tables that answer what you type, above its pages.
-- `documentation.block` in `conventions.yml` sets what a block documents, `mb conventions show` lists the sections of every documentation type, and `mb conventions apply` writes a project's block sections into its agent files.
 - An entry of `schedules` in `stack.yml` can name its `sources`, such as `job: load` with `sources: [shopify]`. The load then reads these sources and no other, so one source can load each hour while the chain loads all of them at night. A job of the project's own gets the list as `ctx.args["sources"]`. `mb check` refuses a name that is no package in `pipelines/` (`schedule_source_unknown`), and `sources` on any other core job (`schedule_sources_job`). By hand: `mbr run load --args '{"sources": ["shopify"]}'`.
-- Ask AI in search, off until a project turns it on. A person types a question and gets one block a page has, or a new one made from your metrics, with a line that says how the question was read. The provider gets the question and names, never a figure. `ask_in_search` in `stack.yml` names the provider, Claude, OpenAI or Gemini, and the model; a policy says who may ask. [Ask AI in search](/docs/guides/ask-ai/)
-- `mb ask limits show` and `mb ask limits set`, and a settings page, hold what a project and each person may spend on AI. They start at 1 US dollar a day and 10 a month for the project and 2 a month for each person, and cover search embeddings too where Ask AI is on.
 - `time_zone` under `brand` in `stack.yml` says when the project's days end. The default is UTC. `mb brand locale --time-zone` sets it, and `mb check` refuses a name that is no IANA time zone (`time_zone_unknown`).
 - The API's page and shell answers, `get_page` and the last line of a page read carry `days`: the project's date, the last complete day, and the last complete day of each metric whose source is behind.
 - A dimension filter in `shell.yml` may say `pick: one`: a reader picks one value at a time, and none still means all. A read, an export or a `get_page` call with several values is refused with `pages.filter_takes_one`. A link or saved view with several shows the choice instead of the page. `mb check` refuses it beside `needed: several`.
@@ -53,9 +66,6 @@ There is a database migration, which the api applies when it starts.
 
 **Changed**
 
-- The app draws a block's `title` above every data block that has one, the same whatever draws the block. Only key numbers drawn by the app showed theirs before. A saved block in your space does not repeat the name its card shows.
-- The sample shop's blocks say which questions they answer, and those a section's title does not already name have a title.
-- `mb quality --local` has one more check for each page: the share of its blocks that say what they answer. Its page scores fall until you write the lines. The score the app and the API show counts no blocks.
 - Tiles, tables, statements, waterfalls, maps, exports, previews and `get_page` compare the same complete days. Tiles and statements read them in the query they already sent; a table that shows changes, a map, and a number under a row rule send one more query for each query of their comparison. On a running period the CSV file of tiles, a statement or a waterfall has the value over the complete days in `complete_days` and their last day in `complete_to`; tiles drawn by a script leave the day out where a source of theirs is behind. That of a trend that compares and of a table with changes has `complete_to` alone. The queries over the complete days do not count toward a page's 40, so no page is refused for the period a reader picks or for a source that is behind; a page read may hold 120 with them. A trend draws today as its unfinished last point, and the comparison line stops at the last complete day. Home, a metric's page, Goals and guides show complete days only. There were four rules before: today, yesterday, the last date in the data, and today in the reader's own browser.
 - A number on Home says which day it ends on, such as "Last 90 days to 22 Dec, vs last year". Home shows complete days only, so its number can differ from the same metric on a page, which holds today so far.
 - A trend's table shows no change for a step that is not over.

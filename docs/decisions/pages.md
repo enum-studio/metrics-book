@@ -403,6 +403,14 @@ line height is set, since the reader's machine may draw another font.
 One section stays one slide, so a table of many rows gets very small text. This
 stops being right when a section may run over several slides.
 
+## A PowerPoint's pictures hide controls as a block's picture does
+
+The renderer takes a slide's picture from the block as the screen draws it, so
+print rules never reach it. The export's page carries the mark a block's own
+picture carries (`data-picture`), and one rule in `print.css` hides every
+control under it. A choice a hidden picker showed stands as text. This stops
+being right when a block's picture and its slide should differ.
+
 ## Page exports render as the person who asked
 
 A PDF or PowerPoint export uses the requester's live session or OAuth connection, with current
