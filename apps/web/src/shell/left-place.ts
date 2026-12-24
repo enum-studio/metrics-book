@@ -20,7 +20,17 @@ const HOLD_FOR_MS = 10_000;
 /** Once the place is reached and nothing has moved for this long, it holds. */
 const STILL_FOR_MS = 1_500;
 /** What a reader does to move the screen, or to act on it. */
-const READERS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+export const READERS = [
+  "wheel",
+  "touchstart",
+  "pointerdown",
+  "keydown",
+] as const;
+/**
+ * History entries whose address names a block the reader has arrived at. Back to
+ * one is a return to where they left it, not a second arrival.
+ */
+export const arrived = new Set<string>();
 
 /** The scrolling tables of the screen, named by their block and their place in it. */
 function tablesNow(): Map<string, HTMLElement> {
@@ -65,12 +75,22 @@ function put(place: Place): boolean {
   return reached;
 }
 
-/** Holds a place while the screen's blocks arrive. Returns how to let go. */
-function hold(place: Place): () => void {
+/**
+ * Holds the screen while its blocks arrive: `reach` puts it right and says
+ * whether it got there. `rows` asks again when blocks only fill their room.
+ * `untilTimeIsUp` holds on however long nothing moves, for a screen whose
+ * blocks may take longer to answer. Returns how to let go.
+ */
+export function hold(
+  reach: () => boolean,
+  rows: boolean,
+  untilTimeIsUp = false,
+): () => void {
   let still: ReturnType<typeof setTimeout> | undefined;
   const again = () => {
     clearTimeout(still);
-    still = put(place) ? setTimeout(release, STILL_FOR_MS) : undefined;
+    still =
+      reach() && !untilTimeIsUp ? setTimeout(release, STILL_FOR_MS) : undefined;
   };
   const sizes = new ResizeObserver(again);
   // A table that arrives in room already held for it changes no height.
@@ -87,8 +107,7 @@ function hold(place: Place): () => void {
   for (const event of READERS)
     addEventListener(event, release, { capture: true, passive: true });
   sizes.observe(document.body);
-  if (place.tables.size > 0)
-    arrivals.observe(document.body, { childList: true, subtree: true });
+  if (rows) arrivals.observe(document.body, { childList: true, subtree: true });
   again();
   return release;
 }
@@ -121,7 +140,11 @@ export function keepPlaces(router: AnyRouter) {
     const key = toLocation.state.__TSR_key;
     const place = key === undefined ? undefined : places.get(key);
     release?.();
+    // An address that names a part of the screen leads there the first time.
+    const leads = toLocation.hash !== "" && !arrived.has(key ?? "");
     release =
-      place === undefined || toLocation.hash !== "" ? undefined : hold(place);
+      place === undefined || leads
+        ? undefined
+        : hold(() => put(place), place.tables.size > 0);
   });
 }

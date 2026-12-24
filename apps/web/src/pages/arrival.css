@@ -1,0 +1,6 @@
+/* The block a link arrived at, marked for a moment, whatever draws it. */
+[data-block][data-arrived] {
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: 6px;
+  border-radius: 4px;
+}

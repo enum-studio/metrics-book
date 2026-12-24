@@ -396,7 +396,8 @@ function useRows(query: string, close: () => void): Found {
       icon: LinkIcon,
       keywords: "share url address",
       run: run(() => {
-        copyText(window.location.href).then(
+        // A block a link arrived at is not part of the view.
+        copyText(window.location.href.replace(/#block=[^#]*$/u, "")).then(
           () => {
             announce("Link copied");
           },
