@@ -27,15 +27,28 @@ function cell(value: unknown) {
 export const csvText = (lines: readonly (readonly unknown[])[]) =>
   lines.map((line) => `${line.map(cell).join(",")}\r\n`).join("");
 
+/**
+ * One cell as a spreadsheet takes it from the clipboard. It trims a cell and reads
+ * one that begins with a quote as a quoted one, so a formula is looked for as it
+ * would then stand, and every cell that holds a quote is written as a quoted one.
+ */
+function pasted(value: unknown) {
+  const line = tableText(value).replace(
+    /[\t\n\v\f\r\u0085\u2028\u2029]+/gu,
+    " ",
+  );
+  const written =
+    typeof value === "string" &&
+    !isDecimal(value) &&
+    /^["\s]*[=+\-@]/u.test(line)
+      ? `'${line}`
+      : line;
+  return written.includes('"') ? `"${written.replaceAll('"', '""')}"` : written;
+}
+
 /** The same lines as a spreadsheet takes them from the clipboard. */
 export const tabbedText = (lines: readonly (readonly unknown[])[]) =>
-  lines
-    .map((line) =>
-      line
-        .map((value) => harmless(value).replace(/[\t\r\n]+/gu, " "))
-        .join("\t"),
-    )
-    .join("\n");
+  lines.map((line) => line.map(pasted).join("\t")).join("\n");
 
 type Points = readonly { date: string; value: number | null }[];
 

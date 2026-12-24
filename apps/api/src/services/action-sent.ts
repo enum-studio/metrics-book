@@ -74,6 +74,7 @@ const sentLine = sendAnswer
     masked: true,
     result_shape: true,
     answer: true,
+    does: true,
     run: true,
   })
   .extend({

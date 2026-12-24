@@ -1,4 +1,4 @@
-import { dateTimeFormat } from "@metrics-book/charts";
+import { dateTimeFormat, isDecimal } from "@metrics-book/charts";
 import { useMutation } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
@@ -17,13 +17,31 @@ import "./action-answer.css";
 type Send =
   operations["get_action_send"]["responses"][200]["content"]["application/json"];
 /** A send the api told this reader the result of. */
-type Told = Pick<Send, "result" | "result_shape" | "masked">;
+type Told = Pick<
+  Send,
+  "result" | "result_shape" | "masked" | "answer" | "does"
+>;
 type Shape = NonNullable<Send["result_shape"]>[number];
 type Table = Extract<Shape, { type: "table" }>;
 type Masks = Parameters<typeof maskedValueTitle>[0];
 
 /** A term and what it holds, such as Sent and when. */
 export type ResultRow = readonly [string, ReactNode];
+
+/** What to say of an answer that is not shown. Only a lookup was asked anything. */
+export function notShown(
+  answer: "expired" | "theirs" | "withheld",
+  does: Send["does"],
+) {
+  if (answer === "withheld") return "The answer cannot be shown to you now.";
+  if (does === "read")
+    return answer === "expired"
+      ? "The answer is kept for 24 hours."
+      : "It gave an answer. Only the person who asked can read it.";
+  return answer === "expired"
+    ? "What came back is kept for 24 hours."
+    : "Only the person who sent it can see what came back.";
+}
 
 const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 20 });
 /** Above this many characters a value wraps in a width of its own. */
@@ -94,6 +112,25 @@ const rowsOf = (told: Told, name: string) => {
   const rows = told.result?.[name];
   return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
 };
+/** The most decimals among a column's values, so the points stand under each other. */
+function decimalsOf(values: readonly unknown[]) {
+  return Math.min(
+    20,
+    Math.max(
+      0,
+      ...values.map(
+        (value) => /^[+-]?\d*\.(\d+)$/u.exec(String(value))?.[1]?.length ?? 0,
+      ),
+    ),
+  );
+}
+/** A decimal as its column writes them, by its digits: none is rounded away. */
+const decimalText = (value: string | number, decimals: number) =>
+  new Intl.NumberFormat("en-GB", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(value as number);
+
 const linesOf = (told: Told, table: Table) => [
   table.columns.map(({ name }) => name),
   ...rowsOf(told, table.name).map((row) =>
@@ -154,10 +191,20 @@ function AnswerTable({
   const rows = rowsOf(told, table.name);
   const label = sentence(table.name);
   // Asked again, as every download is: the file is for whoever is signed in
-  // now, with what they may see now, or there is none.
+  // now, with what they may see now, or there is none. It returns nothing, since
+  // what a mutation returns outlives the panel.
   const save = useMutation({
-    mutationFn: again,
-    onSuccess: (fresh) => {
+    mutationFn: async () => {
+      const fresh = await again();
+      if (!Array.isArray(fresh.result?.[table.name]))
+        throw new Error(
+          notShown(
+            fresh.answer === undefined || fresh.answer === "shown"
+              ? "withheld"
+              : fresh.answer,
+            fresh.does,
+          ),
+        );
       saveFile(
         new Blob([csvText(linesOf(fresh, table))], {
           type: "text/csv;charset=utf-8",
@@ -180,8 +227,20 @@ function AnswerTable({
       className: numeric ? "mb-table-num" : long ? "data-long" : undefined,
     };
   });
-  const cell = (value: unknown, type: string, masked: Masks) => {
-    if (masked.length === 0) return written(value, type);
+  const decimals = new Map(
+    table.columns.flatMap(({ name, type }) =>
+      type === "decimal"
+        ? [[name, decimalsOf(rows.map((row) => row[name]))] as const]
+        : [],
+    ),
+  );
+  const cell = (value: unknown, name: string, type: string, masked: Masks) => {
+    if (masked.length === 0)
+      return type === "decimal" &&
+        (typeof value === "number" ||
+          (typeof value === "string" && isDecimal(value)))
+        ? decimalText(value, decimals.get(name) ?? 0)
+        : written(value, type);
     const title = maskedValueTitle(masked);
     return (
       <span className={MASKED_VALUE} title={title} data-masked-value>
@@ -233,7 +292,7 @@ function AnswerTable({
             <DataRow
               key={at}
               cells={table.columns.map(({ name, type }) =>
-                cell(row[name], type, masks(name)),
+                cell(row[name], name, type, masks(name)),
               )}
             />
           ))}

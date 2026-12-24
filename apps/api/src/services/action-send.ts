@@ -458,6 +458,8 @@ export const sendAnswer = z.object({
    * where the action gives nothing back or the send did not do all of it.
    */
   answer: z.enum(["shown", "expired", "theirs", "withheld"]).optional(),
+  /** What the action does, by its file. Beside `answer` alone. */
+  does: z.enum(["create", "read", "update", "delete"]).optional(),
   /** How a handler's run went, for 24 hours and only to whoever asked. */
   run: sendRun
     .extend({

@@ -75,6 +75,8 @@ export function ActionDrawer({
   // One press until a send is known to have done nothing: saving again after a
   // lost answer finds the first send and sends nothing more.
   const [press, setPress] = useState(pressId);
+  /** The values the last lookup was asked with. */
+  const askedWith = useRef<string>(undefined);
   // An action on a connection, a handler or an app sends; one on records writes here.
   const sends = !("records" in action.target);
   // A lookup changes nothing. Its answer stands under the fields, to ask again.
@@ -281,6 +283,8 @@ export function ActionDrawer({
     enabled: !hide && !reads && settled,
   });
 
+  const created =
+    state === "done" && sendId !== undefined && action.does === "create";
   const typedRows = () => {
     if (hide || write.variables === undefined) return [];
     return Object.entries(fieldValues(action.fields, write.variables.data)).map(
@@ -302,7 +306,6 @@ export function ActionDrawer({
   };
   const resultRows = (): ResultRow[] => {
     if (hide || write.variables === undefined) return [];
-    const sent: ResultRow[] = typedRows();
     // A send that finished happened then; any other when it was asked for.
     const finished =
       state === "done" || state === "part" ? send.data?.finished_at : null;
@@ -352,7 +355,7 @@ export function ActionDrawer({
     const times = after.data?.allowed ? after.data.presses_left : null;
     const whose = after.data?.presses_per === "everyone" ? "everyone" : "you";
     return [
-      ...sent,
+      ...(created ? [] : typedRows()),
       at,
       ...held,
       ...left,
@@ -365,11 +368,8 @@ export function ActionDrawer({
     numbers.length > 1 ? `${term} (${sentence(name).toLowerCase()})` : term;
   const changed = () => {
     setConfirmed(false);
-    // Other values are another lookup. Nothing was changed by the lost one.
-    if (reads && lost) {
-      setPress(pressId());
-      setLost(false);
-    }
+    // Nothing was changed by a lookup whose answer was lost.
+    if (reads && lost) setLost(false);
     // What was read before no longer is what would be deleted.
     if (unconfirmed !== undefined) write.reset();
   };
@@ -551,6 +551,7 @@ export function ActionDrawer({
             confirms={"operation" in action.target}
             done={action.done}
             rows={resultRows()}
+            typed={created ? typedRows() : undefined}
             after={
               // Only where our own numbers hold such a row at all.
               action.does === "create" && action.entity !== undefined
@@ -579,9 +580,15 @@ export function ActionDrawer({
           const data = new FormData(event.currentTarget);
           if (reads) {
             if (asking) return;
-            // Each lookup is a press of its own; one whose answer was lost is
-            // asked after again.
-            const next = state === undefined ? press : pressId();
+            // Each lookup is a press of its own. One that brought no answer is
+            // asked after again, and only with the very same values: the fields
+            // can change while it is asked, and the api takes a press once.
+            const values = JSON.stringify(fieldValues(action.fields, data));
+            const next =
+              state === undefined && askedWith.current === values
+                ? press
+                : pressId();
+            askedWith.current = values;
             setPress(next);
             setLost(false);
             write.mutate({ data, press: next });
@@ -635,6 +642,7 @@ export function ActionDrawer({
                   field.type !== "number"
                     ? undefined
                     : {
+                        alone: action.fields.length === 1,
                         unit: unitOf(name),
                         over: over.some((each) => each.name === name),
                         // Kept while the lines are not drawn: the browser must

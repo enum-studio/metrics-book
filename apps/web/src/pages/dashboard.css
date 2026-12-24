@@ -604,6 +604,13 @@
     clip-path: none;
   }
 
+  /* A row has room for the whole label, on two lines where it needs them. */
+  [data-strip-menu][open] .filter-actions [data-start-action] .button-words {
+    max-inline-size: none;
+    text-align: start;
+    white-space: normal;
+  }
+
   [data-strip-menu][open] .filter-actions .button-icon {
     display: block;
   }

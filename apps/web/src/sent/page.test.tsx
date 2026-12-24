@@ -279,13 +279,23 @@ it.each([
   ],
   [
     "that a day has passed",
-    { answer: "expired" },
+    { answer: "expired", does: "read" },
     "The answer is kept for 24 hours.",
   ],
   [
     "that there was one, to an administrator",
-    { answer: "theirs" },
+    { answer: "theirs", does: "read" },
     "Only the person who asked can read it.",
+  ],
+  [
+    "that a day has passed since a create",
+    { answer: "expired", does: "create" },
+    "What came back is kept for 24 hours.",
+  ],
+  [
+    "that a create gave something, to an administrator",
+    { answer: "theirs", does: "create" },
+    "Only the person who sent it can see what came back.",
   ],
   [
     "that it cannot be shown now",
@@ -309,6 +319,8 @@ it.each([
   const panel = document.querySelector("dialog[open]");
   expect(panel?.querySelector("h3")?.textContent).toBe("Done");
   expect(panel?.textContent).toContain(line);
+  const terms = [...(panel?.querySelectorAll("dt") ?? [])];
+  expect(terms.at(-1)?.textContent).toBe("When");
   // The list itself never holds it.
   expect(document.querySelector("main table")?.textContent).not.toContain(
     "shop.example.com",

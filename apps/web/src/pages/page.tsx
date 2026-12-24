@@ -74,7 +74,7 @@ import { watchPageTiming } from "./page-timing";
 import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
-import { useStartActions } from "./blocks/records/start-actions";
+import { StartButton, useStartActions } from "./blocks/records/start-actions";
 import { ActionsPart } from "./layout/actions-part";
 import type { BarSlots, DrawnRow, TopParts } from "./layout/page-top";
 import { classNames } from "./layout/classes";
@@ -276,8 +276,13 @@ export default function PageScreen() {
     names: format === undefined ? page.data?.page_actions : undefined,
     actions: page.data?.actions,
     scope: path,
-    icons: true,
   });
+  const ownButtons =
+    own.starts.length === 0
+      ? null
+      : own.starts.map((action) => (
+          <StartButton key={action.name} action={action} icons />
+        ));
   const error = page.error ?? shell.error;
   // The sidebar opens the page for this entity again next time.
   const person = useSharedPerson();
@@ -468,12 +473,12 @@ export default function PageScreen() {
       onBar={onBar}
       members={onScreen ? placed.grouped : undefined}
       member={member}
-      own={onScreen && member === placed.own ? own.buttons : undefined}
+      own={onScreen && member === placed.own ? ownButtons : undefined}
       hidden={
         member === "actions.save" &&
         width !== "desktop" &&
         placed.saveInTopBar &&
-        (member !== placed.own || own.buttons === null)
+        (member !== placed.own || ownButtons === null)
       }
       path={path}
       page={page.data}

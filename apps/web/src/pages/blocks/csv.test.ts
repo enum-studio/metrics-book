@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { csvText, tileCsv, trendCsv, waterfallCsv } from "./csv";
+import { csvText, tabbedText, tileCsv, trendCsv, waterfallCsv } from "./csv";
 import { drawnCsv, scriptCsv } from "./custom/csv";
 
 const points = (...values: (number | null)[]) =>
@@ -12,6 +12,33 @@ describe("the CSV a block writes", () => {
   it("quotes what a spreadsheet would run or split, and leaves numbers alone", () => {
     expect(csvText([["=1+1", "a,b", 'say "hi"', -5, "-2.50", null]])).toBe(
       `'=1+1,"a,b","say ""hi""",-5,-2.50,\r\n`,
+    );
+  });
+
+  it("pastes no formula, whatever stands before it or in it", () => {
+    expect(
+      tabbedText([
+        [
+          '=HYPERLINK("https://example.com","Open")',
+          '"=HYPERLINK(""https://example.com"")"',
+          "\n=1+1",
+          "\t@SUM(A1)",
+          " \r\n +1",
+          'say "hi"',
+          "Kim\tDahl",
+        ],
+        ["-2.50", -5, null, "a=1"],
+      ]),
+    ).toBe(
+      [
+        `"'=HYPERLINK(""https://example.com"",""Open"")"`,
+        `"'""=HYPERLINK(""""https://example.com"""")"""`,
+        "' =1+1",
+        "' @SUM(A1)",
+        "'   +1",
+        `"say ""hi"""`,
+        "Kim Dahl",
+      ].join("\t") + "\n-2.50\t-5\t\ta=1",
     );
   });
 

@@ -103,7 +103,7 @@
         "type": "string",
         "minLength": 1
       },
-      "description": "Actions of the page itself, by the name of their file in actions/. They stand with the page's own buttons, the first one filled, and on a phone under More actions. Only an action that starts from nothing fits: does: create, or does: read without entity. One that starts on a row belongs under actions of a table. A person sees those they may run.",
+      "description": "Actions of the page itself, by the name of their file in actions/. They stand with the page's own buttons, the first that is no lookup filled, and on a phone under More actions. Only an action that starts from nothing fits: does: create, or does: read without entity. One that starts on a row belongs under actions of a table. A person sees those they may run.",
       "examples": [["create_product"]]
     },
     "header": {
@@ -1082,7 +1082,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Actions a reader may run here, by the name of their file in actions/. One that starts on a row stands on every row. One that starts from nothing (does: create, or does: read without entity) stands above the table at the right, the first one filled."
+          "description": "Actions a reader may run here, by the name of their file in actions/. One that starts on a row stands on every row. One that starts from nothing (does: create, or does: read without entity) stands above the table at the right, the first that is no lookup filled."
         },
         "csv": {
           "type": "boolean",
@@ -1259,7 +1259,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Actions that start from nothing (does: create, or does: read without entity), by the name of their file in actions/. They stand above the records at the right, the first one filled. The actions that write this record type are offered without being listed. With draw, the script calls them with mb.action.",
+          "description": "Actions that start from nothing (does: create, or does: read without entity), by the name of their file in actions/. They stand above the records at the right, the first that is no lookup filled. The actions that write this record type are offered without being listed. With draw, the script calls them with mb.action.",
           "examples": [["create_product"]]
         },
         "exports": {

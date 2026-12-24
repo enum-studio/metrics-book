@@ -219,6 +219,7 @@ export function createActionStatus({
     app?: string,
   ) => {
     let answer: AnswerState;
+    let does: SendAnswer["does"];
     let row: Row | undefined;
     let did: Parameters<typeof sendStatus>[1] | undefined;
     let answered: Awaited<ReturnType<typeof kept>> = {};
@@ -254,6 +255,7 @@ export function createActionStatus({
             [id],
           );
           row = rows[0];
+          does = action.does;
           const record = row && (await recorded(requestId, row));
           if (row !== undefined)
             did = sendDid(action, record?.run, connections);
@@ -337,7 +339,10 @@ export function createActionStatus({
       // Said only of a send that did all of it: any other gave no result.
       ...(answer !== undefined &&
         status.status === "done" &&
-        status.effect === "all" && { answer }),
+        status.effect === "all" && {
+          answer,
+          ...(does !== undefined && { does }),
+        }),
     };
   };
 }

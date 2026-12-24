@@ -207,7 +207,7 @@ function SentPanel({ sent, close }: { sent: Sent; close: () => void }) {
         done={sent.when_done?.title}
         confirms={sent.when_done?.confirmed}
         rows={[
-          ["Asked", moment(sent)],
+          ["When", moment(sent)],
           ...(sent.who ? [["Who", whose(sent.who)] as const] : []),
         ]}
       />

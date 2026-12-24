@@ -14,7 +14,12 @@ import {
 } from "../../../api/reader";
 import type { operations } from "../../../api/schema";
 import { sentence } from "../../../shell/text";
-import { answerRows, AnswerTables, type ResultRow } from "./action-answer";
+import {
+  answerRows,
+  AnswerTables,
+  notShown,
+  type ResultRow,
+} from "./action-answer";
 
 type Send =
   operations["get_action_send"]["responses"][200]["content"]["application/json"];
@@ -332,19 +337,13 @@ function stepsOf(send: Send): ResultStep[] {
     });
 }
 
-/** What to say of an answer that is not shown. */
-const NOT_SHOWN = {
-  expired: "The answer is kept for 24 hours.",
-  theirs: "It gave an answer. Only the person who asked can read it.",
-  withheld: "The answer cannot be shown to you now.",
-} as const;
-
 export function ActionSendStatus({
   sendId,
   confirms = false,
   done,
   line,
   rows = [],
+  typed = [],
   after,
   asked,
 }: {
@@ -356,6 +355,8 @@ export function ActionSendStatus({
   /** What its line in a list says, which holds until the status answers. */
   line?: Told;
   rows?: readonly ResultRow[];
+  /** What was typed for a create that is done: a group of its own, last. */
+  typed?: readonly ResultRow[] | undefined;
   /** One more sentence once all of it was done. */
   after?: string | undefined;
   /** What was asked, for a lookup: its answer stands with no mark of a deed. */
@@ -408,7 +409,7 @@ export function ActionSendStatus({
   const not =
     gave?.answer === undefined || gave.answer === "shown"
       ? []
-      : [NOT_SHOWN[gave.answer]];
+      : [notShown(gave.answer, gave.does)];
   const tables = gave && (
     <AnswerTables told={gave} again={() => sendFor(sendId, person)} />
   );
@@ -464,6 +465,14 @@ export function ActionSendStatus({
         ]}
       />
       {tables}
+      {typed.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h4 className="text-meta font-semibold text-ink-secondary">
+            What you sent
+          </h4>
+          <ResultRows rows={typed} />
+        </section>
+      )}
     </div>
   );
 }

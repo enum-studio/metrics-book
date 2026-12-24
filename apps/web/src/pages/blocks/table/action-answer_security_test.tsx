@@ -194,6 +194,77 @@ it("saves a CSV only of what is read again for the person on the screen", async 
   expect(files).toHaveLength(1);
 });
 
+it("saves no file, and keeps nothing, where the answer is no longer this person's to read", async () => {
+  const files: Blob[] = [];
+  URL.createObjectURL = (file) => {
+    files.push(file as Blob);
+    return "blob:x";
+  };
+  URL.revokeObjectURL = () => undefined;
+  answering(
+    { reader: "person:kim", body: TABLE },
+    { reader: "person:kim", body: TABLE },
+    { reader: "person:kim", body: { ...SEND, answer: "withheld" } },
+    { reader: "person:kim", body: { ...SEND, answer: "expired" } },
+  );
+  const client = await show();
+  await vi.waitFor(() => {
+    expect(said()).toContain("Dahl");
+  });
+  await press("Download CSV");
+  await vi.waitFor(() => {
+    expect(files).toHaveLength(1);
+  });
+  // A finished save outlives the panel, so it holds nothing of what was read.
+  const kept = client
+    .getMutationCache()
+    .getAll()
+    .map(({ state }) => state.data);
+  expect(kept).toEqual([undefined]);
+  for (const line of [
+    "The answer cannot be shown to you now.",
+    "What came back is kept for 24 hours.",
+  ]) {
+    await press("Download CSV");
+    await vi.waitFor(() => {
+      expect(said()).toContain(line);
+    });
+  }
+  expect(files).toHaveLength(1);
+});
+
+it("writes a decimal column with one number of decimals, and copies each as it came", async () => {
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  answering({
+    reader: "person:kim",
+    body: {
+      ...SEND,
+      result: {
+        rates: [{ price: "1039" }, { price: "41.5" }, { price: "-42.75" }],
+      },
+      result_shape: [
+        {
+          name: "rates",
+          type: "table",
+          columns: [{ name: "price", type: "decimal" }],
+        },
+      ],
+    },
+  });
+  await show();
+  await vi.waitFor(() => {
+    expect(said()).toContain("3 rows");
+  });
+  expect(
+    [...document.querySelectorAll("tbody td, tbody th")].map(
+      (cell) => cell.textContent,
+    ),
+  ).toEqual(["1,039.00", "41.50", "-42.75"]);
+  await press("Copy the table");
+  expect(writeText).toHaveBeenCalledWith("price\n1039\n41.5\n-42.75");
+});
+
 it("copies the rows as they are shown, one line each", async () => {
   const writeText = vi.fn(() => Promise.resolve());
   vi.stubGlobal("navigator", { clipboard: { writeText } });

@@ -485,7 +485,7 @@ it("shows a result to whoever asked, with its tagged column masked", async () =>
 it("says what each value of a result is, by the action's file and without its tags", async () => {
   const cookie = await sender();
   const answer = await status(cookie, await made(cookie));
-  expect(answer).toMatchObject({ answer: "shown" });
+  expect(answer).toMatchObject({ answer: "shown", does: "create" });
   expect(answer.result_shape).toEqual([
     {
       name: "made",
