@@ -771,6 +771,22 @@ describe("a list that a condition outside it narrows", () => {
     expect(by([])).toBe(false);
   });
 
+  it("still says that a breakdown does not split a rank or a share", () => {
+    const splits = (field: string, breakdowns: string[] | "unknown") =>
+      filterCheck(
+        shown({ share: "percent_of_total(returns.cost, 'grand_total')" }),
+        relationships,
+        dimensions,
+        [],
+        { breakdowns },
+      ).splits("share", field);
+    expect(splits("orders.channel", ["orders.channel"])).toBe(false);
+    expect(
+      splits("orders.channel", ["orders.channel", "dates.month"]),
+    ).toBeUndefined();
+    expect(splits("orders.channel", "unknown")).toBeUndefined();
+  });
+
   it("is decided without a condition, and without a list", () => {
     expect(reaches("daily", "two_way")).toBe(false);
     expect(reaches("returns.cost | where(rates.rate > 1)", "two_way")).toBe(

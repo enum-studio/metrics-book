@@ -748,8 +748,9 @@ that only picks days. For a metric that lists nothing, a filter can still pick
 which rows of the breakdown are shown; each number stays the same, so "no
 effect" holds. Not so for a rank, a running total or a share: a function the
 rule does not know may work a number out from the answer's other rows. Beside
-any breakdown, and on a page, such a metric says nothing. A one-to-one join
-carries a filter both ways, whatever direction is written.
+any breakdown, and on a page, such a metric says nothing of a filter. It still
+says when the one breakdown itself does not split it. A one-to-one join carries
+a filter both ways, whatever direction is written.
 
 The rule never sees the query's literal, so it needs no special case for another
 value or an `or`. It executes no SQL, compares no numbers and reads no
