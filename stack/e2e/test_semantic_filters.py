@@ -39,6 +39,7 @@ from warning_sweep import (
     ask_alone_after_refusal,
     ask_around_known_refusals,
     combine_parts,
+    month_grain_metrics,
     require_approved_target_breakdowns,
     require_approved_warning_delta,
     require_every_part,
@@ -1312,6 +1313,7 @@ def test_warning_oracle(
             return False
 
         unsure = {metric for metric in names if scoped(metric, definitions)}
+        month_grain = month_grain_metrics(block, definitions)
         grouped_cache: dict[str, dict[str, dict[str, Any] | None]] = {}
         # The metrics each field model's first breakdown refused alone. Its
         # other fields ask the rest as one scope and each of these alone.
@@ -1349,6 +1351,7 @@ def test_warning_oracle(
             all_names: list[str] = all_names,
             selected: set[tuple[str, str]] = selected,
             unsure: set[str] = unsure,
+            month_grain: frozenset[str] = month_grain,
             baseline: dict[tuple[str, ...], dict[str, Any]] = baseline,
             grouped_cache: dict[str, dict[str, dict[str, Any] | None]] = grouped_cache,
         ) -> tuple[list[Row], list[Row]]:
@@ -1573,20 +1576,12 @@ def test_warning_oracle(
                                 else "counterfactual_moved"
                             )
                         elif (
-                            # Both cohort rates and the payback read cohort
-                            # months, which a date reaches only through its
-                            # month's acquisition cohort: every day of August
-                            # repeats August's cohorts, and a day outside the
-                            # month moves the figure. The breakdown applies, at
-                            # month grain, so no warning is right. Compiled on
-                            # the pinned anfra, a calendar_date filter changes
-                            # the SQL of both rates (6 December 2026).
-                            metric
-                            in {
-                                "cohort_retention_rate",
-                                "cohort_net_sales_retention_rate",
-                                "acquisition_cost_payback_period_in_months",
-                            }
+                            # A date reaches the cohorts only through its
+                            # month: every day of August repeats August's
+                            # cohorts, and a day outside the month moves the
+                            # figure. The breakdown applies, at month grain, so
+                            # no warning is right.
+                            metric in month_grain
                             and name == "dim_ecommerce_high_level__dates.calendar_date"
                             and same_scope
                         ):
@@ -1829,7 +1824,8 @@ def test_warning_oracle(
     if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse):
         # One observation per candidate and use, refused breakdowns included,
         # so the count follows the template: 10,954 pairs until #694 added
-        # late_delivery_rate, two order fields and the city fields of the map.
+        # late_delivery_rate, two order fields and the city fields of the map,
+        # 11,255 until #914 joined the city fields to ecommerce_sales too.
         assert len(every_candidate) == 11411
         assert sorted(tuple(r[:4]) for r in observations) == sorted(
             (d, m, f, kind)
