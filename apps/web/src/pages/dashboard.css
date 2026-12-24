@@ -695,13 +695,7 @@
     overflow: auto;
   }
 
-  .dashboard-section [data-block="table"] .data-matrix thead th,
-  .dashboard-section
-    [data-block="table"]
-    .data-matrix
-    thead
-    tr.data-bands
-    > td {
+  .dashboard-section [data-block="table"] .data-matrix thead th {
     position: sticky;
     top: 0;
     z-index: 2;
@@ -711,18 +705,23 @@
     z-index: 3;
   }
 
-  /* Columns under a band of theirs stick below it, as in the large view. */
   .dashboard-section [data-block="table"] .data-matrix thead tr.data-bands > * {
     height: 2.75rem;
+  }
+
+  /* Under a band the whole head sticks, so a band of two lines hides
+     nothing, as in the large view. */
+  .dashboard-section [data-block="table"] .data-matrix thead:has(.data-bands) {
+    position: sticky;
+    top: 0;
+    z-index: 2;
   }
 
   .dashboard-section
     [data-block="table"]
     .data-matrix
-    thead
-    tr.data-bands
-    + tr
-    > th {
-    top: 2.75rem;
+    thead:has(.data-bands)
+    th {
+    top: auto;
   }
 }

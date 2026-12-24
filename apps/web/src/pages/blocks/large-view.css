@@ -20,20 +20,25 @@
   overflow: auto;
 }
 
-.large-view :is(.data-matrix, .mb-pivot) thead th,
-.large-view .data-matrix thead tr.data-bands > td {
+.large-view :is(.data-matrix, .mb-pivot) thead th {
   position: sticky;
   top: 0;
   z-index: 2;
 }
 
-/* Columns under a band of theirs stick below it. */
 .large-view .data-matrix thead tr.data-bands > * {
   height: 2.75rem;
 }
 
-.large-view .data-matrix thead tr.data-bands + tr > th {
-  top: 2.75rem;
+/* Under a band the whole head sticks, so a band of two lines hides nothing. */
+.large-view .data-matrix thead:has(.data-bands) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.large-view .data-matrix thead:has(.data-bands) th {
+  top: auto;
 }
 
 .large-view :is(.data-matrix, .mb-pivot) thead tr > :first-child {
