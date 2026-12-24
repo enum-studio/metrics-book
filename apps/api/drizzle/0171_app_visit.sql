@@ -17,7 +17,7 @@ ALTER TABLE "app_visit" ADD CONSTRAINT "app_visit_person_id_user_id_fk" FOREIGN 
 CREATE INDEX "app_visit_opened_idx" ON "app_visit" USING btree ("opened_at");--> statement-breakpoint
 -- Nobody reads or writes it but the functions below. Its rows are in no backup: a visit is
 -- over long before a restore, and the audit holds what it came to.
-REVOKE ALL ON TABLE public.app_visit FROM PUBLIC;
+REVOKE ALL ON TABLE public.app_visit FROM PUBLIC, backup_reader;
 --> statement-breakpoint
 GRANT MAINTAIN ON TABLE public.app_visit TO backup_reader;
 --> statement-breakpoint

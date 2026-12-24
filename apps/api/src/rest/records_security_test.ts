@@ -25,6 +25,7 @@ import {
   RECORD_TYPES,
 } from "../../test/records.js";
 import { createApp } from "../app.js";
+import { invalidName } from "../services/audit-name.js";
 import {
   type Authorizer,
   AuthorizerUnavailable,
@@ -2918,7 +2919,7 @@ it("reads records for an app's page only while the person may open the app, it i
   // A name no app has is the caller's own text, so it is not written as sent.
   const [unknown] = await audited(`/records/partner_note?keys=${key}&app=nope`);
   expect(unknown?.status).toBe("app_not_found");
-  expect(unknown?.reason).not.toContain('"nope"');
+  expect(unknown?.reason).toBe(JSON.stringify({ app: invalidName("nope") }));
 
   // A type the app's file does not list is as one that does not exist.
   const unlisted = await answers(both("partner_note", "suppliers"));

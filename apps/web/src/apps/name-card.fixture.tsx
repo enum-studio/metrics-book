@@ -32,12 +32,12 @@ const app = {
   opens: {},
 } as unknown as ShellApp;
 
-/** Whether a panel of ours stands, as the app's screen says it of its own. */
-let covered = false;
 const nothing = () => undefined;
 
 function Screen() {
-  const [, draw] = useState(false);
+  // Whether a panel of ours stands, as the app's screen says it of its own.
+  const [covered, cover] = useState(false);
+  const [pushed, push] = useState(false);
   return (
     <div style={{ padding: 20, minHeight: 2000 }}>
       <Hint about="Orders">Words of ours</Hint>
@@ -45,12 +45,24 @@ function Screen() {
         type="button"
         id="cover"
         onClick={() => {
-          covered = true;
-          draw(true);
+          cover(true);
         }}
       >
         Cover
       </button>
+      <button
+        type="button"
+        id="push"
+        onClick={() => {
+          push(true);
+        }}
+      >
+        Push
+      </button>
+      {covered ? (
+        <aside style={{ position: "fixed" }}>A panel of ours</aside>
+      ) : null}
+      {pushed ? <p id="above">A notice of ours</p> : null}
       <dialog id="ours">A dialog of ours</dialog>
       <div
         id="stage"

@@ -1082,8 +1082,9 @@ pointing, focus, a press and leaving, with the element's box. The shell holds th
 within the frame and draws its own card there, one at a time. The app is told nothing of
 the card. The card that only shows words opens without a press. The one that takes the
 focus and holds the link to the metric's page takes the person's press. It closes on
-Escape, on a scroll, when the frame or the tab is hidden and when a dialog or panel of the
-shell's opens.
+Escape, on a scroll, when the frame moves, changes its size or loads another document, when
+the frame or the tab is hidden and when a dialog or panel of the shell's opens. A card that
+only shows words gives way to an open hint of the shell's.
 
 - `mb.open` and `mb.action` need the person's recent press.
 - `mb.action` takes the key of an object, and none for a listed action that starts from

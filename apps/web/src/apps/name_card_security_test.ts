@@ -243,6 +243,12 @@ it("closes on a scroll, on a hidden tab and as the frame changes its size", asyn
   });
   await gone(page);
   await pointed(page, frame);
+  // Something of ours is drawn above it, so the frame moves and keeps its size.
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>("#push")?.click();
+  });
+  await gone(page);
+  await pointed(page, frame);
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", {
       configurable: true,

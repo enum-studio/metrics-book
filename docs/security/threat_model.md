@@ -15510,7 +15510,8 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   for a person who may see it (`keysMayLeave` with nothing unmasked). A refusal for an app
   names no column and no tag (`wordedForApp`), and `audit_event` keeps the real reason in
   `status`. The row of a read for an app names the app in `reason`, allowed or refused, and a
-  name no app has as its digest. A read without `app` is on record as before.
+  name no app has as its digest. A read past the person's limit for the minute is refused
+  before that, so its row names no app. A read without `app` is on record as before.
   Neither call hands the frame a record's `narrow` values or `masked_fields`, an address in
   `author_name`, or a readable cursor. What is left is the fields. A field holds what a person
   typed, or what a script of a page put there when the person confirmed an action, or what a
