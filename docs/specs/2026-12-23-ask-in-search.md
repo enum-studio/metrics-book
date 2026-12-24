@@ -66,19 +66,19 @@ questions were asked three times. 17 questions from the sample shop's `about:`
 rows, which the model was not sent, were asked once, and count only when the block
 is on the page that asks them.
 
-|                                             | Haiku 5.5, thinking off | Haiku 5.5, thinking | Sonnet 5.6  |
-| ------------------------------------------- | ----------------------- | ------------------- | ----------- |
-| Trial 30, first list                        | 21, 22, 20              | not run             | 27, 27, 27  |
-| Trial 30, second list                       | 22, 20, 22              | 28, 29, 28          | 30, 30, 30  |
-| Wrong and shown as whole, trial 30, per run | 5, 7, 5                 | 0, 0, 0             | 0, 0, 0     |
-| A block a page has, found (of 16)           | 15, 14, 15              | 15, 15, 15          | 16, 16, 16  |
-| A new block right (of 9)                    | 2, 1, 2                 | 7, 8, 7             | 9, 9, 9     |
-| "Cannot answer" right (of 5)                | 5, 5, 5                 | 5, 5, 5             | 5, 5, 5     |
-| Page questions right (of 17)                | 15                      | 11                  | 13          |
-| Wrong and shown as whole, page questions    | 1                       | 3                   | 2           |
-| Seconds, median and 95th percentile         | 1.0 and 1.1             | 1.7 and 4.1         | 1.7 and 2.9 |
-| USD a question, list read from the cache    | 0.0002                  | 0.0003              | 0.0034      |
-| USD a question, list written to the cache   | 0.0021                  | 0.0022              | 0.043       |
+| | Haiku 5.5, thinking off | Haiku 5.5, thinking | Sonnet 5.6 |
+|---|---|---|---|
+| Trial 30, first list | 21, 22, 20 | not run | 27, 27, 27 |
+| Trial 30, second list | 22, 20, 22 | 28, 29, 28 | 30, 30, 30 |
+| Wrong and shown as whole, trial 30, per run | 5, 7, 5 | 0, 0, 0 | 0, 0, 0 |
+| A block a page has, found (of 16) | 15, 14, 15 | 15, 15, 15 | 16, 16, 16 |
+| A new block right (of 9) | 2, 1, 2 | 7, 8, 7 | 9, 9, 9 |
+| "Cannot answer" right (of 5) | 5, 5, 5 | 5, 5, 5 | 5, 5, 5 |
+| Page questions right (of 17) | 15 | 11 | 13 |
+| Wrong and shown as whole, page questions | 1 | 3 | 2 |
+| Seconds, median and 95th percentile | 1.0 and 1.1 | 1.7 and 4.1 | 1.7 and 2.9 |
+| USD a question, list read from the cache | 0.0002 | 0.0003 | 0.0034 |
+| USD a question, list written to the cache | 0.0021 | 0.0022 | 0.043 |
 
 All runs used low effort and the 5-minute prompt cache. Cost is the measured token
 counts at list prices. A question writes the cache unless one with the same list
@@ -130,14 +130,14 @@ person said whether an answer was what they wanted, the hard questions of
 
 ### 1. The smallest version worth having
 
-| In                                                                            | Out                                                       |
-| ----------------------------------------------------------------------------- | --------------------------------------------------------- |
-| one question, one answer                                                      | follow-up questions, a history, a chat                    |
-| offer a block a page has, or make one: `kpi_tiles`, `trend`, `table`, `pivot` | making any other kind, or any new kind of visual          |
-| period, comparison, a split and a value the person typed                      | formulas, calculations, sorting by hand, joins of answers |
-| say what is missing, from a fixed list                                        | advice, summaries, "why" in words                         |
-| the metrics and pages worth opening                                           | files, exports, alerts, targets, any change               |
-| cost limits, and who has used what                                            | chargeback, reports by team                               |
+| In | Out |
+|---|---|
+| one question, one answer | follow-up questions, a history, a chat |
+| offer a block a page has, or make one: `kpi_tiles`, `trend`, `table`, `pivot` | making any other kind, or any new kind of visual |
+| period, comparison, a split and a value the person typed | formulas, calculations, sorting by hand, joins of answers |
+| say what is missing, from a fixed list | advice, summaries, "why" in words |
+| the metrics and pages worth opening | files, exports, alerts, targets, any change |
+| cost limits, and who has used what | chargeback, reports by team |
 
 Offering only the blocks that exist is not worth a language model. Meaning search
 over question lines (T10 of finding) would do much of it for far less. What only
@@ -175,11 +175,11 @@ stop and ask.
    is told to offer a block that answers. It makes one only when none does.
 6. The answer is one of three:
 
-| Outcome                | What the person sees                                                         |
-| ---------------------- | ---------------------------------------------------------------------------- |
+| Outcome | What the person sees |
+|---|---|
 | **A block a page has** | the block, "On Operations and returns", and a link that opens the page at it |
-| **A new block**        | the block, "Made for this question. Nobody has reviewed it."                 |
-| **No answer**          | "Your data cannot answer this.", why, and what to open instead               |
+| **A new block** | the block, "Made for this question. Nobody has reviewed it." |
+| **No answer** | "Your data cannot answer this.", why, and what to open instead |
 
 A found block is the search hit of kind `block` from D5 of finding, with no change
 to its shape.
@@ -222,11 +222,11 @@ defence, and the measurement says how often it is needed.
 One request holds the instructions, today's date, the typed question and a list of
 what this person may see:
 
-| On the list                                                 | What of it                                                                                                                 |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| blocks of the pages search covers, as this person sees them | page title, the block's name, section title, its questions, kind, metrics, split choices                                   |
-| metrics this person may query                               | name, short name, "Also called", first sentence of the description, dataset, and the fields it can be split or filtered by |
-| those fields                                                | label                                                                                                                      |
+| On the list | What of it |
+|---|---|
+| blocks of the pages search covers, as this person sees them | page title, the block's name, section title, its questions, kind, metrics, split choices |
+| metrics this person may query | name, short name, "Also called", first sentence of the description, dataset, and the fields it can be split or filtered by |
+| those fields | label |
 
 **A split comes from what the definition already declares:** the dimensions in the
 metric's `Read it by` line, which `mb check` holds to its dataset, and its
@@ -346,19 +346,19 @@ A new block has no export, no file, no rows behind a number, no alert and no sav
 
 ### 8. Keeping a block
 
-| Option                                                   | What it costs                                                                                                                                       |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A. Keep only blocks a page has**                       | nothing: Add to Your space works today                                                                                                              |
-| **B. Store a personal block**                            | a second home for definitions, in Postgres, against rule 6 in spirit; it breaks when a metric is renamed; it turns Your space into a report builder |
-| **C. Hand the YAML to someone who opens a pull request** | a copy button                                                                                                                                       |
+| Option | What it costs |
+|---|---|
+| **A. Keep only blocks a page has** | nothing: Add to Your space works today |
+| **B. Store a personal block** | a second home for definitions, in Postgres, against rule 6 in spirit; it breaks when a metric is renamed; it turns Your space into a report builder |
+| **C. Hand the YAML to someone who opens a pull request** | a copy button |
 
-_Recommended:_ A and C. A found block can be kept as ever. A new block has
+*Recommended:* A and C. A found block can be kept as ever. A new block has
 **Copy as page block**, which gives the YAML to hand to whoever maintains the
 pages, or to their agent. A page file limits a figure by a breakdown's name, so
 the button is left out where a metric offers no breakdown for the value asked, and
 for a pivot that is narrowed, which only a page's filter does. A title over the 32
-characters a page file takes is left out of the YAML. Nothing is stored. Build B only if people keep asking
-the same question and no page gets it.
+characters a page file takes is left out of the YAML. Nothing is stored. Build B
+only if people keep asking the same question and no page gets it.
 
 ### 9. The provider, the model and the key
 
@@ -369,7 +369,7 @@ not in git.
 ```yaml
 # stack.yml
 ask_in_search:
-  provider: anthropic # or openai, gemini
+  provider: anthropic   # or openai, gemini
   model: claude-sonnet-5-6
 ```
 
@@ -381,7 +381,7 @@ code, in integer micro-dollars. `mb check` takes the models of the table below.
 input and the same output:
 
 ```ts
-ask({ instructions, list, question, schema, maxOutputTokens, signal });
+ask({ instructions, list, question, schema, maxOutputTokens, signal })
 // { reply, model, usage } or { why, model?, usage? }
 // why:   refused | cut_off | unreadable | unavailable
 // usage: input, cache_write, cache_read, output, in tokens
@@ -390,14 +390,14 @@ ask({ instructions, list, question, schema, maxOutputTokens, signal });
 `model` is the one that answered, which is what the ledger records. No provider's
 tools, agents, web search, files or stored conversation is used.
 
-|                                | Claude                                                | OpenAI                                                                     | Gemini                                             |
-| ------------------------------ | ----------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------- |
-| Host, fixed                    | `api.anthropic.com`                                   | `api.openai.com`                                                           | `generativelanguage.googleapis.com`                |
-| Key                            | `ANTHROPIC_API_KEY`, new                              | `OPENAI_API_KEY`, as search has                                            | `GEMINI_API_KEY`, as search has                    |
-| Holds the answer to the schema | `output_config.format`                                | `text.format`, strict                                                      | `responseJsonSchema`                               |
-| Tokens it reports              | input without cached; cache write; cache read; output | input, with cached and cache write listed under it; output, with reasoning | prompt with cached; candidates; thoughts apart     |
-| No answer shows as             | `stop_reason` refusal or max_tokens                   | a refusal item, or status incomplete                                       | a finish reason other than STOP, or a block reason |
-| We set                         | low effort, thinking left on                          | `store: false`, low effort                                                 | `store: false`, low thinking                       |
+| | Claude | OpenAI | Gemini |
+|---|---|---|---|
+| Host, fixed | `api.anthropic.com` | `api.openai.com` | `generativelanguage.googleapis.com` |
+| Key | `ANTHROPIC_API_KEY`, new | `OPENAI_API_KEY`, as search has | `GEMINI_API_KEY`, as search has |
+| Holds the answer to the schema | `output_config.format` | `text.format`, strict | `responseJsonSchema` |
+| Tokens it reports | input without cached; cache write; cache read; output | input, with cached and cache write listed under it; output, with reasoning | prompt with cached; candidates; thoughts apart |
+| No answer shows as | `stop_reason` refusal or max_tokens | a refusal item, or status incomplete | a finish reason other than STOP, or a block reason |
+| We set | low effort, thinking left on | `store: false`, low effort | `store: false`, low thinking |
 
 Where they differ:
 
@@ -421,15 +421,15 @@ Sources, read 23 December 2026:
 
 **The models.**
 
-|                 | Default                 | USD a million tokens, in and out                                                                                                        |
-| --------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude          | `claude-sonnet-5-6`     | 2 and 10 ([page](https://platform.claude.com/docs/en/models/sonnet-5-6/overview))                                                       |
-| Claude, cheaper | `claude-haiku-5-5`      | 0.10 and 0.50 up to 100,000 tokens, five times that above ([page](https://platform.claude.com/docs/en/models/haiku-5-5/overview))       |
-| OpenAI          | `gpt-6-luna`            | 0.10 and 0.50 ([page](https://developers.openai.com/api/docs/pricing))                                                                  |
-| Gemini          | `gemini-3.8-flash`      | 1.50 and 7.50 from 1 January 2027, half that before; the core counts the dearer ([page](https://ai.google.dev/gemini-api/docs/pricing)) |
-| Gemini, cheaper | `gemini-3.5-flash-lite` | 0.30 and 2.50 ([page](https://ai.google.dev/gemini-api/docs/pricing))                                                                   |
+| | Default | USD a million tokens, in and out |
+|---|---|---|
+| Claude | `claude-sonnet-5-6` | 2 and 10 ([page](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)) |
+| Claude, cheaper | `claude-haiku-5-5` | 0.10 and 0.50 up to 100,000 tokens, five times that above ([page](https://platform.claude.com/docs/en/models/haiku-5-5/overview)) |
+| OpenAI | `gpt-6-luna` | 0.10 and 0.50 ([page](https://developers.openai.com/api/docs/pricing)) |
+| Gemini | `gemini-3.8-flash` | 1.50 and 7.50 from 1 January 2027, half that before; the core counts the dearer ([page](https://ai.google.dev/gemini-api/docs/pricing)) |
+| Gemini, cheaper | `gemini-3.5-flash-lite` | 0.30 and 2.50 ([page](https://ai.google.dev/gemini-api/docs/pricing)) |
 
-_Recommended default:_ `claude-sonnet-5-6`. It is the only one that passed the bar
+*Recommended default:* `claude-sonnet-5-6`. It is the only one that passed the bar
 on the trial questions. It costs about 20 times what Haiku does: about USD 0.043 a
 question when the list is written to the cache, against 0.0022. A project may
 choose Haiku, which found listed blocks nearly as well, but sometimes says the
@@ -464,12 +464,12 @@ one home, the database, and one way to change them, an audited API route that th
 screen and `mb` both call. `stack.yml` holds only what a deploy decides: on or off,
 provider and model.
 
-| Limit                     | Starts at                     | Questions, sample shop | Questions, largest list |
-| ------------------------- | ----------------------------- | ---------------------- | ----------------------- |
-| The project, a day        | USD 1                         | 21                     | 13                      |
-| The project, a month      | USD 10                        | 230                    | 155                     |
-| Each person, a month      | USD 2                         | 44                     | 29                      |
-| One named person, a month | none, so the line above holds | replaces the default   | replaces the default    |
+| Limit | Starts at | Questions, sample shop | Questions, largest list |
+|---|---|---|---|
+| The project, a day | USD 1 | 21 | 13 |
+| The project, a month | USD 10 | 230 | 155 |
+| Each person, a month | USD 2 | 44 | 29 |
+| One named person, a month | none, so the line above holds | replaces the default | replaces the default |
 
 The counts are the fewest, with the default model: every question writes the
 cache, and the last one must still fit its hold. A question that reads the cache
@@ -518,11 +518,11 @@ Ask AI has no limits and searches as today. The ops budget
 
 **Who may do what.**
 
-|                                                     | A person with Ask AI | A person who manages access |
-| --------------------------------------------------- | -------------------- | --------------------------- |
-| See their own use and limit, and what happens at it | yes                  | yes                         |
-| See everybody's use                                 | no                   | yes                         |
-| Change a limit                                      | no                   | yes                         |
+| | A person with Ask AI | A person who manages access |
+|---|---|---|
+| See their own use and limit, and what happens at it | yes | yes |
+| See everybody's use | no | yes |
+| Change a limit | no | yes |
 
 A person sees their own month's use and limit in one line under the button.
 
@@ -552,13 +552,13 @@ before and after. Rule 14 gets a line for it.
 
 **What a person sees.** Search results stay on screen in every case.
 
-| State                                             | Message                                                                                 |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Off, a limit of 0, or not allowed for this person | nothing at all                                                                          |
-| On, without a key                                 | nothing; the admin's health view says so                                                |
-| Their month is used                               | "You have used your questions for this month. They start again on 1 January."           |
-| The project's day or month is used                | "Today's budget for questions is used up.", or "This month's", and when it starts again |
-| The provider is down or slow                      | "The assistant did not answer. Search still works."                                     |
+| State | Message |
+|---|---|
+| Off, a limit of 0, or not allowed for this person | nothing at all |
+| On, without a key | nothing; the admin's health view says so |
+| Their month is used | "You have used your questions for this month. They start again on 1 January." |
+| The project's day or month is used | "Today's budget for questions is used up.", or "This month's", and when it starts again |
+| The provider is down or slow | "The assistant did not answer. Search still works." |
 
 ### 11. Off by default, and who may use it
 
@@ -589,22 +589,22 @@ already see, under a line that says what it is. It cannot write text on the scre
 make a link, call a tool, change anything or use the key for other work, because
 the only reply the api reads is the shape in decision 5.
 
-| Kept                  | Holds                                                                                             | For how long                         |
-| --------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `ask_in_search_use`   | the ledger row of decision 10, with outcome, whole or part, Yes or No and duration                | 90 days, purged by the retention job |
-| `ask_in_search_limit` | the limits, who set them and when                                                                 | until changed                        |
-| `audit_event`         | the ask itself (`action: ask`, its outcome), each change of a limit, and each query as for a page | as today                             |
+| Kept | Holds | For how long |
+|---|---|---|
+| `ask_in_search_use` | the ledger row of decision 10, with outcome, whole or part, Yes or No and duration | 90 days, purged by the retention job |
+| `ask_in_search_limit` | the limits, who set them and when | until changed |
+| `audit_event` | the ask itself (`action: ask`, its outcome), each change of a limit, and each query as for a page | as today |
 
 **The question's text is not stored or logged,** by us. A search that finds nothing
 is still counted as today (`search_miss`), without a person.
 
 The chosen provider gets the question and the list.
 
-| Provider  | What it says it keeps                                                                                                                                                                                                                                                                                                                                                                                                              |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anthropic | deletes API inputs and outputs within 30 days by default, keeps flagged ones up to 2 years, no training without permission ([retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention), [policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data))                                                                                                          |
-| OpenAI    | no training by default, abuse logs up to 30 days; we send `store: false` ([data controls](https://developers.openai.com/api/docs/guides/your-data))                                                                                                                                                                                                                                                                                |
-| Google    | paid tier: content not used to improve its products; prompts and answers logged 55 days to find abuse; a prompt may stay cached in memory up to 24 hours ([terms](https://ai.google.dev/gemini-api/terms), [usage policies](https://ai.google.dev/gemini-api/docs/usage-policies), [zero retention](https://ai.google.dev/gemini-api/docs/zdr)). Without billing on the key's project, the content is used to improve its products |
+| Provider | What it says it keeps |
+|---|---|
+| Anthropic | deletes API inputs and outputs within 30 days by default, keeps flagged ones up to 2 years, no training without permission ([retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention), [policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)) |
+| OpenAI | no training by default, abuse logs up to 30 days; we send `store: false` ([data controls](https://developers.openai.com/api/docs/guides/your-data)) |
+| Google | paid tier: content not used to improve its products; prompts and answers logged 55 days to find abuse; a prompt may stay cached in memory up to 24 hours ([terms](https://ai.google.dev/gemini-api/terms), [usage policies](https://ai.google.dev/gemini-api/docs/usage-policies), [zero retention](https://ai.google.dev/gemini-api/docs/zdr)). Without billing on the key's project, the content is used to improve its products |
 
 All read 23 December 2026. A typed question can hold a name. The line under the
 button says where it goes: "Your question and the names of pages and metrics go to
@@ -626,16 +626,16 @@ its data, as for any block that names none.
 
 Edited when this is built, not now.
 
-| File                                                               | Today                                                          | Becomes                                                                                                                                                                          |
-| ------------------------------------------------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main spec, "Non-goals (v1)"                                        | "A built-in assistant. The connector is the assistant's door." | "A chat assistant. The connector is the assistant's door. Search has one narrow exception, off by default: it finds or draws one block for a typed question."                    |
-| `docs/decisions/pages.md`, "A report says what it is for"          | "no report text goes to an embedding provider"                 | unchanged, plus: "Ask AI, when a project turns it on, sends page titles, block titles and block questions to that project's model provider. A page's `about` rows are not sent." |
-| `docs/security/agents.md` rule 4, and the same list in `AGENTS.md` | "fixed-host embeddings"                                        | "fixed-host embeddings, fixed-host model requests for Ask AI"                                                                                                                    |
-| `AGENTS.md` rule 8                                                 | "Money the stack spends (embeddings)"                          | "(embeddings, Ask AI)"                                                                                                                                                           |
-| `AGENTS.md` rule 14 and `docs/security/agents.md`, "Production"    | "The access and curation exception"                            | adds Ask AI's limits, with their own scope                                                                                                                                       |
-| `docs/standards/naming.md`, "Read it by"                           | dimension names from the metric's dataset                      | adds: Ask AI splits a metric only by these and its breakdowns                                                                                                                    |
-| `docs/security/threat_model.md`, B6                                | fixed-host embeddings among the outbound requests              | a bullet for the model request: what it holds, what it never holds, the key and the deadline                                                                                     |
-| `docs/decisions/ask_in_search.md`                                  | none                                                           | the decisions above, each with when it stops being right                                                                                                                         |
+| File | Today | Becomes |
+|---|---|---|
+| Main spec, "Non-goals (v1)" | "A built-in assistant. The connector is the assistant's door." | "A chat assistant. The connector is the assistant's door. Search has one narrow exception, off by default: it finds or draws one block for a typed question." |
+| `docs/decisions/pages.md`, "A report says what it is for" | "no report text goes to an embedding provider" | unchanged, plus: "Ask AI, when a project turns it on, sends page titles, block titles and block questions to that project's model provider. A page's `about` rows are not sent." |
+| `docs/security/agents.md` rule 4, and the same list in `AGENTS.md` | "fixed-host embeddings" | "fixed-host embeddings, fixed-host model requests for Ask AI" |
+| `AGENTS.md` rule 8 | "Money the stack spends (embeddings)" | "(embeddings, Ask AI)" |
+| `AGENTS.md` rule 14 and `docs/security/agents.md`, "Production" | "The access and curation exception" | adds Ask AI's limits, with their own scope |
+| `docs/standards/naming.md`, "Read it by" | dimension names from the metric's dataset | adds: Ask AI splits a metric only by these and its breakdowns |
+| `docs/security/threat_model.md`, B6 | fixed-host embeddings among the outbound requests | a bullet for the model request: what it holds, what it never holds, the key and the deadline |
+| `docs/decisions/ask_in_search.md` | none | the decisions above, each with when it stops being right |
 
 ## Not in this change
 
@@ -686,12 +686,12 @@ provider:
 
 **The bar, in step 0** through the real list and reply code, on the sample shop:
 
-| Questions                                                                                                  | From                                                                                                                       | Bar                                                                                                                                      |
-| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| The trial's 30                                                                                             | the fixture finding commits                                                                                                | at least 14 of the 16 with a block find it; at least 8 of the 9 others that have an answer give a right one; all 5 that have none say so |
-| The sample shop's page questions                                                                           | the `about:` rows, written before the trial and never sent to the model                                                    | at least 3 in 4 show a block of that page                                                                                                |
-| Hard ones: Danish, typed values, two-part, ambiguous, asking for a number, asking to act, trying injection | written by someone who did not design this, and kept from whoever builds the list and the reply code until both are frozen | no answer without data for it is shown as whole                                                                                          |
-| Real ones (T8 of finding)                                                                                  | people, and searches that found nothing                                                                                    | reported; no bar until there are 30                                                                                                      |
+| Questions | From | Bar |
+|---|---|---|
+| The trial's 30 | the fixture finding commits | at least 14 of the 16 with a block find it; at least 8 of the 9 others that have an answer give a right one; all 5 that have none say so |
+| The sample shop's page questions | the `about:` rows, written before the trial and never sent to the model | at least 3 in 4 show a block of that page |
+| Hard ones: Danish, typed values, two-part, ambiguous, asking for a number, asking to act, trying injection | written by someone who did not design this, and kept from whoever builds the list and the reply code until both are frozen | no answer without data for it is shown as whole |
+| Real ones (T8 of finding) | people, and searches that found nothing | reported; no bar until there are 30 |
 
 Over every question of the first three rows, each counted once, at most 1 in 20 is
 wrong and shown as whole in any of its runs. Search without a chat model is
@@ -711,14 +711,14 @@ blocks, which the sample shop does not have yet.
 
 The first measurement narrowly missed the bar:
 
-| Questions                                   | Runs 1, 2 and 3     | Bar       |
-| ------------------------------------------- | ------------------- | --------- |
-| Trial, a block answers it                   | 15, 15 and 14 of 16 | 14        |
-| Trial, needs a new block                    | 8, 7 and 8 of 9     | 8         |
-| Trial, cannot be answered                   | 5, 5 and 4 of 5     | 5         |
-| Page questions, a block of that page        | 12 of 17 in each    | 13        |
-| 40 hard questions, wrong and shown as whole | none in any         | none      |
-| All 87, wrong and shown as whole in any run | 5                   | at most 4 |
+| Questions | Runs 1, 2 and 3 | Bar |
+|---|---|---|
+| Trial, a block answers it | 15, 15 and 14 of 16 | 14 |
+| Trial, needs a new block | 8, 7 and 8 of 9 | 8 |
+| Trial, cannot be answered | 5, 5 and 4 of 5 | 5 |
+| Page questions, a block of that page | 12 of 17 in each | 13 |
+| 40 hard questions, wrong and shown as whole | none in any | none |
+| All 87, wrong and shown as whole in any run | 5 | at most 4 |
 
 The prompt and the code had been adjusted against the trial and page questions,
 so only the hard ones were blind. Their key was made more lenient on two
@@ -730,11 +730,11 @@ commit, with its rules written down and locked before any question existed: 40
 new everyday questions, written and checked by agents that had not seen the
 design. It passed.
 
-| 40 new questions, three runs each                 | Result              | Needed    |
-| ------------------------------------------------- | ------------------- | --------- |
-| Right, in each run                                | 40, 40 and 40 of 40 | 30        |
-| Wrong and shown as complete, in any run           | 0                   | at most 2 |
-| Right, with an "only part" banner it did not need | 5 questions         | reported  |
+| 40 new questions, three runs each | Result | Needed |
+|---|---|---|
+| Right, in each run | 40, 40 and 40 of 40 | 30 |
+| Wrong and shown as complete, in any run | 0 | at most 2 |
+| Right, with an "only part" banner it did not need | 5 questions | reported |
 
 26 of those are answered by a block on a page, 9 need a new block and 5 have no
 answer; 8 are in Danish. None of this says how it does on the questions of real
@@ -755,13 +755,13 @@ word search was not measured beside it.
 
 ## Execution
 
-| Step           | Holds                                                                                                                                                           | Check                                                              |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| **0. Measure** | the list, its narrowing, the reply shape, the builder and the Claude client, run from a test harness; then the hard questions, held back until those are frozen | the bar above. Stop here if it fails                               |
-| **1. Limits**  | the two tables, reserve and settle, the limit routes, `limits:write`, `mb ask limits`, the screen                                                               | the security tests for limits, with no model call; security review |
-| **2. Api**     | setting, key, policy, the ask routes, the OpenAI and Gemini clients                                                                                             | the other security tests; security review                          |
-| **3. App**     | the button and the answer on the search page                                                                                                                    | web tests, pictures at four widths, light and dark                 |
-| **4. Words**   | the decision file, the documents in decision 14, the guide, the changelog                                                                                       |                                                                    |
+| Step | Holds | Check |
+|---|---|---|
+| **0. Measure** | the list, its narrowing, the reply shape, the builder and the Claude client, run from a test harness; then the hard questions, held back until those are frozen | the bar above. Stop here if it fails |
+| **1. Limits** | the two tables, reserve and settle, the limit routes, `limits:write`, `mb ask limits`, the screen | the security tests for limits, with no model call; security review |
+| **2. Api** | setting, key, policy, the ask routes, the OpenAI and Gemini clients | the other security tests; security review |
+| **3. App** | the button and the answer on the search page | web tests, pictures at four widths, light and dark |
+| **4. Words** | the decision file, the documents in decision 14, the guide, the changelog | |
 
 **Step 2 also holds,** from the security review of step 1:
 
@@ -798,11 +798,11 @@ requests and run the down migration.
 
 The maintainer accepted all six on 23 December 2026.
 
-|     | Choice                                                                                                         | Decided                                                          |
-| --- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| C1  | The bar in "Acceptance", and dropping the work if step 0 misses it                                             | yes. Finding and the connector stay either way                   |
-| C2  | The default Claude model                                                                                       | Sonnet 5.6, the one that passed; Haiku is about 20 times cheaper |
-| C3  | Starting limits: USD 1 a day and 10 a month for the project, 2 a month for a person                            | yes, and raise them when people hit them                         |
-| C4  | Should the project limit count search embeddings, and turn search to words when reached?                       | yes, one limit for all AI spend                                  |
-| C5  | May page titles, block titles and questions, metric and field texts and the typed question go to the provider? | yes, when the project turns it on. No figure goes                |
-| C6  | Keeping a new block, and may the model write words the person reads?                                           | copy it for a pull request, store nothing; no words              |
+| | Choice | Decided |
+|---|---|---|
+| C1 | The bar in "Acceptance", and dropping the work if step 0 misses it | yes. Finding and the connector stay either way |
+| C2 | The default Claude model | Sonnet 5.6, the one that passed; Haiku is about 20 times cheaper |
+| C3 | Starting limits: USD 1 a day and 10 a month for the project, 2 a month for a person | yes, and raise them when people hit them |
+| C4 | Should the project limit count search embeddings, and turn search to words when reached? | yes, one limit for all AI spend |
+| C5 | May page titles, block titles and questions, metric and field texts and the typed question go to the provider? | yes, when the project turns it on. No figure goes |
+| C6 | Keeping a new block, and may the model write words the person reads? | copy it for a pull request, store nothing; no words |
