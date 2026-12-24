@@ -73,6 +73,14 @@ accepts is checked and not run.
 - **`APP_ORIGINS` replaces an app's origin where the catalog is loaded.** Everything after
   reads one origin: the token's audience, the policy, the shell and the version. The
   operator sets it, and it passes the rules of the file.
+- **`CONNECTION_ORIGINS` moves where the sender sends, not what a send is bound to.** The
+  digest stays over the file's origin in the api and the sender, so a queued send matches in
+  every deployment and a changed file still refuses it. The sender reads the variable from
+  its own environment and admits one origin for an operation, never one a caller passes. A
+  value it cannot read sends nothing, since falling back to the file's origin would reach
+  production. A token address on the connection's own origin moves along; one on a login
+  service's host stays. No rule of the files keeps two connections off one origin, so none
+  holds the variable to it.
 - **One audit row when a person opens an app, and one when what they hold changes** (`open_app`,
   `app_permissions_changed`), not one for each token. `app_visit_record` writes the visit and its
   row in one transaction before the token is signed. The key of a visit has the person, since the

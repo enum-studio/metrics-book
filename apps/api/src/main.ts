@@ -92,6 +92,7 @@ import {
   HTTP_TIMEOUTS,
   loadConfig,
   readAppOrigins,
+  readConnectionOrigins,
   readAnfraUrl,
   readCerbosUrl,
   readDatabaseUrl,
@@ -153,6 +154,7 @@ import { createQuestions } from "./services/questions.js";
 import { createPageExports } from "./services/page-exports.js";
 import { createPageMarkdown } from "./services/page-markdown.js";
 import { deployedApps } from "./access/app-origins.js";
+import { deployedConnections } from "./access/connection-origins.js";
 import {
   appTokenLimiter,
   createApps,
@@ -341,6 +343,11 @@ try {
     config.access.apps.values(),
   );
   if (apps.length > 0) pages = { ...pages, apps };
+  const connections = deployedConnections(
+    pages.connections,
+    readConnectionOrigins(process.env),
+  );
+  pages = { ...pages, connections };
 } catch (error) {
   refuseToStart(error);
 }

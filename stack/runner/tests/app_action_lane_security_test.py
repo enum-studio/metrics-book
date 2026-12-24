@@ -431,6 +431,7 @@ def test_the_child_holds_its_own_signing_key_and_no_other(root: Path) -> None:
         "DATABASE_URL": "synthetic_jobs",
         "PUBLIC_BASE_URL": STACK,
         "APP_ORIGINS": "purchasing=https://staging.example.com",
+        "CONNECTION_ORIGINS": "crm=https://crm.staging.example.com",
     }
     child = action_environment(project, "purchasing", source)
     assert child == {KEY: SECRET, "SYNC_GRANT_DATABASE_URL": "synthetic_grant"}
@@ -441,9 +442,10 @@ def test_the_child_holds_its_own_signing_key_and_no_other(root: Path) -> None:
         assert not {KEY, other} & lane_environment(lane, project, source).keys()
 
 
+@pytest.mark.parametrize("moved", ["", "crm=https://crm.staging.example.com"])
 @pytest.mark.parametrize("name", ["purchasing", "crm"])
 def test_only_a_send_to_an_app_is_told_where_this_stack_is(
-    root: Path, monkeypatch: pytest.MonkeyPatch, name: str
+    root: Path, monkeypatch: pytest.MonkeyPatch, name: str, moved: str
 ) -> None:
     told: list[dict[str, Any]] = []
 
@@ -465,6 +467,7 @@ def test_only_a_send_to_an_app_is_told_where_this_stack_is(
 
     monkeypatch.setenv("SYNC_GRANT_DATABASE_URL", "synthetic")
     monkeypatch.setenv("APP_ORIGINS", "purchasing=https://staging.example.com")
+    monkeypatch.setenv("CONNECTION_ORIGINS", moved)
     monkeypatch.setattr(psycopg, "connect", lambda *_, **__: Queue())
     monkeypatch.setattr(action_lane, "next_pending", lambda _: ("send-1", name))
     monkeypatch.setattr(context, "action_environment", lambda *_: {})
@@ -478,12 +481,14 @@ def test_only_a_send_to_an_app_is_told_where_this_stack_is(
     deployment = {
         "PUBLIC_BASE_URL": f"{STACK}/",
         "APP_ORIGINS": "purchasing=https://staging.example.com",
+        "CONNECTION_ORIGINS": moved,
     }
+    connections = {"deployment": {"CONNECTION_ORIGINS": moved}} if moved else {}
     [request] = told
     assert request == {
         "root": str(root),
         "send_id": "send-1",
-        **({"deployment": deployment} if name == "purchasing" else {}),
+        **({"deployment": deployment} if name == "purchasing" else connections),
     }
 
 

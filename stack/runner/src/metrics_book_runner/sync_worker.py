@@ -307,6 +307,9 @@ def run_action(project: "Project") -> bool:
 
     import psycopg
 
+    from metrics_book.project.connection_origins import (
+        VARIABLE as CONNECTION_ORIGINS,
+    )
     from metrics_book.project.writes import action_apps
     from metrics_book_runner.action_lane import DEPLOYMENT, next_pending
     from metrics_book_runner.context import action_environment
@@ -332,6 +335,8 @@ def run_action(project: "Project") -> bool:
         request["deployment"] = {
             each: os.environ[each] for each in DEPLOYMENT if each in os.environ
         }
+    elif origins := os.environ.get(CONNECTION_ORIGINS):
+        request["deployment"] = {CONNECTION_ORIGINS: origins}
     ends: dict[str, int] = {}
     handler_seconds = 0
     others: tuple[str, ...] = ()

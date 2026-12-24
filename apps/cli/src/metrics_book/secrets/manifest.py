@@ -154,6 +154,7 @@ PROJECT_RESERVED_NAMES = (
     "TRAEFIK_METRICS_URL",
     "TRUSTED_PROXIES",
     "APP_ORIGINS",
+    "CONNECTION_ORIGINS",
     "configAuthKey",
     "datasource_basicAuth_password",
     "deleteAuthKey",

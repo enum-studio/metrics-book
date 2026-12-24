@@ -1,0 +1,281 @@
+[
+  {
+    "name": "unset",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "",
+    "origins": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    }
+  },
+  {
+    "name": "blank",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "  ",
+    "origins": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    }
+  },
+  {
+    "name": "both named",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com, crm=https://crm.staging.example.com",
+    "origins": {
+      "shop": "https://shop.staging.example.com",
+      "crm": "https://crm.staging.example.com"
+    }
+  },
+  {
+    "name": "one named",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "crm=https://crm.staging.example.com",
+    "origins": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.staging.example.com"
+    }
+  },
+  {
+    "name": "two connections on one origin",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com,crm=https://shop.staging.example.com",
+    "origins": {
+      "shop": "https://shop.staging.example.com",
+      "crm": "https://shop.staging.example.com"
+    }
+  },
+  {
+    "name": "the other's file origin",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://crm.example.com",
+    "origins": {
+      "shop": "https://crm.example.com",
+      "crm": "https://crm.example.com"
+    }
+  },
+  {
+    "name": "no name",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "https://shop.staging.example.com",
+    "refused": "CONNECTION_ORIGINS: entry 1 must be name=origin"
+  },
+  {
+    "name": "trailing comma",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com,",
+    "refused": "CONNECTION_ORIGINS: entry 2 must be name=origin"
+  },
+  {
+    "name": "semicolon",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com;crm=https://crm.staging.example.com",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "unknown name",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "billing=https://shop.staging.example.com",
+    "refused": "names a connection that connections/ does not declare"
+  },
+  {
+    "name": "a name twice",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com,shop=https://crm.staging.example.com",
+    "refused": "names shop a second time"
+  },
+  {
+    "name": "http",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=http://shop.staging.example.com",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "trailing slash",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com/",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "a path",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com/api",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "a query",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com?a=1",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "the default port written",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com:443",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "another port",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com:8443",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "uppercase",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://Shop.example.com",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "userinfo",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://user:pass@shop.example.com",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "a wildcard",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://*.example.com",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "an IPv4 address",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://192.0.2.10",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "an IPv6 address",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://[2001:db8::1]",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "one label",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "a private suffix",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.internal",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "localhost",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.localhost",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "localhost over http",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=http://shop.localhost:5174",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "punycode",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://xn--shop-9za.example.com",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "a quote after it",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com'",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "a script",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=javascript:alert(1)",
+    "refused": "CONNECTION_ORIGINS: shop must be https"
+  }
+]

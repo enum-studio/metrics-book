@@ -8,6 +8,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -16,11 +17,16 @@ from typing import Any, Literal
 from urllib.parse import parse_qsl, quote, unquote, unquote_plus, urlencode, urlsplit
 
 from metrics_book.project import ProjectError, validate
+from metrics_book.project.connection_origins import (
+    VARIABLE as CONNECTION_ORIGINS,
+)
+from metrics_book.project.connection_origins import deployed_connection_origins
 from metrics_book.project.connection_sign_in import (
     SEND_ID,
     ConnectionProblem,
     TokenRequest,
     ambiguous_path,
+    moved_sign_in,
     one_line_secret,
     query_target,
     read_token,
@@ -360,7 +366,7 @@ def _dot_segment(text: str) -> bool:
 
 
 def _url_target(origin: str, value: str) -> str:
-    """The path and query of a secret URL, if it is on the declared origin."""
+    """The path and query of a secret URL, if it is on the origin in use."""
     if " " in value:
         raise ValueError("connection_secret_url")
     parts = urlsplit(value)
@@ -467,6 +473,7 @@ class ConnectionOperation:
     root: Path
     connection: str
     operation: str
+    # Where it is sent: the file's origin, or this deployment's.
     origin: str
     method: str
     path: str
@@ -671,12 +678,17 @@ class ConnectionOperation:
 
 
 def load_connection_operation(
-    root: Path, connection: str, operation: str
+    root: Path,
+    connection: str,
+    operation: str,
+    environ: Mapping[str, str] | None = None,
 ) -> ConnectionOperation:
-    definition = next(
-        (item for item in read_writes(root, "connections") if item.name == connection),
-        None,
-    )
+    """The operation as this deployment sends it: at the file's origin, or at the one
+    CONNECTION_ORIGINS gives the connection, with a token address of its own origin
+    moved along. The digest stays the file's. `environ` stands in for the process's
+    own; {} reads the files alone."""
+    definitions = list(read_writes(root, "connections"))
+    definition = next((item for item in definitions if item.name == connection), None)
     if definition is None:
         raise ValueError("connection_missing")
     document = definition.document
@@ -697,18 +709,25 @@ def load_connection_operation(
     entry = entries[0]
     names = tuple(document["secret_names"])
     one = names[0] if "auth" not in document else ""
+    environment = os.environ if environ is None else environ
+    origin = deployed_connection_origins(
+        {item.name for item in definitions}, environment.get(CONNECTION_ORIGINS, "")
+    ).get(connection, document["origin"])
+    auth = document.get("auth")
+    if origin != document["origin"]:
+        auth = moved_sign_in(document, origin)
     return ConnectionOperation(
         root.resolve(),
         connection,
         operation,
-        document["origin"],
+        origin,
         entry["method"],
         entry.get("path", ""),
         _one_secret_header(one) if one else "",
         one,
         names,
         json.dumps(
-            {"auth": document.get("auth"), "headers": document.get("headers")},
+            {"auth": auth, "headers": document.get("headers")},
             sort_keys=True,
         ),
         operation_digest(document, entry),

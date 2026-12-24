@@ -6,6 +6,7 @@ rule that broke and never holds a value.
 """
 
 import base64
+import copy
 import json
 import re
 from collections.abc import Callable, Mapping
@@ -172,6 +173,26 @@ def _same_address(url: str, document: Mapping[str, Any]) -> str | None:
         if re.fullmatch(".+".join(map(re.escape, parts)), path):
             return str(entry["operation"])
     return None
+
+
+def moved_sign_in(document: Mapping[str, Any], origin: str) -> dict[str, Any] | None:
+    """`auth` as a deployment that sends to `origin` reads it. A token address on the
+    connection's own origin moves with it; one on another host, a login service's,
+    stays as the file says. Raises where an allowed operation could then reach it."""
+    auth: dict[str, Any] | None = copy.deepcopy(document.get("auth"))
+    method = token_method(auth)
+    if auth is None or method is None:
+        return auth
+    name, _ = method
+    exchange = auth[name].get("exchange") if name == "jwt" else auth[name]
+    if exchange is None:
+        return auth
+    parts = urlsplit(exchange["url"])
+    if parts.hostname == urlsplit(document["origin"]).hostname:
+        exchange["url"] = origin + parts.path
+    elif _same_address(exchange["url"], {**document, "origin": origin}) is not None:
+        raise ValueError("connection_token_url")
+    return auth
 
 
 def _credential_field(name: str) -> bool:

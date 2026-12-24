@@ -114,6 +114,31 @@ Certificates, AWS signatures and sign-in scripts are not built yet. Neither are 
 A connection shows nothing by itself. The action on it has the button: see "Where the
 button stands" in `mb help actions`.
 
+## Another origin for a deployment
+
+The file names the production origin. Another deployment, such as staging, names its own
+in `CONNECTION_ORIGINS`, which its operator sets beside `PUBLIC_BASE_URL`. No project
+file and no screen sets it.
+
+```bash
+CONNECTION_ORIGINS=shop=https://shop.staging.example.com,crm=https://crm.staging.example.com
+```
+
+Put a comma between two. An origin is `https` and a public host name in lowercase, with
+no port and no path. The api refuses to start on a bad one and on a connection that
+`connections/` does not declare, and nothing is sent to a connection while the value
+cannot be read: never to the file's origin in its place.
+
+- A token address on the connection's own origin moves with it. One on another host, such
+  as a login service, stays as the file says, and so do `claims`, `audience` and headers
+  you wrote out.
+- A secret `url` must be on the origin in use, so staging holds its own URL.
+- A `url` a handler gives back is on the origin in use.
+- A send queued before the value changed is still sent: it is bound to the file, not to
+  the deployment.
+- `mb connections test` reads the files alone, and so does `mb actions test` for a
+  connection.
+
 ## A private key, or a whole key file
 
 The secret may hold line breaks: `mb secrets set NAME < key.pem`. With `key_field` it is

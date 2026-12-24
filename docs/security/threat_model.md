@@ -15720,6 +15720,15 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   browser sends a host's cookies to every port. It refuses two apps on one origin and an
   app on a declared frontend's origin. `APP_ORIGINS`, which the operator sets, passes the
   rules of the file. Plain http is for `<name>.localhost` beside a stack on loopback alone.
+- **A connection's origin.** `CONNECTION_ORIGINS`, which only the operator sets, moves where
+  a connection's requests and credentials go. Whoever can set it can send them to a host of
+  their own, as whoever can set the sender's environment already holds them. It takes https
+  on a public host alone, and the sender refuses a private address whatever it says. The
+  sender reads it itself (`project/connection_origins.py`): no queued row, api answer or
+  handler names an origin, and `SyncSender` admits one for each operation. A value it cannot
+  read sends nothing, so a staging stack with a mistake in it never reaches production. A
+  send's digest stays over the file. A token address on the connection's own host moves with
+  it, and no origin is moved onto a token address that an allowed operation could then call.
 
 Residual risks:
 

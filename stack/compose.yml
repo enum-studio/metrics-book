@@ -59,6 +59,8 @@ services:
       # This deployment's origin for an app in apps/, as name=https://host with
       # a comma between two. Unset, each app is at the origin its file names.
       APP_ORIGINS:
+      # As APP_ORIGINS, for connections/: where this deployment sends.
+      CONNECTION_ORIGINS:
       GITHUB_REVIEW_TOKEN:
       # Operator history anchor, never supplied by the reviewed project tree.
       SYNC_ACTIVATION_SHA:
@@ -508,6 +510,7 @@ services:
       PUBLIC_BASE_URL:
       # As the api's: the feeds job reads an app where people open it.
       APP_ORIGINS:
+      CONNECTION_ORIGINS:
       REPORT_PREVIEW_API_URL: http://api:3000
       REPORT_PREVIEW_ASSETS_URI: file:///opt/preview-assets
       BACKUP_AGE_RECIPIENT:
