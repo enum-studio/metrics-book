@@ -13747,6 +13747,15 @@ one for the read. Both are decided by Cerbos as the requester, so the audit
 shows two views of the page for one export. This stops being right if the
 audit is used to count page views.
 
+A field of type `row` or with `options_from` takes a value the caller could type as anything.
+The api holds it at the press: a row is read as the caller, under their row rules and masks, and
+a missing, hidden and masked one answer alike with no value; a choice must be in the caller's own
+newest kept answer of the read for that row, at most 24 hours old, and whoever may not run the
+read does not have the action. Both are asked again before a send first leaves. The choices are
+an outside service's text, read from the sender's cleaned result with masked columns left out,
+and are drawn as text in the form, never as markup; `mb` removes unprintable characters from a
+label it prints.
+
 ### Guarded delivery of declared actions
 
 B7's sender now accepts a deployed connection operation as well as a reviewed

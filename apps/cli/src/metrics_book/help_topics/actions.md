@@ -222,6 +222,45 @@ The api holds `within` as well, before anything is sent: a value the person was 
 refused (`actions.outside_within`), through every door. A press that leaves the field out is
 refused as one without a required field (`actions.field_required`).
 
+## Picking a row, or a choice the service gives
+
+**`type: row`** is the key of a row of a model, picked from the rows the person may see.
+`of` is the model's `primary_key` dimension, `label` a dimension of the same model that names
+a row. The form searches as they type and shows at most 50. The value is the key as text.
+
+```yaml
+# actions/move_stock.yml
+fields:
+  - {name: warehouse, type: row, of: dim_warehouses.warehouse_id, label: dim_warehouses.name, required: true}
+```
+
+The api reads the row at the press, as the person. A row that is missing, one their row rules
+hide and a masked key are refused alike (`actions.row_unknown`). Whoever may not query the
+model's datasets does not have the action. It is not offered under `roles: everyone`.
+
+**`options_from`** on a `choice`, in place of `options`, takes the choices from a read action:
+
+```yaml
+# actions/add_member.yml
+fields:
+  - {name: list, type: choice, options_from: {action: list_lists, value: id, label: title}, required: true}
+```
+
+`options_from: list_lists` alone takes the first column as the value and the second as the
+label. The read has `does: read`, no required field, no `from_row`, no `options_from` of its
+own, one result of type `table`, and starts from nothing or from the same `entity`. At most
+1,000 choices, each value at most 200 characters.
+
+The form runs the read when it opens, under the read's own roles, limits, pauses and audit, and
+uses an answer of the last 10 minutes again until you press Refresh. At the press the value
+has to be in your own newest finished answer of the read for the same row, at most 24 hours
+old (`actions.choice_not_fetched`: open the form again). Whoever may not run the read does not
+have the action.
+
+`mb actions options add_member list` runs the read and prints the choices. `mb actions run` in
+a project reads them first and refuses another value with the nearest ones. Over the API, run
+the read and wait for it to end before the press.
+
 ## Deciding by what is typed and by the row
 
 `roles:` says who sees the button. A rule such as "open orders, in your own market, up to
@@ -1117,8 +1156,8 @@ process or secret. It imports only modules that compute, such as `json`, `dateti
 out of every answer before the handler reads it. It prints nothing: a `print` fails it.
 
 **Not built yet.** `action.save` and `.file` on an answer say so in the handler's test and at a
-run, with what to do instead. `mb check` says the same of the keys `saves` and `rows`, a field's
-`options_from`, the field types `list` and `row` and a result of type `file`.
+run, with what to do instead. `mb check` says the same of the keys `saves` and `rows`, the field
+type `list` and a result of type `file`.
 
 **Another row is not reached by its key.** `{entity_key}` in a path takes only the key of
 the action's own row. What goes into other path fields, the query and the body is the

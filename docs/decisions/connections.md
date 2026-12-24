@@ -112,6 +112,27 @@ file, checked and written to the page catalog, and the sender holds an action to
   service gets. The sender refuses a create that names a row and an update that names
   none.
 
+## A picked row and a choice from a read
+
+The api decides both at the press, so a form, a drawn block, an app's page and a direct call
+behave the same, and nothing of a browser's list is trusted.
+
+- **A row** is read as the person through the query service. Missing, hidden by a row rule and
+  masked answer in the same words. The send keeps the key.
+- **A choice from a read** is one of the person's own newest finished answer of that read for
+  the same row, which is already kept for 24 hours. An older one, another person's or none is
+  refused. The read is a send of its own, decided, limited and audited as ever, so the check
+  adds no way to call the service.
+- Both are asked again at the release before a send first leaves, as `within` is. A send that
+  has left and waited is not held to the choices again: the answer is kept a day and a wait may
+  outlast it.
+- Postgres holds only the shape: the api declares a row and such a choice to it as text. No
+  migration was needed.
+- `list`, several choices in one field, is not built: `declared_fields_problem` in Postgres
+  refuses any type it does not know and has no case for an array, so it needs a migration.
+
+Stops being right: when Postgres learns a list, or results are kept for less than a day.
+
 ## A handler as it is built
 
 23 December 2026. `mb help actions` is the reference. What follows is why.
