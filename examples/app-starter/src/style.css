@@ -82,7 +82,8 @@ b {
 .actions {
   margin-left: auto;
 }
-.bar-sum {
+.bar-sum,
+.bar-note {
   display: none;
 }
 .mb-status:empty {
@@ -234,6 +235,27 @@ textarea {
 textarea {
   resize: vertical;
 }
+/* The arrow is drawn here, as far from the edge as the text is. */
+select {
+  appearance: none;
+  padding-right: var(--mb-space-6);
+}
+.choose {
+  position: relative;
+  display: block;
+}
+.choose::after {
+  position: absolute;
+  top: 50%;
+  right: var(--mb-space-4);
+  width: 7px;
+  height: 7px;
+  border: solid var(--mb-ink-muted);
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  pointer-events: none;
+  transform: translateY(-70%) rotate(45deg);
+}
 input.units {
   text-align: right;
 }
@@ -251,6 +273,22 @@ input.units {
   border-top: 1px solid var(--mb-border);
   border-radius: 0;
   color: var(--mb-ink-muted);
+}
+select.add {
+  padding-left: var(--mb-space-4);
+}
+.checked {
+  display: grid;
+  gap: var(--mb-space-3);
+}
+.checked h2 {
+  margin: 0;
+}
+.delete {
+  justify-self: start;
+}
+.delete[hidden] {
+  display: none;
 }
 .fields {
   display: grid;
@@ -348,12 +386,24 @@ label {
     bottom: 0;
     left: 0;
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: var(--mb-space-3);
     padding: var(--mb-space-3) var(--mb-space-4);
     border-top: 1px solid var(--mb-border);
     background: var(--mb-surface);
+  }
+  .actions .bar-note {
+    display: block;
+    flex-basis: 100%;
+    color: var(--mb-ink-muted);
+  }
+  .side-note {
+    display: none;
+  }
+  .head:has(.bar-note) ~ .barred {
+    padding-bottom: 128px;
   }
   .actions .bar-sum {
     display: block;

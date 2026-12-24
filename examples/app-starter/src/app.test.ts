@@ -73,7 +73,10 @@ beforeEach(async () => {
   app = started();
 });
 afterAll(() => {
-  for (const server of servers) server.close();
+  for (const server of servers) {
+    server.close();
+    server.closeAllConnections();
+  }
 });
 
 /** A good token of a person who holds these, whatever your permissions are called. */
@@ -149,9 +152,17 @@ function call(
   });
 }
 
-/** The send of the draft of the first start, with the total it has. */
-const sendDraft = (id = "send-1", amount: unknown = 16090) =>
-  call("PO-1052", id, {}, "send_order", { amount });
+/** What the person confirms of the draft of the first start. */
+const CONFIRMED = {
+  supplier: "Nordic Knit",
+  products:
+    "24 Kilde Wool Cardigan, 40 Aske Merino Vest, 30 Sten Wool Crew Knit",
+  wanted_by: "2027-01-31",
+  amount: 12590,
+};
+/** The send of that draft, or of it as `fields` says it has become. */
+const sendDraft = (id = "send-1", fields: object = {}) =>
+  call("PO-1052", id, {}, "send_order", { ...CONFIRMED, ...fields });
 
 const ROUTES = [
   ["GET", "/api/orders"],
@@ -159,6 +170,8 @@ const ROUTES = [
   ["GET", "/api/catalog"],
   ["POST", "/api/orders"],
   ["PUT", "/api/orders/PO-1052"],
+  ["DELETE", "/api/orders/PO-1052"],
+  ["POST", "/api/orders/PO-1052/checked"],
   ["GET", "/api/a-route-nobody-wrote"],
 ] as const;
 
@@ -189,6 +202,8 @@ type Seen = {
   total: string;
   problem: string | null;
   unsure: boolean;
+  expected: string | null;
+  version: number;
   lines: { product: string; units: number }[];
   events: { what: string; by?: string }[];
 };
@@ -202,21 +217,57 @@ async function seen(id: string, asked = app) {
   return ((await answer.json()) as { order: Seen }).order;
 }
 
-/** Saves a draft as the page does. */
-const save = (body: object, id?: string, token = holding("edit_orders")) =>
+/** A request of a person who may change orders, with a body. */
+const change = (
+  method: string,
+  path: string,
+  body?: object,
+  token = holding("edit_orders"),
+) =>
   app(
-    new Request(`${vectors.origin}/api/orders${id ? `/${id}` : ""}`, {
-      method: id ? "PUT" : "POST",
+    new Request(`${vectors.origin}${path}`, {
+      method,
       headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
+      ...(body && { body: JSON.stringify(body) }),
     }),
   );
+/** Saves a draft as the page does, over the version it has now. */
+const save = async (body: object, id?: string, token?: string) =>
+  change(
+    id ? "PUT" : "POST",
+    `/api/orders${id ? `/${id}` : ""}`,
+    id ? { version: (await seen(id)).version, ...body } : body,
+    token,
+  );
 const DRAFT = {
-  supplier: "nordic_oak",
+  supplier: "nordic_knit",
   wanted: "2027-02-01",
   note: "",
-  lines: [{ product: "oak_bench", units: 2 }],
+  lines: [{ product: "aske_vest", units: 2 }],
 };
+/** A supplier that answers as `reply` says, and remembers each key. */
+async function supplierThat(reply: RequestListener) {
+  const keys: unknown[] = [];
+  const url = await listening((request, response) => {
+    if (request.method === "POST")
+      keys.push(request.headers["idempotency-key"]);
+    reply(request, response);
+  });
+  return { url, keys };
+}
+const answering =
+  (status: number, body: object = {}): RequestListener =>
+  (_request, response) =>
+    response.writeHead(status).end(JSON.stringify(body));
+const lost: RequestListener = (request) => request.socket.destroy();
+/** An address where nothing listens. */
+async function nowhere() {
+  const gone = createServer();
+  await new Promise<void>((resolve) => gone.listen(0, "127.0.0.1", resolve));
+  const { port } = gone.address() as AddressInfo;
+  await new Promise((resolve) => gone.close(resolve));
+  return `http://127.0.0.1:${String(port)}`;
+}
 
 it("receives an order on Metrics Book's signed call, once", async () => {
   expect((await seen("PO-1042")).state).toBe("on_its_way");
@@ -249,18 +300,34 @@ it("sends a draft to the supplier once, and follows what it says", async () => {
   ]);
 });
 
-it("sends nothing where the amount is not the order's total", async () => {
-  for (const amount of [1, "16090.01", undefined, -16090])
-    expect(
-      (await app(sendDraft(`send-${String(amount)}`, amount))).status,
-    ).toBe(409);
+it("sends nothing but what the person confirmed", async () => {
+  const others = [
+    { amount: 1 },
+    { amount: "12590.01" },
+    { amount: undefined },
+    { amount: -12590 },
+    { supplier: "Cotton House" },
+    { products: "24 Kilde Wool Cardigan" },
+    { wanted_by: "2027-02-01" },
+    { note: "Leave it at the door" },
+  ];
+  for (const [at, other] of others.entries())
+    expect((await app(sendDraft(`send-${String(at)}`, other))).status).toBe(
+      409,
+    );
   expect((await seen("PO-1052")).state).toBe("draft");
 });
 
 it("keeps the supplier's words when it refuses, and sends nothing", async () => {
-  const draft = { ...DRAFT, lines: [{ product: "oak_bench", units: 1001 }] };
+  const draft = { ...DRAFT, lines: [{ product: "aske_vest", units: 1001 }] };
   expect((await save(draft, "PO-1052")).status).toBe(200);
-  const answer = await app(sendDraft("send-1", 310310));
+  const answer = await app(
+    sendDraft("send-1", {
+      products: "1001 Aske Merino Vest",
+      wanted_by: "2027-02-01",
+      amount: 95095,
+    }),
+  );
   expect(answer.status).toBe(409);
   const words = "We cannot deliver more than 1,000 of one product";
   expect(await answer.json()).toEqual({ message: words });
@@ -272,11 +339,7 @@ it("keeps the supplier's words when it refuses, and sends nothing", async () => 
 });
 
 it("marks nothing as sent when the supplier is out of reach", async () => {
-  const gone = createServer();
-  await new Promise<void>((resolve) => gone.listen(0, "127.0.0.1", resolve));
-  const { port } = gone.address() as AddressInfo;
-  await new Promise((resolve) => gone.close(resolve));
-  app = started(undefined, `http://127.0.0.1:${String(port)}`);
+  app = started(undefined, await nowhere());
   expect((await app(sendDraft())).status).toBe(409);
   expect(await seen("PO-1052")).toMatchObject({
     state: "draft",
@@ -285,12 +348,8 @@ it("marks nothing as sent when the supplier is out of reach", async () => {
 });
 
 it("says it cannot tell, locks the order and uses the same key again", async () => {
-  const keys: unknown[] = [];
-  const cut = await listening((request) => {
-    keys.push(request.headers["idempotency-key"]);
-    request.socket.destroy();
-  });
-  app = started(undefined, cut);
+  const { url, keys } = await supplierThat(lost);
+  app = started(undefined, url);
   expect((await app(sendDraft("send-1"))).status).toBe(502);
   expect(await seen("PO-1052")).toMatchObject({ state: "draft", unsure: true });
   expect((await save(DRAFT, "PO-1052")).status).toBe(409);
@@ -299,20 +358,161 @@ it("says it cannot tell, locks the order and uses the same key again", async () 
   expect(keys).toEqual(["send-1", "send-1"]);
 });
 
+it.each([401, 403, 404, 408, 409, 418, 425, 429, 500])(
+  "keeps the key of an unsure send when the next is answered %i",
+  async (status) => {
+    let reply = lost;
+    const supplier = await supplierThat((request, response) =>
+      reply(request, response),
+    );
+    app = started(undefined, supplier.url);
+    expect((await app(sendDraft("send-1"))).status).toBe(502);
+    reply = answering(status);
+    expect((await app(sendDraft("send-2"))).status).toBe(502);
+    expect(await seen("PO-1052")).toMatchObject({ unsure: true });
+    reply = answering(201, { number: "NW-1", status: "received" });
+    expect((await app(sendDraft("send-3"))).status).toBe(200);
+    expect(supplier.keys).toEqual(["send-1", "send-1", "send-1"]);
+  },
+);
+
+it("unlocks an unsure order on the supplier's own no, and on nothing else", async () => {
+  let reply = lost;
+  const supplier = await supplierThat((request, response) =>
+    reply(request, response),
+  );
+  app = started(undefined, supplier.url);
+  expect((await app(sendDraft("send-1"))).status).toBe(502);
+  reply = answering(422, { message: "We do not sell that now" });
+  expect((await app(sendDraft("send-2"))).status).toBe(409);
+  expect(await seen("PO-1052")).toMatchObject({
+    state: "draft",
+    unsure: false,
+    problem: "We do not sell that now",
+  });
+});
+
+it("does not say nothing was sent when an earlier send may have been", async () => {
+  const cut = await supplierThat(lost);
+  const file = join(mkdtempSync(join(tmpdir(), "app-starter-")), "orders.db");
+  app = started(file, cut.url);
+  expect((await app(sendDraft("send-1"))).status).toBe(502);
+  app = started(file, await nowhere());
+  const answer = await app(sendDraft("send-2"));
+  expect(answer.status).toBe(502);
+  expect(await answer.text()).toContain("Nobody can tell");
+  expect(await seen("PO-1052")).toMatchObject({ unsure: true });
+  const receive = await app(call("PO-1052", "send-3"));
+  expect(await receive.text()).toContain("not certain");
+});
+
+it("lets a person settle what nobody could tell", async () => {
+  app = started(undefined, (await supplierThat(lost)).url);
+  const settle = (body: object, token?: string) =>
+    change("POST", "/api/orders/PO-1052/checked", body, token);
+  expect((await settle({ has: false })).status).toBe(409);
+  await app(sendDraft("send-1"));
+  expect((await settle({ has: false }, holding("see_orders"))).status).toBe(
+    403,
+  );
+  expect((await settle({ has: true, number: " " })).status).toBe(400);
+  expect((await settle({ has: false })).status).toBe(200);
+  expect(await seen("PO-1052")).toMatchObject({
+    state: "draft",
+    unsure: false,
+    events: [{ what: "had_not", by: "Example Buyer" }],
+  });
+  await app(sendDraft("send-2"));
+  expect((await settle({ has: true, number: "NW-7" })).status).toBe(200);
+  expect(await seen("PO-1052")).toMatchObject({
+    state: "sent",
+    unsure: false,
+    events: [{ what: "had_not" }, { what: "had_it", by: "Example Buyer" }],
+  });
+});
+
+it("takes an order with no real day as taken, without a day", async () => {
+  const supplier = await supplierThat(
+    answering(201, {
+      number: "NW-1",
+      status: "received",
+      expected: "2027-13-45",
+    }),
+  );
+  app = started(undefined, supplier.url);
+  expect((await app(sendDraft())).status).toBe(200);
+  expect(await seen("PO-1052")).toMatchObject({
+    state: "sent",
+    unsure: false,
+    expected: null,
+  });
+});
+
+it("draws the list without waiting for the supplier", async () => {
+  const silent = await supplierThat((request, response) => {
+    if (request.method === "POST")
+      answering(201, { number: "NW-1", status: "received" })(request, response);
+  });
+  app = createApp({
+    supplierUrl: silent.url,
+    supplierToken: SUPPLIER_TOKEN,
+    supplierTimeoutMs: 60_000,
+    now,
+    stack: vectors.stack,
+    origin: vectors.origin,
+    keys: keysAt,
+    signingKey: SIGNING_KEY,
+  });
+  await app(sendDraft());
+  expect((await ask("/api/orders", holding("see_orders"))).status).toBe(200);
+});
+
 it("saves a draft as it is written, with the price list's prices", async () => {
   const made = await save({ ...DRAFT, total: "1" });
   expect(made.status).toBe(201);
   const { order } = (await made.json()) as { order: Seen };
-  expect(order).toMatchObject({ state: "draft", total: "620.00" });
+  expect(order).toMatchObject({ state: "draft", total: "190.00" });
   for (const wrong of [
     { ...DRAFT, supplier: "nobody" },
-    { ...DRAFT, lines: [{ product: "wool_throw", units: 1 }] },
-    { ...DRAFT, lines: [{ product: "oak_bench", units: 1.5 }] },
+    { ...DRAFT, lines: [{ product: "skovsti_tee", units: 1 }] },
+    { ...DRAFT, lines: [{ product: "aske_vest", units: 1.5 }] },
     { ...DRAFT, wanted: "soon" },
+    { ...DRAFT, wanted: "2027-02-31" },
+    { ...DRAFT, wanted: "2026-12-31" },
   ])
     expect((await save(wrong, order.id)).status).toBe(400);
   expect((await save(DRAFT, "PO-1042")).status).toBe(409);
   expect((await save(DRAFT, order.id, holding("see_orders"))).status).toBe(403);
+});
+
+it("refuses to save over a change the page has not seen", async () => {
+  const { version } = await seen("PO-1052");
+  expect((await save(DRAFT, "PO-1052")).status).toBe(200);
+  const late = await change("PUT", "/api/orders/PO-1052", {
+    ...DRAFT,
+    version,
+  });
+  expect(late.status).toBe(409);
+  expect(await late.json()).toEqual({
+    error: "changed",
+    message: "Somebody else changed this order.",
+  });
+});
+
+it("deletes a draft, keeps its number and holds no more than a hundred", async () => {
+  const made = async () => {
+    const answer = await save(DRAFT);
+    return ((await answer.json()) as { order: Seen }).order.id;
+  };
+  const first = await made();
+  const remove = (id: string) => change("DELETE", `/api/orders/${id}`);
+  expect((await remove("PO-1042")).status).toBe(409);
+  expect((await remove(first)).status).toBe(200);
+  expect((await remove(first)).status).toBe(404);
+  expect(await made()).not.toBe(first);
+  // The draft of the first start and the one above are two of them.
+  for (let drafts = 2; drafts < 100; drafts += 1) await made();
+  expect((await save(DRAFT)).status).toBe(409);
 });
 
 it("takes no call that is not signed for this app's operation", async () => {
@@ -363,7 +563,11 @@ it("answers a page's live columns to a token for that part alone", async () => {
         ...(method === "POST" && {
           body: JSON.stringify({
             contract: vectors.contract,
-            keys: ["Oak dining chair", "Oak bench", "No such product"],
+            keys: [
+              "Havbris Recycled Crew Knit",
+              "Aske Merino Vest",
+              "No such one",
+            ],
           }),
         }),
       }),
@@ -381,12 +585,15 @@ it("answers a page's live columns to a token for that part alone", async () => {
   const answer = await onOrder(part);
   expect(answer.status).toBe(200);
   expect(await answer.json()).toEqual({
-    rows: { "Oak dining chair": { units: 120, expected: "2027-01-09" } },
+    rows: {
+      "Havbris Recycled Crew Knit": { units: 120, expected: "2027-01-09" },
+    },
   });
 });
 
 it("answers its view to a token for that view alone", async () => {
-  const path = "/view-data/open_orders?product=Oak%20dining%20chair";
+  const path =
+    "/view-data/open_orders?product=Havbris%20Recycled%20Crew%20Knit";
   for (const token of [
     undefined,
     holding("see_orders"),
@@ -400,9 +607,9 @@ it("answers its view to a token for that view alone", async () => {
     orders: Seen[];
   };
   expect(orders.map(({ id }) => id)).toEqual(["PO-1042"]);
-  expect((await ask("/views/open-orders?product=Oak%20bench")).status).toBe(
-    200,
-  );
+  expect(
+    (await ask("/views/open-orders?product=Aske%20Merino%20Vest")).status,
+  ).toBe(200);
 });
 
 it("gives the warehouse its orders with the feed's token, and nobody else", async () => {
@@ -423,10 +630,10 @@ it("gives the warehouse its orders with the feed's token, and nobody else", asyn
   expect(whole.rows).toHaveLength(6);
   expect(whole.rows.find((row) => row.order_id === "PO-1042")).toEqual({
     order_id: "PO-1042",
-    supplier: "Nordic Oak",
+    supplier: "Nordic Knit",
     status: "on_its_way",
     ordered_units: 120,
-    order_cost_excl_vat_dkk: "37200.00",
+    order_cost_excl_vat_dkk: "18000.00",
     expected_date: "2027-01-09",
     is_received: false,
   });

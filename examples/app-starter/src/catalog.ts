@@ -1,6 +1,9 @@
 import type { Line, Order, Step } from "./orders.ts";
 
-/** Who you buy from, and your price list, excl VAT. Change both to your own. */
+/**
+ * Who you buy from, and your price list, excl VAT. Change both to your own. The
+ * names are products of the example shop's sample data.
+ */
 export const CURRENCY = "DKK";
 
 export type Product = { id: string; name: string; price: string };
@@ -8,35 +11,61 @@ export type Supplier = { id: string; name: string; products: Product[] };
 
 export const SUPPLIERS: Supplier[] = [
   {
-    id: "nordic_oak",
-    name: "Nordic Oak",
+    id: "nordic_knit",
+    name: "Nordic Knit",
     products: [
-      { id: "oak_bench", name: "Oak bench", price: "310.00" },
-      { id: "oak_stool", name: "Oak stool", price: "145.00" },
-      { id: "oak_shelf", name: "Oak shelf", price: "95.00" },
-      { id: "oak_dining_chair", name: "Oak dining chair", price: "310.00" },
-      { id: "oak_table", name: "Oak table", price: "1250.00" },
+      {
+        id: "havbris_crew_knit",
+        name: "Havbris Recycled Crew Knit",
+        price: "150.00",
+      },
+      { id: "kilde_cardigan", name: "Kilde Wool Cardigan", price: "210.00" },
+      { id: "aske_vest", name: "Aske Merino Vest", price: "95.00" },
+      { id: "sten_crew_knit", name: "Sten Wool Crew Knit", price: "125.00" },
+      { id: "mose_roll_neck", name: "Mose Relaxed Roll Neck", price: "155.00" },
     ],
   },
   {
-    id: "wool_house",
-    name: "Wool House",
+    id: "cotton_house",
+    name: "Cotton House",
     products: [
-      { id: "wool_throw", name: "Wool throw", price: "295.00" },
-      { id: "wool_cushion", name: "Wool cushion", price: "85.00" },
+      { id: "skovsti_tee", name: "Skovsti Classic Tee", price: "50.00" },
+      { id: "klit_polo", name: "Klit Organic Cotton Polo", price: "32.00" },
+      { id: "birkely_tee", name: "Birkely Linen Tee", price: "47.00" },
     ],
   },
   {
-    id: "pine_co",
-    name: "Pine & Co",
-    products: [{ id: "pine_crate", name: "Pine crate", price: "130.00" }],
+    id: "step_works",
+    name: "Step Works",
+    products: [
+      {
+        id: "kystlinje_runner",
+        name: "Kystlinje Linen Runner",
+        price: "235.00",
+      },
+      {
+        id: "bjerg_boot",
+        name: "Bjerg Organic Cotton Lace Boot",
+        price: "280.00",
+      },
+    ],
   },
   {
-    id: "lamp_works",
-    name: "Lamp Works",
+    id: "loom_home",
+    name: "Loom Home",
     products: [
-      { id: "desk_lamp", name: "Desk lamp", price: "420.00" },
-      { id: "floor_lamp", name: "Floor lamp", price: "700.00" },
+      { id: "birkely_throw", name: "Birkely Waxed Throw", price: "115.00" },
+      { id: "lyng_cushion", name: "Lyng Wool Cushion Cover", price: "90.00" },
+      {
+        id: "vinterlys_vase",
+        name: "Vinterlys Classic Bud Vase",
+        price: "100.00",
+      },
+      {
+        id: "saltvand_candle",
+        name: "Saltvand Ceramic Candle",
+        price: "58.00",
+      },
     ],
   },
 ];
@@ -84,10 +113,10 @@ export function firstOrders(now: number): Order[] {
   return [
     order(
       1038,
-      "wool_house",
+      "loom_home",
       "received",
       -20,
-      [["wool_cushion", 10]],
+      [["lyng_cushion", 10]],
       [
         ["sent", -30],
         ["received", -20],
@@ -95,10 +124,10 @@ export function firstOrders(now: number): Order[] {
     ),
     order(
       1039,
-      "pine_co",
+      "step_works",
       "received",
       -12,
-      [["pine_crate", 20]],
+      [["kystlinje_runner", 20]],
       [
         ["sent", -25],
         ["received", -12],
@@ -106,12 +135,12 @@ export function firstOrders(now: number): Order[] {
     ),
     order(
       1040,
-      "wool_house",
+      "loom_home",
       "confirmed",
       -4,
       [
-        ["wool_throw", 20],
-        ["wool_cushion", 30],
+        ["birkely_throw", 20],
+        ["lyng_cushion", 30],
       ],
       [
         ["sent", -16],
@@ -120,10 +149,10 @@ export function firstOrders(now: number): Order[] {
     ),
     order(
       1042,
-      "nordic_oak",
+      "nordic_knit",
       "on_its_way",
       5,
-      [["oak_dining_chair", 120]],
+      [["havbris_crew_knit", 120]],
       [
         ["sent", -9],
         ["confirmed", -9, "14:40"],
@@ -132,12 +161,12 @@ export function firstOrders(now: number): Order[] {
     ),
     order(
       1043,
-      "lamp_works",
+      "cotton_house",
       "confirmed",
       11,
       [
-        ["desk_lamp", 20],
-        ["floor_lamp", 6],
+        ["skovsti_tee", 60],
+        ["klit_polo", 40],
       ],
       [
         ["sent", -3],
@@ -146,10 +175,10 @@ export function firstOrders(now: number): Order[] {
     ),
     order(
       1047,
-      "pine_co",
+      "step_works",
       "confirmed",
       9,
-      [["pine_crate", 40]],
+      [["bjerg_boot", 40]],
       [
         ["sent", -2],
         ["confirmed", -1],
@@ -157,13 +186,13 @@ export function firstOrders(now: number): Order[] {
     ),
     order(
       1052,
-      "nordic_oak",
+      "nordic_knit",
       "draft",
       27,
       [
-        ["oak_bench", 24],
-        ["oak_stool", 40],
-        ["oak_shelf", 30],
+        ["kilde_cardigan", 24],
+        ["aske_vest", 40],
+        ["sten_crew_knit", 30],
       ],
       [],
     ),

@@ -31,8 +31,13 @@ export function drawList(page: Page, screen: HTMLElement, orders: Shown[]) {
     }),
   );
   const row = (order: Shown) => {
-    const expected =
-      order.expected === null ? "Not sent" : day(lang, order.expected);
+    const expected = order.unsure
+      ? "Ask supplier"
+      : order.expected !== null
+        ? day(lang, order.expected)
+        : order.state === "draft"
+          ? "Not sent"
+          : "No date";
     return el(
       "li",
       {},
@@ -54,7 +59,12 @@ export function drawList(page: Page, screen: HTMLElement, orders: Shown[]) {
         el("span", { class: "status" }, pill(order)),
         el(
           "span",
-          { class: order.expected === null ? "expected quiet" : "expected" },
+          {
+            class:
+              order.expected === null && !order.unsure
+                ? "expected quiet"
+                : "expected",
+          },
           expected,
         ),
         el(
@@ -66,7 +76,9 @@ export function drawList(page: Page, screen: HTMLElement, orders: Shown[]) {
         el(
           "span",
           { class: "meta quiet" },
-          order.expected === null ? order.id : `${order.id} \u00b7 ${expected}`,
+          order.expected === null && !order.unsure
+            ? order.id
+            : `${order.id} \u00b7 ${expected}`,
         ),
       ),
     );

@@ -3,14 +3,16 @@
 # apps/app_starter.yml names it.
 label: Send order
 target: { app: app_starter, operation: send_order }
-# The order's total is the size of the right: the app refuses another number than
-# the order's own. To limit what one person sends, write a policy with
-# mb access policies new send_order and take the # away from the two lines.
+# What the person reads and confirms before the order goes: the page fills each
+# field from the draft, and the app refuses a call where one is not the draft's
+# own. The total is also the size of the right. To limit what one person sends,
+# write a policy with mb access policies new send_order and take the # away from
+# the two lines.
 fields:
-  - name: amount
-    type: number
-    required: true
-    min: 0
-    unit: DKK
+  - { name: supplier, type: text, max: 100, required: true }
+  - { name: products, type: text, max: 2000, required: true }
+  - { name: wanted_by, type: date, required: true }
+  - { name: amount, type: number, required: true, min: 0, unit: DKK }
+  - { name: note, type: text, max: 500 }
 # decide_on: { fields: [amount] }
 # policy: send_order

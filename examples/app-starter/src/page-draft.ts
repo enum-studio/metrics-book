@@ -4,7 +4,8 @@
  */
 import { CURRENCY, type Product, type Supplier } from "./catalog.ts";
 import { cents, decimal } from "./money.ts";
-import { amount, back, el, totalBox, type Page } from "./page-dom.ts";
+import { checkedBox } from "./page-checked.ts";
+import { amount, back, el, history, totalBox, type Page } from "./page-dom.ts";
 import type { Shown } from "./orders.ts";
 
 export type Catalog = {
@@ -15,6 +16,8 @@ export type Catalog = {
 /** How long after the last change a draft is saved. */
 const SAVE_MS = 500;
 const DEFAULT_DAYS = 28;
+const PRETEND =
+  "A pretend supplier for trying this out. Nothing real is ordered.";
 
 export function drawDraft(
   page: Page,
@@ -72,13 +75,16 @@ export function drawDraft(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<unknown> = Promise.resolve();
   let dirty = false;
+  /** Somebody else saved it, or it is deleted: this screen saves no more. */
+  let stale = false;
 
   /** One save at a time, each with the draft as it is then. */
   function save() {
     clearTimeout(timer);
     timer = undefined;
     saving = saving.then(async () => {
-      if (!dirty || !draft.lines.every((line) => whole(line.units))) return;
+      if (stale || !dirty || !draft.lines.every((line) => whole(line.units)))
+        return;
       dirty = false;
       try {
         const answer = await page.ask<{ order: Shown }>(
@@ -86,10 +92,11 @@ export function drawDraft(
           {
             method: saved ? "PUT" : "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(draft),
+            body: JSON.stringify({ ...draft, version: saved?.version }),
           },
         );
         const first = saved === undefined;
+        remove.hidden = false;
         saved = answer.order;
         if (first) void page.mb.path(`/orders/${saved.id}`);
         if (!dirty) {
@@ -98,6 +105,13 @@ export function drawDraft(
           void page.mb.unsaved(false);
         }
       } catch (error) {
+        if (saved && page.changed(error)) {
+          stale = true;
+          dirty = false;
+          void page.mb.unsaved(false);
+          page.redraw(saved.id, page.words(error));
+          return;
+        }
         dirty = true;
         badge.textContent = "Not saved";
         page.say(page.words(error));
@@ -238,6 +252,7 @@ export function drawDraft(
     id: "wanted",
     type: "date",
     value: draft.wanted,
+    min: catalog.today,
   });
   wanted.disabled = locked;
   wanted.addEventListener("change", () => {
@@ -259,13 +274,45 @@ export function drawDraft(
     void (async () => {
       if (dirty) await save();
       else await saving;
-      if (!dirty && saved) send(saved, button);
+      if (!dirty && !stale && saved) send(saved, button);
     })();
   });
   for (const field of [select, wanted, note, rows])
     field.addEventListener("focusout", () => void save());
 
-  badge.textContent = order ? "Draft saved" : "";
+  const remove = el(
+    "button",
+    { type: "button", class: "mb-button delete" },
+    "Delete draft",
+  );
+  remove.hidden = order === undefined;
+  // Two presses: the frame may not ask with a dialog of the browser's own.
+  remove.addEventListener("click", () => {
+    if (remove.textContent === "Delete draft") {
+      remove.textContent = "Press again to delete";
+      return;
+    }
+    clearTimeout(timer);
+    dirty = false;
+    stale = true;
+    void saving
+      .then(() => page.ask(`/api/orders/${saved!.id}`, { method: "DELETE" }))
+      .then(async () => {
+        await page.mb.unsaved(false);
+        page.go("/orders");
+      })
+      .catch((error: unknown) => page.say(page.words(error)));
+  });
+  remove.addEventListener("blur", () => {
+    remove.textContent = "Delete draft";
+  });
+
+  badge.textContent = order?.unsure
+    ? "Not certain"
+    : order
+      ? "Draft saved"
+      : "";
+  const choose = (input: HTMLElement) => el("span", { class: "choose" }, input);
   const field = (id: string, label: string, input: HTMLElement) =>
     el("div", { class: "field" }, el("label", { for: id }, label), input);
   screen.replaceChildren(
@@ -275,13 +322,19 @@ export function drawDraft(
       { class: "head" },
       el("h1", {}, "New order"),
       badge,
-      el("div", { class: "actions" }, sum, button),
+      el(
+        "div",
+        { class: "actions" },
+        catalog.pretend && el("p", { class: "bar-note small" }, PRETEND),
+        sum,
+        button,
+      ),
     ),
     order?.unsure
       ? el(
           "p",
           { class: "mb-notice" },
-          `It is not known whether ${order.supplier.name} got this order. Send it again: it will not be ordered twice.`,
+          `It is not certain whether ${order.supplier.name} got this order. Soon after the first try you can send it again, and it is ordered once. Later, ask them first and say below what they told you.`,
         )
       : order?.problem
         ? el(
@@ -299,7 +352,7 @@ export function drawDraft(
         el(
           "div",
           { class: "fields" },
-          field("supplier", "Supplier", select),
+          field("supplier", "Supplier", choose(select)),
           field("wanted", "Wanted by", wanted),
         ),
         el(
@@ -313,24 +366,28 @@ export function drawDraft(
             ),
           ),
           rows,
-          add,
+          choose(add),
         ),
       ),
       el(
         "div",
         { class: "side" },
+        order?.unsure && page.mayEdit && checkedBox(page, order),
         totals,
         el(
           "section",
           { class: "mb-card" },
           field("note", "Note to the supplier", note),
         ),
-        catalog.pretend &&
+        (order?.events.length ?? 0) > 0 &&
           el(
-            "p",
-            { class: "quiet small" },
-            "A pretend supplier for trying this out. Nothing real is ordered.",
+            "section",
+            { class: "mb-card" },
+            el("h2", {}, "History"),
+            history(lang, order!),
           ),
+        catalog.pretend && el("p", { class: "side-note small" }, PRETEND),
+        !order?.unsure && page.mayEdit && remove,
       ),
     ),
   );

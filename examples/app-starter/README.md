@@ -1,6 +1,6 @@
 # App starter
 
-A small app for purchase orders that opens inside Metrics Book and has its own server. Orders are open or received, and the late ones come first. A new order saves itself while you work on it. An order shows what has happened to it. Sending and receiving are actions of your project: the person confirms in Metrics Book, which then calls this server. Sending calls the supplier's API, and a pretend supplier beside the app answers it until you put a real one in its place. Everything is kept in one SQLite file, so there is no database to set up.
+A small app for purchase orders that opens inside Metrics Book and has its own server. Orders are open or received, and the late ones come first. A new order saves itself while you work on it, and a draft can be deleted. An order shows what has happened to it. Sending and receiving are actions of your project: the person confirms in Metrics Book, which then calls this server. Sending calls the supplier's API, and a pretend supplier beside the app answers it until you put a real one in its place. Everything is kept in one SQLite file, so there is no database to set up.
 
 Copy it with `mb apps new purchasing --starter ../purchasing`, which fills in the name. Then change it into your app.
 
@@ -10,7 +10,7 @@ Copy it with `mb apps new purchasing --starter ../purchasing`, which fills in th
 2. The page calls `connect`, and Metrics Book answers with the theme, the language and the path to show.
 3. For each call to this server, `mb.fetch` asks Metrics Book for a signed statement of the person and sends it along. It lives one minute.
 4. The server checks the statement with `person(request)`, and the permission with `need(who, "see_orders")`.
-5. To send an order, the page calls `mb.action` with the order and its amount. Metrics Book shows its own dialog, checks that the person holds `edit_orders`, and calls `/metrics-book/operations/send_order` with a signature. `operations` checks it, and `src/send.ts` orders from the supplier and keeps the order as sent, once. Receiving works the same way.
+5. To send an order, the page calls `mb.action` with the order and what is in it: the supplier, the products, the day it is wanted, the total and the note. `sendFields` in `src/orders.ts` writes them in words. Metrics Book shows them in its own dialog, checks that the person holds `edit_orders`, and calls `/metrics-book/operations/send_order` with a signature. `operations` checks it, and `src/send.ts` refuses a call whose words are not the draft's own, orders from the supplier and keeps the order as sent, once. Receiving works the same way.
 
 Nobody signs in here, and the app keeps no session and no cookie. The keys that check a statement are public. The app has three secrets: the token its feed is read with, the key Metrics Book signs its calls with, and the supplier's token. It starts without them, and refuses what needs them until they are set.
 
@@ -19,7 +19,7 @@ Nobody signs in here, and the app keeps no session and no cookie. The keys that 
 | `src/app.ts` | The routes, the token check, the permissions, the page's headers and the manifest |
 | `src/orders.ts`, `src/money.ts` | An order, its sums and its checks, in decimal text and whole cents |
 | `src/catalog.ts` | Your suppliers, their price list and the orders of the first start |
-| `src/send.ts` | What `send_order` and `receive_order` do |
+| `src/send.ts` | What `send_order`, `receive_order` and the check with the supplier do |
 | `src/supplier.ts` | The client of the supplier's API |
 | `src/pretend-supplier.ts` | A supplier that is not real, on its own port |
 | `src/store.ts` | The orders and the calls carried out, in one SQLite database |
@@ -27,7 +27,7 @@ Nobody signs in here, and the app keeps no session and no cookie. The keys that 
 | `src/index.html`, `src/style.css` | The page and its look, on your project's `brand/app.css` |
 | `src/server.ts`, `src/dev.ts`, `src/config.ts` | Node's server, the start for your machine, and the settings |
 | `src/node.ts` | Node's request handed to the app, and `MAX_BODY_BYTES`, the longest body it may have |
-| `src/*.test.ts` | Every wrong token and missing permission refused, both operations closed to all but a signed call and run once, the supplier refusing, silent and asked twice |
+| `src/*.test.ts` | Every wrong token and missing permission refused, both operations closed to all but a signed call and run once, the supplier refusing, silent and asked twice, and an order nobody can tell of |
 
 ## The pretend supplier
 
@@ -45,14 +45,22 @@ Give the app the same `SUPPLIER_TOKEN`, and `SUPPLIER_URL=http://127.0.0.1:5175`
 
 Change `src/supplier.ts` to speak your supplier's API, and set `SUPPLIER_URL` and `SUPPLIER_TOKEN`. Keep the four answers of `place` apart, since they become what the person is told:
 
-| Answer | When | What happens |
-| --- | --- | --- |
-| `taken` | The supplier has the order | The order is sent |
-| `refused` | The supplier said no, in words | Nothing was done, and the order shows the words |
-| `unreached` | The call never got there | Nothing was done |
-| `unsure` | The call may have got there | Nobody can tell. The order is locked, and the next send uses the same key |
+| Answer | When | A first send | A send after an `unsure` one |
+| --- | --- | --- | --- |
+| `taken` | The supplier has the order | The order is sent | The order is sent |
+| `refused` | The supplier's own no to this order: status 422 | Nothing was done, and the order shows the words | The same: the order is unlocked |
+| `not_taken` | The call never got there, or was turned away: 400, 401, 403, 404, 405, 413, 415 or 429 | Nothing was done, and the order shows why | Nobody can tell. The order stays locked |
+| `unsure` | Anything else, such as no answer, 408, 409, 425 or 500 | Nobody can tell. The order is locked | The same |
 
-`place` gets the send's id as its key, and the supplier must order once per key. Where yours takes no key, look for the order by your own reference before you send it again. Put your own suppliers and prices in `src/catalog.ts`, and take `src/pretend-supplier.ts`, its test and `src/dev.ts` away, with their lines in `package.json`.
+Check which statuses your supplier uses for what before you keep these two lists. When in doubt, leave a status out: it is then `unsure`, which orders nothing twice.
+
+`place` gets the send's id as its key, and a locked order is sent again with the same key. The supplier must order once per key. Where yours takes no key, look for the order by your own reference before you send it again. Put your own suppliers and prices in `src/catalog.ts`, and take `src/pretend-supplier.ts`, its test and `src/dev.ts` away, with their lines in `package.json`.
+
+### An order nobody can tell of
+
+A locked order says **Not certain**. Soon after the first try, send it again: the same key orders once. A supplier remembers a key for a limited time, often a day or so, and after that the same key orders a second time. Ask your supplier how long theirs is, and put it in the words on the screen. The pretend supplier remembers a key until it restarts or has taken 500 newer orders.
+
+When the time is up, or sending does not get through, ask the supplier. Under **I checked with the supplier**, a person with `edit_orders` chooses **It has the order**, with the supplier's order number, which marks it sent, or **It does not have it**, which unlocks the draft. Both are written on the order with the person's name.
 
 ## Get the package
 
@@ -101,7 +109,7 @@ MB_DEV_PORT=8787 mb apps try app_starter --queued --watch \
   --app app_starter=http://app-starter.localhost:5174
 ```
 
-Press **Send to Nordic Oak** on a draft, or **Receive order** on an order, and confirm. The command prints `done`, the app says the same, and Sent lists it as delivered on this computer.
+Press **Send to Nordic Knit** on a draft, or **Receive order** on an order, and confirm. The command prints `done`, the app says the same, and Sent lists it as delivered on this computer.
 
 To send an operation without a press:
 
@@ -110,7 +118,10 @@ MB_DEV_PORT=8787 mb apps try app_starter receive_order --object PO-1042 \
   --app app_starter=http://app-starter.localhost:5174 --json
 
 MB_DEV_PORT=8787 mb apps try app_starter send_order --object PO-1052 \
-  --field amount=16090 --app app_starter=http://app-starter.localhost:5174 --json
+  --field supplier="Nordic Knit" \
+  --field products="24 Kilde Wool Cardigan, 40 Aske Merino Vest, 30 Sten Wool Crew Knit" \
+  --field wanted_by=<the day the draft shows, as YYYY-MM-DD> --field amount=12590 \
+  --app app_starter=http://app-starter.localhost:5174 --json
 ```
 
 Add `--expect refused` to see the app refuse a wrong key, an old time and another operation, and answer a repeated send as the first. `npm test` signs a call itself and runs both operations without a stack.
@@ -141,9 +152,9 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 
 **Show only some rows.** List the row values you need under `attributes` in the project's file, such as `[markets]`. They arrive in `who.attributes`, and your query filters on them.
 
-**Show what is on hand.** Take the `#` away from `reads` in the project's `apps/app_starter.yml` and name metrics your project has: units on hand first, then the weeks they last, by product name. `src/page.ts` asks for them with `mb.read("stock", ...)` and writes them under each product of an order, with the person's own rows and masks. Without the read the line is left out. The app sends no query. To act on a number, read it again on your server: `mb help apps` shows how.
+**Show what is on hand.** Take the `#` away from `reads` in the project's `apps/app_starter.yml` and name metrics your project has: units on hand first, then the weeks they last, by product name. `src/page.ts` asks for them with `mb.read("stock", ...)` and writes them under each product of an order, with the person's own rows and masks. The price list has product names of the example shop's sample data, so there the line shows as soon as the read is on. Without the read the line is left out. The app sends no query. To act on a number, read it again on your server: `mb help apps` shows how.
 
-**Limit what one person sends.** The amount of an order is the size of the right to send it. Write a policy with `mb access policies new send_order` and take the `#` away from `decide_on` and `policy` in `actions/app_starter_send_order.yml`. The server refuses an amount that is not the order's own.
+**Limit what one person sends.** The amount of an order is the size of the right to send it. Write a policy with `mb access policies new send_order` and take the `#` away from `decide_on` and `policy` in `actions/app_starter_send_order.yml`. The server refuses an amount, or any other field, that is not the draft's own. An order has 20 lines at most, so that its products fit the field.
 
 **Put a column on a page.** Take the `#` away from `provides` in the project's `apps/app_starter.yml`, set `by` to the field whose values your app knows, and add `{from: app_starter.on_order, column: units}` after a table's own columns. The person's browser then asks this server for the rows on the screen, at `/metrics-book/provides/on_order`, with a token for that part alone. `provides` in `src/app.ts` answers it, with the headers that let your Metrics Book's origin read the answer and no other. The page draws its own numbers first and never waits for the app. Sorting, totals and files leave these columns out: give the data to the warehouse with a feed for those.
 

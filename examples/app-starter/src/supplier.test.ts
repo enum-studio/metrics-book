@@ -8,7 +8,10 @@ import { supplierClient } from "./supplier.ts";
 const TOKEN = "synthetic-supplier-token";
 const servers: Server[] = [];
 afterAll(() => {
-  for (const server of servers) server.close();
+  for (const server of servers) {
+    server.close();
+    server.closeAllConnections();
+  }
 });
 const listening = async (listener: RequestListener) => {
   const server = createServer(listener);
@@ -22,7 +25,7 @@ const pretend = () =>
     nodeListener(pretendSupplier({ token: TOKEN }), "http://127.0.0.1"),
   );
 const order = (units: number) => ({
-  lines: [{ sku: "oak_bench", product: "Oak bench", units }],
+  lines: [{ sku: "aske_vest", product: "Aske Merino Vest", units }],
   wanted: "2027-02-01",
   note: "",
 });
@@ -45,8 +48,9 @@ it("hands on the supplier's words when it refuses", async () => {
     outcome: "refused",
     message: "We cannot deliver more than 1,000 of one product",
   });
-  expect(await client(url, "wrong").place(order(1), "send-2")).toMatchObject({
-    outcome: "refused",
+  expect(await client(url, "wrong").place(order(1), "send-2")).toEqual({
+    outcome: "not_taken",
+    message: "The supplier did not accept this app's token.",
   });
 });
 
@@ -56,15 +60,20 @@ it("tells a call that never got there from one that may have", async () => {
   const { port } = gone.address() as AddressInfo;
   await new Promise((resolve) => gone.close(resolve));
   const nobody = client(`http://127.0.0.1:${String(port)}`);
-  expect(await nobody.place(order(1), "a")).toEqual({ outcome: "unreached" });
+  expect(await nobody.place(order(1), "a")).toMatchObject({
+    outcome: "not_taken",
+  });
   expect(await nobody.status("NW-1")).toBeUndefined();
   expect(await nobody.pretend()).toBeUndefined();
 
   for (const listener of [
     // The line goes dead after the order arrived.
     ((request) => request.socket.destroy()) satisfies RequestListener,
-    ((_request, response) =>
-      response.writeHead(503).end()) satisfies RequestListener,
+    ...[408, 409, 418, 425, 503].map(
+      (status): RequestListener =>
+        (_request, response) =>
+          response.writeHead(status).end(),
+    ),
     // An answer that is no order.
     ((_request, response) =>
       response.end('{"ok":true}')) satisfies RequestListener,
@@ -72,4 +81,53 @@ it("tells a call that never got there from one that may have", async () => {
     const to = client(await listening(listener));
     expect(await to.place(order(1), "a")).toEqual({ outcome: "unsure" });
   }
+});
+
+it("gives up on a supplier that is silent, and on one that stops half way", async () => {
+  for (const listener of [
+    (() => {}) satisfies RequestListener,
+    ((_request, response) => {
+      response.writeHead(201);
+      response.write("{");
+    }) satisfies RequestListener,
+  ]) {
+    const url = await listening(listener);
+    const to = supplierClient({ url, token: TOKEN, timeoutMs: 100 });
+    expect(await to.place(order(1), "a")).toEqual({ outcome: "unsure" });
+    expect(await to.status("NW-1")).toBeUndefined();
+  }
+});
+
+it("reads no more of an answer than its limit", async () => {
+  const long = { number: "NW-1", status: "received", pad: "x".repeat(70_000) };
+  const url = await listening((_request, response) =>
+    response.writeHead(201).end(JSON.stringify(long)),
+  );
+  expect(await client(url).place(order(1), "a")).toEqual({ outcome: "unsure" });
+  expect(await client(url).status("NW-1")).toBeUndefined();
+});
+
+it("follows no redirect, so the token goes nowhere else", async () => {
+  let reached = 0;
+  const other = await listening((_request, response) => {
+    reached += 1;
+    response.end("{}");
+  });
+  const url = await listening((_request, response) =>
+    response.writeHead(307, { Location: other }).end(),
+  );
+  expect(await client(url).place(order(1), "a")).toEqual({ outcome: "unsure" });
+  expect(reached).toBe(0);
+});
+
+it("takes an order with no real day, without the day", async () => {
+  const url = await listening((_request, response) =>
+    response.end(
+      '{"number":"NW-1","status":"received","expected":"2027-02-30"}',
+    ),
+  );
+  expect(await client(url).place(order(1), "a")).toEqual({
+    outcome: "taken",
+    order: { number: "NW-1", status: "received" },
+  });
 });

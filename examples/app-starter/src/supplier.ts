@@ -3,6 +3,8 @@
  * supplier. Its answers are data from outside: they are read with a limit, and
  * only the fields below are taken.
  */
+import { isDay } from "./orders.ts";
+
 const TIMEOUT_MS = 3000;
 const MAX_ANSWER = 64 * 1024;
 
@@ -10,7 +12,8 @@ export type SupplierOrder = {
   /** The supplier's own number. */
   number: string;
   status: "received" | "confirmed" | "shipped";
-  expected: string;
+  /** Left out where the supplier names no real day. */
+  expected?: string;
   confirmed_at?: string;
   left_at?: string;
 };
@@ -21,11 +24,20 @@ export type SupplierRequest = {
 };
 export type Placed =
   | { outcome: "taken"; order: SupplierOrder }
+  /** The supplier's own no to this order. It settles an earlier send too. */
   | { outcome: "refused"; message: string }
-  /** The call never got there. */
-  | { outcome: "unreached" }
+  /** This call ordered nothing. It says nothing of an earlier one. */
+  | { outcome: "not_taken"; message: string }
   /** The call may have got there. */
   | { outcome: "unsure" };
+
+/** The status of a business refusal: "unprocessable". */
+const REFUSED = 422;
+/**
+ * The statuses that say this call was turned away before anything was ordered.
+ * Every other one, such as 408, 409 or 425, leaves it open.
+ */
+const TURNED_AWAY = new Set([400, 401, 403, 404, 405, 413, 415, 429]);
 
 /** Errors that happen before a request leaves this machine. */
 const NEVER_SENT = new Set([
@@ -49,9 +61,7 @@ function orderOf(said: Record<string, unknown>): SupplierOrder | undefined {
   const { status, expected } = said;
   if (
     number === undefined ||
-    (status !== "received" && status !== "confirmed" && status !== "shipped") ||
-    typeof expected !== "string" ||
-    !/^\d{4}-\d{2}-\d{2}$/u.test(expected)
+    (status !== "received" && status !== "confirmed" && status !== "shipped")
   )
     return undefined;
   const confirmed_at = time(said.confirmed_at);
@@ -59,7 +69,7 @@ function orderOf(said: Record<string, unknown>): SupplierOrder | undefined {
   return {
     number,
     status,
-    expected,
+    ...(isDay(expected) && { expected }),
     ...(confirmed_at && { confirmed_at }),
     ...(left_at && { left_at }),
   };
@@ -109,14 +119,23 @@ export function supplierClient({
           },
           body: JSON.stringify(order),
         });
-        if (answer.status >= 400 && answer.status < 500) {
+        const { status } = answer;
+        if (status === REFUSED || TURNED_AWAY.has(status)) {
           const said = await body(answer).catch(() => ({ message: undefined }));
+          const words = text(said.message);
+          if (status === REFUSED)
+            return {
+              outcome: "refused",
+              message: words ?? "The supplier refused the order.",
+            };
           return {
-            outcome: "refused",
+            outcome: "not_taken",
             message:
-              answer.status === 401
+              status === 401 || status === 403
                 ? "The supplier did not accept this app's token."
-                : (text(said.message) ?? "The supplier refused the order."),
+                : status === 429
+                  ? "The supplier is busy. Try again in a while."
+                  : (words ?? "The supplier did not take the order."),
           };
         }
         const taken = answer.ok ? orderOf(await body(answer)) : undefined;
@@ -125,9 +144,12 @@ export function supplierClient({
           : { outcome: "unsure" };
       } catch (error) {
         const { code } = ((error as Error).cause ?? {}) as { code?: string };
-        return {
-          outcome: code && NEVER_SENT.has(code) ? "unreached" : "unsure",
-        };
+        return code && NEVER_SENT.has(code)
+          ? {
+              outcome: "not_taken",
+              message: "The supplier does not answer. Nothing was sent.",
+            }
+          : { outcome: "unsure" };
       }
     },
     /** Where an order stands, or nothing when the supplier does not say. */

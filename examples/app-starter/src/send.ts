@@ -2,7 +2,7 @@
 import type { OperationCall } from "@metrics-book/app/server";
 import { productOf } from "./catalog.ts";
 import { cents } from "./money.ts";
-import { shown, type Order } from "./orders.ts";
+import { sendFields, shown, today, type Order, type Shown } from "./orders.ts";
 import type { Answer, Store } from "./store.ts";
 import type { SupplierClient, SupplierOrder } from "./supplier.ts";
 
@@ -10,6 +10,31 @@ const no = (message: string, status = 409): Answer => ({
   status,
   body: { message },
 });
+/**
+ * 502 and not 409: Metrics Book reads a 4xx as proof that nothing was done, and
+ * an earlier send may have reached the supplier.
+ */
+const CANNOT_TELL =
+  "Nobody can tell whether the supplier has this order. Ask them, then say what you found on the order.";
+
+/** An order nothing is known to have been sent of: the next send is a new one. */
+function release(order: Order) {
+  delete order.attempt;
+  order.lines = order.lines.map(({ product, units }) => ({ product, units }));
+}
+
+/** Whether what the person confirmed is what would be ordered. */
+function confirmed(fields: OperationCall["fields"], order: Shown) {
+  const { amount, ...words } = sendFields(order);
+  const said = /^\d{1,12}(\.\d{1,2})?$/u.exec(String(fields.amount))?.[0];
+  return (
+    said !== undefined &&
+    cents(said) === cents(order.total) &&
+    Object.entries({ note: "", ...words }).every(
+      ([name, value]) => (fields[name] ?? "") === value,
+    )
+  );
+}
 
 /** Takes over what the supplier says of an order. True when something is new. */
 export function follow(order: Order, said: SupplierOrder): boolean {
@@ -20,14 +45,15 @@ export function follow(order: Order, said: SupplierOrder): boolean {
       : said.status === "confirmed"
         ? "confirmed"
         : order.state;
-  if (state === order.state && said.expected === order.expected) return false;
+  const expected = said.expected ?? order.expected;
+  if (state === order.state && expected === order.expected) return false;
   const have = new Set(order.events.map((event) => event.what));
   if (said.confirmed_at && !have.has("confirmed"))
     order.events.push({ what: "confirmed", at: said.confirmed_at });
   if (said.left_at && !have.has("left"))
     order.events.push({ what: "left", at: said.left_at });
   order.state = state;
-  order.expected = said.expected;
+  order.expected = expected;
   return true;
 }
 
@@ -39,19 +65,27 @@ export function receive(
   const order = store.order(key);
   // The person's right was checked. The order's state is the app's to check.
   if (order === undefined) return no("There is no such order", 404);
-  if (order.state === "draft") return no("It is not sent yet");
+  if (order.state === "draft")
+    return no(
+      order.attempt === undefined
+        ? "It is not sent yet"
+        : "It is not certain that the supplier has this order. Say what you found on the order first.",
+    );
   if (order.state === "received") return no("It is received already");
   return {
     body: { received: order.id },
     write: () => {
+      // As it is by now: what the supplier said meanwhile stays.
+      const latest = store.order(key);
+      if (latest === undefined || latest.state === "received") return;
       const by = store.nameOf(person.id);
-      order.state = "received";
-      order.events.push({
+      latest.state = "received";
+      latest.events.push({
         what: "received",
         at: new Date(now).toISOString(),
         ...(by && { by }),
       });
-      store.save(order);
+      store.save(latest);
     },
   };
 }
@@ -69,35 +103,59 @@ export async function send(
   const order = store.order(key);
   if (order === undefined) return no("There is no such order", 404);
   if (order.state !== "draft") return no("It is sent already");
-  if (order.lines.length === 0) return no("The order has no products");
+  // The key of a send that may have reached the supplier.
+  const earlier = order.attempt;
+  /** This call orders nothing. That says nothing of an earlier one. */
+  const nothing = (message: string) =>
+    earlier === undefined ? no(message) : no(CANNOT_TELL, 502);
+  if (store.sending.has(key))
+    return no("This order is being sent right now.", 502);
+  if (order.lines.length === 0) return nothing("The order has no products");
+  const gone = order.lines.find(
+    ({ product, price }) =>
+      price === undefined && !productOf(order.supplier, product),
+  );
+  if (gone)
+    return nothing(
+      `${gone.product} is no longer on the price list. Remove it from the order.`,
+    );
   const asked = shown(order, now());
-  // The amount is what a project's policy limits, so it has to be the order's.
-  const amount = /^\d{1,12}(\.\d{1,2})?$/u.exec(String(fields.amount))?.[0];
-  if (amount === undefined || cents(amount) !== cents(asked.total))
-    return no(
-      `The order's total is ${asked.total} ${asked.currency}. Send it again.`,
+  if (!confirmed(fields, asked))
+    return nothing(
+      "The order is not as you confirmed it. Look at it and send it again.",
     );
   if (supplier === undefined)
-    return no("No supplier is set up. Nothing was sent.");
+    return nothing("No supplier is set up. Nothing was sent.");
+  if (earlier === undefined && order.wanted < today(now()))
+    return no("The day you want it has passed. Choose a new one.");
 
-  const earlier = order.attempt;
   const attempt = earlier ?? id;
-  // Saved before the call: after a crash the next send uses the same key.
+  // Saved before the call: after a crash the next send uses the same key, and
+  // orders the same things at the same prices.
   order.attempt = attempt;
+  order.lines = asked.lines.map(({ product, name, units, price }) => ({
+    product,
+    name,
+    units,
+    price,
+  }));
   delete order.problem;
   store.save(order);
-  const placed = await supplier.place(
-    {
-      lines: asked.lines.map(({ product, name, units }) => ({
-        sku: product,
-        product: name,
-        units,
-      })),
-      wanted: order.wanted,
-      note: order.note,
-    },
-    attempt,
-  );
+  store.sending.add(key);
+  const placed = await supplier
+    .place(
+      {
+        lines: asked.lines.map(({ product, name, units }) => ({
+          sku: product,
+          product: name,
+          units,
+        })),
+        wanted: order.wanted,
+        note: order.note,
+      },
+      attempt,
+    )
+    .finally(() => store.sending.delete(key));
 
   /** The order as it is by now, changed and saved unless it was sent meanwhile. */
   const update = (change: (latest: Order) => void) => () => {
@@ -116,10 +174,6 @@ export async function send(
         latest.state = "sent";
         latest.number = placed.order.number;
         latest.expected = placed.order.expected;
-        latest.lines = latest.lines.map((line) => ({
-          ...line,
-          price: productOf(latest.supplier, line.product)!.price,
-        }));
         latest.events.push({
           what: "sent",
           at: new Date(now()).toISOString(),
@@ -133,18 +187,58 @@ export async function send(
       "The supplier did not answer in full, so nobody can tell whether it got the order.",
       502,
     );
-  const problem =
-    placed.outcome === "refused"
-      ? placed.message
-      : "The supplier does not answer. Nothing was sent.";
+  // Only the supplier's own no settles an earlier send.
+  if (placed.outcome === "not_taken" && earlier !== undefined)
+    return no(CANNOT_TELL, 502);
   return {
-    ...no(problem),
+    ...no(placed.message),
     write: update((latest) => {
-      latest.problem = problem;
-      // A supplier that answers has not got it. One out of reach says nothing
-      // of an earlier send, so its key stays.
-      if (placed.outcome === "refused" || earlier === undefined)
-        delete latest.attempt;
+      // Another send's key is not this call's to let go.
+      if (latest.attempt !== attempt) return;
+      release(latest);
+      latest.problem = placed.message;
     }),
   };
+}
+
+/**
+ * What a person found out from the supplier of a send nobody could tell of:
+ * `{has: true, number}` marks the order as sent, `{has: false}` unlocks it.
+ * Gives why nothing was done, or nothing.
+ */
+export function checked(
+  store: Store,
+  key: string,
+  said: unknown,
+  by: string,
+  now: number,
+): { status: number; message: string } | undefined {
+  const { has, number } = (said ?? {}) as Record<string, unknown>;
+  const theirs = typeof number === "string" ? number.trim() : "";
+  const refused = (message: string, status = 409) => ({ status, message });
+  if (typeof has !== "boolean")
+    return refused("Say whether the supplier has the order.", 400);
+  if (has && (theirs === "" || theirs.length > 40))
+    return refused("Enter the supplier's order number.", 400);
+  const order = store.order(key);
+  if (order === undefined) return refused("There is no such order.", 404);
+  if (order.state !== "draft" || order.attempt === undefined)
+    return refused("There is nothing to check on this order.");
+  if (store.sending.has(key))
+    return refused(
+      "This order is being sent right now. Try again in a moment.",
+    );
+  delete order.problem;
+  if (has) {
+    delete order.attempt;
+    order.state = "sent";
+    order.number = theirs;
+  } else release(order);
+  order.events.push({
+    what: has ? "had_it" : "had_not",
+    at: new Date(now).toISOString(),
+    by,
+  });
+  store.save(order);
+  return undefined;
 }

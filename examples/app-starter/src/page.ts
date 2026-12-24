@@ -4,7 +4,7 @@ import { day, el, type Page } from "./page-dom.ts";
 import { drawDraft, type Catalog } from "./page-draft.ts";
 import { drawList } from "./page-list.ts";
 import { drawOrder } from "./page-order.ts";
-import type { Shown } from "./orders.ts";
+import { sendFields, type Shown } from "./orders.ts";
 
 const script = document.querySelector<HTMLScriptElement>("script[data-stack]");
 // First, before anything is awaited: Metrics Book waits for this hello.
@@ -43,8 +43,13 @@ const NO_ANSWER = "The orders are not answering. Try again.";
 class Refusal extends Error {
   /** The permission the person lacks, when that is why. */
   readonly permission: string | undefined;
+  readonly code: string | undefined;
   constructor(
-    { message, permission }: { message?: string; permission?: string },
+    {
+      message,
+      permission,
+      error,
+    }: { message?: string; permission?: string; error?: string },
     /** Metrics Book has said what to ask for, so the screen does not. */
     said = false,
   ) {
@@ -56,6 +61,7 @@ class Refusal extends Error {
           : `You can't do this. Ask an administrator for: ${labels[permission] ?? permission}.`,
     );
     this.permission = permission;
+    this.code = error;
   }
 }
 /** The answer, or an error a person can read. */
@@ -143,6 +149,15 @@ const page: Page = {
   stock: (within) => void stock(within),
   mayEdit: false,
   lang: () => root.lang || "en",
+  changed: (error) => error instanceof Refusal && error.code === "changed",
+  redraw: (id, text) => {
+    // The person may have left the screen meanwhile.
+    if (shown !== `/orders/${id}` && shown !== "/orders/new")
+      return void mb.notice(text || `${id} is saved`);
+    void draw(`/orders/${id}`).then(() => {
+      if (text) status.textContent = text;
+    });
+  },
 };
 
 /** Where a send ends up. */
@@ -165,8 +180,8 @@ function act(
   button: HTMLButtonElement,
   action: string,
   order: Shown,
-  fields: Record<string, number> | undefined,
-  said: { done: string; failed: string; unknown: string },
+  fields: Record<string, string | number> | undefined,
+  said: { done: string; failed: () => string; unknown: string },
 ) {
   button.disabled = true;
   const path = `/orders/${order.id}`;
@@ -176,7 +191,7 @@ function act(
       // Read again first: the order may be why it failed.
       await draw(path);
       if (came === "done") return mb.notice(said.done);
-      status.textContent = came === "failed" ? said.failed : said.unknown;
+      status.textContent = came === "failed" ? said.failed() : said.unknown;
     })
     .catch(async (error: unknown) => {
       await draw(path);
@@ -188,27 +203,34 @@ function act(
 const receive = (order: Shown) => (button: HTMLButtonElement) =>
   act(button, RECEIVE, order, undefined, {
     done: `${order.id} is received`,
-    failed: `${order.id} was not received. Sent in Metrics Book says why.`,
+    failed: () =>
+      `${order.id} was not received. Sent in Metrics Book says why.`,
     unknown: `It is not known yet whether ${order.id} is received. Look under Sent in Metrics Book before you try again.`,
   });
+/** What is true of a send that failed, from the order as it was read after. */
+function notSent({ id, supplier }: Shown) {
+  if (read?.id !== id)
+    return `It is not known whether ${id} was sent. Look at the order.`;
+  if (read.unsure)
+    return `It is not certain whether ${supplier.name} got ${id}.`;
+  return read.state === "draft"
+    ? `${id} was not sent.`
+    : `${id} is sent already.`;
+}
 const send = (order: Shown, button: HTMLButtonElement) =>
-  // The amount is what your project can limit, and the server checks it.
-  act(
-    button,
-    SEND,
-    order,
-    { amount: Number(order.total) },
-    {
-      done: `${order.id} is sent to ${order.supplier.name}`,
-      failed: `${order.id} was not sent.`,
-      unknown: `It is not known whether ${order.id} was sent. Look under Sent in Metrics Book.`,
-    },
-  );
+  // What the person reads and confirms. The server checks it against the draft.
+  act(button, SEND, order, sendFields(order), {
+    done: `${order.id} is sent to ${order.supplier.name}`,
+    failed: () => notSent(order),
+    unknown: `It is not known whether ${order.id} was sent. Look under Sent in Metrics Book.`,
+  });
 
 let shown = location.pathname;
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** The draw that counts: a slower one that started before it is dropped. */
 let turn = 0;
+/** The order on the screen, as it was last read. */
+let read: Shown | undefined;
 /** What the list or the order on the screen was drawn from. */
 let drawn = "";
 /** Saves the draft on the screen. */
@@ -225,6 +247,7 @@ async function draw(path: string, quiet = false) {
   await leave?.();
   leave = undefined;
   if (mine !== turn) return;
+  read = undefined;
   again.hidden = true;
   if (!quiet) status.textContent = "";
   const [, id] = /^\/orders\/(PO-\d+|new)/u.exec(path) ?? [];
@@ -244,6 +267,7 @@ async function draw(path: string, quiet = false) {
         id === "new"
           ? undefined
           : (await ask<{ order: Shown }>(`/api/orders/${id}`)).order;
+      read = order;
       if (order === undefined || order.state === "draft") {
         const catalog = await ask<Catalog>("/api/catalog");
         if (mine !== turn) return;

@@ -17,7 +17,7 @@ import {
   today,
   type Order,
 } from "./orders.ts";
-import { follow, receive, send } from "./send.ts";
+import { checked, follow, receive, send } from "./send.ts";
 import { openStore, type Answer } from "./store.ts";
 import { supplierClient } from "./supplier.ts";
 
@@ -27,6 +27,8 @@ const SEND = { name: "send_order", permission: "edit_orders" };
 /** How many orders one request asks the supplier about, and how many at a time. */
 const MOST_ASKED = 20;
 const AT_A_TIME = 4;
+/** The most drafts kept at once. */
+const MAX_DRAFTS = 100;
 /** A status is worth a short wait alone: the list draws without it. */
 const STATUS_MS = 1500;
 
@@ -68,6 +70,9 @@ export function createApp(config: Config) {
 
   const view = (order: Order) => shown(order, now());
   const current = () => sorted(store.all().map(view));
+  /** When each order was last asked about, as a count: the oldest goes first. */
+  const askedAt = new Map<string, number>();
+  let count = 0;
   /** Asks the supplier where these stand, for those that may still move. */
   async function refresh(orders: readonly Order[]) {
     const moving = orders
@@ -75,7 +80,12 @@ export function createApp(config: Config) {
         ({ state, number }) =>
           number !== undefined && (state === "sent" || state === "confirmed"),
       )
+      .sort(
+        (one, other) =>
+          (askedAt.get(one.id) ?? 0) - (askedAt.get(other.id) ?? 0),
+      )
       .slice(0, MOST_ASKED);
+    for (const { id } of moving) askedAt.set(id, ++count);
     for (let start = 0; asking && start < moving.length; start += AT_A_TIME)
       await Promise.all(
         moving.slice(start, start + AT_A_TIME).map(async ({ id, number }) => {
@@ -85,6 +95,15 @@ export function createApp(config: Config) {
           if (said && order && follow(order, said)) store.save(order);
         }),
       );
+  }
+  let refreshing = false;
+  /** The same for all orders, without anybody waiting: one round at a time. */
+  function refreshLater() {
+    if (refreshing) return;
+    refreshing = true;
+    void refresh(store.all())
+      .catch(console.error)
+      .finally(() => (refreshing = false));
   }
   // Tells people that an order waits, with the key of a service account. Take the
   // // away here and at waiting.done below, import `work` above, and take the #
@@ -209,7 +228,8 @@ export function createApp(config: Config) {
 
     if (asked === "GET /api/orders") {
       need(who, "see_orders");
-      await refresh(store.all());
+      // The list does not wait for the supplier: the page asks again.
+      refreshLater();
       return json({ orders: current() });
     }
     if (asked === "GET /api/catalog") {
@@ -222,32 +242,71 @@ export function createApp(config: Config) {
         today: today(now()),
       });
     }
-    const [, id] = /^\/api\/orders\/(PO-\d{1,12})$/u.exec(pathname) ?? [];
-    if (request.method === "GET" && id !== undefined) {
+    const [, id, check] =
+      /^\/api\/orders\/(PO-\d{1,12})(\/checked)?$/u.exec(pathname) ?? [];
+    const missing = () =>
+      json({ error: "not_found", message: "There is no such order." }, 404);
+    const locked = () =>
+      json(
+        { error: "locked", message: "This order can't be changed now." },
+        409,
+      );
+    if (request.method === "GET" && id !== undefined && !check) {
       need(who, "see_orders");
       const found = store.order(id);
       if (found) await refresh([found]);
       const order = store.order(id);
-      return order
-        ? json({ order: view(order) })
-        : json({ error: "not_found", message: "There is no such order." }, 404);
+      return order ? json({ order: view(order) }) : missing();
+    }
+    // What the person found out from the supplier, where nobody could tell.
+    if (request.method === "POST" && id !== undefined && check) {
+      need(who, "edit_orders");
+      const said: unknown = await request.json().catch(() => undefined);
+      const by = who.name ?? who.email;
+      const refused = checked(store, id, said, by, now());
+      return refused
+        ? json(
+            { error: "not_checked", message: refused.message },
+            refused.status,
+          )
+        : json({ order: view(store.order(id)!) });
+    }
+    if (request.method === "DELETE" && id !== undefined && !check) {
+      need(who, "edit_orders");
+      const old = store.order(id);
+      if (!old) return missing();
+      if (old.state !== "draft" || old.attempt !== undefined) return locked();
+      store.remove(id);
+      return json({ deleted: id });
     }
     // A draft is written by the page as the person works on it. Sending it is an
     // action.
     if (
       asked === "POST /api/orders" ||
-      (request.method === "PUT" && id !== undefined)
+      (request.method === "PUT" && id !== undefined && !check)
     ) {
       need(who, "edit_orders");
-      const draft = draftOf(await request.json().catch(() => undefined));
+      const sent: unknown = await request.json().catch(() => undefined);
+      const draft = draftOf(sent, today(now()));
       if (typeof draft === "string")
         return json({ error: "invalid", message: draft }, 400);
       const old = id === undefined ? undefined : store.order(id);
-      if (id !== undefined && old === undefined)
-        return json({ error: "not_found" }, 404);
+      if (id !== undefined && old === undefined) return missing();
       if (old && (old.state !== "draft" || old.attempt !== undefined))
+        return locked();
+      // Saved over what the page read, and nothing newer.
+      if (old && (sent as { version?: unknown }).version !== old.change)
         return json(
-          { error: "locked", message: "This order can't be changed now." },
+          { error: "changed", message: "Somebody else changed this order." },
+          409,
+        );
+      const drafts = () => store.all().filter(({ state }) => state === "draft");
+      if (!old && drafts().length >= MAX_DRAFTS)
+        return json(
+          {
+            error: "too_many",
+            message: `There are ${String(MAX_DRAFTS)} drafts. Delete one first.`,
+          },
           409,
         );
       store.meet(who.id, who.name ?? who.email);
@@ -255,11 +314,11 @@ export function createApp(config: Config) {
         ...draft,
         id: old?.id ?? store.nextId(),
         state: "draft",
-        events: [],
+        events: old?.events ?? [],
         change: 0,
       };
       store.save(order);
-      return json({ order: view(order) }, old ? 200 : 201);
+      return json({ order: view(store.order(order.id)!) }, old ? 200 : 201);
     }
     return json({ error: "not_found" }, 404);
   }

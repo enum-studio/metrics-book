@@ -17,6 +17,7 @@ export function openStore(file: string, now: () => number) {
   database.exec(
     "CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, change INTEGER NOT NULL, doc TEXT NOT NULL);" +
       "CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT NOT NULL);" +
+      "CREATE TABLE IF NOT EXISTS numbered (one INTEGER PRIMARY KEY, top INTEGER NOT NULL);" +
       "CREATE TABLE IF NOT EXISTS handled (id TEXT PRIMARY KEY, answer TEXT NOT NULL)",
   );
   const transaction = <T>(run: () => T): T => {
@@ -87,13 +88,20 @@ export function openStore(file: string, now: () => number) {
         .get(id);
       return row && read(row);
     },
+    /** Orders whose send is with the supplier right now, in this process. */
+    sending: new Set<string>(),
+    /** A number no order has had, also one that was deleted. */
     nextId(): string {
       const row = database
         .prepare(
-          "SELECT MAX(CAST(SUBSTR(id, 4) AS INTEGER)) AS top FROM orders",
+          "INSERT INTO numbered SELECT 1, COALESCE(MAX(CAST(SUBSTR(id, 4) AS INTEGER)), 1000) + 1 FROM orders WHERE true " +
+            "ON CONFLICT (one) DO UPDATE SET top = MAX(top + 1, excluded.top) RETURNING top",
         )
         .get();
-      return `PO-${String(Number(row?.top ?? 1000) + 1)}`;
+      return `PO-${String(row!.top)}`;
+    },
+    remove(id: string) {
+      database.prepare("DELETE FROM orders WHERE id = ?").run(id);
     },
     meet(id: string, name: string) {
       database

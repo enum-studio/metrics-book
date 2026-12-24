@@ -14,6 +14,10 @@ export type Page = {
   stock: (within: ParentNode) => void;
   mayEdit: boolean;
   lang: () => string;
+  /** Whether a save was refused because the order was changed meanwhile. */
+  changed: (error: unknown) => boolean;
+  /** Reads an order again and draws it, with a sentence above it. */
+  redraw: (id: string, text: string) => void;
 };
 
 type Child = Node | string | false | null | undefined;
@@ -79,13 +83,49 @@ const WORDS = {
   received: "Received",
 } as const;
 
-/** The status as a chip of the kit: late in the worse colour. */
-export function pill(order: Pick<Shown, "state" | "late">) {
-  const [text, status] =
-    order.late > 0
+/** The status as a chip of the kit: late and not certain in the worse colour. */
+export function pill(order: Pick<Shown, "state" | "late" | "unsure">) {
+  const [text, status] = order.unsure
+    ? ["Not certain", "worse"]
+    : order.late > 0
       ? [`${counted(order.late, "day")} late`, "worse"]
       : [WORDS[order.state], order.state === "on_its_way" ? "better" : ""];
   return el("span", { class: "mb-status", "data-status": status }, text);
+}
+
+const HAPPENED = {
+  sent: "Sent",
+  confirmed: "Confirmed",
+  left: "Left the supplier",
+  received: "Received",
+} as const;
+
+function happened({ what, by }: Shown["events"][number]) {
+  if (what === "had_it" || what === "had_not") {
+    const found = what === "had_it" ? "has it" : "does not have it";
+    return `${by ?? "Somebody"} asked the supplier, who ${found}`;
+  }
+  return by ? `${HAPPENED[what]} by ${by}` : HAPPENED[what];
+}
+
+/** What has happened to an order, and the day that is still to come. */
+export function history(lang: string, order: Shown) {
+  const event = (name: string, when: string, className = "") =>
+    el(
+      "li",
+      { class: className },
+      name,
+      el("span", { class: "quiet small" }, when),
+    );
+  return el(
+    "ol",
+    { class: "history" },
+    ...order.events.map((each) => event(happened(each), moment(lang, each.at))),
+    order.state !== "draft" &&
+      order.state !== "received" &&
+      order.expected !== null &&
+      event("Expected", day(lang, order.expected), "to-come"),
+  );
 }
 
 export const back = (page: Page) =>

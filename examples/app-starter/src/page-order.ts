@@ -2,21 +2,13 @@
 import {
   amount,
   back,
-  day,
   el,
-  moment,
+  history,
   pill,
   totalBox,
   type Page,
 } from "./page-dom.ts";
 import type { Shown } from "./orders.ts";
-
-const HAPPENED = {
-  sent: "Sent",
-  confirmed: "Confirmed",
-  left: "Left the supplier",
-  received: "Received",
-} as const;
 
 export function drawOrder(
   page: Page,
@@ -56,26 +48,6 @@ export function drawOrder(
         `${amount(lang, each.total)} ${order.currency}`,
       ),
     );
-  const event = (name: string, when: string, className = "") =>
-    el(
-      "li",
-      { class: className },
-      name,
-      el("span", { class: "quiet small" }, when),
-    );
-  const history = el(
-    "ol",
-    { class: "history" },
-    ...order.events.map(({ what, at, by }) =>
-      event(
-        by ? `${HAPPENED[what]} by ${by}` : HAPPENED[what],
-        moment(lang, at),
-      ),
-    ),
-    order.state !== "received" &&
-      order.expected !== null &&
-      event("Expected", day(lang, order.expected), "to-come"),
-  );
   screen.replaceChildren(
     back(page),
     el(
@@ -108,7 +80,7 @@ export function drawOrder(
           "section",
           { class: "mb-card" },
           el("h2", {}, order.supplier.name),
-          history,
+          history(lang, order),
         ),
         order.note !== "" &&
           el(
