@@ -249,10 +249,12 @@ def test_page_references_use_only_selected_write_definitions(
 
 @pytest.mark.parametrize("name", ["table", "custom"])
 def test_a_page_block_offers_no_action_of_an_app(page_project: Path, name: str) -> None:
-    (page_project / "blocks").mkdir(exist_ok=True)
-    (page_project / "blocks/step_chart.js").write_text(
-        "document.body.textContent = 'Chart';"
-    )
+    # A script no block names is a finding of its own.
+    if name == "custom":
+        (page_project / "blocks").mkdir(exist_ok=True)
+        (page_project / "blocks/step_chart.js").write_text(
+            "document.body.textContent = 'Chart';"
+        )
     (page_project / "actions/approve_order.yml").write_text(
         "target: {app: purchasing, operation: approve_order}\n"
     )
