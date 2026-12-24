@@ -15,6 +15,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 import yaml
+from action_lane_security_test import stand_by
 from runner_support import write_project
 from sync_sender_security_test import (
     Handler,
@@ -108,6 +109,7 @@ def queue(database) -> Iterator[Connection]:
             "on conflict (id) do nothing",
             (PERSON,),
         )
+        stand_by(connection)
         connection.execute(
             "delete from access_assignment where accepted_user_id=%s", (PERSON,)
         )
