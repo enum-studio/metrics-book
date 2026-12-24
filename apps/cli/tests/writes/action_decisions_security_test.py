@@ -266,8 +266,9 @@ SHARED = "access/policies/actions.yaml"
         (
             POLICY,
             'R.attr.row.financial_status == "paid"',
-            "!has(R.attr.row.financial_status) || "
-            'R.attr.row.financial_status == "paid"',
+            # In quotes: a bare "!has" is a YAML tag, and the policy no policy.
+            "'!has(R.attr.row.financial_status) || "
+            'R.attr.row.financial_status == "paid"\'',
             "scenarios.failed",
             "with financial_status masked",
         ),
@@ -275,7 +276,9 @@ SHARED = "access/policies/actions.yaml"
             SHARED,
             "hasIntersection(R.attr.roles, P.roles)",
             "size(R.attr.roles) > 0",
-            "scenarios.failed",
+            # The refund's own policy names its roles too, so it still refuses, and
+            # not for the reason the shared policy gave.
+            "scenarios.wrong_reason",
             "with none of its roles",
         ),
     ],
