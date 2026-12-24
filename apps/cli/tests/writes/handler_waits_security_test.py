@@ -1,15 +1,18 @@
 """A handler ends a run to be run again later, only as its action's file allows it."""
 
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 from handler_steps_security_test import ACTION, found
-from handler_support import handler_action, source
+from handler_support import NAME, handler_action, source, test_file
 
 from metrics_book.handlers import child
+from metrics_book.output.refusal import RefusalError
 from metrics_book.project import ProjectError, validate
 from metrics_book.project.action_kinds import load_declared_action
+from metrics_book.project.action_tests import ActionTest, run_action_tests
 
 WAITS = {"pause_seconds": 5, "wakes": 3, "total_seconds": 600}
 
@@ -124,3 +127,176 @@ def test_a_change_of_the_waits_binds_a_queued_send_anew(declared: Path) -> None:
     handler_action(declared, "return action.done()", waits={**WAITS, "wakes": 4})
     after = load_declared_action(declared, "create_task")
     assert len({without.digest, before.digest, after.digest}) == 3
+
+
+# Makes a task once, and looks until it is there.
+LOOKS = """
+if not action.state:
+    action.step("Make the task")
+    made = call("create_task", json={"for": action.chain_id})
+    return action.again(after=10, state={"task": made.json["id"]})
+action.step("Wait for the task")
+found = call("find", query={"id": action.state["task"]})
+if found.json["status"] == "running":
+    return action.again(after=60, state=action.state)
+return action.done()
+"""
+STEPS = ["Make the task", "Wait for the task"]
+MADE = {"operation": "create_task", "status": 201, "json": {"id": "t1"}}
+RUNNING = {"operation": "find", "json": {"status": "running"}}
+READY = {"operation": "find", "json": {"status": "ready"}}
+SENT = [{"operation": "create_task", "json": {"for": "test-1"}}]
+
+
+def ran(
+    root: Path, wakes: list[dict[str, Any]] | None, body: str = LOOKS, **case: Any
+) -> ActionTest:
+    handler_action(root, body, waits=WAITS, steps=STEPS)
+    given: dict[str, Any] = {
+        "responses": [MADE],
+        "expect": {"result": {}, "requests": SENT},
+        **case,
+    }
+    if wakes is not None:
+        given["wakes"] = wakes
+    test_file(root, **given)
+    [test] = run_action_tests(root, NAME)
+    return test
+
+
+def test_a_test_says_what_comes_back_at_each_wake_and_nobody_sleeps(
+    declared: Path,
+) -> None:
+    began = time.monotonic()
+    test = ran(
+        declared,
+        [{"responses": [RUNNING]}, {"responses": [READY], "late_seconds": 300}],
+        expect={
+            "result": {},
+            "requests": SENT,
+            "waits": [10, 60],
+            "steps": [STEPS[0], STEPS[1], STEPS[1]],
+        },
+    )
+    assert (test.refusals, test.status, test.waits) == ((), "done", (10, 60))
+    assert [each["operation"] for each in test.requests] == [
+        "crm.create_task",
+        "crm.find",
+        "crm.find",
+    ]
+    assert test.requests[-1]["query"] == {"id": "t1"}
+    # Two waits of 70 seconds in all, and one that came 300 seconds late.
+    assert time.monotonic() - began < 60
+
+
+@pytest.mark.parametrize("what", ["access_lost", "paused", "action_changed"])
+def test_what_happens_while_it_waits_ends_it_as_the_api_does(
+    what: str, declared: Path
+) -> None:
+    expect = {"outcome": "unknown", "requests": SENT}
+    test = ran(declared, [{"meanwhile": what}], expect=expect)
+    assert (test.refusals, test.status) == ((), "unknown")
+    # Where nothing was written, the person may simply do it again.
+    looks = """
+    if not action.state:
+        call("find")
+        return action.again(after=10, state={"looked": True})
+    return action.done()
+    """
+    test = ran(
+        declared,
+        [{"meanwhile": what}],
+        looks,
+        responses=[RUNNING],
+        expect={"outcome": "failed"},
+    )
+    assert (test.refusals, test.status) == ((), "failed")
+
+
+@pytest.mark.parametrize(
+    ("wakes", "cause"),
+    [
+        # A stack that was down for longer than the action gives the whole of it.
+        ([{"responses": [], "late_seconds": 600}], "wait_over"),
+        # One more look than `wakes` allows.
+        ([{"responses": [RUNNING]}] * 3, "wait_over"),
+        ([{"responses": [{"operation": "find", "status": 500}]}], "handler_error"),
+    ],
+)
+def test_it_ends_where_the_file_allows_no_more(
+    wakes: list[dict[str, Any]], cause: str, declared: Path
+) -> None:
+    expect = {"outcome": "unknown", "requests": SENT}
+    test = ran(declared, wakes, expect=expect)
+    assert test.refusals == ()
+    assert (test.status, test.ended["cause"]) == ("unknown", cause)
+
+
+@pytest.mark.parametrize(
+    ("wakes", "expect", "field"),
+    [
+        (None, {"result": {}}, ".wakes"),
+        ([{"responses": [RUNNING]}], {"result": {}}, ".wakes"),
+        ([{"responses": [READY]}, {"responses": []}], {"result": {}}, ".wakes"),
+        ([{"responses": [READY, READY]}], {"result": {}}, ".responses"),
+        ([{"responses": [READY]}], {"result": {}, "waits": [11]}, ".expect.waits"),
+    ],
+)
+def test_a_test_that_leaves_a_wake_out_or_adds_one_fails(
+    wakes: list[dict[str, Any]] | None,
+    expect: dict[str, Any],
+    field: str,
+    declared: Path,
+) -> None:
+    test = ran(declared, wakes, expect={**expect, "requests": SENT})
+    [refusal] = test.refusals
+    assert refusal.code == "actions.test_failed"
+    assert refusal.field.endswith(field)
+
+
+def test_the_limits_count_over_every_run(declared: Path) -> None:
+    handler_action(declared, LOOKS, waits=WAITS, steps=STEPS, limits={"calls": 2})
+    test_file(
+        declared,
+        responses=[MADE],
+        wakes=[{"responses": [RUNNING]}, {"responses": []}],
+        expect={"outcome": "unknown", "requests": SENT},
+    )
+    [test] = run_action_tests(declared, NAME)
+    assert test.refusals == ()
+    assert (test.ended["cause"], len(test.requests)) == ("call_limit", 2)
+
+
+def test_every_call_of_a_chain_is_tried_with_a_lost_and_a_wrong_answer(
+    declared: Path,
+) -> None:
+    ran(declared, [{"responses": [RUNNING]}, {"responses": [READY]}])
+    tests = run_action_tests(declared, NAME, unwritten=True)
+    named = [test.name for test in tests[1:]]
+    assert named == [
+        "no answer to call 1, crm.create_task",
+        "an error from call 1, crm.create_task",
+        "nonsense from call 1, crm.create_task",
+        "an error from call 2, crm.find",
+        "nonsense from call 2, crm.find",
+        "an error from call 3, crm.find",
+        "nonsense from call 3, crm.find",
+    ]
+    assert tests[1].status == "unknown"
+
+
+@pytest.mark.parametrize(
+    "wakes",
+    [
+        [],
+        [{}],
+        [{"responses": [], "meanwhile": "paused"}],
+        [{"meanwhile": "restarted"}],
+        [{"responses": [], "late_seconds": 0}],
+    ],
+)
+def test_a_wake_has_answers_or_what_ended_it(
+    wakes: list[dict[str, Any]], declared: Path
+) -> None:
+    with pytest.raises(RefusalError, match="wakes"):
+        ran(declared, wakes)

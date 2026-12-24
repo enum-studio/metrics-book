@@ -93,8 +93,10 @@ def test_action(
     calls and the ending with `expect`. It sends nothing and reads no secret.
     `status` says how the run would end for the person: `done`, `failed`, which gives
     back what it held of a running total, or `unknown`, which keeps it. `steps` lists
-    each step the handler named, for `expect: {steps: [...]}`. Who may run
-    the action is asked by `mb check`. `mb help actions` has the format.
+    each step the handler named, for `expect: {steps: [...]}`, and `waits` the seconds
+    of each action.again. `wakes` in the test says what comes back after each, and
+    nobody sleeps. Who may run the action is asked by `mb check`. `mb help actions` has
+    the format.
 
     On Linux the kernel keeps the handler from files and the network. Elsewhere only
     the interpreter does, which hostile code gets past: run only code you have read.
@@ -129,6 +131,7 @@ def test_action(
                         "ended": test.ended,
                         "status": test.status,
                         **({"steps": list(test.steps)} if test.steps else {}),
+                        **({"waits": list(test.waits)} if test.waits else {}),
                     }
                     for test in tests
                 ],
@@ -143,6 +146,7 @@ def test_action(
                     "ended": test.ended,
                     "status": test.status,
                     **({"steps": test.steps} if test.steps else {}),
+                    **({"waits": test.waits} if test.waits else {}),
                 },
                 indent=2,
                 ensure_ascii=False,
