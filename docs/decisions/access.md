@@ -416,7 +416,8 @@ two questions: the one about the thing itself, unchanged, and one of the resourc
   role by itself and takes the first that allows, so `mb check` refuses any other deny.
 - **A withheld value makes no alert.** An assistant creates and edits none on such a
   metric, and its inbox, lists and counts leave those alerts out whole, since that one
-  fired says what the value is.
+  fired says what the value is. `GET /me/views` likewise leaves out saved views of a page
+  the ceiling withholds.
 - **Denying `ask` does not make an assistant read only.** Questions, personal alerts,
   metric follows, saved views and pins never ask it. That stays in this step.
 - **`look` reads, `ask` changes something.** `LEVELS` in `assistant-ceiling.ts` says which,

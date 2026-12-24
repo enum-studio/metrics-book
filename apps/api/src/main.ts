@@ -1132,7 +1132,11 @@ const app = createApp({
     reserve: (principal, cost) =>
       openReservedRead(limiter, principal, cost, queries),
   }),
-  savedViews: createSavedViews({ pool: limiterPool, audit }),
+  savedViews: createSavedViews({
+    pool: limiterPool,
+    audit,
+    assistants: { authorizer, openPages: openPages(authorizer, pages) },
+  }),
   resourceUsage: createResourceUsage({
     teams,
     pool: limiterPool,

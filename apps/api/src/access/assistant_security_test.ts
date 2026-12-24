@@ -2,8 +2,13 @@ import { globSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
+import {
+  hiddenFromAssistant,
+  refuseWithheldFromAssistant,
+} from "../services/assistant-alerts.js";
 import { createRecordStore } from "../services/record-store.js";
-import { mayRunEach } from "../services/visibility.js";
+import { createSavedViews } from "../services/saved-views.js";
+import { mayRunEach, openPages } from "../services/visibility.js";
 import { mayRun } from "./action-decide.js";
 import { type Caller, assistantOf } from "./action-question.js";
 import { ceilingQuestion, LEVELS, levelOf } from "./assistant-ceiling.js";
@@ -706,4 +711,86 @@ it("asks a list of buttons about each action, where two share a permission", asy
     false,
     true,
   ]);
+});
+
+it("lists an assistant no saved view of a page the ceiling withholds", async () => {
+  const { authorizer } = await cerbos((asked) =>
+    asked.kind === "assistant" && asked.attr.name === "finance/margin"
+      ? "no"
+      : "yes",
+  );
+  const row = (page_path: string) => ({
+    id: "00000000-0000-4000-8000-000000000001",
+    page_path,
+    name: page_path,
+    search_params: {},
+    created_at: new Date(0),
+  });
+  const views = createSavedViews({
+    pool: {
+      query: () =>
+        Promise.resolve({
+          rows: [row("sales/daily"), row("finance/margin")],
+        }),
+    } as never,
+    audit: { record: () => Promise.resolve() },
+    assistants: {
+      authorizer,
+      openPages: openPages(authorizer, {
+        shell: { groups: [] } as never,
+        pages: ["sales/daily", "finance/margin"].map((path) => ({
+          path,
+          parent: null,
+          audience: ["viewer"],
+        })) as never,
+      }),
+    },
+  });
+  const listed = async (who: Principal) =>
+    (await views.list(who, "q")).views.map((view) => view.page_path);
+  expect(await listed(person())).toEqual(["sales/daily", "finance/margin"]);
+  expect(await listed(assistant)).toEqual(["sales/daily"]);
+});
+
+/** An alert service's dependencies, where the metric's value is masked or not. */
+function alertDeps(authorizer: Authorizer, masked: boolean) {
+  return {
+    authorizer,
+    pool: { query: () => Promise.resolve({ rows: [{}] }) } as never,
+    datasets: {
+      names: () => ["sales"],
+      attributes: () => Promise.resolve({ tags: [] }),
+    } as never,
+    queries: {
+      metricReading: () =>
+        Promise.resolve({ refusal: masked ? ({} as never) : null }),
+    },
+  };
+}
+
+it("keeps a withheld value's alerts from an assistant, and none from a person", async () => {
+  const { authorizer } = await cerbos(() => "yes");
+  const masked = alertDeps(authorizer, true);
+  const hidden = async (who: Principal) => [
+    ...(await hiddenFromAssistant(masked, who, ["sales.margin"])),
+  ];
+  expect(await hidden(person())).toEqual([]);
+  expect(await hidden(assistant)).toEqual(["sales.margin"]);
+  await refuseWithheldFromAssistant(masked, person(), "sales.margin");
+  await expect(
+    refuseWithheldFromAssistant(masked, assistant, "sales.margin"),
+  ).rejects.toMatchObject({ code: "metric_not_found" });
+  await refuseWithheldFromAssistant(
+    alertDeps(authorizer, false),
+    assistant,
+    "sales.margin",
+  );
+  // With nothing that can tell, an assistant is told of none.
+  expect([
+    ...(await hiddenFromAssistant(
+      { ...masked, queries: undefined },
+      assistant,
+      ["sales.margin"],
+    )),
+  ]).toEqual(["sales.margin"]);
 });
