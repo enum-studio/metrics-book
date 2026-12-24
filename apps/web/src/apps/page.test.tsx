@@ -634,6 +634,8 @@ it("says it is loading after a moment and that the app is silent after ten secon
         confirm={() => Promise.resolve(false)}
         onSent={heard}
         onRefused={heard}
+        onMissing={heard}
+        covered={() => false}
       />,
     );
   });
@@ -887,4 +889,68 @@ it("draws no frame of a stopped app until the menu has been read again", async (
   await tryAgain();
   await answer(shellWith({ ...USES, version: "v2", paused: PAUSED }));
   await isPaused();
+});
+
+const alerts = () =>
+  [...document.querySelectorAll("dialog[data-side-sheet] [role=alert]")].map(
+    (each) => each.textContent,
+  );
+const MISSING =
+  "You can't do this in Purchasing. Ask an administrator for: Change orders.";
+
+it("keeps the api's refusal of an action in place when the app then says missing", async () => {
+  const { app } = await openThenPause();
+  vi.spyOn(api, "POST").mockRejectedValue(
+    new ApiError(403, "actions.denied", "Your limit is 100."),
+  );
+  press(true);
+  await app.send("action", receive);
+  const confirm = () =>
+    dialog()?.querySelector<HTMLButtonElement>("button.primary");
+  await shows(() => {
+    expect(confirm()?.disabled).toBe(false);
+  });
+  await change(() => {
+    confirm()?.click();
+  });
+  await shows(() => {
+    expect(alerts()).toEqual(["Your limit is 100."]);
+  });
+  // Also from a page that took the focus back.
+  act(() => {
+    frame()?.focus();
+  });
+  expect(await app.ask("missing", "edit_orders")).toMatchObject({ ok: false });
+  expect(alerts()).toEqual(["Your limit is 100."]);
+  await release();
+});
+
+it("says a missing permission to a focused app once, and not again after it is closed", async () => {
+  const { app } = await openThenPause();
+  expect(await app.ask("missing", "edit_orders")).toMatchObject({ ok: false });
+  expect(alerts()).toEqual([]);
+  act(() => {
+    frame()?.focus();
+  });
+  expect(await app.ask("missing", "edit_orders")).toMatchObject({ ok: true });
+  await shows(() => {
+    expect(alerts()).toEqual([MISSING]);
+  });
+  await change(() => {
+    [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "dialog[data-side-sheet] button",
+      ),
+    ]
+      .find(({ textContent }) => textContent === "Close")
+      ?.click();
+  });
+  await shows(() => {
+    expect(alerts()).toEqual([]);
+  });
+  act(() => {
+    frame()?.focus();
+  });
+  expect(await app.ask("missing", "edit_orders")).toMatchObject({ ok: false });
+  expect(alerts()).toEqual([]);
 });

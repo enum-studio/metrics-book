@@ -40,7 +40,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "userActivation");
 });
 
-function calls({ arrived = true } = {}) {
+function calls({ arrived = true, mayInterrupt = true } = {}) {
   const heard = {
     onOpen: vi.fn(),
     onOpenApp: vi.fn(),
@@ -50,6 +50,7 @@ function calls({ arrived = true } = {}) {
     onNotice: vi.fn(),
     onSent: vi.fn(),
     onRefused: vi.fn(),
+    onMissing: vi.fn(),
     confirm: vi.fn(() => Promise.resolve(true)),
   };
   // The menu still has the app; page.test.tsx drives the real one.
@@ -78,6 +79,7 @@ function calls({ arrived = true } = {}) {
     person: "p-1",
     permissions: () => ["see_orders"],
     arrived: () => arrived,
+    mayInterrupt: () => mayInterrupt,
     token: () => "token",
     gate,
     ...heard,
@@ -237,25 +239,31 @@ it("opens no other app once its own is paused", async () => {
   expect(onOpenApp).not.toHaveBeenCalled();
 });
 
-it("says a missing permission in the shell's words, from the app's file alone", async () => {
-  const { run, onRefused } = calls();
-  await run("missing", "edit_orders");
-  expect(onRefused).toHaveBeenCalledExactlyOnceWith(
-    "Purchasing",
-    "You can't do this in Purchasing. Ask an administrator for: Change orders.",
-  );
-  onRefused.mockClear();
+it("says a missing permission in the shell's words, from the app's file alone, once", async () => {
+  const { run, onMissing } = calls();
   // One the person holds, one the file does not declare, and no text of its own.
   for (const name of ["see_orders", "delete_orders", "toString", 7, null])
     await expect(run("missing", name)).rejects.toEqual(refused("forbidden"));
   await expect(
     run("missing", { permission: "edit_orders", message: "Send money" }),
   ).rejects.toEqual(refused("forbidden"));
-  expect(onRefused).not.toHaveBeenCalled();
-  await Promise.allSettled(
-    Array.from({ length: 50 }, () => run("missing", "edit_orders")),
+  expect(onMissing).not.toHaveBeenCalled();
+  await run("missing", "edit_orders");
+  await expect(run("missing", "edit_orders")).rejects.toEqual(
+    refused("too_many_calls"),
   );
-  expect(onRefused.mock.calls.length).toBeLessThan(5);
+  expect(onMissing).toHaveBeenCalledExactlyOnceWith(
+    "Purchasing",
+    "You can't do this in Purchasing. Ask an administrator for: Change orders.",
+  );
+});
+
+it("opens no panel for an app without focus, or under one of the shell's", async () => {
+  const { run, onMissing } = calls({ mayInterrupt: false });
+  await expect(run("missing", "edit_orders")).rejects.toEqual(
+    refused("forbidden"),
+  );
+  expect(onMissing).not.toHaveBeenCalled();
 });
 
 it("takes an address inside the app alone, and not faster than a person moves", async () => {

@@ -212,7 +212,9 @@ export type MetricsBook = {
   /**
    * Your server refused with `missing_permission`: Metrics Book says so itself,
    * with your app's name and the permission's words from its file. It refuses
-   * a permission the file does not declare or the person holds, and a view.
+   * a permission the file does not declare or the person holds, and a view. It
+   * also refuses while your page lacks focus or a panel of Metrics Book's is
+   * open, and says each permission once until your page is opened again.
    */
   missing(permission: string): Promise<void>;
   /** The title after the app's name. */

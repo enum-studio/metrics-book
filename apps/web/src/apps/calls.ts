@@ -361,6 +361,8 @@ export function appCalls({
   confirm = () => Promise.resolve(false),
   onSent = () => undefined,
   onRefused = () => undefined,
+  onMissing = () => undefined,
+  mayInterrupt = () => false,
 }: {
   app: Pick<
     ShellApp,
@@ -394,11 +396,15 @@ export function appCalls({
   confirm?: Confirm;
   /** A send was queued. */
   onSent?: (send: AppSend) => void;
-  /**
-   * Draws a refusal in the shell's own panel: the api's sentence on an action,
-   * for the person alone, or what a permission the app's server asked for is.
-   */
+  /** Draws the api's sentence on an action it refused, for the person alone. */
   onRefused?: (label: string, message: string) => void;
+  /** Says in the same panel what permission the app's server asked for. */
+  onMissing?: (label: string, message: string) => void;
+  /**
+   * Whether the app may open a panel now: the person's focus is in its frame,
+   * and no panel or dialog of the shell's stands.
+   */
+  mayInterrupt?: () => boolean;
 }): Readonly<Record<string, Call>> {
   const openPage = pageOpener(
     undefined,
@@ -414,8 +420,10 @@ export function appCalls({
   // Safari throws after 100 changes of the address in 30 seconds.
   const mayMove = bucket(20, 2);
   const mayNotify = bucket(5, 0.5);
-  // A panel over the screen, so an app opens it seldom.
+  // A panel over the screen, so an app opens it seldom, and once for each
+  // permission in the life of a frame: closed, it stays closed.
   const mayRefuse = bucket(3, 0.2);
+  const said = new Set<string>();
   // Each of these is a request to the api, which counts tokens a person over
   // all their apps (services/rate-limit.ts there).
   const maySign = bucket(5, 1);
@@ -475,8 +483,15 @@ export function appCalls({
         throw forbidden("This permission is not declared for this app");
       if (permissions().includes(name))
         throw forbidden("The person holds this permission");
+      if (!mayInterrupt())
+        throw forbidden(
+          "Say this while your page has focus and nothing of Metrics Book's is open over it",
+        );
+      if (said.has(name))
+        throw tooMany("The person was already told of this permission.");
       if (!mayRefuse()) throw tooMany("Too many refusals at once.");
-      onRefused(
+      said.add(name);
+      onMissing(
         app.label,
         `You can't do this in ${app.label}. Ask an administrator for: ${app.labels[name] ?? name}.`,
       );

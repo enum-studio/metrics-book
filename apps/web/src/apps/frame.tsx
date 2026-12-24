@@ -166,6 +166,10 @@ export type FrameEvents = {
   onSent: (send: AppSend) => void;
   /** The api refused an action of the app's, in words for the person. */
   onRefused: (label: string, message: string) => void;
+  /** The app's server asked for a permission the person lacks. */
+  onMissing: (label: string, message: string) => void;
+  /** Whether a panel or a dialog of the shell's stands over the frame. */
+  covered: () => boolean;
 };
 
 /** What one frame's port answers, as whoever opens the frame builds it. */
@@ -362,6 +366,11 @@ export function AppFrame({
         onRefused: (label, message) => {
           tell().onRefused(label, message);
         },
+        onMissing: (label, message) => {
+          tell().onMissing(label, message);
+        },
+        mayInterrupt: () =>
+          document.activeElement === channel.frame.current && !tell().covered(),
         token: tokenCall({
           name: app.name,
           person,

@@ -15074,6 +15074,12 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **The app's page.** The package says hello to one exact origin and takes a port only from
   that origin and its parent window, so another site that frames the app gets nothing. It
   sends the token to the page's own origin alone and follows no redirect with it.
+- **A panel at the app's word.** `mb.missing` names a declared permission the person lacks,
+  and the shell takes every word from the app's file. It draws the panel only while the app's
+  frame has focus and no refusal, confirm dialog or sent panel of its own stands, and once a
+  permission in the life of a frame, so an app can neither cover the dialog that confirms an
+  action, take the place of the api's refusal nor open it again as it is closed
+  (`apps/web/src/apps/page.test.tsx`, `apps/web/src/apps/calls_security_test.ts`).
 - **One app opening another.** `mb.open` reaches another app's `opens` entry only where the
   caller's file lists it under `links`, which `mb check` holds to apps and entries that exist
   and `apps/` review decides. The shell takes it on the person's own press alone. It reads the
