@@ -30,6 +30,10 @@ The check set also runs as the first job of `release.yml`, but after the tag, wh
 
 Stops being right when `main` gets the whole check set before every merge.
 
+## The names app.css promises
+
+**`check-tag` refuses a release that drops a name `packages/kit/promise.yml` had at the last tag, unless the version is a breaking one.** The test on a branch holds the stylesheet to the file, but a change can edit both. An app of an organisation's own cannot be read, so the last release is what to compare with. A release without the file promised nothing. `mb check` asks no git history for this. Stops being right when apps declare which names they use and `mb check` can read them.
+
 ## Build and scan as the release does, before the tag
 
 **The release workflow runs once by hand on the exact commit, right before the tag, and finishes green.** `gh workflow run release.yml --ref main -f ref=<full sha>` builds both images for amd64 and arm64, each on a machine of that kind, and scans all four with the newest vulnerability list. A run by hand publishes nothing. It took 9 minutes on 23 December 2026 and uses no test server.
