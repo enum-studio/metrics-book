@@ -1573,18 +1573,19 @@ def test_warning_oracle(
                                 else "counterfactual_moved"
                             )
                         elif (
-                            # Both cohort rates read the cohort months model,
-                            # which a date reaches only through its month's
-                            # acquisition cohort: every day of August repeats
-                            # August's cohorts, and a day outside the month
-                            # moves the rate. The breakdown applies, at month
-                            # grain, so no warning is right. Compiled on the
-                            # pinned anfra, a calendar_date filter changes the
-                            # SQL of both (6 December 2026).
+                            # Both cohort rates and the payback read cohort
+                            # months, which a date reaches only through its
+                            # month's acquisition cohort: every day of August
+                            # repeats August's cohorts, and a day outside the
+                            # month moves the figure. The breakdown applies, at
+                            # month grain, so no warning is right. Compiled on
+                            # the pinned anfra, a calendar_date filter changes
+                            # the SQL of both rates (6 December 2026).
                             metric
                             in {
                                 "cohort_retention_rate",
                                 "cohort_net_sales_retention_rate",
+                                "acquisition_cost_payback_period_in_months",
                             }
                             and name == "dim_ecommerce_high_level__dates.calendar_date"
                             and same_scope
