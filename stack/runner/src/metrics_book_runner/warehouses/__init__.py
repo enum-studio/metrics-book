@@ -89,6 +89,7 @@ SUPPORT_MODULES = frozenset(
         "serve_tables",
         "serve_tables_child",
         "resource_policy",
+        "snowflake_login",
         "snowflake_pipeline",
     }
 )
