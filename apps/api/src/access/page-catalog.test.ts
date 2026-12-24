@@ -323,9 +323,10 @@ it("serves every kind of action, with what it does and may call", () => {
       "decided",
       "counted",
       "for_all",
+      "sends_its_row",
     ]);
     // The word, and not a list with a role of that name.
-    expect(served.actions.at(-1)?.roles).toBe("everyone");
+    expect(served.actions.at(-2)?.roles).toBe("everyone");
     expect(served.actions[1]).toEqual({
       name: "removes",
       ...base,
