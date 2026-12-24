@@ -261,6 +261,10 @@ it("raises an open place to the top of a map that is the page", async () => {
   const map = await box(page, ".city");
   const panel = await box(page, ".city-panel");
   expect(panel.top - map.top).toBe(12);
-  expect(panel.bottom).toBe(844);
+  // Down to the map's own foot, above the line with the changes' day.
+  const until = await box(page, "[data-change-until]");
+  expect(panel.bottom).toBe(map.bottom);
+  expect(map.bottom).toBe(until.top - 4);
+  expect(until.bottom).toBe(844 - 4);
   await page.close();
 });
