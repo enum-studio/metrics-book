@@ -1,5 +1,5 @@
-"""What mb check refuses of a live column, a live figure and an app's view on a
-page, each with what would pass."""
+"""What mb check refuses of a live column, a live figure, an app's view on a page
+and what a table's row opens or runs in an app, each with what would pass."""
 
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from difflib import get_close_matches
@@ -28,9 +28,19 @@ LIVE_CODES: Final = (
     codes.APPS_VIEW_LIMIT,
     codes.APPS_VIEW_TAKES,
     codes.APPS_MASKED_FILTER,
+    codes.APPS_UNKNOWN_OPEN,
+    codes.APPS_OPEN_ENTITY,
+    codes.APPS_OPEN_KEY,
+    codes.APPS_OPEN_CONFLICT,
+    codes.PAGES_APP_ACTION,
 )
 # A view is a frame of the app's own page, so a page stays light.
 VIEWS_MOST: Final = 3
+# Where an action on an app's operation does work, for whoever put it elsewhere.
+WHERE_IT_WORKS: Final = (
+    "a page's table whose rows are the operation's entity offers it, the app's own "
+    "page calls mb.action, and `mb actions run` works"
+)
 
 
 class LiveProblem(NamedTuple):
@@ -452,3 +462,174 @@ def view_problems(
                     )
                 )
     return found
+
+
+def _tables(value: object) -> Iterator[tuple[tuple[str | int, ...], dict[str, Any]]]:
+    """Each table block of a page that writes `open`, with its place."""
+    if not isinstance(value, dict) or not isinstance(value.get("sections"), list):
+        return
+    for i, section in enumerate(value["sections"]):
+        blocks = section.get("blocks") if isinstance(section, dict) else None
+        for j, block in enumerate(blocks if isinstance(blocks, list) else []):
+            inputs = block.get("table") if isinstance(block, dict) else None
+            if isinstance(inputs, dict) and "open" in inputs:
+                yield ("sections", i, "blocks", j, "table"), inputs
+
+
+def open_problems(
+    value: object, home: Path, dimensions: Mapping[str, Sequence[str]]
+) -> list[LiveProblem]:
+    """Every rule of a table's `open`: its row opens an entry of an app's `opens`
+    by the row's key (D8), so the entry's `entity` is what the rows are."""
+    found: list[LiveProblem] = []
+    written = list(_tables(value))
+    if not written:
+        return found
+    apps = live_apps(home)
+    for at, inputs in written:
+        where = (*at, "open")
+        rows = inputs.get("rows")
+        if isinstance(rows, list):
+            found.append(
+                LiveProblem(
+                    where,
+                    codes.APPS_OPEN_CONFLICT,
+                    "rows",
+                    "A table that splits its rows opens no app: its rows are not "
+                    "always the entry's entity",
+                    "Name one dimension in rows, or remove open",
+                )
+            )
+            continue
+        other = [key for key in ("link", "filter", "draw") if key in inputs]
+        for key in other:
+            found.append(
+                LiveProblem(
+                    where,
+                    codes.APPS_OPEN_CONFLICT,
+                    key,
+                    "A drawing shows its own names, so a drawn table's rows open no app"
+                    if key == "draw"
+                    else "A press on a row's name does one thing",
+                    f"Remove open, or remove {key}",
+                )
+            )
+        named = inputs["open"]
+        if other or apps is None or not isinstance(named, dict):
+            continue
+        app, name = named.get("app"), named.get("name")
+        if not isinstance(app, str) or not isinstance(name, str):
+            continue  # the schema refuses it
+        if app not in apps:
+            found.append(
+                LiveProblem(
+                    (*where, "app"),
+                    codes.APPS_UNKNOWN_APP,
+                    app,
+                    "A table's open names an app in apps/ and an entry of its opens",
+                    _near(app, apps, "Add apps/<name>.yml before naming it here"),
+                )
+            )
+            continue
+        opens = apps[app].get("opens", {})
+        if name not in opens:
+            found.append(
+                LiveProblem(
+                    (*where, "name"),
+                    codes.APPS_UNKNOWN_OPEN,
+                    name,
+                    f"The entry is one under opens in apps/{app}.yml",
+                    _near(name, opens, f"Declare opens.{name} in apps/{app}.yml"),
+                )
+            )
+            continue
+        if not isinstance(rows, str):
+            continue  # the schema refuses it
+        entry = opens[name]
+        entity = entry.get("entity")
+        if entity is None:
+            found.append(
+                LiveProblem(
+                    (*where, "name"),
+                    codes.APPS_OPEN_ENTITY,
+                    name,
+                    f"A row is opened by its key, and opens.{name} in "
+                    f"apps/{app}.yml names no entity to say what that key is",
+                    f"Add entity: <model>.<key> to opens.{name}, the rows' own key",
+                )
+            )
+        elif entity != rows and list(dimensions.get(rows, [])) != [entity]:
+            found.append(
+                LiveProblem(
+                    (*where, "name"),
+                    codes.APPS_OPEN_ENTITY,
+                    name,
+                    f"opens.{name} opens one {entity}, so the table's rows are "
+                    f"{entity}",
+                    f"Set rows: {entity}, or remove open",
+                )
+            )
+        if "{key}" not in entry["path"]:
+            found.append(
+                LiveProblem(
+                    (*where, "name"),
+                    codes.APPS_OPEN_KEY,
+                    name,
+                    f"A row's key stands in the path, and opens.{name} in "
+                    f"apps/{app}.yml has no {{key}}",
+                    f"Add {{key}} to the path of opens.{name}, or name another entry",
+                )
+            )
+    return found
+
+
+def row_action_problem(
+    action: str,
+    target: Mapping[str, Any],
+    block: str,
+    inputs: Mapping[str, Any],
+    apps: Mapping[str, Mapping[str, Any]],
+    dimensions: Mapping[str, Sequence[str]],
+) -> tuple[str, str] | None:
+    """The rule and the suggestion where this block may not offer an action on an
+    app's operation. A table's row hands over its key, so the operation says with
+    `entity` what that key is, and the rows are that (D5)."""
+    app, operation = str(target["app"]), str(target.get("operation"))
+    place = f"operations.{operation} in apps/{app}.yml"
+    if block != "table" or "draw" in inputs:
+        return (
+            f"{action} is on an app's operation, and only a page's table that "
+            "draws its own rows offers one",
+            f"Remove {action} from actions: {WHERE_IT_WORKS}",
+        )
+    if app not in apps:
+        return (
+            f"apps/{app}.yml is missing or cannot be read, so nothing says what a "
+            f"row's key is to {action}",
+            f"Fix apps/{app}.yml, or remove {action} from actions",
+        )
+    operations = apps[app].get("operations", {})
+    if operation not in operations:
+        return (
+            f"apps/{app}.yml has no operation {operation}, so nothing says what a "
+            f"row's key is to {action}",
+            f"Declare {place}, or remove {action} from actions",
+        )
+    entity = operations[operation].get("entity")
+    rows = inputs.get("rows")
+    if entity is None:
+        return (
+            f"{place} names no entity to say what a row's key is, so {action} is "
+            "for the app's own page alone",
+            f"Add entity: <model>.<key> to {place}, the rows' own key, or remove "
+            f"{action} from actions",
+        )
+    if isinstance(rows, str) and (
+        rows == entity or list(dimensions.get(rows, [])) == [entity]
+    ):
+        return None
+    shown = rows if isinstance(rows, str) else "a list of dimensions"
+    return (
+        f"{action} is about one {entity}, and this table's rows are {shown}",
+        f"Set rows: {entity}, or remove {action} from actions",
+    )

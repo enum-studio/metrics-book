@@ -74,6 +74,7 @@ import { ServiceError } from "./service-error.js";
 import { openApps, servedApps, shellApp, shellAppEntry } from "./apps.js";
 import { pausedNames } from "./pauses.js";
 import { liveColumns, type LiveColumns } from "./live-columns.js";
+import { heldActions, heldOpens } from "./part-keys.js";
 import { frontPagePaths, shellParts } from "./shell-parts.js";
 import {
   authorizeEach,
@@ -1022,6 +1023,58 @@ export function createPageService({
     return rows[0]?.sent === true && "own";
   }
 
+  /**
+   * These apps as this person's menu shows them now, and what is paused. The only place
+   * an app's `version` is made, so a press is held to the one the menu was drawn with.
+   */
+  async function shownApps(
+    principal: Principal,
+    opened: Awaited<ReturnType<typeof openApps>>,
+  ) {
+    // The pages an app may open for this person, no other one named.
+    const linked = await mayOpen(principal)(
+      opened.flatMap(({ app }) => app.links ?? []),
+    );
+    const asked = new Set(opened.flatMap(({ app }) => app.actions ?? []));
+    const offered = pages.actions.filter(({ name }) => asked.has(name));
+    const may = await mayRunEach(authorizer, principal, offered);
+    const runnable = new Map(
+      offered.flatMap((action, index) =>
+        may[index] === true ? [[action.name, action] as const] : [],
+      ),
+    );
+    const held = await pausedNames(
+      pool,
+      opened.map(({ app }) => app.name),
+    );
+    return {
+      held,
+      apps: opened.map((each) =>
+        shellApp(each, principal, linked, runnable, held, pages.actions),
+      ),
+    };
+  }
+
+  /** The app's `version` in the menu this person would get now; undefined where it has no such app. */
+  async function appVersion(
+    principal: Principal,
+    name: string,
+  ): Promise<string | undefined> {
+    try {
+      const { apps } = await shownApps(
+        principal,
+        await openApps(
+          authorizer,
+          principal,
+          servedApps(pages).filter((app) => app.name === name),
+        ),
+      );
+      return apps[0]?.version;
+    } catch (cause) {
+      throw cause instanceof ServiceError ? cause : unavailable(cause);
+    }
+  }
+
   const readShell = (
     principal: Principal,
     requestId: string = randomUUID(),
@@ -1061,22 +1114,7 @@ export function createPageService({
           options.apps === true && hasSends(principal),
         ]);
         const visible = new Set(listed.filter((_, index) => decisions[index]));
-        // The pages an app may open for this person, no other one named.
-        const linked = await mayOpen(principal)(
-          opened.flatMap(({ app }) => app.links ?? []),
-        );
-        const asked = new Set(opened.flatMap(({ app }) => app.actions ?? []));
-        const offered = pages.actions.filter(({ name }) => asked.has(name));
-        const may = await mayRunEach(authorizer, principal, offered);
-        const runnable = new Map(
-          offered.flatMap((action, index) =>
-            may[index] === true ? [[action.name, action] as const] : [],
-          ),
-        );
-        const held = await pausedNames(
-          pool,
-          opened.map(({ app }) => app.name),
-        );
+        const { held, apps } = await shownApps(principal, opened);
         const datasets = new Set(
           await visibleDatasets(authorizer, catalog, principal),
         );
@@ -1272,11 +1310,7 @@ export function createPageService({
             exports,
             csv,
             ui,
-            ...(opened.length > 0 && {
-              apps: opened.map((each) =>
-                shellApp(each, principal, linked, runnable, held),
-              ),
-            }),
+            ...(apps.length > 0 && { apps }),
             ...(chosen !== undefined && { parts: chosen }),
             ...(sends && { sends: true as const }),
             ...(sends === "everyone" && { sends_everyone: true as const }),
@@ -1296,6 +1330,7 @@ export function createPageService({
 
   return {
     resolvePage,
+    appVersion,
     /** The filters a read of this page must name: one with a default opens on it. */
     neededFiltersOf: (path: string, queryable: ReadonlySet<string>) => {
       const page = byPath.get(path);
@@ -1748,7 +1783,31 @@ export function createPageService({
           );
           // The answer a missing page gets, after the same reads.
           if (!shown) throw notFound("page_not_found");
-          const sections = namedFigures(visible, labels);
+          const sections = namedFigures(
+            mode === "display"
+              ? await heldOpens(
+                  { pool, authorizer, logger },
+                  principal,
+                  servedApps(pages),
+                  visible,
+                )
+              : visible,
+            labels,
+          );
+          const offered = offeredActions(
+            pages.actions,
+            actionDecisions,
+            visibleEntities,
+          );
+          const keysHeld =
+            mode === "display"
+              ? await heldActions(
+                  { pool, authorizer, logger },
+                  principal,
+                  offered,
+                  visible,
+                )
+              : new Set<string>();
           const visibleMetrics = new Set(
             tree?.domains.flatMap((domain) =>
               domain.metrics.map(
@@ -1777,15 +1836,15 @@ export function createPageService({
             ...(principal.page_export && {
               reference_date: principal.page_export.reference_date,
             }),
-            actions: offeredActions(
-              pages.actions,
-              actionDecisions,
-              visibleEntities,
-            ).map((action) => {
+            actions: offered.map((action) => {
               const services = serviceLabels(pages.connections, action.target);
-              return offeredAction
-                .strip()
-                .parse({ ...action, ...(services && { services }) });
+              return offeredAction.strip().parse({
+                ...action,
+                ...(keysHeld.has(action.name) && {
+                  target: { ...action.target, key_held: true },
+                }),
+                ...(services && { services }),
+              });
             }),
             record_types: pages.record_types
               .filter(

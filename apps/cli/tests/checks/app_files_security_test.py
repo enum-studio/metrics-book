@@ -477,7 +477,11 @@ def set_at(*path: str, value: object) -> dict[str, Any]:
                 "products.category",
                 "products.product_sku",
             )
-            for section, name in (("opens", "new_order"), ("views", "timeline"))
+            for section, name in (
+                ("opens", "new_order"),
+                ("views", "timeline"),
+                ("operations", "approve_order"),
+            )
         ),
         (
             set_at("provides", "on_order", "by", value="products.supplier_email"),

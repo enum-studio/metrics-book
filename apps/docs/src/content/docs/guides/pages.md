@@ -769,6 +769,60 @@ It refuses what it cannot prove:
 - `pages.where_is_breakdown`: a column's `where` is on the finer dimension itself, so every other part would be empty.
 - `pages.table_breakdown_unsupported`: `segments`, `actions`, a dimension column or a metric of another dataset than the table's, or a table with no metric column.
 
+## Open an app from a table row
+
+A row's name can open the thing it names in an [app with a backend](/docs/guides/apps-with-a-backend/). The app's file says where, and which column holds the key:
+
+```yaml
+# apps/purchasing.yml
+opens:
+  supplier: {path: "/suppliers/{key}", entity: suppliers.supplier_id, permission: see_orders}
+```
+
+```yaml
+# a page
+- table:
+    rows: suppliers.supplier_id
+    label: supplier_name
+    columns: [purchase_value]
+    open: {app: purchasing, name: supplier}
+```
+
+- The entry has an `entity`, a model's unique key, and the table's `rows` are that key. Its path holds `{key}`. The key is written there as one segment, so it cannot leave the path.
+- Who holds the entry's `permission` gets the link. Everyone else reads the same table without it, and so does everyone while the app is paused.
+- A masked or empty key has no link. A column with a policy tag needs `unmask: [tag]` on the entry, and then each reader's own right decides.
+- A printed page, a PDF and a preview draw no such link.
+- `open` does not go beside `link`, `filter`, `draw` or a list of `rows`, and an HTML report cannot use it. `mb check` refuses each with what would pass.
+
+## Act in an app from a table row
+
+A row can also ask an app to do something, such as approve the order it stands for. The app's file says what the row's key is, and the action goes on the table as any other:
+
+```yaml
+# apps/purchasing.yml
+operations:
+  approve_order:
+    path: /metrics-book/operations/approve_order
+    object: purchase_order
+    permission: edit_orders
+    entity: purchase_orders.order_id
+```
+
+```yaml
+# a page
+- table:
+    rows: purchase_orders.order_id
+    columns: [purchase_value]
+    actions: [approve_order]
+```
+
+- Who holds the operation's `permission` gets the button. It opens the panel every action has, which says where the request goes and asks once more before it sends.
+- The row gives its key and nothing else. The person types the action's fields.
+- The key is checked at every press against the rows the person may see. A column with a policy tag needs `unmask: [tag]` on the operation, and then each reader's own right decides. A row whose key is masked says so in place of the button.
+- While the app is paused, the row says that instead. When the app, or what the person may do in it, has changed since the Page was drawn, nothing is sent and they are told to reload.
+- The app's own server decides for each object, such as refusing an order that is already closed.
+- Only a table whose `rows` are the operation's `entity` offers it, never one with a list of `rows` or `draw`. `mb check` refuses the rest (`pages.app_action`).
+
 ## Narrow the Page from a table row
 
 Give a table `filter:` with the name of a filter of `shell.yml`, and a press on a row's name narrows the whole Page to that row, as choosing it in the filter bar would:
@@ -1023,7 +1077,7 @@ apps:
     links: ["stores/[store]"]
 ```
 
-A table or a `custom` block cannot list an action of an app (`target: {app, operation}`) yet: `mb check` refuses it. The app's own page calls `mb.action`, and `mb actions run` works.
+An HTML app or a `custom` block cannot list an action of an app (`target: {app, operation}`): `mb check` refuses it. [A Page's table](#act-in-an-app-from-a-table-row) offers one from a row, the app's own page calls `mb.action`, and `mb actions run` works.
 
 The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. An action that starts from nothing takes `{fields}` alone. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that sends outside the stack (to a connection, a handler or an app) and every action with `confirm: true`, asks about a delete again in the server's words of what goes, and posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
 

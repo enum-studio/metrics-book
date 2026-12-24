@@ -632,9 +632,59 @@ it("tells the shell the app an action is sent to, so its dialog can name it", ()
       ],
     ]),
     new Map(),
+    [],
   );
   expect(shown.actions).toEqual([
     { name: "approve_order", label: "Approve order", to: "Purchasing" },
     { name: "add_note", label: "Add a note" },
   ]);
+});
+
+it("makes a drawn menu old where an action on the app sends something else", () => {
+  const app = {
+    name: "purchasing",
+    label: "Purchasing",
+    origin: "https://purchasing.example.com",
+    owner: "ops@example.com",
+    contract: "1",
+    screens: {},
+    permissions: {},
+  };
+  const action = (to: string, digest: string, entity?: string) => ({
+    name: "approve_order",
+    label: "Approve order",
+    fields: [],
+    roles: [],
+    ...(entity !== undefined && { entity }),
+    target: {
+      app: to,
+      operation: "approve_order",
+      label: "Purchasing",
+      object: "purchase_order",
+      permission: "edit_orders",
+      roles: ["buyer"],
+      sensitive: false,
+      digest: digest.repeat(64),
+    },
+  });
+  // The person runs none, and the app's file lists none: a table's row may
+  // still carry one, so each counts.
+  const version = (...declared: ReturnType<typeof action>[]) =>
+    shellApp(
+      { app, held: [] },
+      { id: "p-1", attributes: {} } as unknown as Principal,
+      new Set(),
+      new Map(),
+      new Map(),
+      declared,
+    ).version;
+  const drawn = version(action("purchasing", "a"));
+
+  expect(version(action("purchasing", "b"))).not.toBe(drawn);
+  expect(version(action("purchasing", "a", "orders.order_id"))).not.toBe(drawn);
+  expect(version()).not.toBe(drawn);
+  // Another app's action is none of this one's.
+  expect(version(action("purchasing", "a"), action("stockroom", "b"))).toBe(
+    drawn,
+  );
 });

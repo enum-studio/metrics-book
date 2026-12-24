@@ -105,7 +105,10 @@ from metrics_book.semantic_rules.apps import (
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.live_columns import (
     drop_live_sort,
+    live_apps,
     live_problems,
+    open_problems,
+    row_action_problem,
     view_problems,
     written_elsewhere,
 )
@@ -2897,14 +2900,15 @@ def check_pages(
                     + free_path(page_path.rsplit("/", 1)[-1], pages),
                 )
         elsewhere = [] if path == shell_path else written_elsewhere(document.value)
-        live = []
+        live, opening = [], []
         if path != shell_path:
             parameter = page_parameter(page_path, pages)
             entities = {
                 f"{f.owner}.{f.name}" for f in dimensions if f.name == parameter
             }
             live = live_problems(document.value, home, metrics, rows_named, entities)
-        for wrong in (*elsewhere, *live):
+            opening = open_problems(document.value, home, rows_named)
+        for wrong in (*elsewhere, *live, *opening):
             refuse_at(document, *wrong)
         # A from in the wrong place is said once, not as a schema error too.
         problems = (
@@ -3624,16 +3628,22 @@ def check_pages(
                                 "to metric_tree.yml",
                             )
                         if key == "actions" and value in for_apps:
-                            refuse_at(
-                                document,
-                                location,
-                                codes.PAGES_APP_ACTION,
-                                value,
-                                f"{value} is on an app's operation, and a page "
-                                "cannot offer an app's action yet",
-                                f"Remove {value} from actions: the app's own page "
-                                "calls mb.action, and `mb actions run` works",
+                            wrong_place = row_action_problem(
+                                str(value),
+                                for_apps[value],
+                                name,
+                                inputs,
+                                live_apps(home) or {},
+                                rows_named,
                             )
+                            if wrong_place is not None:
+                                refuse_at(
+                                    document,
+                                    location,
+                                    codes.PAGES_APP_ACTION,
+                                    value,
+                                    *wrong_place,
+                                )
                             continue
                         reference(
                             document,

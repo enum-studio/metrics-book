@@ -1,4 +1,5 @@
-# The app whose live columns every_key/tables.yml takes, and whose view words.yml holds.
+# The app whose live columns and screen every_key/tables.yml takes, whose live
+# figure figures.yml takes, and whose view words.yml holds.
 label: Purchasing
 owner: supply@example.com
 contract: trial-1
@@ -7,6 +8,11 @@ permissions:
   see_orders: { label: See purchase orders, roles: [viewer] }
 screens:
   orders: { label: Purchase orders, path: /orders, permission: see_orders }
+opens:
+  order:
+    path: /orders/{key}
+    permission: see_orders
+    entity: fct_orders_base__orders.order_id
 provides:
   on_order:
     path: /metrics-book/provides/on_order
@@ -14,6 +20,11 @@ provides:
     permission: see_orders
     columns:
       units: { type: integer, label: On order, unit: units }
+  open_orders:
+    path: /metrics-book/provides/open_orders
+    permission: see_orders
+    columns:
+      orders: { type: integer, label: Open orders, unit: orders }
 # The view every_key/words.yml holds as a block.
 views:
   order_timeline:

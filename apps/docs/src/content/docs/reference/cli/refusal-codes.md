@@ -52,6 +52,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
 | `actions.outcome_unknown` | current |
+| `actions.key_held` | current |
 | `actions.outside_within` | current |
 | `actions.paused` | current |
 | `actions.refused` | current |
@@ -71,6 +72,9 @@ and add a line under Changes. Do not delete the row.
 | `apps.name_taken` | current |
 | `apps.not_answering` | current |
 | `apps.not_found` | current |
+| `apps.open_conflict` | current |
+| `apps.open_entity` | current |
+| `apps.open_key` | current |
 | `apps.not_https` | current |
 | `apps.open_not_entity_key` | current |
 | `apps.origin_invalid` | current |
@@ -96,6 +100,7 @@ and add a line under Changes. Do not delete the row.
 | `apps.unknown_column` | current |
 | `apps.unknown_dimension` | current |
 | `apps.unknown_metric` | current |
+| `apps.unknown_open` | current |
 | `apps.unknown_page` | current |
 | `apps.unknown_permission` | current |
 | `apps.unknown_policy` | current |
@@ -181,6 +186,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.about_repeated` | current |
 | `pages.about_too_many` | current |
 | `pages.app_action` | current |
+| `pages.app_open` | current |
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
@@ -1430,6 +1436,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `actions.key_held` added: the key of a governed row may not leave for an app,
+  since its column has a policy tag that the operation does not unmask or that the person
+  sees masked. `pages.app_action` now refuses an action on an app's operation only where the
+  block is no table, or its rows are not the operation's `entity`. `mb build` refuses it too.
+- 2026-12-24: `apps.unknown_open`, `apps.open_entity`, `apps.open_key` and
+  `apps.open_conflict` added for a table's `open`, which opens an entry of an app's `opens`
+  by the row's key. `pages.app_open` added: an HTML report cannot open one.
 - 2026-12-24: `actions.unknown_app`, `actions.app_unlisted` and `actions.secret_undeclared`
   added for an action on an app's operation: the app must be one of the project's, its file
   must list the action, and `secrets.yml` must name its signing key. `pages.app_action`

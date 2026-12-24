@@ -9,20 +9,19 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 
 ## What works in this version
 
-| Works now | Checked, but not run yet |
-|---|---|
-| The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
-| A token that says who the person is, what they may do and the `attributes` you list | Opening the app from a page (`opens`) |
-| Governed numbers under `reads`, for the app's page and its server | |
-| [What waits for people](#tell-people-what-waits) (`work`): under Waiting for you on the inbox page and as a number beside the app's entry | |
-| The record types under `records` | |
-| Tables the app gives back (`feeds`), loaded each hour into `raw_<app>`, and [the models and dataset](#make-metrics-of-a-feed) of each | |
-| Opening the pages under `links`, for a person who may see them | |
-| [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`) | |
-| [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`) | |
-| Pausing the app for everyone at once, without a deployment: **Apps** in Access, or `mb access pause app purchasing` | |
+- The app's screens in the sidebar and on the home
+- An action that writes to the app (`operations`, `actions`), from its own page, with `mb actions run` or [from a table's row](/docs/guides/pages/#act-in-an-app-from-a-table-row)
+- A token that says who the person is, what they may do and the `attributes` you list
+- Governed numbers under `reads`, for the app's page and its server
+- [What waits for people](#tell-people-what-waits) (`work`): under Waiting for you on the inbox page and as a number beside the app's entry
+- The record types under `records`
+- Tables the app gives back (`feeds`), loaded each hour into `raw_<app>`, and [the models and dataset](#make-metrics-of-a-feed) of each
+- Opening the pages under `links`, for a person who may see them
+- [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`)
+- [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`)
+- [A table's row that opens the app](/docs/guides/pages/#open-an-app-from-a-table-row) (`opens`)
+- Pausing the app for everyone at once, without a deployment: **Apps** in Access, or `mb access pause app purchasing`
 
-`mb apps show` marks the second column.
 
 ## Start from a working app
 
@@ -74,7 +73,7 @@ When somebody gains a sensitive permission, by an assignment, a team's group, a 
 
 A person who holds none of an app's permissions cannot open it. [Access policies](/docs/guides/access-policies/) decide this in Cerbos, with the policies `app.yaml`, `app_permission.yaml` and `app_service.yaml`.
 
-Roles are not always fine enough, such as when only one desk may approve. Give the permission a policy of your own with `policy: own_desk`, in `access/policies/actions/own_desk.yaml`. It is asked on top of the roles, so it can only narrow who holds the permission. It reads the person, the values assigned to them and the app, and nothing of the app's rows. `mb access policies new own_desk` writes a start, and `mb check` asks for a test that allows and one that refuses. While the file is missing, nobody holds the permission. `mb help apps` shows the file.
+Roles are not always fine enough, such as when only one desk may approve. Give the permission a policy of your own with `policy: own_desk`, in `access/policies/actions/own_desk.yaml`. It is asked on top of the roles, so it can only narrow who holds the permission. It reads the person, the values assigned to them and the app. Your app's backend decides for each object, such as whether this buyer may approve this order. `mb access policies new own_desk` writes a start, and `mb check` asks for a test that allows and one that refuses. While the file is missing, nobody holds the permission. `mb help apps` shows the file.
 
 ## Show it in the sidebar
 
@@ -550,7 +549,7 @@ mb apps list
 mb apps show purchasing
 ```
 
-`mb apps show` lists each permission with its roles, then each part of the file. It marks what this version does not run yet.
+`mb apps show` lists each permission with its roles, then each part of the file.
 
 ## Add it to an existing project
 

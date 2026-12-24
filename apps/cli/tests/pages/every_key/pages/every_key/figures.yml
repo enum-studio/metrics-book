@@ -34,6 +34,11 @@ sections:
           period: false
           metrics: [latest_number_of_units_on_hand]
           ignores: { latest_number_of_units_on_hand: [channel, delivery] }
+      # A figure an app's own server answers, after the block's own.
+      - kpi_tiles:
+          metrics:
+            - number_of_orders
+            - { from: purchasing.open_orders, column: orders }
       - trend:
           class: quiet
           hint: The hint of a trend.
