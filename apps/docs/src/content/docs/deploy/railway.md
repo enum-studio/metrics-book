@@ -99,6 +99,7 @@ Ignore mappings for absent services. Supply remaining project and sign-in secret
 Use `<service>.railway.internal` for private discovery.
 Set api's `ANFRA_URL=http://anfra.railway.internal:7878`, `CERBOS_URL=http://cerbos.railway.internal:3592`, `PUBLIC_BASE_URL` and a verified narrow `TRUSTED_PROXIES` range for Railway's proxy.
 Select api's public domain with target port 3000; configure production sign-in for that origin.
+`APP_ORIGINS` and `CONNECTION_ORIGINS` give this deployment its own origins for the apps and connections of the project, such as staging ones. Unset, the files' origins are used. Set each on both `api` and `jobs` with the same value. Once set, `CONNECTION_ORIGINS` names every connection, and a staging deployment holds its own secrets, since a signed token keeps its audience.
 Keep `/project` as `PROJECT_ROOT` in the project images.
 anfra compiles with its Rust engine, which anfra's team confirmed on 16 December 2026 is safe to use. To go back to the older one, set `ANFRA_NODE_ENV_ANFRA_AML_ENGINE=ts` on anfra, wait until it is healthy, then set `ANFRA_AML_ENGINE=ts` on api. Set both, in that order: otherwise api can keep serving answers the Rust engine made.
 Expect startup to refuse missing credentials or invalid proxy trust; never bypass this with development sign-in.

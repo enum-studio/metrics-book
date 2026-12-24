@@ -778,7 +778,9 @@ def test_a_role_that_reads_like_a_used_one_warns_and_a_new_one_passes(
     "app",
     [
         set_at("permissions", "see_orders", "roles", value="viewer"),
-        set_at("permissions", "see_orders", "policy", value="own"),
+        # Not a file's name: every action shares the one, a suite has the other.
+        set_at("permissions", "see_orders", "policy", value="default"),
+        set_at("permissions", "see_orders", "policy", value="own_test"),
         set_at("permissions", value={}),
         set_at("screens", value={}),
         set_at("surprise", value=1),

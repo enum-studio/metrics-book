@@ -17,23 +17,34 @@ const LOCAL_ORIGIN =
 /** Only a string that reads as exactly this origin: nothing after the port. */
 const exact = (value: string) => URL.parse(value)?.origin === value;
 
-/** APP_ORIGINS as a map, or the entry that cannot be read as name=origin. */
-function readOverrides(
+/** https on a public host, the default port and nothing after it. */
+export const publicOrigin = (origin: string) =>
+  exact(origin) && PUBLIC_ORIGIN.test(origin) && !PRIVATE_HOST.test(origin);
+
+const MAX_BYTES = 8192;
+/** Only space and tab: any other whitespace, or a BOM, is refused. */
+const trimmed = (value: string) => value.replace(/^[ \t]+|[ \t]+$/gu, "");
+
+/** A variable's name=origin entries, or the entry that cannot be read. */
+export function readOverrides(
   value: string,
   known: ReadonlySet<string>,
+  words: { variable: string; unknown: string; example: string },
 ): Map<string, string> {
   const overrides = new Map<string, string>();
-  if (value.trim() === "") return overrides;
+  if (Buffer.byteLength(value) > MAX_BYTES)
+    throw new Error(`${words.variable}: is over 8 KiB`);
+  if (trimmed(value) === "") return overrides;
   for (const [index, entry] of value.split(",").entries()) {
     // Never the entry itself: a pasted address can hold a password.
-    const at = `APP_ORIGINS: entry ${String(index + 1)}`;
-    const [, name, origin] = /^([a-z0-9_]+)=(\S+)$/u.exec(entry.trim()) ?? [];
+    const at = `${words.variable}: entry ${String(index + 1)}`;
+    const [, name, origin] =
+      /^([a-z0-9_]+)=([!-~]+)$/u.exec(trimmed(entry)) ?? [];
     if (name === undefined || origin === undefined)
       throw new Error(
-        `${at} must be name=origin, such as purchasing=https://purchasing.staging.example.com, with a comma between two`,
+        `${at} must be name=origin, such as ${words.example}, with a comma between two`,
       );
-    if (!known.has(name))
-      throw new Error(`${at} names an app that apps/ does not declare`);
+    if (!known.has(name)) throw new Error(`${at} ${words.unknown}`);
     if (overrides.has(name))
       throw new Error(`${at} names ${name} a second time`);
     overrides.set(name, origin);
@@ -55,7 +66,15 @@ export function deployedApps(
   publicBaseUrl: URL,
   frontends: Iterable<AppDeclaration>,
 ): ProjectApp[] {
-  const overrides = readOverrides(value, new Set(apps.map(({ name }) => name)));
+  const overrides = readOverrides(
+    value,
+    new Set(apps.map(({ name }) => name)),
+    {
+      variable: "APP_ORIGINS",
+      unknown: "names an app that apps/ does not declare",
+      example: "purchasing=https://purchasing.staging.example.com",
+    },
+  );
   const taken = new Map<string, string>();
   for (const { name, origins = [], redirect_uris } of frontends)
     for (const url of [...origins, ...redirect_uris]) {
@@ -75,8 +94,7 @@ export function deployedApps(
         `${at} is on this stack's own host, PUBLIC_BASE_URL: a browser sends the sign-in cookie to every port of a host, so an app needs another host name`,
       );
     const local = LOCAL_ORIGIN.test(origin) && isLoopback(publicBaseUrl);
-    const open = PUBLIC_ORIGIN.test(origin) && !PRIVATE_HOST.test(origin);
-    if (!exact(origin) || !(open || local))
+    if (!(publicOrigin(origin) || (local && exact(origin))))
       throw new Error(
         `${at} must be https and a public host name on the default port, with nothing after it; http://<name>.localhost:<port> is for a stack whose PUBLIC_BASE_URL is loopback`,
       );

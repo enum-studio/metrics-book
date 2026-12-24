@@ -294,7 +294,9 @@ def _action(root: Path, name: str) -> tuple[WriteDefinition, DeclaredAction]:
             "mb check asks who may run it.",
         )
     try:
-        return found[name], load_declared_action(root, name)
+        # A file test reads connections as the files have them.
+        declared = load_declared_action(root, name)
+        return found[name], replace(declared, connection_environ={})
     except (ValueError, ProjectError) as error:
         raise _invalid(
             where,

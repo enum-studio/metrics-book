@@ -9,7 +9,12 @@ import {
 } from "../access/page-catalog.js";
 import { CLI_CLIENT_ID } from "../auth/client-ids.js";
 import { describeError } from "../auth/database-errors.js";
-import { readDatabaseUrl, readProjectRoot } from "../config.js";
+import {
+  readConnectionOrigins,
+  readDatabaseUrl,
+  readProjectRoot,
+} from "../config.js";
+import { deployedConnections } from "../access/connection-origins.js";
 import { createLogger, type Logger } from "../log.js";
 import { loadAnonymous } from "../access/anonymous.js";
 import {
@@ -264,7 +269,16 @@ if (import.meta.main) {
   await migrateDatabase(url);
   await removeUnusedClients(url, createLogger("info"));
   const root = readProjectRoot(process.env);
-  const catalog = loadPageCatalog(root);
+  const files = loadPageCatalog(root);
+  // A queued send is bound to the origins in use (services/action-send.ts), and the
+  // database cancels deliveries by these bindings.
+  const catalog = {
+    ...files,
+    connections: deployedConnections(
+      files.connections,
+      readConnectionOrigins(process.env),
+    ),
+  };
   // From here on the take asks the database, so a deploy with anonymous access off, or
   // without `guests: true`, ends the sends of guests that still wait.
   const open = loadAnonymous(root, process.env.ALLOW_ANONYMOUS_ACCESS) !== null;

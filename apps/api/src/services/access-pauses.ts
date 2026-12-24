@@ -1,10 +1,7 @@
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
-import type {
-  CatalogAction,
-  PageCatalog,
-  ProjectApp,
-} from "../access/page-catalog.js";
+import type { DeployedConnection } from "../access/connection-origins.js";
+import type { CatalogAction, ProjectApp } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { createPersonAccess } from "./access-management.js";
 import type { KnownRole } from "./access-roles.js";
@@ -86,7 +83,7 @@ export const pausableAppResult = pausableResult
   .meta({ id: "PausableApp" });
 export const pausableConnectionResult = pausableResult
   .extend({
-    /** The host of the origin in its file, as deployed. */
+    /** The host this deployment sends to: CONNECTION_ORIGINS, else the file's. */
     host: z.string(),
     /** The labels of the actions that go through it, sorted. */
     actions: z.array(z.string()),
@@ -108,7 +105,7 @@ export const pausesResult = z
 /** What the project's files declare: what a person can pause, and what goes through it. */
 export type Pausables = {
   apps: readonly ProjectApp[];
-  connections: PageCatalog["connections"];
+  connections: DeployedConnection[];
   actions: readonly Pick<CatalogAction, "name" | "label" | "target">[];
   /** Every role the workspace knows (createAccessRoles). */
   roles: () => Promise<readonly KnownRole[]>;
@@ -137,10 +134,10 @@ export function createPauses(
     actions.filter((action) => actionConnections(action).includes(name));
   const listed = {
     app: apps.map(({ name, label }) => ({ name, label })),
-    connection: connections.map(({ name, origin }) => ({
+    connection: connections.map(({ name, origin, deployed_origin }) => ({
       name,
       label: serviceName(connections, name),
-      host: new URL(origin).host,
+      host: new URL(deployed_origin ?? origin).host,
       actions: through(name)
         .map(({ label }) => label)
         .sort((a, b) => a.localeCompare(b)),

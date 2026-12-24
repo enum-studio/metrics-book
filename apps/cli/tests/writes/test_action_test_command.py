@@ -81,6 +81,19 @@ def test_a_handler_passes_and_shows_every_call(declared: Path) -> None:
     assert '"result": {"task": "t1", "price": "1.1"}' in text
 
 
+@pytest.mark.parametrize("value", ["crm=https://crm.staging.example.com", "nonsense"])
+def test_a_set_connection_origins_is_not_read(
+    declared: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    handler_action(declared, BODY, result=RESULT)
+    test_file(declared, **CASE)
+    monkeypatch.delenv("CONNECTION_ORIGINS", raising=False)
+    unset = ran(declared)
+    monkeypatch.setenv("CONNECTION_ORIGINS", value)
+    assert ran(declared) == unset
+    assert unset[0] == 0
+
+
 @pytest.mark.parametrize(
     "case,field",
     [
@@ -185,8 +198,37 @@ def test_what_is_missing_is_named(declared: Path) -> None:
     assert refused(ran(declared, "log_follow_up")[1])[0][0] == "actions.test_invalid"
 
 
-def test_the_handler_in_the_help_is_one(repo_root: Path) -> None:
+# What the action's file beside each handler in the help says: its connection and
+# operations, its steps, and the waits it allows.
+IN_THE_HELP: dict[
+    str, tuple[str, tuple[str, ...], tuple[str, ...], tuple[int, int] | None]
+] = {
+    "add_product": ("shop", ("find_product", "create_product"), (), None),
+    "shipping_label": (
+        "carrier",
+        ("create_label", "job"),
+        ("Ask for the label", "Wait for the label"),
+        (10, 899),
+    ),
+    "launch_product": (
+        "shop",
+        ("create_product", "add_pictures", "publish"),
+        ("Create the product", "Add the pictures", "Publish"),
+        None,
+    ),
+    "list_product": ("shop", ("update_product",), (), None),
+}
+
+
+def test_every_handler_in_the_help_is_one() -> None:
     text = (Path(help_topics.__file__).parent / "actions.md").read_text()
-    [shown] = re.findall(r"```python\n(.*?)```", text, re.DOTALL)
-    uses = (("shop", "find_product"), ("shop", "create_product"))
-    assert handler_problems(Handler("add_product", shown), ("shop",), uses) == []
+    shown = re.findall(r"```python\n# handlers/(\w+)\.py\n(.*?)```", text, re.DOTALL)
+    assert text.count("```python\n") == len(shown)
+    assert {name for name, _ in shown} == set(IN_THE_HELP)
+    for name, source in shown:
+        connection, operations, steps, pauses = IN_THE_HELP[name]
+        uses = tuple((connection, operation) for operation in operations)
+        found = handler_problems(
+            Handler(name, source), (connection,), uses, steps, pauses
+        )
+        assert found == [], name

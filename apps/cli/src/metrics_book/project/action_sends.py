@@ -20,7 +20,12 @@ from metrics_book.project.action_kinds import (
 )
 from metrics_book.project.app_operations import BODY_BYTES, AppOperation
 from metrics_book.project.apps import bare_origin
-from metrics_book.project.connection_operations import ConnectionOperation, Verdict
+from metrics_book.project.connection_operations import (
+    ConnectionOperation,
+    Verdict,
+    connection_origins_in_use,
+)
+from metrics_book.project.connection_origins import bound_digest
 
 # What the id of a guest of an open demo begins with (apps/api/src/auth/app-token.ts).
 GUEST_PREFIX: Final = "guest:"
@@ -78,6 +83,13 @@ def bind(
                 declared.handler.name,
             )
             digest = declared.digest
+        # An app's send is bound to its app alone.
+        if declared.app is None and digest is not None:
+            digest = bound_digest(
+                digest,
+                declared.connections,
+                connection_origins_in_use(root, declared.connection_environ),
+            )
     except ActionCallRefusedError:
         allowed = False
     except (ValueError, OSError, ProjectError):

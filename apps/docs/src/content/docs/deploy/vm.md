@@ -195,6 +195,8 @@ Set `TRUSTED_PROXIES` to the actual proxy peer IP or narrow CIDR seen by the api
 Export `TRUSTED_PROXIES` in the same launcher before starting api.
 Never trust `0.0.0.0/0` or `::/0`.
 Production api startup refuses an empty or invalid `TRUSTED_PROXIES`.
+`APP_ORIGINS` and `CONNECTION_ORIGINS` give this deployment its own origins for the apps and connections of the project, such as staging ones. Unset, the files' origins are used. Set each on both `api` and `jobs` with the same value. Once set, `CONNECTION_ORIGINS` names every connection, and a staging deployment holds its own secrets, since a signed token keeps its audience.
+Export them in the same launcher before starting api and jobs.
 If client-address checks see the proxy instead of the client, verify the peer and forwarded headers before granting access.
 
 ## 6. <span id="step-6"></span> Operator: Start the stack and run the first data chain

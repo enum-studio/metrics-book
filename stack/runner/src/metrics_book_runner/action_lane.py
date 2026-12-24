@@ -60,9 +60,12 @@ _MARGIN_SECONDS = 3
 # leaves. A release lasts 30 seconds and a turn can take minutes, so without this the
 # older one would find each release run out.
 _ANSWER_SECONDS = 3.0
-# Where this stack and its apps are. Neither is a secret, and only a send to an app is
-# given them: they are in what it signs.
-DEPLOYMENT = ("PUBLIC_BASE_URL", "APP_ORIGINS")
+# The request to the child: two variables of at most 8 KiB each, and little else.
+_REQUEST_BYTES = 32_768
+# Where this stack, its apps and its connections are. None is a secret. A send to an
+# app is given them all, the first two being in what it signs; any other send is given
+# CONNECTION_ORIGINS alone, where this deployment sets it.
+DEPLOYMENT = ("PUBLIC_BASE_URL", "APP_ORIGINS", "CONNECTION_ORIGINS")
 
 
 def next_pending(connection: Connection) -> tuple[str, str] | None:
@@ -449,8 +452,8 @@ def main() -> None:
         if name == "SYNC_GRANT_DATABASE_URL" or name.startswith("CONNECTION__")
     }
     try:
-        raw = sys.stdin.buffer.read(16385)
-        if len(raw) > 16384:
+        raw = sys.stdin.buffer.read(_REQUEST_BYTES + 1)
+        if len(raw) > _REQUEST_BYTES:
             raise ValueError("action_request_bound")
         request = json.loads(raw)
         if not isinstance(request, dict):

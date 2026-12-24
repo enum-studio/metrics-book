@@ -137,6 +137,8 @@ ACTIONS = (
             "PUBLIC_BASE_URL",
             # Where this deployment runs each app, whose operations an action sends to.
             "APP_ORIGINS",
+            # Where this deployment sends for each connection.
+            "CONNECTION_ORIGINS",
             "VICTORIAMETRICS_URL",
         }
     )
