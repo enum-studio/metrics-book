@@ -587,7 +587,7 @@ it.each([
   expect(onFailure).toHaveBeenCalledWith(what);
 });
 
-it("stops the app when a read is refused for its pause, and for nothing else", async () => {
+it("stops the app when a read is refused for its pause or as gone, and for nothing else", async () => {
   const refuse = (code: string) =>
     vi
       .spyOn(api, "POST")
@@ -604,6 +604,32 @@ it("stops the app when a read is refused for its pause, and for nothing else", a
     refused("apps.paused"),
   );
   expect(paused.gate.stop).toHaveBeenCalledWith("paused");
+  const gone = calls();
+  refuse("app_not_found");
+  await expect(gone.run("read", { read: "stock" })).rejects.toEqual(
+    refused("app_not_found"),
+  );
+  expect(gone.gate.stop).toHaveBeenCalledWith("gone");
+});
+
+it("takes a view that left the app's file as changed, not as the app gone", async () => {
+  vi.spyOn(api, "POST").mockRejectedValue(
+    new ApiError(404, "app_part_not_found", "There is no such view."),
+  );
+  const onFailure = vi.fn();
+  const call = tokenCall({
+    name: "purchasing",
+    person: "p-1",
+    origin: "https://purchasing.example.com",
+    visit: "v-1",
+    part: "order_timeline",
+    onPermissions: () => undefined,
+    onFailure,
+  });
+  await expect(call(undefined, signal)).rejects.toEqual(
+    refused("app_part_not_found"),
+  );
+  expect(onFailure).toHaveBeenCalledExactlyOnceWith("changed");
 });
 
 it("leaves an emoji whole, and writes out its marks anywhere else", () => {

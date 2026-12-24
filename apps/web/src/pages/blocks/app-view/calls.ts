@@ -75,8 +75,8 @@ export function viewCalls({
     // The view is told of its own permission alone, and that does not change.
     onPermissions: () => undefined,
     onFailure: (failure) => {
-      if (failure === "paused") gate.stop("paused");
-      else onStale();
+      if (failure === "changed") onStale();
+      else gate.stop(failure);
     },
   });
   const { open, notice, token } = appCalls({

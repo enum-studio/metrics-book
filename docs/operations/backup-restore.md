@@ -474,6 +474,28 @@ DO $$ BEGIN
     RESET ROLE;
   END IF;
 END $$;
+DO $$ BEGIN
+  -- Migration 0165 creates the tables and their access_owner functions together.
+  IF pg_catalog.to_regclass('public.sensitive_role') IS NOT NULL THEN
+    SET LOCAL ROLE access_owner;
+    REVOKE ALL ON FUNCTION public.access_apply_change(text,text,text,text,uuid,jsonb),
+      public.access_other_admins(text), public.access_change_people(jsonb),
+      public.access_standing(text[],text), public.access_change_before(text,jsonb),
+      public.access_sensitive_gained(text,jsonb,jsonb,jsonb),
+      public.access_sensitive_settle(text[],text,text,text,text,text,uuid),
+      public.access_sensitive_set(jsonb,boolean),
+      public.access_sensitive_change(jsonb,text,text,text,text,uuid,jsonb,jsonb),
+      public.access_apply_answered(text,text,text,text,uuid,jsonb,jsonb),
+      public.access_change_standing(text,text,text,text,uuid,jsonb),
+      public.access_change_preview(text,text,text,text,uuid,jsonb,jsonb,jsonb),
+      public.access_sensitive_follow() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.access_other_admins(text), public.access_sensitive_set(jsonb,boolean),
+      public.access_apply_answered(text,text,text,text,uuid,jsonb,jsonb),
+      public.access_change_standing(text,text,text,text,uuid,jsonb),
+      public.access_change_preview(text,text,text,text,uuid,jsonb,jsonb,jsonb) TO api_rw;
+    RESET ROLE;
+  END IF;
+END $$;
 SET ROLE sync_owner;
 REVOKE ALL ON FUNCTION public.sync_verify(boolean,text,text,text,text,text,integer),
   public.sync_admit(text,uuid,uuid,text,integer,text,integer,integer,integer,integer,uuid),
@@ -800,7 +822,10 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    password and sign in. Once signed in, the admin issues
    `mb access password-link ADDRESS --url "$RECOVERY_URL" --json` for every
    other password person and hands each link over: every password person needs
-   a new link after a restore. List connections with
+   a new link after a restore. Until another administrator has set a password
+   again, they do not count as "another administrator": an administrator can then
+   give a `sensitive` permission of an app to themselves. It is recorded, and the
+   app's owner is told. List connections with
    `mb connections list --url "$RECOVERY_URL" --json`, then revoke each old
    connection/consent using `mb connections revoke "$CONNECTION_ID" --url
 "$RECOVERY_URL" --json`. For every declared service account, revoke each old

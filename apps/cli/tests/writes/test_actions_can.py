@@ -23,6 +23,7 @@ from metrics_book.dev.images import base_images
 from metrics_book.init.compose import project_compose
 from metrics_book.project.action_questions import (
     Asker,
+    permission_question,
     run_question,
     submit_question,
 )
@@ -113,6 +114,7 @@ def test_it_asks_the_questions_the_api_asks(case: dict[str, Any]) -> None:
         by["asked_via"],
     )
     assert run_question(case["action"], asker) == case["run"]
+    assert permission_question(case["action"], asker) == case.get("narrowed")
     asked = submit_question(
         case["action"],
         case["does"],

@@ -15004,6 +15004,17 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **Who decides.** Cerbos: `open` on the `app` and `hold` on each `app_permission`, on
   each token. A person who holds no permission may not open the app. Cerbos or the audit
   log failing gives 503 and no token.
+- **A permission's own policy.** `policy:` under a permission names a file in
+  `access/policies/actions/`. `decideApps` asks it `submit` beside `hold`, and holds the
+  permission only when both say yes. So the file narrows and never widens, also when it
+  allows everyone or when a principal policy answers `submit`. A missing file, a missing
+  value or a condition that errors refuses. The token, the shell, frames, reads, live
+  parts, work, the people list, messages and the Access tab all decide through that one
+  function. An action on the app's operation asks the same two questions (`runResources` in
+  `access/action-runs.ts`), and the digest of its send holds the policy's name. Every role of a
+  sensitive permission is guarded, whoever the policy lets in now. The file is reviewed with `access/`, `mb check` holds it to what Cerbos is
+  told and asks for a test of both answers, and it refuses a principal policy that could
+  answer `submit` in its place.
 - **How often.** A person's apps get 120 tokens a minute together
   (`MB_APP_TOKENS_PER_MINUTE`), counted before Cerbos is asked. The first refusal of a
   minute is recorded and the rest are not.
@@ -15240,6 +15251,7 @@ stack alone. The sender still refuses every address that is not public.
   suspended person and a lost role or value end the send with the same reasons, and an
   action with a `policy:` waits for the api's release. What is signed and what the answer
   means come from the sender's own functions (`metrics_book/project/action_sends.py`).
+  An answer that ends before its headers have ended is no answer, as it is for the sender.
 - **Once.** The take is committed before the POST. A run that breaks off after it ends as
   "nobody can tell", at once or by `action_send_recover` in the next run, and is never sent
   again.
@@ -15265,7 +15277,8 @@ stack is held to the sender's startup checks.
 Proof: `services/app-actions_security_test.ts`, `access/page-catalog.test.ts`,
 `app_action_security_test.py`, `test_apps_try_security.py` and
 `apps_try_queued_security_test.py` (CLI), `app_action_lane_security_test.py`,
-`app_local_delivery_security_test.py` and `sync_dev_sender_security_test.py` (runner).
+`app_local_delivery_security_test.py` and `sync_dev_sender_security_test.py` (runner), and one
+press on a running development stack in `stack/e2e/test_app_press.py`.
 
 ### The feeds an app gives back
 
@@ -15503,9 +15516,14 @@ Residual risks:
   seconds (`APP_TOKEN_SECONDS`), and for up to 30 more where the app allows that much clock
   leeway. What the app does with its own sessions is its own.
 - A page open at the pause. The shell takes the frame away when a token or a read is refused
-  with `apps.paused`, and reads the menu before it answers `records`, `open` or `action`, for an
+  with `apps.paused`, says that what was not saved in it is lost, and reads the menu before it answers `records`, `open` or `action`, for an
   action again after the person confirms. So nothing of the project is read, opened or sent
-  through the shell after the pause. Calls that do not read the menu (`sent`, `can`, `title`,
+  through the shell after the pause. Once the api or the menu has said paused or gone, the tab
+  draws no frame of the app, its own page or a view, until it has read the menu again, so a
+  failed read leaves it closed. "Gone" is the answer `app_not_found`; a refusal about one view
+  (`app_part_not_found`, `403`) reads the page again. A reload forgets what the tab heard: it
+  may draw a frame from the menu it kept until the new menu answers, and the api signs nothing
+  for it. Calls that do not read the menu (`sent`, `can`, `title`,
   `path`, `notice`, `unsaved`) are answered until the shell learns of it, `sent` with where the
   person's own send stands. A page that makes no call which tells the shell can stay on screen
   until the tab reads its menu again. It can talk to its own backend on Metrics Book's word for
@@ -15516,6 +15534,52 @@ Residual risks:
   database. Revoke the secret at the service as well.
 - A pause does not take away what the app's service account may query as an account. Revoke its
   key for that.
+
+### Gaining a sensitive permission of an app
+
+An administrator can change anyone's access, their own as well. A permission marked `sensitive`
+holds what they have no reason to see, so gaining one is never silent, and nobody gives one to
+themselves while another administrator could (`access-sensitive.ts` and `app-rights.ts` in
+`apps/api/src/services`, migration `0165_sensitive_permissions.sql`).
+
+- **Who decides.** Postgres, in the transaction of the change. `access_apply` compares what each person
+  the change touches held and holds. A deferred trigger does the same for each other write to
+  an assignment or to what a sign-in proved, so an invitation or a rule met later is caught.
+  The refusal rolls the change back and is in the audit.
+- **What it trusts.** The api says which roles give the permission, from Cerbos. A taken-over api could
+  say nothing, as it could skip Cerbos. It cannot write the audit row, the notice or the tables:
+  `access_owner`'s functions do. It can no longer call the change without the rule, since
+  `access_apply_change` is granted to nobody. What the maker of a change holds before and after it is
+  the api's word as well, from Cerbos. The database takes it only for exactly the roles and values it
+  finds itself, and refuses every possible gain without it.
+- **What leaves.** Nothing. The owner of the app reads names in their own inbox, never an address. The
+  refusal and the preview name administrators and people to an administrator alone, who can list them.
+- **The preview** needs what a change needs in Cerbos and in the database, and no `access:write`,
+  because it changes nothing: the database takes the change back before it answers.
+- **A rollback** of the migration refuses while a permission is guarded, and a restore keeps both
+  tables.
+
+Residual risks:
+
+- An administrator can suspend the others and then give it to themselves, or be added to a group that
+  a rule names. Both are recorded and told, and neither is refused.
+- The owner is told, not asked. An owner without an account is not told, which the change's answer
+  and the audit say.
+- With password sign-in an administrator can issue a password link for another administrator, open it
+  and set the password, and then act as them. The owner and the audit are then told the wrong
+  name for the change. The link itself is in the audit under the name of who issued it, and the other
+  administrator's own password stops working.
+- Where a project's rules can suppress a role's permission (a `policy:` that reads an assigned
+  value, or a deny rule on a role), an administrator can build that exception: hold everyone
+  back with a rule, give themselves and another administrator the role, then revoke the rule.
+  Every step is audited and the owner is told of the gain. The shipped policies alone have no
+  such rule.
+- A change that only takes away passes where every other administrator would gain a sensitive
+  permission by it too. It is recorded and told.
+- Which roles give a permission is read, not proven. What the reading misses is in
+  `docs/decisions/apps.md`.
+
+Tests: `services/access-sensitive_security_test.ts` and `db/sensitive-migration.test.ts`.
 
 ## Page layouts, 23 December 2026
 

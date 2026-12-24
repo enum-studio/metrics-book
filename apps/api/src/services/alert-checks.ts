@@ -25,6 +25,7 @@ import { rankGroups, type AlertGroup } from "./alerts-arithmetic.js";
 import { auditedRead } from "./audited-read.js";
 import { personalAlertRows } from "./personal-alert-rows.js";
 import type { MetricOwners } from "./metric-owners.js";
+import { ownName } from "./pauses.js";
 import { RUN_STATUS } from "./models-state.js";
 import {
   notFound,
@@ -183,6 +184,68 @@ export const deliveryNotificationShape = z.object({
   read_at: z.string().nullable(),
 });
 /**
+ * Told to the owner of an app: people gained a permission of it that its file marks
+ * `sensitive`. Names as they are now, and never an address (access-sensitive.ts).
+ */
+export const accessNotificationShape = z.object({
+  kind: z.literal("access"),
+  id: z.uuid(),
+  app: z.string(),
+  app_label: z.string(),
+  permission: z.string(),
+  permission_label: z.string(),
+  /** Who gained it, at most 20 names. Null is somebody without a name here. */
+  people: z.array(z.string().nullable()),
+  /** How many gained it at once. */
+  count: z.number().int(),
+  /** Who made the change, or null where nobody did or they have no name here. */
+  by: z.string().nullable(),
+  /** An administrator's change, a sign-in that met a rule, or a deployed file or policy. */
+  cause: z.enum(["change", "sign_in", "reading"]),
+  /** What happened, in one sentence. */
+  message: z.string(),
+  created_at: z.string(),
+  read_at: z.string().nullable(),
+});
+const storedGain = accessNotificationShape
+  .pick({
+    app: true,
+    app_label: true,
+    permission: true,
+    permission_label: true,
+    count: true,
+    cause: true,
+  })
+  .extend({ people: z.array(z.string()), by: z.string().nullable() });
+function gainMessage(told: {
+  people: readonly (string | null)[];
+  count: number;
+  app_label: string;
+  permission_label: string;
+  by: string | null;
+  cause: z.infer<typeof storedGain>["cause"];
+}) {
+  const named = told.people.flatMap((name) => name ?? []).slice(0, 3);
+  const others = told.count - named.length;
+  const who =
+    named.length === 0
+      ? `${String(told.count)} ${told.count === 1 ? "person" : "people"}`
+      : [
+          ...named,
+          ...(others > 0
+            ? [`${String(others)} ${others === 1 ? "other" : "others"}`]
+            : []),
+        ]
+          .join(", ")
+          .replace(/, ([^,]*)$/u, " and $1");
+  const how = {
+    change: `${told.by ?? "An administrator"} changed their access.`,
+    sign_in: "They signed in, and a rule or an invitation gives it.",
+    reading: "The project's files and policies give it.",
+  }[told.cause];
+  return `${who} can now do this in ${told.app_label}: ${told.permission_label}. ${how}`;
+}
+/**
  * One entry of the inbox: the rows of one alert rule, period, metric and
  * severity on this page, or a single row that is not an alert. A rule and period of null mean the
  * entry is that one row.
@@ -211,6 +274,7 @@ export const inboxAnswer = z.object({
       notificationShape,
       questionNotificationShape,
       deliveryNotificationShape,
+      accessNotificationShape,
     ]),
   ),
   /** The rows of this page grouped per alert rule, period, metric and severity, in order of first appearance. */
@@ -279,7 +343,7 @@ export function createNotifications(
         async () => {
           const { rows: listed } = await pool.query<{
             [key: string]: unknown;
-            kind: "alert" | "question" | "delivery";
+            kind: "alert" | "question" | "delivery" | "access";
             question_id: string | null;
             metric: string;
             label: string | null;
@@ -497,6 +561,28 @@ export function createNotifications(
               })
               .map((notice) => [notice.id, notice]),
           );
+          const gains = new Map(
+            listed.flatMap((row) =>
+              row.kind === "access"
+                ? [[row.id as string, storedGain.parse(row.group)] as const]
+                : [],
+            ),
+          );
+          const names = new Map(
+            gains.size === 0
+              ? []
+              : (
+                  await pool.query<{ id: string; name: string }>(
+                    `select id,name from "user" where id=any($1)`,
+                    [
+                      [...gains.values()].flatMap(({ people, by }) => [
+                        ...people,
+                        ...(by === null ? [] : [by]),
+                      ]),
+                    ],
+                  )
+                ).rows.map(({ id, name }) => [id, ownName(name)] as const),
+          );
           const notifications = listed.slice(0, 50).map((row) => {
             const alert = alerts.get(row.id as string);
             if (alert) return alert;
@@ -516,6 +602,22 @@ export function createNotifications(
                 message: CHANNEL_FAILURES[told.reason].message,
                 uncertain: CHANNEL_FAILURES[told.reason].uncertain ?? false,
                 ...alertLink(ui, told.alert, row.link as string),
+                created_at: (row.created_at as Date).toISOString(),
+                read_at: (row.read_at as Date | null)?.toISOString() ?? null,
+              });
+            }
+            const gain = gains.get(row.id as string);
+            if (gain !== undefined) {
+              const told = {
+                ...gain,
+                people: gain.people.map((id) => names.get(id) ?? null),
+                by: gain.by === null ? null : (names.get(gain.by) ?? null),
+              };
+              return accessNotificationShape.parse({
+                kind: "access",
+                id: row.id,
+                ...told,
+                message: gainMessage(told),
                 created_at: (row.created_at as Date).toISOString(),
                 read_at: (row.read_at as Date | null)?.toISOString() ?? null,
               });

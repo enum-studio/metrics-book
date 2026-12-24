@@ -1544,6 +1544,7 @@ it("takes an action on an app only as the app's file has its permission", () => 
         { roles: ["buyer", "viewer"] },
         { object: "invoice" },
         { sensitive: true },
+        { policy: "own_desk" },
         { digest: "" },
       ].map((other) => ({ ...approve, target: { ...target, ...other } })),
       {
@@ -1553,6 +1554,18 @@ it("takes an action on an app only as the app's file has its permission", () => 
       },
     ])
       expect(() => load(refused)).toThrow("rebuild the api image");
+    // Nor may the action leave out the policy that narrows its permission.
+    const { edit_orders } = declared.permissions;
+    const narrowed = {
+      ...declared,
+      permissions: {
+        ...declared.permissions,
+        edit_orders: { ...edit_orders, policy: "own_desk" },
+      },
+    };
+    expect(() => load(approve, narrowed)).toThrow("rebuild the api image");
+    const told = { ...approve, target: { ...target, policy: "own_desk" } };
+    expect(load(told, narrowed).actions).toEqual([told]);
     // A permission that does not say it writes opens no operation.
     const quiet = { label: "Edit orders", roles: ["buyer"] };
     expect(() =>

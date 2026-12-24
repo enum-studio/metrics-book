@@ -155,7 +155,11 @@ accepts is checked and not run.
 - **Other people get a name, never an address or the reason.** They read it in the navigation
   and in an action's refusal, and can ask that person. `apps.paused` names nobody, because the
   web app hands it on to the app's page, and a service account is told no name. The reason is
-  written for those who manage access, and may say what a suspicion is.
+  written for those who can read Access or the audit log, and may say what a suspicion is.
+- **An open page goes, and the shell says so.** The frame is the app's own page and can still
+  talk to the app's server, so leaving it in place would let it send. The paused screen says
+  that what was not saved is lost, also where the app never told of unsaved changes, since the
+  shell cannot know.
 - **Access asks Cerbos which roles give a permission.** It asks what the token route asks,
   `open` on the app and `hold` on the permission, about every role the file or the workspace
   names. So a project's own rule shows: one that refuses a role takes it off the line, and one
@@ -186,17 +190,90 @@ accepts is checked and not run.
 - **The frame's address stays in the page's policy.** The web app decides to show the pause, and
   a frame without a token shows nothing of ours. An open page is told by nobody, so the shell
   reads the menu before it answers `records`, `open` or `action`. It asks for no token there,
-  as each one writes an audit row.
+  as each one writes an audit row. What a tab has heard stands until it has read the menu again or is reloaded:
+  a failed read draws no frame and offers to try again.
 - **Its service account keeps its other rights.** A pause stops the app's own routes. The metrics
   it may query as any service account are stopped by revoking its key.
 - **`mb connections test`, `mb actions can` and `mb apps verify` still run.** A person runs them
   from the project's files, and they do not ask the stack.
+
+## Sensitive permissions
+
+- **The database refuses and records, on a table the api fills.** `sensitive_role` says which roles
+  give which permission. `sensitive_holder` says who held it at the last change, so a gain is told
+  once and no route around `access_apply` is missed: a trigger settles every other change of an
+  assignment or of what a sign-in proved.
+- **It would sooner tell too much.** `sure` marks a role that gives the permission to all who hold
+  it and to somebody without values. Without it, any change of the person's roles or values is a
+  gain. So an owner can hear of somebody whom a rule of the project still refuses.
+- **It refuses on what its maker really holds.** Before a change the api has the database make it
+  and take it back (`access_change_standing`). It then asks Cerbos, as the token route does, what
+  the maker holds with their real roles and values before and after, and after a sign-in through the
+  rule's provider. `access_apply_answered` takes an answer only for exactly the roles and values
+  that it finds itself, and refuses each permission that is there after and was not before. So an
+  administrator may edit, narrow or revoke a rule that they are under themselves. Without an
+  answer, such as when another change came between, every possible gain is refused.
+- **A revoke or a narrowing passes where every other administrator would gain one by it too.** A
+  rule may refuse a role, so that losing the role gives the permission. If all administrators have
+  that role from one rule, nobody else could take it away. Then the change is made, recorded and
+  told. Narrowing means that no role and no value is new. Cerbos is asked about 20 other
+  administrators, and one not asked about counts as able to make it. A change that adds something is
+  always refused, since another administrator can give the permission directly.
+- **What it misses** is what the reading of Access misses, above, less the values that a live rule,
+  an open invitation or the change itself holds: those are asked. Also: a rule that reads the
+  clock, one person's id or a value only the identity provider would bring. A role that the file does
+  not name, and that a policy lets in only with a value from another rule, is asked with the values
+  of each rule alone and never with both. A policy whose
+  refusal ends when a person loses another role is seen only for a role that is not `sure`. More
+  than 200 rules with values are not all asked. What it misses is told at the next reading that sees
+  it. The refusal misses less, since it asks about the maker as they are: only the clock, and what
+  the identity provider brings later.
+- **Every role under `roles:` is guarded,** whoever holds the permission now. A rule of the project
+  or the permission's `policy:` may turn on a value that nobody holds yet, or that comes from another
+  rule than the role, and then no reading would find the role. A role is `sure` only where
+  everyone who holds it has the permission, and somebody without values too. With the shipped
+  policies that is each of them, unless more people hold it than one reading asks about.
+- **A suspension and a revoke wait on no reading of the roles.** They are often urgent and give no
+  role, so what the database was last told stands. A revoke of a rule that its own maker is under
+  still asks Cerbos about that one person.
+- **A deployed file or policy counts,** with the cause `reading` and nobody as its maker. Nobody is
+  refused then: the change was reviewed in git.
+- **The inbox alone.** The notice names a colleague and what they may see, so it does not leave the
+  system by email or Slack. It is the kind of notice an administrator gets when an alert did not
+  reach its channel. Stops being right when owners say they did not see it.
+- **An owner without an account is told nothing.** An address outside the system is sent nothing.
+  The audit, the change's answer and the preview say so.
+- **The preview makes the change and takes it back,** in one function, so it refuses for the same
+  reasons. Cerbos is asked after that, with no lock held.
+- **`--dry-run` stays local.** It makes no request, as in every command, so `--preview` is an
+  option of its own. Both together are refused.
+- **A rollback stops while a permission is guarded.** The older version would let it pass unseen.
 
 ## Telling people about work
 
 `app_work_tell` tells at most 1,000 people in one statement, under the api's limit of
 5 seconds. That took about 2.2 seconds on a server under load, so 2,000 would not fit: a
 higher cap needs the telling split into several statements.
+
+## A permission's own policy
+
+- **It is a second question, never another policy for the first.** `hold` is asked of the
+  shipped `app_permission` policy as before, and `submit` of the named policy beside it, in
+  one call (`permissionResources` in `access/action-runs.ts`). Both must say yes. So the file cannot widen `roles:`, and no
+  place that asks about a permission can forget it.
+- **It lies with the actions' policies,** as `resource: action`. So `mb check` reads it with
+  the same reader, a principal policy that could answer `submit` is refused as for an
+  action, and `mb access policies new` writes one. An action and a permission may share a
+  file that reads only the person and the app.
+- **An action on an app's operation asks it too,** at the press, the release and in every list,
+  before the action's own policy. The build copies the name into the action and its digest, so a
+  policy named later stops what waits.
+- **It hears no email and no door.** A token, the Access tab and the people an app reads
+  must get the same answer, and only a request knows its door.
+- **A test for both answers,** in `access/tests`, and the refusal is of a person: a service
+  account is refused by `hold` whatever the file says.
+- **A role nobody holds, whose policy needs an assigned value,** is not listed on the Access
+  tab, as for any rule that needs one.
 
 ## Left for a later step
 
@@ -211,6 +288,7 @@ targets the app. An operation that no action uses needs none.
 
 - When a contract is run: `SERVED` in `commands/apps.py` gains it, or `mb apps show` keeps
   saying "not served yet".
-- When a permission takes a `policy:` of its own, the schema gains the key.
+- When a permission's rule needs what only a request says, such as the door or a verified
+  email: every place that decides a permission would have to send it.
 - When `contract: 1` is released, `CONTRACTS` in `project/app_files.py` gains it, and
   `CONTRACT` in both entries of `packages/app`.

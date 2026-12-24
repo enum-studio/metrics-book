@@ -3315,6 +3315,9 @@ export const notification = pgTable(
      * never a value (docs/decisions/notification_delivery.md). `work` is one
      * message about a piece of an app's work: it is never in the inbox, where
      * the work itself is listed (services/app-work.ts).
+     * `access` tells an app's owner that people gained a `sensitive` permission of
+     * it: their ids, never an address. It is in the inbox alone, and
+     * access_sensitive_settle alone writes it.
      */
     kind: text("kind").notNull().default("alert"),
     rule: text("rule").notNull(),
@@ -3384,6 +3387,14 @@ export const notification = pgTable(
       and ${table.value} is null and ${table.change} is null and ${table.group}='{}'::jsonb and not ${table.withheld} and ${table.followUp} is null
       and ${table.catalogSyncId} is null and ${table.semanticSourceDigest} is null and ${table.personalRuleId} is null and ${table.teamRuleId} is null
       and ${table.questionId} is null and ${table.questionEvent} is null and ${table.questionLabel} is null and ${table.questionRoutedTo} is null
+      and cardinality(${table.unmaskedTags})=0)
+      or (${table.kind}='access' and ${table.rule} ~ '^access:[a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}$'
+      and ${table.group} ?& array['app','permission','app_label','permission_label','people','count','by','cause']
+      and ${table.group} - array['app','permission','app_label','permission_label','people','count','by','cause']='{}'::jsonb
+      and ${table.severity} is null and ${table.metric} is null and ${table.period} is null
+      and ${table.value} is null and ${table.change} is null and not ${table.withheld} and ${table.followUp} is null
+      and ${table.catalogSyncId} is null and ${table.semanticSourceDigest} is null and ${table.personalRuleId} is null and ${table.teamRuleId} is null
+      and ${table.questionId} is null and ${table.questionEvent} is null and ${table.questionLabel} is null and ${table.questionRoutedTo} is null
       and cardinality(${table.unmaskedTags})=0)`,
     ),
     check(
@@ -3430,7 +3441,8 @@ export const notification = pgTable(
       "notification_link",
       sql`(${table.kind} in ('alert','delivery') and ${table.link} ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (${table.kind}='question' and ${table.link}='/questions/'||${table.questionId}::text)
       or (${table.kind}='work' and octet_length(${table.link}) <= 800 and ${table.link} ~ '^/apps/[a-z][a-z0-9_]{0,62}(/[A-Za-z0-9._~%-]+)*([?][A-Za-z0-9._~%=&-]*)?$'
-      and ${table.link} !~ '/[.][.]?([/?]|$)')`,
+      and ${table.link} !~ '/[.][.]?([/?]|$)')
+      or (${table.kind}='access' and ${table.link}='/inbox')`,
     ),
   ],
 );
@@ -3756,6 +3768,59 @@ export const appWork = pgTable(
 );
 
 /**
+ * Which roles give a `sensitive` permission of an app, as the api last read it from
+ * Cerbos (services/access-sensitive.ts), which the database cannot ask. `sure` says
+ * that the role alone gives it, whoever holds it. Only access_sensitive_set writes it.
+ */
+export const sensitiveRole = pgTable(
+  "sensitive_role",
+  {
+    app: text("app").notNull(),
+    permission: text("permission").notNull(),
+    role: text("role").notNull(),
+    sure: boolean("sure").notNull(),
+    appLabel: text("app_label").notNull(),
+    permissionLabel: text("permission_label").notNull(),
+    /** The address the app's file names, who is told. */
+    owner: text("owner").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.app, t.permission, t.role] }),
+    check(
+      "sensitive_role_names",
+      sql`${t.app} ~ '^[a-z][a-z0-9_]{0,62}$' and ${t.permission} ~ '^[a-z][a-z0-9_]{0,62}$' and length(${t.role}) >= 1`,
+    ),
+    check(
+      "sensitive_role_labels",
+      sql`char_length(${t.appLabel}) >= 1 and char_length(${t.appLabel}) <= 1000 and char_length(${t.permissionLabel}) >= 1 and char_length(${t.permissionLabel}) <= 1000 and length(${t.owner}) >= 1`,
+    ),
+  ],
+);
+
+/**
+ * Who holds a `sensitive` permission now, so that a gain is what was not here before
+ * and is told once. Where the role alone does not decide it, `basis` is a digest of the
+ * person's roles and values: another one counts as a gain. Only
+ * access_sensitive_settle writes it.
+ */
+export const sensitiveHolder = pgTable(
+  "sensitive_holder",
+  {
+    personId: text("person_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    app: text("app").notNull(),
+    permission: text("permission").notNull(),
+    sure: boolean("sure").notNull(),
+    basis: text("basis").notNull(),
+    since: timestamp("since", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.app, t.permission] })],
+);
+
+/**
  * An app or a connection that a person paused at once, in Access or with `mb`
  * (docs/specs/2026-12-23-apps-and-their-contracts.md, D2). Both share one namespace, so
  * the name alone says what is held. Git still says what exists: a name that is gone from
@@ -3770,7 +3835,7 @@ export const paused = pgTable(
     pausedAt: timestamp("paused_at", { withTimezone: true })
       .notNull()
       .default(sql`clock_timestamp()`),
-    /** Why, for those who manage access: never told to who only meets the pause. */
+    /** Why, for those who read Access or the audit log: never told to who only meets the pause. */
     reason: text("reason"),
   },
   (t) => [

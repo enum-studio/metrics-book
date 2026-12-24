@@ -2,6 +2,7 @@ import { ACCESS_WRITE_SCOPE } from "../auth/oauth.js";
 import { callers, type OperationDoc } from "./validation.js";
 import { metricPeopleBody } from "./metric-owners.js";
 import { metricPeopleResult, titleBody } from "../services/metric-owners.js";
+import { accessPreview } from "../services/access-sensitive.js";
 import {
   accessChange,
   accessResult,
@@ -39,6 +40,7 @@ import {
 callers(
   "own_sign_in",
   "change_access",
+  "preview_access_change",
   "issue_password_link",
   "list_access_pauses",
   "pause_access",
@@ -341,8 +343,41 @@ export function accessManagementRoutes(
       {
         response: accessResult,
         body: accessChange,
-        description,
+        description: `${description} When somebody gains a permission of an app marked sensitive, the audit records it and the app's owner is told in their inbox. A change that gives you one is refused with access.sensitive_self while another administrator could make it; value names them.`,
         scope: ACCESS_WRITE_SCOPE,
+      },
+    ),
+  );
+  routes.post(
+    "/admin/access/changes/preview",
+    describeAdmin(
+      "preview_access_change",
+      "Say what an access change would open, without making it",
+      200,
+      async (c) => {
+        c.header("cache-control", "no-store");
+        const principal = await authenticate(c, resource);
+        return (
+          credentialRefusal(c, principal) ??
+          crossSite(c) ??
+          answer(c, async () => {
+            let body: unknown;
+            try {
+              body = JSON.parse(await c.req.text());
+            } catch (error) {
+              if (!(error instanceof SyntaxError)) throw error;
+            }
+            return c.json(
+              await services.preview(principal, c.get("requestId"), body),
+            );
+          })
+        );
+      },
+      {
+        response: accessPreview,
+        body: accessChange,
+        description:
+          "Takes the body of change_access and changes nothing. It needs an original live person sign-in that may change access; an API token needs no access:write. The database makes the change and takes it back, so a change that would be refused is refused here with the same code. One that would give you a sensitive permission while another administrator could make it answers 200 with refused, which names them. Each person says the roles they gain and lose and what the policies then let them do in the project's apps, sensitive permissions first. told names the owners who hear of it.",
       },
     ),
   );
@@ -445,7 +480,7 @@ export function accessManagementRoutes(
           scope: ACCESS_WRITE_SCOPE,
           description: `${description} ${
             hold
-              ? "The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told, its feeds are not read, and an action on it is refused, with what waits to be sent to it ended as failed with the reason paused and nothing sent. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on."
+              ? "The body is optional: a reason, which the audit keeps and only those who can read Access or the audit log see. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told, its feeds are not read, and an action on it is refused, with what waits to be sent to it ended as failed with the reason paused and nothing sent. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on."
               : "What a pause ended stays ended, and an app's open work is listed again."
           } One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.`,
           parameters: [

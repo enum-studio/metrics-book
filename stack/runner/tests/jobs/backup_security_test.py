@@ -58,6 +58,10 @@ BACKUP_IN = frozenset(
         "app_work",
         # Without it a restore starts what a person paused.
         "paused",
+        # Without them a restore tells an app's owner again who may see what, and
+        # guards nothing until the api has read the policies.
+        "sensitive_role",
+        "sensitive_holder",
         "alert_check",
         "alert_follow_up",
         "notification",

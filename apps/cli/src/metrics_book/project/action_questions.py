@@ -1,8 +1,10 @@
-"""The two questions the api asks Cerbos about an action, from the project's files.
+"""The questions the api asks Cerbos about an action, from the project's files.
 
 The api puts them together itself: `run` in apps/api/src/access/authorize.ts and
-`submit` in action-question.ts. These are the same two in Python, so `mb actions can`
-needs no api. apps/api/test/action-questions.json holds both to the same questions.
+`submit` in action-question.ts. Between them stands the own policy of an app's
+permission, where it has one (action-runs.ts). These are the same in Python, so `mb
+actions can` needs no api. apps/api/test/action-questions.json holds both to the same
+questions.
 """
 
 import math
@@ -70,7 +72,7 @@ def roles_that_run(action: Mapping[str, Any]) -> list[str]:
 
 
 def _permission(target: Mapping[str, Any]) -> dict[str, Any]:
-    """As permissionResource in apps/api/src/access/action-runs.ts."""
+    """As permissionResources in apps/api/src/access/action-runs.ts, its first."""
     return {
         "kind": "app_permission",
         "id": f"{target['app']}.{target['permission']}",
@@ -122,6 +124,21 @@ def run_question(action: Mapping[str, Any], asker: Asker) -> dict[str, Any]:
         if by_permission
         else action_resource(action),
         "action": "hold" if by_permission else "run",
+    }
+
+
+def permission_question(
+    action: Mapping[str, Any], asker: Asker
+) -> dict[str, Any] | None:
+    """Does the permission's own policy let them hold it too? None where it has none."""
+    policy = action["target"].get("policy") if runs_by_permission(action) else None
+    if policy is None:
+        return None
+    asked = run_question(action, asker)
+    return {
+        **asked,
+        "resource": {**asked["resource"], "kind": "action", "policyVersion": policy},
+        "action": "submit",
     }
 
 

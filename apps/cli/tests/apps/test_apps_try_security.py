@@ -29,6 +29,11 @@ NAME = "CONNECTION__PURCHASING__SIGNING_KEY"
 SECRET = b"synthetic-signing-key-of-32-byte"
 PLAIN = base64.b64encode(SECRET).decode()
 KEY = f"whsec_{PLAIN}"
+# What an app writes that dies inside the headers of its answer.
+CUT = {
+    "only_a_status_line": b"HTTP/1.1 200 OK\r\n",
+    "no_blank_line": b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n",
+}
 
 
 @pytest.fixture
@@ -70,6 +75,9 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         headers = {name.lower(): value for name, value in self.headers.items()}
         self.server.received.append((headers, body))
+        if self.server.mode in CUT:
+            self.wfile.write(CUT[self.server.mode])
+            return
         if self.server.mode == "trickles":
             self.trickle()
             return
@@ -265,6 +273,18 @@ def test_an_answer_cut_off_before_its_length_is_no_answer(
 
     [refusal] = document["refusals"]
     assert refusal["code"] == codes.APPS_NOT_ANSWERING
+
+
+@pytest.mark.parametrize("mode", CUT)
+def test_an_answer_cut_off_inside_its_headers_is_no_answer(
+    root: Path, serve: Any, mode: str
+) -> None:
+    backend = serve(mode)
+    document, _ = run(*SEND, "--app", backend.origin, exit_code=1)
+
+    [refusal] = document["refusals"]
+    assert refusal["code"] == codes.APPS_NOT_ANSWERING
+    assert len(backend.received) == 1
 
 
 def test_an_app_that_trickles_is_cut_off_at_one_deadline(

@@ -598,6 +598,20 @@ describe("what people can do in an app whose project has rules of its own", () =
 `;
   let policy: ReturnType<typeof startCerbosPolicy>;
   let decides: typeof authorizer;
+  /** A permission's own policy: the north desk alone. */
+  const NORTH_DESK = `
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: north_desk
+  rules:
+    - actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          expr: '"north" in P.attr.desk'
+`;
   // Roles of these tests alone, so nobody signed in above holds one.
   const [REFUSED, SPLIT, SHUT, FREE, HALF, MATE, PAST] = [
     "refused",
@@ -619,31 +633,34 @@ describe("what people can do in an app whose project has rules of its own", () =
   });
 
   beforeAll(() => {
-    policy = startCerbosPolicy({
-      "app_permission.yaml": [
-        rule("hold", "DENY", REFUSED, 'R.attr.permission == "refused"'),
-        rule(
-          "hold",
-          "DENY",
-          SPLIT,
-          'has(P.attr.desk) && "north" in P.attr.desk',
-        ),
-        // Whoever holds this role too is refused, whatever else they hold.
-        rule("hold", "DENY", "*", `"${CLERK}" in P.roles`),
-        rule("hold", "ALLOW", AUDITOR, 'R.attr.permission == "extra"'),
-        rule("hold", "DENY", HALF, `!("${MATE}" in P.roles)`),
-        rule(
-          "hold",
-          "DENY",
-          PAST,
-          'has(P.attr.desk) && "north" in P.attr.desk',
-        ),
-      ].join(""),
-      "app.yaml": [
-        rule("open", "DENY", SHUT, "true"),
-        rule("open", "ALLOW", AUDITOR, "true"),
-      ].join(""),
-    });
+    policy = startCerbosPolicy(
+      {
+        "app_permission.yaml": [
+          rule("hold", "DENY", REFUSED, 'R.attr.permission == "refused"'),
+          rule(
+            "hold",
+            "DENY",
+            SPLIT,
+            'has(P.attr.desk) && "north" in P.attr.desk',
+          ),
+          // Whoever holds this role too is refused, whatever else they hold.
+          rule("hold", "DENY", "*", `"${CLERK}" in P.roles`),
+          rule("hold", "ALLOW", AUDITOR, 'R.attr.permission == "extra"'),
+          rule("hold", "DENY", HALF, `!("${MATE}" in P.roles)`),
+          rule(
+            "hold",
+            "DENY",
+            PAST,
+            'has(P.attr.desk) && "north" in P.attr.desk',
+          ),
+        ].join(""),
+        "app.yaml": [
+          rule("open", "DENY", SHUT, "true"),
+          rule("open", "ALLOW", AUDITOR, "true"),
+        ].join(""),
+      },
+      { "actions/north_desk.yaml": NORTH_DESK },
+    );
     decides = createAuthorizer(policy.url);
   }, 120_000);
   afterAll(() => {
@@ -706,6 +723,24 @@ describe("what people can do in an app whose project has rules of its own", () =
     });
     // The shipped policies allow it to nobody.
     expect(await readBy(authorizer, extra)).toMatchObject({ extra: [] });
+  });
+
+  it("asks a permission's own policy about its holders", async () => {
+    const mixed = own("desk_mixed");
+    const south = own("desk_south");
+    await signIn(built, [mixed], { desk: ["north"] });
+    await signIn(built, [mixed], { desk: ["south"] });
+    await signIn(built, [south], { desk: ["south"] });
+    const asked = app({ see: [mixed, south] });
+    const narrowed: ProjectApp = {
+      ...asked,
+      permissions: {
+        see: { label: "see", roles: [mixed, south], policy: "north_desk" },
+      },
+    };
+    expect(await readBy(decides, narrowed)).toEqual({ see: [[mixed, null]] });
+    // Without its file nobody holds it, so no role is listed.
+    expect(await readBy(authorizer, narrowed)).toEqual({ see: [] });
   });
 
   it("keeps a permission that needs two roles together, without a count", async () => {

@@ -111,6 +111,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "access.stale_revision",
     "access.last_admin",
     "access.self_suspend",
+    "access.sensitive_self",
     "access.password_sign_in_off",
     "access.password_no_assignment",
     "access.password_other_provider",

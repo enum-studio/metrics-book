@@ -14,6 +14,7 @@ from metrics_book.remote.access import (
     person_actions_text,
     person_id,
     person_text,
+    preview_text,
 )
 from metrics_book.remote.client import ApiClient
 
@@ -65,6 +66,16 @@ def test_access_write_preview_needs_no_login_or_connection(
     assert document["changes"]
     assert document["diff"]
     assert not store.credentials_path().parent.exists()
+
+
+def test_preview_and_dry_run_together_are_refused_before_any_request() -> None:
+    result = CliRunner().invoke(
+        app,
+        ["access", "people", "unsuspend", "one", "--preview", "--dry-run", "--json"],
+    )
+    assert result.exit_code == 2, result.stdout
+    [refusal] = json.loads(result.stdout)["refusals"]
+    assert (refusal["code"], refusal["field"]) == ("usage", "--preview")
 
 
 def test_access_preview_redacts_address_reason_and_attributes(tmp_path: Path) -> None:
@@ -513,3 +524,68 @@ def test_person_text_keeps_a_folder_role_s_targets_and_says_what_they_wait_for()
         f"Sets targets for: partners, once they can read its data, {limit} "
         "(partners_budget_owner)"
     ) in person_text(waits).splitlines()
+
+
+def test_preview_text_says_who_gains_what_who_is_told_and_who_could_do_it() -> None:
+    cost: JsonObject = {
+        "app": "purchasing",
+        "app_label": "Purchasing",
+        "permission": "change_cost",
+        "label": "Change costs",
+        "writes": True,
+        "sensitive": True,
+    }
+    orders: JsonObject = {**cost, "label": "See orders", "writes": False}
+    orders["sensitive"] = False
+    lead: JsonObject = {"role": "lead", "label": "Supply leads"}
+    person: JsonObject = {
+        "id": "one",
+        "name": "Ada Example",
+        "email": "ada@example.com",
+        "roles_added": [lead],
+        "roles_removed": [],
+        "opens": [cost, orders],
+    }
+    owner: JsonObject = {"name": None, "email": "supply@example.com"}
+    told: JsonObject = {
+        "app": "purchasing",
+        "app_label": "Purchasing",
+        "owner": owner,
+        "has_account": False,
+        "now": True,
+    }
+    data: JsonObject = {
+        "people": [
+            person,
+            {
+                **person,
+                "id": None,
+                "name": None,
+                "email": "new@example.com",
+                "opens": [],
+            },
+        ],
+        "complete": True,
+        "later": [cost],
+        "told": [told, {**told, "has_account": True, "now": False}],
+        "refused": {
+            "code": "access.sensitive_self",
+            "message": "Another administrator must make the change: Bo Example.",
+            "administrators": ["Bo Example"],
+        },
+    }
+    assert preview_text(data).splitlines() == [
+        "Refused (access.sensitive_self): "
+        "Another administrator must make the change: Bo Example.",
+        "Ada Example <ada@example.com>: +lead",
+        "  opens Purchasing: Change costs (sensitive, writes)",
+        "  opens Purchasing: See orders",
+        "new@example.com, once they sign in: +lead",
+        "  opens nothing more in the apps",
+        "Whoever signs in later and matches the rule:",
+        "  opens Purchasing: Change costs (sensitive, writes)",
+        "supply@example.com owns Purchasing and has no account here, "
+        "so nobody is told. The audit records it.",
+        "supply@example.com owns Purchasing "
+        "and is told once somebody signs in with it.",
+    ]

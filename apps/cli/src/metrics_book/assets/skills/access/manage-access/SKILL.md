@@ -24,7 +24,8 @@ and [the security overview](https://metricsbook.io/docs/security/).
 4. For an assignment, use Settings > Access or the [access CLI](https://metricsbook.io/docs/reference/cli/commands/#peoples-access)
    with the person's explicit authorization and separate `access:write` grant.
    Assignments are database state. Choose the smallest roles that meet the
-   request. Keep identity-provider restrictions where required; an email address
+   request, and run the change with `--preview` first: it says what it opens in the
+   project's apps and which owners are told. Keep identity-provider restrictions where required; an email address
    alone does not prove which provider asserted it.
    An attribute is a list of text (`"markets": ["DK"]`) or one number
    (`"refund_limit": 1000`) for a policy such as

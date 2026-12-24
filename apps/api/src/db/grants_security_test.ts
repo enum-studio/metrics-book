@@ -3834,6 +3834,20 @@ it.each([
       ["jobs_rw", ["SELECT"]],
     ],
   ],
+  [
+    "sensitive_role",
+    [
+      ["access_owner", ["DELETE", "INSERT", "SELECT", "UPDATE"]],
+      ["backup_reader", ["SELECT"]],
+    ],
+  ],
+  [
+    "sensitive_holder",
+    [
+      ["access_owner", ["DELETE", "INSERT", "SELECT", "UPDATE"]],
+      ["backup_reader", ["SELECT"]],
+    ],
+  ],
   ["delivery_configuration", [["backup_reader", ["SELECT"]]]],
   [
     "action_send_pending",

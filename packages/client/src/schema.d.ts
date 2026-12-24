@@ -196,9 +196,29 @@ export interface paths {
     put?: never;
     /**
      * Change a person's role assignments
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. When somebody gains a permission of an app marked sensitive, the audit records it and the app's owner is told in their inbox. A change that gives you one is refused with access.sensitive_self while another administrator could make it; value names them.
      */
     post: operations["change_access"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/access/changes/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Say what an access change would open, without making it
+     * @description Takes the body of change_access and changes nothing. It needs an original live person sign-in that may change access; an API token needs no access:write. The database makes the change and takes it back, so a change that would be refused is refused here with the same code. One that would give you a sensitive permission while another administrator could make it answers 200 with refused, which names them. Each person says the roles they gain and lose and what the policies then let them do in the project's apps, sensitive permissions first. told names the owners who hear of it.
+     */
+    post: operations["preview_access_change"];
     delete?: never;
     options?: never;
     head?: never;
@@ -275,7 +295,7 @@ export interface paths {
     get?: never;
     /**
      * Pause an app or a connection
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told, its feeds are not read, and an action on it is refused, with what waits to be sent to it ended as failed with the reason paused and nothing sent. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. The body is optional: a reason, which the audit keeps and only those who can read Access or the audit log see. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told, its feeds are not read, and an action on it is refused, with what waits to be sent to it ended as failed with the reason paused and nothing sent. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.
      */
     put: operations["pause_access"];
     post?: never;
@@ -3126,6 +3146,74 @@ export interface components {
       can_change: boolean;
       connections: components["schemas"]["PausableConnection"][];
     };
+    AccessPreview: {
+      /** @description False when it alters more people than are listed. */
+      complete: boolean;
+      /** @description What the rule alone opens to whoever signs in later and matches it. Null for a change of one address or person. */
+      later:
+        | {
+            app: string;
+            app_label: string;
+            /** @description The permission's label. */
+            label: string;
+            permission: string;
+            /** @description It shows what most colleagues should not see. */
+            sensitive: boolean;
+            /** @description It changes something. */
+            writes: boolean;
+          }[]
+        | null;
+      /** @description Everyone whose roles or values the change alters now, those it opens a sensitive permission to first. */
+      people: {
+        email: string;
+        /** @description Null for an invited address that has not signed in. */
+        id: string | null;
+        name: string | null;
+        /** @description What they may do after the change and not before, as the policies decide it for this person: sensitive ones first, then those that write. */
+        opens: {
+          app: string;
+          app_label: string;
+          /** @description The permission's label. */
+          label: string;
+          permission: string;
+          /** @description It shows what most colleagues should not see. */
+          sensitive: boolean;
+          /** @description It changes something. */
+          writes: boolean;
+        }[];
+        roles_added: {
+          /** @description The name a team's home gives it, else its own in words. */
+          label: string;
+          role: string;
+        }[];
+        roles_removed: {
+          /** @description The name a team's home gives it, else its own in words. */
+          label: string;
+          role: string;
+        }[];
+      }[];
+      /** @description Set when the change would be refused, because it gives you a sensitive permission. */
+      refused: {
+        /** @description The display names of those who could make the change. */
+        administrators: string[];
+        /** @constant */
+        code: "access.sensitive_self";
+        message: string;
+      } | null;
+      /** @description The owners told in their inbox that somebody gained a sensitive permission of their app. */
+      told: {
+        app: string;
+        app_label: string;
+        /** @description False when the owner cannot sign in here: then nobody is told, and the audit says so. */
+        has_account: boolean;
+        /** @description True when somebody gains it with the change, false when only a later sign-in will. */
+        now: boolean;
+        owner: {
+          email: string;
+          name: string | null;
+        };
+      }[];
+    };
     AccessResult: {
       actor: string;
       affected_count: number;
@@ -4301,7 +4389,7 @@ export interface components {
       waiting: number;
     };
     PauseRequest: {
-      /** @description Why, for those who manage access: one line of plain text, at most 200 characters. Empty means none. */
+      /** @description Why, for those who can read Access or the audit log: one line of plain text, at most 200 characters. Empty means none. */
       reason?: string;
     };
     PersonActionRights: {
@@ -4577,6 +4665,7 @@ export interface components {
         | "access.stale_revision"
         | "access.last_admin"
         | "access.self_suspend"
+        | "access.sensitive_self"
         | "access.password_sign_in_off"
         | "access.password_no_assignment"
         | "access.password_other_provider"
@@ -6541,6 +6630,129 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AccessResult"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  preview_access_change: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccessChange"];
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccessPreview"];
         };
       };
       /** @description The request is invalid. */
@@ -19540,6 +19752,24 @@ export interface operations {
                     | "callback"
                     | "sender_failed";
                   uncertain: boolean;
+                }
+              | {
+                  app: string;
+                  app_label: string;
+                  by: string | null;
+                  /** @enum {string} */
+                  cause: "change" | "sign_in" | "reading";
+                  count: number;
+                  created_at: string;
+                  /** Format: uuid */
+                  id: string;
+                  /** @constant */
+                  kind: "access";
+                  message: string;
+                  people: (string | null)[];
+                  permission: string;
+                  permission_label: string;
+                  read_at: string | null;
                 }
             )[];
             unread_count: number;

@@ -72,6 +72,17 @@ const closing: CatalogAction = {
     roles: ["finance_lead"],
   },
 };
+/** A permission that the project's own policy narrows. */
+const narrowed: CatalogAction = {
+  ...approve,
+  name: "release_order",
+  target: {
+    ...target,
+    operation: "release_order",
+    permission: "release_orders",
+    policy: "north_desk",
+  },
+};
 const actions = [approve, limited, closing];
 const POLICY = `
 apiVersion: api.cerbos.dev/v1
@@ -85,6 +96,22 @@ resourcePolicy:
       condition:
         match:
           expr: R.attr.app == "purchasing" && R.attr.fields.amount <= 1000.0
+`;
+
+const NORTH_DESK = `
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: north_desk
+  rules:
+    - actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          expr: >-
+            "north" in P.attr.desks && R.attr.app == "purchasing" &&
+            R.attr.permission == "release_orders"
 `;
 
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -172,7 +199,13 @@ const clear = async () => {
   await migrator.query("delete from audit_event where resource_kind='action'");
 };
 beforeAll(async () => {
-  policy = startCerbosPolicy({}, { "actions/approve.yaml": POLICY });
+  policy = startCerbosPolicy(
+    {},
+    {
+      "actions/approve.yaml": POLICY,
+      "actions/north_desk.yaml": NORTH_DESK,
+    },
+  );
   authorizer = createAuthorizer(policy.url);
   await database.start();
 }, 180_000);
@@ -275,6 +308,52 @@ describe("who runs it", () => {
         [actionResource(approve)],
       ),
     ).toEqual([false]);
+  });
+
+  it("is only whom the permission's own policy lets in too, at the press and in a list", async () => {
+    const app = createApp({
+      pool,
+      auth: built.auth,
+      logger,
+      gitSha: "test",
+      actionService: serve(authorizer, [approve, narrowed]),
+    });
+    const listed = (roles: string[], desks: string[], action = narrowed) =>
+      mayRunEach(
+        authorizer,
+        {
+          kind: "person",
+          id: "somebody",
+          roles,
+          attributes: { desks },
+          via: "browser",
+          client_id: null,
+        },
+        [approve, action],
+      );
+    const north = await person(["buyer"], { desks: ["north"] });
+    expect((await press(app, north, narrowed.name)).status).toBe(202);
+    expect(await listed(["buyer"], ["north"])).toEqual([true, true]);
+    await clear();
+    // The role alone does not do, and neither does the value alone.
+    for (const [roles, desk] of [
+      ["buyer", "south"],
+      ["viewer", "north"],
+    ] as const) {
+      const who = await person([roles], { desks: [desk] });
+      for (const query of ["", "?dry_run=true"])
+        expect((await press(app, who, narrowed.name, { query })).status).toBe(
+          404,
+        );
+      expect(await listed([roles], [desk])).toEqual([roles === "buyer", false]);
+    }
+    expect(await sends()).toEqual([]);
+    // Without its file nobody holds it.
+    const missing = {
+      ...narrowed,
+      target: { ...narrowed.target, policy: "not_there" },
+    } as CatalogAction;
+    expect(await listed(["buyer"], ["north"], missing)).toEqual([true, false]);
   });
 
   it("is decided once for two operations with one permission", async () => {

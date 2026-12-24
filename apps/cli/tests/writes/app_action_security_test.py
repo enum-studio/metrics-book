@@ -219,7 +219,13 @@ def permitted(**change: Any) -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     "change",
-    [{"roles": []}, {"roles": ["lead"]}, {"writes": False}, {"sensitive": True}],
+    [
+        {"roles": []},
+        {"roles": ["lead"]},
+        {"writes": False},
+        {"sensitive": True},
+        {"policy": "own_desk"},
+    ],
 )
 def test_who_holds_the_permission_is_in_the_digest(change: dict[str, Any]) -> None:
     before = app_operation_digest("purchasing", APP, "approve_order")
@@ -319,6 +325,87 @@ def test_can_asks_for_the_permission_and_refuses_an_account(
         assert (code, no["decided_by"]) == (1, "permission")
     code, no = can("--role", "buyer", "--service-account")
     assert (code, no["allowed"]) == (1, False)
+
+
+def write_desk_policy(root: Path, name: str, desk: str) -> None:
+    """An action's policy that lets in who was given this desk."""
+    policy = root / f"access/policies/actions/{name}.yaml"
+    policy.parent.mkdir(parents=True, exist_ok=True)
+    rule = {
+        "actions": ["submit"],
+        "effect": "EFFECT_ALLOW",
+        "roles": ["*"],
+        "condition": {"match": {"expr": f'"{desk}" in P.attr.desks'}},
+    }
+    policy.write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "api.cerbos.dev/v1",
+                "resourcePolicy": {
+                    "resource": "action",
+                    "version": name,
+                    "rules": [rule],
+                },
+            }
+        )
+    )
+
+
+def can_approve(*args: str) -> dict[str, Any]:
+    command = ["actions", "can", "approve_order", "--role", "buyer", *args]
+    said: dict[str, Any] = json.loads(
+        CliRunner().invoke(mb, [*command, "--json"]).stdout
+    )
+    return said
+
+
+def test_can_asks_the_permissions_own_policy_too(
+    root: Path, testkit_cerbos: Cerbos, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(root, "apps/purchasing.yml", permitted(policy="own_desk"))
+    write_desk_policy(root, "own_desk", "north")
+    [action] = [
+        each
+        for each in json.loads(page_catalog_json(root))["actions"]
+        if each["name"] == "approve_order"
+    ]
+    assert action["target"]["policy"] == "own_desk"
+    monkeypatch.chdir(root)
+
+    yes = can_approve("--attr", "desks=north")
+    assert (yes["allowed"], len(yes["questions"])) == (True, 2)
+    assert [each["action"] for each in yes["questions"]] == ["hold", "submit"]
+    no = can_approve("--attr", "desks=south")
+    assert (no["allowed"], no["decided_by"], no["policy"]) == (
+        False,
+        "permission",
+        "own_desk",
+    )
+    # A value nobody gave is asked for, not taken for a no.
+    left_out = can_approve()
+    assert left_out["allowed"] is None
+    assert left_out["missing"] == ["--attr desks=<values>"]
+
+
+def test_can_tells_the_permissions_policy_from_the_actions_own(
+    root: Path, testkit_cerbos: Cerbos, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Both are asked `submit`, each with an answer of its own.
+    write(root, "apps/purchasing.yml", permitted(policy="own_desk"))
+    write_desk_policy(root, "own_desk", "north")
+    write_desk_policy(root, "approvals", "south")
+    write(root, "actions/approve_order.yml", {**ACTION, "policy": "approvals"})
+    monkeypatch.chdir(root)
+
+    yes = can_approve("--attr", "desks=north,south")
+    assert [each["action"] for each in yes["questions"]] == ["hold", "submit", "submit"]
+    assert (yes["allowed"], yes["policy"]) == (True, "approvals")
+    for desk, by, policy in (
+        ("south", "permission", "own_desk"),
+        ("north", "policy", "approvals"),
+    ):
+        no = can_approve("--attr", f"desks={desk}")
+        assert (no["allowed"], no["decided_by"], no["policy"]) == (False, by, policy)
 
 
 def test_a_file_that_reads_wrongly_is_no_crash_of_the_secrets(root: Path) -> None:

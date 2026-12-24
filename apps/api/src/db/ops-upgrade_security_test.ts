@@ -612,6 +612,7 @@ it("upgrades populated 0025 with flood and compact access while preserving peopl
     "0162_app_work",
     "0163_paused",
     "0164_utc_zone",
+    "0165_sensitive_permissions",
   ]);
   await upgrade(
     async (db) => {
