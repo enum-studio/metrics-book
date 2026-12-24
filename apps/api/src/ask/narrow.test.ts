@@ -19,6 +19,7 @@ const metric = (name: string, label: string): ListMetric => ({
 const block = (name: string, key: string): ListBlock => ({
   page: { path: name, title: "Overview" },
   place: "0.0",
+  key: "0123456789ab",
   section: undefined,
   name,
   kind: "table",

@@ -1,20 +1,20 @@
 import { z } from "zod";
 import type { guardedFetch } from "../http/guarded-fetch.js";
 import type { AskProvider, ProviderAnswer, Usage } from "./provider.js";
+import { headerKey, postJson, replyIn, tokenCount } from "./send.js";
 
 const URL = "https://api.anthropic.com/v1/messages";
 const VERSION = "2023-06-01";
 
-const count = z.number().int().min(0).max(10_000_000);
 const Answer = z.object({
   model: z.string().min(1).max(100),
   stop_reason: z.string().nullable(),
   content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
   usage: z.object({
-    input_tokens: count,
-    cache_creation_input_tokens: count.nullish(),
-    cache_read_input_tokens: count.nullish(),
-    output_tokens: count,
+    input_tokens: tokenCount,
+    cache_creation_input_tokens: tokenCount.nullish(),
+    cache_read_input_tokens: tokenCount.nullish(),
+    output_tokens: tokenCount,
   }),
 });
 
@@ -33,10 +33,7 @@ export function createClaude({
   model: string;
   fetch: typeof guardedFetch;
 }): AskProvider {
-  if (!/^[!-~]+$/.test(apiKey))
-    throw new Error(
-      "the Anthropic API key must be one header value of visible ASCII",
-    );
+  const key = headerKey("Anthropic", apiKey);
   return {
     async ask({
       instructions,
@@ -46,47 +43,27 @@ export function createClaude({
       maxOutputTokens,
       signal,
     }): Promise<ProviderAnswer> {
-      let response: Response;
-      try {
-        response = await send(URL, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "anthropic-version": VERSION,
-            "x-api-key": apiKey,
+      const posted = await postJson(
+        send,
+        URL,
+        { "anthropic-version": VERSION, "x-api-key": key },
+        {
+          model,
+          max_tokens: maxOutputTokens,
+          system: [
+            { type: "text", text: instructions },
+            { type: "text", text: list, cache_control: { type: "ephemeral" } },
+          ],
+          messages: [{ role: "user", content: question }],
+          output_config: {
+            format: { type: "json_schema", schema },
+            effort: "low",
           },
-          body: JSON.stringify({
-            model,
-            max_tokens: maxOutputTokens,
-            system: [
-              { type: "text", text: instructions },
-              {
-                type: "text",
-                text: list,
-                cache_control: { type: "ephemeral" },
-              },
-            ],
-            messages: [{ role: "user", content: question }],
-            output_config: {
-              format: { type: "json_schema", schema },
-              effort: "low",
-            },
-          }),
-          ...(signal && { signal }),
-        });
-      } catch {
-        // The cause is dropped on purpose: a transport error can hold the request.
-        return { why: "unavailable" };
-      }
-      if (response.status !== 200)
-        return { why: "unavailable", status: response.status };
-      let body: unknown;
-      try {
-        body = JSON.parse(await response.text());
-      } catch {
-        return { why: "unreadable" };
-      }
-      const read = Answer.safeParse(body);
+        },
+        signal,
+      );
+      if (!("body" in posted)) return posted;
+      const read = Answer.safeParse(posted.body);
       if (!read.success) return { why: "unreadable" };
       const { data } = read;
       const usage: Usage = {
@@ -104,11 +81,7 @@ export function createClaude({
       const text = data.content
         .flatMap((part) => (part.type === "text" ? [part.text ?? ""] : []))
         .join("");
-      try {
-        return { reply: JSON.parse(text) as unknown, ...billed };
-      } catch {
-        return { why: "unreadable", ...billed };
-      }
+      return replyIn(text, billed);
     },
   };
 }

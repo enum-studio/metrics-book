@@ -213,6 +213,7 @@ const deps = {
   alertEditors: { list: unreachable, change: unreachable },
   alertPreview: { preview: unreachable },
   askLimits: { ownUse: unreachable, get: unreachable, set: unreachable },
+  ask: { ask: unreachable, read: unreachable, rate: unreachable },
   personalAlerts: {
     admit: unreachable,
     recipients: unreachable,
@@ -831,6 +832,9 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/alerts/preview",
   "/api/v1/answers/:id",
   "/api/v1/answers/:id/verify",
+  "/api/v1/ask-in-search/:id/rating",
+  "/api/v1/ask-in-search/ask",
+  "/api/v1/ask-in-search/ask/read",
   "/api/v1/ask-in-search/limits",
   "/api/v1/ask-in-search/use",
   "/api/v1/book",
@@ -1040,7 +1044,10 @@ describe("every REST endpoint", () => {
     // 156: the limits of Ask AI and your own use of it. The walk above proves
     // they refuse without a credential, and
     // rest/ask-in-search_security_test.ts who may read and change them.
-    expect(paths.size).toBe(156);
+    // 159: a question to Ask AI, the read of its new block and its rating. The
+    // walk above proves they refuse without a credential, and
+    // ask/ask_security_test.ts who may ask.
+    expect(paths.size).toBe(159);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",

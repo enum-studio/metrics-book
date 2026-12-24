@@ -246,7 +246,14 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     assert warehouse_operations <= operations
     # A person's own use of Ask AI is the web app's; mb reads and sets the
     # limits, as an administrator.
-    ask_operations = {"get_ask_use", "get_ask_limits", "set_ask_limits"}
+    ask_operations = {
+        "get_ask_use",
+        "get_ask_limits",
+        "set_ask_limits",
+        "ask",
+        "read_ask_block",
+        "rate_ask",
+    }
     assert ask_operations <= operations
     assert ask_operations & wire._ALLOWED == {"get_ask_limits", "set_ask_limits"}
     # The guides and quality reads are served to the web and MCP; the CLI

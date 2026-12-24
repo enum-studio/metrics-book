@@ -1,7 +1,8 @@
 import type { PageCatalog } from "../access/page-catalog.js";
+import { opensOf } from "../services/block-opens.js";
 import { questionsOf } from "../services/page-about.js";
 import { blockRefs, type SeenBlock } from "../services/search-blocks.js";
-import { blockKind, blockLabel } from "../services/space-blocks.js";
+import { addressKey, blockKind, blockLabel } from "../services/space-blocks.js";
 import type { FieldNode, ListBlock } from "./list.js";
 
 // The blocks of the list, from the blocks finding says this reader gets
@@ -39,6 +40,7 @@ export function listBlocks(
     return {
       page: { path: page.path, title: page.title },
       place,
+      key: addressKey(block),
       section,
       name: blockLabel(block, page.title, section),
       kind: blockKind(block),
@@ -49,9 +51,16 @@ export function listBlocks(
       ],
       choices: splits.flatMap(({ rows, button, label }) => {
         const held = labelOf(rows);
-        return held === undefined
-          ? []
-          : [{ label: button ?? label ?? held, field: rows, splitLabel: held }];
+        if (held === undefined) return [];
+        const opens = opensOf(block, rows);
+        return [
+          {
+            label: button ?? label ?? held,
+            field: rows,
+            splitLabel: held,
+            ...(opens && { opens }),
+          },
+        ];
       }),
       buttons: splits.map(({ rows }) => rows),
       filters: filters.get(page.path) ?? [],
