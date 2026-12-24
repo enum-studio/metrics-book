@@ -189,16 +189,20 @@ it.each([
   [768, 1024],
   [375, 812],
 ])(
-  "fills a window of %i by %i under the bar, and full screen covers that too",
+  "fills a window of %i by %i between the bar and the changes' day, and full screen covers that too",
   async (width, height) => {
     const page = await open("?fill", width, height);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     const bar = await box(page, ".fill-bar");
+    // The day the changes run to: one slim line at the foot of the window.
+    const until = await box(page, "[data-change-until]");
+    expect(until.bottom).toBe(height - 4);
+    expect(until.bottom - until.top).toBeLessThanOrEqual(24);
     const filled = {
       left: bar.left,
       right: width,
       top: bar.bottom,
-      bottom: height,
+      bottom: until.top - 4,
     };
     expect(await box(page, ".city")).toEqual(filled);
     expect(
