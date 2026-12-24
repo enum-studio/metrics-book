@@ -15,6 +15,7 @@ import {
   type CoreBackend,
 } from "@holistics/anfra-sdk/plugins";
 import { api, ApiError, read } from "../api/client";
+import { ReadForAnother, readFor } from "../api/reader";
 import type { Theme } from "../shell/theme";
 import { reportTheme } from "./frame-theme";
 import type { QueryInput } from "@metrics-book/charts/page-filters";
@@ -194,7 +195,12 @@ const run = (
     signal,
   );
 };
-async function downloadCsv(id: string, signal: AbortSignal): Promise<Blob> {
+/** The stored rows, only when the api read them for `person`. */
+async function downloadCsv(
+  id: string,
+  person: string | undefined,
+  signal: AbortSignal,
+): Promise<Blob> {
   try {
     const { data, response } = await api.GET("/api/v1/query-results/{id}.csv", {
       params: { path: { id } },
@@ -202,6 +208,7 @@ async function downloadCsv(id: string, signal: AbortSignal): Promise<Blob> {
       redirect: "error",
       signal,
     });
+    readFor(response, person);
     if (!response.ok)
       throw new ApiError(
         response.status,
@@ -240,6 +247,7 @@ async function downloadCsv(id: string, signal: AbortSignal): Promise<Blob> {
     return new Blob(chunks, { type: "text/csv;charset=utf-8" });
   } catch (error) {
     if (signal.aborted) throw error;
+    if (error instanceof ReadForAnother) throw forbidden(error.message);
     throw fromHttpStatus(
       error instanceof ApiError ? error.status : undefined,
       error instanceof ApiError
@@ -252,6 +260,11 @@ async function downloadCsv(id: string, signal: AbortSignal): Promise<Blob> {
 
 export function createBackend(
   scope?: (dataset: string) => QueryInput,
+  /**
+   * The person on the screen, whom a saved file must be read for; an export is
+   * refused while they are unknown. A drawing with no screen gives none.
+   */
+  person?: () => string | undefined,
 ): CoreBackend & Parameters<typeof exportPlugin>[0] {
   const scoped = (
     request: Pick<Request, "dataset" | "aql" | "input">,
@@ -325,9 +338,14 @@ export function createBackend(
       );
     },
     async exportQuery(request, signal) {
+      const asked = person?.();
+      if (person !== undefined && asked === undefined)
+        throw forbidden("Your account is still being read. Try again.");
       const answer = await scoped(request, signal);
-      const blob = await downloadCsv(answer.result_id, signal);
+      const blob = await downloadCsv(answer.result_id, asked, signal);
       signal.throwIfAborted();
+      // The screen may have become another person's while the file arrived.
+      if (person?.() !== asked) throw forbidden(new ReadForAnother().message);
       const url = URL.createObjectURL(blob);
       // The SDK clicks its download anchor after this promise resolves.
       setTimeout(() => {
@@ -367,13 +385,15 @@ export function mountReport(
   app?: Plugin,
   /** The project's names for stored values, as this reader gets them. */
   names: ValueNames = {},
+  /** The person on the screen: an export read for anyone else is refused. */
+  person?: () => string | undefined,
 ) {
   const doc = container.ownerDocument;
   doc.documentElement.style.cssText = "height:100%;margin:0";
   doc.body.style.cssText = "height:100%;margin:0";
   doc.documentElement.style.colorScheme = scheme;
   let tail = Promise.resolve();
-  const backend = createBackend(block?.queryInput);
+  const backend = createBackend(block?.queryInput, person);
   const selected: typeof backend = serialQueries
     ? {
         ...backend,

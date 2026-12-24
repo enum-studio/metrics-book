@@ -181,7 +181,7 @@ it("opens validated controls, filters without losing members, shares line mode a
         freshReads++;
     });
     const download = page.waitForEvent("download");
-    await page.getByRole("link", { name: "Download CSV" }).click();
+    await page.getByRole("button", { name: "Download CSV" }).click();
     expect((await download).suggestedFilename()).toBeTruthy();
     expect(freshReads).toBe(0);
     expect(new URL(page.url()).searchParams.has("token")).toBe(false);
