@@ -6,7 +6,10 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { alertFixture } from "../../test/alerts-fixture.js";
-import { fixtureSemanticDigest } from "../../test/anfra-fixture.js";
+import {
+  fixtureSemanticDigest,
+  warmAnfraFixture,
+} from "../../test/anfra-fixture.js";
 import { roleUrl } from "../../test/database.js";
 import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 import { startPolicyCerbos } from "../../test/policy-cerbos.js";
@@ -27,9 +30,13 @@ import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import type { guardedFetch } from "../http/guarded-fetch.js";
 import { createLogger } from "../log.js";
+import { maskingKey, tagPolicy } from "../services/masking.js";
+import { createQueryResultStore } from "../services/query-results-store.js";
+import { createQueryService } from "../services/query.js";
 import { deadlinedPool } from "../services/deadlined-pool.js";
 import { createPageRead } from "../services/page-read.js";
 import { createRateLimiter } from "../services/rate-limit.js";
+import { DEFAULT_UI } from "../services/ui.js";
 import type { RowJoin, RowRule } from "../services/row-scope.js";
 import { createAskLimits } from "./limits.js";
 import { createClaude } from "./claude.js";
@@ -190,8 +197,10 @@ const HIDDEN = {
   label: "Secret customer field",
 };
 const queried: string[] = [];
+/** The policy tags in force; a test that tags a metric says what its tag does. */
+let policies = new Map<string, ReturnType<typeof tagPolicy>>();
 let cerbos: ReturnType<typeof startPolicyCerbos>;
-let policies: string;
+let policyDir: string;
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
 let serve: (
   provider?: (typeof PROVIDERS)[number],
@@ -207,8 +216,8 @@ let before: {
 };
 
 beforeAll(async () => {
-  policies = mkdtempSync(join(tmpdir(), "mb-ask-policies-"));
-  chmodSync(policies, 0o755);
+  policyDir = mkdtempSync(join(tmpdir(), "mb-ask-policies-"));
+  chmodSync(policyDir, 0o755);
   cpSync(
     fileURLToPath(
       new URL(
@@ -216,11 +225,11 @@ beforeAll(async () => {
         import.meta.url,
       ),
     ),
-    policies,
+    policyDir,
     { recursive: true },
   );
   writeFileSync(
-    join(policies, "ask_in_search.yaml"),
+    join(policyDir, "ask_in_search.yaml"),
     `apiVersion: api.cerbos.dev/v1
 resourcePolicy:
   resource: ask_in_search
@@ -234,8 +243,9 @@ resourcePolicy:
           expr: P.attr.principal_kind == "person"
 `,
   );
-  cerbos = startPolicyCerbos({ policies });
+  cerbos = startPolicyCerbos({ policies: policyDir });
   fixture = await alertFixture();
+  const { engine } = await warmAnfraFixture();
   const authorizer = createAuthorizer(cerbos.url);
   /** The query and catalog services over datasets with these row rules. */
   const over = (rules: readonly RowRule[]) => {
@@ -245,17 +255,33 @@ resourcePolicy:
       rowRules: (name: string) => (name === "ecommerce_sales" ? rules : []),
       rowJoins: () => JOINS,
     };
-    const governed = fixture.withAuthorizer(authorizer, [], undefined, served);
+    const { catalog } = fixture.withAuthorizer(
+      authorizer,
+      [],
+      undefined,
+      served,
+    );
+    const service = createQueryService({
+      ui: DEFAULT_UI,
+      pool,
+      results: createQueryResultStore(pool),
+      catalog: served,
+      authorizer,
+      audit: fixture.audit,
+      engine,
+      limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+      publicBaseUrl: new URL(BASE),
+      maskingKey: maskingKey("4e".repeat(32)),
+      tagPolicies: () => Promise.resolve(policies),
+    });
     return {
       datasets: served,
-      catalog: governed.catalog,
+      catalog,
       queries: {
-        ...governed.queries,
-        queryDataset: (
-          ...args: Parameters<typeof governed.queries.queryDataset>
-        ) => {
+        ...service,
+        queryDataset: (...args: Parameters<typeof service.queryDataset>) => {
           queried.push(args[1].aql);
-          return governed.queries.queryDataset(...args);
+          return service.queryDataset(...args);
         },
       },
     };
@@ -352,7 +378,7 @@ afterAll(async () => {
   ]);
   await fixture.close();
   cerbos.close();
-  rmSync(policies, { recursive: true, force: true });
+  rmSync(policyDir, { recursive: true, force: true });
 });
 
 async function post(
@@ -566,6 +592,30 @@ describe("what a question carries", () => {
   });
 });
 
+describe("a metric the person may not have", () => {
+  it("is not on their list, and neither is the block that shows it", async () => {
+    const cookie = await signIn(claude, ["viewer"]);
+    const tag = (sql: string) => migrator.query(sql, [`metric:${SALES}`]);
+    await tag(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
+    );
+    try {
+      policies = new Map([
+        ["fin", tagPolicy("fin", "Confidential figures.", { mask: "deny" })],
+      ]);
+      reply = NO_ANSWER;
+      await asked(claude, cookie, "What did we sell?");
+      expect(sent.at(-1)?.body).not.toContain("Net sales");
+      expect(sent.at(-1)?.body).not.toContain("Sales overview");
+    } finally {
+      policies = new Map();
+      await tag(
+        "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
+      );
+    }
+  });
+});
+
 describe("what a reply may do", () => {
   const sales = () => ({ kind: "kpi_tiles", metrics: ["m1"] });
   const HOSTILE = "hostile-reply-text";
@@ -669,31 +719,59 @@ describe("reading a new block", () => {
     expect(await queryRows(me)).toBeGreaterThan(audited);
   });
 
-  it("applies the reader's row rules to what it reads", async () => {
-    // Over a period the fixture's build has rows in.
-    const gross = selection({
-      metrics: [GROSS],
-      period: "year_to_date",
-      compare: "none",
+  /** What a read of this selection answers, part by part. */
+  const answers = async (built: Built, over: Record<string, unknown>) => {
+    const cookie = await signIn(built, ["viewer"], { markets: ["DK"] });
+    const response = await post(built, "/ask/read", selection(over), {
+      cookie,
     });
-    const totals = async (built: Built) => {
-      const cookie = await signIn(built, ["viewer"], { markets: ["DK"] });
-      const response = await post(built, "/ask/read", gross, { cookie });
-      expect(response.status).toBe(200);
-      return (await response.text())
-        .trim()
-        .split("\n")
-        .flatMap((line) => {
-          const read = z
-            .looseObject({
-              answer: z.looseObject({
-                result: z.looseObject({ records: z.array(z.unknown()) }),
-              }),
-            })
-            .safeParse(JSON.parse(line));
-          return read.success ? [read.data.answer.result.records] : [];
-        });
-    };
+    expect(response.status).toBe(200);
+    return (await response.text())
+      .trim()
+      .split("\n")
+      .flatMap((line) => {
+        const read = z
+          .looseObject({
+            answer: z.looseObject({
+              masked_fields: z.array(z.unknown()).optional(),
+              result: z.looseObject({ records: z.array(z.unknown()) }),
+            }),
+          })
+          .safeParse(JSON.parse(line));
+        return read.success ? [read.data.answer] : [];
+      });
+  };
+  // Over a period the fixture's build has rows in.
+  const overYear = { period: "year_to_date", compare: "none" };
+
+  it("masks what the reader's tags mask", async () => {
+    const tag = (sql: string) => migrator.query(sql, [`metric:${SALES}`]);
+    await tag(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
+    );
+    try {
+      policies = new Map([
+        [
+          "fin",
+          tagPolicy("fin", "Confidential figures.", {
+            mask: "sha256_number",
+            aggregates: "allowed",
+          }),
+        ],
+      ]);
+      const got = await answers(claude, overYear);
+      expect(got.length).toBeGreaterThan(0);
+      expect(got[0]?.masked_fields?.length).toBeGreaterThan(0);
+    } finally {
+      policies = new Map();
+      await tag(
+        "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
+      );
+    }
+  });
+
+  it("applies the reader's row rules to what it reads", async () => {
+    const gross = { ...overYear, metrics: [GROSS] };
     const scoped = (value: boolean) =>
       migrator.query(
         "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}',to_jsonb($1::boolean)) where id='dataset:ecommerce_sales'",
@@ -709,12 +787,14 @@ describe("reading a new block", () => {
       ],
     );
     try {
-      const open = await totals(claude);
+      const open = await answers(claude, gross);
       await scoped(true);
-      const ruled = await totals(serve(PROVIDERS[0], PAGES, [COUNTRY]));
+      const ruled = await answers(serve(PROVIDERS[0], PAGES, [COUNTRY]), gross);
       expect(open.length).toBeGreaterThan(0);
       expect(ruled.length).toBe(open.length);
-      expect(JSON.stringify(ruled)).not.toBe(JSON.stringify(open));
+      const records = (got: typeof open) =>
+        JSON.stringify(got.map((each) => each.result.records));
+      expect(records(ruled)).not.toBe(records(open));
     } finally {
       await scoped(false);
       await migrator.query("delete from catalog_node where id=$1", [
