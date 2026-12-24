@@ -2628,6 +2628,9 @@
     },
     "parameter": null,
     "dimension": null,
+    "actions": [
+      "create_product"
+    ],
     "filters": [
       "period",
       "compare",
@@ -2724,6 +2727,9 @@
               ],
               "type": "metric_follow_up",
               "history": true,
+              "actions": [
+                "create_product"
+              ],
               "width": "half",
               "exports": [
                 "present"

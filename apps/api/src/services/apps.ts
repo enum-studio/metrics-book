@@ -238,7 +238,10 @@ export function shellApp(
   principal: Principal,
   visible: ReadonlySet<string>,
   /** The project's actions this person may run now, by name. */
-  runnable: ReadonlyMap<string, { label: string; target?: object }>,
+  runnable: ReadonlyMap<
+    string,
+    { label: string; target?: object; starts_from?: "nothing" | undefined }
+  >,
   /** What is paused: the shell shows such an app and does not open it. */
   held: ReadonlyMap<string, Held>,
   /** Every action of the project, whoever may run it. */
@@ -251,12 +254,20 @@ export function shellApp(
     const found = runnable.get(name);
     if (found === undefined) return [];
     // The app an action is sent to, so the shell's dialog can name it.
-    const { target } = found;
+    const { target, starts_from } = found;
     const to =
       target !== undefined && "app" in target && "label" in target
         ? String(target.label)
         : undefined;
-    return [{ name, label: found.label, ...(to !== undefined && { to }) }];
+    return [
+      {
+        name,
+        label: found.label,
+        // So the shell can refuse a key it has no use for, or ask for one.
+        ...(starts_from !== undefined && { starts_from }),
+        ...(to !== undefined && { to }),
+      },
+    ];
   });
   // What each send of an action on this app is bound to, so that a deploy which
   // points one elsewhere makes the menu that was drawn an old one.

@@ -143,7 +143,8 @@ live columns in a page's table and live figures in its tiles for `provides`, and
 views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
 `mb.unsaved` and `mb.notice`; and `feeds`, from the app to a dataset. The app's server can
 set `work`, which the web app lists and counts, and read its people. An action can call the
-app's `operations`, the page may ask for the listed `actions` with `mb.action`, and a table's
+app's `operations`, the page may ask for the listed `actions` with `mb.action`, without a key
+for one that starts from nothing, and a table's
 row can offer one (below) or open an entry of `opens` (`open:` on the table). A person can pause
 the app ("Stop it at once" below).
 
@@ -549,6 +550,29 @@ stopped: revoke its key for that.
   Add `--url http://purchasing.localhost:5174` for the one on this machine. A pass
   shows that the app checks the signature. The audience and the time of a well signed
   token are proven by the app's own tests on `vectors.json`.
+
+### See it at every size
+
+`mb apps preview purchasing --json` takes pictures of the app in the shell of this
+checkout's own development stack, at 1920x1080, 1280x800, 768x1024 and 375x812, light
+and dark, or in the one theme the project offers. Read the PNGs it lists and:
+
+- `findings`, in the words of `mb page preview`: `kit.render.overflow` (wider than the
+  screen or the app's frame), `kit.render.contrast`, `apps.not_answering`,
+  `apps.preview_font_missing` (a font family of the page loaded from none of its
+  sources, which a browser hides by drawing another) and `styles.class_unknown` (an
+  `mb-` class that `/brand/app.css` does not promise, a warning). What is wrong in the
+  app exits 1.
+- `typed_colours`: each colour the app's own CSS holds by hand, with the nearest token.
+  Hints only: they refuse nothing, but such a colour does not follow the project's.
+  `null` where the CSS could not be read in time.
+- `blocked`: its browser reaches the stack and the app alone, and lists what else was
+  asked for. `console_errors` lists what the pages logged.
+
+It needs the stack started with `mb dev up --app`, and Playwright with its Chromium,
+about 200 MB: without them it refuses and prints the one command that installs both.
+`--role viewer` looks as a dev person who holds the role, `--path` opens another of the
+app's addresses. It changes no access.
 
 ### Try an operation on your machine
 

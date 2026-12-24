@@ -111,7 +111,7 @@ if (await mb.can("edit_orders")) drawButton();
 
 The server refuses a permission by its name, `edit_orders`. `labels` holds the words of your file for it, "Create and change purchase orders", so the page can say what to ask an administrator for.
 
-Planned, and not in the package yet: running an action and listing records from the app's page. The table at the top of this guide says what works.
+Planned, and not in the package yet: listing records by a filter from the app's page. The list at the top of this guide says what works.
 
 One person's apps may ask for 120 tokens a minute, and their browser may read records 600 times a minute. The operator can change both, with [`MB_APP_TOKENS_PER_MINUTE`](/docs/deploy/vm/#app-token-allowance) and [`MB_RECORD_READS_PER_MINUTE`](/docs/deploy/vm/#record-read-allowance).
 
@@ -159,6 +159,26 @@ const stock = await figures.for(who).read("stock", { keys: ["A-1"] });
 The answer is the person's. Both are needed: the key alone answers with the service account's own numbers, for work no person waits for, and the token alone is refused. Ask again on the server for any number it acts on, since a browser can change what a page sends.
 
 A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. A read of two datasets runs two queries and counts twice. Every query of a read also counts against the person's query rate. The app's server sends at most 1200 calls a minute, for all people together, and one person's loop stops at their own limit first. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
+
+## Act from the app's page
+
+List actions of the project under `actions` in the app's file, and the page may ask for one when a person presses a button:
+
+```js
+// On one object, by its key:
+await mb.action("receive_order", { key: "PO-1042" });
+// Starts from nothing (does: create, or does: read without entity), so no key:
+const { id } = await mb.action("create_product", {
+  fields: { title: "Linen trousers" },
+});
+const { status, result, masked } = await mb.sent(id);
+```
+
+Metrics Book shows the person the values in its own dialog, and sends nothing before they confirm. A key with an action that starts from nothing, or none with any other, is refused with what to do.
+
+`mb.sent` says where the send stands and what it gave back, for 24 hours. While the app is paused, or once the person may no longer open it, it answers nothing.
+
+In an app's frame every column with a policy tag arrives masked, also for a person who sees it in Metrics Book: the page is another origin. `masked` names those columns. Only a read under `reads` may leave a tag to the person's own right, with `unmask`.
 
 ## Put live columns on a page
 
@@ -531,6 +551,35 @@ It holds the project's colours and tokens as `--mb-` names, its fonts, and the d
 Set `data-theme` on the page's root element to the theme you are told. Until you do, dark follows the system. When the project changes its colours, the app follows. The fonts load because Metrics Book serves them to the origins of declared apps, and to the `origins` of a frontend in `access/apps.yml`.
 
 The frame is as wide as the space beside the sidebar, about 1010 pixels in a window of 1280. A width in the app's CSS is the frame's and never the window's. Show rows from the width at which they fit, 920 pixels in the starter, and a card for each row below it.
+
+## See it at every size
+
+With the app running and the stack started with `--app`, one command takes pictures of it in the shell:
+
+```bash
+MB_DEV_PORT=8787 mb apps preview purchasing --json
+MB_DEV_PORT=8787 mb apps preview purchasing --role viewer --path /orders/PO-1042
+```
+
+It opens `/apps/purchasing` at 1920x1080, 1280x800, 768x1024 and 375x812, light and dark, or in the one theme your project offers, once the app has said hello and settled. The pictures land in `.metrics_book/state/app-preview/purchasing/`, readable by you alone, and each run removes the earlier ones.
+
+`findings` says it in the words and codes of `mb page preview`:
+
+- `kit.render.overflow`: something is wider than the screen, in the shell or inside your app's frame.
+- `kit.render.contrast`: text too faint for its ground.
+- `apps.not_answering`: your app said no hello within 10 seconds.
+- `apps.preview_font_missing`: a font family of your page did not load from any of its sources, with the files that failed and why. A file that is no font counts too. A browser draws another font without a word, so this is where you see it.
+- `styles.class_unknown`: a class starting `mb-` that `/brand/app.css` does not promise, with the nearest one. A warning, never a refusal.
+
+What is wrong in your app exits 1. What the shell itself shows is information. `console_errors` lists what the pages logged.
+
+`typed_colours` lists each colour your app's own CSS holds by hand, with the nearest `--mb-` token. These are hints and refuse nothing: the app's look is yours. A colour typed by hand will not follow the project's colours or its dark mode. A token's fallback, `var(--mb-ink, #111111)`, is not listed. Sizes are not listed. The list is `null` where the CSS could not be read in time.
+
+The browser is a Chromium on your machine, started for the run, with nothing of your own browser's profile. It reaches the development stack and your app and nothing else. A font, script or image from anywhere else is missing from the pictures and listed under `blocked`, as scheme, host, port and path. It works on the running `mb dev up` stack of this checkout alone, and only with an app on this machine under a name that is not the stack's own, such as `purchasing.localhost`.
+
+It needs Playwright and its Chromium, a download of about 200 MB. Without them the command refuses and prints the one command that installs both; `mb` downloads nothing itself. The package's `preview` extra pins the Playwright it uses.
+
+It looks as the dev admin. `--role viewer` signs in as a dev person who already holds that role. Where nobody does, the refusal prints the `mb access assignments create` command for the development stack. The preview itself changes no access.
 
 ## Give a staging stack its own app
 

@@ -1,7 +1,11 @@
 import type { Pool } from "pg";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
-import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
+import type {
+  CatalogAction,
+  PageCatalog,
+  ProjectApp,
+} from "../access/page-catalog.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -12,10 +16,19 @@ import {
   type SendScope,
   stillWithin,
 } from "./action-send-access.js";
-import { sendDid, sendRun, sendStatus, withKept } from "./action-send.js";
+import {
+  type ResultShape,
+  type SendAnswer,
+  sendDid,
+  sendRun,
+  sendStatus,
+  withKept,
+} from "./action-send.js";
 import { labelOf } from "./action-words.js";
 import { maskResult } from "./action-result-mask.js";
+import { openApps } from "./apps.js";
 import { invalidName } from "./audit-name.js";
+import { refusePausedApp } from "./pauses.js";
 import {
   notFound,
   ServiceError,
@@ -30,9 +43,29 @@ type Row = Parameters<typeof sendStatus>[0] & {
   requested_by_kind: string;
 };
 
+type AnswerState = SendAnswer["answer"];
+
+/** The database keeps a result this long after the send ended. */
+const KEPT_MS = 24 * 60 * 60 * 1000;
+const isPast = (finished: Date | null) =>
+  finished !== null && Date.now() - finished.getTime() >= KEPT_MS;
+
+/** What the action's file declares, without the tags: `masked` says which hold here. */
+const shapeOf = (action: CatalogAction): ResultShape =>
+  (action.result ?? []).map((each) =>
+    each.type === "table"
+      ? {
+          name: each.name,
+          type: each.type,
+          columns: each.columns.map(({ name, type }) => ({ name, type })),
+        }
+      : { name: each.name, type: each.type },
+  );
+
 export function createActionStatus({
   actions,
   connections = [],
+  apps = [],
   pool,
   logger,
   authorizer,
@@ -44,6 +77,8 @@ export function createActionStatus({
 }: {
   actions: readonly CatalogAction[];
   connections?: PageCatalog["connections"];
+  /** The project's apps: who may open one, and which actions its page may follow. */
+  apps?: readonly ProjectApp[];
   pool: Pick<Pool, "query">;
   logger: Logger;
   authorizer: Authorizer;
@@ -61,6 +96,20 @@ export function createActionStatus({
     catalog,
     queries,
   });
+
+  /**
+   * The app whose page asks. To someone who may not open it, it is as one that is
+   * not there, and a paused one is told nothing. Asked at every read, before
+   * anything of the send is: an open page keeps asking after either changed.
+   */
+  async function opened(principal: Principal, name: string) {
+    const found = (await openApps(authorizer, principal, apps)).find(
+      ({ app }) => app.name === name,
+    );
+    if (found === undefined) throw notFound("app_not_found");
+    await refusePausedApp(pool, found.app);
+    return found.app;
+  }
 
   /** The action of a send the person may still run on that row, if it is one. */
   async function visible(principal: Principal, scope: SendScope) {
@@ -82,6 +131,8 @@ export function createActionStatus({
     action: CatalogAction,
     scope: SendScope,
     decided: (masking: MaskingAudit) => void,
+    /** The app whose page is told: another origin, where every tagged column arrives masked. */
+    app?: string,
   ) {
     if (!scope.own) return {};
     if (!stillWithin(principal, action, scope.fields)) return {};
@@ -101,11 +152,22 @@ export function createActionStatus({
         ? undefined
         : await maskResult(
             { authorizer, policies: tagPolicies, key: maskingKey },
-            principal,
+            app === undefined
+              ? principal
+              : { ...principal, app_read: { app, read: "sent", unmask: [] } },
             action.result,
             row.result,
           );
     if (shown?.audit) decided(shown.audit);
+    // The page of an app gets what was given back, and no word of the run.
+    if (app !== undefined)
+      return shown
+        ? {
+            result: shown.result,
+            result_shape: shapeOf(action),
+            ...(shown.masked.length > 0 && { masked: shown.masked }),
+          }
+        : {};
     const run = sendRun.safeParse(row.run);
     // Named where the file has a label; else the reader writes the name out.
     const named = run.data?.calls.map((call) => {
@@ -114,24 +176,28 @@ export function createActionStatus({
       return service === undefined ? call : { ...call, service };
     });
     return {
-      ...(shown && { result: shown.result }),
+      ...(shown && { result: shown.result, result_shape: shapeOf(action) }),
       ...(shown && shown.masked.length > 0 && { masked: shown.masked }),
       ...(run.success && { run: { ...run.data, calls: named ?? [] } }),
     };
   }
 
   /**
-   * The record of the run, only to decide the send's effect. It is read as whoever
-   * asked for the send, so an administrator is told the same effect, and it never
-   * goes into the answer from here.
+   * The record of the run, only to decide the send's effect, and whether it kept
+   * something it gave back. It is read as whoever asked for the send, so an
+   * administrator is told the same effect, and neither the record nor a word of the
+   * result goes into the answer from here.
    */
-  async function recorded(requestId: string, row: Row): Promise<unknown> {
+  async function recorded(
+    requestId: string,
+    row: Row,
+  ): Promise<{ run?: unknown; gave: boolean } | undefined> {
     try {
-      const { rows } = await pool.query<{ run: unknown }>(
-        "select run from public.action_send_result_read($1,$2,$3)",
+      const { rows } = await pool.query<{ run: unknown; gave: boolean }>(
+        "select run,result is not null as gave from public.action_send_result_read($1,$2,$3)",
         [row.id, row.requested_by, row.requested_by_kind],
       );
-      return rows[0]?.run ?? undefined;
+      return { run: rows[0]?.run ?? undefined, gave: rows[0]?.gave === true };
     } catch (cause) {
       logger.error("Action run record check failed", {
         request_id: requestId,
@@ -141,14 +207,36 @@ export function createActionStatus({
     }
   }
 
-  return async (principal: Principal, requestId: string, id: string) => {
+  /**
+   * `app` asks for that app's page, which has to be open to the caller and not
+   * paused: only a send the caller made, of an action the app's file lists, and any
+   * other answers as a missing one.
+   */
+  return async (
+    principal: Principal,
+    requestId: string,
+    id: string,
+    app?: string,
+  ) => {
+    let answer: AnswerState;
+    let does: SendAnswer["does"];
     let row: Row | undefined;
     let did: Parameters<typeof sendStatus>[1] | undefined;
     let answered: Awaited<ReturnType<typeof kept>> = {};
     let masking: MaskingAudit | undefined;
     // A check that could not be made is no answer, and the caller may ask again.
     let failed: unknown;
+    // The app is refused before anything of the send is read.
+    let refused: ServiceError | undefined;
     try {
+      const asking =
+        app === undefined
+          ? undefined
+          : await opened(principal, app).catch((cause: unknown) => {
+              if (cause instanceof ServiceError && cause.status < 500)
+                refused = cause;
+              throw cause;
+            });
       if (z.uuid().safeParse(id).success) {
         const {
           rows: [scope],
@@ -156,26 +244,52 @@ export function createActionStatus({
           "select * from public.action_send_scope($1,$2,$3,$4)",
           [id, principal.id, principal.kind, principal.roles.includes("admin")],
         );
-        const action = scope && (await visible(principal, scope));
-        if (scope && action) {
+        const asked =
+          scope !== undefined &&
+          (asking === undefined ||
+            (scope.own && asking.actions?.includes(scope.action) === true));
+        const action = asked && (await visible(principal, scope));
+        if (asked && action) {
           const { rows } = await pool.query<Row>(
             "select id,status,reason,effect,requested_at,started_at,finished_at,requested_by,requested_by_kind from public.action_send where id=$1",
             [id],
           );
           row = rows[0];
+          does = action.does;
+          const record = row && (await recorded(requestId, row));
           if (row !== undefined)
-            did = sendDid(action, await recorded(requestId, row), connections);
+            did = sendDid(action, record?.run, connections);
           // A result that cannot be decided is left out; the outcome is not.
           if (row !== undefined)
-            answered = await kept(principal, id, action, scope, (decided) => {
-              masking = decided;
-            }).catch((cause: unknown) => {
+            answered = await kept(
+              principal,
+              id,
+              action,
+              scope,
+              (decided) => {
+                masking = decided;
+              },
+              asking?.name,
+            ).catch((cause: unknown) => {
               logger.error("Action result check failed", {
                 request_id: requestId,
                 error: cause instanceof Error ? cause.name : typeof cause,
               });
               return {};
             });
+          if (row !== undefined && action.result !== undefined)
+            answer =
+              answered.result !== undefined
+                ? "shown"
+                : record === undefined
+                  ? undefined
+                  : record.gave
+                    ? scope.own
+                      ? "withheld"
+                      : "theirs"
+                    : isPast(row.finished_at)
+                      ? "expired"
+                      : undefined;
         }
       }
     } catch (cause) {
@@ -202,16 +316,33 @@ export function createActionStatus({
           row !== undefined
             ? "ok"
             : failed === undefined
-              ? "action_not_found"
+              ? (refused?.code ?? "action_not_found")
               : "unavailable",
+        ...(app !== undefined && {
+          reason: JSON.stringify({
+            // A name the project does not declare could be anything (audit-name.ts).
+            app: apps.some(({ name }) => name === app) ? app : invalidName(app),
+          }),
+        }),
         ...(masking && { masking }),
       });
     } catch (cause) {
       throw unavailable(cause);
     }
+    if (refused !== undefined) throw refused;
     if (row === undefined && failed !== undefined) throw unavailable(failed);
     if (row === undefined || did === undefined)
       throw notFound("action_not_found");
-    return withKept(sendStatus(row, did), answered);
+    const status = sendStatus(row, did);
+    return {
+      ...withKept(status, answered),
+      // Said only of a send that did all of it: any other gave no result.
+      ...(answer !== undefined &&
+        status.status === "done" &&
+        status.effect === "all" && {
+          answer,
+          ...(does !== undefined && { does }),
+        }),
+    };
   };
 }

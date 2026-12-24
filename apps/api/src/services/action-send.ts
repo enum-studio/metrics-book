@@ -221,6 +221,20 @@ const recordedCalls = z.object({
 });
 type Call = z.infer<typeof recordedCalls>["calls"][number];
 
+const resultType = z.enum(["text", "number", "bool", "date", "url"]);
+/** What the action's file says a result is, in its order, so a reader can write it out. */
+const resultShape = z.array(
+  z.discriminatedUnion("type", [
+    z.object({ name: z.string(), type: resultType }),
+    z.object({
+      name: z.string(),
+      type: z.literal("table"),
+      columns: z.array(z.object({ name: z.string(), type: z.string() })),
+    }),
+  ]),
+);
+export type ResultShape = z.infer<typeof resultShape>;
+
 const EFFECTS = ["none", "part", "all", "unknown"] as const;
 type Effect = (typeof EFFECTS)[number];
 /** What decides a send's effect, beside its status and reason. */
@@ -435,6 +449,17 @@ export const sendAnswer = z.object({
   result: z.record(z.string(), z.json()).optional(),
   /** The result's columns a policy tag masks for this reader. */
   masked: maskedColumns.optional(),
+  /** What `result` holds, by the action's file. Beside `result` alone. */
+  result_shape: resultShape.optional(),
+  /**
+   * What became of what a done send gave back: `shown` in `result`, `expired`
+   * after its 24 hours, `theirs` where only whoever asked may read it, and
+   * `withheld` where the caller asked for it and may not be told now. Absent
+   * where the action gives nothing back or the send did not do all of it.
+   */
+  answer: z.enum(["shown", "expired", "theirs", "withheld"]).optional(),
+  /** What the action does, by its file. Beside `answer` alone. */
+  does: z.enum(["create", "read", "update", "delete"]).optional(),
   /** How a handler's run went, for 24 hours and only to whoever asked. */
   run: sendRun
     .extend({
@@ -457,13 +482,14 @@ export type SendAnswer = z.infer<typeof sendAnswer>;
  */
 export function withKept(
   answer: SendAnswer,
-  kept: Pick<SendAnswer, "masked"> & {
+  kept: Pick<SendAnswer, "masked" | "result_shape"> & {
     result?: Record<string, unknown>;
     run?: z.infer<typeof sendRun>;
   },
 ) {
   const borneOut = answer.status === "done" && answer.effect === "all";
   if (borneOut || kept.result === undefined) return { ...answer, ...kept };
+  // Its shape stays behind: what the handler said is no result.
   const { result, masked, run } = kept;
   return {
     ...answer,

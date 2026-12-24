@@ -258,6 +258,11 @@ agent. It answers these, in writing, in the pull request:
     the running `mb dev up` stack of that checkout. It takes each send through the
     database functions and with the rights of the sender, `sync_grant_consumer`, once,
     and never one that goes to a connection.
+  - `mb apps preview` starts a browser on a developer's machine, and its one way out is a
+    proxy of the CLI's own (`apps/cli/src/metrics_book/app_backends/preview_proxy.py`):
+    on `127.0.0.1` for that run, to the development stack's origin and one app's loopback
+    origin, each dialled at a literal loopback address, and nothing else. It is not the
+    preview job's browser, which keeps no network of its own.
   - `mb apps verify` calls an app from the machine that runs the command, never from
     the stack. Its client (`apps/cli/src/metrics_book/app_backends/verify.py`) is for
     that alone: GET, and for each part under `provides` one OPTIONS preflight and

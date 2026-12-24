@@ -57,6 +57,8 @@ export function ActionField({
   markOptional?: boolean;
   /** What a number field shows beyond its declaration. */
   number?: {
+    /** The form asks for this and nothing else, so its figure is drawn large. */
+    alone: boolean;
     /** Stands inside the field. */
     unit: string | null;
     over: boolean;
@@ -79,8 +81,10 @@ export function ActionField({
         {refused}
       </LongText>
     );
-  // A number that counts something is drawn large, before its unit is known.
-  const large = number !== undefined && field.unit !== undefined;
+  // A number that counts something has its unit inside, before the unit is known,
+  // and is drawn large where it is all the form asks for.
+  const counts = number !== undefined && field.unit !== undefined;
+  const large = counts && number.alone;
   const labelled = (
     <label className="flex flex-col gap-1">
       <span>
@@ -110,8 +114,8 @@ export function ActionField({
         <span className="relative flex">
           <input
             className={
-              large
-                ? `field h-14! w-full pr-20! text-title font-semibold tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${number.over ? "border-worse!" : ""}`
+              counts
+                ? `field w-full pr-20! tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${large ? "h-14! text-title font-semibold" : ""} ${number.over ? "border-worse!" : ""}`
                 : "field w-full"
             }
             name={field.name}

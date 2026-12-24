@@ -17,6 +17,7 @@ import {
   type ReactNode,
 } from "react";
 import { meQuery } from "../api/account";
+import { usePersonOnScreen } from "../api/account-reference";
 import { ownerOf } from "../api/kept-answers";
 import { onReader } from "../api/reader";
 import { refreshMenu } from "../api/stale-menu";
@@ -491,7 +492,7 @@ function SentPanel({
   sent: AppSend;
   close: () => void;
 }) {
-  const send = useQuery(actionSendQuery(id));
+  const send = useQuery(actionSendQuery(id, usePersonOnScreen()));
   const state = sendState(send.data, false);
   // The server sends to public https addresses alone, so one to an app on this
   // machine waits for its developer. Only a development stack has such an app.
@@ -500,7 +501,7 @@ function SentPanel({
     <SideSheet
       label={label}
       heading={
-        <h2 className="text-heading font-semibold break-words text-ink">
+        <h2 className="pl-1 text-heading font-semibold break-words text-ink">
           {label}
         </h2>
       }
@@ -508,12 +509,18 @@ function SentPanel({
       onClose={close}
       width="sm:max-w-md"
       footer={
-        <button type="button" className="mb-button w-full" onClick={close}>
-          Close
-        </button>
+        <div className="w-full px-1">
+          <button type="button" className="mb-button w-full" onClick={close}>
+            Close
+          </button>
+        </div>
       }
     >
-      <ActionSendStatus sendId={id} confirms rows={[["For", key]]} />
+      <ActionSendStatus
+        sendId={id}
+        confirms
+        rows={key === null ? [] : [["For", key]]}
+      />
       {waitsHere && (
         <p className="mt-5 break-words text-ink-secondary">
           {app.label} runs on this computer, where the server does not send. It

@@ -33,6 +33,8 @@ const sent = (send_id: string, over: Partial<Sent> = {}): Sent => ({
 const LOOK =
   "It may have gone through. Check the service before doing it again.";
 const HIDDEN = "A row you can no longer see";
+/** Who is signed in where a test opens a page. */
+const ME = "person:viewer";
 
 const seeded =
   (sends: Sent[], everyone = false, admin = everyone) =>
@@ -241,7 +243,7 @@ it("opens a line in the result panel, and none that the api would not answer", a
       sent("a"),
       sent("b", { on: { label: HIDDEN, visible: false }, opens: false }),
     ])(client);
-    client.setQueryData(actionSendQuery("a").queryKey, {
+    client.setQueryData(actionSendQuery("a", ME).queryKey, {
       ...ASKED,
       send_id: "a",
       status: "done",
@@ -262,6 +264,66 @@ it("opens a line in the result panel, and none that the api would not answer", a
   );
   expect(panel?.querySelector("h2")?.textContent).toBe(
     "Order supplies · Shelf A-14",
+  );
+});
+
+it.each([
+  [
+    "the answer, with whose service a link opens",
+    {
+      answer: "shown",
+      result: { product: "https://shop.example.com/p/1" },
+      result_shape: [{ name: "product", type: "url" }],
+    },
+    "Open on shop.example.com",
+  ],
+  [
+    "that a day has passed",
+    { answer: "expired", does: "read" },
+    "The answer is kept for 24 hours.",
+  ],
+  [
+    "that there was one, to an administrator",
+    { answer: "theirs", does: "read" },
+    "Only the person who asked can read it.",
+  ],
+  [
+    "that a day has passed since a create",
+    { answer: "expired", does: "create" },
+    "What came back is kept for 24 hours.",
+  ],
+  [
+    "that a create gave something, to an administrator",
+    { answer: "theirs", does: "create" },
+    "Only the person who sent it can see what came back.",
+  ],
+  [
+    "that it cannot be shown now",
+    { answer: "withheld" },
+    "The answer cannot be shown to you now.",
+  ],
+] as const)("says %s, and what happened", async (_, told, line) => {
+  await openAt("/sent", (client) => {
+    seeded([sent("a")])(client);
+    client.setQueryData(actionSendQuery("a", ME).queryKey, {
+      ...ASKED,
+      send_id: "a",
+      status: "done",
+      effect: "all",
+      ...told,
+    } as never);
+  });
+  act(() =>
+    document.querySelector<HTMLElement>("main tr.data-row button")?.click(),
+  );
+  const panel = document.querySelector("dialog[open]");
+  expect(panel?.querySelector("h3")?.textContent).toBe("Done");
+  expect(panel?.textContent).toContain(line);
+  const terms = [...(panel?.querySelectorAll("dt") ?? [])];
+  expect(terms.at(-1)?.textContent).toBe("When");
+  // The list itself never holds it.
+  expect(document.querySelector("main table")?.textContent).not.toContain(
+    "shop.example.com",
   );
 });
 

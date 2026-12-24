@@ -139,7 +139,7 @@ def problems(
                 "colour",
                 colour,
                 "only var(--mb-...) outside the palette block",
-                _nearest_role(palette, colour),
+                nearest_role(palette, colour),
             )
             what = f"colour {colour} is outside the palette block"
             result.append(Finding(what, refusal, line=number + 1))
@@ -207,7 +207,7 @@ def _foreign(lines: list[str], foreign: list[int], kind: str, code: str) -> Find
     return Finding(what, refusal, line=1 + foreign[0], warning=True)
 
 
-def _nearest_role(palette: Palette, colour: str) -> str | None:
+def nearest_role(palette: Palette, colour: str) -> str | None:
     """The property of the role whose colour is nearest a #rrggbb literal, in either
     mode; None for a literal in any other form."""
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", colour):

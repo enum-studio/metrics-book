@@ -1,10 +1,25 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clock } from "lucide-react";
 import { useEffect } from "react";
+import {
+  useChangedHands,
+  usePersonOnScreen,
+} from "../../../api/account-reference";
 import { api, ApiError, read } from "../../../api/client";
 import { queryRetryDelay } from "../../../api/query-retry";
+import {
+  ANSWERED_FOR_HEADER,
+  ReadForAnother,
+  readFor,
+} from "../../../api/reader";
 import type { operations } from "../../../api/schema";
 import { sentence } from "../../../shell/text";
+import {
+  answerRows,
+  AnswerTables,
+  notShown,
+  type ResultRow,
+} from "./action-answer";
 
 type Send =
   operations["get_action_send"]["responses"][200]["content"]["application/json"];
@@ -13,10 +28,11 @@ type Send =
  * server's error may pass, so the send is still asked after.
  */
 export const gaveUp = (error: unknown) =>
-  error instanceof ApiError &&
-  error.status >= 400 &&
-  error.status < 500 &&
-  error.status !== 429;
+  error instanceof ReadForAnother ||
+  (error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 429);
 /** The waits after one, two, three and more failures in a row. */
 const AFTER_FAILURES = [1000, 2000, 5000, 15_000] as const;
 /** By query, where its count of failures stood at its last answer. */
@@ -48,12 +64,34 @@ function askAgainIn(
   // Longer where a 429 names it.
   return Math.max(wait, queryRetryDelay(0, state.error));
 }
-export const actionSendQuery = (id: string) =>
+/** One send, or an error where it was read for anyone but `person`. */
+async function sendFor(id: string, person: string | undefined) {
+  const answer = await api.GET("/api/v1/actions/sends/{id}", {
+    params: { path: { id } },
+  });
+  const send = await read(Promise.resolve(answer));
+  // The api names whom every answer was read for. One that names nobody holds
+  // no result, or it is not shown.
+  if (
+    answer.response.headers.has(ANSWERED_FOR_HEADER) ||
+    send.result !== undefined
+  )
+    readFor(answer.response, person);
+  return send;
+}
+
+/**
+ * One send, for the person on the screen alone. What it gave back came from an
+ * outside service and is masked by what they may see at each ask, so it is held
+ * under their name, never kept across a reload, and gone when nothing shows it.
+ */
+export const actionSendQuery = (id: string, person?: string) =>
   queryOptions({
-    queryKey: ["pages", "action_sends", id],
-    queryFn: () =>
-      read(api.GET("/api/v1/actions/sends/{id}", { params: { path: { id } } })),
+    queryKey: ["pages", "action_sends", id, person ?? null],
+    queryFn: () => sendFor(id, person),
     retry: false,
+    gcTime: 0,
+    meta: { keep: () => false },
     refetchInterval: (query) =>
       !gaveUp(query.state.error) &&
       (query.state.data === undefined ||
@@ -61,8 +99,7 @@ export const actionSendQuery = (id: string) =>
         ? askAgainIn(query, query.state)
         : false,
   });
-/** A term and what it holds, such as Sent and when. */
-export type ResultRow = readonly [string, string];
+export type { ResultRow } from "./action-answer";
 /** `failed`: nothing was done. `part`: some of it was. */
 export type ResultState = "waiting" | "done" | "failed" | "part" | "unknown";
 
@@ -90,6 +127,30 @@ const STEPS = {
     (service: string) => `${service}: not known whether it went through`,
   ],
 } as const;
+
+/** Names and values, a line each. */
+function ResultRows({ rows }: { rows: readonly ResultRow[] }) {
+  return (
+    rows.length > 0 && (
+      <dl className="border-t border-border">
+        {rows.map(([term, value], at) => (
+          <div
+            // A result may have the name of a field that was typed.
+            key={`${String(at)} ${term}`}
+            className="flex justify-between gap-4 border-b border-border py-2"
+          >
+            <dt className="max-w-1/2 shrink-0 break-words text-ink-secondary">
+              {term}
+            </dt>
+            <dd className="min-w-0 text-right break-words whitespace-pre-wrap tabular-nums">
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    )
+  );
+}
 
 /** What a press came to, and what it sent. */
 export function ActionResult({
@@ -149,21 +210,7 @@ export function ActionResult({
           })}
         </ol>
       )}
-      {rows.length > 0 && (
-        <dl className="border-t border-border">
-          {rows.map(([term, value]) => (
-            <div
-              key={term}
-              className="flex justify-between gap-4 border-b border-border py-2"
-            >
-              <dt className="text-ink-secondary">{term}</dt>
-              <dd className="min-w-0 text-right break-words whitespace-pre-wrap tabular-nums">
-                {value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      <ResultRows rows={rows} />
     </div>
   );
 }
@@ -295,7 +342,10 @@ export function ActionSendStatus({
   confirms = false,
   done,
   line,
-  rows,
+  rows = [],
+  typed = [],
+  after,
+  asked,
 }: {
   sendId: string;
   /** The service itself answered, so a done send was confirmed by it. */
@@ -305,8 +355,20 @@ export function ActionSendStatus({
   /** What its line in a list says, which holds until the status answers. */
   line?: Told;
   rows?: readonly ResultRow[];
+  /** What was typed for a create that is done: a group of its own, last. */
+  typed?: readonly ResultRow[] | undefined;
+  /** One more sentence once all of it was done. */
+  after?: string | undefined;
+  /** What was asked, for a lookup: its answer stands with no mark of a deed. */
+  asked?: string | undefined;
 }) {
-  const send = useQuery(actionSendQuery(sendId));
+  const person = usePersonOnScreen();
+  const changed = useChangedHands(person);
+  // Nothing keeps it once closed, so each opening asks what may be seen now.
+  const send = useQuery({
+    ...actionSendQuery(sendId, person),
+    ...(changed && { enabled: false }),
+  });
   const over = ended(send.data);
   const answer = send.data && told(send.data);
   const shown = ended(answer) ?? ended(line) ?? answer ?? line;
@@ -325,6 +387,8 @@ export function ActionSendStatus({
   useEffect(() => {
     if (finished) void client.invalidateQueries({ queryKey: ["live"] });
   }, [finished, client]);
+  if (changed)
+    return <p role="alert">Someone else is signed in now. Reload the page.</p>;
   const said =
     state === "waiting"
       ? ["You can close this, it carries on."]
@@ -332,20 +396,83 @@ export function ActionSendStatus({
         ? [...(send.error ? [send.error.message] : []), LOOK_FIRST]
         : state === "done" &&
             words.said.every((each) => each === HERE) &&
-            confirms
+            confirms &&
+            asked === undefined
           ? ["The service has confirmed it.", ...words.said]
           : words.said;
   const unread =
     line !== undefined && over === undefined && send.error
       ? [`We could not check it again just now. ${send.error.message}`]
       : [];
+  // Refused since, or read for someone else: nothing of the last answer stands.
+  const gave = state === "done" && !gaveUp(send.error) ? over : undefined;
+  const not =
+    gave?.answer === undefined || gave.answer === "shown"
+      ? []
+      : [notShown(gave.answer, gave.does)];
+  const tables = gave && (
+    <AnswerTables told={gave} again={() => sendFor(sendId, person)} />
+  );
+  // A lookup that failed did nothing anywhere, so there is nothing to look after.
+  const unanswered =
+    asked !== undefined && state !== "waiting" && state !== "done";
+  const title =
+    asked !== undefined && state === "waiting"
+      ? "Asking"
+      : unanswered
+        ? "No answer came back"
+        : words?.state === state
+          ? words.title
+          : TITLES[state];
+  if (asked !== undefined && state === "done")
+    return (
+      <div className="flex min-w-0 flex-col gap-4">
+        <div role="status" className="flex flex-col gap-1">
+          <h3 className="text-heading font-semibold break-words text-ink">
+            {done ?? "Answer"}
+          </h3>
+          {[asked, ...said, ...not].map((each) => (
+            <p key={each} className="break-words text-ink-secondary">
+              {each}
+            </p>
+          ))}
+        </div>
+        <ResultRows rows={gave ? answerRows(gave) : []} />
+        {tables}
+      </div>
+    );
   return (
-    <ActionResult
-      state={state}
-      title={words?.state === state ? words.title : TITLES[state]}
-      steps={over ? stepsOf(over) : []}
-      rows={rows}
-      said={[...said, ...unread]}
-    />
+    <div className="flex min-w-0 flex-col gap-5">
+      <ActionResult
+        state={state}
+        title={title}
+        steps={over ? stepsOf(over) : []}
+        rows={[...(gave ? answerRows(gave) : []), ...rows]}
+        said={[
+          ...(!unanswered
+            ? said
+            : state === "failed"
+              ? words?.state === state
+                ? words.said
+                : []
+              : [
+                  ...(send.error ? [send.error.message] : []),
+                  "Nothing was changed. You can ask again.",
+                ]),
+          ...(state === "done" && after !== undefined ? [after] : []),
+          ...not,
+          ...unread,
+        ]}
+      />
+      {tables}
+      {typed.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h4 className="text-meta font-semibold text-ink-secondary">
+            What you sent
+          </h4>
+          <ResultRows rows={typed} />
+        </section>
+      )}
+    </div>
   );
 }

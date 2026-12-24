@@ -119,3 +119,24 @@ it("puts every part no row holds in one, and never the tabs above the title", ()
   ]);
   expect(neither.filtersFirst).toBe(false);
 });
+
+it("finds the page's own actions one place, whatever a layout does with the buttons", () => {
+  expect(placement(STANDARD_LAYOUT).own).toBeUndefined();
+  const { desktop } = STANDARD_LAYOUT.widths;
+  const apart = (end: (typeof desktop.top)[number]["end"]) =>
+    placement({
+      ...STANDARD_LAYOUT,
+      widths: {
+        ...STANDARD_LAYOUT.widths,
+        desktop: {
+          ...desktop,
+          top: desktop.top.map((row) =>
+            row.end.includes("actions") ? { ...row, end } : row,
+          ),
+        },
+      },
+    }).own;
+  // Not in Save's box, which takes no room where the top bar has Save.
+  expect(apart(["actions.save", "actions.export"])).toBe("actions.export");
+  expect(apart(["actions.save"])).toBe("actions.save");
+});

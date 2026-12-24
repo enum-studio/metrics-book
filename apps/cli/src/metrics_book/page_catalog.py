@@ -27,6 +27,7 @@ from metrics_book.project.app_operations import (
     compiled_app_target,
 )
 from metrics_book.project.connection_operations import operation_digest
+from metrics_book.project.connection_sign_in import refresh_token_problem
 from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import definition_inputs, require_project_files
 from metrics_book.project.layouts import (
@@ -104,6 +105,28 @@ def bound_connection(document: dict[str, Any]) -> dict[str, Any]:
             for entry in document["allow"]
         ],
     }
+
+
+def require_kept_token(name: str, document: dict[str, Any]) -> None:
+    """Refuses to build a connection that would spend a refresh token it cannot
+    replace, also one that no action uses yet."""
+    if problem := refresh_token_problem(document.get("auth")):
+        code = (
+            codes.CONNECTIONS_AUTH_INCOMPLETE
+            if problem.code == "auth_incomplete"
+            else codes.CONNECTIONS_AUTH_INVALID
+        )
+        raise RefusalError(
+            [
+                Refusal(
+                    code,
+                    f"connections/{name}.yml:{problem.field}",
+                    str(problem.value),
+                    problem.rule,
+                    problem.suggestion,
+                )
+            ]
+        )
 
 
 def place_maps(sections: Any, blocks: Sequence[AmlBlock]) -> Any:
@@ -815,6 +838,7 @@ def page_catalog_json(project_root: Path) -> str:
                 ),
                 **({"entity_label": label} if label is not None else {}),
                 **({"header": resolved_header} if resolved_header is not None else {}),
+                **({"actions": document["actions"]} if "actions" in document else {}),
                 "filters": filters,
                 **({"filter_options": filter_options} if filter_options else {}),
                 "exports": exports,
@@ -870,6 +894,7 @@ def page_catalog_json(project_root: Path) -> str:
         document = definition.document
         if definition.folder == "connections":
             # Kept as written: a header's name is not a page's `metric` key.
+            require_kept_token(definition.name, document)
             compiled = {"name": definition.name, **bound_connection(document)}
         elif definition.folder == "actions" and "totals" in document:
             # A total has a name of the project's own, which may be a page's key.

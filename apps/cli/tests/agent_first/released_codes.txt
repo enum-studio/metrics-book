@@ -51,6 +51,8 @@ actions.handler_missing
 actions.handler_untested
 actions.invalid
 actions.key_held
+actions.label_long
+actions.no_button
 actions.outcome_unknown
 actions.outside_within
 actions.owners_not_owned
@@ -152,6 +154,12 @@ apps.permission_unheld
 apps.policies_outdated
 apps.policy_invalid
 apps.policy_untested
+apps.preview_font_missing
+apps.preview_no_address
+apps.preview_no_frame
+apps.preview_no_holder
+apps.preview_not_installed
+apps.preview_not_local
 apps.provides_key
 apps.redirect_invalid
 apps.scope_not_allowed
@@ -535,6 +543,7 @@ pages.about_missing
 pages.about_repeated
 pages.about_too_many
 pages.about_unknown_section
+pages.action_needs_row
 pages.app_action
 pages.app_guide_too_long
 pages.app_open

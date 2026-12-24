@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dateTimeFormat } from "@metrics-book/charts";
 import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, api, read } from "../../../api/client";
+import { usePersonOnScreen } from "../../../api/account-reference";
 import { pressId } from "../../../api/press-id";
 import { SideSheet } from "../../../shell/side-sheet";
 import { Refused } from "../../../admin/ui";
@@ -38,6 +39,17 @@ import type { SignedInPageViewer } from "../../viewer";
 // not also confirm what nobody has read.
 const READY_AFTER_MS = 500;
 
+/** A lookup's answer, under the fields it was asked with. */
+const ANSWER = "mt-6 border-t border-border pt-5";
+
+const when = (at: string | number) =>
+  dateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(at));
+
 export function ActionDrawer({
   action,
   entityKey,
@@ -51,7 +63,8 @@ export function ActionDrawer({
   filledAsOf,
 }: {
   action: Action;
-  entityKey: string;
+  /** The row it starts on; null for an action that starts from nothing. */
+  entityKey: string | null;
   close: () => void;
   record?: RecordEntry;
   hide?: boolean;
@@ -70,8 +83,14 @@ export function ActionDrawer({
   // One press until a send is known to have done nothing: saving again after a
   // lost answer finds the first send and sends nothing more.
   const [press, setPress] = useState(pressId);
+  /** The values the last lookup was asked with. */
+  const askedWith = useRef<string>(undefined);
   // An action on a connection, a handler or an app sends; one on records writes here.
   const sends = !("records" in action.target);
+  // A lookup changes nothing. Its answer stands under the fields, to ask again.
+  const reads = sends && action.does === "read";
+  /** New for each empty form, so nothing typed before is in it. */
+  const [turn, setTurn] = useState(0);
   const app = "app" in action.target ? action.target : undefined;
   // The app may be paused, or taken from this person, while the panel is open.
   const appNow = useAppPress([action])(action);
@@ -92,7 +111,16 @@ export function ActionDrawer({
   // and a refusal of a later try does not say that it did not.
   const [lost, setLost] = useState(false);
   const write = useMutation({
-    mutationFn: ({ data, confirm }: { data: FormData; confirm?: string }) => {
+    mutationFn: ({
+      data,
+      confirm,
+      press: asked = press,
+    }: {
+      data: FormData;
+      confirm?: string;
+      /** One made for this ask, which the state does not hold yet. */
+      press?: string;
+    }) => {
       if (hide && record !== undefined)
         return read(
           api.POST("/api/v1/actions/{name}", {
@@ -108,9 +136,9 @@ export function ActionDrawer({
             record !== undefined
               ? { record_id: record.id, fields }
               : {
-                  entity_key: entityKey,
+                  ...(entityKey !== null && { entity_key: entityKey }),
                   fields,
-                  ...(sends && { press_id: press }),
+                  ...(sends && { press_id: asked }),
                   ...(confirm !== undefined && { confirm }),
                   ...(appVersion !== undefined && { app_version: appVersion }),
                 },
@@ -170,23 +198,43 @@ export function ActionDrawer({
   }, [asked]);
   const unread = asked !== undefined && seen !== asked;
 
+  const sendId =
+    write.data?.status === "pending" ? write.data.send_id : undefined;
+  const send = useQuery({
+    ...actionSendQuery(sendId ?? "", usePersonOnScreen()),
+    enabled: sendId !== undefined,
+  });
+  const state = !write.isSuccess
+    ? undefined
+    : sendId === undefined
+      ? "done"
+      : sendState(send.data, gaveUp(send.error));
+  // Over, and known to be: what is left of a limit is worth reading again.
+  const settled = state === "done" || state === "failed" || state === "part";
+
   const formId = useId();
   const overId = useId();
   const form = useRef<HTMLFormElement>(null);
   const numbers = hide
     ? []
     : action.fields.filter((field) => field.type === "number");
-  const [typed, setTyped] = useState<Record<string, string>>(() =>
+  const given = () =>
     Object.fromEntries(
       numbers.map(({ name }) => [
         name,
         textOf(record?.fields[name] ?? filled?.[name], true),
       ]),
-    ),
-  );
+    );
+  const [typed, setTyped] = useState<Record<string, string>>(given);
   // Also with no number field: a used-up count shows before the press.
   const limits = useQuery({
-    ...limitsQuery(action.name, entityKey, viewer, press),
+    ...limitsQuery(
+      action.name,
+      entityKey,
+      viewer,
+      // Under a lookup's answer they are what the next one may take.
+      reads && settled ? `after ${press}` : press,
+    ),
     enabled: !hide,
   });
   const limitOf = (name: string) =>
@@ -216,7 +264,10 @@ export function ActionDrawer({
     (field) => field.unit !== undefined,
   );
   const amount =
-    counted !== undefined && others.length === 0 ? typed[counted.name] : "";
+    // Nothing is spent by a lookup, so its button names no figure.
+    counted !== undefined && others.length === 0 && !reads
+      ? typed[counted.name]
+      : "";
   const unit = counted && unitOf(counted.name);
   const act =
     counted !== undefined && amount && unit !== null
@@ -224,8 +275,6 @@ export function ActionDrawer({
         `${label} · ${figure(Number(amount), unit)}`
       : label;
 
-  const sendId =
-    write.data?.status === "pending" ? write.data.send_id : undefined;
   // The services it goes to, by the labels of the connections or the app.
   const { target } = action;
   const services = new Intl.ListFormat("en-GB").format(
@@ -238,53 +287,42 @@ export function ActionDrawer({
           : []
     ).map((name) => action.services?.[name] ?? sentence(name)),
   );
-  const send = useQuery({
-    ...actionSendQuery(sendId ?? ""),
-    enabled: sendId !== undefined,
-  });
-  const state = !write.isSuccess
-    ? undefined
-    : sendId === undefined
-      ? "done"
-      : sendState(send.data, gaveUp(send.error));
-  // Over, and known to be: what is left of a limit is worth reading again.
-  const settled = state === "done" || state === "failed" || state === "part";
   // Read again once it is over: what is left now is the api's to say.
   const after = useQuery({
     ...limitsQuery(action.name, entityKey, viewer, `after ${press}`),
-    enabled: !hide && settled,
+    // Under a lookup the limits stand by its fields, read again for its next ask.
+    enabled: !hide && !reads && settled,
   });
 
+  const created =
+    state === "done" && sendId !== undefined && action.does === "create";
+  const typedRows = () => {
+    if (hide || write.variables === undefined) return [];
+    return Object.entries(fieldValues(action.fields, write.variables.data)).map(
+      ([name, value]) =>
+        [
+          sentence(name),
+          typeof value === "number"
+            ? figure(value, unitOf(name))
+            : typeof value === "boolean"
+              ? value
+                ? "Yes"
+                : "No"
+              : action.fields.find((field) => field.name === name)?.type ===
+                  "choice"
+                ? sentence(value)
+                : value,
+        ] as const,
+    );
+  };
   const resultRows = (): ResultRow[] => {
     if (hide || write.variables === undefined) return [];
-    const sent: ResultRow[] = Object.entries(
-      fieldValues(action.fields, write.variables.data),
-    ).map(([name, value]) => [
-      sentence(name),
-      typeof value === "number"
-        ? figure(value, unitOf(name))
-        : typeof value === "boolean"
-          ? value
-            ? "Yes"
-            : "No"
-          : action.fields.find((field) => field.name === name)?.type ===
-              "choice"
-            ? sentence(value)
-            : value,
-    ]);
     // A send that finished happened then; any other when it was asked for.
     const finished =
       state === "done" || state === "part" ? send.data?.finished_at : null;
-    const when: ResultRow = [
+    const at: ResultRow = [
       "When",
-      dateTimeFormat("en-GB", {
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(
-        new Date(finished ?? send.data?.requested_at ?? write.submittedAt),
-      ),
+      when(finished ?? send.data?.requested_at ?? write.submittedAt),
     ];
     // Held: a total counts a send until it surely did nothing.
     const held: ResultRow[] =
@@ -328,8 +366,8 @@ export function ActionDrawer({
     const times = after.data?.allowed ? after.data.presses_left : null;
     const whose = after.data?.presses_per === "everyone" ? "everyone" : "you";
     return [
-      ...sent,
-      when,
+      ...(created ? [] : typedRows()),
+      at,
       ...held,
       ...left,
       ...(times === null
@@ -341,6 +379,8 @@ export function ActionDrawer({
     numbers.length > 1 ? `${term} (${sentence(name).toLowerCase()})` : term;
   const changed = () => {
     setConfirmed(false);
+    // Nothing was changed by a lookup whose answer was lost.
+    if (reads && lost) setLost(false);
     // What was read before no longer is what would be deleted.
     if (unconfirmed !== undefined) write.reset();
   };
@@ -350,14 +390,22 @@ export function ActionDrawer({
     setConfirmed(false);
     write.reset();
   };
+  /** An empty form for one more, as if the panel had just been opened. */
+  const another = () => {
+    retry();
+    setTyped(given());
+    setTurn(turn + 1);
+  };
+  const asking = write.isPending || (reads && state === "waiting");
   const footer =
-    state === undefined ? (
+    state === undefined || reads ? (
       <div className="flex w-full flex-col gap-3 px-1">
         <div className="flex max-h-[30dvh] flex-col gap-2 overflow-y-auto empty:hidden">
           {lost && (
             <p role="alert" className="text-worse">
-              It may have been sent. Save again here: it is sent only once. Do
-              not reload or close this first.
+              {reads
+                ? "The answer was lost on the way. Ask again."
+                : "It may have been sent. Save again here: it is sent only once. Do not reload or close this first."}
             </p>
           )}
           {lost && !refusal(error) ? null : unconfirmed === undefined ? (
@@ -393,19 +441,21 @@ export function ActionDrawer({
                 ? overId
                 : undefined
           }
-          disabled={write.isPending || unread || stopped !== undefined}
+          disabled={asking || unread || stopped !== undefined}
           // A double click confirms nothing, and does not send again what
           // "Change and try again" has only just brought back.
           onClick={(event) => {
             if (event.detail > 1) event.preventDefault();
           }}
         >
-          {write.isPending
-            ? "Saving"
+          {asking
+            ? reads
+              ? "Asking"
+              : "Saving"
             : unconfirmed !== undefined
               ? "Delete"
               : // The warnings of a lost answer say Save.
-                unanswered
+                unanswered && !reads
                 ? hide
                   ? "Hide record"
                   : "Save"
@@ -419,11 +469,22 @@ export function ActionDrawer({
         </button>
       </div>
     ) : (
-      <div key="result" className="w-full px-1">
+      <div key="result" className="flex w-full flex-wrap gap-2 px-1">
+        {state === "done" && action.does === "create" && (
+          <button
+            type="button"
+            className="mb-button h-11 flex-[1_1_10rem]"
+            onClick={(event) => {
+              if (event.detail <= 1) another();
+            }}
+          >
+            Create another
+          </button>
+        )}
         <button
           // One button from waiting to done, so it keeps the focus.
           type="button"
-          className="mb-button h-11 w-full"
+          className="mb-button h-11 flex-[1_1_10rem]"
           onClick={(event) => {
             // The second click of a double click would close an unseen result.
             if (event.detail > 1) return;
@@ -447,7 +508,13 @@ export function ActionDrawer({
         // body, and the panel has one left edge.
         <div className="min-w-0 pl-1">
           <h2 className="text-heading font-semibold text-ink">
-            {label} · <span className="break-all">{entityKey}</span>
+            {label}
+            {entityKey !== null && (
+              <>
+                {" "}
+                · <span className="break-all">{entityKey}</span>
+              </>
+            )}
           </h2>
           {services !== "" && (
             <p className="text-meta break-words text-ink-secondary">
@@ -458,11 +525,17 @@ export function ActionDrawer({
       }
       opener={null}
       onClose={close}
-      width="sm:max-w-md"
-      focusKey={state === undefined ? "form" : "result"}
+      width={
+        action.result?.some(({ type }) => type === "table") === true
+          ? "sm:max-w-md lg:max-w-3xl"
+          : "sm:max-w-md"
+      }
+      focusKey={
+        state === undefined || reads ? `form ${String(turn)}` : "result"
+      }
       footer={footer}
     >
-      {"records" in action.target && (
+      {"records" in action.target && entityKey !== null && (
         <section aria-label="Record history" className="mb-6">
           <h3 className="text-section mb-3">Record history</h3>
           <RecordList
@@ -475,6 +548,7 @@ export function ActionDrawer({
         </section>
       )}
       {state !== undefined &&
+        !reads &&
         (sendId === undefined ? (
           <ActionResult
             state="done"
@@ -488,21 +562,50 @@ export function ActionDrawer({
             confirms={"operation" in action.target}
             done={action.done}
             rows={resultRows()}
+            typed={created ? typedRows() : undefined}
+            after={
+              // Only where our own numbers hold such a row at all.
+              action.does === "create" && action.entity !== undefined
+                ? "The new row is in our numbers only after the next load."
+                : undefined
+            }
           />
         ))}
       {/* Kept while the result shows, so trying again starts from what was typed. */}
       <form
+        key={turn}
         id={formId}
         ref={form}
-        className={state === undefined ? "flex flex-col gap-5" : "hidden"}
+        className={
+          state === undefined || reads
+            ? "flex max-w-md flex-col gap-5"
+            : "hidden"
+        }
         onChange={changed}
         onKeyDown={(event) => {
           if (event.key === "Enter" && event.repeat) event.preventDefault();
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (state !== undefined || stopped !== undefined) return;
+          if (stopped !== undefined) return;
           const data = new FormData(event.currentTarget);
+          if (reads) {
+            if (asking) return;
+            // Each lookup is a press of its own. One that brought no answer is
+            // asked after again, and only with the very same values: the fields
+            // can change while it is asked, and the api takes a press once.
+            const values = JSON.stringify(fieldValues(action.fields, data));
+            const next =
+              state === undefined && askedWith.current === values
+                ? press
+                : pressId();
+            askedWith.current = values;
+            setPress(next);
+            setLost(false);
+            write.mutate({ data, press: next });
+            return;
+          }
+          if (state !== undefined) return;
           if (unconfirmed !== undefined)
             write.mutate({ data, confirm: unconfirmed });
           else if (
@@ -561,6 +664,7 @@ export function ActionDrawer({
                   field.type !== "number"
                     ? undefined
                     : {
+                        alone: action.fields.length === 1,
                         unit: unitOf(name),
                         over: over.some((each) => each.name === name),
                         // Kept while the lines are not drawn: the browser must
@@ -618,6 +722,24 @@ export function ActionDrawer({
             );
           })}
       </form>
+      {reads && write.isPending && (
+        <div className={ANSWER}>
+          <ActionResult state="waiting" title="Asking" said={[]} />
+        </div>
+      )}
+      {reads && sendId !== undefined && (
+        <div className={ANSWER}>
+          <ActionSendStatus
+            key={sendId}
+            sendId={sendId}
+            done={action.done}
+            asked={[
+              ...typedRows().map(([name, value]) => `${name}: ${value}`),
+              when(write.submittedAt),
+            ].join(" · ")}
+          />
+        </div>
+      )}
     </SideSheet>
   );
 }

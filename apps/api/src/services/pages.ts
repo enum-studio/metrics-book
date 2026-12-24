@@ -170,6 +170,7 @@ export type PageFamily = {
 
 export type PageAnswer = Omit<
   CatalogPage,
+  | "actions"
   | "audience"
   | "parameter"
   | "dimension"
@@ -189,6 +190,8 @@ export type PageAnswer = Omit<
   header?: ReaderHeader;
   family: PageFamily | null;
   actions: z.output<typeof offeredAction>[];
+  /** Which of them stand with the page's own buttons. */
+  page_actions?: string[];
   record_types: Pick<
     PageCatalog["record_types"][number],
     "name" | "entity" | "key" | "fields" | "attach" | "labels"
@@ -1822,6 +1825,16 @@ export function createPageService({
           );
           const entity = entityParameter(page, pages.record_types, queryable);
           const value_names = readableValueNames(pages, catalog, queryable);
+          // Only what this person may run: a name alone says that it exists.
+          const own =
+            principal.page_export || principal.observePreviewCatalog
+              ? []
+              : (page.actions ?? []).filter((name) =>
+                  offered.some(
+                    (action) =>
+                      action.name === name && action.starts_from === "nothing",
+                  ),
+                );
           const answer: PageAnswer = {
             ...live,
             ...(Object.keys(value_names).length > 0 && { value_names }),
@@ -1851,6 +1864,7 @@ export function createPageService({
                 ...(services && { services }),
               });
             }),
+            ...(own.length > 0 && { page_actions: own }),
             record_types: pages.record_types
               .filter(
                 (type, index) =>

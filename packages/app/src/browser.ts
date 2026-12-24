@@ -142,10 +142,12 @@ export type ReadAnswer = {
  * `unauthenticated`, `query_failed`, `internal_server_error` and
  * `connection_failed`. Where the API refused it, the message is one fixed
  * sentence: the person reads the API's own on the screen. `forbidden` also
- * covers an action that is not listed and a call without the person's press.
+ * covers an action that is not listed, a key where the action starts from nothing
+ * or none where it needs one, and a call without the person's press.
  *
- * `sent` also: `not_found` (no send of this person's for an action of this app)
- * and the codes of the API's refusal.
+ * `sent` also: `not_found` (no send of this person's for an action of this app),
+ * `apps.paused` and `app_not_found` (the app is paused, or the person may no longer
+ * open it: the page is closed) and the codes of the API's refusal.
  */
 export class CallRefused extends Error {
   readonly code: string;
@@ -166,8 +168,33 @@ export type SendStatus = "pending" | "sending" | "done" | "failed" | "unknown";
 export type ActionRan =
   { id: string; status: SendStatus } | { id?: never; status: "done" };
 
+/** A value an action gives back: a text, a number, a yes or no, a day, an address or a table. */
+export type SentValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly Readonly<Record<string, string | number | boolean | null>>[];
+
 /** Where a send stands. */
-export type SentStatus = { id: string; action: string; status: SendStatus };
+export type SentStatus = {
+  id: string;
+  action: string;
+  status: SendStatus;
+  /**
+   * What a send that is done gave back, by the names in the action's file, for 24
+   * hours. Left out where the action gives nothing back, where only a part of it
+   * was done or nobody can tell, and after that time.
+   */
+  result?: Readonly<Record<string, SentValue>>;
+  /** Columns of a table in `result` whose values arrive masked, and by which policy tag. */
+  masked?: readonly {
+    result: string;
+    column: string;
+    tag: string;
+    mask: string;
+  }[];
+};
 
 export type MetricsBook = {
   /** What the page opens with. Refuses with `not_framed` when it stands alone. */
@@ -215,15 +242,20 @@ export type MetricsBook = {
   /** The actions listed under `actions` that the person may run now. */
   actions(): Promise<readonly AppAction[]>;
   /**
-   * Runs a listed action on one object, such as an order by its number. Only on
-   * the person's own press. Metrics Book shows them the values in its own
-   * dialog first, and checks their right again. One press opens one dialog.
+   * Runs a listed action on one object, such as an order by its number. One that
+   * starts from nothing, a create or a lookup, takes no `key`, and any other needs
+   * one: `forbidden` says which. Only on the person's own press. Metrics Book shows
+   * them the values in its own dialog first, and checks their right again. One press
+   * opens one dialog.
    */
   action(
     name: string,
-    what: { key: string; fields?: Readonly<Record<string, unknown>> },
+    what?: { key?: string; fields?: Readonly<Record<string, unknown>> },
   ): Promise<ActionRan>;
-  /** Where a send stands, by the id `action` answered. Ask every few seconds. */
+  /**
+   * Where a send stands, by the id `action` answered, and what it gave back once
+   * it is done. Ask every few seconds until then.
+   */
   sent(id: string): Promise<SentStatus>;
   /**
    * The signed statement of the person, for one call to the app's server. It

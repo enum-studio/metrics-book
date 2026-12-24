@@ -93,7 +93,7 @@ export interface paths {
     };
     /**
      * Get the status of an action send
-     * @description Reads an action send's status, effect, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. `effect` says what it did at the service: `none`, `part` (at least one write was done, and the run did not finish cleanly or another write was not done), `all`, or `unknown`, where nobody can tell. It is null before the send ended. It is kept with the send, so it reads the same after 24 hours, when the record of the calls is gone. What counts as a write is what the connection does not declare as a read. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, each call with `write`, while they may still run the action on that row. Where a handler said done and the send failed, or its effect is `part` or `unknown`, there is no `result`: status, effect and advice say how it stands, and what the handler said is in `run.result`.
+     * @description Reads an action send's status, effect, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. `effect` says what it did at the service: `none`, `part` (at least one write was done, and the run did not finish cleanly or another write was not done), `all`, or `unknown`, where nobody can tell. It is null before the send ended. It is kept with the send, so it reads the same after 24 hours, when the record of the calls is gone. What counts as a write is what the connection does not declare as a read. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, each call with `write`, while they may still run the action on that row. Where a handler said done and the send failed, or its effect is `part` or `unknown`, there is no `result`: status, effect and advice say how it stands, and what the handler said is in `run.result`. `result_shape` stands beside `result` and says what each value is, by the action's file. `answer` says what became of what a send that did all of it gave back: `shown` in `result`, `expired` once its 24 hours are over, `theirs` where only whoever asked may read it, as for an admin who reads another person's send, and `withheld` where the caller asked for it and may not be told now. `does` stands beside it: whether the action creates, reads, updates or deletes. With `app` the answer is for the page of that app, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. It is told only of a send the caller made, of an action that app's file lists, else the answer of a missing one; every tagged column of `result` is masked, also for a caller who may see it, and there is no `run`.
      */
     get: operations["get_action_send"];
     put?: never;
@@ -5649,7 +5649,10 @@ export interface operations {
   };
   get_action_send: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description The name of a project's app whose page will be told the answer. */
+        app?: string;
+      };
       header?: never;
       path: {
         id: string;
@@ -5666,6 +5669,10 @@ export interface operations {
         content: {
           "application/json": {
             advice: string | null;
+            /** @enum {string} */
+            answer?: "shown" | "expired" | "theirs" | "withheld";
+            /** @enum {string} */
+            does?: "create" | "read" | "update" | "delete";
             effect: ("none" | "part" | "all" | "unknown") | null;
             finished_at: string | null;
             /** @constant */
@@ -5697,6 +5704,22 @@ export interface operations {
             result?: {
               [key: string]: components["schemas"]["__schema0"];
             };
+            result_shape?: (
+              | {
+                  name: string;
+                  /** @enum {string} */
+                  type: "text" | "number" | "bool" | "date" | "url";
+                }
+              | {
+                  columns: {
+                    name: string;
+                    type: string;
+                  }[];
+                  name: string;
+                  /** @constant */
+                  type: "table";
+                }
+            )[];
             run?: {
               calls: {
                 expected?: boolean;
@@ -27887,6 +27910,7 @@ export interface operations {
               };
               viewer: string;
             };
+            page_actions?: string[];
             parameter: {
               choices?: {
                 dataset: string;
@@ -32588,6 +32612,8 @@ export interface operations {
               actions: {
                 label: string;
                 name: string;
+                /** @constant */
+                starts_from?: "nothing";
                 to?: string;
               }[];
               label: string;

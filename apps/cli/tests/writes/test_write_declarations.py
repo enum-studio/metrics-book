@@ -25,10 +25,15 @@ def test_ecommerce_declarations_pass(declared: Path) -> None:
     assert findings(declared) == []
     load_project(declared)
     assert load_manifest(declared).get("CONNECTION__CRM__TOKEN") is not None
-    assert not [
-        p
+    # No page of this project offers the two actions the test adds.
+    said = [
+        (p.code, p.value)
         for p in run_rules(declared / "semantic")
         if p.code.startswith(("actions.", "records.", "connections.", "alerts."))
+    ]
+    assert said == [
+        ("actions.no_button", "create_task"),
+        ("actions.no_button", "log_follow_up"),
     ]
 
 

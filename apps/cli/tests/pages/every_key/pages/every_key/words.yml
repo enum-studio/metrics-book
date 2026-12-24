@@ -1,5 +1,6 @@
 page: Every key of the blocks that explain
 kind: dashboard
+actions: [create_product]
 filters: [period, compare, channel]
 sections:
   - title: What the metrics mean
@@ -27,6 +28,7 @@ sections:
           class: quiet
           type: metric_follow_up
           history: true
+          actions: [create_product]
           width: half
           exports: [present]
       - records:
