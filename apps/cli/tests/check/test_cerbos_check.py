@@ -63,8 +63,10 @@ def test_the_guest_policies_of_the_demo_pass_their_own_suite(
     policy = project / "access/policies/app_permission_guest.yaml"
     replace(policy, 'principal_kind == "anonymous"', 'principal_kind != ""')
     code, said = check(capsys, *files)
-    assert code == 4
-    assert "AppGuests" in said
+    assert code == 1
+    assert (
+        "person on edit_orders, hold: expected EFFECT_DENY, actual EFFECT_ALLOW" in said
+    )
 
 
 def test_shipped_policy_and_example_do_not_name_export_or_exporter() -> None:
