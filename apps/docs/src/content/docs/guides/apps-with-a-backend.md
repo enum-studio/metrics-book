@@ -174,7 +174,7 @@ const { id } = await mb.action("create_product", {
 const { status, result, masked } = await mb.sent(id);
 ```
 
-Metrics Book shows the person the values in its own dialog, and sends nothing before they confirm. Where the operation has an `entity` and your pages label its rows, the dialog says what the key is called, such as `For Purchase order 7 (PO-1042)`, read from the warehouse as that person. A key they may not see there, or that the last load did not bring yet, is refused before the dialog opens. The page is never told the name. A key with an action that starts from nothing, or none with any other, is refused with what to do.
+Metrics Book shows the person the values in its own dialog, and sends nothing before they confirm. Where the operation has an `entity` and your pages label its rows, the dialog says what the key is called, such as `For Purchase order 7 (PO-1042)`, read from the warehouse as that person. A key they may not see there is refused before the dialog opens. A key that no row has yet, such as of an order your app made a moment ago, goes on: the api tells the dialog that it is not in our data yet, so the person checks the number. Where a row rule is on the entity's data, or the action needs the row (`from_row`, `decide_on: row`), such a key is refused as one they may not see until the next load brings it. The page is never told the name. A key with an action that starts from nothing, or none with any other, is refused with what to do.
 
 `mb.sent` says where the send stands and what it gave back, for 24 hours. While the app is paused, or once the person may no longer open it, it answers nothing.
 

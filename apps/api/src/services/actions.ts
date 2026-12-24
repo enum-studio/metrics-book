@@ -443,12 +443,13 @@ function confirmRequired(
 
 /**
  * Whether a press waits until somebody confirmed the row: what leaves of it always,
- * and its name where the action asks to confirm. Any other press without a digest
- * runs, for a caller that was shown nothing.
+ * and, where the action asks to confirm, its name or that it is not in our data yet.
+ * Any other press without a digest runs, for a caller that was shown nothing.
  */
 const rowAsks = (action: CatalogAction, row: ShownRow) =>
   action.from_row !== undefined ||
-  (action.confirm === true && row.name?.text != null);
+  (action.confirm === true &&
+    (row.name?.text != null || row.name?.not_in_data === true));
 
 /** Refused until the request names the row as it is called now. The answer says how. */
 function nameUnconfirmed(
@@ -458,8 +459,10 @@ function nameUnconfirmed(
   shown: string | undefined,
 ) {
   const nothing = `Nothing was ${"records" in action.target ? "saved" : "sent"}.`;
-  const now =
-    row.name?.text != null
+  const missing = row.name?.not_in_data === true;
+  const now = missing
+    ? `${key} is not in our data now`
+    : row.name?.text != null
       ? `This row is ${rowWords(key, row.name)} now`
       : row.name?.hidden === true
         ? `The name of ${key} is hidden from you now`
@@ -479,7 +482,11 @@ function nameUnconfirmed(
   return new ServiceError(409, code, message, undefined, {
     field: "row_digest",
     rule,
-    suggestion: `Show the person what the row is called and its key. When they say that it is the one they mean, send the same request with row_digest: "${row.digest}".`,
+    suggestion: `${
+      missing
+        ? "Show the person the key, and that it is not in our data yet, so that they check the number."
+        : "Show the person what the row is called and its key."
+    } When they say that it is the one they mean, send the same request with row_digest: "${row.digest}".`,
     row,
   });
 }
@@ -677,6 +684,7 @@ export function createActionService({
       masking?: MaskingAudit;
       submitted?: Submitted;
       fromRow?: readonly string[];
+      rowNotInData?: true;
     },
   ) {
     try {
@@ -1152,6 +1160,7 @@ export function createActionService({
           ...(masking && { masking }),
           ...(submitted && { submitted }),
           ...(row && action.from_row && { fromRow: action.from_row }),
+          ...(row?.name?.not_in_data && { rowNotInData: true }),
         });
       }
       return {
@@ -1199,6 +1208,7 @@ export function createActionService({
         masking?: MaskingAudit;
         submitted?: Submitted;
         fromRow?: readonly string[];
+        rowNotInData?: true;
       } = {},
     ) =>
       record(principal, requestId, action?.name ?? invalidName(name), {
@@ -1357,6 +1367,7 @@ export function createActionService({
       ...(masking && { masking }),
       ...(most.submitted && { submitted: most.submitted }),
       ...(row && action.from_row && { fromRow: action.from_row }),
+      ...(row?.name?.not_in_data && { rowNotInData: true }),
     });
     return { ...most.answer, ...(row && { row }) };
   }
@@ -1524,9 +1535,11 @@ export function createActionService({
         const { row } = prepared;
         // Only what the handler is given is kept with the send, never a name.
         const leaving = action.from_row === undefined ? undefined : row;
-        // What is counted, and what was read of the row, is kept in the transaction
-        // that queues the send: no sender finds one without the other.
-        let open = dryRun || hold !== undefined || leaving !== undefined;
+        // What is counted, what was read of the row, and that there was none, is kept in
+        // the transaction that queues the send: no sender finds one without the other.
+        const unnamed = row?.name?.not_in_data === true;
+        let open =
+          dryRun || hold !== undefined || leaving !== undefined || unnamed;
         /** From here a send may be queued though nobody could tell the api. */
         let mayBeQueued = false;
         try {
@@ -1571,6 +1584,11 @@ export function createActionService({
               rowValues(leaving),
               leaving.digest,
             ]);
+          if (unnamed)
+            await client.query(
+              "select public.action_send_row_not_in_data($1)",
+              [id],
+            );
           if (!dryRun && open) {
             await hold?.settle(client, id);
             mayBeQueued = true;

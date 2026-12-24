@@ -421,6 +421,9 @@ def show(
     --entity-key also gives `row`, where something names these rows: the `name` of the
     row as you see it, which the project's pages declare with `label:`, or `hidden`
     where it is masked for you. A row you may not see answers like a missing action.
+    A key that no row has yet, such as of a thing made in an app a moment ago, is
+    `not_in_data: true` and "Not in our data yet, so check the number", where no row
+    rule is on that data and the action needs nothing of the row.
 
     For an action with `from_row`, `row` also holds every value of the
     row that a press would send to the service, when it was read, and the `digest`
@@ -476,9 +479,17 @@ def row_called(row: object, key: str | None) -> str:
     at = printed(key or "")
     if name.get("hidden") is True:
         return f"For {at}, name hidden from you"
+    if name.get("not_in_data") is True:
+        return f"For {at}\nNot in our data yet, so check the number"
     if not isinstance(text := name.get("text"), str):
         return ""
     return f"For {printed(json.dumps(text, ensure_ascii=False))} ({at})"
+
+
+def not_in_data(row: object) -> bool:
+    """No row has the key in our data yet, so there is only the key to check."""
+    name = row.get("name") if isinstance(row, dict) else None
+    return isinstance(name, dict) and name.get("not_in_data") is True
 
 
 def row_lines(row: object) -> str:
@@ -506,8 +517,9 @@ def row_to_confirm(row: object, key: str | None) -> str:
     if not (lines := row_lines(row)):
         if not named or not isinstance(row.get("digest"), str):
             return named
+        while_ = "is not in our data" if not_in_data(row) else "is called that"
         return (
-            f"{named}\nTo run it for this row only while it is called that, add "
+            f"{named}\nTo run it for this row only while it {while_}, add "
             f"--confirm-row {printed(row['digest'])}"
         )
     return (f"{named}\n" if named else "") + (
@@ -536,9 +548,14 @@ def confirm_the_row(error: RefusalError, key: str | None, json_output: bool) -> 
         if error.details.get("api_error") == codes.ACTIONS_UNCONFIRMED
         else ""
     )
+    row_said = (
+        "the key, and that it is not in our data yet so they check the number"
+        if not_in_data(row)
+        else "what the row is called and its key"
+    )
     what = " and ".join(
         [
-            *([] if lines and not called else ["what the row is called and its key"]),
+            *([] if lines and not called else [row_said]),
             *(["every value under row"] if lines else []),
             *(["what goes"] if delete else []),
         ]
@@ -671,6 +688,11 @@ def run(
     the row is called, and run it again with the digest only when they say that it is
     the one they mean. Any other action on a row runs without it. A digest from before
     the row was renamed is refused (actions.row_changed) and the new name printed.
+
+    A key that no row has in our data yet is printed alone with "Not in our data yet, so
+    check the number", and needs --confirm-row in the same way. Where the row arrives
+    with a name before the press, nothing is sent and the name is printed. Where a row
+    rule is on that data it answers like a missing action, as a row of somebody else.
 
     An action with `from_row` sends values of the row to an outside service. The first
     run prints them and is refused (actions.row_unconfirmed), as --dry-run prints them
@@ -859,7 +881,9 @@ def sent(
     Each has the `status`, `effect`, `reason` and `advice` of `mb actions status`.
     `on` names the row it was about while you may see it; otherwise its label says
     "A row you can no longer see", or that the action has changed since, and no
-    field holds its key. It is null for an action that starts from no row.
+    field holds its key. It is null for an action that starts from no row. Its
+    `not_in_data` says that the row was not in our data when it was sent: the key
+    stands alone, also after the row has arrived.
     `when_done` holds the action's `done` line, for a send whose `effect` is
     `all`. `message` is the handler's own sentence, for 24 hours and only on your
     own sends. `opens` says whether `mb actions status` answers you for that send.

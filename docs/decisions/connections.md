@@ -632,12 +632,26 @@ name, then its key, and so does the page Sent.
 - **Asked for where the action asks to confirm.** A press of an action with `confirm: true` needs
   the digest where the row has a name. Any other press runs without one, for callers that were
   shown nothing, and one with an old digest is refused. Our own screens always send it.
-- **No row, no press.** Where the name is read, a key without a row in our data is answered as one
-  the person may not see: a different answer would tell the two apart. The price is that a thing an
-  app made since the last load is not found until the next one.
+- **No row yet, the key alone.** An app makes an order, and the next press is about it. The
+  warehouse has it after the next load, so a key without a row goes on where saying so tells
+  nobody anything: `row.name.not_in_data`, "Not in our data yet, so check the number". The digest
+  covers that state, and an action with `confirm: true` asks for it, so a row that arrives with a
+  name before the press is `actions.row_changed`.
+- **Not where a row rule could be the reason.** With a rule on any dataset of the entity, a missing
+  row and one that is not theirs get one answer, `action_not_found`: another one would tell the two
+  apart. A rule holds for everyone, so it is asked of the data and not of the person. Where the
+  published catalog or the api does not say whether there is a rule, there is one.
+- **Not where the decision needs the row.** `from_row` has nothing to send, and a policy with
+  `decide_on: {row: [...]}` nothing to decide on.
+- **Only a read that was answered counts.** One that failed, and rules that are not published yet,
+  are "try again". Two rows with the key, a masked key, and a key no row can have, such as a word
+  where keys are numbers, are not found as before.
+- **What was not known stays so.** `action_send.row_not_in_data` keeps it with the send and
+  `row_not_in_data` with the audit row, so Sent gives the key alone also after the next load: a name
+  there would say that the person had read it.
 
-**Reconsider when** apps often act on things that are newer than the last load, or a project needs
-another name in the dialog than its pages show.
+**Reconsider when** a project with row rules needs its apps to act on things newer than the last
+load, or a project needs another name in the dialog than its pages show.
 
 ## Not in this design
 

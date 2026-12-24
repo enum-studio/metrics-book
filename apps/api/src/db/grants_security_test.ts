@@ -3409,6 +3409,13 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["api_rw"],
   ],
   [
+    "action_send_row_not_in_data",
+    ["uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
     "action_send_row_read",
     ["uuid"],
     true,
@@ -3992,6 +3999,7 @@ const ACTION_STATUS_COLUMNS = [
   "requested_by",
   "requested_by_kind",
   "row_digest",
+  "row_not_in_data",
   "started_at",
   "status",
 ];

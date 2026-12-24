@@ -262,6 +262,7 @@ FUNCTIONS = frozenset(
         "action_send_result_read",
         "action_send_row_drop",
         "action_send_row_keep",
+        "action_send_row_not_in_data",
         "action_send_row_read",
         "action_send_ended",
         "action_send_keep_effect",
