@@ -1,6 +1,6 @@
 ---
 title: Warehouses
-description: DuckDB serves every project. BigQuery can build the marts, in early access. Snowflake is planned.
+description: DuckDB serves every project. dbt builds the marts in DuckDB or in BigQuery. Snowflake is planned.
 ---
 
 DuckDB serves every project. Pages, reports, syncs and agent questions read DuckDB files on your own server. `warehouse.type` says only where dbt builds.
@@ -8,7 +8,7 @@ DuckDB serves every project. Pages, reports, syncs and agent questions read Duck
 | `warehouse.type` | dbt builds in | Status |
 |---|---|---|
 | `duckdb` | DuckDB, on your server | The default. A new project has it |
-| `bigquery` | BigQuery | Early access, not yet supported |
+| `bigquery` | BigQuery | Supported. [Set it up](/docs/guides/cloud-warehouse/) |
 | `snowflake` | Snowflake | Planned. `mb check` refuses it |
 
 ```yaml
@@ -23,7 +23,7 @@ Postgres is the app database. It holds sign-in, the audit log, the catalog index
 
 BigQuery loads your sources and transforms them. The finished marts are copied to DuckDB on your server, and DuckDB serves them. A question is answered on your server, so BigQuery does not bill it.
 
-**Early access:** BigQuery is not yet supported. The whole stack has passed once on a real account, with a small example shop on a laptop. It has not been tried on a server or with a large mart.
+[Build in BigQuery](/docs/guides/cloud-warehouse/) sets it up step by step, with when to choose it and what it costs. This page describes how it works.
 
 ```yaml
 warehouse:
@@ -39,10 +39,10 @@ warehouse:
 
 ### The Google Cloud project, the account and the secret
 
-- Use a Google Cloud project that holds nothing else. The role below shows the names of every dataset and table in it.
-- Make one service account and give it one role on that project: BigQuery User. It creates datasets, owns what it creates, runs queries and opens read sessions.
+- The Google Cloud project holds nothing else. The role below shows the names of every dataset and table in it.
+- One service account has one role on that project: BigQuery User. It creates datasets, owns what it creates, runs queries and opens read sessions.
 - It reads no rows in a dataset that it did not create.
-- Store its key as the one secret, `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON`, with `mb secrets set`. Only `jobs` receives it, with every secrets provider. anfra holds no cloud credential and has no route out.
+- Its key is the one secret, `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON`. Only `jobs` receives it, with every secrets provider. anfra holds no cloud credential and has no route out.
 - `jobs` needs to reach BigQuery, including `bigquerystorage.googleapis.com` for the copy.
 
 The core creates every dataset it uses, with an access list that names only this account. It refuses a dataset with anyone else in its access list, or that this installation did not make, with `publish_foreign_marts`.
@@ -127,6 +127,7 @@ Loading, building, testing, publishing, rollback, pruning, syncs and every page 
 - `max_chain_runs_per_day` bounds the billable runs of a day. `mb check` refuses a schedule that plans more.
 - `max_copy_bytes_per_run` bounds what one run copies: the changed partitions, and the whole of every other mart. Over it, the run is refused with `copy.over_limit` before a row is read. A second read of a mart counts too, and is refused before it starts.
 - BigQuery bills the queries that load, build and copy, and the storage of the datasets.
+- The daily warehouse limit under **Settings > System > Warehouse resources** bounds the bytes of a day. Once they are used, a load, build or copy is refused with `warehouse_budget_exhausted`. Pages, questions, publication and rollback go on.
 
 DuckDB keeps the served run and the earlier runs a rollback can go to, as on `duckdb`. A `marts__<run>` dataset is dropped when its run is no longer one of them, and so is a failed run's. The core drops only datasets that carry this installation's id.
 

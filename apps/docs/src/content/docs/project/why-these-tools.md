@@ -77,7 +77,7 @@ DuckDB is the best warehouse for one server, because there is no warehouse serve
 
 **Why DuckDB.** On one server, the best warehouse is the one that adds nothing to run. DuckDB is a library inside the processes that use it, with no server to install, update or secure, and no credential for anfra to hold. dbt writes marts into DuckLake, DuckDB's table format of Parquet files and a catalog, so a large fact refreshes only the days that changed. anfra serves a run only after its tests pass, so a run whose tests fail is never served.
 
-Postgres wins on transactions, and it is already in the stack as the app database. It does not serve marts: DuckDB does, so one engine answers every question. For data that one server cannot transform, [BigQuery can build](/docs/deploy/warehouses/), in early access.
+Postgres wins on transactions, and it is already in the stack as the app database. It does not serve marts: DuckDB does, so one engine answers every question. For data that one server cannot transform, [BigQuery can build](/docs/guides/cloud-warehouse/), and DuckDB still answers.
 
 ClickHouse is the better choice when many people and agents query billions of rows at once, and dlt, dbt and anfra all support it. chDB even runs its engine in process. It is also a server to run and tune, which one small server does not need.
 

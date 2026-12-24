@@ -5,6 +5,7 @@ description: Metrics Book on one server against BigQuery and Snowflake, for thre
 
 import BillCard from "../../components/BillCard.astro";
 import BillChart from "../../components/BillChart.astro";
+import CloudBuildCost from "../../components/CloudBuildCost.astro";
 import CostNote from "../../components/CostNote.astro";
 import CostPrices from "../../components/CostPrices.astro";
 import CostRange from "../../components/CostRange.astro";
@@ -13,7 +14,7 @@ import CostTables from "../../components/CostTables.astro";
 import Position from "../../components/Position.astro";
 import QueryVolume from "../../components/QueryVolume.astro";
 import Runaway from "../../components/Runaway.astro";
-import { assumptions, gibPerThreadSecond, readOnText, results, runaway, storedShare, volumeRatioText } from "../../lib/costs";
+import { assumptions, cloudBuilds, gibPerThreadSecond, readOnText, results, runaway, storedShare, volumeRatioText } from "../../lib/costs";
 
 export const usd = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
 export const stuck = (name) =>
@@ -23,6 +24,7 @@ export const bigquerySmall = small.options.find((o) => o.name === "BigQuery on-d
 export const snowflakeSmall = small.options.find((o) => o.name === "Snowflake Enterprise").monthly_usd;
 export const s = assumptions.sizing;
 export const sf = assumptions.snowflake;
+export const built = cloudBuilds[1];
 
 Metrics Book on one server against BigQuery and Snowflake, at public list prices, with the server sized for the work.
 
@@ -65,6 +67,20 @@ A warehouse's bill comes mostly from the demand side: the queries and the work t
 <QueryVolume />
 
 Snowflake costs nearly the same at 300 questions a day as at 3,000. A warehouse bills every second it is awake, and it stays awake for <a href={sf.auto_suspend_source_url}>10 minutes after each query by default</a>. Questions that arrive through the working day keep it up all day, so a small company with many questions pays for a warehouse that runs from morning to evening.
+
+## Build in BigQuery, ask on your server
+
+Some data is too much for one server to transform. Then [BigQuery can do the building](/docs/guides/cloud-warehouse/): it loads and transforms, the finished tables are copied to your server, and every question is answered there. BigQuery bills the build. It never sees a question. This is a month with 1 TB of data:
+
+<CloudBuildCost />
+
+- **If the build fits on your server, keep it there.** That is the cheapest at every volume.
+- **If it does not, move the build alone.** The bill then follows your dbt runs. More questions change it only when the server needs to be a size bigger.
+- **With very few questions, BigQuery alone can cost a little less,** as the first row shows. That turns around as soon as agents start asking.
+
+In this example dbt and the copy read {built.scanned_tib.toFixed(0)} TiB a month, which BigQuery bills at {usd(built.bigquery_usd)} with the storage. The rest is the server, a {built.server.name}. The copy reads the days that changed. We count it as {Math.round(assumptions.cloud_build.copied_share_of_dbt * 100)}% of what dbt reads, which is an assumption and not a measurement.
+
+What we did measure: on 24 December 2026 one run of our example shop, on a real BigQuery account, billed 6.5 GB. The 120 questions asked after it billed nothing. [The guide](/docs/guides/cloud-warehouse/#what-it-costs) says what that costs and how to cap it.
 
 ## Three companies at list prices
 

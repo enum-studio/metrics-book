@@ -411,6 +411,10 @@
       "snowflake_size": "Medium"
     }
   ],
+  "cloud_build": {
+    "copied_share_of_dbt": 0.1,
+    "copied_share_why": "The copy reads the days of each table that changed. We count a tenth of what dbt read to build them."
+  },
   "query_volume": {
     "case": "medium",
     "queries_per_day": [300, 3000, 30000]

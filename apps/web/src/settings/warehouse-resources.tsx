@@ -346,8 +346,9 @@ export function WarehouseResourceForm({
                 : "Enabling a budget monitors new dbt and dlt jobs and stops them at the hard limit. Usage can rise while the warehouse reports and cancels work."}
             </p>
             <p className="resource-help">
-              Interactive queries, publication and rollback pause while a cloud
-              budget is enabled.
+              The limit covers loads, builds and the copy of finished tables to
+              this server. Pages, questions, publication and rollback never use
+              it.
             </p>
             {configured && (
               <div className="resource-usage-list">

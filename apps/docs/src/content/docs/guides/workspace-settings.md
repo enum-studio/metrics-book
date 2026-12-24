@@ -105,9 +105,11 @@ keep windows of their own, such as the inbox and the home's tiles; their
 answers are asked again after every reload. The public demo, which has no
 sign-in, keeps the default window and does not check the version.
 
-## Limit the resources DuckDB uses for profiling
+## Limit what the warehouse may use
 
-In a DuckDB deployment, an administrator opens **Settings > System > Warehouse resources**. The default for a profile is **64 MiB**, **one thread** and **five seconds** per query. Set working memory from 16 to 512 MiB, threads from 1 to 4 and timeout from 1 to 30 seconds. Select **Save limits**. The deployment stores the policy and applies it to subsequent profiler runs. Open the page again to check the saved values.
+On BigQuery, this page sets a daily limit in bytes for loads, builds and copies: see [Warehouse settings](/docs/reference/warehouse-settings/#warehouse-resources).
+
+On DuckDB, an administrator opens **Settings > System > Warehouse resources**. The default for a profile is **64 MiB**, **one thread** and **five seconds** per query. Set working memory from 16 to 512 MiB, threads from 1 to 4 and timeout from 1 to 30 seconds. Select **Save limits**. The deployment stores the policy and applies it to subsequent profiler runs. Open the page again to check the saved values.
 
 Use `mb warehouse resources --json` with an administrator sign-in to inspect the active warehouse, policy and revision. To preview a CLI change, copy the returned `policy` object into `policy.json`, change the relevant values and substitute the returned revision for `REVISION`:
 

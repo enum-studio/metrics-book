@@ -2,17 +2,17 @@
 
 DuckDB serves every project. Postgres is the app database, not a warehouse.
 With `bigquery`, dlt loads and dbt builds in BigQuery, and each run's finished marts are copied to DuckDB on the server, which publishes, serves and rolls back.
-It is early access. The whole stack passed on a real account on 24 December 2026 ("The whole stack on BigQuery" below), on a small shop and not on a server.
+`bigquery` is supported: the whole stack passed on a real account on 24 December 2026 ("Real account run: bigquery" below). That run was a small shop on a laptop, and the docs say so. No run has measured a server or a mart of many gigabytes.
 `snowflake` is planned as a place to build, and `mb check` refuses it with `warehouse.build_not_ready`.
 The design, and why serving from a cloud warehouse or from Postgres was removed on 23 December 2026, is in `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`.
 One way of serving means one set of answers, one security boundary for anfra and no bill per question.
 A support claim for a warehouse still needs a recorded real-account run.
 Revisit this if a project needs pages over data that one server cannot hold.
 
-## The whole stack on BigQuery
+## Real account run: bigquery
 
-This is the evidence for a support claim. The claim, with the heading the site's tests
-look for, comes with the change of the guides and the site (the spec's phase 6).
+`apps/site/src/pages/test_warehouse_status.py` reads this section: without it the site and
+the docs may not call BigQuery supported.
 
 Date: 2026-12-24
 Commit: 0c08bdb9

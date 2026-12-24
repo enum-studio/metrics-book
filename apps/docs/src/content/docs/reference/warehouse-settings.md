@@ -3,7 +3,7 @@ title: Warehouse settings
 description: The settings of the duckdb and bigquery warehouses, their bounds and defaults, and the limits on the profiler.
 ---
 
-`warehouse.type` in `stack.yml` says where dbt builds. DuckDB serves every project. [Warehouses](/docs/deploy/warehouses/) has what works on each type. `bigquery` is in early access and not yet supported. `snowflake` is planned and `mb check` refuses it.
+`warehouse.type` in `stack.yml` says where dbt builds. DuckDB serves every project. [Warehouses](/docs/deploy/warehouses/) has what works on each type. `snowflake` is planned and `mb check` refuses it.
 
 ## duckdb
 
@@ -37,4 +37,6 @@ The one secret is `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON`, the service account's k
 
 ## Warehouse resources
 
-Open **Settings → Warehouse resources** to set the profiler's limits. The saved memory, thread and deadline limits apply to the profiler only. [Sizing](/docs/deploy/vm/#step-3) sets what builds and queries may use.
+Open **Settings > System > Warehouse resources**. On `duckdb` it sets the profiler's limits. The saved memory, thread and deadline limits apply to the profiler only. [Sizing](/docs/deploy/vm/#step-3) sets what builds and queries may use.
+
+On `bigquery` it sets a daily limit in bytes, off by default. It counts what loads, builds and copies bill in one UTC day. Once it is reached, Metrics Book stops the running job and refuses the next one until midnight. Pages, questions, publication and rollback read DuckDB, so the limit never stops them.

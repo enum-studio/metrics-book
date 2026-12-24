@@ -691,9 +691,10 @@ its own. Nothing here was checked against Snowflake.
 
 ### D13. Status until it is proven
 
-`bigquery` stays "early access, not yet supported". It becomes supported by the
-evidence rule of `docs/decisions/warehouses.md`: a recorded real-account run of this
-setup.
+`bigquery` was "early access, not yet supported" until the evidence rule of
+`docs/decisions/warehouses.md` was met: a recorded real-account run of this setup. That
+run passed on 24 December 2026, so it is supported. The guide says what the run did not
+show: a server, and a mart of many gigabytes.
 
 ### D14. The guides, the docs and both sites change with it
 
@@ -717,8 +718,8 @@ a query.
 | `docs/decisions/warehouses.md` | Rewritten around this setup. What was learned about views, markers and the schema swap goes with the code |
 | The main spec's "The warehouse is a choice", `docs/operations/`, `docs/security/threat_model.md`, the `AGENTS.md` files | The same |
 
-Snowflake is "planned" everywhere until D12 is built, and BigQuery "early access" until
-D13's run. `test_warehouse_status.py` keeps the site to that. The visual changes to the
+Snowflake is "planned" everywhere until D12 is built. `test_warehouse_status.py` lets the
+site and the docs call a warehouse supported only with a recorded run (D13). The visual changes to the
 site and the docs are checked at 1920, 1280, 768 and 375.
 
 ## What was tried

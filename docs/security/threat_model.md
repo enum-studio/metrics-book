@@ -6482,8 +6482,8 @@ count across the next seven days exceeds that budget. The installed CLI prefers
 its bundled runner manifest over adjacent files when selecting release image
 extras. Unknown and non-text warehouse types select no extra; stack.yml refuses
 them. Offline dbt stand-ins exercise parsing without real credentials. BigQuery
-builds as early access: the whole stack has passed twice on a real account
-(`docs/decisions/warehouses.md`). Snowflake is refused.
+is supported as a place to build: the whole stack has passed twice on a real account,
+with a small shop on a laptop (`docs/decisions/warehouses.md`). Snowflake is refused.
 
 The paid tests in `stack/e2e_real` hold the owner's BigQuery key in the environment
 of a maintainer's process. They refuse a project with a dataset the maintainer did
@@ -8632,7 +8632,7 @@ Crossing: source systems' APIs and databases, embedding requests.
 `egress` has no list of allowed hosts, so a compromised `jobs` can send what it
 reads anywhere.
 
-- A project that builds in BigQuery (early access) has one owner service account
+- A project that builds in BigQuery has one owner service account
   JSON variable, in `jobs` only. dlt inherits only the owner's variable. dbt
   receives three derived secret variables; its profile contains references.
   These references are not a boundary against project code.

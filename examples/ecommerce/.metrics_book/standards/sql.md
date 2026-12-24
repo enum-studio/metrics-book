@@ -464,9 +464,9 @@ join products p on p.product_id = v.product_id
 
 ## Portable SQL
 
-DuckDB serves every project. dbt builds in DuckDB, or in BigQuery, which is
-early access (`docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`), so write
-templates that both dialects accept.
+DuckDB serves every project. dbt builds in DuckDB or in BigQuery
+(`docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`), so write templates that
+both dialects accept.
 
 Choose a dbt cross-database macro when one exists. Use `dbt_utils` as the
 next option:

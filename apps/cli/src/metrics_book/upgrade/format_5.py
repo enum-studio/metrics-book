@@ -95,7 +95,7 @@ CLOUD_NOT_READY = (
     "the version you run or set warehouse.type: duckdb"
 )
 CLOUD_BUILDS = (
-    "bigquery is early access and not yet supported: it builds and DuckDB serves. "
+    "bigquery now only builds, and DuckDB serves. "
     "The first run builds and copies every mart, so an incremental mart keeps only "
     "the rows its sources still hold, and it refuses a raw, staging or intermediate "
     "dataset this version did not make (Upgrading to format 5)"

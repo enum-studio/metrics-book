@@ -12,7 +12,7 @@ DOCS = Path("apps/docs/src/content/docs")
 DECISIONS = Path("docs/decisions/warehouses.md")
 # What the site says of each warehouse until a recorded run proves it.
 UNPROVEN = {
-    "bigquery": "Early access, not yet supported. It builds and DuckDB serves.",
+    "bigquery": "Planned as a place to build. DuckDB serves.",
     "snowflake": "Planned as a place to build. DuckDB serves. It does not work yet.",
 }
 
@@ -82,15 +82,37 @@ def check_status(root: Path) -> None:
 
 @pytest.fixture
 def fixture_root(tmp_path: Path) -> Path:
-    for path in (COMPONENT, DECISIONS):
-        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / path, tmp_path / path)
-    shutil.copytree(ROOT / DOCS, tmp_path / DOCS)
+    """A repository that has proven no warehouse and claims none."""
+    (tmp_path / DOCS).mkdir(parents=True)
+    (tmp_path / COMPONENT).parent.mkdir(parents=True)
+    (tmp_path / COMPONENT).write_text(
+        "".join(
+            f'{{ type: "{name}", status: "{status}", built: false }},\n'
+            for name, status in UNPROVEN.items()
+        )
+    )
+    (tmp_path / DECISIONS).parent.mkdir(parents=True)
+    (tmp_path / DECISIONS).write_text("# DuckDB serves\n")
+    check_status(tmp_path)
     return tmp_path
 
 
 def test_warehouse_status_requires_real_account_evidence() -> None:
     check_status(ROOT)
+
+
+def test_the_recorded_run_carries_the_claims_of_this_repository(
+    fixture_root: Path,
+) -> None:
+    for path in (COMPONENT, DECISIONS):
+        shutil.copyfile(ROOT / path, fixture_root / path)
+    shutil.copytree(ROOT / DOCS, fixture_root / DOCS, dirs_exist_ok=True)
+    check_status(fixture_root)
+    record = (fixture_root / DECISIONS).read_text()
+    heading = "## Real account run: bigquery\n"
+    (fixture_root / DECISIONS).write_text(record.replace(heading, "## A run\n"))
+    with pytest.raises(AssertionError, match=f"Missing {heading.strip()}"):
+        check_status(fixture_root)
 
 
 @pytest.mark.parametrize("name", ["bigquery", "snowflake"])

@@ -12,7 +12,7 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 **What stops working**
 
 - **The Postgres warehouse is removed.** A project on it loses rows that no source still holds unless they are exported before the upgrade. Postgres stays as the app database.
-- **BigQuery and Snowflake no longer serve.** BigQuery can now only build, in early access and not yet supported: see [Warehouses](/docs/deploy/warehouses/). Snowflake is planned, and `mb check` refuses it with `warehouse.build_not_ready`. A Snowflake project stays on the version it runs, or sets `warehouse.type: duckdb`.
+- **BigQuery and Snowflake no longer serve.** BigQuery now only builds: see [Build in BigQuery](/docs/guides/cloud-warehouse/). Snowflake is planned, and `mb check` refuses it with `warehouse.build_not_ready`. A Snowflake project stays on the version it runs, or sets `warehouse.type: duckdb`.
 - **The Railway target is removed**, with `mb build --target railway`.
 - The warehouse gateway, the relay, the reader credentials and the outbound allowlist for anfra are removed. anfra has no route out.
 
@@ -38,7 +38,7 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 
 **Added**
 
-- A `bigquery` project builds in BigQuery and is served from DuckDB, in early access and not yet supported. A mart that is `incremental` and partitioned by a date or time column is copied by the partitions that changed, and every other mart whole: see [What a run copies](/docs/deploy/warehouses/#what-a-run-copies). `warehouse.settings.max_copy_bytes_per_run` caps the copy. A chain with `select` or `exclude` builds part of the project there too: see [Build part of a project](/docs/deploy/warehouses/#build-part-of-a-project).
+- A `bigquery` project builds in BigQuery and is served from DuckDB. [Build in BigQuery](/docs/guides/cloud-warehouse/) sets it up. A mart that is `incremental` and partitioned by a date or time column is copied by the partitions that changed, and every other mart whole: see [What a run copies](/docs/deploy/warehouses/#what-a-run-copies). `warehouse.settings.max_copy_bytes_per_run` caps the copy. A chain with `select` or `exclude` builds part of the project there too: see [Build part of a project](/docs/deploy/warehouses/#build-part-of-a-project).
 - `time_zone` under `brand` in `stack.yml` says when the project's days end. The default is UTC. `mb brand locale --time-zone` sets it, and `mb check` refuses a name that is no IANA time zone (`time_zone_unknown`).
 - The API's page and shell answers, `get_page` and the last line of a page read carry `days`: the project's date, the last complete day, and the last complete day of each metric whose source is behind.
 - A dimension filter in `shell.yml` may say `pick: one`: a reader picks one value at a time, and none still means all. A read, an export or a `get_page` call with several values is refused with `pages.filter_takes_one`. A link or saved view with several shows the choice instead of the page. `mb check` refuses it beside `needed: several`.

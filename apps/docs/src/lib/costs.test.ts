@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import data from "../data/cost-comparison.json" with { type: "json" };
 import {
+  builtInBigQuery,
   caseFor,
   compare,
   gibPerThreadSecond,
@@ -59,6 +60,34 @@ describe("BigQuery", () => {
     const expected = (perDay * data.days_per_month - 1) * 6.25;
     const line = option("small", "BigQuery on-demand").lines[0];
     expect(line.usd).toBeCloseTo(expected, 6);
+  });
+});
+
+describe("built in BigQuery, asked on a server", () => {
+  it("bills what dbt and the copy read, and no question", () => {
+    const quiet = builtInBigQuery(caseFor(1, 300));
+    const busy = builtInBigQuery(caseFor(1, 30_000));
+    const tib = 1.5 * 1.1 * data.days_per_month;
+    const storage = (1000 ** 4 / 1024 ** 3 - 10) * 0.02;
+    expect(quiet.scanned_tib).toBeCloseTo(tib, 9);
+    expect(quiet.bigquery_usd).toBeCloseTo((tib - 1) * 6.25 + storage, 6);
+    expect(busy.bigquery_usd).toBe(quiet.bigquery_usd);
+    expect(busy.server.monthly_usd).toBeGreaterThan(quiet.server.monthly_usd);
+  });
+
+  it("compares with the same bill the BigQuery option gets", () => {
+    for (const r of results)
+      expect(builtInBigQuery(r.case).all_on_bigquery_usd).toBeCloseTo(
+        option(r.case.id, "BigQuery on-demand").monthly_usd,
+        6,
+      );
+  });
+
+  it("never costs less than building on the server, as the cost page says", () => {
+    for (const r of queryVolume)
+      expect(builtInBigQuery(r.case).monthly_usd).toBeGreaterThan(
+        r.cheapest_vm_usd,
+      );
   });
 });
 

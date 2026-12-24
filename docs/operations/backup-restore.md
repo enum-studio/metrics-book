@@ -440,7 +440,7 @@ DO $$ BEGIN
       public.password_link_email(bytea), public.password_link_redeem(bytea,text,text,uuid),
       public.password_hash_of(text) TO api_rw;
     GRANT EXECUTE ON FUNCTION public.password_link_issue_local(text,text,bytea) TO migrator;
-    -- Migration 0157 adds this one. An older archive has none.
+    -- Migration 0156 adds this one. An older archive has none.
     IF pg_catalog.to_regprocedure('public.password_link_live(public.password_link)') IS NOT NULL THEN
       REVOKE ALL ON FUNCTION public.password_link_live(public.password_link) FROM PUBLIC;
     END IF;

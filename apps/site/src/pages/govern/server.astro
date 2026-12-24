@@ -8,7 +8,7 @@
 // variables named in secrets.yml (docs/concepts/security.md); the outbound
 // calls are the threat model's B6 and B7 tables; the nightly encrypted backups
 // and monthly restore tests are docs/guides/operating.md; BigQuery can
-// build in early access and Snowflake is planned (docs/deploy/warehouses.md). Answers an agent
+// build and Snowflake is planned (docs/deploy/warehouses.md). Answers an agent
 // reads go to that agent, after access and masking, which is what MCP does.
 // Nothing here says the api's route out is locked down: it is not (threat
 // model, "Trust boundaries", residual risk). The hero's drawing names each
@@ -103,7 +103,7 @@ const faq = [
   },
   {
     q: "Can I keep my data in BigQuery or Snowflake?",
-    a: `BigQuery can build your tables, in early access and not yet supported. Snowflake is planned. DuckDB on your server serves the finished tables. <a href="${LINKS.deployWarehouses}">Warehouses</a> has the detail.`,
+    a: `In BigQuery, yes. Your raw data stays in your own Google Cloud project and is built there. Only the finished tables are copied to your server, and every question is answered from them. Snowflake is planned. <a href="${LINKS.cloudWarehouse}">Build in BigQuery</a> has each step.`,
   },
   {
     q: "Does it run anywhere else?",

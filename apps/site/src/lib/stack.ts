@@ -4,8 +4,8 @@
 import { LINKS } from "../links";
 
 /**
- * DuckDB serves every project. BigQuery can build, in early access. Snowflake
- * is planned, and src/pages/test_warehouse_status.py refuses `built: true` for either
+ * DuckDB serves every project. BigQuery can build. Snowflake is planned, and
+ * src/pages/test_warehouse_status.py refuses `built: true` for either
  * without a recorded real-account run in docs/decisions/warehouses.md.
  */
 export const WAREHOUSES = [
@@ -13,7 +13,7 @@ export const WAREHOUSES = [
     type: "duckdb",
     name: "DuckDB",
     label: "Default",
-    status: "Built. The default, on your server.",
+    status: "It builds your tables and answers every question, on your server.",
     line: "The default: your warehouse on the server's own disk.",
     href: LINKS.howItWorks,
     built: true,
@@ -21,11 +21,11 @@ export const WAREHOUSES = [
   {
     type: "bigquery",
     name: "BigQuery",
-    label: "Early access",
-    status: "Early access, not yet supported. It builds and DuckDB serves.",
-    line: "Early access, not yet supported. It builds and DuckDB serves.",
-    href: LINKS.deployWarehouses,
-    built: false,
+    label: "Builds",
+    status: "It builds your tables. DuckDB answers on your server.",
+    line: "Builds your tables. DuckDB answers every question, on your server.",
+    href: LINKS.cloudWarehouse,
+    built: true,
   },
   {
     type: "snowflake",

@@ -19,7 +19,7 @@ No. It is open-source software you run on your own server. Enum Studio can set i
 
 ### Which warehouses does it run on?
 
-DuckDB serves every project, on your server. BigQuery can build the marts, in early access and not yet supported. Snowflake is planned. [Warehouses](/docs/deploy/warehouses/) has the detail.
+DuckDB serves every project, on your server. BigQuery can build the marts, and they are copied to your server. Snowflake is planned. See [Build in BigQuery](/docs/guides/cloud-warehouse/).
 
 ### Does it run anywhere else?
 

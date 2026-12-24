@@ -97,8 +97,8 @@ const faq = [
     a: "Resume it with <code>--resume</code>, which sends the same package again, or discard it. Delivery can repeat but is never exactly once, so a recipient must accept the same upsert twice.",
   },
   {
-    q: "Does it work on BigQuery or Snowflake?",
-    a: "Syncs work on every project that runs, because DuckDB serves it. Building in BigQuery is early access and not yet supported. Snowflake is planned.",
+    q: "Does it work when BigQuery builds my tables?",
+    a: "Yes. A sync reads the finished tables on your server, so it works the same wherever they are built, and BigQuery bills nothing for it.",
   },
   {
     q: "Do personal columns go out?",
