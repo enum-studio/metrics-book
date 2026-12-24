@@ -990,7 +990,7 @@ export async function startCliStack(
       await writeFile(
         join(root, "stack.yml"),
         JSON.stringify({
-          format: 4,
+          format: 5,
           name: "ops_cli",
           core: "0.1.0",
           warehouse: {
