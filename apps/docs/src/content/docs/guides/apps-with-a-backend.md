@@ -541,7 +541,7 @@ mb apps list
 mb apps show purchasing
 ```
 
-`mb apps show` lists each permission with its roles, then each part of the file. It marks what this version does not run yet.
+`mb apps show` lists each permission with its roles, then each part of the file.
 
 ## Add it to an existing project
 

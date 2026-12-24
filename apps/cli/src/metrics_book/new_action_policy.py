@@ -28,7 +28,7 @@ from metrics_book.project.action_questions import (
     roles_that_run,
     runs_by_permission,
 )
-from metrics_book.project.app_operations import app_documents, compiled_app_target
+from metrics_book.project.app_operations import app_documents, permission_action
 from metrics_book.project.writes import SCHEMAS, read_writes
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.upgrade.files import write_changes
@@ -252,8 +252,7 @@ def write_policy(root: Path, name: str, *, dry_run: bool) -> Result:
             validate(str(each.path), each.document, SCHEMAS["actions"])
             action = {"name": each.name, **each.document}
             if runs_by_permission(action):
-                target = compiled_app_target(action["target"], app_documents(root))
-                action |= {"roles": [], "target": target}
+                action |= permission_action(action["target"], app_documents(root))
             break
     conditions = _conditions(root, action) if action else []
     # Until an action names it, whoever its roles: let in is who the rule is for.

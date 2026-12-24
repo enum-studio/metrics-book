@@ -572,6 +572,13 @@ def test_a_report_opens_no_entry_of_an_app_from_a_row() -> None:
     assert "Remove open" in problem.suggestion
 
 
+def test_the_word_open_as_a_value_hides_no_other_problem() -> None:
+    write_files(APPS, listed(app(extra="    visibility: open\n")))
+    (problem,) = check_apps(SEMANTIC, read_repo(SEMANTIC))
+    assert problem.value == "open"
+    assert problem.field.endswith(".visibility")
+
+
 def test_a_report_reads_record_types_on_an_entity_or_a_metric_but_not_targets() -> None:
     write_files(
         Path("."),

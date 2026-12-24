@@ -3,8 +3,7 @@
 An app is a tool with its own page and backend, declared in `apps/<name>.yml`.
 The project says which screens it has, what a person can do there and which roles
 may. An app opens in the web app, in a frame on its own origin. `mb apps show`
-marks each contract below that this version checks and does not run as "not
-served yet".
+lists each contract below with who may use it.
 
 `mb apps new purchasing --starter ../purchasing` writes the file below and a
 working app beside the project: a server that checks the person, a page with one

@@ -144,7 +144,16 @@ def test_an_operation_without_an_entity_is_for_the_apps_own_page(
 def test_apps_that_do_not_read_offer_nothing(project: Path) -> None:
     (project / "apps/purchasing.yml").write_text("label: [")
     write_table(project)
-    assert [found.value for found in refused(project)] == [ACTION]
+    [found] = refused(project)
+    assert found.value == ACTION
+    assert "apps/purchasing.yml is missing or cannot be read" in str(found.rule)
+
+
+def test_an_operation_the_app_does_not_have_is_named(project: Path) -> None:
+    write_action(project, "gone")
+    write_table(project)
+    [found] = refused(project)
+    assert "apps/purchasing.yml has no operation gone" in str(found.rule)
 
 
 def test_the_build_refuses_it_too(project: Path) -> None:

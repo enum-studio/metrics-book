@@ -14,8 +14,7 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
   (`mb help actions`), and loads its `feeds` each hour. It takes the `work` that waits
   for its people from the app's server, lists, counts and messages it, and answers the
   server who holds a permission.
-  It checks every other contract and does not run it: `mb apps show <name>` marks
-  those "not served yet".
+  `mb apps show <name>` lists each part of the file and who may use it.
   Do not tell a person that an app works because `mb check` passes: only
   `mb apps verify <name>` asks the app.
   `mb apps try <name>` sends one of its operations to the app on this machine,

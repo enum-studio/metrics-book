@@ -145,6 +145,20 @@ def app_operation_entity(
     return None if entity is None else str(entity)
 
 
+def permission_action(
+    target: Mapping[str, Any], apps: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Any]:
+    """What an action on an app's operation takes from the app's file: no roles of
+    its own, the target that names the permission, and the operation's entity, which
+    a policy reads as `R.attr.entity`."""
+    entity = app_operation_entity(target, apps)
+    return {
+        "roles": [],
+        "target": compiled_app_target(target, apps),
+        **({} if entity is None else {"entity": entity}),
+    }
+
+
 def app_documents(root: Path) -> dict[str, Mapping[str, Any]]:
     # Here, since app_files reads the pages and the semantic rules too.
     from metrics_book.project.app_files import load_app_files

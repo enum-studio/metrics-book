@@ -300,7 +300,7 @@ def meta_problems(
     found = [
         problem
         for problem in meta.schema_problems("apps_meta")
-        if not (problem.value == "open" or problem.field.endswith(".open"))
+        if not problem.field.endswith(".open")
     ]
     apps = meta.value.get("apps") if isinstance(meta.value, dict) else None
     entries = (

@@ -602,7 +602,20 @@ def row_action_problem(
             "draws its own rows offers one",
             f"Remove {action} from actions: {WHERE_IT_WORKS}",
         )
-    entity = apps.get(app, {}).get("operations", {}).get(operation, {}).get("entity")
+    if app not in apps:
+        return (
+            f"apps/{app}.yml is missing or cannot be read, so nothing says what a "
+            f"row's key is to {action}",
+            f"Fix apps/{app}.yml, or remove {action} from actions",
+        )
+    operations = apps[app].get("operations", {})
+    if operation not in operations:
+        return (
+            f"apps/{app}.yml has no operation {operation}, so nothing says what a "
+            f"row's key is to {action}",
+            f"Declare {place}, or remove {action} from actions",
+        )
+    entity = operations[operation].get("entity")
     rows = inputs.get("rows")
     if entity is None:
         return (

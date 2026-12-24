@@ -401,13 +401,18 @@ def test_can_asks_for_the_permission_and_refuses_an_account(
 
 def write_desk_policy(root: Path, name: str, desk: str) -> None:
     """An action's policy that lets in who was given this desk."""
+    write_submit_policy(root, name, f'"{desk}" in P.attr.desks')
+
+
+def write_submit_policy(root: Path, name: str, expr: str) -> None:
+    """An action's policy that lets in whoever `expr` holds for."""
     policy = root / f"access/policies/actions/{name}.yaml"
     policy.parent.mkdir(parents=True, exist_ok=True)
     rule = {
         "actions": ["submit"],
         "effect": "EFFECT_ALLOW",
         "roles": ["*"],
-        "condition": {"match": {"expr": f'"{desk}" in P.attr.desks'}},
+        "condition": {"match": {"expr": expr}},
     }
     policy.write_text(
         yaml.safe_dump(
@@ -478,6 +483,20 @@ def test_can_tells_the_permissions_policy_from_the_actions_own(
     ):
         no = can_approve("--attr", f"desks={desk}")
         assert (no["allowed"], no["decided_by"], no["policy"]) == (False, by, policy)
+
+
+def test_can_gives_a_policy_the_entity_of_the_operation(
+    root: Path, testkit_cerbos: Cerbos, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The api sends it as R.attr.entity, so a rule may read it.
+    write(root, "apps/purchasing.yml", keyed())
+    write(root, "actions/approve_order.yml", {**ACTION, "policy": "approvals"})
+    write_submit_policy(root, "approvals", f'R.attr.entity == "{ORDER}"')
+    monkeypatch.chdir(root)
+
+    said = can_approve()
+
+    assert (said["allowed"], said["policy"]) == (True, "approvals")
 
 
 def test_a_file_that_reads_wrongly_is_no_crash_of_the_secrets(root: Path) -> None:
