@@ -12,6 +12,12 @@ filters:
 sections:
   - blocks:
       - kpi_tiles:
+          title: Profit and margins
+          about:
+            - question: How much profit is left after selling costs and marketing?
+            - question: What share of each sale do we get to keep?
+            - question: How much do we earn on a typical order?
+            - question: What is our margin after paying for the goods?
           query_together: true
           metrics:
             - total_expected_contribution_profit_excl_vat
@@ -21,6 +27,11 @@ sections:
   - title: Profit and loss
     blocks:
       - profit_and_loss:
+          about:
+            - question: Where does each euro of sales go?
+            - question: What did the goods we sold cost us?
+            - question: What do fulfilment and returns cost us?
+            - question: Can I see the profit and loss month by month?
           lines:
             - section: Sales and goods
             - metric: total_net_sales_on_order_lines_excl_vat
@@ -64,6 +75,9 @@ sections:
     hint: A bar is one month and the line across it is the plan. A full bar reached its plan, a light one did not. Hover a bar for both numbers.
     blocks:
       - trend:
+          about:
+            - question: Are we on track with the profit budget?
+            - question: Which months missed the profit plan?
           grain: month
           annotations: false
           draw: bullet
@@ -75,6 +89,10 @@ sections:
     hint: List-price sales, less price cuts and refunds, down to what the shop kept. Hover a row for its change on the comparison period.
     blocks:
       - kpi_tiles:
+          about:
+            - question: How much do discounts and sale prices take off our sales?
+            - question: What was the list price value of what we sold?
+            - question: How much did we pay back in refunds?
           query_together: true
           sparkline: false
           draw: net_sales_walk
@@ -89,6 +107,11 @@ sections:
     hint: Cost coverage is the share of net sales whose cost of goods is recorded. Read profit lines with it in mind.
     blocks:
       - trend:
+          about:
+            - question: Are discounts taking more money than they used to?
+            - question: Is marketing spend creeping up?
+            - question: Do first orders make money after the cost of winning the customer?
+            - question: How much of our sales has a product cost recorded?
           grain: month
           annotations: false
           metrics:

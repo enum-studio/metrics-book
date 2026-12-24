@@ -11,6 +11,12 @@ filters:
 sections:
   - blocks:
       - kpi_tiles:
+          title: Delivery promise
+          about:
+            - question: Are we keeping our delivery promise?
+            - question: How often can the carrier not deliver a parcel?
+            - question: How fast do we get orders out of the door?
+            - question: How long do customers wait for their parcel?
           metrics:
             - on_time_delivery_rate
             - failed_delivery_rate
@@ -20,6 +26,10 @@ sections:
     hint: The city with the largest share of late orders comes first. Open a city to see its orders.
     blocks:
       - table:
+          about:
+            - question: Which city has the highest share of late deliveries?
+            - question: Where do deliveries fail most often?
+            - question: Which cities wait longest for their orders?
           rows: dim_orders_base__shipping_cities.city
           label: dim_orders_base__shipping_cities.shipping_city
           dataset: ecommerce_operations

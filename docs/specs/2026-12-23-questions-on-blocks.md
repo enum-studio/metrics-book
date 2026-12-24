@@ -165,7 +165,7 @@ This text goes in `docs/standards/naming.md` and the project's agent files:
 | A row has a key that is no documentation section for blocks | `pages.about_unknown_section` | refusal, naming the nearest section |
 | Two blocks of the project hold the same question, ignoring case and punctuation | `pages.block_question_repeated` | warning, naming both |
 | Two blocks of a page share a `title` | `pages.block_title_repeated` | warning: tiles may share one today |
-| A section holds several data blocks and one has no `title` | `pages.block_title_missing` | warning |
+| A section holds several data blocks and one has no `title`. Tile blocks that share a dashboard's row are asked for none: a title would start a row of its own | `pages.block_title_missing` | warning |
 | A key, length or block kind the schema does not allow | the schema's own | refusal |
 
 - **A missing question never refuses** unless the project says so, as for pages.

@@ -29,36 +29,93 @@ value_names:
     DK: Denmark
     DE: Germany
     SE: Sweden
-    NL: Netherlands
+    NL: { name: Netherlands, also_called: [Holland] }
   dim_ecommerce_high_level__countries.shipping_country_code:
     DK: Denmark
     DE: Germany
     SE: Sweden
-    NL: Netherlands
+    NL: { name: Netherlands, also_called: [Holland] }
   dim_orders_base__shipping_cities.shipping_country_code:
     DK: Denmark
     DE: Germany
     SE: Sweden
-    NL: Netherlands
+    NL: { name: Netherlands, also_called: [Holland] }
   fct_orders_base__order_lines.shipping_country_code:
     DK: Denmark
     DE: Germany
     SE: Sweden
-    NL: Netherlands
+    NL: { name: Netherlands, also_called: [Holland] }
   fct_orders_base__orders.shipping_country_code:
     DK: Denmark
     DE: Germany
     SE: Sweden
-    NL: Netherlands
+    NL: { name: Netherlands, also_called: [Holland] }
   fct_planning_base__daily_targets.shipping_country_code:
     DK: Denmark
     DE: Germany
     SE: Sweden
-    NL: Netherlands
+    NL: { name: Netherlands, also_called: [Holland] }
   fct_marketing_base__ad_spend.platform:
-    google_ads: Google Ads
-    meta_ads: { name: Meta Ads, also_called: [Facebook, Instagram] }
+    google_ads: { name: Google Ads, also_called: [AdWords] }
+    meta_ads: { name: Meta Ads, also_called: [Facebook] }
     tiktok_ads: TikTok Ads
+  fct_orders_base__orders.channel:
+    paid_search: { name: Paid Search, also_called: [Search ads] }
+    paid_social: { name: Paid Social, also_called: [Social ads] }
+    email: { name: Email, also_called: [Newsletter] }
+    organic_search: { name: Organic Search, also_called: [SEO] }
+  dim_ecommerce_high_level__channels.channel:
+    paid_search: { name: Paid Search, also_called: [Search ads] }
+    paid_social: { name: Paid Social, also_called: [Social ads] }
+    email: { name: Email, also_called: [Newsletter] }
+    organic_search: { name: Organic Search, also_called: [SEO] }
+  fct_marketing_base__ad_spend.channel:
+    paid_search: { name: Paid Search, also_called: [Search ads] }
+    paid_social: { name: Paid Social, also_called: [Social ads] }
+    email: { name: Email, also_called: [Newsletter] }
+    organic_search: { name: Organic Search, also_called: [SEO] }
+  fct_web_analytics_base__daily_sessions.channel:
+    paid_search: { name: Paid Search, also_called: [Search ads] }
+    paid_social: { name: Paid Social, also_called: [Social ads] }
+    email: { name: Email, also_called: [Newsletter] }
+    organic_search: { name: Organic Search, also_called: [SEO] }
+  fct_orders_base__orders.sales_channel:
+    web: { name: Web, also_called: [Webshop] }
+    store: { name: Store, also_called: [In-store, Physical store] }
+  fct_orders_base__orders.customer_type:
+    new: { name: New, also_called: [First-time] }
+    returning: { name: Returning, also_called: [Existing] }
+  fct_orders_base__order_lines.sales_channel:
+    web: { name: Web, also_called: [Webshop] }
+    store: { name: Store, also_called: [In-store, Physical store] }
+  fct_orders_base__order_lines.customer_type:
+    new: { name: New, also_called: [First-time] }
+    returning: { name: Returning, also_called: [Existing] }
+  fct_web_analytics_base__daily_sessions.device:
+    desktop: { name: Desktop, also_called: [Computer, Laptop] }
+    mobile: { name: Mobile, also_called: [Phone] }
+  fct_orders_base__orders.fulfillment_status:
+    fulfilled: { name: Fulfilled, also_called: [Shipped] }
+    partial: { name: Partial, also_called: [Partly shipped] }
+    unfulfilled: { name: Unfulfilled, also_called: [Not shipped, Unshipped] }
+  fct_orders_base__orders.delivery_status:
+    late: { name: Late, also_called: [Delayed] }
+    failed: { name: Failed, also_called: [Undelivered] }
+    on_the_way: { name: On the Way, also_called: [In transit] }
+  fct_orders_base__returns.return_reason:
+    size_too_large: { name: Size Too Large, also_called: [Too big] }
+    damaged: { name: Damaged, also_called: [Broken] }
+  fct_service_base__complaints.contact_channel:
+    chat: { name: Chat, also_called: [Live chat] }
+    phone: { name: Phone, also_called: [Calls] }
+  dim_products_base__products.product_category:
+    apparel: { name: Apparel, also_called: [Clothes, Clothing] }
+    footwear: { name: Footwear, also_called: [Shoes] }
+    home: { name: Home, also_called: [Homeware] }
+  dim_products_base__variants.product_category:
+    apparel: { name: Apparel, also_called: [Clothes, Clothing] }
+    footwear: { name: Footwear, also_called: [Shoes] }
+    home: { name: Home, also_called: [Homeware] }
 datasets:
   ecommerce_customers:
     date: dim_ecommerce_high_level__dates.calendar_date

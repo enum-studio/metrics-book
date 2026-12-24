@@ -208,6 +208,33 @@ def _missing(page: Page, document: Document, template: Template) -> list[Problem
     return found
 
 
+def _sharing_a_row(page: Page) -> set[tuple[int, int]]:
+    """The tile blocks a dashboard draws in one row with a neighbour, as
+    `sectionRows` of the web app's content.tsx lays them out: the section's
+    title names that row, and a title on one of them would start a row of its
+    own."""
+    shared: set[tuple[int, int]] = set()
+    if page.kind != "dashboard":
+        return shared
+    for number, section in enumerate(page.document["sections"]):
+        rows: list[list[int]] = []
+        tiles = False
+        for index, block in enumerate(section["blocks"]):
+            for kind, inputs in block.items():
+                fits = (
+                    kind == "kpi_tiles"
+                    and inputs.get("width", "full") == "full"
+                    and "draw" not in inputs
+                )
+                if fits and tiles and not inputs.keys() & {"title", "hint"}:
+                    rows[-1].append(index)
+                else:
+                    rows.append([index])
+                tiles = fits
+        shared.update((number, at) for row in rows if len(row) > 1 for at in row)
+    return shared
+
+
 def _titles(page: Page, document: Document) -> list[Problem]:
     found = []
     held = blocks_of(page)
@@ -230,9 +257,14 @@ def _titles(page: Page, document: Document) -> list[Problem]:
                 )
             )
         first.setdefault(title, block)
+    shared = _sharing_a_row(page)
     for number in dict.fromkeys(block.section for block in held):
         section = [block for block in held if block.section == number]
-        untitled = [block for block in section if "title" not in block.inputs]
+        untitled = [
+            block
+            for block in section
+            if "title" not in block.inputs and (number, block.index) not in shared
+        ]
         if len(section) > 1 and untitled:
             said = [block.name for block in untitled]
             found.append(

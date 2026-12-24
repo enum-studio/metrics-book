@@ -349,6 +349,28 @@ def test_titles_are_told_apart_and_asked_for_where_a_section_holds_several(
     assert found(page_project) == [("pages.block_title_repeated", "warning")]
 
 
+def test_tiles_that_share_a_row_need_no_title_of_their_own(
+    page_project: Path,
+) -> None:
+    """A title would start a row of its own, so the section's title names them."""
+    rows = [tiles(about=[ASKS]), tiles(about=[{"question": "How many?"}])]
+    section = {"title": "Partners", "blocks": rows}
+    write(page_project, [section])
+    assert findings(page_project) == []
+    section["blocks"] = [*rows, table(about=[{"question": "Where?"}])]
+    write(page_project, [section])
+    [problem] = findings(page_project)
+    assert problem.value == ['table "Partners" at sections[0].blocks[2]']
+    # A title of its own starts a row, so each row is then named.
+    section["blocks"] = [
+        rows[0],
+        tiles(title="Again", about=rows[1]["kpi_tiles"]["about"]),
+    ]
+    write(page_project, [section])
+    [problem] = findings(page_project)
+    assert problem.value == ['kpi_tiles "Partners" at sections[0].blocks[0]']
+
+
 def test_a_project_without_the_keys_only_warns_and_keeps_its_catalog(
     page_project: Path,
 ) -> None:
