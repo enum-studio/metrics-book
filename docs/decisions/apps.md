@@ -277,7 +277,7 @@ higher cap needs the telling split into several statements.
 
 ## Left for a later step
 
-`mb apps preview`, and an app that trades the token for a session of its own.
+An app that trades the token for a session of its own.
 `@metrics-book/app` is not on npm until a maintainer publishes it once and sets
 `NPM_PUBLISH_APP` ([release](release.md)).
 

@@ -533,6 +533,33 @@ Set `data-theme` on the page's root element to the theme you are told. Until you
 
 The frame is as wide as the space beside the sidebar, about 1010 pixels in a window of 1280. A width in the app's CSS is the frame's and never the window's. Show rows from the width at which they fit, 920 pixels in the starter, and a card for each row below it.
 
+## See it at every size
+
+With the app running and the stack started with `--app`, one command takes pictures of it in the shell:
+
+```bash
+MB_DEV_PORT=8787 mb apps preview purchasing --json
+MB_DEV_PORT=8787 mb apps preview purchasing --role viewer --path /orders/PO-1042
+```
+
+It opens `/apps/purchasing` at 1920x1080, 1280x800, 768x1024 and 375x812, light and dark, or in the one theme your project offers, once the app has said hello and settled. The pictures land in `.metrics_book/state/app-preview/purchasing/`, readable by you alone, and each run removes the earlier ones.
+
+`findings` says it in the words and codes of `mb page preview`:
+
+- `kit.render.overflow`: something is wider than the screen, in the shell or inside your app's frame.
+- `kit.render.contrast`: text too faint for its ground.
+- `apps.not_answering`: your app said no hello within 10 seconds.
+- `apps.preview_font_missing`: a font your page asked for did not load in its frame, with the file and why. A browser draws another font without a word, so this is where you see it.
+- `styles.class_unknown`: a class starting `mb-` that `/brand/app.css` does not promise, with the nearest one. A warning, never a refusal.
+
+What is wrong in your app exits 1. What the shell itself shows is information. `console_errors` lists what the pages logged.
+
+The browser is a Chromium on your machine, started for the run, with nothing of your own browser's profile. It reaches the development stack and your app and nothing else. A font, script or image from anywhere else is missing from the pictures and listed under `blocked`, as scheme, host, port and path. It works on the running `mb dev up` stack of this checkout alone, and only with an app at `localhost`, `127.0.0.1`, `[::1]` or a name under `.localhost`.
+
+It needs Playwright and its Chromium, a download of about 200 MB. Without them the command refuses and prints the one command that installs both; `mb` downloads nothing itself. The package's `preview` extra pins the Playwright it uses.
+
+It looks as the dev admin. `--role viewer` signs in as a dev person who already holds that role. Where nobody does, the refusal prints the `mb access assignments create` command for the development stack. The preview itself changes no access.
+
 ## Give a staging stack its own app
 
 The file names the production origin. Another deployment, such as staging, names its own in `APP_ORIGINS`, beside `PUBLIC_BASE_URL`:

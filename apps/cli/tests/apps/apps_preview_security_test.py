@@ -1,0 +1,340 @@
+"""mb apps preview: what it refuses before a browser opens, that it changes no
+access, and that it keeps its pictures to their owner and follows no link."""
+
+import json
+import os
+import sys
+import tomllib
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from typer.testing import CliRunner
+
+from metrics_book.app_backends import local_delivery, preview
+from metrics_book.cli import app
+from metrics_book.commands import dev
+from metrics_book.output import codes
+from metrics_book.output.refusal import RefusalError
+from metrics_book.project import FORMAT
+
+HERE = "purchasing=http://purchasing.localhost:5174"
+
+
+class Docker:
+    """The local engine, with a stack that was started with one app."""
+
+    def __init__(self) -> None:
+        self.running = "postgres\njobs\napi\n"
+        self.said = f"1\nhttp://localhost:3999\n{HERE}"
+        self.commands: list[tuple[str, ...]] = []
+
+    def capture(self, argv: Sequence[str], cwd: Path, *_: object, **__: object) -> str:
+        if argv[:3] == ["docker", "context", "inspect"]:
+            return "unix:///synthetic_local.sock"
+        self.commands.append(tuple(argv))
+        return self.running if argv[0] == "ps" else self.said
+
+
+@pytest.fixture
+def docker(monkeypatch: pytest.MonkeyPatch) -> Docker:
+    made = Docker()
+    monkeypatch.setattr(dev, "executor", made)
+    for name in ("DOCKER_HOST", "DOCKER_CONTEXT", "PUBLIC_BASE_URL", "APP_ORIGINS"):
+        monkeypatch.delenv(name, raising=False)
+    return made
+
+
+@pytest.fixture
+def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, docker: Docker) -> Path:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "stack.yml").write_text(f"format: {FORMAT}\n")
+    monkeypatch.chdir(project)
+    made = CliRunner().invoke(app, ["apps", "new", "purchasing", "--json"])
+    assert made.exit_code == 0, made.output
+    monkeypatch.setattr(
+        dev,
+        "workspace_here",
+        lambda: SimpleNamespace(project=SimpleNamespace(root=project)),
+    )
+    monkeypatch.setattr(
+        local_delivery,
+        "existing_stack",
+        lambda *_: SimpleNamespace(
+            root=project, environment=dict, compose=lambda *arguments: arguments
+        ),
+    )
+    monkeypatch.setattr(preview, "resolve_project", lambda _: ("bottle", {}))
+    return project
+
+
+def refused(*arguments: str, exit_code: int = 1) -> dict[str, Any]:
+    result = CliRunner().invoke(
+        app, ["apps", "preview", "purchasing", *arguments, "--json"]
+    )
+    assert result.exit_code == exit_code, result.output
+    [refusal] = json.loads(result.stdout)["refusals"]
+    found: dict[str, Any] = refusal
+    return found
+
+
+def test_without_playwright_the_one_command_that_installs_it_is_named(
+    root: Path, docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
+
+    refusal = refused()
+
+    assert refusal["code"] == codes.APPS_PREVIEW_NOT_INSTALLED
+    assert "about 200 MB" in refusal["rule"]
+    assert refusal["suggestion"] == preview.install_command()
+    assert "playwright install --only-shell chromium" in refusal["suggestion"]
+    # Nothing was asked of the stack, and nothing was run to install it.
+    assert docker.commands == []
+
+
+def test_an_installed_mb_is_told_to_install_into_its_own_python(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(preview, "is_trusted_core", lambda _: False)
+    monkeypatch.setattr(sys, "executable", "/opt/mb tool/bin/python")
+
+    assert preview.install_command() == (
+        f"uv pip install --python '/opt/mb tool/bin/python' "
+        f"playwright=={preview.PLAYWRIGHT} && "
+        "'/opt/mb tool/bin/python' -m playwright install --only-shell chromium"
+    )
+
+
+def test_the_extra_pins_the_same_playwright() -> None:
+    cli = Path(__file__).parents[2]
+    declared = tomllib.loads((cli / "pyproject.toml").read_text())
+
+    assert declared["project"]["optional-dependencies"]["preview"] == [
+        f"playwright=={preview.PLAYWRIGHT}"
+    ]
+
+
+def test_without_a_running_stack_it_is_refused(root: Path, docker: Docker) -> None:
+    docker.running = ""
+
+    refusal = refused()
+
+    assert refusal["code"] == codes.DEV_STACK_STOPPED
+    assert refusal["suggestion"].startswith("mb dev up --app purchasing=")
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        f"\nhttp://localhost:3999\n{HERE}",
+        f"1\nhttps://metrics.example.com\n{HERE}",
+    ],
+)
+def test_a_stack_without_the_mark_or_with_a_public_address_is_refused(
+    root: Path, docker: Docker, said: str
+) -> None:
+    docker.said = said
+
+    assert refused()["code"] == codes.APPS_PREVIEW_NOT_LOCAL
+
+
+def test_a_deployed_stack_is_refused_before_docker_is_asked(
+    root: Path, docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://metrics.example.com")
+
+    refusal = refused()
+
+    assert (refusal["code"], refusal["field"]) == (
+        codes.APPS_PREVIEW_NOT_LOCAL,
+        "PUBLIC_BASE_URL",
+    )
+    assert docker.commands == []
+
+
+def test_a_stack_started_without_the_app_names_the_command(
+    root: Path, docker: Docker
+) -> None:
+    docker.said = "1\nhttp://localhost:3999\nstock=http://stock.localhost:5200"
+
+    refusal = refused()
+
+    assert refusal["code"] == codes.APPS_PREVIEW_NO_ADDRESS
+    assert refusal["suggestion"] == (
+        "mb dev up --app stock=http://stock.localhost:5200 "
+        "--app purchasing=http://purchasing.localhost:5174"
+    )
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://purchasing.example.com",
+        "http://192.0.2.1:5174",
+        "http://purchasing.localhost.example.com",
+        "http://name:password@purchasing.localhost:5174",
+    ],
+)
+def test_an_app_elsewhere_is_refused_and_its_address_is_not_repeated(
+    root: Path, docker: Docker, origin: str
+) -> None:
+    docker.said = f"1\nhttp://localhost:3999\npurchasing={origin}"
+
+    refusal = refused()
+
+    assert refusal["code"] == codes.APPS_PREVIEW_NOT_LOCAL
+    assert origin not in json.dumps(refusal)
+
+
+@pytest.mark.parametrize(
+    "path", ["orders", "//example.com/a", "/../admin", "/a#b", "/a b", "/a\\b"]
+)
+def test_a_path_that_leaves_the_app_is_refused(root: Path, path: str) -> None:
+    assert refused("--path", path, exit_code=2)["code"] == codes.USAGE_CONFLICT
+
+
+def access(
+    assignments: list[dict[str, Any]], asked: list[str]
+) -> Callable[..., httpx.Client]:
+    """A stack's access routes, which notes every request it is asked."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(f"{request.method} {request.url.path}")
+        if request.url.path.endswith("/roles"):
+            return httpx.Response(
+                200, json={"roles": [{"role": "admin"}, {"role": "viewer"}]}
+            )
+        if request.url.path.endswith("/assignments"):
+            return httpx.Response(
+                200, json={"assignments": assignments, "next_cursor": None}
+            )
+        return httpx.Response(200, json={})
+
+    def client(*_: object) -> httpx.Client:
+        return httpx.Client(
+            base_url="http://localhost:3999", transport=httpx.MockTransport(answer)
+        )
+
+    return client
+
+
+def row(email: str, *roles: str, **other: object) -> dict[str, Any]:
+    return {
+        "email": email,
+        "provider": "dev",
+        "state": "active",
+        "roles": list(roles),
+        **other,
+    }
+
+
+@pytest.mark.parametrize(
+    "assignments",
+    [
+        [],
+        [row("a@example.com", "viewer", provider="oidc")],
+        [row("a@example.com", "viewer", state="pending")],
+        [row("a@example.com", "viewer", state="revoked")],
+        [row("a@example.com", "admin")],
+    ],
+)
+def test_a_role_nobody_holds_names_the_command_and_changes_nothing(
+    root: Path,
+    docker: Docker,
+    monkeypatch: pytest.MonkeyPatch,
+    assignments: list[dict[str, Any]],
+) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(preview, "sign_in", access(assignments, asked))
+
+    refusal = refused("--role", "viewer")
+
+    assert refusal["code"] == codes.APPS_PREVIEW_NO_HOLDER
+    assert refusal["suggestion"] == (
+        "mb access assignments create --provider dev --email viewer@metrics-book.test "
+        "--role viewer --url http://localhost:3999"
+    )
+    assert [each for each in asked if not each.startswith("GET ")] == [
+        "POST /api/auth/sign-out"
+    ]
+
+
+def test_a_misspelt_role_is_offered_the_real_one_and_never_an_assignment(
+    root: Path, docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preview, "sign_in", access([], []))
+
+    refusal = refused("--role", "viwer")
+
+    assert refusal["suggestion"] == "--role viewer"
+
+
+def test_the_holder_of_a_role_is_a_dev_person_the_admin_first() -> None:
+    held = [
+        row("b@example.com", "viewer"),
+        row(preview.ADMIN, "viewer", "admin"),
+    ]
+
+    assert preview.holder(access(held, [])(), "viewer", "") == preview.ADMIN
+    assert preview.holder(access(held[:1], [])(), "viewer", "") == "b@example.com"
+
+
+def test_the_pictures_are_their_owners_and_earlier_ones_go(tmp_path: Path) -> None:
+    folder = tmp_path / preview.FOLDER / "purchasing"
+    folder.mkdir(parents=True)
+    (folder / "375x812-light.png").write_bytes(b"old")
+    (folder / "notes.txt").write_text("kept")
+
+    descriptor = preview._folder(tmp_path, "purchasing")
+    try:
+        preview._written(descriptor, "375x812-dark.png", b"new")
+    finally:
+        os.close(descriptor)
+
+    assert sorted(each.name for each in folder.iterdir()) == [
+        "375x812-dark.png",
+        "notes.txt",
+    ]
+    assert folder.stat().st_mode & 0o777 == 0o700
+    assert folder.parent.stat().st_mode & 0o777 == 0o700
+    assert (folder / "375x812-dark.png").stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        ".metrics_book",
+        ".metrics_book/state",
+        ".metrics_book/state/app-preview",
+        ".metrics_book/state/app-preview/purchasing",
+    ],
+)
+def test_no_step_to_the_pictures_follows_a_link(tmp_path: Path, link: str) -> None:
+    root, outside = tmp_path / "root", tmp_path / "outside"
+    (root / link).parent.mkdir(parents=True, exist_ok=True)
+    outside.mkdir()
+    (outside / "375x812-light.png").write_bytes(b"not ours")
+    (root / link).symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(RefusalError):
+        preview._folder(root, "purchasing")
+
+    assert [each.name for each in outside.iterdir()] == ["375x812-light.png"]
+
+
+def test_a_console_line_keeps_no_query_and_no_token() -> None:
+    heard = preview.Heard()
+
+    heard.add(
+        "Failed: https://example.com/a?key=private eyJhbGci.eyJzdWIi.c2ln",
+        "http://purchasing.localhost:5174/x.js?session=private",
+    )
+
+    assert list(heard.lines) == [
+        "Failed: https://example.com/a [token] (http://purchasing.localhost:5174/x.js)"
+    ]

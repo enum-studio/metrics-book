@@ -521,6 +521,25 @@ stopped: revoke its key for that.
   shows that the app checks the signature. The audience and the time of a well signed
   token are proven by the app's own tests on `vectors.json`.
 
+### See it at every size
+
+`mb apps preview purchasing --json` takes pictures of the app in the shell of this
+checkout's own development stack, at 1920x1080, 1280x800, 768x1024 and 375x812, light
+and dark, or in the one theme the project offers. Read the PNGs it lists and:
+
+- `findings`, in the words of `mb page preview`: `kit.render.overflow` (wider than the
+  screen or the app's frame), `kit.render.contrast`, `apps.not_answering`,
+  `apps.preview_font_missing` (a font the page asked for did not load, which a browser
+  hides by drawing another) and `styles.class_unknown` (an `mb-` class that
+  `/brand/app.css` does not promise, a warning). What is wrong in the app exits 1.
+- `blocked`: its browser reaches the stack and the app alone, and lists what else was
+  asked for. `console_errors` lists what the pages logged.
+
+It needs the stack started with `mb dev up --app`, and Playwright with its Chromium,
+about 200 MB: without them it refuses and prints the one command that installs both.
+`--role viewer` looks as a dev person who holds the role, `--path` opens another of the
+app's addresses. It changes no access.
+
 ### Try an operation on your machine
 
 `mb apps try purchasing` lists the operations. This sends one, signed as an action sends it,

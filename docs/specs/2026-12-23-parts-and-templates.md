@@ -356,7 +356,8 @@ writes their own under names without `mb-`.
   | An app of its own | reported by `mb apps preview`, never refused | reported, with the nearest |
 
   An app's look is its maker's. We say what will not follow the project's colours, and
-  leave it there.
+  leave it there. Built of the second row: the class, against `packages/kit/promise.yml`. Not
+  built: the report of a colour or size typed by hand.
 - **Fonts must answer another origin.** `/brand/fonts/*` allowed only the sandboxed
   frame's `null` origin, so an app would have fallen back to another font without a word.
   They also answer the origin of a declared app (`apps/<name>.yml`) and each of a
