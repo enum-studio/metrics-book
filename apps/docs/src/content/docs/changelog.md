@@ -52,6 +52,10 @@ There is a database migration, which the api applies when it starts.
 - A page filtered to one value, such as one team, needs less memory and time where its metrics are several joins away from the filtered field. A wide table could run out of memory with a filter and pass without one. The numbers stay the same. It covers filters on text fields, for readers without a row rule. With several values picked at once, nothing changes.
 - Two of the topic files that `mb upgrade` writes for agents were too long to be read whole. Page tiles now have their own, `.metrics_book/agents/page-tiles.md`, and so do the sidebar and the home, `sidebar-and-home.md`. The text is the same, and the table in `AGENTS.md` names both.
 
+**Known fault, not new in this version**
+
+- A metric that the chosen field cannot split, such as ad spend by order, repeats its total in every row. Asked for together with two or more metrics that the field does split, that total can be empty in a few rows, and a metric worked out from it, such as a variance from plan, is then wrong there. Metrics that the field splits stay right, and so do metrics asked for one at a time. **Until it is fixed:** ask for a metric that the field cannot split in a query of its own.
+
 **Security**
 
 - A job's log and errors no longer show the password of a `scheme://user:password@host` URL that a program prints without the URL. Only the whole URL was hidden. The password is hidden as it is written in the URL and with its percent codes decoded. One under 12 characters with only lowercase letters, digits and underscores is still hidden only inside its URL, since a model's name could contain it: use a longer one. A build now stops with `artifact bundle contains a secret value` if its models, SQL or descriptions contain the password: change the password then.
