@@ -185,8 +185,37 @@ def test_what_is_missing_is_named(declared: Path) -> None:
     assert refused(ran(declared, "log_follow_up")[1])[0][0] == "actions.test_invalid"
 
 
-def test_the_handler_in_the_help_is_one(repo_root: Path) -> None:
+# What the action's file beside each handler in the help says: its connection and
+# operations, its steps, and the waits it allows.
+IN_THE_HELP: dict[
+    str, tuple[str, tuple[str, ...], tuple[str, ...], tuple[int, int] | None]
+] = {
+    "add_product": ("shop", ("find_product", "create_product"), (), None),
+    "shipping_label": (
+        "carrier",
+        ("create_label", "job"),
+        ("Ask for the label", "Wait for the label"),
+        (10, 899),
+    ),
+    "launch_product": (
+        "shop",
+        ("create_product", "add_pictures", "publish"),
+        ("Create the product", "Add the pictures", "Publish"),
+        None,
+    ),
+    "list_product": ("shop", ("update_product",), (), None),
+}
+
+
+def test_every_handler_in_the_help_is_one() -> None:
     text = (Path(help_topics.__file__).parent / "actions.md").read_text()
-    [shown] = re.findall(r"```python\n(.*?)```", text, re.DOTALL)
-    uses = (("shop", "find_product"), ("shop", "create_product"))
-    assert handler_problems(Handler("add_product", shown), ("shop",), uses) == []
+    shown = re.findall(r"```python\n# handlers/(\w+)\.py\n(.*?)```", text, re.DOTALL)
+    assert text.count("```python\n") == len(shown)
+    assert {name for name, _ in shown} == set(IN_THE_HELP)
+    for name, source in shown:
+        connection, operations, steps, pauses = IN_THE_HELP[name]
+        uses = tuple((connection, operation) for operation in operations)
+        found = handler_problems(
+            Handler(name, source), (connection,), uses, steps, pauses
+        )
+        assert found == [], name

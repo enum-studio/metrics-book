@@ -26,6 +26,7 @@ screens:
 
 @pytest.fixture
 def with_apps(acme: Path) -> Path:
+    (acme / "access/assignments.yml").unlink()
     (acme / "apps").mkdir()
     for name in ("purchasing", "returns"):
         (acme / f"apps/{name}.yml").write_text(APP.replace("purchasing", name))
