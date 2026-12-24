@@ -3498,6 +3498,21 @@ export const actionSend = pgTable(
     /** The one it named last, by its place from 1, and the one before that. */
     stepNow: integer("step_now"),
     stepBefore: integer("step_before"),
+    /** How often its handler has ended a run with "look again later". */
+    waits: integer("waits").notNull().default(0),
+    /** When it is woken, and after that its place in the queue. */
+    wakesAt: timestamp("wakes_at", { withTimezone: true }),
+    /** The end of the time its action gives the whole of it. */
+    waitsUntil: timestamp("waits_until", { withTimezone: true }),
+    /** When the run of the last wake began. `started_at` is the first run's. */
+    wokenAt: timestamp("woken_at", { withTimezone: true }),
+    /**
+     * A call of an earlier run may have changed something at a service. However it
+     * ends, it is then never one that surely did nothing.
+     */
+    wrote: boolean("wrote").notNull().default(false),
+    /** The app or connection whose pause ended it. */
+    pausedName: text("paused_name"),
     /**
      * What it did at the service, kept once it ended: the record it is read from
      * goes after a day. Null before that, and where nothing was left to read.
@@ -3523,11 +3538,11 @@ export const actionSend = pgTable(
     ),
     check(
       "action_send_state_check",
-      sql`(${t.status} = 'pending' and ${t.reason} is null and ${t.startedAt} is null and ${t.finishedAt} is null) or (${t.status} = 'sending' and ${t.reason} is null and ${t.startedAt} is not null and ${t.finishedAt} is null) or (${t.status} = 'done' and ${t.reason} is null and ${t.startedAt} is not null and ${t.finishedAt} is not null) or (${t.status} = 'failed' and ${t.reason} is not null and ${t.finishedAt} is not null)`,
+      sql`(${t.status} = 'pending' and ${t.reason} is null and (${t.startedAt} is null or ${t.waits} > 0) and ${t.finishedAt} is null) or (${t.status} = 'waiting' and ${t.reason} is null and ${t.waits} > 0 and ${t.finishedAt} is null) or (${t.status} = 'sending' and ${t.reason} is null and ${t.startedAt} is not null and ${t.finishedAt} is null) or (${t.status} = 'done' and ${t.reason} is null and ${t.startedAt} is not null and ${t.finishedAt} is not null) or (${t.status} = 'failed' and ${t.reason} is not null and ${t.finishedAt} is not null)`,
     ),
     check(
       "action_send_reason_check",
-      sql`${t.reason} is null or ${t.reason} in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed','paused')`,
+      sql`${t.reason} is null or ${t.reason} in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed','paused','wait_over')`,
     ),
     check(
       "action_send_times_check",
@@ -3551,7 +3566,15 @@ export const actionSend = pgTable(
     ),
     check(
       "action_send_effect_check",
-      sql`${t.effect} is null or (${t.effect} in ('none','part','all','unknown') and ${t.status} in ('done','failed') and (${t.effect} <> 'all' or ${t.status} = 'done') and (${t.effect} <> 'none' or (${t.status} = 'failed' and ${t.reason} is distinct from 'sender_failed')))`,
+      sql`${t.effect} is null or (${t.effect} in ('none','part','all','unknown') and ${t.status} in ('done','failed') and (${t.effect} <> 'all' or ${t.status} = 'done') and (${t.effect} <> 'none' or (${t.status} = 'failed' and ${t.reason} is distinct from 'sender_failed' and not ${t.wrote})))`,
+    ),
+    check(
+      "action_send_waits_check",
+      sql`(${t.waits} = 0 and ${t.wakesAt} is null and ${t.waitsUntil} is null and ${t.wokenAt} is null and not ${t.wrote}) or (${t.waits} >= 1 and ${t.waits} <= 60 and ${t.startedAt} is not null and ${t.wakesAt} is not null and ${t.waitsUntil} is not null and ${t.wakesAt} > ${t.startedAt} and ${t.wakesAt} <= ${t.waitsUntil} and ${t.waitsUntil} <= ${t.startedAt} + interval '1 hour' and (${t.wokenAt} is null or (isfinite(${t.wokenAt}) and ${t.wokenAt} >= ${t.startedAt})))`,
+    ),
+    check(
+      "action_send_paused_name_check",
+      sql`${t.pausedName} is null or (${t.reason} is not null and ${t.reason} = 'paused')`,
     ),
     check(
       "action_send_steps_check",
@@ -3580,6 +3603,9 @@ export const actionSend = pgTable(
     index("action_send_pending_idx")
       .on(t.requestedAt)
       .where(sql`${t.status} = 'pending'`),
+    index("action_send_waiting_idx")
+      .on(t.wakesAt)
+      .where(sql`${t.status} = 'waiting'`),
   ],
 );
 export const actionSendGrant = pgTable(
@@ -3663,6 +3689,35 @@ export const actionSendRow = pgTable(
     check(
       "action_send_row_columns_check",
       sql`jsonb_typeof(${t.columns}) = 'object' and ${t.columns} <> '{}'::jsonb and octet_length(${t.columns}::text) <= 32768`,
+    ),
+  ],
+);
+
+/**
+ * What a run left for the next one, where its handler asked to be woken: its own
+ * state, and what the whole send has used of its limits. The state is text and never
+ * read here. A trigger deletes it when the send ends, whatever its end, and backups
+ * leave its rows out.
+ */
+export const actionSendWait = pgTable(
+  "action_send_wait",
+  {
+    sendId: uuid("send_id")
+      .primaryKey()
+      .references(() => actionSend.id, { onDelete: "cascade" }),
+    state: text("state").notNull(),
+    /** The calls that went out, and for how long its runs have worked. */
+    calls: integer("calls").notNull(),
+    ranMs: integer("ran_ms").notNull(),
+  },
+  (t) => [
+    check(
+      "action_send_wait_state_check",
+      sql`${t.state} is json object and octet_length(${t.state}) <= 8192`,
+    ),
+    check(
+      "action_send_wait_used_check",
+      sql`${t.calls} >= 0 and ${t.calls} <= 1000 and ${t.ranMs} >= 0 and ${t.ranMs} <= 3600000`,
     ),
   ],
 );

@@ -62,6 +62,7 @@ def clear_run_state(database: postgres.Database) -> None:
         # backup scenarios seed a placeholder key that is not JSON.
         connection.execute(
             "truncate action_send_grant, action_send_result, action_send_row, "
+            "action_send_wait, "
             "action_send, "
             "sync_verification, "
             "audit_event, sync_authorization_request, "
