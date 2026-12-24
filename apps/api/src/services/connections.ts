@@ -239,6 +239,44 @@ export async function endEverything(
 }
 
 /**
+ * Ends all that one person let one client have, as their own disconnect does and written
+ * down as one. No consent has to be found: what is left of the grant goes all the same.
+ */
+export const endClient = (
+  pool: Pool,
+  act: AdminActions,
+  principal: Principal,
+  requestId: string,
+  clientId: string,
+): Promise<{ revoked_at: string }> =>
+  guarded(() =>
+    act({
+      principal,
+      requestId,
+      action: "revoke_connection",
+      permission: "revoke_connection",
+      resourceId: `client:${clientId}`,
+      forbidden: FORBIDDEN,
+      detail: () => Promise.resolve(undefined),
+      work: () =>
+        transaction(pool, async (db) => {
+          // Issuance takes this same barrier before it claims a code.
+          await db.query('select id from "user" where id=$1 for update', [
+            principal.id,
+          ]);
+          return {
+            revoked_at: await endGrant(db, {
+              userId: principal.id,
+              clientId,
+              sessionId: null,
+            }),
+          };
+        }),
+      reasonOf: () => `client ${clientId}`,
+    }),
+  );
+
+/**
  * Lists the connections of every person (the clients they pressed Allow for,
  * and the CLI sign-ins) and the live credentials of service accounts, and
  * revokes a connection. Both go through the admin action: an admin person

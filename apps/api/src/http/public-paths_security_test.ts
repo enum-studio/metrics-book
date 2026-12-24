@@ -102,6 +102,8 @@ const deps = {
     switches: unreachable,
     choices: unreachable,
     offered: unreachable,
+    narrow: unreachable,
+    end: unreachable,
     answer: unreachable,
     change: unreachable,
   },

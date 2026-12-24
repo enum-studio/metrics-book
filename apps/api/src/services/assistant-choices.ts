@@ -2,13 +2,14 @@ import type { Pool, PoolClient } from "pg";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { APPS_USE_SCOPE } from "../auth/requested-scope.js";
-import { guarded } from "./admin-action.js";
+import { createOwnActions, guarded } from "./admin-action.js";
 import { ownBrowserSession } from "./apps.js";
 import type {
   AssistantAccess,
   AssistantLevel,
   Switch,
 } from "./assistant-tools.js";
+import { endClient } from "./connections.js";
 import { ServiceError, unavailable } from "./service-error.js";
 
 /*
@@ -47,6 +48,17 @@ const asChoices = (rows: readonly { app: string; level: string }[]): Choices =>
     rows.flatMap(({ app, level }) => {
       const known = asLevel(level);
       return known === null ? [] : [[app, known] as const];
+    }),
+  );
+
+/** What stands and an answer leaves standing: of each app the lower of the two. */
+export const narrowed = (now: Choices, answer: Choices): Choices =>
+  new Map(
+    [...now].flatMap(([app, level]) => {
+      const next = answer.get(app);
+      return next === undefined
+        ? []
+        : [[app, level === "look" ? level : next] as const];
     }),
   );
 
@@ -152,6 +164,7 @@ export function createAssistantChoices(deps: {
   access: AssistantAccess;
 }) {
   const { pool, audit, access } = deps;
+  const ownActions = createOwnActions(audit);
 
   /**
    * Replaces what is stored with what `next` makes of it, whole, in one transaction that
@@ -284,6 +297,27 @@ export function createAssistantChoices(deps: {
       return asOffered(switches, now);
     },
 
+    /**
+     * Takes away what the person's answer on the consent page takes away, and gives
+     * nothing. It comes before the provider is asked, so that where it fails nothing was
+     * approved and nothing wider stands.
+     */
+    narrow: (
+      principal: Principal,
+      requestId: string,
+      clientId: string,
+      chosen: Choices,
+    ): Promise<void> =>
+      guarded(async () => {
+        await ownSession(principal, requestId);
+        const now = await choicesOf(pool, { personId: principal.id, clientId });
+        const left = narrowed(now, chosen);
+        if ([...now].every(([app, level]) => left.get(app) === level)) return;
+        await replace(principal, requestId, clientId, (held) =>
+          narrowed(held, chosen),
+        );
+      }),
+
     /** Stores what the person answered on the consent page, in place of what was there. */
     answer: (
       principal: Principal,
@@ -297,6 +331,10 @@ export function createAssistantChoices(deps: {
         if (now.size === 0 && chosen.size === 0) return chosen;
         return replace(principal, requestId, clientId, () => chosen);
       }),
+
+    /** Ends the connection whole where its answer could not be stored. */
+    end: (principal: Principal, requestId: string, clientId: string) =>
+      endClient(pool, ownActions, principal, requestId, clientId),
 
     /** Changes one app of one connection the person has. */
     change: (

@@ -146,6 +146,28 @@ it("writes down every change with what was there before", async () => {
   ]);
 });
 
+it("only takes away what an answer takes away, before the provider is asked", async () => {
+  const { person, clientId, connection } = await connected();
+  const narrow = (answer: [string, AssistantLevel][]) =>
+    choices.narrow(person, randomUUID(), clientId, new Map(answer));
+  // Nothing stands, so nothing is given and nothing is written down.
+  await narrow([["purchasing", "ask"]]);
+  expect(await stored(person, clientId)).toEqual({});
+  expect(await rowsOf(person)).toEqual([]);
+  await choices.change(person, randomUUID(), connection, "purchasing", "look");
+  await choices.change(person, randomUUID(), connection, "shop", "look");
+  const before = (await rowsOf(person)).length;
+  await narrow([
+    ["purchasing", "ask"],
+    ["shop", "look"],
+  ]);
+  expect((await rowsOf(person)).length).toBe(before);
+  await narrow([["purchasing", "ask"]]);
+  expect(await stored(person, clientId)).toEqual({ purchasing: "look" });
+  await narrow([]);
+  expect(await stored(person, clientId)).toEqual({});
+});
+
 it("is changed by nobody but the person in their own browser", async () => {
   const { person, clientId, connection } = await connected();
   const through = (id: string, via: Principal["via"]): Principal => ({

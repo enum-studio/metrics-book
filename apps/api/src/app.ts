@@ -121,7 +121,7 @@ import {
   failureBucket,
   peerHopHeaders,
 } from "./auth/client-address.js";
-import { answerFailedPage } from "./auth/access-parts.js";
+import { answerFailedPage, connectionFailedPage } from "./auth/access-parts.js";
 import { readConsentRequest } from "./auth/consent.js";
 import { GUEST_PREFIX } from "./auth/app-token.js";
 import { guestAddress, guestOf } from "./auth/guest.js";
@@ -1785,8 +1785,9 @@ export function createApp(
       (decision !== "allow" && decision !== "deny")
     )
       return c.json({ error: "decision and oauth_query are required" }, 400);
+    /** `store` keeps what goes with the consent, or answers why there is none to give. */
     const accept = async (
-      store?: () => Promise<unknown>,
+      store?: () => Promise<Response | null>,
     ): Promise<Response> => {
       const answered = await authHandler(
         jsonRequest(c, `${AUTH_BASE_PATH}/oauth2/consent`, {
@@ -1807,16 +1808,8 @@ export function createApp(
           : undefined;
       if (!answered.ok || typeof url !== "string")
         return refusalFrom(c, answered, "The answer was not accepted.");
-      try {
-        await store?.();
-      } catch (error) {
-        if (!(error instanceof ServiceError)) throw error;
-        deps.logger.error("choices for an assistant not stored", {
-          request_id: c.get("requestId"),
-          reason: error.code,
-        });
-        return c.html(answerFailedPage(shown, true), 503, consentHeaders);
-      }
+      const failed = await store?.();
+      if (failed) return failed;
       return new Response(null, {
         status: 303,
         headers: { location: url, "cache-control": "no-store" },
@@ -1839,11 +1832,52 @@ export function createApp(
             : [],
           form,
         );
-        // Stored once the provider took the answer, and before the client has its code:
-        // where it cannot be stored the code is never sent.
-        return accept(() =>
-          choices.answer(person, c.get("requestId"), request.client.id, chosen),
-        );
+        const { id, registeredBy } = request.client;
+        const requestId = c.get("requestId");
+        const worked = (what: string, work: Promise<unknown>) =>
+          work.then(
+            () => true,
+            (error: unknown) => {
+              const cause = error instanceof ServiceError ? error.cause : null;
+              deps.logger.error(what, {
+                request_id: requestId,
+                ...describeError(cause ?? error),
+              });
+              return false;
+            },
+          );
+        // What the answer takes away goes first: where it cannot, nothing is approved.
+        if (
+          !(await worked(
+            "choices for an assistant not narrowed",
+            choices.narrow(person, requestId, id, chosen),
+          ))
+        )
+          return c.html(answerFailedPage(shown, true), 503, consentHeaders);
+        return accept(async () => {
+          if (
+            await worked(
+              "choices for an assistant not stored",
+              choices.answer(person, requestId, id, chosen),
+            )
+          )
+            return null;
+          // The consent stands by now, and the client would have its code on its next
+          // try with no page. So it is ended, as the person's own disconnect ends it.
+          const ended = await worked(
+            "connection whose choices were not stored not ended",
+            choices.end(person, requestId, id),
+          );
+          return c.html(
+            connectionFailedPage(
+              shown,
+              registeredBy === "declared" ? "app" : "assistant",
+              ended,
+            ),
+            503,
+            consentHeaders,
+          );
+        });
       });
     return accept();
   });

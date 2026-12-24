@@ -312,7 +312,9 @@ export const openApiApp = createApp({
     switches: notCalled,
     choices: notCalled,
     offered: notCalled,
+    narrow: notCalled,
     answer: notCalled,
+    end: notCalled,
     change: notCalled,
   },
   preferences: Object.assign(notCalled, {
@@ -578,7 +580,9 @@ export const contractDependencies = {
     switches: invalidInput,
     choices: invalidInput,
     offered: invalidInput,
+    narrow: invalidInput,
     answer: invalidInput,
+    end: invalidInput,
     change: invalidInput,
   },
   preferences: Object.assign(invalidInput, {

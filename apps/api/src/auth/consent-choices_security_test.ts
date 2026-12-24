@@ -2,6 +2,7 @@ import pg from "pg";
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import {
+  approve,
   auth,
   BASE,
   consentPageFor,
@@ -9,9 +10,11 @@ import {
   formPostHeaders,
   API,
   json,
+  mcp,
   MCP,
   migrator,
   pool,
+  redeem,
   register,
   send,
   signIn,
@@ -254,6 +257,164 @@ it("gives the client no code where the choice cannot be stored", async () => {
   expect(answered.headers.get("location")).toBeNull();
   expect(await answered.text()).not.toContain("code=");
   expect((await held(person, client)).choices).toEqual({});
+});
+
+const WIDER = `${SCOPE} alerts:write`;
+/** Fails the audit rows of these actions from the given one on, counted from 0. */
+const failing = (actions: Record<string, number>) => {
+  const seen: Record<string, number> = {};
+  recorded = ({ action }) => {
+    const before = seen[action] ?? 0;
+    seen[action] = before + 1;
+    return before >= (actions[action] ?? Infinity)
+      ? Promise.reject(new Error("no audit"))
+      : Promise.resolve();
+  };
+};
+/** What is left of a grant that a client could use, and what was written down of it. */
+async function left({ email }: Person, client: string) {
+  const { rows } = await migrator.query<Record<string, unknown>>(
+    `select
+        (select array_agg(c.scopes) from oauth_consent c where c.user_id=u.id and c.client_id=$2) as scopes,
+        (select count(*)::int from oauth_refresh_token r where r.user_id=u.id and r.client_id=$2) as refresh_tokens,
+        (select count(*)::int from verification v where v.value like '%"authorization_code"%'
+          and position(u.id in v.value)>0 and position($2 in v.value)>0) as codes,
+        (select count(*)::int from oauth_revocation o where o.user_id=u.id and o.client_id=$2) as revocations,
+        (select array_agg(e.status order by e.id) from audit_event e
+          where e.principal_id=u.id and e.action='revoke_connection') as told
+      from "user" u where u.email=$1`,
+    [email, client],
+  );
+  return rows[0];
+}
+const ENDED = {
+  scopes: null,
+  refresh_tokens: 0,
+  codes: 0,
+  revocations: 1,
+  told: ["decided", "ok"],
+};
+/** A client this person connected, with the tokens it holds and what they let it do. */
+async function connected() {
+  const person = await signIn();
+  const client = await register();
+  const first = await asked(person, client);
+  const answered = await first.press([
+    ["app:purchasing", "ask"],
+    ["app:shop", "look"],
+  ]);
+  expect(answered.status).toBe(303);
+  // Allowed already, so the client is sent back with its code and no page.
+  const { code, verifier, askedForConsent } = await approve(
+    client,
+    person.cookie,
+    SCOPE,
+  );
+  expect(askedForConsent).toBe(false);
+  const tokens = await json(await redeem(client, code, verifier));
+  const access = String(tokens.access_token);
+  expect((await mcp(access)).status).toBe(200);
+  return { person, client, access };
+}
+
+it("leaves no connection where the choice of a new one cannot be stored", async () => {
+  const person = await signIn();
+  const client = await register();
+  const { press } = await asked(person, client);
+  failing({ choose_assistant_apps: 0 });
+  const answered = await press([["app:purchasing", "ask"]]);
+  expect(answered.status).toBe(503);
+  expect(answered.headers.get("location")).toBeNull();
+  const said = await answered.text();
+  expect(said).toContain("The assistant is not connected.");
+  expect(said).not.toContain("Nothing was approved");
+  expect(await held(person, client)).toEqual({ consents: 0, choices: {} });
+  expect(await left(person, client)).toEqual(ENDED);
+  // Its next try is a question to the person, not a code.
+  const { page } = await consentPageFor(client, person.cookie, SCOPE);
+  expect(page?.status).toBe(200);
+});
+
+it("asks the provider nothing where what the answer takes away cannot be taken", async () => {
+  const { person, client, access } = await connected();
+  const before = await left(person, client);
+  const { press } = await asked(person, client, WIDER);
+  failing({ choose_assistant_apps: 0 });
+  const answered = await press([["app:purchasing", "look"]]);
+  expect(answered.status).toBe(503);
+  expect(answered.headers.get("location")).toBeNull();
+  expect(await answered.text()).toContain("Nothing was approved.");
+  // As it stood: the scopes, the choices and the tokens of before, and no code.
+  expect(await left(person, client)).toEqual(before);
+  expect(before?.scopes).toEqual([SCOPE.split(" ")]);
+  expect(await held(person, client)).toEqual({
+    consents: 1,
+    choices: { purchasing: "ask", shop: "look" },
+  });
+  expect((await mcp(access)).status).toBe(200);
+});
+
+it("ends a connection whose new choice cannot be stored once the old one was lowered", async () => {
+  const { person, client, access } = await connected();
+  const { press } = await asked(person, client, WIDER);
+  // The lowering writes two rows, and the store after the provider the third.
+  failing({ choose_assistant_apps: 2 });
+  const answered = await press([["app:purchasing", "look"]]);
+  expect(answered.status).toBe(503);
+  expect(await answered.text()).toContain("The assistant is not connected.");
+  expect(await held(person, client)).toEqual({ consents: 0, choices: {} });
+  expect(await left(person, client)).toEqual(ENDED);
+  expect((await mcp(access)).status).toBe(401);
+});
+
+it("says that it may be connected where ending it fails too, and gives no code", async () => {
+  const { person, client } = await connected();
+  const { press } = await asked(person, client, WIDER);
+  failing({ choose_assistant_apps: 2, revoke_connection: 0 });
+  const answered = await press([["app:purchasing", "look"]]);
+  expect(answered.status).toBe(503);
+  expect(answered.headers.get("location")).toBeNull();
+  const said = await answered.text();
+  expect(said).toContain("The assistant may be connected.");
+  expect(said).toContain("Settings, My connected apps");
+  expect(said).not.toContain("code=");
+  expect(said).not.toContain("Nothing was approved");
+  // What the answer took away stays taken.
+  expect(await held(person, client)).toEqual({
+    consents: 1,
+    choices: { purchasing: "look" },
+  });
+});
+
+it("lowers before the provider is asked and raises only after it", async () => {
+  const { person, client } = await connected();
+  const { press } = await asked(person, client, WIDER);
+  const seen: unknown[] = [];
+  recorded = async ({ action, status, assistantChoices }) => {
+    if (action === "choose_assistant_apps" && status === "ok")
+      seen.push([
+        assistantChoices?.after,
+        (await left(person, client))?.scopes,
+      ]);
+  };
+  await press([["app:shop", "look"]]);
+  expect(seen).toEqual([
+    [{ shop: "look" }, [SCOPE.split(" ")]],
+    [{ shop: "look" }, [WIDER.split(" ")]],
+  ]);
+});
+
+it("says beside a service outside, and there alone, that it is sent what is typed", async () => {
+  offered = [
+    { name: "purchasing", label: "Purchasing", asks: true },
+    { name: "shop", label: "The shop", asks: false, sends_out: true },
+  ];
+  const { text } = await asked(await signIn(), await register());
+  const plain = text.replaceAll(/\s+/gu, " ");
+  expect(plain.match(/Look also sends[^<]*/gu)).toEqual([
+    "Look also sends what the assistant types to The shop. ",
+  ]);
+  expect(text).toContain('aria-describedby="sends-shop"');
 });
 
 it("offers no app to a client that does not ask, and an answer without it ends what stood", async () => {
