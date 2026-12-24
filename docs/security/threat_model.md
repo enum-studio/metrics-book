@@ -16671,11 +16671,12 @@ connector causes a call to an outside service, and reads what an app's page read
   from the choices, and a client with a consent gets a code with no page. So what an answer takes
   away is stored before the provider is asked: where that fails, nothing was approved and nothing
   wider stands. The provider writes its consent before the last things that can fail in it, one of
-  them a lookup at the client's own host, so a client could make its answer fail at will. Where it
-  answers with anything but its plain yes or no, or the choices cannot be stored after it, the
-  whole grant is ended: consent, tokens, codes, and a revocation. An answer whose client cannot be
-  read never reaches the provider. Where that fails as well, the page says that it may be connected
-  and names Settings, My connected apps. No code goes out with either page.
+  them a lookup at the client's own host, so a client could make its answer fail at will. Where an
+  Allow comes back without a code, or the choices cannot be stored after it, the whole grant is
+  ended: consent, tokens, codes, and a revocation. Where ending it fails as well, the page says that
+  it may be connected and names Settings, My connected apps. No code goes out with either page. A
+  401, a 403 and a 503 come before the consent is written and end nothing. An Allow whose client
+  cannot be read never reaches the provider.
 - **A tool shows more than its call allows, or a person learns what exists.** The list and the call
   ask one function: the person, the file, the ceiling, the choice (`services/assistant-calls.ts`).
   A tool that is withheld and a name that is none get the same words, and each costs one tool's

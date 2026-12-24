@@ -337,16 +337,17 @@ one of them, and a client is linked only to `/api/mcp`.
   holding back the code is not enough: the client would get one on its next try,
   with no page. What the answer takes away is stored first. If that fails, the
   provider is not asked and nothing was approved. Once the provider took the
-  consent, the whole answer is stored. If that fails, or the provider answers with
-  anything but its plain yes or no, which it can after its consent is written (its
-  lookup of the client may ask the client's own host), the grant is ended as the
+  consent, the whole answer is stored. If that fails, or the provider answers an
+  Allow without a code, which it can after its consent is written (its lookup of the
+  client may ask the client's own host), the grant is ended as the
   person's own disconnect ends it (`endGrant`, audited as `revoke_connection`), an
   earlier grant of the same client included, and the page says to connect again. If
   ending it fails too, the page says that the client may be connected and where to
   disconnect it, and this answer carries no code. What the api cannot undo is its
   own stop between the two steps: the consent then stands with no more than the
   person had chosen both before and now, which for a new client is Off everywhere.
-  Where the client cannot be read when the answer arrives, the provider is not asked.
+  A 401, a 403 and a 503 come before the consent is written and end nothing. Where the
+  client cannot be read when an Allow arrives, the provider is not asked.
   It stops being right when the provider can store its answer and the choices in one
   transaction.
 

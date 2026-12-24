@@ -1781,7 +1781,8 @@ export function createApp(
     /**
      * `store` keeps what goes with the consent. The provider writes its consent before
      * the last things that can fail, one of them a lookup at the client's own host. So
-     * `end` answers whatever else than its plain yes or no comes back, and a failed store.
+     * `end` answers whatever comes back without a code, and a failed store. The refusals
+     * of before that write are passed on: 401, 403, 503 and what is thrown as ours.
      */
     const accept = async (after?: {
       store: () => Promise<boolean>;
@@ -1824,7 +1825,9 @@ export function createApp(
           answered.status === 403
           ? refusalFrom(c, answered, "The answer was not accepted.")
           : after.end();
-      if (after !== undefined && !(await after.store())) return after.end();
+      // It says some failures with a 200 and the address of an error page.
+      if (after !== undefined && (!carriesCode(url) || !(await after.store())))
+        return after.end();
       return new Response(null, {
         status: 303,
         headers: { location: url, "cache-control": "no-store" },
@@ -2107,7 +2110,13 @@ export function cookieCrossSiteRefusal(
 
 /** The words for a signed query that is expired, forged or of a client nobody can read. */
 const REQUEST_REFUSED =
-  "This request has expired or is not one this server made. Start again from the app.";
+  "This request has expired, is not one this server made, or is from an app that could not be read. Start again from the app.";
+
+/** Whether the address an answer sends the client to is one of a yes. */
+function carriesCode(url: string): boolean {
+  const query = URL.parse(url)?.searchParams;
+  return query?.has("code") === true && !query.has("error");
+}
 
 /**
  * Why Better Auth refused a request, as far as the person needs to be told: no

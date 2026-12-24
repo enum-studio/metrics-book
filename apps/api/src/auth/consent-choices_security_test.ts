@@ -49,10 +49,13 @@ beforeEach(() => {
 /** Set by a test: what the sign-in library's client lookup and its consent do instead. */
 let lookup: (() => Promise<never>) | null;
 let consentAnswer: ((given: Response) => Response) | null;
+/** Answers for the library, which then writes nothing. */
+let instead: (() => Response) | null;
 let consentsAsked: number;
 beforeEach(() => {
   lookup = null;
   consentAnswer = null;
+  instead = null;
   consentsAsked = 0;
 });
 const breakable: typeof auth = {
@@ -66,6 +69,7 @@ const breakable: typeof auth = {
   handler: async (request) => {
     const consent = new URL(request.url).pathname.endsWith("/oauth2/consent");
     if (consent) consentsAsked += 1;
+    if (consent && instead !== null) return instead();
     const given = await auth.handler(request);
     return consent && consentAnswer !== null ? consentAnswer(given) : given;
   },
@@ -435,6 +439,22 @@ const FAILURES: [string, (given: Response) => Response][] = [
   ["an error of its own", () => new Response("no", { status: 500 })],
   ["a yes that cannot be read", () => new Response("no")],
   [
+    "the address of an error page",
+    () =>
+      Response.json({
+        redirect: true,
+        url: `${BASE}/api/auth/error?error=invalid_redirect`,
+      }),
+  ],
+  [
+    "an error and a code",
+    () =>
+      Response.json({
+        redirect: true,
+        url: "https://claude.example/cb?code=x&error=server_error",
+      }),
+  ],
+  [
     "a throw",
     () => {
       throw new Error("no code written");
@@ -457,6 +477,25 @@ it.each(FAILURES)(
     expect(await held(person, client)).toEqual({ consents: 0, choices: {} });
     expect(await left(person, client)).toEqual(ENDED);
     expect((await mcp(access)).status).toBe(401);
+  },
+);
+
+it.each([401, 403, 503])(
+  "leaves the connection as it was where the provider answers %i",
+  async (status) => {
+    const { person, client, access } = await connected();
+    const { press } = await asked(person, client, WIDER);
+    // As a refusal of before the consent: the scopes stay the ones of before.
+    const before = await left(person, client);
+    instead = () => Response.json({}, { status });
+    const answered = await press([
+      ["app:purchasing", "ask"],
+      ["app:shop", "look"],
+    ]);
+    expect(answered.status).toBe(status);
+    expect(answered.headers.get("location")).toBeNull();
+    expect(await left(person, client)).toEqual(before);
+    expect((await mcp(access)).status).toBe(200);
   },
 );
 
