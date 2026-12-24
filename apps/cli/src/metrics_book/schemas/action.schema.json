@@ -183,6 +183,19 @@
             "handler": { "$ref": "#/$defs/handler" }
           },
           "required": ["connections", "handler"]
+        },
+        {
+          "description": "An operation of an app in apps/. The app's permission says who may run it.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "app": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+            },
+            "operation": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+          },
+          "required": ["app", "operation"]
         }
       ]
     },
@@ -412,8 +425,68 @@
     },
     "confirm": { "type": "boolean", "default": false }
   },
-  "required": ["label", "fields", "target", "roles"],
+  "required": ["label", "target"],
   "allOf": [
+    {
+      "if": {
+        "properties": { "target": { "required": ["app"] } },
+        "required": ["target"]
+      },
+      "then": {
+        "allOf": [
+          {
+            "errorMessage": "an action on an app's operation has no roles: the operation's permission in the app's file says who may run it",
+            "suggestion": "Remove roles, and give the permission in apps/<app>.yml the roles.",
+            "not": { "required": ["roles"] }
+          },
+          {
+            "errorMessage": "an action on an app's operation has no entity: its key names an object of the app",
+            "suggestion": "Remove entity.",
+            "not": { "required": ["entity"] }
+          },
+          {
+            "errorMessage": "does, uses, limits, result, unscoped and owners do not belong to an action on an app's operation, which always changes something in the app",
+            "suggestion": "Remove does, uses, limits, result, unscoped and owners.",
+            "not": {
+              "anyOf": [
+                { "required": ["does"] },
+                { "required": ["uses"] },
+                { "required": ["limits"] },
+                { "required": ["result"] },
+                { "required": ["unscoped"] },
+                { "required": ["owners"] }
+              ]
+            }
+          },
+          {
+            "properties": {
+              "target": {
+                "errorMessage": "an app's operation is the whole target: the app's own backend does the work, so no handler and no connection stands beside it",
+                "suggestion": "Write target: {app: <app>, operation: <operation>}.",
+                "not": {
+                  "anyOf": [
+                    { "required": ["handler"] },
+                    { "required": ["connection"] },
+                    { "required": ["connections"] },
+                    { "required": ["records"] }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "decide_on": {
+                "errorMessage": "an action on an app's operation starts from no row of the warehouse, so decide_on has no row",
+                "suggestion": "Remove decide_on.row and decide on decide_on.fields.",
+                "not": { "required": ["row"] }
+              }
+            }
+          }
+        ]
+      },
+      "else": { "required": ["fields", "roles"] }
+    },
     {
       "if": { "required": ["decide_on"] },
       "then": {
@@ -432,8 +505,16 @@
     },
     {
       "if": {
-        "properties": { "does": { "enum": ["create", "read"] } },
-        "required": ["does"]
+        "anyOf": [
+          {
+            "properties": { "does": { "enum": ["create", "read"] } },
+            "required": ["does"]
+          },
+          {
+            "properties": { "target": { "required": ["app"] } },
+            "required": ["target"]
+          }
+        ]
       },
       "else": {
         "allOf": [
@@ -452,7 +533,9 @@
     },
     {
       "if": {
-        "properties": { "target": { "required": ["handler"] } },
+        "properties": {
+          "target": { "required": ["handler"], "not": { "required": ["app"] } }
+        },
         "required": ["target"]
       },
       "then": {

@@ -2,19 +2,24 @@ import { api, ApiError, read as answered } from "../api/client";
 import { ANSWERED_FOR_HEADER } from "../api/reader";
 import type { operations } from "../api/schema";
 import { entityPagePath } from "../pages/filters";
-import { pageOpener, readRecords, record } from "../reports/calls";
-import { forbidden } from "../reports/host";
+import {
+  pageOpener,
+  readableKey,
+  readRecords,
+  record,
+  runAction,
+  type Confirm,
+} from "../reports/calls";
+import { forbidden, refusal } from "../reports/host";
+import { UNSEEN } from "../reports/unseen";
 import { appAddress } from "./address";
 import { bucket, CallRefused, type Call } from "./bridge";
 import type { ShellApp } from "./contract";
+import { APP_PAUSED, type Gate } from "./gate";
 
 /** The longest title and notice the shell draws; more is cut. */
 export const MAX_TITLE = 120;
 export const MAX_NOTICE = 200;
-
-/** Marks that turn the direction of the text around them, or draw nothing. */
-const UNSEEN =
-  /[\p{Cc}\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]+/gu;
 
 /**
  * A string of the app's as one line of plain text. React draws it as text, so
@@ -34,15 +39,7 @@ export function plainText(value: unknown, max: number): string {
 }
 
 /** Calls the contract names and a later version answers. */
-const LATER = [
-  "action",
-  "actions",
-  "sent",
-  "recordList",
-  "format",
-  "change",
-  "metricName",
-] as const;
+const LATER = ["recordList", "format", "change", "metricName"] as const;
 
 const tooMany = (message: string) => new CallRefused("too_many_calls", message);
 
@@ -75,6 +72,7 @@ async function readData(
   request: unknown,
   signal: AbortSignal,
   judge: (answer: Response) => void,
+  gate: Gate,
 ) {
   if (!record(request) || typeof request.read !== "string")
     throw forbidden("Pass the read's name");
@@ -105,9 +103,109 @@ async function readData(
     );
   } catch (error) {
     if (signal.aborted || !(error instanceof ApiError)) throw error;
+    if (error.kind === APP_PAUSED) gate.stop("paused");
     throw new CallRefused(error.kind, error.message);
   }
 }
+
+/** A send this app's page started, for the shell to show and follow. */
+export type AppSend = { id: string; label: string; key: string };
+
+/**
+ * A frame that goes does not take the dialog or a confirmed send with it: what
+ * the person reads outside the frame is theirs to answer, and what they confirm
+ * is posted and followed.
+ */
+const standing = new AbortController().signal;
+
+const SEND_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/**
+ * The app's `mb.sent`: where a send of this person's stands, for an action the
+ * app's answer lists. The list of their own sends names the action, which the
+ * status of one send does not. Nothing else of the line crosses to the app.
+ */
+async function followed(
+  actions: ShellApp["actions"],
+  id: string,
+  signal: AbortSignal,
+  judge: (answer: Response) => void,
+) {
+  let sends;
+  try {
+    ({ sends } = await answered(
+      api
+        .GET("/api/v1/action-sends", {
+          params: { query: { limit: 100 } },
+          signal,
+        })
+        .then((answer) => {
+          judge(answer.response);
+          return answer;
+        }),
+    ));
+  } catch (error) {
+    if (signal.aborted || !(error instanceof ApiError)) throw error;
+    throw new CallRefused(error.kind, error.message);
+  }
+  const line = sends.find(
+    (send) =>
+      send.send_id === id && actions.some(({ name }) => name === send.action),
+  );
+  if (line === undefined)
+    throw new CallRefused(
+      "not_found",
+      "There is no such send of yours for an action of this app.",
+    );
+  return { id, action: line.action, status: line.status };
+}
+
+/**
+ * Refuses to send where the person on this screen is no longer the one signed
+ * in. A dialog can stand open while another tab signs in as someone else, and
+ * the post would be theirs.
+ */
+async function stillSignedIn(judge: (answer: Response) => void) {
+  try {
+    await answered(
+      api.GET("/api/v1/me", { signal: standing }).then((answer) => {
+        judge(answer.response);
+        return answer;
+      }),
+    );
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    throw new CallRefused(error.kind, error.message);
+  }
+}
+
+/** All the app is told of the api's refusal, beside its code. */
+const NOT_CONFIRMED =
+  "Metrics Book did not confirm this action. The person reads why on the screen.";
+
+/**
+ * The api's refusal of an action, split: its sentence can name a limit of the
+ * person's own, so the shell shows it to them, and the app gets the code.
+ */
+const toPerson =
+  (show: (message: string) => void) =>
+  async <T>(call: Promise<T>): Promise<T> => {
+    let said: string | undefined;
+    try {
+      return await refusal(
+        call.catch((error: unknown) => {
+          if (error instanceof ApiError) said = error.message;
+          throw error;
+        }),
+      );
+    } catch (error) {
+      if (said === undefined) throw error;
+      show(said);
+      const code = (error as { code: string }).code;
+      throw new CallRefused(code, NOT_CONFIRMED);
+    }
+  };
 
 const notYet: Call = () => {
   throw new CallRefused(
@@ -132,8 +230,15 @@ export function appCalls({
   onUnsaved,
   onNotice,
   token,
+  gate,
+  confirm = () => Promise.resolve(false),
+  onSent = () => undefined,
+  onRefused = () => undefined,
 }: {
-  app: Pick<ShellApp, "name" | "labels" | "pages" | "reads" | "records">;
+  app: Pick<
+    ShellApp,
+    "name" | "labels" | "pages" | "reads" | "records" | "actions"
+  >;
   /** The id of the person on the screen. */
   person: string;
   /** What the person holds now. */
@@ -147,12 +252,20 @@ export function appCalls({
   onUnsaved: (unsaved: boolean) => void;
   onNotice: (text: string) => void;
   token: Call;
+  /** Asked before the shell reads records, sends an action or opens a page. */
+  gate: Gate;
+  /** The shell's own dialog. Without one, no action runs. */
+  confirm?: Confirm;
+  /** A send was queued. */
+  onSent?: (send: AppSend) => void;
+  /** The api refused an action: its own sentence, for the person alone. */
+  onRefused?: (label: string, message: string) => void;
 }): Readonly<Record<string, Call>> {
   const openPage = pageOpener(
     undefined,
-    (page) => {
+    async (page) => {
+      await gate.check(standing);
       onOpen(page);
-      return Promise.resolve();
     },
     app.pages,
     "app",
@@ -167,7 +280,23 @@ export function appCalls({
   const mayRead = bucket(10, 2);
   // The api counts an app's reads for a person, half a second apart in the long run.
   const mayAsk = bucket(10, 0.5);
+  // Each ask after a send reads the person's sends, out of their queries.
+  const mayFollow = bucket(5, 0.2);
   const mine = answeredFor(person);
+  // Asked before the dialog and again after it: a pause may come while it
+  // stands open, which also closes it.
+  const asks: Confirm = async (save) => {
+    await gate.check(standing);
+    if (await confirm(save, gate.signal)) {
+      await stillSignedIn(mine);
+      await gate.check(standing);
+      return true;
+    }
+    throw new CallRefused(
+      "cancelled",
+      "The person closed the dialog. Nothing was sent.",
+    );
+  };
   return {
     can(name) {
       if (typeof name !== "string" || !Object.hasOwn(app.labels, name))
@@ -208,6 +337,7 @@ export function appCalls({
     async records(request, signal) {
       if (!mayRead())
         throw tooMany("Too many reads at once. Ask for more keys in one call.");
+      await gate.check(signal);
       const answer = await readRecords(
         app.records,
         request,
@@ -232,7 +362,50 @@ export function appCalls({
     read(request, signal) {
       if (!mayAsk())
         throw tooMany("Too many reads at once. Ask for more keys in one call.");
-      return readData(app, request, signal, mine);
+      return readData(app, request, signal, mine, gate);
+    },
+    actions() {
+      return app.actions.map(({ name, label }) => ({ name, label }));
+    },
+    async action(request) {
+      const action = record(request)
+        ? app.actions.find(({ name }) => name === request.name)
+        : undefined;
+      if (!record(request) || action === undefined)
+        throw forbidden(
+          "This app has no such action for you: its file does not list it, or you may not run it",
+        );
+      const { key, fields = {} } = request;
+      if (!readableKey(key))
+        throw forbidden("Pass the key of what the action is for");
+      // The body is made here, so the app names no record, hide or target.
+      const answer = await runAction(
+        [action.name],
+        { name: action.name, body: { entity_key: key, fields } },
+        standing,
+        asks,
+        () => forbidden("This action is not listed for this app"),
+        arrived,
+        toPerson((message) => {
+          onRefused(action.label, message);
+        }),
+        // Who paused it is for the person: the app gets none of the sentence.
+        (error) => {
+          throw error;
+        },
+      );
+      const id = answer.send_id;
+      // A record write is done; a send is still on its way.
+      if (id === undefined) return { status: "done" };
+      onSent({ id, label: action.label, key });
+      return { id, status: answer.status };
+    },
+    sent(id, signal) {
+      if (typeof id !== "string" || !SEND_ID.test(id))
+        throw forbidden("Pass the id that action answered");
+      if (!mayFollow())
+        throw tooMany("Too many asks at once. Ask every few seconds.");
+      return followed(app.actions, id, signal, mine);
     },
     token(args, signal) {
       if (!maySign())

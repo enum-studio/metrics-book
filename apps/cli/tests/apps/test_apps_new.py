@@ -1,4 +1,5 @@
-"""mb apps new: the app's file, and the starter with the app's own name."""
+"""mb apps new: the app's file and its action, and the starter with the app's own
+name."""
 
 import json
 import subprocess
@@ -17,7 +18,7 @@ from metrics_book.app_backends.starter import (
 from metrics_book.assets.public_documents import APP_STARTER_FILES
 from metrics_book.cli import app
 from metrics_book.output import codes
-from metrics_book.project import FORMAT
+from metrics_book.project import FORMAT, parse_yaml
 from metrics_book.project.app_files import app_file_problems, load_app_files
 from metrics_book.secrets.manifest import read_entries
 
@@ -52,8 +53,21 @@ def files(folder: Path) -> list[str]:
 def test_the_file_it_writes_passes_the_rules_of_the_check(root: Path) -> None:
     done = new("stock_orders", "--origin", "https://stock.example.com")
 
-    assert done["changed"] == ["apps/stock_orders.yml", "secrets.yml"]
+    assert done["changed"] == [
+        "actions/stock_orders_receive_order.yml",
+        "apps/stock_orders.yml",
+        "secrets.yml",
+    ]
     [made] = load_app_files(root)
+    assert made.document["actions"] == ["stock_orders_receive_order"]
+    action = parse_yaml(
+        "action", (root / "actions/stock_orders_receive_order.yml").read_text()
+    )
+    assert action == {
+        "label": "Receive order",
+        "target": {"app": "stock_orders", "operation": "receive_order"},
+    }
+    assert action["target"]["operation"] in made.document["operations"]
     assert made.document["label"] == "Stock orders"
     assert made.document["origin"] == "https://stock.example.com"
     assert app_file_problems(root, [made], ()) == []
@@ -120,7 +134,7 @@ HELD = """- name: SOURCES__SHOP__TOKEN
 
 
 @pytest.mark.parametrize("held", ["[]\n", "", HELD, HELD.rstrip()])
-def test_secrets_yml_gets_the_name_of_the_feeds_secret_and_no_value(
+def test_secrets_yml_gets_the_names_of_the_apps_secrets_and_no_value(
     root: Path, held: str
 ) -> None:
     (root / "secrets.yml").write_text(SECRETS + held)
@@ -130,20 +144,41 @@ def test_secrets_yml_gets_the_name_of_the_feeds_secret_and_no_value(
 
     text = (root / "secrets.yml").read_text()
     assert text.startswith(SECRETS + held.removesuffix("[]\n"))
-    *kept, added = read_entries(root / "secrets.yml")
+    *kept, feed, signing = read_entries(root / "secrets.yml")
     assert tuple(kept) == tuple(before)
-    assert (added.name, added.used_by) == ("SOURCES__STOCK_ORDERS__TOKEN", ("jobs",))
+    assert [(each.name, each.used_by) for each in (feed, signing)] == [
+        ("SOURCES__STOCK_ORDERS__TOKEN", ("jobs",)),
+        ("CONNECTION__STOCK_ORDERS__SIGNING_KEY", ("jobs",)),
+    ]
     # An app is declared before it runs, and must not stop a deployment until then.
-    assert added.required is False
+    assert feed.required is False and signing.required is False
     assert any("SOURCES__STOCK_ORDERS__TOKEN" in step for step in done["next"])
 
 
 def test_a_secret_that_is_there_already_is_left_as_it_is(root: Path) -> None:
     text = HELD.replace("SHOP", "STOCK_ORDERS")
+    text += HELD.replace(
+        "SOURCES__SHOP__TOKEN", "CONNECTION__STOCK_ORDERS__SIGNING_KEY"
+    )
     (root / "secrets.yml").write_text(text)
 
-    assert new("stock_orders")["changed"] == ["apps/stock_orders.yml"]
+    assert new("stock_orders")["changed"] == [
+        "actions/stock_orders_receive_order.yml",
+        "apps/stock_orders.yml",
+    ]
     assert (root / "secrets.yml").read_text() == text
+
+
+def test_an_action_file_that_is_there_is_not_written_over(root: Path) -> None:
+    (root / "actions").mkdir()
+    action = root / "actions/purchasing_receive_order.yml"
+    action.write_text("label: Mine\n")
+
+    refused = new("purchasing", exit_code=1)
+
+    assert refused["refusals"][0]["code"] == codes.APPS_EXISTS
+    assert action.read_text() == "label: Mine\n"
+    assert files(root) == ["actions/purchasing_receive_order.yml", "stack.yml"]
 
 
 def test_a_list_it_cannot_add_to_is_refused_and_nothing_is_written(root: Path) -> None:

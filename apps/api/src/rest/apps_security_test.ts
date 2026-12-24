@@ -80,7 +80,15 @@ const purchasing: ProjectApp = {
     },
   },
   opens: { order: { path: "/orders/{key}", permission: "see_orders" } },
-  actions: ["approve_order"],
+  operations: {
+    approve_order: {
+      path: "/metrics-book/operations/approve_order",
+      object: "purchase_order",
+      permission: "edit_orders",
+    },
+  },
+  // In this order, whatever the catalog's own.
+  actions: ["log_call", "approve_order", "add_note", "gone"],
   records: ["product_note"],
   links: ["products/overview", "finance/margins", "products/gone"],
 };
@@ -134,7 +142,42 @@ const catalog = {
     page("products/overview", "everyone"),
     page("finance/margins", ["finance_lead"]),
   ],
-  actions: [],
+  actions: [
+    {
+      name: "add_note",
+      label: "Add a note",
+      entity: "products.product_sku",
+      fields: [],
+      target: { records: "product_note" },
+      roles: ["finance_lead"],
+    },
+    {
+      name: "approve_order",
+      label: "Approve order",
+      fields: [],
+      roles: [],
+      target: {
+        app: "purchasing",
+        operation: "approve_order",
+        label: "Purchasing",
+        object: "purchase_order",
+        permission: "edit_orders",
+        roles: ["buyer"],
+        sensitive: false,
+        digest: "a".repeat(64),
+      },
+    },
+    {
+      name: "log_call",
+      label: "Log a call",
+      does: "create",
+      starts_from: "nothing",
+      unscoped: "Everyone may log one.",
+      fields: [],
+      target: { connection: "crm", operation: "log_call" },
+      roles: ["buyer"],
+    },
+  ],
   record_types: [],
   connections: [],
   alert_rules: [],
@@ -781,7 +824,11 @@ describe("the shell", () => {
           see_cost: "See what suppliers charge",
           nobody: "Held by nobody",
         },
-        actions: ["approve_order"],
+        // Neither the one of another role nor one that is not there.
+        actions: [
+          { name: "log_call", label: "Log a call" },
+          { name: "approve_order", label: "Approve order" },
+        ],
         records: ["product_note"],
         reads: [],
         // Not the one kept from them, nor one that is not there.
@@ -796,6 +843,7 @@ describe("the shell", () => {
     const lead = await signIn(built, ["finance_lead"]);
     expect((await shell(lead)).answer.apps?.[0]).toMatchObject({
       pages: ["products/overview", "finance/margins"],
+      actions: [{ name: "add_note", label: "Add a note" }],
     });
   });
 

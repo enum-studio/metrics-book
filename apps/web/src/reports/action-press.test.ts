@@ -42,7 +42,7 @@ afterAll(() => {
 const MAYBE_SAVED =
   "It may have been saved. Look at the row before you send it again.";
 const MAYBE_GONE =
-  "It may have gone through. If this writes a record, look at the row first. If it goes to a connection or a handler, the same save again, before the page is reloaded, is sent only once.";
+  "It may have gone through. If this writes a record, look at the row first. If it goes to a connection, a handler or an app, the same save again, before the page is reloaded, is sent only once.";
 
 const save = (body: object = { entity_key: "P-1", fields: {} }) =>
   runAction(

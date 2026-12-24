@@ -9,11 +9,12 @@ import psycopg
 from metrics_book.definition_digest import definition_digest
 from metrics_book.output.codes import SYNC_CREDENTIALS_TOO_LARGE, SYNC_STARTUP_REFUSALS
 from metrics_book.project import Project
+from metrics_book.project.app_origins import development_stack
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.notification_operations import NOTIFICATION_SECRET_NAMES
 from metrics_book.project.sync_adapters import ADAPTERS
 from metrics_book.project.warehouse_traits import warehouse_has_sync_reader_role
-from metrics_book.project.writes import connection_names
+from metrics_book.project.writes import action_apps, connection_names
 from metrics_book_runner.identity import (
     CredentialPayloadTooLargeError,
     credential_payload,
@@ -33,6 +34,25 @@ def sync_worker_command(project: Project) -> list[str] | None:
         if project.stack.notifications.get(channel) is True
     }
     if not project.syncs and not actions and not notifications:
+        return None
+    # `mb dev up` makes no login for the sender, so an action that sends would
+    # keep the whole worker from starting. Without the login nothing can be sent,
+    # so a development stack with only such actions starts with no sender. A
+    # deployed stack may have a loopback address too, behind a tunnel, so the
+    # mark of the dev overlay is asked for as well.
+    if (
+        actions
+        and not project.syncs
+        and not notifications
+        and os.environ.get("MB_DEV_STACK") == "1"
+        and development_stack(os.environ.get("PUBLIC_BASE_URL", ""))
+        and not os.environ.get("SYNC_GRANT_DATABASE_URL")
+    ):
+        sys.stderr.write(
+            "sync_worker_off: this development stack has no "
+            "SYNC_GRANT_DATABASE_URL, so what an action sends does not leave it. "
+            "Try an app's operation with mb apps try.\n"
+        )
         return None
     credentials = sync_credentials(
         lane_environment("sync", project, os.environ), worker=True
@@ -71,6 +91,9 @@ def sync_worker_command(project: Project) -> list[str] | None:
         required.add("WAREHOUSE_EXPORT_READER_DATABASE_URL")
     if actions:
         required.update(connection_names(project.root))
+        if action_apps(project.root):
+            # What is signed for an app names this stack.
+            required.add("PUBLIC_BASE_URL")
     if notifications:
         required.update(notifications | {"PUBLIC_BASE_URL"})
     required.update(

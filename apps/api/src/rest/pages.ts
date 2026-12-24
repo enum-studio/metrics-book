@@ -1,3 +1,4 @@
+import type { ProjectStyles } from "../brand/load.js";
 import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
@@ -116,8 +117,18 @@ const shellProjectApp = z.object({
   reads: z.array(z.string()),
   /** Every permission of the app, by name, in words. */
   labels: z.record(z.string(), z.string()),
-  /** The actions, record types and addresses the app's file lists, and those of its pages this person may open. */
-  actions: z.array(z.string()),
+  /**
+   * The actions the app's file lists that this person may run now, in the file's
+   * order. `to` is the label of the app one is sent to.
+   */
+  actions: z.array(
+    z.object({
+      name: z.string(),
+      label: z.string(),
+      to: z.string().optional(),
+    }),
+  ),
+  /** The record types and addresses the app's file lists, and those of its pages this person may open. */
   records: z.array(z.string()),
   pages: z.array(z.string()),
   opens: z.record(
@@ -286,6 +297,12 @@ const shellAnswer = z.object({
   apps: z.array(shellProjectApp).optional(),
   /** shell.yml `parts`. Left out when the project chose nothing this person may have. */
   parts: shellPartsAnswer.optional(),
+  /**
+   * The project's stylesheet for its pages, the same for every principal: the
+   * classes a page's answer names, each written `own-<class>` in the file. The
+   * url changes with the file. Left out when the project has none.
+   */
+  styles: z.object({ url: z.string(), digest: z.string() }).optional(),
   /** The person has a list of sends: they may run an action that sends to a service, have sent something, or may read everyone's. */
   sends: z.literal(true).optional(),
   /** The project has an action that sends and the person may read everyone's sends. */
@@ -463,14 +480,20 @@ const pageAnswer = z.object({
   /** The page's labels (labels.yml): they organize, never decide access. */
   labels: z.array(z.string()).optional(),
   kind: z.enum(["dashboard", "guide"]),
-  /** `fill`: the page's one `custom` block fills the window, and its `height` counts only in an export. Left out on a page of sections. */
-  layout: z.literal("fill").optional(),
+  /**
+   * The page's layout by name: `fill` (the page's one block fills the window,
+   * and its `height` counts only in an export) or a file of the project's
+   * `layouts/`. Left out for `standard`.
+   */
+  layout: z.string().optional(),
+  /** The page's own `class`, from its file, for the project's stylesheet. */
+  class: z.array(z.string()).optional(),
   /**
    * The page's layout resolved into its desktop, tablet and phone widths:
    * the rows above the body, where the body scrolls, what stands below it
    * and each part's options. The web app draws the arrangement of the
    * window's width; an export, Present and a preview take the desktop's.
-   * These keys do nothing yet: top.groups, top.views and top.freshness.
+   * Some keys do nothing yet: body.top_band.
    */
   layout_definition: layoutDefinition,
   /** Computed by mb build for a guide. */
@@ -548,6 +571,11 @@ const pageAnswer = z.object({
       title: z.string().optional(),
       /** What the section's (?) says. A block's own is `hint` among its inputs. */
       hint: z.string().optional(),
+      class: z.array(z.string()).optional(),
+      /** The column of the layout the section stands in; left out, the first. */
+      in: z.string().optional(),
+      /** How many KPI tiles stand in one row here, in place of the layout's. */
+      tiles: z.object({ per_row: z.number() }).optional(),
       blocks: z.array(z.record(z.string(), z.json())),
     }),
   ),
@@ -566,6 +594,7 @@ export function pageRoutes(
   read: PageRead | undefined,
   logger: Logger,
   opened?: OpenedPages,
+  styles: ProjectStyles | null = null,
 ) {
   const routes = new Hono<RestEnv>();
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
@@ -579,7 +608,10 @@ export function pageRoutes(
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
-        c.json(await pages.getWebShell(c.get("principal"), c.get("requestId"))),
+        c.json({
+          ...(await pages.getWebShell(c.get("principal"), c.get("requestId"))),
+          ...(styles !== null && { styles }),
+        }),
       ),
   );
   routes.get(

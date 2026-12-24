@@ -187,6 +187,7 @@ def test_page_preview_allowlist_is_exact(tmp_path: Path) -> None:
         "/page-preview/assets/page-12345678.css",
         "/brand/brand.json",
         "/brand/look.css",
+        "/brand/project.css",
         "/brand/palette.css",
         # A printed statement's masthead draws the project's own logo.
         "/brand/logo.svg",

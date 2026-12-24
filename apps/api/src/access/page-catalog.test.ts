@@ -1377,8 +1377,21 @@ it("keeps a page's resolved layout whole, and refuses one that is missing or off
       },
     ]),
   ).toThrow();
+  // `top_band` as mb build writes it: a height in rem, or null, never left out.
+  const banded = (top_band: unknown) => {
+    const body = { ...desktop.body, top_band } as typeof desktop.body;
+    const definition = {
+      name: "standard",
+      widths: { ...widths, desktop: { ...desktop, body } },
+    };
+    return () =>
+      loadPages([{ ...familyPage(profit), layout_definition: definition }]);
+  };
+  expect(banded("4rem")).not.toThrow();
+  expect(banded(null)).not.toThrow();
+  for (const wrong of [undefined, 64, "64px"]) expect(banded(wrong)).toThrow();
   const wide = structuredClone(desktop);
-  wide.parts.freshness = { size: "huge" } as never;
+  wide.settings.freshness = { size: "huge", class: [] } as never;
   expect(() =>
     loadPages([
       {
@@ -1467,3 +1480,145 @@ it.each([
     }
   },
 );
+
+it("takes an action on an app only as the app's file has its permission", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_app_actions_catalog_"));
+  const target = {
+    app: "purchasing",
+    operation: "approve_order",
+    label: "Purchasing",
+    object: "purchase_order",
+    permission: "edit_orders",
+    roles: ["buyer"],
+    sensitive: false,
+    digest: "a".repeat(64),
+  };
+  const approve = {
+    name: "approve_order",
+    label: "Approve order",
+    fields: [],
+    roles: [],
+    target,
+  };
+  const declared = {
+    ...app,
+    permissions: {
+      ...app.permissions,
+      edit_orders: { label: "Edit orders", roles: ["buyer"], writes: true },
+    },
+    operations: {
+      approve_order: {
+        path: "/operations/approve_order",
+        object: "purchase_order",
+        permission: "edit_orders",
+      },
+    },
+  };
+  const load = (action: object, of: object = declared) => {
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({ ...empty, apps: [of], actions: [action] }),
+    );
+    return loadPageCatalog(root);
+  };
+  try {
+    mkdirSync(join(root, "catalog"));
+    expect(load(approve).actions).toEqual([approve]);
+    // What a reader is given says nothing of who holds it or what is signed.
+    expect(offeredAction.strip().parse(approve).target).toEqual({
+      app: "purchasing",
+      operation: "approve_order",
+      object: "purchase_order",
+      permission: "edit_orders",
+    });
+    for (const refused of [
+      { ...approve, roles: ["viewer"] },
+      { ...approve, roles: "everyone", policy: "own" },
+      { ...approve, entity: "orders.order_id" },
+      { ...approve, does: "read" },
+      { ...approve, starts_from: "nothing" },
+      ...[
+        { app: "payroll" },
+        { operation: "pay" },
+        { permission: "see_orders" },
+        { roles: ["buyer", "viewer"] },
+        { object: "invoice" },
+        { sensitive: true },
+        { digest: "" },
+      ].map((other) => ({ ...approve, target: { ...target, ...other } })),
+      {
+        ...approve,
+        entity: "orders.order_id",
+        target: { connection: "crm", operation: "approve_order" },
+      },
+    ])
+      expect(() => load(refused)).toThrow("rebuild the api image");
+    // A permission that does not say it writes opens no operation.
+    const quiet = { label: "Edit orders", roles: ["buyer"] };
+    expect(() =>
+      load(approve, {
+        ...declared,
+        permissions: { ...declared.permissions, edit_orders: quiet },
+      }),
+    ).toThrow("rebuild the api image");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("takes a project's layout with columns, buttons of its own and classes, and what a page says of them", () => {
+  const layout = structuredClone(STANDARD_LAYOUT);
+  layout.name = "side";
+  for (const [width, arrangement] of Object.entries(layout.widths)) {
+    arrangement.body.columns = [
+      { name: "main", span: 4, sticky: false, class: [] },
+      { name: "summary", span: 2, sticky: true, class: ["summary-panel"] },
+    ];
+    arrangement.body.stack = width === "desktop" ? [] : ["summary", "main"];
+    arrangement.body.tiles = { per_row: 3 };
+    arrangement.settings.filters.class = ["quiet"];
+    arrangement.top[1]?.end.push(
+      "actions.save",
+      "actions.usage",
+      "actions.alert",
+      "actions.export",
+      "actions.space",
+    );
+  }
+  const page = {
+    ...familyPage(profit),
+    layout: "side",
+    layout_definition: layout,
+    class: ["wide"],
+    sections: [
+      {
+        in: "summary",
+        class: ["summary-panel"],
+        tiles: { per_row: 2 },
+        blocks: [
+          { prose: { text: "One", width: "two_thirds", class: ["quiet"] } },
+        ],
+      },
+    ],
+  };
+  const [loaded] = loadPages([page]).pages;
+  expect(loaded).toMatchObject({
+    layout: "side",
+    layout_definition: layout,
+    class: ["wide"],
+    sections: page.sections,
+  });
+  // What mb check holds, the api holds too: a class is a name, on the page or
+  // on a block, and a row of tiles holds two to six.
+  for (const refused of [
+    { ...page, class: ['"><script'] },
+    { ...page, sections: [{ tiles: { per_row: 7 }, blocks: [] }] },
+    {
+      ...page,
+      sections: [
+        { blocks: [{ prose: { text: "One", class: ["Not a name"] } }] },
+      ],
+    },
+  ])
+    expect(() => loadPages([refused])).toThrow("rebuild the api image");
+});

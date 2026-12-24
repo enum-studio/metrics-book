@@ -3,20 +3,27 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SideSheet } from "../shell/side-sheet";
 import { otherPageSearch } from "../url-state";
 import type { Confirm, Save } from "./calls";
+import { spelled } from "./unseen";
 
 /**
  * An action as the api declares it to the reader. A page names its target; an
- * app's list marks an action that calls a connection `confirm`.
+ * app's list marks each of its actions `confirm`, and names in `to` the app one
+ * is sent to.
  */
 type Declaration = {
   name: string;
   label: string;
   confirm?: boolean;
   target?: object;
+  to?: string;
 };
 
 type Pending = Save & {
   label: string;
+  /** The label of the app whose script asks. */
+  asker: string | undefined;
+  /** The label of the app it is sent to. */
+  to: string | undefined;
   answer: (confirmed: boolean) => void;
 };
 
@@ -24,26 +31,31 @@ type Pending = Save & {
  * The confirm step for a save a script asks for. The script names the action
  * and its values, so the person reads both outside the frame before anything is
  * posted. It asks for every hide, every action with `confirm: true`, every
- * action that calls a connection or a handler, since that sends the script's
- * values outside, and every action it was given no declaration for. A delete is
- * asked about again in the api's words of what goes, after the api refused it
- * unconfirmed. `dialog` must be rendered.
+ * action whose target is not a record (a connection, a handler, an app or a kind
+ * added later), since that sends the script's values outside, and every action
+ * it was given no declaration for. A delete is asked about again in the api's
+ * words of what goes, after the api refused it unconfirmed. `asker` is the
+ * label of the app that asks, where one does. `dialog` must be rendered.
  */
-export function useActionConfirm(declarations: readonly Declaration[]) {
+export function useActionConfirm(
+  declarations: readonly Declaration[],
+  asker?: string,
+) {
   const [pending, setPending] = useState<Pending>();
   const declared = useRef(declarations);
   const waiting = useRef<Pending["answer"]>(undefined);
+  const asking = useRef(asker);
   useEffect(() => {
     declared.current = declarations;
-  }, [declarations]);
+    asking.current = asker;
+  }, [declarations, asker]);
   // Leaving the screen is a no.
   useEffect(() => () => waiting.current?.(false), []);
   const confirm = useCallback<Confirm>((save, signal) => {
     const action = declared.current.find(({ name }) => name === save.name);
     const hide = "hide" in save.body;
     const outside =
-      action?.target !== undefined &&
-      ("connection" in action.target || "handler" in action.target);
+      action?.target !== undefined && !("records" in action.target);
     const deletes = save.deletes !== undefined;
     if (
       action !== undefined &&
@@ -69,6 +81,8 @@ export function useActionConfirm(declarations: readonly Declaration[]) {
       setPending({
         ...save,
         label: hide ? "Hide record" : (action?.label ?? save.name),
+        asker: asking.current,
+        to: action?.to,
         answer,
       });
     });
@@ -86,11 +100,17 @@ const READY_AFTER_MS = 500;
 const shown = (value: unknown) =>
   value === ""
     ? "(empty)"
-    : typeof value === "string"
-      ? value
-      : JSON.stringify(value);
+    : spelled(typeof value === "string" ? value : JSON.stringify(value), true);
 
-function SaveDialog({ name, label, body, deletes, answer }: Pending) {
+function SaveDialog({
+  name,
+  label,
+  asker,
+  to,
+  body,
+  deletes,
+  answer,
+}: Pending) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -101,16 +121,17 @@ function SaveDialog({ name, label, body, deletes, answer }: Pending) {
     };
   }, []);
   const rows: [string, string][] = [
+    ...(asker === undefined ? [] : [["Asked by", asker] as [string, string]]),
     ["Action", name],
     ...("entity_key" in body
-      ? [["For", body.entity_key] as [string, string]]
+      ? [["For", spelled(body.entity_key ?? "")] as [string, string]]
       : []),
     ...("record_id" in body
-      ? [["Record", body.record_id] as [string, string]]
+      ? [["Record", spelled(body.record_id)] as [string, string]]
       : []),
     ...("fields" in body
       ? Object.entries(body.fields).map(([field, value]): [string, string] => [
-          field,
+          spelled(field),
           shown(value),
         ])
       : []),
@@ -157,7 +178,9 @@ function SaveDialog({ name, label, body, deletes, answer }: Pending) {
       <p className="text-ink-secondary">
         {"hide" in body
           ? "This hides the record. It is saved with your access and logged."
-          : "This saves with your access and is logged."}
+          : to === undefined
+            ? "This saves with your access and is logged."
+            : `This is sent to ${to} with your access and is logged.`}
       </p>
       <dl className="facts mt-3">
         {rows.map(([term, value], at) => (

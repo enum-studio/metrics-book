@@ -1,0 +1,36 @@
+/* The body's columns (columns.tsx). Six across when they stand side by side,
+   as a section's own grid, else one under the other. */
+[data-section-columns] {
+  gap: var(--density-gap);
+}
+
+[data-section-columns="beside"] {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: start;
+}
+
+[data-section-columns="stacked"] {
+  display: flex;
+  flex-direction: column;
+}
+
+/* A column is as wide as its place, whatever its class (mb-panel starts). */
+[data-section-columns="stacked"] > [data-mb-column] {
+  align-self: stretch;
+}
+
+[data-mb-column][data-held] {
+  position: sticky;
+  inset-block-start: calc(var(--column-top) + var(--space-3));
+}
+
+@media print {
+  [data-section-columns] {
+    display: block;
+  }
+
+  [data-mb-column][data-held] {
+    position: static;
+  }
+}

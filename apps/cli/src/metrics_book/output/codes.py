@@ -884,6 +884,7 @@ BRAND_SIGN_IN_VIDEO_AUDIO: Final = "brand.sign_in_video_audio"
 BRAND_SIGN_IN_VIDEO_WITHOUT_IMAGE: Final = "brand.sign_in_video_without_image"
 BRAND_MEDIA_METADATA: Final = "brand.media_metadata"
 
+ACTIONS_APP_UNLISTED: Final = "actions.app_unlisted"
 ACTIONS_ASSIGNED_MINIMUM: Final = "actions.assigned_minimum"
 ACTIONS_ASSISTANT_DOOR: Final = "actions.assistant_door"
 ACTIONS_BATCH_UNLIMITED: Final = "actions.batch_unlimited"
@@ -911,6 +912,7 @@ ACTIONS_POLICY_INVALID: Final = "actions.policy_invalid"
 ACTIONS_POLICY_MISSING: Final = "actions.policy_missing"
 ACTIONS_POLICY_PLACEHOLDER: Final = "actions.policy_placeholder"
 ACTIONS_READ_WRITES: Final = "actions.read_writes"
+ACTIONS_SECRET_UNDECLARED: Final = "actions.secret_undeclared"
 ACTIONS_TEST_FAILED: Final = "actions.test_failed"
 ACTIONS_TEST_INVALID: Final = "actions.test_invalid"
 ACTIONS_TEST_MISSING: Final = "actions.test_missing"
@@ -921,6 +923,7 @@ ACTIONS_UNIT_EDITABLE: Final = "actions.unit_editable"
 ACTIONS_UNIT_MISSING: Final = "actions.unit_missing"
 ACTIONS_UNIT_UNKNOWN: Final = "actions.unit_unknown"
 ACTIONS_UNKNOWN: Final = "actions.unknown"
+ACTIONS_UNKNOWN_APP: Final = "actions.unknown_app"
 ACTIONS_UNKNOWN_CONNECTION: Final = "actions.unknown_connection"
 ACTIONS_UNKNOWN_DIMENSION: Final = "actions.unknown_dimension"
 ACTIONS_UNKNOWN_OPERATION: Final = "actions.unknown_operation"
@@ -1003,6 +1006,7 @@ BLOCKS_DRAW_UNSUPPORTED: Final = "blocks.draw_unsupported"
 PAGES_UNKNOWN_METRIC: Final = "pages.unknown_metric"
 PAGES_UNKNOWN_DIMENSION: Final = "pages.unknown_dimension"
 PAGES_HIDDEN_DIMENSION: Final = "pages.hidden_dimension"
+PAGES_APP_ACTION: Final = "pages.app_action"
 PAGES_UNKNOWN_PAGE: Final = "pages.unknown_page"
 PAGES_LINK_SPELLING: Final = "pages.link_spelling"
 PAGES_UNKNOWN_FILTER: Final = "pages.unknown_filter"
@@ -1082,6 +1086,42 @@ PAGES_SUBPAGE_IN_SHELL: Final = "pages.subpage_in_shell"
 PAGES_UNKNOWN_ICON: Final = "pages.unknown_icon"
 PAGES_BOOK_TOO_LONG: Final = "pages.book_too_long"
 PAGES_FILL_LAYOUT: Final = "pages.fill_layout"
+# A note, never a failure: the layout gives a block too little room for a part.
+PAGES_BLOCK_PART_DROPPED: Final = "pages.block_part_dropped"
+# A note of mb page preview --width, never a refusal.
+PAGES_TOP_BAND_OVER: Final = "pages.top_band_over"
+# Page layouts (docs/specs/2026-12-18-page-layouts.md, L6).
+LAYOUTS_UNKNOWN: Final = "layouts.unknown"
+LAYOUTS_NAME: Final = "layouts.name"
+LAYOUTS_PART_UNKNOWN: Final = "layouts.part_unknown"
+LAYOUTS_PART_MISSING: Final = "layouts.part_missing"
+LAYOUTS_PART_TWICE: Final = "layouts.part_twice"
+LAYOUTS_OPTION: Final = "layouts.option"
+LAYOUTS_STICKY_TWICE: Final = "layouts.sticky_twice"
+LAYOUTS_EXTENDS: Final = "layouts.extends"
+LAYOUTS_COLUMN_UNKNOWN: Final = "layouts.column_unknown"
+LAYOUTS_SPAN: Final = "layouts.span"
+LAYOUTS_GROUP_CONFLICT: Final = "layouts.group_conflict"
+LAYOUTS_TOP_BAR: Final = "layouts.top_bar"
+LAYOUTS_LIMIT: Final = "layouts.limit"
+LAYOUTS_EXISTS: Final = "layouts.exists"
+# The project stylesheet, styles.css (the same spec, L3).
+STYLES_FILE: Final = "styles.file"
+STYLES_TOO_LARGE: Final = "styles.too_large"
+STYLES_SYNTAX: Final = "styles.syntax"
+STYLES_IMPORT: Final = "styles.import"
+STYLES_MEDIA: Final = "styles.media"
+STYLES_IMPORTANT: Final = "styles.important"
+STYLES_MATH: Final = "styles.math"
+STYLES_HIDES: Final = "styles.hides"
+STYLES_PROPERTY: Final = "styles.property"
+STYLES_VALUE: Final = "styles.value"
+STYLES_SELECTOR: Final = "styles.selector"
+STYLES_CONTRAST: Final = "styles.contrast"
+STYLES_CLASS_UNKNOWN: Final = "styles.class_unknown"
+# Two notes, never a failure.
+STYLES_CLASS_UNUSED: Final = "styles.class_unused"
+STYLES_OVERRIDES_KIT: Final = "styles.overrides_kit"
 PAGES_HEADER: Final = "pages.header"
 PAGES_APPLIES_WHEN: Final = "pages.applies_when"
 PAGES_AREA_TOO_LONG: Final = "pages.area_too_long"
@@ -1156,6 +1196,11 @@ APPS_SENSITIVE_FOR_EVERYONE: Final = "apps.sensitive_for_everyone"
 APPS_SERVICE_ACCOUNT_SHARED: Final = "apps.service_account_shared"
 APPS_STARTER_FOLDER: Final = "apps.starter_folder"
 APPS_TOKEN_ACCEPTED: Final = "apps.token_accepted"
+# mb apps try: an app or a stack that is not on this machine, no local key, an
+# answer that is not the one expected.
+APPS_TRY_NOT_LOCAL: Final = "apps.try_not_local"
+APPS_TRY_NO_KEY: Final = "apps.try_no_key"
+APPS_TRY_UNEXPECTED: Final = "apps.try_unexpected"
 APPS_UNKNOWN_ACTION: Final = "apps.unknown_action"
 APPS_UNKNOWN_APP: Final = "apps.unknown_app"
 APPS_UNKNOWN_COLUMN: Final = "apps.unknown_column"
@@ -1408,6 +1453,17 @@ ALL: Final = tuple(
         if name.isupper() and isinstance(value, str)
     )
 )
+STYLES: Final = tuple(
+    code
+    for code in ALL
+    if code.startswith("styles.")
+    and code not in (STYLES_CLASS_UNUSED, STYLES_OVERRIDES_KIT)
+)
+# What a layout file is refused for, wherever it is read; mb layouts add alone
+# raises the other.
+LAYOUTS: Final = tuple(
+    code for code in ALL if code.startswith("layouts.") and code != LAYOUTS_EXISTS
+)
 BRAND: Final = tuple(
     code
     for code in ALL
@@ -1425,6 +1481,8 @@ BRAND: Final = tuple(
             "pages.",
             "blocks.",
             "shell.",
+            "styles.",
+            "layouts.",
             "nav.",
             "codeowners.",
             "sync.",

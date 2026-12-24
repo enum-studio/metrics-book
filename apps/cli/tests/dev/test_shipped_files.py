@@ -162,8 +162,9 @@ COPIED = {
         ("semantic", "/project/semantic"),
         ("terms", "/project/terms"),
         (
-            "--parents stack.yml shell.ym[l] page[s] block[s] shel[l] action[s] "
-            "record[s] connection[s] app[s] handler[s] alert[s] goal[s]",
+            "--parents stack.yml shell.ym[l] styles.cs[s] page[s] layout[s] block[s] "
+            "shel[l] action[s] record[s] connection[s] app[s] handler[s] alert[s] "
+            "goal[s]",
             "/project/",
         ),
         ("access", "/project/access"),
@@ -881,7 +882,7 @@ def test_the_jobs_context_admits_every_reviewed_definition(
         else "handlers/definition.py"
         if path == "handlers"
         else f"{path}/definition.yml"
-        if path in {"actions", "records", "connections", "apps", "alerts"}
+        if path in {"actions", "records", "connections", "apps", "alerts", "layouts"}
         else f"{path}/nested/definition.yml"
     )
 

@@ -16,6 +16,7 @@ header:
 sections:
   - blocks:
       - kpi_tiles:
+          class: quiet
           metrics:
             - metric: number_of_sessions
               applies_when:
@@ -24,6 +25,7 @@ sections:
                     [mobile, desktop],
                 }
       - statement:
+          class: quiet
           width: half
           size: letter
           label: fct_web_analytics_base__daily_sessions.device

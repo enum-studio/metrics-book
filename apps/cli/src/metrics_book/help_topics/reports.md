@@ -116,7 +116,8 @@ apps:
 ```
 
 `links:` lists up to eight more entity pages. `mb check` refuses an action the
-project does not declare (`report.unknown_action`), a record type that does not
+project does not declare (`report.unknown_action`), one on an app's operation, which a
+report cannot offer yet (`pages.app_action`), a record type that does not
 exist or holds targets (`report.unknown_record_type`) and a page that is not an entity
 page (`report.unknown_page`).
 
@@ -132,7 +133,7 @@ page (`report.unknown_page`).
   what goes.
   The script gets an error when they cancel. Set `confirm: true` on an action
   whose mistake costs something.
-- A call of an action on a connection or a handler is one press, which the
+- A call of an action on a connection, a handler or an app is one press, which the
   server sends once. After a call whose answer was lost, the same call again,
   before the page is reloaded, answers with the first send.
 - A write to a record has no press. The same call again writes a second record

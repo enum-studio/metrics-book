@@ -281,8 +281,8 @@ in `checks.off` and runs on every change when the file exists. It compares all
 files under pipelines, transform, semantic, access/policies, jobs, terms, brand and
 palettes byte for byte with the installed sample template or mb init, including the full
 report palette block from the shipped template. It compares everything the page catalog
-is built from the same way: pages, blocks, goals, actions, records, connections, alerts
-and `shell.yml`. Until 16 December 2026 it did not, so an edited sample page with a new
+is built from the same way: pages, layouts, `styles.css`, blocks, goals, actions, records, connections,
+alerts and `shell.yml`. Until 16 December 2026 it did not, so an edited sample page with a new
 title and an outside link passed. `shell.yml` must be the text mb init and mb templates
 install write. A project may set only the default period and comparison in it, each a
 word of a fixed list, so an own group, filter, comment or `ui` link is refused.
@@ -1379,18 +1379,23 @@ file and grants no read or write operation.
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
   Before it posts, the host asks the person to confirm every hide and every
-  action with `confirm: true`, every action that calls a connection or runs a
-  handler, and any action it holds no declaration for. A delete is asked about
+  action with `confirm: true`, every action whose target is not a record (a
+  connection, a handler or an app), and any action it holds no declaration for. A delete is asked about
   again in the api's own words of what goes, after the api refused the
   unconfirmed send; only that answer adds `confirm`, so a script cannot supply it
-  (the host builds the body from the fields alone). A connection action posts the script's
+  (the host builds the body from the fields alone). A connection or app action posts the script's
   values to an origin outside the project, the one way out of a frame whose
   `connect-src` is closed, so it is always asked about. A page names each
   action's target, and `mb build` marks such an action `confirm` in an app's
   list. The
   dialog is the host's, outside the frame, and shows the action, the record and
   every value from the one parsed body it then posts, each isolated against
-  text direction. Cancel holds the focus and Confirm takes no press for half a
+  text direction, with control, bidi and zero-width characters written as their
+  code points. An app page's dialog also names the app that asks and, for an
+  action of an app's operation, the app it is sent to. After the confirm it asks
+  `/api/v1/me` and sends nothing where another person has signed in since. A
+  refused `mb.action` gives the app a code and one fixed sentence; the api's own
+  sentence, which can name a personal limit, is shown by the shell alone. Cancel holds the focus and Confirm takes no press for half a
   second, so the second click of a double click in the frame confirms nothing.
   A script that has the person click on one spot for longer than that can still
   place the dialog's Confirm under a click; the dialog dims the page and names
@@ -2375,7 +2380,7 @@ file and grants no read or write operation.
 
 - The brand's files are public, because the sign-in page shows them before a
   session: `/brand/<name>` for each name in `apps/api/src/brand/paths.ts`
-  (`brand.json`, `palette.css`, `look.css`, the icons, and the logo and mark as SVG or
+  (`brand.json`, `palette.css`, `look.css`, `project.css`, the icons, and the logo and mark as SVG or
   PNG), each written out in the public-paths list. No folder or prefix is
   public. Project fonts at `/brand/fonts/<name>` are additional exact public
   paths, taken from the checked `font_files` list in baked `brand.json` at
@@ -2401,7 +2406,8 @@ file and grants no read or write operation.
   `look.css` contains only generated token values (on `:root`, and a tinted
   card's dark shadow) and font-face rules.
   The build rechecks settings and quoted font families at the CSS writer,
-  so project CSS cannot enter this path. The report frame's font-src adds
+  so project CSS cannot enter this path. `project.css` is the project's own CSS, for
+  its pages alone: "The project's stylesheet, 23 December 2026" below. The report frame's font-src adds
   only the configured public origin's `/brand/fonts/` path; the SPA already
   permits its own origin. Every other CSP directive stays the same.
   `/brand/access.css` is public the same way, with the same headers,
@@ -11104,7 +11110,7 @@ every way of naming a hidden object.
 | A person presses Allow for a deceptive client                                                                           | consent cannot read intent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | the consent screen names the client and the redirect host; connections are revocable; audit records `via` and `client_id`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Text in data steers an agent's answer                                                                                   | the connector returns what the data says                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | the connector cannot write or delete; agent rule 5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | A broken `jobs` container writes wrong marts                                                                            | it must write the marts to do its job                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | marts are published only after tests pass; rollback; anfra cannot write them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| A broken `jobs` container changes the definitions used for catalog reads or the sync review                             | the jobs image carries `semantic/` and `terms/` so catalog jobs can read them, and every path the sync definition digest covers (`shell.yml`, `pages`, `blocks`, `actions`, `records`, `connections`, `alerts` among them) so the build's `sync_catalog` digest matches the reviewed tree                                                                                                                                                                                                                                                                                                                                                                                                      | these are copied root-owned with write permission only for root, regardless of source modes, and the jobs root file system is read-only; local semantic/.anfra connections, all .git metadata, `.env*` and `*.key` files are excluded; a test fails when `definition_paths.json` names a path the context or the image leaves out                                                                                                                                                                                                                                                                                                                                                                                                 |
+| A broken `jobs` container changes the definitions used for catalog reads or the sync review                             | the jobs image carries `semantic/` and `terms/` so catalog jobs can read them, and every path the sync definition digest covers (`shell.yml`, `pages`, `layouts`, `blocks`, `actions`, `records`, `connections`, `alerts` among them) so the build's `sync_catalog` digest matches the reviewed tree                                                                                                                                                                                                                                                                                                                                                                                                      | these are copied root-owned with write permission only for root, regardless of source modes, and the jobs root file system is read-only; local semantic/.anfra connections, all .git metadata, `.env*` and `*.key` files are excluded; a test fails when `definition_paths.json` names a path the context or the image leaves out                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B2/B3: stored answers expose warehouse rows through the app database and backups                                        | pages and streamed CSV reuse a stored run; backup retention, WAL and temporary writes outlive or exceed the live-result limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 256 MiB per result and principal, 2 GiB per deployment, 24-hour read expiry and hourly deletion; an oversized arriving result aborts and is deleted as `answer_too_large`; each read checks access and is audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B9: text in data steers an agent into repeating `csv_url`                                                               | a transcript, client log or receiving tool can expose the whole result; a repeated URL can reach anfra in `aql` or the embedding provider in `search`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | the 15-minute bearer link works from any address except a service account's source ranges, while the owner's access holds; revoke its credential or dataset access, delete the result, or set the link's `revoked_at`; audit attributes the download only as `via: download_link`, not to the actual holder                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | A secret is readable inside its own container                                                                           | environment variables give each process its scoped secrets                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | B4 separates uid 1001 workers from uid 1000 steps, protects provider files and backups, and keeps the scheduler secret-free; trusted in-process jobs hold the build lane's secrets, execute-only Python and setpriv protect sync credential pipes from exec, and step peers can inspect each other                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -12240,8 +12246,8 @@ mutation enters this path. Unsupported protection and incomplete visibility
 refuse as sync.review_unverified.
 
 B8 requires protected-base ownership, effective coverage of classification and
-executable inputs and all CODEOWNERS locations (`apps/` and `handlers/` only when a
-reviewed commit's own tree holds any entry of that name), stale-approval dismissal, admin
+executable inputs and all CODEOWNERS locations (`apps/`, `handlers/`, `layouts/`,
+`shell/` and `styles.css` only when a reviewed commit's own tree holds any entry of that name), stale-approval dismissal, admin
 enforcement, no bypass actors and approvals of the exact PR head behind the
 merged deployment SHA. A new ownership file cannot bootstrap its own gate. The
 proof is anchored in history. It walks first parents from the deployed SHA to
@@ -12459,7 +12465,7 @@ record transaction and persists only action audit rows marked `dry_run`.
 Both real and dry runs record a store refusal in a separate deny audit row
 with its code after rollback, including when the store's own deny audit row
 was rolled back.
-An action whose target is a connection or a handler sends outside the stack: it
+An action whose target is a connection, a handler or an app's operation sends outside the stack: it
 queues one send with its audit row (`action_send_enqueue`), and the isolated jobs lane
 delivers it. A dry run queues nothing. Pages, custom blocks and the CLI share
 this endpoint. No MCP tool runs an action. MCP's own write tools create and
@@ -15122,6 +15128,72 @@ Residual risks:
   not check the signature. It cannot find one that ignores the audience of a well signed
   token, since it holds none.
 
+### An action on an app's operation
+
+`target: {app, operation}` sends one signed request to an app's backend, for a write that
+matters. The api decides and queues it, the database lets it go, and a child process of the
+sync lane signs and sends it. None of the three trusts the one before it for all of it.
+
+- **Who may.** Cerbos: `hold` on the operation's `app_permission`. It is asked for the press,
+  a dry run, the limits, the release, the status, the Sent list and every list that offers
+  actions (`apps/api/src/access/action-runs.ts`). The compiled action has `roles: []`, so a
+  place that asked `run` by mistake would open it to nobody. `admin` is not exempt.
+- **A person alone.** The api refuses every other kind of caller in code before it asks
+  Cerbos, so no policy can let one in. The child reads the kind from the row and refuses
+  again.
+- **What the api believes of an app.** The compiled action copies the operation's permission,
+  its roles and its object. The api refuses to start when the copy differs from the app's
+  file in the same build.
+- **After the click.** `action_send_take` refuses a suspended person, a role or an assigned
+  value that is gone, another operation digest and a send older than ten minutes. The digest covers the
+  app, the operation, its path, permission, contract, origin and attributes, and the
+  permission's roles (in any order), `writes` and `sensitive`, so narrowing who holds it
+  stops a queued send. The child reads the
+  files again and works the digest out itself. An action with a `policy:` also waits for
+  the api's fresh answer.
+- **What is signed.** Contract, this stack's address, the app's origin, the operation, its
+  permission, the send's id, the person's id, the key and the fields, and the assigned
+  values the app's file lists. Those values are the ones the take just checked. A number is
+  never told, and neither is the address. The whole body has the sender's 32 KiB.
+- **The key.** `CONNECTION__<APP>__SIGNING_KEY`, one for each app and environment. The child gets
+  its own app's key and no other. The api, the build and the feeds worker get none. `secrets.yml` takes the
+  name only from an app that an action targets.
+- **Where it goes.** To the declared path at the origin of the file or of `APP_ORIGINS`,
+  through the send's guard: https, public addresses, no redirect. An app on a developer's
+  machine is never called. `PUBLIC_BASE_URL` and `APP_ORIGINS` reach the child in its
+  request, which takes no other name. Neither is a secret.
+- **What comes back.** A status, mapped as for a connection. The app's own words are kept as
+  for every action.
+
+Residual risks:
+
+- We cannot see whether an app checks the signature, the claims or a repeated id.
+  `@metrics-book/app/server` does. The send leaves here once; the app must refuse a copy.
+- The app decides whether this person may touch this object. We check that they hold the
+  permission, not the key they give.
+- Whoever holds an app's signing key can state any person to that app's operations.
+- A right taken away after the take, while the request is on its way, does not stop it.
+
+**`mb apps try`** signs one operation on a developer's machine and sends it there, not
+through the sender, whose public `https` rule is unchanged. It builds the body and the
+signature with the sender's own functions. It signs only with the key in the project's
+`.env.local`, never one from its environment or the secrets provider. It sends only over
+`http` to `localhost`, `127.0.0.1`, `[::1]` or a name under `.localhost`, compared as
+written and dialled as a loopback address with no name looked up, with no redirect and no
+proxy, and refuses a `PUBLIC_BASE_URL` that is not on this machine. The person is invented
+(`mb-apps-try`). Neither the key nor a signature is in its output, also where the app's
+answer repeats one. Whoever can read `.env.local` can sign for that local app without it.
+
+A development stack with no `SYNC_GRANT_DATABASE_URL`, no sync and no notification starts
+its jobs worker with no sender, so nothing an action sends leaves it. It is one only with
+both a loopback `PUBLIC_BASE_URL` and `MB_DEV_STACK=1`, which the dev overlay of `mb dev up`
+alone sets: a deployed stack may have a loopback address, behind a tunnel. Every other
+stack is held to the sender's startup checks.
+
+Proof: `services/app-actions_security_test.ts`, `access/page-catalog.test.ts`,
+`app_action_security_test.py` and `test_apps_try_security.py` (CLI),
+`app_action_lane_security_test.py` and `sync_dev_sender_security_test.py` (runner).
+
 ### The feeds an app gives back
 
 The feeds job calls the project's apps, each hour, with a credential, and loads what they
@@ -15327,7 +15399,8 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
   app's page or server, a service account or a script in a frame:
   `apps.paused` never holds one, since the web app hands it on to the app's page, a service
   account's refusal has none, and the web app takes it out of what a custom block or an HTML app
-  is told. A sign-in without a name stores the address as one, so a name holding `@` is said as
+  is told. An app's page gets one fixed sentence for any refused action, and the api's own,
+  with the name, is shown by the shell to the person alone. A sign-in without a name stores the address as one, so a name holding `@` is said as
   an administrator. The address and the reason are read
   only under the `pauses` route and `access_pause`, both Cerbos's `admin` actions, and from the
   audit log. That route also says which roles give each permission of an app, as Cerbos decides it
@@ -15341,7 +15414,8 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
   the direction of text.
 - **An app.** No token, no work, no people, no reads, no call for its feeds: the job asks again
   before each page and before the load. Without an answer from Postgres the token route signs
-  nothing.
+  nothing. No action on it either: the press, the release and `action_send_take` each ask by the
+  app's name, which its send holds, so a queued send ends before its grant is spent.
 - **A connection.** `action_send_take` refuses a queued send before it spends the grant, so a
   sender that is wrong or taken over gets no authorized send from it. `action_send_pause`, which
   the sender calls for a handler's further connections, can only end a send, and only for a name
@@ -15352,8 +15426,17 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
 
 Residual risks:
 
-- A token given just before the pause works at the app for the rest of its minute, and what the
-  app does with its own sessions is its own.
+- A token given just before the pause works at the app for the rest of its life, at most 60
+  seconds (`APP_TOKEN_SECONDS`), and for up to 30 more where the app allows that much clock
+  leeway. What the app does with its own sessions is its own.
+- A page open at the pause. The shell takes the frame away when a token or a read is refused
+  with `apps.paused`, and reads the menu before it answers `records`, `open` or `action`, for an
+  action again after the person confirms. So nothing of the project is read, opened or sent
+  through the shell after the pause. Calls that do not read the menu (`sent`, `can`, `title`,
+  `path`, `notice`, `unsaved`) are answered until the shell learns of it, `sent` with where the
+  person's own send stands. A page that makes no call which tells the shell can stay on screen
+  until the tab reads its menu again. It can talk to its own backend on Metrics Book's word for
+  at most one token's life, 60 seconds.
 - A send already on its way is not stopped. A handler's further connection that is paused in the
   moment between the sender's check and the take is still called by that one run.
 - A sender that is taken over holds the secrets of its connections and could call them without the
@@ -15366,7 +15449,7 @@ Residual risks:
 An administrator can change anyone's access, their own as well. A permission marked `sensitive`
 holds what they have no reason to see, so gaining one is never silent, and nobody gives one to
 themselves while another administrator could (`access-sensitive.ts` and `app-rights.ts` in
-`apps/api/src/services`, migration `0164_sensitive_permissions.sql`).
+`apps/api/src/services`, migration `0165_sensitive_permissions.sql`).
 
 - **Who decides.** Postgres, in the transaction of the change. `access_apply` compares what each person
   the change touches held and holds. A deferred trigger does the same for each other write to
@@ -15393,3 +15476,99 @@ Residual risks:
   `docs/decisions/apps.md`.
 
 Tests: `services/access-sensitive_security_test.ts` and `db/sensitive-migration.test.ts`.
+
+## Page layouts, 23 December 2026
+
+`layouts/<name>.yml` is a definition folder
+(`docs/specs/2026-12-18-page-layouts.md`). It adds no route, credential, role,
+network, fetch or query, and what it adds is this:
+
+- The jobs image copies `layouts/*.yml` and nothing else from the folder,
+  root-owned and read-only to the jobs user, as it does `pages/`. `mb build`
+  reads the files into the page catalog. The api and the browser read no layout
+  file.
+- The definition digest covers the files, and a sync review asks for an owner of
+  `layouts/` once a reviewed commit holds it. `mb init` names one in
+  `CODEOWNERS`. An open demo refuses a layout the sample does not have.
+- What reaches the page is names: of layouts, rows, columns and classes, held to
+  a short pattern by `mb check` and again by the api's catalog schema, and
+  written to the page as attributes. A layout places parts and cannot leave one
+  out, so it never decides what a reader may see, query or export. Each part
+  still checks its own permission.
+
+## The project's stylesheet, 23 December 2026
+
+A project ships CSS, `styles.css`, that the signed-in web app loads on the project's
+pages (`docs/specs/2026-12-18-page-layouts.md`, L3). It may colour, frame and space
+what a page holds. styles.css says how a part looks. The layout says where it stands
+and how wide it is. Whoever wants another shape draws the part. It adds no credential, role, table or query. Its one new
+address is `/brand/project.css`, an exact name in the public-paths list as every
+brand file is: public, `nosniff`, and under the brand files' own policy. It holds
+colours, sizes and class names, so a project's class names are public. The page's
+content security policy is unchanged.
+
+What it must not do, and what stops it:
+
+- **Load or read anything.** `mb check` refuses `url()`, `image-set()`, `@import`,
+  `@font-face`, every at-rule but `@media` for print and the core's widths, and every
+  attribute selector but the public hooks and four `aria-` states, so no rule can
+  fetch or test a value on the page.
+- **Say something to the browser the check did not read.** The parser
+  (`project/styles_css.py`) knows a small part of CSS and refuses the rest: a
+  backslash, a rule inside a rule, an unclosed block, quote or comment, and any
+  character outside plain ASCII in a rule. Properties and values are an allow list
+  (`styles_properties.yml`). A custom property of the project's own and a fallback in
+  `var()` are refused, since they carry a value past the check of the property that
+  reads it.
+- **Leave its layer and scope.** The build prints the served file from the parsed
+  rules, so the file's bytes never reach a browser. The api holds the file to the
+  SHA-256 in `brand.json` and does not start when they differ or one is missing.
+- **Reach the shell, the access pages or the core's own markup.** The scope starts at
+  the page and stops at each sealed element. The sign-in, consent and device pages do
+  not link the file and their policy does not name it, nor does the kit specimen load
+  it. Each project class is served under `own-`, so it matches no class of the core.
+- **Hide, move, cover, fade or fake a control or a warning.** The list holds no
+  property that does, `!important` is refused, no pseudo-element can be named, and
+  text is measured at 4.5:1 in light and dark. It holds no size and nothing that
+  arranges boxes, `margin: auto` included: two reviews found sheets of allowed sizes
+  and arrangements that hid a withheld line's words or a masked value. The build caps
+  the spacing and type of the filters, the actions and the saved views, and in and
+  round a table the spacing, the type and the corners; the words of a table's held
+  column wrap, outside every layer. Without the check, the filter
+  chips still stand on an unlayered floor (`pages/filter-chips.css`): they start at
+  the start of a bar never narrower than a chip, and a value keeps its room. A sealed
+  element gets values of its own for all that inherits and stands over what a
+  neighbour paints. A browser test sets every allowed property to its extremes, alone
+  and in pairs, on a real table and statement, and fails on a property with none.
+- **Take long to check.** More than 40 selectors or more than
+  60 declarations in a rule are refused before anything is measured.
+
+The page exports load the file too: the renderer's two allow lists
+(`page-export-path.ts`, `report_previews.py`) gain that one path, read only. The
+definition digest covers `styles.css`, a sync review asks for its owner once a
+reviewed commit holds it, and an open demo refuses one the sample does not have.
+
+What is left. `--mb-chip-ink` on `--mb-chip-ground` is measured by the check alone,
+since CSS measures no contrast. For other text the check compares what the rules of
+one selector set, in any state and at any width. It does not see that two different
+selectors, such as `.a p` and `.a > p`, or `.a p:not(:hover)`, find one element: the
+ink of one on the ground of the other is not measured. `.toned h1 { color:
+var(--mb-accent-ink); background: var(--mb-accent); }` beside `.whole h1 { color:
+var(--mb-accent); }` passes and draws a page's title green on green. A hostile
+stylesheet drawn in review with no check does it to the title and the tabs
+with `.toned, .summary-panel { background: var(--mb-accent); color: var(--mb-accent); }`
+and `.whole { color: var(--mb-surface); }`; the check refuses those two as written. A
+follow-up. A sealed element and a chip have an ink and a ground
+no such rule reaches. Much spacing round a table leaves it less width, so the core
+leaves out more of its columns, a masked one among them, and says how many of
+them it shows, as in a narrow window. The rest of a page
+has no floor: a file that skipped
+the check could still hide a figure or a button of the page. A person who controls the
+project's repository can make a page ugly or misleading in how it is laid out, as they
+can with its words, and review of that repository is for that.
+
+Tests: `styles_security_test.py`, `brand_image_security_test.py`,
+`definition_digest_security_test.py` and `sync_definitions_security_test.py` (CLI),
+`brand/brand_security_test.ts`, `services/sync-review_security_test.ts` and the
+anonymous route snapshot (api), `kit_preview_security_test.py` (runner) and
+`filter-chips_browser_security_test.ts` (web).

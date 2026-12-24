@@ -215,7 +215,9 @@ agent. It answers these, in writing, in the pull request:
   action may first POST to the one token address its connection declares under
   `auth` (`client_credentials`, `refresh_token` or `jwt` with `exchange`), through the
   same guard, once for a send. A handler makes no request: the same sender makes each
-  call it asks for, after checking it against the action's `uses`. Notification
+  call it asks for, after checking it against the action's `uses`. An action on a declared app's
+  operation goes the same way: one signed POST to the declared path at the app's
+  origin, for a person alone. Notification
   delivery binds only the core's fixed Resend and Slack operations. This is no
   general Python fetch exception.
   - Right: a CIMD document's fetch goes through the guarded fetcher, so a
@@ -248,6 +250,10 @@ agent. It answers these, in writing, in the pull request:
     dialled for each page, no redirect, no proxy, 5 MiB and 30 seconds a page, 5 minutes an
     app. The answer is data: checked against the declared columns, and never in a log, a
     step or an error.
+  - `mb apps try` sends a signed operation from a developer's machine to that
+    machine alone (`apps/cli/src/metrics_book/app_backends/try_operation.py`): POST
+    over http to a loopback address, no name looked up, no redirect, no proxy of
+    the environment, a bounded answer, signed with the local key only.
   - `mb apps verify` calls an app from the machine that runs the command, never from
     the stack. Its client (`apps/cli/src/metrics_book/app_backends/verify.py`) is for
     that alone: GET, and for each part under `provides` one OPTIONS preflight and

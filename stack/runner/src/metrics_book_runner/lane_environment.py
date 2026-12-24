@@ -118,6 +118,8 @@ SYNC = (
             "SYNC_STATE_URI",
             "SYNC_API_ORIGIN",
             "PUBLIC_BASE_URL",
+            # Where this deployment runs each app, whose operations an action sends to.
+            "APP_ORIGINS",
             "MB_SYNC_ENABLED",
             "SYNC_DEFINITION_DIGEST",
         ]

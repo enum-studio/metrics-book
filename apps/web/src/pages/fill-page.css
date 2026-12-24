@@ -43,6 +43,11 @@
     block-size: 100%;
   }
 
+  /* A class on the page makes the page a box of its own between the two. */
+  .page-sheet > div > [data-mb-page]:has(.fill-page) {
+    block-size: 100%;
+  }
+
   .fill-page {
     display: flex;
     flex-direction: column;

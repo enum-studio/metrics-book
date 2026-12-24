@@ -5016,7 +5016,7 @@
             ]
           },
           "waiting": {
-            "description": "The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app.",
+            "description": "The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -5127,7 +5127,7 @@
             "type": "array"
           },
           "waiting": {
-            "description": "The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app.",
+            "description": "The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -5195,7 +5195,7 @@
             ]
           },
           "waiting": {
-            "description": "The sends still pending that a pause ends as not sent. A connection's count holds its own and those of every handler action that may call it. 0 for an app.",
+            "description": "The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -8082,7 +8082,7 @@
     },
     "/api/v1/action-sends": {
       "get": {
-        "description": "What went to a service through an action on a connection or a handler, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives. `on` names the row by its entity and key where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), `unnamed` says which as `hidden`, `changed` or `unread`, and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. No value that was typed is in the answer. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page. Each call takes one token of the caller's query allowance, 60 a minute; over it the answer is 429 rate_limited with Retry-After.",
+        "description": "What went to a service through an action on a connection, a handler or an app, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives. `on` names the row by its entity and key where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), `unnamed` says which as `hidden`, `changed` or `unread`, and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. No value that was typed is in the answer. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page. Each call takes one token of the caller's query allowance, 60 a minute; over it the answer is 429 rate_limited with Retry-After.",
         "operationId": "list_action_sends",
         "parameters": [
           {
@@ -11149,7 +11149,7 @@
     },
     "/api/v1/admin/access/pauses": {
       "get": {
-        "description": "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. An app also says its owner and what people can do there: each permission of its file with the roles that the policies give it to now, each with how many people hold the role, or null where only some of them have the permission or there were too many to ask about each. can_change says whether the policies let you pause and resume. waiting counts the sends still pending that a pause ends as not sent: for a connection its own and those of every handler action that may call it, and 0 for an app. A connection also says the host its file points at and the labels of the actions that go through it.",
+        "description": "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. An app also says its owner and what people can do there: each permission of its file with the roles that the policies give it to now, each with how many people hold the role, or null where only some of them have the permission or there were too many to ask about each. can_change says whether the policies let you pause and resume. waiting counts the sends still pending that a pause ends as not sent: for an app those of the actions on it, and for a connection its own and those of every handler action that may call it. A connection also says the host its file points at and the labels of the actions that go through it.",
         "operationId": "list_access_pauses",
         "responses": {
           "200": {
@@ -11461,7 +11461,7 @@
         "tags": ["Administration"]
       },
       "put": {
-        "description": "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.",
+        "description": "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told, its feeds are not read, and an action on it is refused, with what waits to be sent to it ended as failed with the reason paused and nothing sent. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.",
         "operationId": "pause_access",
         "parameters": [
           {
@@ -51364,7 +51364,6 @@
                                   "minLength": 1,
                                   "type": "string"
                                 },
-                                "minItems": 1,
                                 "type": "array"
                               }
                             ]
@@ -51454,6 +51453,34 @@
                                 },
                                 "required": ["connections", "handler"],
                                 "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "app": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "object": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "operation": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "permission": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "app",
+                                  "operation",
+                                  "object",
+                                  "permission"
+                                ],
+                                "type": "object"
                               }
                             ]
                           }
@@ -51519,6 +51546,12 @@
                         },
                         "required": ["name", "label", "question"],
                         "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "class": {
+                      "items": {
+                        "type": "string"
                       },
                       "type": "array"
                     },
@@ -51866,7 +51899,6 @@
                       "type": "array"
                     },
                     "layout": {
-                      "const": "fill",
                       "type": "string"
                     },
                     "layout_definition": {
@@ -51893,20 +51925,101 @@
                                 "body": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "columns": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "class": {
+                                            "items": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                              "type": "string"
+                                            },
+                                            "maxItems": 3,
+                                            "type": "array"
+                                          },
+                                          "name": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "span": {
+                                            "maximum": 6,
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "sticky": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "span",
+                                          "sticky",
+                                          "class"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
                                     "scroll": {
                                       "enum": ["page", "block"],
                                       "type": "string"
+                                    },
+                                    "stack": {
+                                      "items": {
+                                        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                        "type": "string"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
+                                    "tiles": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "per_row": {
+                                          "maximum": 6,
+                                          "minimum": 2,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": ["per_row"],
+                                      "type": "object"
+                                    },
+                                    "top_band": {
+                                      "anyOf": [
+                                        {
+                                          "pattern": "^[0-9]{1,2}(\\.[0-9]{1,2})?rem$",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
-                                  "required": ["scroll"],
+                                  "required": [
+                                    "scroll",
+                                    "top_band",
+                                    "columns",
+                                    "stack",
+                                    "tiles"
+                                  ],
                                   "type": "object"
                                 },
-                                "parts": {
+                                "settings": {
                                   "additionalProperties": false,
                                   "properties": {
                                     "actions": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "counts": {
                                           "enum": ["shown", "hidden"],
                                           "type": "string"
@@ -51916,47 +52029,109 @@
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["labels", "counts"],
+                                      "required": ["labels", "counts", "class"],
                                       "type": "object"
                                     },
                                     "filters": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "name_when_stuck": {
                                           "type": "boolean"
                                         },
-                                        "order": {
-                                          "enum": ["period_first", "as_listed"],
-                                          "type": "string"
+                                        "period_first": {
+                                          "type": "boolean"
                                         }
                                       },
-                                      "required": ["order", "name_when_stuck"],
+                                      "required": [
+                                        "period_first",
+                                        "name_when_stuck",
+                                        "class"
+                                      ],
                                       "type": "object"
                                     },
                                     "freshness": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "size": {
                                           "enum": ["chip", "icon"],
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["size"],
+                                      "required": ["size", "class"],
                                       "type": "object"
                                     },
                                     "questions": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
+                                      "type": "object"
+                                    },
+                                    "sections": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "tabs": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "title": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "crumb": {
                                           "enum": ["above", "inline"],
                                           "type": "string"
@@ -51978,13 +52153,24 @@
                                         "size",
                                         "subtitle",
                                         "crumb",
-                                        "facts"
+                                        "facts",
+                                        "class"
                                       ],
                                       "type": "object"
                                     },
                                     "views": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     }
                                   },
@@ -51995,7 +52181,8 @@
                                     "views",
                                     "freshness",
                                     "actions",
-                                    "questions"
+                                    "questions",
+                                    "sections"
                                   ],
                                   "type": "object"
                                 },
@@ -52005,10 +52192,10 @@
                                     "properties": {
                                       "class": {
                                         "items": {
-                                          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+                                          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 3,
                                         "type": "array"
                                       },
                                       "end": {
@@ -52020,11 +52207,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "middle": {
@@ -52036,11 +52228,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "row": {
@@ -52060,11 +52257,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "sticky": {
@@ -52099,7 +52301,7 @@
                                 "body",
                                 "below",
                                 "top_bar",
-                                "parts"
+                                "settings"
                               ],
                               "type": "object"
                             },
@@ -52117,20 +52319,101 @@
                                 "body": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "columns": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "class": {
+                                            "items": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                              "type": "string"
+                                            },
+                                            "maxItems": 3,
+                                            "type": "array"
+                                          },
+                                          "name": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "span": {
+                                            "maximum": 6,
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "sticky": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "span",
+                                          "sticky",
+                                          "class"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
                                     "scroll": {
                                       "enum": ["page", "block"],
                                       "type": "string"
+                                    },
+                                    "stack": {
+                                      "items": {
+                                        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                        "type": "string"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
+                                    "tiles": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "per_row": {
+                                          "maximum": 6,
+                                          "minimum": 2,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": ["per_row"],
+                                      "type": "object"
+                                    },
+                                    "top_band": {
+                                      "anyOf": [
+                                        {
+                                          "pattern": "^[0-9]{1,2}(\\.[0-9]{1,2})?rem$",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
-                                  "required": ["scroll"],
+                                  "required": [
+                                    "scroll",
+                                    "top_band",
+                                    "columns",
+                                    "stack",
+                                    "tiles"
+                                  ],
                                   "type": "object"
                                 },
-                                "parts": {
+                                "settings": {
                                   "additionalProperties": false,
                                   "properties": {
                                     "actions": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "counts": {
                                           "enum": ["shown", "hidden"],
                                           "type": "string"
@@ -52140,47 +52423,109 @@
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["labels", "counts"],
+                                      "required": ["labels", "counts", "class"],
                                       "type": "object"
                                     },
                                     "filters": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "name_when_stuck": {
                                           "type": "boolean"
                                         },
-                                        "order": {
-                                          "enum": ["period_first", "as_listed"],
-                                          "type": "string"
+                                        "period_first": {
+                                          "type": "boolean"
                                         }
                                       },
-                                      "required": ["order", "name_when_stuck"],
+                                      "required": [
+                                        "period_first",
+                                        "name_when_stuck",
+                                        "class"
+                                      ],
                                       "type": "object"
                                     },
                                     "freshness": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "size": {
                                           "enum": ["chip", "icon"],
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["size"],
+                                      "required": ["size", "class"],
                                       "type": "object"
                                     },
                                     "questions": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
+                                      "type": "object"
+                                    },
+                                    "sections": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "tabs": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "title": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "crumb": {
                                           "enum": ["above", "inline"],
                                           "type": "string"
@@ -52202,13 +52547,24 @@
                                         "size",
                                         "subtitle",
                                         "crumb",
-                                        "facts"
+                                        "facts",
+                                        "class"
                                       ],
                                       "type": "object"
                                     },
                                     "views": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     }
                                   },
@@ -52219,7 +52575,8 @@
                                     "views",
                                     "freshness",
                                     "actions",
-                                    "questions"
+                                    "questions",
+                                    "sections"
                                   ],
                                   "type": "object"
                                 },
@@ -52229,10 +52586,10 @@
                                     "properties": {
                                       "class": {
                                         "items": {
-                                          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+                                          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 3,
                                         "type": "array"
                                       },
                                       "end": {
@@ -52244,11 +52601,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "middle": {
@@ -52260,11 +52622,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "row": {
@@ -52284,11 +52651,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "sticky": {
@@ -52323,7 +52695,7 @@
                                 "body",
                                 "below",
                                 "top_bar",
-                                "parts"
+                                "settings"
                               ],
                               "type": "object"
                             },
@@ -52341,20 +52713,101 @@
                                 "body": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "columns": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "class": {
+                                            "items": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                              "type": "string"
+                                            },
+                                            "maxItems": 3,
+                                            "type": "array"
+                                          },
+                                          "name": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "span": {
+                                            "maximum": 6,
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "sticky": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "span",
+                                          "sticky",
+                                          "class"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
                                     "scroll": {
                                       "enum": ["page", "block"],
                                       "type": "string"
+                                    },
+                                    "stack": {
+                                      "items": {
+                                        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                        "type": "string"
+                                      },
+                                      "maxItems": 3,
+                                      "type": "array"
+                                    },
+                                    "tiles": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "per_row": {
+                                          "maximum": 6,
+                                          "minimum": 2,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": ["per_row"],
+                                      "type": "object"
+                                    },
+                                    "top_band": {
+                                      "anyOf": [
+                                        {
+                                          "pattern": "^[0-9]{1,2}(\\.[0-9]{1,2})?rem$",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
-                                  "required": ["scroll"],
+                                  "required": [
+                                    "scroll",
+                                    "top_band",
+                                    "columns",
+                                    "stack",
+                                    "tiles"
+                                  ],
                                   "type": "object"
                                 },
-                                "parts": {
+                                "settings": {
                                   "additionalProperties": false,
                                   "properties": {
                                     "actions": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "counts": {
                                           "enum": ["shown", "hidden"],
                                           "type": "string"
@@ -52364,47 +52817,109 @@
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["labels", "counts"],
+                                      "required": ["labels", "counts", "class"],
                                       "type": "object"
                                     },
                                     "filters": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "name_when_stuck": {
                                           "type": "boolean"
                                         },
-                                        "order": {
-                                          "enum": ["period_first", "as_listed"],
-                                          "type": "string"
+                                        "period_first": {
+                                          "type": "boolean"
                                         }
                                       },
-                                      "required": ["order", "name_when_stuck"],
+                                      "required": [
+                                        "period_first",
+                                        "name_when_stuck",
+                                        "class"
+                                      ],
                                       "type": "object"
                                     },
                                     "freshness": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "size": {
                                           "enum": ["chip", "icon"],
                                           "type": "string"
                                         }
                                       },
-                                      "required": ["size"],
+                                      "required": ["size", "class"],
                                       "type": "object"
                                     },
                                     "questions": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
+                                      "type": "object"
+                                    },
+                                    "sections": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "tabs": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     },
                                     "title": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        },
                                         "crumb": {
                                           "enum": ["above", "inline"],
                                           "type": "string"
@@ -52426,13 +52941,24 @@
                                         "size",
                                         "subtitle",
                                         "crumb",
-                                        "facts"
+                                        "facts",
+                                        "class"
                                       ],
                                       "type": "object"
                                     },
                                     "views": {
                                       "additionalProperties": false,
-                                      "properties": {},
+                                      "properties": {
+                                        "class": {
+                                          "items": {
+                                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 3,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": ["class"],
                                       "type": "object"
                                     }
                                   },
@@ -52443,7 +52969,8 @@
                                     "views",
                                     "freshness",
                                     "actions",
-                                    "questions"
+                                    "questions",
+                                    "sections"
                                   ],
                                   "type": "object"
                                 },
@@ -52453,10 +52980,10 @@
                                     "properties": {
                                       "class": {
                                         "items": {
-                                          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+                                          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 3,
                                         "type": "array"
                                       },
                                       "end": {
@@ -52468,11 +52995,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "middle": {
@@ -52484,11 +53016,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "row": {
@@ -52508,11 +53045,16 @@
                                             "views",
                                             "freshness",
                                             "actions",
+                                            "actions.save",
+                                            "actions.usage",
+                                            "actions.alert",
+                                            "actions.export",
+                                            "actions.space",
                                             "questions"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 8,
+                                        "maxItems": 12,
                                         "type": "array"
                                       },
                                       "sticky": {
@@ -52547,7 +53089,7 @@
                                 "body",
                                 "below",
                                 "top_bar",
-                                "parts"
+                                "settings"
                               ],
                               "type": "object"
                             }
@@ -52991,8 +53533,27 @@
                             },
                             "type": "array"
                           },
+                          "class": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "hint": {
                             "type": "string"
+                          },
+                          "in": {
+                            "type": "string"
+                          },
+                          "tiles": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "per_row": {
+                                "type": "number"
+                              }
+                            },
+                            "required": ["per_row"],
+                            "type": "object"
                           },
                           "title": {
                             "type": "string"
@@ -61632,7 +62193,20 @@
                         "properties": {
                           "actions": {
                             "items": {
-                              "type": "string"
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["name", "label"],
+                              "type": "object"
                             },
                             "type": "array"
                           },
@@ -62365,6 +62939,19 @@
                     "sends_everyone": {
                       "const": true,
                       "type": "boolean"
+                    },
+                    "styles": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "digest": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["url", "digest"],
+                      "type": "object"
                     },
                     "team_names": {
                       "additionalProperties": {

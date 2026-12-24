@@ -117,6 +117,12 @@ it("admits the project font formats for read-only page rendering", () => {
   ).toBe(false);
 });
 
+it("admits the project's stylesheet for a printed page, read only", () => {
+  expect(exportReadPath("GET", "/brand/project.css", "sales", [])).toBe(true);
+  expect(exportReadPath("POST", "/brand/project.css", "sales", [])).toBe(false);
+  expect(exportReadPath("GET", "/brand/styles.css", "sales", [])).toBe(false);
+});
+
 it("admits the project's logo for a printed masthead, and no other brand image", () => {
   for (const name of [
     "logo.svg",

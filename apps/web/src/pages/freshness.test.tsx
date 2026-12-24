@@ -75,7 +75,7 @@ it("shows its age in words as a chip where the layout says so, but not when late
     openAt("/pages/sales/overview", (client) => {
       const layout = structuredClone(PAGE.layout_definition);
       for (const width of Object.values(layout.widths))
-        width.parts.freshness.size = "chip";
+        width.settings.freshness.size = "chip";
       client.setQueryData(pageQuery(PAGE.path).queryKey, {
         ...PAGE,
         layout_definition: layout,

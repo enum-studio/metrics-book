@@ -20,14 +20,27 @@ import { meQuery } from "../api/account";
 import { ownerOf } from "../api/kept-answers";
 import { onReader } from "../api/reader";
 import { refreshMenu } from "../api/stale-menu";
+import {
+  ActionSendStatus,
+  actionSendQuery,
+  sendState,
+} from "../pages/blocks/table/action-send";
+import { useSendWatch } from "../pages/blocks/table/send-watch";
 import { shellQuery } from "../pages/data";
+import { useActionConfirm } from "../reports/action-confirm";
 import { announce } from "../shell/command-menu";
 import { fullMoment, momentWords } from "../shell/dates";
 import { Sheet } from "../shell/shell";
 import { SideSheet } from "../shell/side-sheet";
 import { ErrorState, Loading } from "../shell/states";
 import { viewingQuery } from "../shell/viewing";
-import { drawableOrigin, openedApp, shellAddress } from "./address";
+import {
+  drawableOrigin,
+  localOrigin,
+  openedApp,
+  shellAddress,
+} from "./address";
+import type { AppSend } from "./calls";
 import type { ShellApp } from "./contract";
 import { AppFrame, Later, Unconfirmed } from "./frame";
 import { showAppTitle } from "./title";
@@ -211,6 +224,15 @@ function OpenApp({
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<"shown" | "asking" | "refused">("shown");
   const declared = `${app.version}\n${app.origin}`;
+  // The dialog and what it started live here, so a new frame drops neither.
+  // An app's page is not reviewed in this project's git, so each action asks.
+  const { confirm, dialog } = useActionConfirm(
+    app.actions.map((action) => ({ ...action, confirm: true })),
+    app.label,
+  );
+  const { watch, watched } = useSendWatch();
+  const [sent, setSent] = useState<AppSend>();
+  const [refused, setRefused] = useState<Refused>();
 
   // Another declaration, or other permissions: the frame is thrown away and
   // loaded again (its key), and the person is told, with what it cost them.
@@ -281,6 +303,14 @@ function OpenApp({
               onNotice={(text) => {
                 announce(`${app.label}: ${text}`);
               }}
+              confirm={confirm}
+              onSent={(send) => {
+                watch(send.id);
+                setSent(send);
+              }}
+              onRefused={(label, message) => {
+                setRefused({ label, message });
+              }}
               onPath={(next) => {
                 const { location } = router.history;
                 const written = location.pathname + location.search;
@@ -336,6 +366,26 @@ function OpenApp({
           )}
         </div>
       </div>
+      {dialog}
+      {watched}
+      {refused && (
+        <RefusedPanel
+          refused={refused}
+          close={() => {
+            setRefused(undefined);
+          }}
+        />
+      )}
+      {sent && (
+        <SentPanel
+          key={sent.id}
+          app={app}
+          sent={sent}
+          close={() => {
+            setSent(undefined);
+          }}
+        />
+      )}
       <LeaveGuard
         app={app}
         unsaved={unsaved}
@@ -344,6 +394,85 @@ function OpenApp({
         }}
       />
     </Sheet>
+  );
+}
+
+type Refused = { label: string; message: string };
+
+/** The api's own words on an action it refused, which the app is not told. */
+function RefusedPanel({
+  refused: { label, message },
+  close,
+}: {
+  refused: Refused;
+  close: () => void;
+}) {
+  return (
+    <SideSheet
+      label={label}
+      heading={
+        <h2 className="text-heading font-semibold break-words text-ink">
+          {label}
+        </h2>
+      }
+      opener={null}
+      onClose={close}
+      width="sm:max-w-md"
+      footer={
+        <button type="button" className="mb-button w-full" onClick={close}>
+          Close
+        </button>
+      }
+    >
+      <p role="alert" className="break-words text-ink">
+        <bdi>{message}</bdi>
+      </p>
+    </SideSheet>
+  );
+}
+
+/** What came of the send the person just confirmed. */
+function SentPanel({
+  app,
+  sent: { id, label, key },
+  close,
+}: {
+  app: Pick<ShellApp, "name" | "label" | "origin">;
+  sent: AppSend;
+  close: () => void;
+}) {
+  const send = useQuery(actionSendQuery(id));
+  const state = sendState(send.data, false);
+  // A send goes to public https addresses alone, so one to an app on this
+  // machine never arrives. Only a development stack has such an app.
+  const unreachable =
+    localOrigin(app.origin) && (state === "waiting" || state === "failed");
+  return (
+    <SideSheet
+      label={label}
+      heading={
+        <h2 className="text-heading font-semibold break-words text-ink">
+          {label}
+        </h2>
+      }
+      opener={null}
+      onClose={close}
+      width="sm:max-w-md"
+      footer={
+        <button type="button" className="mb-button w-full" onClick={close}>
+          Close
+        </button>
+      }
+    >
+      <ActionSendStatus sendId={id} confirms rows={[["For", key]]} />
+      {unreachable && (
+        <p className="mt-5 break-words text-ink-secondary">
+          {app.label} runs on this computer, where a send never arrives: Metrics
+          Book sends to public https addresses only. If you build the app, try
+          the operation with <code>mb apps try {app.name}</code>.
+        </p>
+      )}
+    </SideSheet>
   );
 }
 

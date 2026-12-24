@@ -432,7 +432,7 @@ export function accessManagementRoutes(
       },
       {
         response: pausesResult,
-        description: `${description} Every app and connection of the project's files, with who paused it, when and why, or null. An app also says its owner and what people can do there: each permission of its file with the roles that the policies give it to now, each with how many people hold the role, or null where only some of them have the permission or there were too many to ask about each. can_change says whether the policies let you pause and resume. waiting counts the sends still pending that a pause ends as not sent: for a connection its own and those of every handler action that may call it, and 0 for an app. A connection also says the host its file points at and the labels of the actions that go through it.`,
+        description: `${description} Every app and connection of the project's files, with who paused it, when and why, or null. An app also says its owner and what people can do there: each permission of its file with the roles that the policies give it to now, each with how many people hold the role, or null where only some of them have the permission or there were too many to ask about each. can_change says whether the policies let you pause and resume. waiting counts the sends still pending that a pause ends as not sent: for an app those of the actions on it, and for a connection its own and those of every handler action that may call it. A connection also says the host its file points at and the labels of the actions that go through it.`,
       },
     ),
   );
@@ -480,7 +480,7 @@ export function accessManagementRoutes(
           scope: ACCESS_WRITE_SCOPE,
           description: `${description} ${
             hold
-              ? "The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on."
+              ? "The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told, its feeds are not read, and an action on it is refused, with what waits to be sent to it ended as failed with the reason paused and nothing sent. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on."
               : "What a pause ended stays ended, and an app's open work is listed again."
           } One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.`,
           parameters: [

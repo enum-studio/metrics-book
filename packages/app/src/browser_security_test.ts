@@ -304,6 +304,9 @@ it("sends each call the shell answers in the words of the contract", async () =>
     open: done,
     records: { value: { records: [] } },
     read: { value: { read: "stock" } },
+    actions: { value: [{ name: "receive_order", label: "Receive order" }] },
+    action: { value: { id: "send-1", status: "pending" } },
+    sent: { value: { id: "send-1", action: "receive_order", status: "done" } },
   });
   await mb.title("Order 17");
   await mb.path("/orders/17");
@@ -317,6 +320,22 @@ it("sends each call the shell answers in the words of the contract", async () =>
   });
   await mb.read("stock", { keys: ["a"] });
   await mb.read("stock");
+  await expect(mb.actions()).resolves.toEqual([
+    { name: "receive_order", label: "Receive order" },
+  ]);
+  await expect(
+    mb.action("receive_order", {
+      key: "PO-1042",
+      fields: { comment: "All boxes" },
+    }),
+  ).resolves.toEqual({ id: "send-1", status: "pending" });
+  // A name among the values never takes the place of the action's.
+  await mb.action("receive_order", { key: "PO-1042", name: "other" } as never);
+  await expect(mb.sent("send-1")).resolves.toEqual({
+    id: "send-1",
+    action: "receive_order",
+    status: "done",
+  });
   expect(calls).toEqual([
     { call: "title", args: "Order 17" },
     { call: "path", args: "/orders/17" },
@@ -328,6 +347,17 @@ it("sends each call the shell answers in the words of the contract", async () =>
     { call: "records", args: { type: "product_note", keys: ["a", 2] } },
     { call: "read", args: { read: "stock", keys: ["a"] } },
     { call: "read", args: { read: "stock" } },
+    { call: "actions", args: undefined },
+    {
+      call: "action",
+      args: {
+        name: "receive_order",
+        key: "PO-1042",
+        fields: { comment: "All boxes" },
+      },
+    },
+    { call: "action", args: { name: "receive_order", key: "PO-1042" } },
+    { call: "sent", args: "send-1" },
   ]);
 });
 
@@ -335,8 +365,30 @@ it("has no call that Metrics Book does not answer yet", () => {
   const { mb } = opened();
   expect(Object.keys(mb).sort()).toEqual(
     [
-      ...["can", "fetch", "height", "notice", "on", "open", "path"],
-      ...["read", "ready", "records", "title", "token", "unsaved"],
+      ...[
+        "action",
+        "actions",
+        "can",
+        "fetch",
+        "height",
+        "notice",
+        "on",
+        "open",
+      ],
+      ...["path", "read", "ready", "records", "sent", "title", "token"],
+      "unsaved",
     ].sort(),
   );
+});
+
+it("answers a closed dialog with its own code", async () => {
+  const mb = connect({ stack: STACK });
+  answering(deliver(PORT), {
+    action: {
+      error: { code: "cancelled", message: "The person closed the dialog." },
+    },
+  });
+  await expect(
+    refusal(mb.action("receive_order", { key: "PO-1042" })),
+  ).resolves.toBe("cancelled");
 });

@@ -4,7 +4,6 @@ import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import { databaseRolesForUser } from "../access/database-access.js";
 import {
-  actionResource,
   type CatalogAction,
   type AlertMaxMessages,
   type CatalogAlertRule,
@@ -45,7 +44,7 @@ import {
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
 import { alertLink, linkTarget, resolveStored } from "./links.js";
 import type { Ui } from "./ui.js";
-import { authorizeInChunks } from "./visibility.js";
+import { authorizeInChunks, mayRunEach } from "./visibility.js";
 
 /**
  * The policy tags of these notifications that are masked for the reader now,
@@ -520,11 +519,10 @@ export function createNotifications(
                   target.explanation !== undefined &&
                   explainableTypes.has(target.records),
               );
-          const grants = await authorizeInChunks(
+          const grants = await mayRunEach(
             deps.authorizer,
             principal,
-            "run",
-            candidates.map(actionResource),
+            candidates,
           );
           const alerts = new Map(
             page

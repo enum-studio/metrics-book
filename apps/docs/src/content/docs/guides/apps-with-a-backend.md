@@ -489,6 +489,18 @@ METRICS_BOOK_URL=http://localhost:8787 APP_ORIGIN=http://purchasing.localhost:51
 
 Then open `http://localhost:8787`, sign in and choose the app in the sidebar.
 
+## Try an operation on your machine
+
+A press in the development stack never reaches an app on your machine: Metrics Book sends to public `https` addresses only. Send the operation yourself, signed as an action sends it:
+
+```bash
+mb apps try purchasing                      # lists the operations
+mb apps try purchasing receive_order --object PO-1042 \
+  --app purchasing=http://purchasing.localhost:5174 --json
+```
+
+It signs with `CONNECTION__PURCHASING__SIGNING_KEY` from the project's `.env.local`, which is gitignored. A person adds it, and starts the app with the same value as `METRICS_BOOK_SIGNING_KEY`; a refusal prints the command. It never uses a deployment's key, sends to this machine alone and refuses a deployed stack. `--expect refused` checks that the app refuses a wrong key, an old time and another operation, and answers a repeated send as the first. It says nothing about who may run the action: `mb actions test` does.
+
 ## Use your project's look
 
 Link `/brand/palette.css` and `/brand/look.css` from your Metrics Book, and use their `--mb-` names, as the starter's `style.css` does. Set `data-theme` on the page's root element to the theme you are told, and the class `dark` when it is dark. When the project changes its colours, the app follows. Its fonts load too: Metrics Book serves them to the origins of declared apps.

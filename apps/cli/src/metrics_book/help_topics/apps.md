@@ -97,8 +97,49 @@ the listed `records`; `mb.open` for the listed `links` that the person may see;
 live columns in a page's table and live figures in its tiles for `provides`, and
 views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
 `mb.unsaved` and `mb.notice`; and `feeds`, from the app to a dataset. The app's server can
-set `work`, which the web app lists and counts, and read its people. A person can pause
-the app ("Stop it at once" below). Not yet: `opens`, `operations` and `actions`.
+set `work`, which the web app lists and counts, and read its people. An action can call the
+app's `operations`, and the page may ask for the listed `actions` with `mb.action`. A person
+can pause the app ("Stop it at once" below). Not yet: `opens`.
+
+## A write that matters
+
+An app may write through its own API. For a write that spends money, cannot be undone or an
+auditor will ask about, declare an operation and an action on it. Metrics Book then asks the
+person, records it, and sends the app one signed request.
+
+```yaml
+# apps/purchasing.yml
+operations:
+  approve_order:
+    path: /metrics-book/operations/approve_order
+    object: purchase_order
+    permission: edit_orders     # has writes: true
+actions: [approve_order]
+```
+
+```yaml
+# actions/approve_order.yml
+label: Approve purchase order
+target: {app: purchasing, operation: approve_order}
+fields: [{name: comment, type: text, max: 500}]
+confirm: true
+```
+
+- **Who may run it** is who holds the operation's permission. The action takes no `roles:`.
+  Only a person runs it, never a service account.
+- **The key** is `CONNECTION__PURCHASING__SIGNING_KEY` in `secrets.yml`, used by `jobs`:
+  `whsec_` and then 24 to 64 random bytes in base64, another one in each environment. A person sets
+  its value with `mb secrets set`, and gives the app the same one.
+- **What the app gets** is a `POST` signed by the Standard Webhooks scheme, with `contract`,
+  `stack`, `origin`, `operation`, `permission`, `id`, `person` (`id`, and those of the listed
+  `attributes` they have), `key` and `fields`. There is no email in it.
+- **What the app does:** check it with `operations` of `@metrics-book/app/server`, decide
+  whether this person may touch this object, and handle each `id` once.
+- **What it answers:** 2xx is done and 4xx is a refusal. Anything else reads as unknown.
+- **Where it runs:** on public `https`. A press never reaches an app on
+  `http://<name>.localhost`. Try the operation there with `mb apps try`, below.
+
+`mb help actions` says what else such an action takes.
 
 ## Numbers in the app
 
@@ -397,8 +438,13 @@ in each app and which roles may, as the policies decide now: how many people hol
 
 While an app is paused it opens for nobody and its columns and views on our pages show
 nothing. Its server gets 409 `apps.paused` from the work, people and read routes, its work is
-not listed, counted or sent, and its feeds keep the last load. Nothing is deleted: open work
+not listed, counted or sent, and its feeds keep the last load. A press or a dry run of an
+action on the app is refused (`actions.paused`), and a send that waits ends as failed with the
+reason `paused`, with nothing sent. It ends when the sender or the api next reaches it, so
+until then it can still show as pending. Nothing is deleted: open work
 is listed again when the app is resumed. A message that was due meanwhile is not sent later.
+A page that was open loses its frame at its next token or `mb.read`, or its next call of
+`records`, `open` or `action`. Until then it can stay on screen and talk to its own server.
 A token given before the pause works for the rest of its minute, and what the app does in
 sessions of its own goes on. The metrics its service account may query as any account are not
 stopped: revoke its key for that.
@@ -418,6 +464,31 @@ stopped: revoke its key for that.
   Add `--url http://purchasing.localhost:5174` for the one on this machine. A pass
   shows that the app checks the signature. The audience and the time of a well signed
   token are proven by the app's own tests on `vectors.json`.
+
+### Try an operation on your machine
+
+`mb apps try purchasing` lists the operations. This sends one, signed as an action sends it,
+to the app running on your machine:
+
+```sh
+mb apps try purchasing receive_order --object PO-1042 \
+  --app purchasing=http://purchasing.localhost:5174 --json
+```
+
+- It signs with `CONNECTION__PURCHASING__SIGNING_KEY` from the project's `.env.local`, which
+  is gitignored, and never with a deployment's. A person adds it, and starts the app with the
+  same value as `METRICS_BOOK_SIGNING_KEY`. A refusal prints the command.
+- It sends to `localhost`, `127.0.0.1`, `[::1]` or a name under `.localhost`, which is never
+  looked up, follows no redirect and uses no proxy. A deployed stack is refused.
+- The person is invented, with the id `mb-apps-try`. Add values with `--field name=value`
+  and `--attribute name=a,b`.
+- `--expect done`, the default, fails unless the app answers 2xx. `--expect refused` sends a
+  wrong key, a time outside the five minutes and another operation, each to be answered 4xx,
+  then one good send twice with the same id, to be answered 2xx and the same both times.
+- It decides nothing about who may do it: `mb actions test` does.
+
+On a development stack the jobs worker starts no sender for actions, since it has no sender
+login. A press stays unsent, and the page says to use this command.
 
 Cerbos decides with three policies: `app` (`open`), `app_permission` (`hold`) and
 `app_service` (`set_work`, `list_people`, `read`). A project from before them

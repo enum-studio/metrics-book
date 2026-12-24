@@ -1056,7 +1056,12 @@ export function createActionService({
           ? await refuse(cause)
           : await undecided(new Undecided("submit", cause));
       }
-    if (target.entity_key !== undefined && !startsFromRow(action, declared))
+    // The key of an app's object is no row, and changes nothing that is said here.
+    if (
+      target.entity_key !== undefined &&
+      !("app" in action.target) &&
+      !startsFromRow(action, declared)
+    )
       throw await refuse(limitsTarget(action, "entity_key", false));
     const most = await decision
       .mayAtMost(asked, ran.datasets, {

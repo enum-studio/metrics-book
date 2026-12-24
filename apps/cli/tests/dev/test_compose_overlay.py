@@ -292,6 +292,9 @@ def test_the_overlay_changes_only_environment_access_bind_and_private_backups(
                 "file:///data/kit-preview"
             )
             assert "KIT_PREVIEW_URI" not in plain[name].get("environment", {})
+            # The mark the runner asks for before it starts with no sender.
+            assert service["environment"]["MB_DEV_STACK"] == "1"
+            assert "MB_DEV_STACK" not in plain[name].get("environment", {})
         if name in {"jobs", "restore"}:
             for mounts in (dev["volumes"], base["volumes"]):
                 mounts[:] = [m for m in mounts if m["target"] != "/data/backups"]

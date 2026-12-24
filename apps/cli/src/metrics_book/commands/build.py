@@ -32,6 +32,8 @@ executor: Executor = SubprocessExecutor()
     (
         *DEV_CODES,
         *codes.BRAND,
+        *codes.STYLES,
+        *codes.LAYOUTS,
         codes.ANONYMOUS_ROLE_NOT_VIEWER,
         codes.ANONYMOUS_NEEDS_SAMPLE_DATA,
         codes.ANONYMOUS_PAID_KEY,

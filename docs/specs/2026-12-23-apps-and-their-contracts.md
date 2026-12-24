@@ -289,7 +289,9 @@ service account or a script in a frame.
   `paused: {by, at}`: the entry stays with the word Paused, and its place says who paused it and
   when, with no frame. That place asks each minute whether the app was resumed. Its service account is refused at the work, people and read routes, its work
   is neither listed, counted nor mailed, and the feeds job does not call it and keeps the last
-  good load. Nothing is deleted.
+  good load. An action on it takes no new press, dry run or release (`actions.paused`, which
+  names the app by its label), and a send already queued for it ends as not sent with the
+  reason `paused`, as for a connection. Nothing is deleted.
 - **A paused connection** takes no new press, dry run or release (`actions.paused`), also where
   it is only one of several a handler may call. A send already queued ends as not sent with the
   reason `paused` when the database is asked to hand it over, so a sender that does not look
@@ -407,30 +409,36 @@ confirm: true
   order, with the attributes it is given. This is its own path through the api and the
   database, chosen by the `app` target. An action with any other target
   keeps its `entity` and row check, or says why it has none
-  ([what an action can do](2026-12-23-what-an-action-can-do.md), C1). One with an app target may
-  not have `reads:`.
+  ([what an action can do](2026-12-23-what-an-action-can-do.md), C1). One with an app target
+  has no `entity`, `reads:`, `uses:`, handler or `decide_on.row`. The object's key is always asked for.
 - **The permission is the operation's own,** named in the app's file. The action has no
   `roles:`, so a second action cannot open the same operation to more people. Cerbos is
-  asked `app_permission: hold` where it is asked `run` for another action. `decide_on` with
+  asked `app_permission: hold` where it is asked `run` for another action, in every place
+  that decides or lists one, so a policy that lets everyone `run` opens none. `decide_on` with
   typed fields and a `policy:` then work as for any action, so "approve up to 1,000" is a
   rule here too.
-- **Only a person runs one.** A service account is refused.
+- **Only a person runs one.** The api refuses a service account in code, a dry run too,
+  whatever the policies say, and the sender refuses such a send again.
 - **Checked twice.** At the click, through Cerbos. Again when the send is taken:
   the
-  database refuses it if the person is suspended, no longer holds the roles they
-  asked with, or has other attributes than those in the request. The check of roles
-  arrives with a change now in review; step 7 adds the attributes. A send that waits longer than ten minutes expires.
+  database refuses it if the person is suspended, or no longer holds a role or an
+  assigned value they asked with. The send also names a digest of what git declares of the
+  operation: app, name, path, permission, contract, origin and attributes, and the
+  permission's roles, `writes` and `sensitive`. When a deployment
+  has changed one of them, nothing is sent. A send that waits longer than ten minutes expires.
 - **The request is signed** by the Standard Webhooks scheme, which connections
   support today, with `CONNECTION__PURCHASING__SIGNING_KEY`. Each environment has
   its own key. The signed body carries the contract version, our address, the app's
-  origin, the operation, its permission, the send's id, the person's id, email and attributes, the
-  object's key and the fields. The SDK checks every one, so a request taken from one
+  origin, the operation, its permission, the send's id, the person's id, the
+  object's key, the fields, and the assigned values the app's file lists. It carries no
+  email: the id says who it is, and the app has the address from the token of D3. The SDK checks every one, so a request taken from one
   operation or environment is refused at another.
 - **A repeat changes nothing.** The SDK takes a store for the ids it has handled and
   writes the id in the same transaction as the change. A repeat gets the first
   answer back. The starter shows it on Postgres.
-- The app's screen, a table row, `mb actions run` and an assistant (D14) all use
-  the same action.
+- The app's screen, `mb actions run` and an assistant (D14) all use the same
+  action. A table row, a page block and an HTML app do not offer one yet: `mb check`
+  refuses a block or a report that lists it (`pages.app_action`).
 
 A deployed backend must be reachable over public `https`: the sender refuses
 private addresses, and that rule stays.
@@ -900,7 +908,7 @@ history reaches an assistant as governed metrics through its feed.
 |---|---|
 | `mb apps new purchasing` | writes `apps/purchasing.yml` with every key explained; `--starter DIR` also writes a working backend and page to a folder of their own |
 | `mb apps list`, `mb apps show purchasing` | who can do what, in words, and what the app reads, feeds and accepts |
-| `mb apps try purchasing` | on a developer's machine: signed operations, the same one twice, a feed page by page, every test vector, with throwaway keys |
+| `mb apps try purchasing` | on a developer's machine: lists the operations, and sends one to the app on this machine, signed with the development stack's local key; `--expect refused` sends what the app must refuse and the same one twice. Not built: a feed page by page and the test vectors |
 | `mb apps verify purchasing` | on a deployed app, changing nothing and holding no secret: the manifest against git, `frame-ancestors`, and that it refuses no token, a token with another key and a feed without a credential. It sends an unsigned request to an operation name no app may declare, so a backend that forgot the check is found and nothing is written |
 | `mb apps preview purchasing` | pictures at four sizes, light and dark, on a development stack |
 | `mb apps feed purchasing` | writes the models and dataset of each feed |

@@ -9,8 +9,10 @@ import { pastArrival } from "../reports/calls";
 import { Loading } from "../shell/states";
 import { shownTheme, useShownTheme } from "../shell/theme";
 import { openBridge, type Bridge } from "./bridge";
-import { appCalls } from "./calls";
+import type { Confirm } from "../reports/calls";
+import { answeredFor, appCalls, type AppSend } from "./calls";
 import type { ShellApp } from "./contract";
+import { appGate } from "./gate";
 import { framesBlocked, reloadOnce } from "./policy";
 import { tokenCall, type TokenFailure } from "./token";
 
@@ -128,6 +130,12 @@ export type FrameEvents = {
   /** The api says the person holds something else than the screen was told. */
   onPermissions: () => void;
   onFailure: (failure: TokenFailure) => void;
+  /** The shell's own dialog, which every action of an app asks in. */
+  confirm: Confirm;
+  /** The app queued a send. */
+  onSent: (send: AppSend) => void;
+  /** The api refused an action of the app's, in words for the person. */
+  onRefused: (label: string, message: string) => void;
 };
 
 /** What one frame's port answers, as whoever opens the frame builds it. */
@@ -270,6 +278,12 @@ export function AppFrame({
   const channel = useBridgedFrame(app, (send) => {
     let held: readonly string[] = app.permissions;
     const tell = () => latest.current.events;
+    // Paused or gone: nothing more is answered, and the menu is read again,
+    // which takes the frame away and says why.
+    const gate = appGate(app.name, answeredFor(person), () => {
+      channel.bridge.current?.close();
+      tell().onFailure("changed");
+    });
     return {
       // Another document: what the one before it said of itself is gone.
       onDocument: () => {
@@ -289,6 +303,7 @@ export function AppFrame({
       calls: appCalls({
         app,
         person,
+        gate,
         permissions: () => held,
         arrived: pastArrival(),
         onOpen: (page) => {
@@ -307,6 +322,13 @@ export function AppFrame({
         onNotice: (text) => {
           tell().onNotice(text);
         },
+        confirm: (save, signal) => tell().confirm(save, signal),
+        onSent: (sent) => {
+          tell().onSent(sent);
+        },
+        onRefused: (label, message) => {
+          tell().onRefused(label, message);
+        },
         token: tokenCall({
           name: app.name,
           person,
@@ -324,7 +346,8 @@ export function AppFrame({
             tell().onPermissions();
           },
           onFailure: (failure) => {
-            tell().onFailure(failure);
+            if (failure === "paused") gate.stop("paused");
+            else tell().onFailure(failure);
           },
         }),
       }),

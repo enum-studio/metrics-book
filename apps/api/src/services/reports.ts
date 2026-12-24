@@ -7,7 +7,7 @@ import type {
   AccessResource,
   AttributeValue,
 } from "../access/authorize.js";
-import { actionResource, type CatalogAction } from "../access/page-catalog.js";
+import { type CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { technicalOwnerFor } from "./metric-facts.js";
 import {
@@ -25,6 +25,7 @@ import {
   offeredActions,
   queryableEntities,
   visibleDatasets,
+  mayRunEach,
 } from "./visibility.js";
 import type { ReadPool } from "./catalog.js";
 import { linked, type LinkTarget } from "./links.js";
@@ -205,12 +206,7 @@ export function createReportService({
       project?.declared.filter(({ name }) => names.has(name)) ?? [];
     if (project === undefined || wanted.length === 0) return [];
     const [decisions, queryable, memberships] = await Promise.all([
-      authorizeInChunks(
-        authorizer,
-        principal,
-        "run",
-        wanted.map(actionResource),
-      ),
+      mayRunEach(authorizer, principal, wanted),
       visibleDatasets(authorizer, catalog, principal, "query"),
       Promise.all(
         [...new Set(wanted.flatMap(({ entity }) => entity ?? []))].map(

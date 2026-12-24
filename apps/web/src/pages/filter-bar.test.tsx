@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { brandQuery } from "../shell/brand";
 import {
   optionsQuery,
@@ -313,7 +313,7 @@ it("opens on a dimension's default, clears it to a link that stays clear, and re
   // The last of the filters' own controls; the page's actions follow it.
   expect(
     [...bar().querySelectorAll("button")]
-      .filter((each) => each.closest(".filter-actions") === null)
+      .filter((each) => each.closest("[data-strip-end]") === null)
       .at(-1),
   ).toBe(button("Reset filters"));
   await act(async () => {
@@ -513,4 +513,59 @@ it("draws a filter value that has a description as something to hover, and one w
   expect(boxes[1]?.getAttribute("aria-description")).toBeNull();
   expect(rows[0]?.getAttribute("title")).toBeNull();
   expect(rows[1]?.getAttribute("title")).toBe("SE");
+});
+
+/** A phone's window; jsdom has no modal dialog, so it opens as a plain one. */
+async function openOnPhone() {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: 375 < Number(/width < (\d+)px/u.exec(query)?.[1]),
+  }));
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      exports: ["pdf", "present"],
+    });
+  });
+}
+
+it("keeps a phone's buttons in one box at the strip's end, and opens them in a sheet", async () => {
+  await openOnPhone();
+  const end = bar().querySelector("[data-strip-end]");
+  const exporter = end?.querySelector(".filter-actions [data-export-menu]");
+  expect(exporter).toBeTruthy();
+  const more = end?.querySelector<HTMLButtonElement>("[data-strip-more]");
+  const sheet = end?.querySelector("dialog");
+  expect(more?.getAttribute("aria-label")).toBe("More actions");
+  expect(sheet?.open).toBe(false);
+  act(() => {
+    more?.click();
+  });
+  expect(sheet?.open).toBe(true);
+  // The same buttons, not drawn again.
+  expect(sheet?.querySelector("[data-export-menu]")).toBe(exporter);
+  act(() => {
+    sheet?.querySelector<HTMLButtonElement>("[aria-label='Close']")?.click();
+  });
+  expect(sheet?.open).toBe(false);
+  expect(document.activeElement).toBe(more);
+});
+
+it("draws the same boxes around the buttons on a wide window, shut", async () => {
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      exports: ["pdf"],
+    });
+  });
+  // One tree at every width, so a window that crosses 640 loses nothing.
+  expect(bar().querySelector("[data-strip-menu] .filter-actions")).toBeTruthy();
+  expect(bar().querySelector("dialog")?.open).toBe(false);
 });

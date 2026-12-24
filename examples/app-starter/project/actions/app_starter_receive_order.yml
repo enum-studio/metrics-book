@@ -1,0 +1,5 @@
+# What a person can confirm on an order of App starter. mb help actions explains
+# every key. It has no roles: who holds the operation's permission may run it, as
+# apps/app_starter.yml names it.
+label: Receive order
+target: { app: app_starter, operation: receive_order }

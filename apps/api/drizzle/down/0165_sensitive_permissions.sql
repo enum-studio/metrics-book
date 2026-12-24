@@ -1,4 +1,4 @@
--- Reverses 0164. The older api tells nobody who gains a sensitive permission and lets an
+-- Reverses 0165. The older api tells nobody who gains a sensitive permission and lets an
 -- administrator give one to themselves: this stops while the project declares one that a
 -- role gives. What people hold stays with their roles, and the audit keeps every gain.
 -- Held to the end, so no reading lands between the check and the drop.

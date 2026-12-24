@@ -24,6 +24,7 @@ import certifi
 import h11
 
 from metrics_book.project.action_result import MAX_ANSWER_BYTES
+from metrics_book.project.app_operations import AppOperation, load_app_operation
 from metrics_book.project.connection_operations import (
     ConnectionOperation,
     load_connection_operation,
@@ -329,7 +330,12 @@ class SyncSender:
         origin: str,
     ) -> None:
         if isinstance(descriptor, ConnectionOperation):
-            declared = load_connection_operation(
+            load = (
+                load_app_operation
+                if isinstance(descriptor, AppOperation)
+                else load_connection_operation
+            )
+            declared = load(
                 descriptor.root, descriptor.connection, descriptor.operation
             )
             admitted = descriptor == declared and origin == declared.origin

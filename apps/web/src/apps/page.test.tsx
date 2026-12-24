@@ -120,6 +120,14 @@ function greet() {
   return {
     message,
     heard,
+    /** A call that nothing need answer. */
+    send: (call: string, args?: unknown) => {
+      id += 1;
+      const mine = id;
+      return change(() => {
+        given.postMessage({ id: mine, call, args });
+      });
+    },
     ask: async (call: string, args?: unknown) => {
       id += 1;
       const mine = id;
@@ -616,6 +624,9 @@ it("says it is loading after a moment and that the app is silent after ten secon
         onToken={heard}
         onPermissions={heard}
         onFailure={heard}
+        confirm={() => Promise.resolve(false)}
+        onSent={heard}
+        onRefused={heard}
       />,
     );
   });
@@ -647,4 +658,152 @@ it("says it is loading after a moment and that the app is silent after ten secon
   });
   wait(300);
   expect(place.textContent).toBe("Loading Purchasing");
+});
+
+const USES: Partial<ShellApp> = {
+  records: ["product_note"],
+  actions: [{ name: "receive_order", label: "Receive order" }],
+};
+const ME = {
+  kind: "person",
+  id: "viewer",
+  name: "Viewer",
+  email: "viewer@example.test",
+  may_admin: false,
+  access_version: "v1",
+  theme: "light",
+};
+const receive = { name: "receive_order", key: "PO-1" };
+
+/** The frame open while the app is not paused; the menu the tab holds stays so. */
+async function openThenPause() {
+  await openAt("/apps/purchasing/orders", (client) => {
+    client.setQueryData(shellQuery.queryKey, shellWith(USES));
+  });
+  const state = { paused: false };
+  const got = vi.spyOn(api, "GET").mockImplementation(((path: string) =>
+    Promise.resolve({
+      data:
+        path === "/api/v1/shell"
+          ? shellWith(
+              state.paused ? { ...USES, version: "v2", paused: PAUSED } : USES,
+            )
+          : path === "/api/v1/me"
+            ? ME
+            : null,
+      response: new Response(null, {
+        headers: { "x-answered-for": "person:viewer:v1" },
+      }),
+    })) as never);
+  const asked = () => (got.mock.calls as unknown[][]).map(([path]) => path);
+  return { state, asked, first: frame(), app: greet() };
+}
+
+const isPaused = () =>
+  shows(() => {
+    expect(heading()).toBe("Purchasing is paused");
+    expect(frame()).toBeNull();
+  });
+const press = (isActive: boolean) => {
+  Object.defineProperty(navigator, "userActivation", {
+    configurable: true,
+    value: { isActive },
+  });
+};
+/** Lets the press lapse, which opens the gate for the next action. */
+const release = async () => {
+  press(false);
+  await act(
+    () =>
+      new Promise<void>((done) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            done();
+          });
+        });
+      }),
+  );
+};
+const dialog = () =>
+  document.querySelector("dialog[aria-label='Receive order']");
+
+it("takes the frame away and answers nothing more when a token is refused for the pause", async () => {
+  const { state, first, app } = await openThenPause();
+  vi.spyOn(api, "POST")
+    .mockResolvedValueOnce({
+      data: { token: "t", expires_at: 1, permissions: ["see_orders"] },
+      response: new Response(),
+    })
+    .mockRejectedValue(
+      new ApiError(409, "apps.paused", "Purchasing is paused."),
+    );
+  expect(await app.ask("token")).toMatchObject({ ok: true });
+  state.paused = true;
+  await app.send("token");
+  await isPaused();
+  expect(first?.isConnected).toBe(false);
+  await app.send("can", "see_orders");
+  expect(app.heard.filter((each) => "id" in each)).toHaveLength(1);
+});
+
+it.each([
+  ["records", { type: "product_note", keys: ["A-1"] }],
+  ["action", receive],
+])(
+  "reads the menu before %s of a page that never asks for a token",
+  async (call, args) => {
+    const { state, asked, app } = await openThenPause();
+    const post = vi.spyOn(api, "POST");
+    state.paused = true;
+    press(true);
+    await app.send(call, args);
+    await isPaused();
+    expect(dialog()).toBeNull();
+    expect(asked()).not.toContain("/api/v1/records/{type}");
+    // No token either: each one writes an audit row.
+    expect(post).not.toHaveBeenCalled();
+    expect(app.heard.filter((each) => "id" in each)).toEqual([]);
+    await release();
+  },
+);
+
+it("sends nothing when the app is paused between the dialog and Confirm", async () => {
+  const { state, app } = await openThenPause();
+  const post = vi.spyOn(api, "POST");
+  press(true);
+  await app.send("action", receive);
+  const confirm = () =>
+    dialog()?.querySelector<HTMLButtonElement>("button.primary");
+  await shows(() => {
+    expect(confirm()?.disabled).toBe(false);
+  });
+  state.paused = true;
+  await change(() => {
+    confirm()?.click();
+  });
+  await isPaused();
+  expect(post).not.toHaveBeenCalled();
+  await release();
+});
+
+it("closes an open dialog, and sends nothing, when the pause is learnt meanwhile", async () => {
+  const { state, app } = await openThenPause();
+  const post = vi
+    .spyOn(api, "POST")
+    .mockRejectedValue(
+      new ApiError(409, "apps.paused", "Purchasing is paused."),
+    );
+  press(true);
+  await app.send("action", receive);
+  await shows(() => {
+    expect(dialog()).not.toBeNull();
+  });
+  state.paused = true;
+  await app.send("token");
+  await isPaused();
+  expect(dialog()).toBeNull();
+  expect((post.mock.calls as unknown[][]).map(([path]) => path)).toEqual([
+    "/api/v1/apps/{name}/token",
+  ]);
+  await release();
 });

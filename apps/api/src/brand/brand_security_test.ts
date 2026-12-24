@@ -1,6 +1,7 @@
 import { cerbosUrl } from "../../test/database.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
+import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
@@ -290,6 +291,56 @@ describe("loading the brand at start", () => {
       brandJson({ paths: { mark: "https://evil.example/x.svg" } }),
     );
     expect(() => loadBrand(outside)).toThrow(/paths\.mark/);
+  });
+});
+
+describe("the project's stylesheet", () => {
+  const CSS =
+    "@layer project { @scope ([data-mb-page]) to ([data-mb-sealed]) {} }\n";
+  const digest = createHash("sha256").update(CSS).digest("hex");
+  const styles = {
+    url: `/brand/project.css?v=${digest.slice(0, 16)}`,
+    digest,
+  };
+
+  it("is served as the build wrote it, and named by the shell's answer", async () => {
+    const brand = loadBrand(
+      bakedProject({ "project.css": CSS }, brandJson({ styles })),
+    );
+    expect(brand.styles).toEqual(styles);
+    const branded = createApp({ pool, gitSha: "styles", logger, auth, brand });
+    const response = await branded.request(styles.url);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(CSS);
+    expect(response.headers.get("content-type")).toBe(
+      "text/css; charset=utf-8",
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("etag")).toBe(`"${digest}"`);
+    // The file as it was written is never a path of the api.
+    expect((await branded.request("/brand/styles.css")).status).toBe(404);
+  });
+
+  it("stops the start when it is not the copy the build checked", () => {
+    for (const [files, given] of [
+      [{ "project.css": `${CSS} body { display: none }` }, { styles }],
+      [{ "project.css": CSS }, {}],
+      [{}, { styles }],
+      [{ "project.css": CSS }, { styles: { ...styles, digest: "0" } }],
+      [
+        { "project.css": CSS },
+        { styles: { ...styles, url: "https://outside.example/x.css" } },
+      ],
+    ] as const)
+      expect(() => loadBrand(bakedProject(files, brandJson(given)))).toThrow(
+        "styles",
+      );
+  });
+
+  it("is absent when the project has none", () => {
+    const brand = loadBrand(bakedProject({}, brandJson({})));
+    expect(brand.styles).toBeNull();
+    expect(brand.files.has("project.css")).toBe(false);
   });
 });
 

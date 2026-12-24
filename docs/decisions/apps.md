@@ -179,11 +179,14 @@ accepts is checked and not run.
   - Stops being right when a project has so many people that most lines read "some of them".
 - **`can_change` is Cerbos's answer, for the buttons alone.** Each change is decided again.
 - **The api counts what waits for a handler.** Which actions may call a connection stands in
-  the deployed files, not in the send, so the api names them to `action_send_waiting`.
+  the deployed files, not in the send, so the api names them to `action_send_waiting`. A send
+  to an app stands under the app's name, so the same function counts it.
 - **It is asked at each use and kept nowhere,** so it holds from the next request on. A token
   given before lives out its minute. Without an answer from Postgres nothing is signed.
 - **The frame's address stays in the page's policy.** The web app decides to show the pause, and
-  a frame without a token shows nothing of ours.
+  a frame without a token shows nothing of ours. An open page is told by nobody, so the shell
+  reads the menu before it answers `records`, `open` or `action`. It asks for no token there,
+  as each one writes an audit row.
 - **Its service account keeps its other rights.** A pause stops the app's own routes. The metrics
   it may query as any service account are stopped by revoking its key.
 - **`mb connections test`, `mb actions can` and `mb apps verify` still run.** A person runs them
@@ -217,15 +220,20 @@ accepts is checked and not run.
   option of its own.
 - **A rollback stops while a permission is guarded.** The older version would let it pass unseen.
 
+## Telling people about work
+
+`app_work_tell` tells at most 1,000 people in one statement, under the api's limit of
+5 seconds. That took about 2.2 seconds on a server under load, so 2,000 would not fit: a
+higher cap needs the telling split into several statements.
+
 ## Left for a later step
 
-`mb apps try` and `preview`, and an app that trades the token for a session of its own.
+`mb apps preview`, and an app that trades the token for a session of its own.
 `@metrics-book/app` is not on npm until a maintainer publishes it once and sets
 `NPM_PUBLISH_APP` ([release](release.md)).
 
-An operation's signing key, `CONNECTION__<APP>__SIGNING_KEY`, is not asked for yet.
-`secrets.yml` takes a `CONNECTION__` name only from a connection, so asking for it
-now would be a refusal with no way out.
+An operation's signing key, `CONNECTION__<APP>__SIGNING_KEY`, is asked for once an action
+targets the app. An operation that no action uses needs none.
 
 ## When this stops being right
 

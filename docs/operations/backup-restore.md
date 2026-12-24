@@ -475,7 +475,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 DO $$ BEGIN
-  -- Migration 0164 creates the tables and their access_owner functions together.
+  -- Migration 0165 creates the tables and their access_owner functions together.
   IF pg_catalog.to_regclass('public.sensitive_role') IS NOT NULL THEN
     SET LOCAL ROLE access_owner;
     REVOKE ALL ON FUNCTION public.access_apply_change(text,text,text,text,uuid,jsonb),

@@ -1,3 +1,4 @@
+import { classNames } from "./layout/classes";
 import {
   useEffect,
   useMemo,
@@ -201,7 +202,13 @@ function Presentation({
       ref={frame}
       tabIndex={-1}
       data-present
-      className="fixed inset-0 z-50 flex flex-col overflow-auto bg-surface p-6 text-ink"
+      data-mb-page=""
+      className={[
+        "fixed inset-0 z-50 flex flex-col overflow-auto bg-surface p-6 text-ink",
+        classNames(page.class),
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
       <div className="min-h-0 flex-1 overflow-auto">
         <Presenting value={true}>
@@ -215,6 +222,7 @@ function Presentation({
         </Presenting>
       </div>
       <nav
+        data-mb-sealed=""
         aria-label="Presentation controls"
         className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"
       >

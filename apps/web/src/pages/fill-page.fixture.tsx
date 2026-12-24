@@ -33,8 +33,8 @@ import { FILL_LAYOUT, STANDARD_LAYOUT } from "./test-layouts";
  * block on an ordinary page, `tabs` a family, `needed` one that waits for a
  * filter, `bare` one with nothing to filter, `long` one with a long title and
  * an alert to set, `entity` one for a product, `gone` one whose block the
- * reader may not see, `word` one with a single long word for a title, and
- * `refused` one whose block cannot be drawn. `head` is an ordinary page for a
+ * reader may not see, `classed` one with a class of its own, `word` one with a
+ * single long word for a title, and `refused` one whose block cannot be drawn. `head` is an ordinary page for a
  * product with tabs and a header. `?views=` gives the reader that many saved
  * views, and `?set=` changes a filter and `?facts=` adds the header. fill-page-browser.test.ts
  * serves it.
@@ -102,6 +102,7 @@ const PAGE: Page = {
   layout_definition:
     CASE === "box" || CASE === "head" ? STANDARD_LAYOUT : FILL_LAYOUT,
   ...(CASE === "box" || CASE === "head" ? {} : { layout: "fill" }),
+  ...(CASE === "classed" && { class: ["wide-page"] }),
   ...((CASE === "head" || ASKED.has("facts")) && {
     header: {
       dataset: "shop",

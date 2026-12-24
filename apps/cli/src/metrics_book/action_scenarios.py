@@ -23,6 +23,8 @@ from metrics_book.project.action_policies import FOLDER, refusal_proves, values_
 from metrics_book.project.action_questions import (
     SAFE_INTEGER,
     for_everyone,
+    roles_that_run,
+    runs_by_permission,
     unit_columns,
 )
 from metrics_book.project.action_tests import (
@@ -100,7 +102,12 @@ class _Project:
         )
         self.datasets = {str(each["name"]): each for each in dataset_catalog(root)}
         self.people = read_people(root)
-        self.roles = named_roles(root)
+        self.roles = named_roles(root) | {
+            role
+            for app in catalog.get("apps", ())
+            for permission in app["permissions"].values()
+            for role in permission["roles"]
+        }
         self.assigned = (
             policy_attributes(root)
             | {
@@ -632,11 +639,24 @@ def _unwritten(
 
     # `everyone` asks no role, and the core refuses its service accounts itself.
     if not for_everyone(action):
+        opening = roles_that_run(action)
+        where, decides = f"roles: in {file}", SHARED_POLICY
+        if runs_by_permission(action):
+            app = action["target"]["app"]
+            where = f"permissions.{action['target']['permission']} in apps/{app}.yml"
+            decides = "access/policies/app_permission.yaml"
+            yield made(
+                "by a service account with its roles",
+                "role",
+                "Only a person runs an action on an app's operation",
+                "Report it: the core refuses a service account itself.",
+                who={"kind": "service_account", "email": None},
+            )
         yield made(
             "by somebody with none of its roles",
             "role",
-            f"Only the roles under roles: in {file} may run it",
-            f"Correct {SHARED_POLICY}, which decides run for every action.",
+            f"Only the roles under {where} may run it",
+            f"Correct {decides}, which decides who may.",
             # What else they hold stays, so only the action's roles are what they
             # lack. Without them the refusal could be for the dataset.
             who={
@@ -644,20 +664,19 @@ def _unwritten(
                     *(
                         role
                         for role in person["roles"]
-                        if role not in {*action["roles"], "admin"}
+                        if role not in {*opening, "admin"}
                     ),
                     NO_ROLE,
                 ]
             },
         )
-        if "admin" not in action["roles"]:
+        if "admin" not in opening:
             yield made(
                 "by an administrator without its roles",
                 "role",
                 "An administrator without one of its roles may run it too, which is "
                 "wider than its file says",
-                f"Add admin under roles: in {file} if that is meant, or correct "
-                f"{SHARED_POLICY}.",
+                f"Add admin under {where} if that is meant, or correct {decides}.",
                 warns=True,
                 who={"roles": ["admin"]},
             )

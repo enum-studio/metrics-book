@@ -3,7 +3,8 @@ import {
   useQuery,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { pageQuery } from "../pages/data";
+import { pageQuery, type Shell as ShellAnswer } from "../pages/data";
+import { shellQueryKey } from "../pages/shell-key";
 import { Outlet, useLocation, useParams } from "@tanstack/react-router";
 import { WifiOff } from "lucide-react";
 import {
@@ -22,6 +23,7 @@ import { announce, Announcement, CommandMenu } from "./command-menu";
 import { Keys } from "./keys";
 import { NavigationSpace, PhoneBar, DeskNav, useSearchShortcut } from "./nav";
 import { chooseTheme, demoTheme, meQuery } from "./theme";
+import { showProjectStyles } from "./project-styles";
 import { sectionOf } from "./section";
 import { RowsHost } from "../rows/host";
 import { GuidesLayout } from "../guides/layout";
@@ -39,6 +41,15 @@ export function Shell({ children }: { children?: ReactNode }) {
     if (kind === "anonymous") chooseTheme(demoTheme());
     else if (theme !== undefined) chooseTheme(theme);
   }, [kind, theme]);
+  const shell = useQuery<ShellAnswer>({
+    queryKey: shellQueryKey,
+    enabled: false,
+  });
+  const answered = shell.data !== undefined;
+  const styles = shell.data?.styles?.url;
+  useLayoutEffect(() => {
+    if (answered) void showProjectStyles(styles);
+  }, [answered, styles]);
   const page = useQuery({
     ...pageQuery(location.pathname.replace(/^\/pages\//, "")),
     enabled: false,

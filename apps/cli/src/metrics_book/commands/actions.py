@@ -272,7 +272,8 @@ def can(
     """Say whether someone may run an action with these values, and which rule says so.
 
     Asks the pinned Cerbos what the api asks, from the project's files: `run` of
-    the policy all actions share, then `submit` of the action's own policy. No
+    the policy all actions share, then `submit` of the action's own policy. For an
+    action on an app it asks `hold` on the operation's permission, not `run`. No
     stack runs, nothing is sent and nothing is written. Exits 0 for yes and 1 for no.
 
     A value the policy reads and you left out is named (actions.value_missing), and
@@ -486,7 +487,10 @@ def run(
     name: str,
     entity_key: Annotated[
         str | None,
-        typer.Option(help="The row's key, for a new record or an action on a row."),
+        typer.Option(
+            help="The row's key, for a new record or an action on a row, or the "
+            "object's key in an app."
+        ),
     ] = None,
     metric: Annotated[
         str | None,
@@ -540,10 +544,10 @@ def run(
 
     Agents run it against a production project only when a person tells them to.
     No access:write grant is needed. Dry-run calls the server and is audited.
-    Never retries a write. An action on a connection or a handler is one press:
-    the output carries its press_id, and the same command with --press-id answers
-    with the first send and sends nothing more. After a lost reply to any other
-    action, read the records and the audit first.
+    Never retries a write. An action on a connection, a handler or an app is one
+    press: the output carries its press_id, and the same command with --press-id
+    answers with the first send and sends nothing more. After a lost reply to any
+    other action, read the records and the audit first.
 
     An action that starts from nothing takes neither --entity-key nor --record-id.
     A delete is refused with the text of what goes and a confirm value: show the
@@ -707,17 +711,17 @@ def sent(
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """List what you sent through actions on a connection or a handler, newest first.
+    """List what you sent through actions on a connection, a handler or an app.
 
-    Sends are never deleted, so the list goes back to the first one. Each has the
-    `status`, `effect`, `reason` and `advice` of `mb actions status`. `on` names
-    the row it was about while you may see it; otherwise its label says "A row you
-    can no longer see", or that the action has changed since, and no field holds
-    its key. It is null for an action that starts from no row. `when_done` holds
-    the action's `done` line, for a send whose `effect` is `all`. `message` is the
-    handler's own sentence, for 24 hours and only on your own sends. `opens` says
-    whether `mb actions status` answers you for that send. What was typed is in no
-    list.
+    Newest first. Sends are never deleted, so the list goes back to the first one.
+    Each has the `status`, `effect`, `reason` and `advice` of `mb actions status`.
+    `on` names the row it was about while you may see it; otherwise its label says
+    "A row you can no longer see", or that the action has changed since, and no
+    field holds its key. It is null for an action that starts from no row.
+    `when_done` holds the action's `done` line, for a send whose `effect` is
+    `all`. `message` is the handler's own sentence, for 24 hours and only on your
+    own sends. `opens` says whether `mb actions status` answers you for that send.
+    What was typed is in no list.
 
     --everyone adds `who`, and is refused to anybody but an administrator.
 

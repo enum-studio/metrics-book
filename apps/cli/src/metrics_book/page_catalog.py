@@ -11,7 +11,7 @@ from typing import Any
 from metrics_book import guide_tree, page_about, reading_time
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.model import DEFAULTS
-from metrics_book.layouts import resolve_layout
+from metrics_book.layouts import classes, fills
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
@@ -22,9 +22,16 @@ from metrics_book.project.app_files import (
     compiled_app,
     load_app_files,
 )
+from metrics_book.project.app_operations import compiled_app_target
 from metrics_book.project.connection_operations import operation_digest
 from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import definition_inputs, require_project_files
+from metrics_book.project.layouts import (
+    LAYOUT_CODES,
+    load_layouts,
+    page_layout,
+    resolved_layouts,
+)
 from metrics_book.project.metric_values import (
     breakdown_field,
     expected_range,
@@ -42,6 +49,7 @@ from metrics_book.project.pages import (
 )
 from metrics_book.project.parts import PART_ERROR_CODES, compiled_parts
 from metrics_book.project.row_columns import chosen_rows, metric_rows
+from metrics_book.project.styles import STYLE_CODES
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import UI_CODES, default_ui
@@ -148,6 +156,15 @@ def place_heat(heat: dict[str, Any], blocks: Sequence[AmlBlock]) -> None:
         heat["metric"] = f"{heat['dataset']}.{metric}"
 
 
+def list_classes(sections: Sequence[dict[str, Any]]) -> None:
+    """Each section's and block's `class` as a list, however the file names it."""
+    for section in sections:
+        blocks = [inputs for block in section["blocks"] for inputs in block.values()]
+        for holder in (section, *blocks):
+            if "class" in holder:
+                holder["class"] = classes(holder["class"])
+
+
 def page_catalog_json(project_root: Path) -> str:
     """Build an ASCII-safe snapshot using the project format's validated readers."""
     require_project_files(project_root)
@@ -207,6 +224,8 @@ def page_catalog_json(project_root: Path) -> str:
             codes.SHELL_HOME_TEAM_REPEATED,
             *UI_CODES,
             *PART_ERROR_CODES,
+            *LAYOUT_CODES,
+            *STYLE_CODES,
             *LIVE_CODES,
         )
     ]
@@ -215,7 +234,10 @@ def page_catalog_json(project_root: Path) -> str:
             [
                 Refusal(
                     p.code,
-                    p.field,
+                    # A layout's keys say nothing of which file holds them.
+                    f"{p.path.relative_to(project_root)}:{p.field}"
+                    if p.path.parent == project_root / "layouts"
+                    else p.field,
                     p.value if isinstance(p.value, (str, int, float)) else None,
                     p.rule,
                     p.suggestion,
@@ -468,6 +490,13 @@ def page_catalog_json(project_root: Path) -> str:
         "csv": True,
         **load_shell(project_root),
     }
+    # Which layout each page gets is read here; the catalog carries the result
+    # on the page, so shell.yml's layout keys are not passed on.
+    menu = load_shell(project_root)
+    shell.pop("layout", None)
+    for group in shell["groups"]:
+        group.pop("layout", None)
+    layouts = resolved_layouts(load_layouts(project_root))
     # The ui block holds URL templates; resolve would read its keys as metrics.
     ui = default_ui(shell.pop("ui", None))
     parts = compiled_parts(shell.pop("parts", {}), project_root)
@@ -589,6 +618,18 @@ def page_catalog_json(project_root: Path) -> str:
     template = (loaded.documentation if loaded else Documentation()).template("page")
     for page in [*project_pages, *core_documents]:
         document = page.document
+        # A core guide's document need not say what it is, so its kind is given.
+        layout, _ = page_layout(
+            page.path, {**document, "kind": page.kind}, page.parent, menu
+        )
+        if layout not in layouts:
+            raise ProjectError(
+                f"{page.path}: no layout is named {layout}",
+                field="layout",
+                value=layout,
+                suggestion="Run mb check, which names the layout",
+            )
+        drawn = layouts[layout]
         needed_names: set[str] = set()
         dimension = None
         if page.parameter:
@@ -601,6 +642,7 @@ def page_catalog_json(project_root: Path) -> str:
         sections = resolve(
             scope_pivots(place_maps(document["sections"], blocks), blocks, metrics)
         )
+        list_classes(sections)
         link_tiles(page.path, sections, dimension)
         filters, options = page_filters(document, [f["name"] for f in shell["filters"]])
         dating = {
@@ -709,7 +751,7 @@ def page_catalog_json(project_root: Path) -> str:
         if resolved_header is not None:
             for rule in applied:
                 rule["source"] = resolved_header["dataset"]
-            if document.get("layout") == "fill":
+            if fills(drawn):
                 # Its slim bar has no room for a picture, so none is read.
                 resolved_header.pop("image", None)
             for fact in resolved_header["facts"]:
@@ -752,8 +794,11 @@ def page_catalog_json(project_root: Path) -> str:
                 ),
                 **hint_of(document),
                 "kind": page.kind,
-                **({"layout": document["layout"]} if "layout" in document else {}),
-                "layout_definition": resolve_layout(document.get("layout", "standard")),
+                **({"layout": layout} if layout != "standard" else {}),
+                "layout_definition": copy.deepcopy(drawn),
+                **(
+                    {"class": classes(document["class"])} if "class" in document else {}
+                ),
                 "parameter": page.parameter,
                 "dimension": dimension,
                 **(
@@ -835,6 +880,12 @@ def page_catalog_json(project_root: Path) -> str:
             compiled.pop("does", None)
             compiled |= compiled_kind(document, connections)
             compiled |= compiled_handler(project_root, definition.name, document)
+            if "app" in document["target"]:
+                # No role of its own: the api asks who holds the permission.
+                compiled["roles"] = []
+                compiled["target"] = compiled_app_target(
+                    document["target"], {app.name: app.document for app in apps}
+                )
         if (
             definition.folder == "records"
             and compiled["edit"] == "owner"

@@ -25,7 +25,8 @@ REVIEW_PATHS = (
 # Owned only by a commit that holds them. A project older than these folders
 # keeps the CODEOWNERS its activation recorded; every other path is unconditional.
 WHEN_PRESENT = tuple(
-    f"{name}/" for name in definition_digest.PATHS["owners_when_present"]
+    name if name in definition_digest.FILES else f"{name}/"
+    for name in definition_digest.PATHS["owners_when_present"]
 )
 ORIGIN = "refs/remotes/origin/"
 MAX_BYTES = 3_000_000
@@ -284,7 +285,9 @@ def read_ownership(
         absent = tuple(
             folder
             for folder in WHEN_PRESENT
-            if not any((name + "/").startswith(folder) for name in entries)
+            if not any(
+                f"{name}/".startswith(f"{folder.rstrip('/')}/") for name in entries
+            )
         )
         return replace(
             parse_ownership(content, location, revision=revision, unsafe_paths=unsafe),

@@ -27,6 +27,15 @@
  *   await waiting.set("order_to_approve", "PO-1042", { for: ..., title, open });
  *
  * tells people that something waits.
+ *
+ *   const operation = operations({ key, stack, origin, store });
+ *   return operation(
+ *     request,
+ *     { name: "receive_order", permission: "edit_orders" },
+ *     (call, tx) => ({ body: receive(tx, call.key, call.person.id) }),
+ *   );
+ *
+ * carries out an operation that an action of the project calls, once.
  */
 import {
   createRemoteJWKSet,
@@ -162,7 +171,10 @@ const MAX_KEYS = 200;
 const MAX_ASK_BYTES = 256 * 1024;
 
 /** The body as text, or nothing when it is longer than the limit. */
-async function boundedBody(request: Request): Promise<string | undefined> {
+async function boundedBody(
+  request: Request,
+  limit = MAX_ASK_BYTES,
+): Promise<string | undefined> {
   if (request.body === null) return "";
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
@@ -172,7 +184,7 @@ async function boundedBody(request: Request): Promise<string | undefined> {
     const { done, value } = await reader.read();
     if (done) return text + decoder.decode();
     size += value.byteLength;
-    if (size > MAX_ASK_BYTES) {
+    if (size > limit) {
       await reader.cancel();
       return undefined;
     }
@@ -712,5 +724,186 @@ export function work({
         key,
         { method: "GET" },
       ),
+  };
+}
+
+/** The longest body Metrics Book sends to an operation. */
+const MAX_OPERATION_BYTES = 32 * 1024;
+/** How far the time a call was signed may be from this server's. */
+const SIGNED_SECONDS = 5 * 60;
+// Metrics Book sends one; a few leave room to change a key. Each is hashed, so a
+// header of thousands is refused unread.
+const MAX_SIGNATURES = 5;
+
+/** One action a person confirmed in Metrics Book, as it is signed for the app. */
+export type OperationCall = {
+  /** The send's id. It is acted on once. */
+  id: string;
+  /** Who pressed, with the assigned values the app's file lists. */
+  person: {
+    id: string;
+    attributes: Readonly<Record<string, readonly string[]>>;
+  };
+  /** The key of what the action is for, such as an order's number. */
+  key: string;
+  /** What the person confirmed. Check them as any input. */
+  fields: Readonly<Record<string, unknown>>;
+};
+
+/**
+ * What an operation answers: 2xx, the default, is done, and 4xx is a refusal.
+ * To Metrics Book anything else, a thrown error too, means nobody can tell.
+ */
+export type OperationAnswer = { status?: number; body?: unknown };
+
+/**
+ * Where the ids of the calls carried out are kept. `once` runs `change` in one
+ * transaction that also records `id` and the answer. For an id already recorded
+ * it returns that answer and runs nothing. A change that throws records nothing.
+ */
+export type OperationStore<
+  Tx,
+  Out extends OperationAnswer | Promise<OperationAnswer> = OperationAnswer,
+> = { once(id: string, change: (tx: Tx) => Out): Out };
+
+function hmacKey(key: string): Promise<CryptoKey> {
+  const encoded = /^whsec_([A-Za-z0-9+/]+={0,2})$/u.exec(key)?.[1];
+  if (encoded === undefined)
+    throw new Error(
+      "key must be whsec_ and base64, as CONNECTION__<APP>__SIGNING_KEY has it",
+    );
+  return crypto.subtle.importKey(
+    "raw",
+    Uint8Array.from(atob(encoded), (letter) => letter.charCodeAt(0)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+}
+
+const object = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The call in a signed body, or nothing where it says anything else than asked. */
+function signedCall(
+  body: string,
+  claims: Readonly<Record<string, string>>,
+): OperationCall | undefined {
+  let sent: unknown;
+  try {
+    sent = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+  if (!object(sent)) return undefined;
+  if (Object.entries(claims).some(([name, value]) => sent[name] !== value))
+    return undefined;
+  const { person, key, fields } = sent;
+  if (!object(person) || !object(fields)) return undefined;
+  const { id, attributes } = person;
+  if (typeof id !== "string" || id === "") return undefined;
+  if (!object(attributes) || !Object.values(attributes).every(texts))
+    return undefined;
+  if (typeof key !== "string" || key === "") return undefined;
+  return {
+    id: claims.id!,
+    person: { id, attributes: attributes as Record<string, string[]> },
+    key,
+    fields,
+  };
+}
+
+/**
+ * The operations of one app, which the project's actions call. Make it once,
+ * when the server starts. What it returns answers a whole request: it lets in
+ * only what Metrics Book signed for this stack, app, operation and permission
+ * in the last five minutes, and hands it to `change` once per send.
+ *
+ * The person was checked by Metrics Book when they pressed. Check the state of
+ * the object in `change`, and any limit by row that is the app's to keep.
+ */
+export function operations<
+  Tx,
+  Out extends OperationAnswer | Promise<OperationAnswer>,
+>({
+  key,
+  stack,
+  origin,
+  store,
+}: {
+  /**
+   * The value of CONNECTION__<APP>__SIGNING_KEY in the project, from the
+   * server's environment. Without one every call is refused.
+   */
+  key: string | undefined;
+  /** Your Metrics Book: `https://metrics.example.com`. */
+  stack: string;
+  /** This app's own origin, as `origin` in apps/<name>.yml or APP_ORIGINS has it. */
+  origin: string;
+  store: OperationStore<Tx, Out>;
+}): (
+  request: Request,
+  operation: { name: string; permission: string },
+  change: (call: OperationCall, tx: Tx) => Out,
+) => Promise<Response> {
+  exactOrigin("stack", stack);
+  exactOrigin("origin", origin);
+  const secret = key ? hmacKey(key) : undefined;
+  const headers = { "Cache-Control": "no-store" };
+  // Fixed words: a refusal repeats nothing that was sent.
+  const refuse = (status: number, message: string) =>
+    Response.json(
+      {
+        error: status === 401 ? "invalid_signature" : "invalid_request",
+        message,
+      },
+      { status, headers },
+    );
+  const unsigned = () =>
+    refuse(401, "The call is not signed by Metrics Book for now.");
+  return async (request, { name, permission }, change) => {
+    if (request.method !== "POST")
+      return refuse(405, "Call an operation with POST.");
+    const id = request.headers.get("webhook-id");
+    const at = request.headers.get("webhook-timestamp");
+    const signatures = request.headers.get("webhook-signature");
+    if (
+      secret === undefined ||
+      !id ||
+      !signatures ||
+      signatures.split(" ", MAX_SIGNATURES + 1).length > MAX_SIGNATURES ||
+      at === null ||
+      !/^\d{1,12}$/u.test(at) ||
+      Math.abs(Date.now() / 1000 - Number(at)) > SIGNED_SECONDS
+    )
+      return unsigned();
+    const body = await boundedBody(request, MAX_OPERATION_BYTES);
+    if (body === undefined) return refuse(413, "The request is too large.");
+    const signature = await crypto.subtle.sign(
+      "HMAC",
+      await secret,
+      new TextEncoder().encode(`${id}.${at}.${body}`),
+    );
+    const expected = `v1,${btoa(String.fromCharCode(...new Uint8Array(signature)))}`;
+    // Each one, whichever matches: the time says nothing of where.
+    const matches = await Promise.all(
+      signatures.split(" ").map((each) => sameText(each, expected)),
+    );
+    if (!matches.includes(true)) return unsigned();
+    const call = signedCall(body, {
+      contract: CONTRACT,
+      stack,
+      origin,
+      operation: name,
+      permission,
+      id,
+    });
+    if (call === undefined)
+      return refuse(400, "This is not a call of this operation.");
+    const answer = await store.once(call.id, (tx) => change(call, tx));
+    const init = { status: answer.status ?? 200, headers };
+    return answer.body === undefined
+      ? new Response(null, init)
+      : Response.json(answer.body, init);
   };
 }

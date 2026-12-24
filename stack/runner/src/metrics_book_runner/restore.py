@@ -1804,7 +1804,8 @@ NOTIFICATION_TIMEZONE_PREDICATE = (
     "create function public.notification_timezone_valid(zone text) returns boolean\n"
     """\
 language sql stable set search_path=pg_catalog as $$
-  select exists(select from pg_timezone_names where name=zone)
+  select case when zone='UTC' then true
+    else exists(select from pg_timezone_names where name=zone) end
 $$;"""
 )
 

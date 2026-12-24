@@ -3,7 +3,6 @@ import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import { LABEL_NAME } from "../access/labels.js";
 import {
-  actionResource,
   pageResourcesOf,
   recordTypeResource,
   type PageCatalog,
@@ -26,6 +25,7 @@ import {
   authorizeEach,
   authorizeInChunks,
   visibleDatasets,
+  mayRunEach,
 } from "./visibility.js";
 
 /**
@@ -204,12 +204,7 @@ export async function visibleLabelled(
       return answer;
     };
     if (actions.length > 0) {
-      const decisions = await authorizeInChunks(
-        deps.authorizer,
-        principal,
-        "run",
-        actions.map(actionResource),
-      );
+      const decisions = await mayRunEach(deps.authorizer, principal, actions);
       for (const [index, action] of actions.entries())
         if (
           decisions[index] &&

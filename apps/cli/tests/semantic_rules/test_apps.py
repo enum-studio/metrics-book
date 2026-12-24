@@ -544,6 +544,25 @@ def test_a_report_declares_only_the_projects_actions_and_entity_pages() -> None:
     assert found[1].suggestion == "stores/[store]"
 
 
+def test_a_report_offers_no_action_of_an_app() -> None:
+    write_files(
+        Path("."),
+        {
+            "actions/log_note.yml": "label: Log note\n",
+            "actions/approve_order.yml": (
+                "target: {app: purchasing, operation: approve_order}\n"
+            ),
+        },
+    )
+    write_files(APPS, listed(app(extra="    actions: [log_note]\n")))
+    assert check_apps(SEMANTIC, read_repo(SEMANTIC)) == []
+    write_files(APPS, listed(app(extra="    actions: [log_note, approve_order]\n")))
+    (problem,) = check_apps(SEMANTIC, read_repo(SEMANTIC))
+    assert (problem.code, problem.value) == ("pages.app_action", "approve_order")
+    assert "a report cannot offer" in problem.rule
+    assert "Remove approve_order from actions" in problem.suggestion
+
+
 def test_a_report_reads_record_types_on_an_entity_or_a_metric_but_not_targets() -> None:
     write_files(
         Path("."),
