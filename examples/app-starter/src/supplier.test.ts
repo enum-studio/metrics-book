@@ -98,6 +98,20 @@ it("gives up on a supplier that is silent, and on one that stops half way", asyn
   }
 });
 
+it("takes no news of another order, and no number that is a path", async () => {
+  const url = await listening((request, response) =>
+    response.writeHead(request.method === "POST" ? 201 : 200).end(
+      JSON.stringify({
+        number: request.method === "POST" ? ".." : "NW-2",
+        status: "received",
+      }),
+    ),
+  );
+  expect(await client(url).status("NW-1")).toBeUndefined();
+  expect(await client(url).status("NW-2")).toMatchObject({ number: "NW-2" });
+  expect(await client(url).place(order(1), "a")).toEqual({ outcome: "unsure" });
+});
+
 it("reads no more of an answer than its limit", async () => {
   const long = { number: "NW-1", status: "received", pad: "x".repeat(70_000) };
   const url = await listening((_request, response) =>

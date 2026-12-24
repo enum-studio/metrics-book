@@ -296,12 +296,20 @@ export function drawDraft(
     dirty = false;
     stale = true;
     void saving
-      .then(() => page.ask(`/api/orders/${saved!.id}`, { method: "DELETE" }))
+      .then(() =>
+        page.ask(`/api/orders/${saved!.id}?version=${String(saved!.version)}`, {
+          method: "DELETE",
+        }),
+      )
       .then(async () => {
         await page.mb.unsaved(false);
         page.go("/orders");
       })
-      .catch((error: unknown) => page.say(page.words(error)));
+      .catch((error: unknown) => {
+        if (saved && page.changed(error))
+          return page.redraw(saved.id, page.words(error));
+        page.say(page.words(error));
+      });
   });
   remove.addEventListener("blur", () => {
     remove.textContent = "Delete draft";

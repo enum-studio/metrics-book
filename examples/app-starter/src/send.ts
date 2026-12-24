@@ -4,7 +4,11 @@ import { productOf } from "./catalog.ts";
 import { cents } from "./money.ts";
 import { sendFields, shown, today, type Order, type Shown } from "./orders.ts";
 import type { Answer, Store } from "./store.ts";
-import type { SupplierClient, SupplierOrder } from "./supplier.ts";
+import {
+  isNumber,
+  type SupplierClient,
+  type SupplierOrder,
+} from "./supplier.ts";
 
 const no = (message: string, status = 409): Answer => ({
   status,
@@ -16,6 +20,12 @@ const no = (message: string, status = 409): Answer => ({
  */
 const CANNOT_TELL =
   "Nobody can tell whether the supplier has this order. Ask them, then say what you found on the order.";
+
+/** What a page is told that shows an older order than the one kept. */
+export const CHANGED = {
+  error: "changed",
+  message: "Somebody else changed this order.",
+};
 
 /** An order nothing is known to have been sent of: the next send is a new one. */
 function release(order: Order) {
@@ -204,7 +214,8 @@ export async function send(
 /**
  * What a person found out from the supplier of a send nobody could tell of:
  * `{has: true, number}` marks the order as sent, `{has: false}` unlocks it.
- * Gives why nothing was done, or nothing.
+ * `version` is the order they looked at: it was sent again since, so what they
+ * found out is not of the last send. Gives why nothing was done, or nothing.
  */
 export function checked(
   store: Store,
@@ -212,13 +223,13 @@ export function checked(
   said: unknown,
   by: string,
   now: number,
-): { status: number; message: string } | undefined {
-  const { has, number } = (said ?? {}) as Record<string, unknown>;
+): { status: number; message: string; error?: string } | undefined {
+  const { has, number, version } = (said ?? {}) as Record<string, unknown>;
   const theirs = typeof number === "string" ? number.trim() : "";
   const refused = (message: string, status = 409) => ({ status, message });
   if (typeof has !== "boolean")
     return refused("Say whether the supplier has the order.", 400);
-  if (has && (theirs === "" || theirs.length > 40))
+  if (has && !isNumber(theirs))
     return refused("Enter the supplier's order number.", 400);
   const order = store.order(key);
   if (order === undefined) return refused("There is no such order.", 404);
@@ -228,6 +239,7 @@ export function checked(
     return refused(
       "This order is being sent right now. Try again in a moment.",
     );
+  if (version !== order.change) return { status: 409, ...CHANGED };
   delete order.problem;
   if (has) {
     delete order.attempt;

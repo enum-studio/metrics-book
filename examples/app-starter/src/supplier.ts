@@ -56,11 +56,16 @@ const time = (value: unknown) =>
     ? value
     : undefined;
 
+/** Whether a text can be a supplier's order number: it goes into an address. */
+export const isNumber = (value: string) =>
+  value !== "" && value.length <= 40 && value !== "." && value !== "..";
+
 function orderOf(said: Record<string, unknown>): SupplierOrder | undefined {
   const number = text(said.number, 40);
   const { status, expected } = said;
   if (
     number === undefined ||
+    !isNumber(number) ||
     (status !== "received" && status !== "confirmed" && status !== "shipped")
   )
     return undefined;
@@ -156,7 +161,9 @@ export function supplierClient({
     async status(number: string): Promise<SupplierOrder | undefined> {
       try {
         const answer = await call(`/orders/${encodeURIComponent(number)}`);
-        return answer.ok ? orderOf(await body(answer)) : undefined;
+        const said = answer.ok ? orderOf(await body(answer)) : undefined;
+        // Another order's news is not this one's.
+        return said?.number === number ? said : undefined;
       } catch {
         return undefined;
       }

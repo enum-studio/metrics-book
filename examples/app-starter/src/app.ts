@@ -17,7 +17,7 @@ import {
   today,
   type Order,
 } from "./orders.ts";
-import { checked, follow, receive, send } from "./send.ts";
+import { CHANGED, checked, follow, receive, send } from "./send.ts";
 import { openStore, type Answer } from "./store.ts";
 import { supplierClient } from "./supplier.ts";
 
@@ -266,7 +266,10 @@ export function createApp(config: Config) {
       const refused = checked(store, id, said, by, now());
       return refused
         ? json(
-            { error: "not_checked", message: refused.message },
+            {
+              error: refused.error ?? "not_checked",
+              message: refused.message,
+            },
             refused.status,
           )
         : json({ order: view(store.order(id)!) });
@@ -276,6 +279,9 @@ export function createApp(config: Config) {
       const old = store.order(id);
       if (!old) return missing();
       if (old.state !== "draft" || old.attempt !== undefined) return locked();
+      // Only what the person saw is deleted.
+      const version = new URL(request.url).searchParams.get("version");
+      if (version !== String(old.change)) return json(CHANGED, 409);
       store.remove(id);
       return json({ deleted: id });
     }
@@ -296,10 +302,7 @@ export function createApp(config: Config) {
         return locked();
       // Saved over what the page read, and nothing newer.
       if (old && (sent as { version?: unknown }).version !== old.change)
-        return json(
-          { error: "changed", message: "Somebody else changed this order." },
-          409,
-        );
+        return json(CHANGED, 409);
       const drafts = () => store.all().filter(({ state }) => state === "draft");
       if (!old && drafts().length >= MAX_DRAFTS)
         return json(

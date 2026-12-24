@@ -101,7 +101,15 @@ export function openStore(file: string, now: () => number) {
       return `PO-${String(row!.top)}`;
     },
     remove(id: string) {
-      database.prepare("DELETE FROM orders WHERE id = ?").run(id);
+      transaction(() => {
+        // Its number stays used, also where it is the highest.
+        database
+          .prepare(
+            "INSERT INTO numbered VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET top = MAX(top, excluded.top)",
+          )
+          .run(Number(id.slice(3)));
+        database.prepare("DELETE FROM orders WHERE id = ?").run(id);
+      });
     },
     meet(id: string, name: string) {
       database

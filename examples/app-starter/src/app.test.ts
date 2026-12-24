@@ -408,14 +408,22 @@ it("does not say nothing was sent when an earlier send may have been", async () 
 
 it("lets a person settle what nobody could tell", async () => {
   app = started(undefined, (await supplierThat(lost)).url);
-  const settle = (body: object, token?: string) =>
-    change("POST", "/api/orders/PO-1052/checked", body, token);
+  const settle = async (body: object, token?: string) => {
+    const { version } = await seen("PO-1052");
+    return change(
+      "POST",
+      "/api/orders/PO-1052/checked",
+      { version, ...body },
+      token,
+    );
+  };
   expect((await settle({ has: false })).status).toBe(409);
   await app(sendDraft("send-1"));
   expect((await settle({ has: false }, holding("see_orders"))).status).toBe(
     403,
   );
-  expect((await settle({ has: true, number: " " })).status).toBe(400);
+  for (const number of [" ", "..", "x".repeat(41)])
+    expect((await settle({ has: true, number })).status).toBe(400);
   expect((await settle({ has: false })).status).toBe(200);
   expect(await seen("PO-1052")).toMatchObject({
     state: "draft",
@@ -429,6 +437,26 @@ it("lets a person settle what nobody could tell", async () => {
     unsure: false,
     events: [{ what: "had_not" }, { what: "had_it", by: "Example Buyer" }],
   });
+});
+
+it("takes no answer about a send that was not the last one", async () => {
+  const supplier = await supplierThat(lost);
+  app = started(undefined, supplier.url);
+  const settle = (body: object) =>
+    change("POST", "/api/orders/PO-1052/checked", body);
+  await app(sendDraft("send-1"));
+  // Two people have the order open, and one of them settles and sends it again.
+  const { version } = await seen("PO-1052");
+  expect((await settle({ has: false, version })).status).toBe(200);
+  await app(sendDraft("send-2"));
+  for (const said of [{ has: false }, { has: true, number: "NW-7" }]) {
+    const late = await settle({ ...said, version });
+    expect(late.status).toBe(409);
+    expect(await late.json()).toMatchObject({ error: "changed" });
+  }
+  expect(await seen("PO-1052")).toMatchObject({ state: "draft", unsure: true });
+  await app(sendDraft("send-3"));
+  expect(supplier.keys).toEqual(["send-1", "send-2", "send-2"]);
 });
 
 it("takes an order with no real day as taken, without a day", async () => {
@@ -505,14 +533,30 @@ it("deletes a draft, keeps its number and holds no more than a hundred", async (
     return ((await answer.json()) as { order: Seen }).order.id;
   };
   const first = await made();
-  const remove = (id: string) => change("DELETE", `/api/orders/${id}`);
+  const remove = async (id: string, version?: number) =>
+    change(
+      "DELETE",
+      `/api/orders/${id}?version=${String(version ?? (await seen(id)).version)}`,
+    );
   expect((await remove("PO-1042")).status).toBe(409);
+  const { version } = await seen(first);
+  expect((await save(DRAFT, first)).status).toBe(200);
+  expect((await remove(first, version)).status).toBe(409);
   expect((await remove(first)).status).toBe(200);
-  expect((await remove(first)).status).toBe(404);
+  expect((await remove(first, version)).status).toBe(404);
   expect(await made()).not.toBe(first);
   // The draft of the first start and the one above are two of them.
   for (let drafts = 2; drafts < 100; drafts += 1) await made();
   expect((await save(DRAFT)).status).toBe(409);
+});
+
+it("never gives the number of a deleted order to another", async () => {
+  // The highest number there is, before the app has made one of its own.
+  const { version } = await seen("PO-1052");
+  const path = `/api/orders/PO-1052?version=${String(version)}`;
+  expect((await change("DELETE", path)).status).toBe(200);
+  const made = (await (await save(DRAFT)).json()) as { order: Seen };
+  expect(made.order.id).toBe("PO-1053");
 });
 
 it("takes no call that is not signed for this app's operation", async () => {

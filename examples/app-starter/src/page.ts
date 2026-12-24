@@ -181,7 +181,7 @@ function act(
   action: string,
   order: Shown,
   fields: Record<string, string | number> | undefined,
-  said: { done: string; failed: () => string; unknown: string },
+  said: { done: string; failed: () => string; unknown: () => string },
 ) {
   button.disabled = true;
   const path = `/orders/${order.id}`;
@@ -191,7 +191,7 @@ function act(
       // Read again first: the order may be why it failed.
       await draw(path);
       if (came === "done") return mb.notice(said.done);
-      status.textContent = came === "failed" ? said.failed() : said.unknown;
+      status.textContent = came === "failed" ? said.failed() : said.unknown();
     })
     .catch(async (error: unknown) => {
       await draw(path);
@@ -205,7 +205,8 @@ const receive = (order: Shown) => (button: HTMLButtonElement) =>
     done: `${order.id} is received`,
     failed: () =>
       `${order.id} was not received. Sent in Metrics Book says why.`,
-    unknown: `It is not known yet whether ${order.id} is received. Look under Sent in Metrics Book before you try again.`,
+    unknown: () =>
+      `It is not known yet whether ${order.id} is received. Look under Sent in Metrics Book before you try again.`,
   });
 /** What is true of a send that failed, from the order as it was read after. */
 function notSent({ id, supplier }: Shown) {
@@ -222,7 +223,10 @@ const send = (order: Shown, button: HTMLButtonElement) =>
   act(button, SEND, order, sendFields(order), {
     done: `${order.id} is sent to ${order.supplier.name}`,
     failed: () => notSent(order),
-    unknown: `It is not known whether ${order.id} was sent. Look under Sent in Metrics Book.`,
+    unknown: () =>
+      read?.id === order.id && read.state !== "draft"
+        ? `${order.id} is sent.`
+        : `It is not known whether ${order.id} was sent. Look under Sent in Metrics Book.`,
   });
 
 let shown = location.pathname;

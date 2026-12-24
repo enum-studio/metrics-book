@@ -22,10 +22,16 @@ export function checkedBox(page: Page, order: Shown) {
       await page.ask(`/api/orders/${order.id}/checked`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(said),
+        body: JSON.stringify({ ...said, version: order.version }),
       });
       page.redraw(order.id, "");
     } catch (error) {
+      // Sent again since: what they found out is not of that send.
+      if (page.changed(error))
+        return page.redraw(
+          order.id,
+          `${page.words(error)} Ask the supplier again.`,
+        );
       has.disabled = hasNot.disabled = false;
       page.say(page.words(error));
     }
