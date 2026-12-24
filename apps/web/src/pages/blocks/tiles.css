@@ -120,22 +120,23 @@
 
 /* A narrow tile, two to a phone row: the value steps down to K1's heading
    size on the title's line, so it fits rather than clipping and keeps
-   its row's offsets beside a wider tile, and the change keeps its pill
-   and may wrap between its parts, never inside one. Here, not in
-   kit.css: a report's kit block holds no @container
-   (kit_block_security_test allows @media and @keyframes). */
+   its row's offsets beside a wider tile. Here, not in kit.css: a report's
+   kit block holds no @container (kit_block_security_test allows @media and
+   @keyframes). */
 @container (max-width: 12rem) {
   [data-kpi-tile] .mb-kpi-value {
     font-size: var(--mb-type-heading);
   }
-
-  [data-kpi-tile] .mb-change {
-    white-space: normal;
-  }
 }
 
-/* A change's parts: the arrow and its figure, the percent, what it is
-   measured against. */
+/* A change stays inside its tile, however wide: it keeps its pill and may
+   wrap between its parts, never inside one. */
+[data-kpi-tile] .mb-change {
+  white-space: normal;
+}
+
+/* A change's parts: the arrow and its figure, the percent, the day it runs
+   to, what it is measured against. */
 [data-kpi-change] > span {
   white-space: nowrap;
 }

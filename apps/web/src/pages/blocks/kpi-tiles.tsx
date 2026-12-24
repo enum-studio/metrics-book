@@ -873,7 +873,12 @@ function Figures({
         quietChange !== null && (
           <p data-kpi-change data-kpi-status-change className="mb-change">
             <StatusChangeLine change={quietChange} />
-            {until !== undefined && <span data-kpi-until>{` ${until}`}</span>}
+            {until !== undefined && (
+              <>
+                {" "}
+                <span data-kpi-until>{until}</span>
+              </>
+            )}
           </p>
         )
       ) : delta !== null && brand.components?.kpi_tiles.change === "inline" ? (
@@ -929,7 +934,12 @@ function Figures({
             </>
           )}
           {until !== undefined && (
-            <span data-kpi-until className="text-ink-muted">{` ${until}`}</span>
+            <>
+              {" "}
+              <span data-kpi-until className="text-ink-muted">
+                {until}
+              </span>
+            </>
           )}
           {result !== null && result !== "flat" && (
             <span data-kpi-verdict>{` ${result}`}</span>
