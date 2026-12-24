@@ -567,6 +567,50 @@ it("stands as left out where the api refuses its token for the pause", async () 
   expect(document.querySelector("#main h1")).not.toBeNull();
 });
 
+it("opens another app's entry at its address as it is written", async () => {
+  const [mine] = menuWith(true).apps;
+  const suppliers = {
+    ...mine,
+    name: "suppliers",
+    label: "Suppliers",
+    opens: {
+      supplier: { permission: "see_orders", path: "/supplier?sku={key}" },
+    },
+  };
+  const real = api.GET.bind(api) as (...asked: unknown[]) => unknown;
+  vi.spyOn(api, "GET").mockImplementation(((path: string, init?: unknown) =>
+    path === "/api/v1/shell"
+      ? Promise.resolve({
+          data: { ...menuWith(true), apps: [mine, suppliers] },
+          response: new Response(null, {
+            headers: { "x-answered-for": "person:viewer:v1" },
+          }),
+        })
+      : real(path, init)) as never);
+  const link = { app: "suppliers", opens: "supplier" };
+  const { router } = await show({
+    live_views: { [NAME]: { ...VIEW, app_links: [link] } },
+  });
+  await drawn();
+  const port = greet();
+  Object.defineProperty(navigator, "userActivation", {
+    configurable: true,
+    value: { isActive: true },
+  });
+  frame()?.focus();
+  // The view leaves with the page, so its answer is not waited for.
+  port.port.postMessage({
+    id: 1,
+    call: "open",
+    args: { ...link, key: "1.10" },
+  });
+  await shows(() => {
+    expect(router.history.location.href).toBe(
+      "/apps/suppliers/supplier?sku=1.10",
+    );
+  });
+});
+
 it("takes its frame away when the menu says at an open that the app is paused", async () => {
   menu({ paused: PAUSED });
   const { router } = await show();
