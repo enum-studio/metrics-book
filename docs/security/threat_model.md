@@ -13408,6 +13408,13 @@ not know exists.
   words of its block, logs a warning and records `figures_undecided` as the
   audit row's reason. The row keeps the masking decision, on a search that
   fails too.
+- **Kept stems hold no decision.** Stemming is the largest cost of the blocks,
+  so the api process keeps each text's stems between searches, by the exact text
+  and one language, at most 16 MiB. An entry holds no reader, page, result or
+  right, and what a person typed is never put in it. A search asks only for the
+  texts of the blocks its own reader's view holds, after the decisions above.
+  A reader can learn from how long a search takes only whether texts in their
+  own view were stemmed before.
 - **Words follow their own rules.** A field's value names and other words
   (`also_called`) are read only where the page may send them (`readableValueNames`).
   A metric's or field's label or alias that names something the reader may not
@@ -13419,10 +13426,11 @@ not know exists.
 - **An id opens nothing by itself.** It holds the page's path, the block's place
   in the reader's view and part of its key, and opening it reads the page under
   the page's own decision.
-- No new route, store, outbound call or embedded text.
+- No new route, stored data, outbound call or embedded text.
 
 Tests: `services/search-blocks_security_test.ts`,
 `services/search-blocks-pages_security_test.ts`,
+`services/search-words.test.ts`,
 `services/value-names_security_test.ts` (api).
 
 ### Usage reads, the Usage report and searches with no hit
