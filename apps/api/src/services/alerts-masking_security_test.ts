@@ -617,6 +617,7 @@ const signedIn = (id: string, roles: string[]): Principal => ({
   attributes: {},
   via: "browser",
   client_id: null,
+  connection: { kind: "session", id: "s-1" },
 });
 async function notify(owner: string, follower?: string) {
   await migrator.query(
