@@ -208,14 +208,15 @@ const front = () => {
 };
 const title = () => front().getAttribute("aria-label");
 const dialogs = () => document.querySelectorAll("dialog[open]").length;
+/** Those a person can see: a form that waits behind its question has its own. */
+const shown = (selector: string) =>
+  [...front().querySelectorAll<HTMLButtonElement>(selector)].filter(
+    (each) => each.closest("[hidden]") === null,
+  );
 const buttons = () =>
-  [...front().querySelectorAll("button:not([aria-label])")].map(
-    (each) => each.textContent,
-  );
+  shown("button:not([aria-label])").map((each) => each.textContent);
 const press = (name: string) => {
-  const found = [...front().querySelectorAll("button")].find(
-    (each) => each.textContent === name,
-  );
+  const found = shown("button").find((each) => each.textContent === name);
   if (found === undefined) throw new Error(`No button says ${name}.`);
   act(() => {
     found.click();
@@ -652,7 +653,11 @@ it("makes no change when the form is closed while it is checked", async () => {
       }),
   );
   givePerson();
-  await until(() => vi.mocked(previewAccess).mock.calls.length > 0);
+  await until(() => buttons().includes("Checking…"));
+  const busy = shown('button[aria-busy="true"]');
+  expect(busy.map(({ disabled }) => disabled)).toEqual([false]);
+  submit();
+  expect(previewAccess).toHaveBeenCalledTimes(1);
   press("Cancel");
   await act(async () => {
     answer(NOTHING);

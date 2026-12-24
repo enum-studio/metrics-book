@@ -61,6 +61,7 @@ export function Modal({
   title,
   submit,
   pending = false,
+  checking = false,
   disabled = false,
   destructive = false,
   error = null,
@@ -75,6 +76,11 @@ export function Modal({
   /** What the button that does it says. Left out, the modal only tells something. */
   submit?: string;
   pending?: boolean;
+  /**
+   * Something is asked before the change is made. The button keeps its own
+   * colours and says so; the form takes no second press meanwhile.
+   */
+  checking?: boolean;
   disabled?: boolean;
   destructive?: boolean;
   error?: Error | null;
@@ -172,9 +178,10 @@ export function Modal({
               type="submit"
               form={id}
               className={destructive ? `${BUTTON} destructive` : PRIMARY}
-              disabled={pending || disabled}
+              disabled={(pending && !checking) || disabled}
+              aria-busy={checking || undefined}
             >
-              {submit}
+              {checking ? "Checking…" : submit}
             </button>
             <button type="button" className={BUTTON} onClick={onClose}>
               Cancel

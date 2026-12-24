@@ -127,6 +127,7 @@ function useChange(
   );
   return {
     isPending: check.isPending || change.isPending,
+    isChecking: check.isPending,
     // Who can make it instead says what a refusal to its maker would.
     error:
       stop !== null && stop.could !== null
@@ -250,6 +251,7 @@ export function GiveAccess({
       title={kind === "person" ? "Add person" : "Add rule"}
       submit={kind === "person" ? "Add person" : "Add rule"}
       pending={change.isPending}
+      checking={change.isChecking}
       disabled={roles.length === 0}
       error={change.error}
       onClose={onClose}
@@ -403,6 +405,7 @@ export function ChangeRoles({
       }
       submit="Save"
       pending={change.isPending}
+      checking={change.isChecking}
       disabled={roles.length === 0}
       error={change.error}
       onClose={onClose}
@@ -673,6 +676,7 @@ export function Suspension({
       submit={verb}
       destructive={!person.suspended}
       pending={change.isPending}
+      checking={change.isChecking}
       disabled={!person.suspended && reason.trim() === ""}
       error={change.error}
       onClose={onClose}
