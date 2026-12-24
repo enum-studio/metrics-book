@@ -421,15 +421,23 @@ describe("the app's page", () => {
     for (const port of ports) port.close();
   });
 
-  /** Waits for what crosses a port or is checked, on no clock. */
-  const until = async (done: () => boolean) => {
-    for (let turn = 0; turn < 20_000 && !done(); turn += 1)
+  // A signature is checked on another thread, so a busy machine takes many turns for it:
+  // both go by the real clock, which these tests leave alone.
+  const turnsFor = async (ms: number, done: () => boolean) => {
+    const end = performance.now() + ms;
+    while (!done() && performance.now() < end)
       await new Promise((resolve) => setImmediate(resolve));
+  };
+  /** Waits for what crosses a port or is checked. */
+  const until = async (done: () => boolean) => {
+    await turnsFor(4000, done);
     expect(done()).toBe(true);
   };
+  /** Lets whatever is under way end, where nothing says that it did. */
   const settle = async () => {
     for (let turn = 0; turn < 200; turn += 1)
       await new Promise((resolve) => setImmediate(resolve));
+    await turnsFor(25, () => false);
   };
 
   /** The page as the frame loads it, with Metrics Book's end of its port. */
