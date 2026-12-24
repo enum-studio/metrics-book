@@ -1031,11 +1031,10 @@ def check_writes(
                 nearest(key, keys - {key}, "Declare primary_key: true on the key."),
             )
             return
-        if (label := field.get("label")) is None:
-            return
         model = key.split(".")[0]
         own = {name for name in dimensions if name.split(".")[0] == model}
-        if label not in own:
+        label = field.get("label")
+        if label is not None and label not in own:
             refuse(
                 d,
                 "row_of_invalid",
@@ -1043,6 +1042,20 @@ def check_writes(
                 label,
                 f"label names a dimension of {model}, the model of of",
                 nearest(label, own - {key}, "Leave label out."),
+            )
+            return
+        # The form finds a row with `contains`, which only a text answers.
+        searched = label or key
+        if dimensions[searched].type not in (None, "text"):
+            texts = {name for name in own if dimensions[name].type == "text"}
+            refuse(
+                d,
+                "row_of_invalid",
+                f"{at}.label",
+                searched,
+                "The form searches rows by their label, or by their key without "
+                "one, and only a text can be searched",
+                nearest(label or key, texts, f"Add a text dimension to {model}."),
             )
 
     def check_options_from(d: WriteDefinition, field: dict[str, Any]) -> None:

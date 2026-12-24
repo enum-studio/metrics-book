@@ -1,6 +1,7 @@
 """A `row` field names the key of a model, and `options_from` a read that can fill
 a choice: `mb check` holds both to what the api can do at a press."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -110,3 +111,35 @@ def test_options_from_stands_in_place_of_options(declared: Path) -> None:
     field = {**choice("list_lists"), "options": ["a"]}
 
     assert problems(declared, field) != []
+
+
+@pytest.mark.parametrize("searched", [KEY, f"{MODEL}.customer_country_code"])
+def test_a_row_is_searched_by_a_text(declared: Path, searched: str) -> None:
+    write(declared, "actions/list_lists.yml", READ)
+    label = {} if searched == KEY else {"label": searched}
+    write(
+        declared,
+        "actions/create_task.yml",
+        {**declarations()["actions/create_task.yml"], "fields": [{**ROW, **label}]},
+    )
+    name = searched.split(".")[1]
+    blocks = [
+        replace(
+            block,
+            fields=tuple(
+                replace(each, type="number") if each.name == name else each
+                for each in block.fields
+            ),
+        )
+        if block.name == MODEL
+        else block
+        for block in read_repo(declared / "semantic")
+    ]
+
+    [problem] = [
+        each
+        for each in check_writes(declared / "semantic", blocks)
+        if each.code == "actions.row_of_invalid"
+    ]
+
+    assert "only a text" in problem.rule

@@ -227,6 +227,8 @@ refused as one without a required field (`actions.field_required`).
 **`type: row`** is the key of a row of a model, picked from the rows the person may see.
 `of` is the model's `primary_key` dimension, `label` a dimension of the same model that names
 a row. The form searches as they type and shows at most 50. The value is the key as text.
+Only a text can be searched, so a key that is a number needs a text `label`
+(`actions.row_of_invalid`).
 
 ```yaml
 # actions/move_stock.yml
