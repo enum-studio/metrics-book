@@ -205,7 +205,12 @@ export async function visibleLabelled(
       return answer;
     };
     if (actions.length > 0) {
-      const decisions = await mayRunEach(deps.authorizer, principal, actions);
+      const decisions = await mayRunEach(
+        deps.authorizer,
+        principal,
+        actions,
+        pages.actions,
+      );
       for (const [index, action] of actions.entries()) {
         // One about nothing the warehouse holds has no entity to see.
         let shown = decisions[index] === true;

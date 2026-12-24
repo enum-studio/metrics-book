@@ -1618,7 +1618,7 @@ export function createPageService({
               queriesAnyway
                 ? visibleDatasets(authorizer, catalog, principal, "query")
                 : undefined,
-              mayRunEach(authorizer, principal, pages.actions),
+              mayRunEach(authorizer, principal, pages.actions, pages.actions),
               authorizeInChunks(authorizer, principal, "read", types),
               Promise.allSettled(
                 [...entities].map(async (entity) => ({

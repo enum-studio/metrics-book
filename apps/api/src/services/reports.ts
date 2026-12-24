@@ -207,7 +207,7 @@ export function createReportService({
       project?.declared.filter(({ name }) => names.has(name)) ?? [];
     if (project === undefined || wanted.length === 0) return [];
     const [decisions, queryable, memberships] = await Promise.all([
-      mayRunEach(authorizer, principal, wanted),
+      mayRunEach(authorizer, principal, wanted, project.declared),
       visibleDatasets(authorizer, catalog, principal, "query"),
       Promise.all(
         [...new Set(wanted.flatMap(entitiesOf))].map(async (entity) => ({

@@ -639,6 +639,7 @@ export function createNotifications(
             deps.authorizer,
             principal,
             candidates,
+            deps.actions ?? [],
           );
           const alerts = new Map(
             page

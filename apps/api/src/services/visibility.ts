@@ -35,14 +35,15 @@ export async function authorizeInChunks(
 
 /**
  * Which of these actions the caller may run, their data and their rows aside. An
- * action with a choice from a read is theirs only with that read, looked up in
- * `all`; a press is held to it whatever this says.
+ * action with a choice from a read is theirs only with that read, looked up in `all`,
+ * every action of the project: one that is not there is offered to nobody. A press is
+ * held to it whatever this says.
  */
 export async function mayRunEach(
   authorizer: Authorizer,
   principal: Principal,
   actions: readonly CatalogAction[],
-  all: readonly CatalogAction[] = actions,
+  all: readonly CatalogAction[],
 ): Promise<boolean[]> {
   // Two operations may ask for one permission, and Cerbos takes each id once. The
   // project's own actions are asked apart, since an app's are asked something else.
@@ -55,9 +56,14 @@ export async function mayRunEach(
   }[] = [];
   const wanted = actions.map((action) => {
     if (onlyForPeople(principal, action)) return undefined;
-    const reads = action.fields.flatMap(({ options_from: from }) =>
-      from === undefined ? [] : all.filter((each) => each.name === from.action),
-    );
+    const reads: CatalogAction[] = [];
+    for (const { options_from: from } of action.fields) {
+      if (from === undefined) continue;
+      const read = all.find((each) => each.name === from.action);
+      if (read === undefined || onlyForPeople(principal, read))
+        return undefined;
+      reads.push(read);
+    }
     return [action, ...reads].flatMap((each) => {
       const runs = runsOf(each);
       return runResources(each, principal).map((resource) => {
