@@ -167,7 +167,19 @@ class ResourceReport:
 
 
 def run(context: JobContext) -> None:
-    load_packages(context, sources=context.args.get("sources"))
+    sources = context.args.get("sources")
+    if sources is not None:
+        # First of all: a load refused before it begins failed for these alone.
+        asked = sources if isinstance(sources, list) else []
+        context.record_step(
+            LOAD_ASKED,
+            "ops",
+            started_at=datetime.now(UTC),
+            wall_ms=0,
+            status="passed",
+            detail={"sources": [name for name in asked if isinstance(name, str)]},
+        )
+    load_packages(context, sources=sources)
 
 
 def load_records(context: JobContext, types: Collection[str]) -> None:
@@ -443,7 +455,9 @@ def mark_records_served(context: JobContext) -> None:
 # Recorded before a load's first source starts, so a load that failed, was
 # killed or could not record a step is still known to have begun.
 LOAD_STARTED = "load_started"
-# In that step's detail: true for a load of the sources it names and no other.
+# The sources a load was asked for by name, before anything could refuse them.
+LOAD_ASKED = "load_asked"
+# In LOAD_STARTED's detail: true for a load of the sources it names and no other.
 PART = "part"
 # A records_refresh run's load of some record types. It is no full load, so the
 # chain's skip_load never builds from it alone.
@@ -543,8 +557,9 @@ def refuse_unless_complete(
                 codes.CHAIN_LOAD_INCOMPLETE,
                 field,
                 found[:256],
-                "The last load must have loaded every source of the project, "
-                "and its run must have passed or gone on to build.",
+                "The last load of all sources must have loaded each one of the "
+                "project, and its run must have passed or gone on to build. A later "
+                "load of some sources must have passed.",
                 suggestion,
             )
         ],

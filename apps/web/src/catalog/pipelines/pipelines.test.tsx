@@ -14,6 +14,7 @@ import {
 } from "./queries";
 
 type Source = Sources["sources"][number];
+type Schedule = NonNullable<Source["refresh_schedules"]>[number];
 
 vi.mock("./period", async (original) => ({
   ...(await original<typeof import("./period")>()),
@@ -330,6 +331,46 @@ it("leads the data sources with the one that needs attention, then every source 
   expect(text("main")).toContain("Some visible sources or tables are omitted.");
   // Where pipelines live is for agents (AGENTS block); the list carries no note for them.
   expect(text("main")).not.toContain("Pipelines are defined in git");
+});
+
+it("names the source a schedule loads, unless it loads every one", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-24T12:00:00Z"));
+  const nightly: Schedule = {
+    job: "chain",
+    cron: "0 5 * * *",
+    timezone: "UTC",
+    upcoming: [],
+    daily_minutes: [300],
+    example: false,
+    summary: "Every day at 05:00 UTC",
+  };
+  const midday: Schedule = {
+    ...nightly,
+    job: "load",
+    cron: "0 13 * * *",
+    daily_minutes: [780],
+    summary: "Every day at 13:00 UTC",
+  };
+  const open = (rates: Source["refresh_schedules"]) =>
+    openAt("/catalog/data-sources", (client) =>
+      client.setQueryData(sourcesQuery.queryKey, {
+        truncated: false,
+        sources: [
+          { ...healthy, refresh_schedules: rates },
+          { ...failing, refresh_schedules: [nightly] },
+        ],
+      }),
+    );
+  await open([nightly, midday]);
+  let status = text('main section[aria-label="Status"]');
+  expect(status).toContain("Next load of Rates today 14:00, in 1 h");
+  expect(status).toContain("Every day at 13:00 UTC, Rates only");
+  expect(status).not.toContain("Every day at 05:00 UTC, ");
+  close();
+  await open([nightly]);
+  status = text('main section[aria-label="Status"]');
+  expect(status).toContain("Next load tomorrow 06:00, in 17 h");
+  expect(status).not.toContain("only");
 });
 
 it("says the data is up to date when every source is on time, and nothing more when none has loaded", async () => {

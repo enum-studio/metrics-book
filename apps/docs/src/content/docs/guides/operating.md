@@ -167,7 +167,7 @@ mbr run chain --args '{"select": "fct_orders+", "skip_load": true}'
 
 It builds from the rows the last load left. A chain loads unless you ask it not to, and a scheduled one always does. `mb ops run RUN_ID --json` shows such a run's `load` as `skipped`.
 
-- The last load must have loaded every source the project has now, and its run must have passed or gone on to dbt. Otherwise the chain refuses with `chain_load_incomplete` before it builds anything, because a load that failed or was stopped may have left half of its rows. A load by a core without `skip_load` does not count, so load once after that upgrade.
+- The last load of all sources must have loaded every source the project has now, and its run must have passed or gone on to dbt. If a schedule loaded some sources since (`sources`), that load must have passed too. Otherwise the chain refuses with `chain_load_incomplete` before it builds anything, because a load that failed or was stopped may have left half of its rows. A load by a core without `skip_load` does not count, so load once after that upgrade.
 - Every source and metric keeps the time its data last loaded, and the `transform_freshness` budget counts from the last load, not from this build.
 - A pass is not reported to monitoring, so it cannot clear the alert of a chain that fails. A failure is reported, and its alert clears at the next chain that loads.
 - A change under `pipelines/` or `records/`, such as a column to drop before load, takes effect at the next load. Run a full chain for it.

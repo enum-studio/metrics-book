@@ -448,8 +448,10 @@ def test_a_load_of_named_sources_leaves_the_others_as_they_were(
     load(loader)
 
     recorded = steps(loader)
-    assert recorded[0]["name"] == "load_started"
-    assert recorded[0]["detail"] == {"sources": ["shop"], "part": True}
+    assert [(s["name"], s["detail"]) for s in recorded[:2]] == [
+        ("load_asked", {"sources": ["shop"]}),
+        ("load_started", {"sources": ["shop"], "part": True}),
+    ]
     assert [s["name"] for s in recorded if s["kind"] == "dlt_pipeline"] == ["shop"]
     assert target.query("select count(*) from raw_shop.stock")[0][0] > 0
 
@@ -478,7 +480,8 @@ def test_a_load_refuses_sources_it_does_not_have_before_it_begins(
     assert (refusal.code, refusal.field) == (codes.LOAD_SOURCES_INVALID, "args.sources")
     assert refusal.value == found
     assert "shop" in refusal.suggestion
-    assert steps(loader) == []
+    # It says which sources failed to load, and nothing began.
+    assert [step["name"] for step in steps(loader)] == ["load_asked"]
 
 
 def test_a_failing_pipeline_fails_the_job_after_recording_its_step(

@@ -102,6 +102,11 @@ function Verdict({ data, now }: { data: Sources; now: number }) {
     (schedule) => schedule.loads_pipelines !== false,
   );
   const next = nextRun(loads, now);
+  const due = loads.filter((schedule) => nextRun([schedule], now) === next);
+  // Whose load is next, where no load of every source comes with it.
+  const nextOf = due.some((schedule) => !loadsOnly(schedule, sources))
+    ? undefined
+    : due[0] && loadsOnly(due[0], sources);
   const facts = [
     names === "run" &&
       models?.started_at &&
@@ -112,8 +117,8 @@ function Verdict({ data, now }: { data: Sources; now: number }) {
       names !== "load" &&
       `Last load ${whenWords(lastLoad, now, zone)}`,
     next &&
-      `${lastLoad || !words ? "Next" : "First"} load ${whenWords(next, now, zone)}, ${aheadWords(Date.parse(next) - now)}`,
-    ...schedules.map(scheduleWords),
+      `${lastLoad || !words ? "Next" : "First"} load ${nextOf ? `of ${nextOf} ` : ""}${whenWords(next, now, zone)}, ${aheadWords(Date.parse(next) - now)}`,
+    ...schedules.map((schedule) => scheduleWords(schedule, sources)),
     schedules.length === 0 &&
       sources.some((source) => source.refresh_schedules) &&
       "Nothing is scheduled, runs start by hand",
@@ -157,10 +162,29 @@ function distinctSchedules(sources: readonly Source[]): Schedule[] {
   return [...seen.values()];
 }
 
-/** When a job runs, and what it does when it does not load. */
-function scheduleWords(schedule: Schedule): string {
+/** The one source, or how many, that a schedule loads; undefined for all of them. */
+function loadsOnly(
+  schedule: Schedule,
+  sources: readonly Source[],
+): string | undefined {
+  const known = sources.filter((source) => source.refresh_schedules);
+  const loaded = known.filter((source) =>
+    source.refresh_schedules?.some(
+      (each) => each.job === schedule.job && each.cron === schedule.cron,
+    ),
+  );
+  if (loaded.length === known.length) return undefined;
+  return loaded.length === 1 && loaded[0]
+    ? name(loaded[0])
+    : count(loaded.length, "source");
+}
+
+/** When a job runs, what it does when it does not load, and which sources it loads. */
+function scheduleWords(schedule: Schedule, sources: readonly Source[]): string {
   const when = `${schedule.example ? "Example: " : ""}${schedule.summary ?? schedule.cron}`;
-  if (schedule.loads_pipelines !== false) return when;
+  const only = loadsOnly(schedule, sources);
+  if (schedule.loads_pipelines !== false)
+    return only ? `${when}, ${only} only` : when;
   return schedule.stages?.length === 1 && schedule.stages[0] === "publish"
     ? `${when}, publishes only`
     : `${when}, models only`;

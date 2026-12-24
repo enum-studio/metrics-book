@@ -178,6 +178,10 @@ def test_a_run_waits_as_long_as_the_entry_for_its_sources_says(tmp_path: Path) -
     assert cli.max_wait(project, "load", {"sources": ["shop"]}) == 60
     assert cli.max_wait(project, "load", {"sources": ["other"]}) == 600
     assert cli.max_wait(project, "chain", {}) == cli.DEFAULT_MAX_WAIT_SECONDS
+    # What the worker lets the crontab ask for.
+    waits, sources = cli.socket_names(project)
+    assert (waits["load"], waits["load:1"]) == (600, 60)
+    assert sources == {"load:1": ("shop",)}
 
 
 def test_schedule_logs_record_errors_and_keeps_handlers_available(

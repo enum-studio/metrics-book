@@ -171,6 +171,18 @@ def max_wait(
     )
 
 
+def socket_names(
+    project: Project,
+) -> tuple[dict[str, float], dict[str, tuple[str, ...]]]:
+    """Every name the crontab may ask for with its wait, and the sources of those
+    that name some."""
+    entries = scheduled_names(project.stack.schedules)
+    waits = {name: max_wait(project, name) for name in HOURLY_JOBS}
+    for name, entry in entries:
+        waits[name] = max_wait(project, entry.job, {"sources": list(entry.sources)})
+    return waits, {name: entry.sources for name, entry in entries if entry.sources}
+
+
 @dataclass(frozen=True)
 class Run:
     """A run recorded running, and what finishing it takes."""
@@ -898,17 +910,7 @@ def worker(
                 "MB_RUNNER_REQUEST_SOCKET",
                 os.path.relpath(Path(directory) / "request.sock"),
             )
-            jobs: dict[str, float] = {
-                name: max_wait(project, name) for name in HOURLY_JOBS
-            }
-            sources: dict[str, tuple[str, ...]] = {}
-            for name, entry in scheduled_names(project.stack.schedules):
-                if entry.sources:
-                    jobs[name] = entry.max_wait_seconds
-                    sources[name] = entry.sources
-                else:
-                    jobs[name] = max_wait(project, name)
-            with scheduled_requests(path, database_url, jobs, sources):
+            with scheduled_requests(path, database_url, *socket_names(project)):
                 from metrics_book_runner.jobs import records_refresh, serving_tables
                 from metrics_book_runner.jobs.map_tiles import due_check
                 from metrics_book_runner.jobs.model_profiles import enqueue_due

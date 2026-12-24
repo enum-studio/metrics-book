@@ -54,7 +54,7 @@ type Row = {
 /**
  * The sources run `r` was asked to load, or null for all of them. Its request
  * has them even when it never began; one started by hand has no request, and
- * says them as it begins. `asked` is ASKED of the runs in question, read once:
+ * says them first of all. `asked` is ASKED of the runs in question, read once:
  * job_request keeps every request and has no index on the run.
  */
 const ASKED = (runs: string) => `asked as materialized (
@@ -63,7 +63,7 @@ const ASKED = (runs: string) => `asked as materialized (
 const NAMED = `coalesce(
   (select asked.sources from asked where asked.run_id=r.id limit 1),
   (select b.detail->'sources' from run_step b where b.run_id=r.id and b.kind='ops'
-    and b.name='load_started' and b.detail->'part'='true'::jsonb limit 1))`;
+    and b.name='load_asked' limit 1))`;
 
 /**
  * What ran in the period, per pipeline: its load of each run, the run's
@@ -109,11 +109,12 @@ export async function addSourceActivity(
   const visibleArguments = [[...sources.keys()], unrestricted, names];
   const runs = await db.query<Row>(
     // The runs and their rows are read once, then matched to each pipeline.
-    `with r as materialized (
-       select r.id, r.job, r.trigger, r.started_at, r.finished_at, ${RUN_STATUS} as status
+    `with ${ASKED("select id from run where job='load' and status<>'passed' and started_at >= $4 and started_at < $5")},
+     r as materialized (
+       select r.id, r.job, r.trigger, r.started_at, r.finished_at, ${RUN_STATUS} as status,
+              case when r.job='load' and r.status<>'passed' then ${NAMED} end as named
          from run r where r.job in ('load','chain') and r.started_at >= $4 and r.started_at < $5
-     ), ${ASKED("select id from r where job='load' and status in ('failed','skipped')")},
-     brought as materialized (
+     ), brought as materialized (
        select n.id as source_id, rs.run_id, sum(rs.rows) as rows
          from run_step rs join catalog_node n on n.id=any($1::text[]) and starts_with(rs.name, n.name||'.')
         where rs.kind='dlt_resource' and rs.status='passed' and rs.name=any($3::text[])
@@ -137,7 +138,7 @@ export async function addSourceActivity(
           limit 1) any_load on true
       ${visible} and (p.status is not null
         or (r.status in ('failed','skipped') and any_load.id is null
-          and coalesce(${NAMED} ? n.name, true))
+          and coalesce(r.named ? n.name, true))
         or exists (select 1 from run_step k where k.run_id=r.id and k.kind='ops'
           and k.name='load' and k.detail @> '{"skip_load":true}'::jsonb))
       order by r.started_at desc, r.id limit ${String(limit + 1)}`,

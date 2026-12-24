@@ -534,8 +534,8 @@ schedules:
   `pipelines/`. `mb check` refuses anything else.
 - **By hand:** `mbr run load --args '{"sources": ["shopify"]}'`.
 
-A chain with `skip_load` goes by each source's own last load. One that failed holds
-such a chain back until that source has loaded well again.
+A chain with `skip_load` still needs a whole load that ended well. A later load of some
+sources that failed holds such a chain back until each of them has loaded well again.
 
 ## Tests
 

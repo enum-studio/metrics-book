@@ -1058,7 +1058,7 @@ it("counts a load of named sources that died or never began for those sources al
       "skipped",
     );
     await ask(waited, ["another_pipeline"]);
-    // Started by hand: only the step it began with says so.
+    // Started by hand, and refused before it began: only its first step says so.
     const byHand = await run(
       "load",
       "manual",
@@ -1068,19 +1068,36 @@ it("counts a load of named sources that died or never began for those sources al
     await step(
       byHand,
       "ops",
-      "load_started",
+      "load_asked",
       "2026-12-19T05:00:00Z",
       "passed",
       null,
-      {
-        sources: ["another_pipeline"],
-        part: true,
-      },
+      { sources: ["another_pipeline"] },
     );
     expect(await read()).toEqual({ state: "fresh", runs: [good] });
     const own = await run("load", "schedule", "2026-12-19T06:00:00Z", "failed");
     await ask(own, [source, "another_pipeline"]);
     expect(await read()).toEqual({ state: "failed", runs: [own, good] });
+    // A newer one of another source does not take its place.
+    const newer = await run(
+      "load",
+      "schedule",
+      "2026-12-19T07:00:00Z",
+      "failed",
+    );
+    await ask(newer, ["another_pipeline"]);
+    expect(await read()).toEqual({ state: "failed", runs: [own, good] });
+    // Nor when this source never loaded well, which reads its own loads instead.
+    await fixture.db.query(
+      "update run_step set status='failed' where run_id=$1 and kind='dlt_pipeline'",
+      [good],
+    );
+    await fixture.db.query("update run set job='noop' where id=$1", [own]);
+    const { sources } = await service.catalogSources(admin, {});
+    expect(sources[0]?.freshness).toMatchObject({
+      state: "failed",
+      failed_run_id: good,
+    });
   } finally {
     await fixture.db.query(
       "delete from job_request where requested_by='schedule' and args ? 'sources'",

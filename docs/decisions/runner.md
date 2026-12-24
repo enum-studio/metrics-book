@@ -485,9 +485,12 @@ or that bills by the read, then set the pace for the others.
   sources would swallow the nightly one of all. `load` has no such rule: a request
   waits only behind one for the same sources.
 - **Whole loads are judged by source.** `load_started` says `part: true` for a load of
-  named sources. `skip_load` needs a whole load on record, and then each source's own
-  newest load to have passed (D5 of
+  named sources. `skip_load` needs a whole load that ended well, and then the newest
+  load of each source to have passed (D5 of
   `docs/specs/2026-12-15-deploy-only-what-changed.md`).
+- **A failed load counts for the sources it was asked for.** Its request says them, and
+  one started by hand records them first (`load_asked`), so a mistyped name marks no
+  other source as failed.
 - **Deadlines are judged by entry.** An hourly load of one source that passes does not
   hide a nightly load of all that failed: `job_next_deadline_timestamp_seconds` is the
   earliest deadline of the job's entries, each from its own last good run.

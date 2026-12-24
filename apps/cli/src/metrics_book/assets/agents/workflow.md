@@ -17,8 +17,8 @@ scratch on a deployment, in the jobs service, only when a person asks for it:
 A change to a model's code needs no new rows. On a deployment, when a person
 asks for it, a chain can build only what changed from the rows already loaded:
 `mbr run chain --args '{"select": "fct_orders+", "skip_load": true}' --json`.
-It refuses unless the last load finished for every source. Load times stay
-those of that load. A change to a pipeline needs a chain that loads.
+It refuses unless the last load of all sources finished, and any later load of some
+of them passed. Load times stay as they were. A change to a pipeline needs a chain that loads.
 
 To load one source more often than the chain does, add an entry to `schedules` in
 `stack.yml` with `job: load` and `sources: [shopify]`, naming packages in `pipelines/`.
