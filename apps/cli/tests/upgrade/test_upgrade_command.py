@@ -329,7 +329,9 @@ def test_upgrade_leaves_an_owner_file_it_has_nothing_to_add_to(
 def test_upgrade_owns_no_folder_the_project_lacks(tmp_path: Path) -> None:
     written = "/access/ @house\n"
     after = upgraded_owners(tmp_path, written, ("apps/purchasing.yml",))
-    assert after == ADDED + "/apps/ @house\n" + written
+    # mb init made actions/ and connections/, so the project has those too.
+    lines = "/apps/ @house\n/actions/ @house\n/connections/ @house\n"
+    assert after == ADDED + lines + written
 
 
 def test_upgrade_takes_no_path_from_its_reviewer(tmp_path: Path) -> None:

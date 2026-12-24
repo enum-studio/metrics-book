@@ -35,7 +35,9 @@ accepts is checked and not run.
   last match wins in `CODEOWNERS`, so a line added below could take a file from its
   reviewer. The owner is that of the `/access/` rule, else of the `/.github/CODEOWNERS`
   rule, and never a placeholder. With neither, nothing is written. A folder the project
-  lacks gets no line, so a project with syncs that has no apps keeps its activation.
+  lacks gets no line, so upgrading asks no new activation for `apps/` or `handlers/` of a
+  project with syncs that has neither. `mb init` made `actions/` and `connections/`, so
+  their lines can be new to such a project, which then records a new activation.
   `mb check` reports a missing owner of `apps/`, `handlers/` and `shell/` only. Stops
   being right when GitHub gives an earlier rule precedence over a later one.
 - **A new folder's owner is one the protected branch already names.** Otherwise one

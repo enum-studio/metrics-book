@@ -622,7 +622,7 @@ mb apps show purchasing
 
 A new project from `mb init` has all of this. In an older one:
 
-1. Add an owner for `/apps/`, `/handlers/`, `/actions/` and `/connections/` to `.github/CODEOWNERS`, and merge that change on its own. The file needs an owner too, such as `/.github/`. `mb upgrade` writes such a line only for a folder your project already holds, so add these yourself. A line it does write goes above your rules, takes the owner of your `/access/` or `/.github/CODEOWNERS` rule, and leaves each rule of yours deciding what it did.
+1. Add an owner for `/apps/`, `/handlers/`, `/actions/` and `/connections/` to `.github/CODEOWNERS`, and merge that change on its own. The file needs an owner too, such as `/.github/`. `mb upgrade` writes such a line only for a folder your project already has, so add those for `apps/` and `handlers/` yourself before you make the folders. A line it does write goes above your rules, takes the owner of your `/access/` or `/.github/CODEOWNERS` rule, and leaves each rule of yours deciding what it did.
 2. Add the folder in a second change. `mb check` refuses files in `apps/` or `handlers/` without an owner (`apps.owner_missing`), and a new folder whose owner the protected branch does not name yet (`apps.owner_unreviewed`). Otherwise one change could add an app and name its own author as the reviewer. The change that adds the folder holds the latest commit of the protected branch: `mb check` asks you to merge it in when it does not.
 3. Run `mb access policies sync --dry-run`, read the diff, then run it without `--dry-run`. Without the three policies every app is denied, and `mb check` says so (`apps.policies_outdated`).
 
