@@ -646,14 +646,15 @@ def check_pages(
             refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
         return True
 
-    def connection_rows(
+    def table_key(
         document: Document,
         where: tuple[str | int, ...],
         name: object,
         inputs: Mapping[str, Any],
     ) -> None:
-        """Refuses a table's action on a connection where the table's key is not
-        the primary key of the entity's model."""
+        """Holds a table's action to a key that is the primary key of the entity's
+        model: refused on a connection, which is sent the key, and warned of for a
+        record action, which projects already list this way."""
         action = on_a_row.get(str(name), {})
         target, entity = action.get("target"), action.get("entity")
         if not isinstance(target, dict) or not isinstance(entity, str):
@@ -661,12 +662,16 @@ def check_pages(
         # A drawn table has no row buttons: its script passes the key it chooses.
         if "draw" in inputs:
             return
-        if "connection" not in target and "connections" not in target:
+        if target.keys().isdisjoint(("connection", "connections", "records")):
             return
         if problem := key_problem(
             str(name), entity, inputs, rows_named, dimension_fields
         ):
-            refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
+            if "records" not in target:
+                refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
+                return
+            refuse_at(document, where, codes.PAGES_RECORD_KEY, name, *problem)
+            found[-1] = replace(found[-1], severity="warning")
 
     def needs_row(
         document: Document,
@@ -3778,7 +3783,7 @@ def check_pages(
                         if key == "actions" and name == "records":
                             needs_row(document, location, value, inputs["type"])
                         if key == "actions" and name == "table":
-                            connection_rows(document, location, value, inputs)
+                            table_key(document, location, value, inputs)
                         reference(
                             document,
                             location,

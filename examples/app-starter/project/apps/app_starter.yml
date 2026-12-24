@@ -105,3 +105,4 @@ feeds:
 # attributes: [markets]            # row values the server gets about the person
 # records: [product_note]          # record types the page may read
 # links: ["products/[product]"]    # pages of the project the page may open
+# links also takes another app's entry under opens: {app: suppliers, opens: supplier}

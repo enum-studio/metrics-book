@@ -16,7 +16,13 @@ import { MenuDrawn } from "./download-menu";
 import { DownloadText, useCsvOffered } from "./download-csv";
 
 /** The lines one figure puts into its block's file, as CSV text. */
-type Part = { order: number; headings: string; body: string };
+type Part = {
+  order: number;
+  headings: string;
+  body: string;
+  /** Says what the file does not hold: after the figures, and no file alone. */
+  note?: boolean;
+};
 
 const Report = createContext<
   ((key: string, part: Part | null) => void) | undefined
@@ -98,6 +104,30 @@ export function useCsvLines(
   );
 }
 
+/**
+ * Lines on what the block's file does not hold (D17), after its figures' lines.
+ * They are as wide as the figures' headings and make no file of their own.
+ */
+export function useCsvNotes(lines: readonly (readonly unknown[])[]) {
+  const report = useContext(Report);
+  const key = useId();
+  const body = csvText(lines);
+  useEffect(() => {
+    report?.(
+      key,
+      body === ""
+        ? null
+        : { order: Number.MAX_SAFE_INTEGER, headings: "", body, note: true },
+    );
+  }, [report, key, body]);
+  useEffect(
+    () => () => {
+      report?.(key, null);
+    },
+    [report, key],
+  );
+}
+
 /** `useCsvLines` where no hook can stand, such as inside a render prop. */
 export function CsvLines(props: {
   headings: readonly string[];
@@ -166,11 +196,24 @@ export function BlockCsv({
       ),
     [parts],
   );
-  const [first] = drawn;
+  const first = drawn.find((part) => part.note !== true);
   const text = useMemo(
     () =>
       offered && first !== undefined
-        ? () => first.headings + drawn.map((part) => part.body).join("")
+        ? // Two blocks of a merged grid may say the same, once is enough.
+          () =>
+            first.headings +
+            drawn
+              .filter((part) => part.note !== true)
+              .map((part) => part.body)
+              .join("") +
+            [
+              ...new Set(
+                drawn
+                  .filter((part) => part.note === true)
+                  .map((part) => part.body),
+              ),
+            ].join("")
         : undefined,
     [offered, first, drawn],
   );

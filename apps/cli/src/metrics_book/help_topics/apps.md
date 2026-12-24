@@ -115,7 +115,8 @@ permission it needs:
 | `attributes` | the assigned row values the app receives about the person, like `[markets]`. Lists of text alone: a value that is a number arrives as an empty list |
 | `opens` | what a page or another app may open here: a `path` with `{key}`, and an `entity` that is a model's unique key |
 | `operations` | what the backend accepts from an action: `path`, `object`, and a permission with `writes: true`. With `entity`, a model's unique key, a page's table may offer the action from a row; `unmask` lists the tags that key may leave with |
-| `actions`, `records`, `links` | the actions, record types and pages the app's page may ask for |
+| `actions`, `records` | the actions and record types the app's page may ask for |
+| `links` | what `mb.open` may open: pages under `pages/`, and `{app: suppliers, opens: supplier}`, another app's entry under `opens` |
 | `reads` | governed numbers: `permission`, `rows`, `metrics`, `filters` and `unmask` |
 | `provides` | live columns and figures for a page: `path`, `by` and typed `columns`. A table or a `kpi_tiles` block takes one as `{from: <app>.<part>, column: <name>}`; a part without `by` is one figure for a tile (mb help mixing) |
 | `views` | a piece of the app as a block on a page: `path`, `entity`, `takes` and `unmask` (Views on a page, below) |
@@ -138,9 +139,12 @@ A screen can also be the front screen of a section, as
 
 What works now: the screens; `mb.token()`, with the person's name, address,
 permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records` for
-the listed `records`; `mb.open` for the listed `links` that the person may see;
+the listed `records`; `mb.open` for the listed `links` that the person may see,
+another app's entry only for who holds its permission there and while neither app
+is paused;
 live columns in a page's table and live figures in its tiles for `provides`, and
-views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
+views as blocks (`mb help mixing`); and `mb.can`, `mb.missing` (the shell says which
+permission to ask for, after your server refused), `mb.title`, `mb.path`,
 `mb.unsaved` and `mb.notice`; and `feeds`, from the app to a dataset. The app's server can
 set `work`, which the web app lists and counts, and read its people. An action can call the
 app's `operations`, the page may ask for the listed `actions` with `mb.action`, without a key
@@ -153,6 +157,9 @@ the app ("Stop it at once" below).
 An app may write through its own API. For a write that spends money, cannot be undone or an
 auditor will ask about, declare an operation and an action on it. Metrics Book then asks the
 person, records it, and sends the app one signed request.
+
+Metrics Book records who opened an app, with which permissions, and every action
+that passes through it. What the app does itself is in its own log, not here.
 
 ```yaml
 # apps/purchasing.yml

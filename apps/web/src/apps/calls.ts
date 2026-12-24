@@ -9,6 +9,7 @@ import type { operations } from "../api/schema";
 import { entityPagePath } from "../pages/filters";
 import { rowStays, rowStaysWords } from "../pages/blocks/records/leaving-words";
 import {
+  KEY,
   MAYBE_GONE,
   pageOpener,
   readableKey,
@@ -19,7 +20,7 @@ import {
 } from "../reports/calls";
 import { forbidden, refusal } from "../reports/host";
 import { UNSEEN } from "../reports/unseen";
-import { appAddress } from "./address";
+import { appAddress, keyAddress, shellAddress } from "./address";
 import { bucket, CallRefused, type Call } from "./bridge";
 import type { ShellApp } from "./contract";
 import { APP_GONE, APP_PAUSED, type Gate } from "./gate";
@@ -278,6 +279,82 @@ const toPerson =
     }
   };
 
+/**
+ * The app's `mb.open` of another app's entry (D12), as its file lists it under
+ * `links`. What the shell is sent holds the links to apps the person may open,
+ * so a link not listed and one to an app they may not open get one answer. The
+ * other app is judged by the menu as it stands at the press: the person holds
+ * the entry's permission and neither app is stopped. The rules of a press are a
+ * page link's (`pageOpener`).
+ */
+function linkOpener(
+  links: ShellApp["app_links"],
+  gate: Gate,
+  arrived: () => boolean,
+  onOpen: (address: string) => void,
+) {
+  let opening = false;
+  return async (request: Record<string, unknown>, signal: AbortSignal) => {
+    const { key, app: name, opens } = request;
+    if (
+      Object.keys(request).length !== 3 ||
+      typeof name !== "string" ||
+      typeof opens !== "string" ||
+      !links?.some((link) => link.app === name && link.opens === opens)
+    )
+      throw forbidden(
+        "This app has no such link for you: its file does not list {app, opens} under links, or you cannot open that app",
+      );
+    const text = typeof key === "number" ? String(key) : key;
+    if (text !== null && (typeof text !== "string" || !KEY.test(text)))
+      throw forbidden("Open a linked entry with the record's key");
+    if (opening) throw forbidden("A page is already opening");
+    if (!arrived() || !navigator.userActivation.isActive)
+      throw forbidden(
+        "Opening a page requires transient user activation on the page",
+      );
+    opening = true;
+    try {
+      // Refuses, and stops this page, where its own app is paused or gone.
+      const apps = await gate.check(standing);
+      const other = apps.find((each) => each.name === name);
+      if (other === undefined)
+        throw new CallRefused(
+          APP_GONE,
+          `You cannot open the app ${name}: you hold none of its permissions, or it is stopped.`,
+        );
+      if (other.paused !== undefined)
+        throw new CallRefused(APP_PAUSED, `${other.label} is paused.`);
+      const entry = Object.hasOwn(other.opens, opens)
+        ? other.opens[opens]
+        : undefined;
+      if (entry === undefined)
+        throw forbidden(`${other.label} no longer has the entry ${opens}`);
+      if (!other.permissions.includes(entry.permission))
+        throw forbidden(
+          `You cannot open this in ${other.label}. Ask an administrator for: ${other.labels[entry.permission] ?? entry.permission}.`,
+        );
+      const keyed = entry.path.includes("{key}");
+      const address =
+        text === null
+          ? keyed
+            ? null
+            : shellAddress(other.name, entry.path)
+          : keyAddress(other.name, entry.path, text);
+      if (address === null)
+        throw forbidden(
+          keyed
+            ? "This entry opens at one record: pass its key"
+            : "This entry takes no key: pass null",
+        );
+      // Not for a frame or a document that has gone since the press.
+      if (!signal.aborted) onOpen(address);
+    } finally {
+      opening = false;
+    }
+  };
+}
+
 const notYet: Call = () => {
   throw new CallRefused(
     "not_available",
@@ -296,6 +373,7 @@ export function appCalls({
   permissions,
   arrived,
   onOpen,
+  onOpenApp,
   onTitle,
   onPath,
   onUnsaved,
@@ -305,10 +383,19 @@ export function appCalls({
   confirm = () => Promise.resolve(false),
   onSent = () => undefined,
   onRefused = () => undefined,
+  onMissing = () => undefined,
+  mayInterrupt = () => false,
 }: {
   app: Pick<
     ShellApp,
-    "name" | "labels" | "pages" | "reads" | "records" | "actions"
+    | "name"
+    | "label"
+    | "labels"
+    | "pages"
+    | "app_links"
+    | "reads"
+    | "records"
+    | "actions"
   >;
   /** The id of the person on the screen. */
   person: string;
@@ -318,6 +405,8 @@ export function appCalls({
   arrived: () => boolean;
   /** Opens a page of the project by its path. */
   onOpen: (page: string) => void;
+  /** Opens another app, at an address of ours. */
+  onOpenApp: (address: string) => void;
   onTitle: (title: string) => void;
   onPath: (address: string) => void;
   onUnsaved: (unsaved: boolean) => void;
@@ -329,22 +418,39 @@ export function appCalls({
   confirm?: Confirm;
   /** A send was queued. */
   onSent?: (send: AppSend) => void;
-  /** The api refused an action: its own sentence, for the person alone. */
+  /** Draws the api's sentence on an action it refused, for the person alone. */
   onRefused?: (label: string, message: string) => void;
+  /** Says in the same panel what permission the app's server asked for. */
+  onMissing?: (label: string, message: string) => void;
+  /**
+   * Whether the app may open a panel now: the person's focus is in its frame,
+   * and no panel or dialog of the shell's stands.
+   */
+  mayInterrupt?: () => boolean;
 }): Readonly<Record<string, Call>> {
+  // The channel a press came over. The opener calls back before it first
+  // waits, so this is read as that call's own.
+  let pressedOn: AbortSignal | undefined;
   const openPage = pageOpener(
     undefined,
     async (page) => {
+      const from = pressedOn;
       await gate.check(standing);
-      onOpen(page);
+      // Not for a frame or a document that has gone since the press.
+      if (from?.aborted !== true) onOpen(page);
     },
     app.pages,
     "app",
     arrived,
   );
+  const openLinked = linkOpener(app.app_links, gate, arrived, onOpenApp);
   // Safari throws after 100 changes of the address in 30 seconds.
   const mayMove = bucket(20, 2);
   const mayNotify = bucket(5, 0.5);
+  // A panel over the screen, so an app opens it seldom, and once for each
+  // permission in the life of a frame: closed, it stays closed.
+  const mayRefuse = bucket(3, 0.2);
+  const said = new Set<string>();
   // Each of these is a request to the api, which counts tokens a person over
   // all their apps (services/rate-limit.ts there).
   const maySign = bucket(5, 1);
@@ -409,12 +515,35 @@ export function appCalls({
       if (!mayNotify()) throw tooMany("Too many notices at once.");
       onNotice(line);
     },
-    open(request) {
+    // The app's server refused for this permission (D4). The app names it and
+    // no more: every word is the shell's or the reviewed file's.
+    missing(name) {
+      if (typeof name !== "string" || !Object.hasOwn(app.labels, name))
+        throw forbidden("This permission is not declared for this app");
+      if (permissions().includes(name))
+        throw forbidden("The person holds this permission");
+      if (!mayInterrupt())
+        throw forbidden(
+          "Say this while your page has focus and nothing of Metrics Book's is open over it",
+        );
+      if (said.has(name))
+        throw tooMany("The person was already told of this permission.");
+      if (!mayRefuse()) throw tooMany("Too many refusals at once.");
+      said.add(name);
+      onMissing(
+        app.label,
+        `You can't do this in ${app.label}. Ask an administrator for: ${app.labels[name] ?? name}.`,
+      );
+    },
+    open(request, signal) {
+      if (record(request) && "app" in request)
+        return openLinked(request, signal);
       // A listed page that is no entity's has no key: `mb.open(null, "stock")`.
       const plain =
         record(request) &&
         typeof request.page === "string" &&
         entityPagePath(request.page, "") === request.page;
+      pressedOn = signal;
       return openPage(plain ? { key: "-", page: request.page } : request);
     },
     async records(request, signal) {

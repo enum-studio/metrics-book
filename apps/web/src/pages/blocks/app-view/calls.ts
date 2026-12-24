@@ -46,6 +46,7 @@ export function viewCalls({
   focused,
   arrived,
   onOpen,
+  onOpenApp,
   onNotice,
   onHeight,
   onStale,
@@ -59,6 +60,7 @@ export function viewCalls({
   /** Whether the click that brought the person here has lapsed. */
   arrived: () => boolean;
   onOpen: (page: string) => void;
+  onOpenApp: (address: string) => void;
   onNotice: (text: string) => void;
   onHeight: (height: number) => void;
   /** The api no longer signs what the page's answer says. */
@@ -82,8 +84,10 @@ export function viewCalls({
   const { open, notice, token } = appCalls({
     app: {
       name: view.app,
+      label: view.label,
       labels: {},
       pages: [...(view.links ?? [])],
+      app_links: view.app_links,
       reads: [],
       records: [],
       actions: [],
@@ -93,6 +97,7 @@ export function viewCalls({
     permissions: () => [view.permission],
     arrived,
     onOpen,
+    onOpenApp,
     onNotice,
     // A view has no title, address or unsaved mark of its own on a page.
     onTitle: () => undefined,

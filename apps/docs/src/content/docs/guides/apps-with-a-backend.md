@@ -16,7 +16,7 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 - [What waits for people](#tell-people-what-waits) (`work`): under Waiting for you on the inbox page and as a number beside the app's entry
 - The record types under `records`
 - Tables the app gives back (`feeds`), loaded each hour into `raw_<app>`, and [the models and dataset](#make-metrics-of-a-feed) of each
-- Opening the pages under `links`, for a person who may see them
+- Opening the pages under `links`, for a person who may see them, and [another app](#open-another-app)
 - [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`)
 - [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`)
 - [A table's row that opens the app](/docs/guides/pages/#open-an-app-from-a-table-row) (`opens`)
@@ -73,6 +73,8 @@ When somebody gains a sensitive permission, by an assignment, a team's group, a 
 
 A person who holds none of an app's permissions cannot open it. [Access policies](/docs/guides/access-policies/) decide this in Cerbos, with the policies `app.yaml`, `app_permission.yaml` and `app_service.yaml`.
 
+Metrics Book records who opened an app, with which permissions, and every action that passes through it. What the app does itself, and what a person does inside it, is in the app's own log, not in Metrics Book's.
+
 Roles are not always fine enough, such as when only one desk may approve. Give the permission a policy of your own with `policy: own_desk`, in `access/policies/actions/own_desk.yaml`. It is asked on top of the roles, so it can only narrow who holds the permission. It reads the person, the values assigned to them and the app. Your app's backend decides for each object, such as whether this buyer may approve this order. `mb access policies new own_desk` writes a start, and `mb check` asks for a test that allows and one that refuses. While the file is missing, nobody holds the permission. `mb help apps` shows the file.
 
 ## Show it in the sidebar
@@ -109,7 +111,7 @@ if (await mb.can("edit_orders")) drawButton();
 
 `mb.can` decides whether to draw a button. It protects nothing: the server decides again at the click. The [package's page](https://github.com/enum-studio/metrics-book/tree/main/packages/app) lists every call and every refusal.
 
-The server refuses a permission by its name, `edit_orders`. `labels` holds the words of your file for it, "Create and change purchase orders", so the page can say what to ask an administrator for.
+The server refuses a permission by its name, `edit_orders`. Pass that name to `mb.missing("edit_orders")` and Metrics Book says it in its own panel: "You can't do this in Purchasing. Ask an administrator for: Create and change purchase orders." The words come from your file, never from the app. It refuses a permission the person holds, and a view on a page has no such call. It also refuses while your page does not have focus or a panel or dialog of Metrics Book's is open, and it says each permission once until your page is opened again. `labels` holds the same words for a page that says it itself.
 
 Planned, and not in the package yet: listing records by a filter from the app's page. The list at the top of this guide says what works.
 
@@ -160,6 +162,22 @@ The answer is the person's. Both are needed: the key alone answers with the serv
 
 A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. A read of two datasets runs two queries and counts twice. Every query of a read also counts against the person's query rate. The app's server sends at most 1200 calls a minute, for all people together, and one person's loop stops at their own limit first. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
 
+## Open another app
+
+An app's page may open what another app lists under `opens`, such as a supplier from a purchase order. List it under `links`, beside the pages:
+
+```yaml
+links:
+  - products/[product]
+  - { app: suppliers, opens: supplier }
+```
+
+```js
+await mb.open("S-204", { app: "suppliers", opens: "supplier" });
+```
+
+The key fills `{key}` in the entry's path, as one part of the address. An entry whose path has no `{key}` takes `null`. Metrics Book opens it only on the person's own press, for someone who holds the entry's permission in the other app, and while neither app is paused. A refusal says which of these it was, except that a link to an app the person cannot open is refused as one the file does not list: the screen is not told of that app. `mb check` refuses a link to an app or an entry that is not there (`apps.unknown_app`, `apps.unknown_open`).
+
 ## Act from the app's page
 
 List actions of the project under `actions` in the app's file, and the page may ask for one when a person presses a button:
@@ -204,7 +222,7 @@ A page's table takes a column after its own. Its `rows` is the part's `by`:
       - {from: purchasing.on_order, column: units}
 ```
 
-The page draws its numbers first and never waits for the app. The person's browser then asks the app for the rows on the screen, at most 200 keys in a request, with a token for that one part. A key that is masked or missing is never sent. An app that does not answer in 10 seconds, or answers something else than the file declares, shows "isn't answering" in its column, with Try again. A live column has no sort, filter or total, and it is not in a CSV, a PDF, a message or an assistant's answer. Give the data back as a feed for those. A table with `draw` gets the values in the drawing's data. A table with a list of `rows` takes none.
+The page draws its numbers first and never waits for the app. The person's browser then asks the app for the rows on the screen, at most 200 keys in a request, with a token for that one part. A key that is masked or missing is never sent. An app that does not answer in 10 seconds, or answers something else than the file declares, shows "isn't answering" in its column, with Try again. A live column has no sort, filter or total, and it is not in a CSV, a PDF, a message or an assistant's answer. A CSV, a PDF and `get_page` say that it is missing. The exception is the CSV link a drawing of a `draw` table reads: where that link is the stored result's own file, the file holds no note. Give the data back as a feed for those. A table with `draw` gets the values in the drawing's data. A table with a list of `rows` takes none.
 
 A tile takes a column too, after the block's own metrics:
 
@@ -249,7 +267,7 @@ views:
 
 `height` is what the block opens at, from 120 to 800, and the app's page may then ask for 60 to 800. A page holds three views at most. A view with `entity` stands on that entity's page. The address carries the key, and for each name in `takes` the reader's choice: `period_from` and `period_to`, or `<filter>=<value>` once for each chosen value.
 
-The view's page gets a token for that view alone, with `use` set to `part:order_timeline` and the view's one permission. It may ask for its height, show a notice and open the pages under `links`. It reads no numbers and no records: open the app for those. A tagged entity or filter needs its tag under `unmask`, and then the person's own right decides. A reader without the permission sees one line in the block's place. A PDF, a scheduled message and `get_page` say that the view is not in them. `mb apps verify` checks that each view's page names your Metrics Book in `frame-ancestors`.
+The view's page gets a token for that view alone, with `use` set to `part:order_timeline` and the view's one permission. It may ask for its height, show a notice and open what is listed under `links`. It reads no numbers and no records: open the app for those. A tagged entity or filter needs its tag under `unmask`, and then the person's own right decides. A reader without the permission sees one line in the block's place. A PDF, a scheduled message and `get_page` say that the view is not in them. `mb apps verify` checks that each view's page names your Metrics Book in `frame-ancestors`.
 
 ## Give tables back
 
@@ -604,7 +622,7 @@ mb apps show purchasing
 
 A new project from `mb init` has all of this. In an older one:
 
-1. Add an owner for `/apps/`, `/handlers/`, `/actions/` and `/connections/` to `.github/CODEOWNERS`, and merge that change on its own. The file needs an owner too, such as `/.github/`.
+1. Add an owner for `/apps/`, `/handlers/`, `/actions/` and `/connections/` to `.github/CODEOWNERS`, and merge that change on its own. The file needs an owner too, such as `/.github/`. `mb upgrade` writes such a line only for a folder your project already has, so add those for `apps/` and `handlers/` yourself before you make the folders. A line it does write goes above your rules, takes the owner of your `/access/` or `/.github/CODEOWNERS` rule, and leaves each rule of yours deciding what it did.
 2. Add the folder in a second change. `mb check` refuses files in `apps/` or `handlers/` without an owner (`apps.owner_missing`), and a new folder whose owner the protected branch does not name yet (`apps.owner_unreviewed`). Otherwise one change could add an app and name its own author as the reviewer. The change that adds the folder holds the latest commit of the protected branch: `mb check` asks you to merge it in when it does not.
 3. Run `mb access policies sync --dry-run`, read the diff, then run it without `--dry-run`. Without the three policies every app is denied, and `mb check` says so (`apps.policies_outdated`).
 

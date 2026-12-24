@@ -4,7 +4,7 @@
  * box, so what goes wrong there leaves the rest of the page as it is.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   useCallback,
   useContext,
@@ -361,13 +361,14 @@ function ViewFrame({
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
+  const { history } = useRouter();
   const [view] = useState(declared);
   const [src] = useState(() => view.origin + address);
   // What the policy's one reload for this origin is remembered by.
   const [app] = useState(() => ({ origin: view.origin, version: "view" }));
-  const latest = useRef({ navigate, onHeight, onStop });
+  const latest = useRef({ navigate, history, onHeight, onStop });
   useLayoutEffect(() => {
-    latest.current = { navigate, onHeight, onStop };
+    latest.current = { navigate, history, onHeight, onStop };
   });
 
   const channel = useBridgedFrame(app, () => {
@@ -396,6 +397,10 @@ function ViewFrame({
             to: "/pages/$",
             params: { _splat: page },
           });
+        },
+        onOpenApp: (address) => {
+          // As it is written: the router's own search turns `1.10` into `1.1`.
+          latest.current.history.push(address);
         },
         onNotice: (text) => {
           announce(`${view.label}: ${text}`);

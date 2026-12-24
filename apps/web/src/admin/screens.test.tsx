@@ -2289,6 +2289,9 @@ it("has a tab for apps only where the project has an app or a connection", async
 it("lists what people can do in each app and who, and what goes through each system", async () => {
   vi.stubEnv("TZ", "Europe/Copenhagen");
   await openApps();
+  expect(document.querySelector("main")?.textContent).toContain(
+    "What a person does inside an app is in the app's own log, not here.",
+  );
   const [purchasing, staff] = groupsOf("Your own apps");
   const cells = (group: Element | undefined) =>
     [...(group?.querySelectorAll("tr") ?? [])].map((row) =>

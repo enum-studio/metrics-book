@@ -59,7 +59,7 @@ CONTRACTS = {
     "operations": "Accepts from an action",
     "actions": "Actions it may ask for",
     "records": "Record types it may read",
-    "links": "Pages it may open",
+    "links": "Pages and apps' entries it may open",
     "reads": "Governed numbers it may read",
     "provides": "Live values for pages",
     "views": "Views for pages",
@@ -143,7 +143,15 @@ def _permission_line(name: str, permission: dict[str, Any]) -> str:
 def _contract_lines(key: str, entries: Any) -> list[str]:
     lines = [CONTRACTS[key] + ("" if key in SERVED else f" ({NOT_SERVED})") + ":"]
     if isinstance(entries, list):
-        return [*lines, *(f"  {name}" for name in entries)]
+        return [
+            *lines,
+            *(
+                f"  {name}"
+                if isinstance(name, str)
+                else f"  {name['opens']} in the app {name['app']}"
+                for name in entries
+            ),
+        ]
     for name, entry in entries.items():
         parts = [
             str(entry[part])

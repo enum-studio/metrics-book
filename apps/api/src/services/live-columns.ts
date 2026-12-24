@@ -1,8 +1,13 @@
 import type { Authorizer } from "../access/authorize.js";
-import type { PageCatalog, ProjectApp } from "../access/page-catalog.js";
+import {
+  linksOf,
+  type AppLink,
+  type PageCatalog,
+  type ProjectApp,
+} from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { Logger } from "../log.js";
-import { type OpenedApp, openApps } from "./apps.js";
+import { type OpenedApp, openableLinks, openApps } from "./apps.js";
 import type { ReadPool } from "./catalog.js";
 import { keysMayLeave, viewMayLeave } from "./part-keys.js";
 
@@ -36,6 +41,7 @@ export type LiveView = {
   permission: string;
   permission_label: string;
   links?: string[];
+  app_links?: AppLink[];
 };
 export type LiveColumns = {
   /** By `app.part`, as a table's or a tile block's `live` names it. */
@@ -85,7 +91,9 @@ function viewOf(
   name: string,
   declared: NonNullable<ProjectApp["views"]>[string],
   linked: ReadonlySet<string>,
+  openable: ReadonlyMap<string, OpenedApp>,
 ): LiveView {
+  const others = openableLinks(app, openable);
   return {
     app: app.name,
     view: name,
@@ -99,8 +107,9 @@ function viewOf(
     permission_label:
       app.permissions[declared.permission]?.label ?? declared.permission,
     ...(app.links !== undefined && {
-      links: app.links.filter((path) => linked.has(path)),
+      links: linksOf(app).pages.filter((path) => linked.has(path)),
     }),
+    ...(others.length > 0 && { app_links: others }),
   };
 }
 
@@ -146,10 +155,17 @@ export async function liveColumns(
     return app === undefined ? [] : [{ from, app, view }];
   });
   if (refs.length === 0 && viewRefs.length === 0) return {};
+  // A view is told of the apps it links to that this person may open.
+  const linkedApps = viewRefs.flatMap(({ app }) =>
+    linksOf(app).apps.flatMap((link) => byName.get(link.app) ?? []),
+  );
   const opened = new Map(
     (
       await openApps(authorizer, principal, [
-        ...new Set([...refs, ...viewRefs].map(({ app }) => app)),
+        ...new Set([
+          ...[...refs, ...viewRefs].map(({ app }) => app),
+          ...linkedApps,
+        ]),
       ])
     ).map((each) => [each.app.name, each]),
   );
@@ -237,13 +253,13 @@ export async function liveColumns(
     }
     granted.push({ from, opened: held, view, declared });
   }
-  const links = granted.flatMap(({ opened: { app } }) => app.links ?? []);
+  const links = granted.flatMap(({ opened: { app } }) => linksOf(app).pages);
   const linked =
     links.length === 0 ? new Set<string>() : await mayOpen([...new Set(links)]);
   const views = Object.fromEntries(
     granted.map(({ from, opened: each, view, declared }) => [
       from,
-      viewOf(each, view, declared, linked),
+      viewOf(each, view, declared, linked, opened),
     ]),
   );
   return {

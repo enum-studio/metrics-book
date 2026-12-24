@@ -684,3 +684,21 @@ def test_a_connections_action_from_nothing_or_without_an_entity_is_not_held(
 ) -> None:
     write_connected(project, changes, "partners.country")
     assert refused(project) == []
+
+
+@pytest.mark.parametrize(("more", "warns"), [({}, False), ({"link": LINKED}, True)])
+def test_a_record_action_on_rows_with_another_key_is_warned_of(
+    project: Path, more: dict[str, Any], warns: bool
+) -> None:
+    changes = {"target": {"records": "partner_note"}, "entity": NAMED}
+    write_connected(project, changes, "partners.country", **more)
+    found = [
+        each
+        for each in check_pages(project / "semantic", read_repo(project / "semantic"))
+        if each.code == codes.PAGES_RECORD_KEY
+    ]
+    assert [each.severity for each in found] == (["warning"] if warns else [])
+    assert [each.suggestion for each in found] == (
+        [f"Set rows: {ENTITY}, or remove {HANDLED} from actions"] if warns else []
+    )
+    assert refused(project) == []

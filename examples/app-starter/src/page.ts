@@ -41,17 +41,17 @@ const NO_ANSWER = "The orders are not answering. Try again.";
 class Refusal extends Error {
   /** The permission the person lacks, when that is why. */
   readonly permission: string | undefined;
-  constructor({
-    message,
-    permission,
-  }: {
-    message?: string;
-    permission?: string;
-  }) {
+  constructor(
+    { message, permission }: { message?: string; permission?: string },
+    /** Metrics Book has said what to ask for, so the screen does not. */
+    said = false,
+  ) {
     super(
       permission === undefined
         ? (message ?? NO_ANSWER)
-        : `You can't do this. Ask an administrator for: ${labels[permission] ?? permission}.`,
+        : said
+          ? "You can't do this."
+          : `You can't do this. Ask an administrator for: ${labels[permission] ?? permission}.`,
     );
     this.permission = permission;
   }
@@ -60,8 +60,17 @@ class Refusal extends Error {
 async function ask<T>(path: string, init?: RequestInit): Promise<T> {
   const answer = await mb.fetch(path, init);
   // A server in front of this one may answer a failure with a page.
-  if (!answer.ok)
-    throw new Refusal((await answer.json().catch(() => ({}))) as Refusal);
+  if (!answer.ok) {
+    const refused = (await answer.json().catch(() => ({}))) as Refusal;
+    // Metrics Book says it, in the words of the app's file. A view cannot ask.
+    const said =
+      refused.permission !== undefined &&
+      (await mb.missing(refused.permission).then(
+        () => true,
+        () => false,
+      ));
+    throw new Refusal(refused, said);
+  }
   return (await answer.json()) as T;
 }
 /** A refusal's own words. A browser's, such as "Failed to fetch", help nobody. */

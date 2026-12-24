@@ -9,10 +9,12 @@ import { vars } from "../../shell/css-vars";
 import { entityQuery } from "../entity";
 import { PreviewIdentity } from "../preview-context";
 import { usePdfLayout, usePrintMode } from "../print-mode";
+import { useCsvNotes } from "./block-csv";
 import { NoValue } from "./no-value";
 import { liveRefs, liveText, type LivePart } from "./table/live-data";
 import {
   liveLoading,
+  liveMissing,
   liveName,
   liveNotes,
   LiveSilent,
@@ -39,6 +41,8 @@ export function useLiveTiles(
   const file = print !== null || pdf || preview !== undefined;
   const { page, partOf, given } = useLivePage();
   const refs = liveRefs(live);
+  // The block's CSV holds no live figure, and says so as its other files do.
+  useCsvNotes(liveMissing(page, refs).map((said) => [said, null, null]));
   const found = file ? [] : given(refs);
   const opened =
     parameter === null || parameter.value === "" ? undefined : parameter;

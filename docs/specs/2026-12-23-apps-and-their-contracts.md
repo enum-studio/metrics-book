@@ -184,8 +184,9 @@ required. The rest is optional, so the smallest app is a dozen lines.
 A line in this folder can give a role a right, or send a person's token to a new
 address. So:
 
-- `mb upgrade` and `mb init` add owners for `/apps/`, `/handlers/`, `/actions/` and
-  `/connections/` to the project's `CODEOWNERS`. Today's file has none of the four.
+- `mb init` adds owners for `/apps/`, `/handlers/`, `/actions/` and `/connections/` to the
+  project's `CODEOWNERS`. `mb upgrade` adds them only for the folders that hold a file, above
+  its rules ([decision](../decisions/apps.md)).
 - `mb check` refuses a project with files in `apps/` or `handlers/` and no owner for
   the folder. The owner of a new folder is one the protected branch already names.
 - Both folders join the definition digest, so a deploy knows they changed.
@@ -398,7 +399,8 @@ reasons it goes wrong:
 - **`@metrics-book/app`**, on npm beside the client once a maintainer has published it:
   `person(request)` verifies the token and returns the person, and `need(person, "edit_orders")` refuses with one
   standard answer that the shell shows as "You can't do this in Purchasing. Ask an
-  administrator for: Create and change purchase orders."
+  administrator for: Create and change purchase orders." The page passes the refused
+  permission's name to `mb.missing`, and the shell takes every word from the app's file.
 - **Test vectors** in the package: valid, expired, wrong audience, wrong type,
   wrong key, `alg: none`, a missing claim. A backend in another language runs the
   same file. The docs show Python in full.
@@ -530,7 +532,7 @@ confirm: true
   operation or environment is refused at another.
 - **A repeat changes nothing.** The SDK takes a store for the ids it has handled and
   writes the id in the same transaction as the change. A repeat gets the first
-  answer back. The starter shows it on Postgres.
+  answer back. The starter shows it on SQLite.
 - The app's screen, `mb actions run` and an assistant (D14) all use the same
   action, and so does a table's row, above. A table's row can also open the app (D8),
   which runs nothing.
@@ -972,6 +974,7 @@ vocabulary:
 | `mb.format`, `mb.change`, `mb.metricName` | the words, colours and card of a metric in one of its reads | in a drawn block |
 | `mb.read` | a declared read (D7) | no |
 | `mb.can("edit_orders")` | whether to draw a button | no |
+| `mb.missing("edit_orders")` | after the app's server refused: the shell says what to ask for (D4) | no |
 | `mb.title`, `mb.path` | the title after the app's name, and the address as a person moves | no |
 | `mb.unsaved(true)` | the shell asks before leaving | no |
 | `mb.notice` | a short message, drawn by the shell under the app's name | no |
@@ -1040,8 +1043,8 @@ history reaches an assistant as governed metrics through its feed.
 | `mb apps preview purchasing` | pictures at four sizes, light and dark, on a development stack |
 | `mb apps feed purchasing` | writes the models and dataset of each feed |
 
-The starter is one small app: a page, a Postgres database, one screen and one
-permission at first, then an operation and a feed as those steps land, with tests
+The starter is one small app: a page, one SQLite file with nothing to install, one
+screen and one permission at first, then an operation and a feed as those steps land, with tests
 that run the vectors. It uses the kit and the SDK. Most apps are written by an
 agent, and a working example with its tests teaches one better than a page of rules.
 

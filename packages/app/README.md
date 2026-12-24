@@ -206,11 +206,13 @@ if (await mb.can("edit_orders")) drawButton();
 | --- | --- |
 | `mb.fetch(url, init)` | `fetch` with the person's token, to the page's own origin only. A redirect is an error |
 | `mb.can(permission)` | Whether to draw a button. The server still refuses with `need` |
+| `mb.missing(permission)` | After `missing_permission`: Metrics Book says what to ask an administrator for, in the words of your file. Not in a view |
 | `mb.title(text)`, `mb.path(path)` | The title and the address in Metrics Book, as the person moves |
 | `mb.unsaved(true)` | Metrics Book asks before the person leaves |
 | `mb.notice(text)` | A short message under the app's name |
 | `mb.height(px)` | In a view on a page only: how high its block is, a whole number from 60 to 800 |
 | `mb.open(key, page)` | Opens a page listed under `links`, on the person's own press. `null` for a page without a key |
+| `mb.open(key, { app, opens })` | Opens another app's entry under `opens` that `links` lists, for a person who holds the entry's permission there. Refused while either app is paused |
 | `mb.read(name, ask)` | A read listed under `reads`, with this person's rows and masks. `ask` takes `keys`, `filters` and `period` |
 | `mb.records(type, keys)` | Reads a record type listed under `records` |
 | `mb.actions()` | The actions listed under `actions` that the person may run now, as `{name, label}` |

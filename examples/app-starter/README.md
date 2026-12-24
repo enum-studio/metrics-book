@@ -120,6 +120,8 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 
 **Store data.** Use any database, and keep the handled calls in the same one as your data. Keep `who.id` as the person's key, since an address and a name can change.
 
+**Move to Postgres.** SQLite in one file needs nothing installed and serves one server well. Move to Postgres when the app runs on more than one server or in several copies, when its host keeps no disk between deploys, when writes often wait for each other, or when you need backups to a point in time. Take the orders and the handled calls over together, so a repeated call still changes nothing.
+
 **Work on phones.** The page is as wide as its frame, not as the window: beside the sidebar a window of 1280 pixels leaves about 1010. A CSS width such as `min-width: 920px` means the frame's. Below 860 each order is a card, and from there on it is a row, since that is where the columns fit. Keep that when you add a column, move the 860 when the row needs more, and look at the screen in windows of 1920, 1280, 768 and 375.
 
 **Keep the look.** `src/style.css` uses the `--mb-` names your Metrics Book serves in `/brand/palette.css` and `/brand/look.css`, so a change of the project's colours reaches the app. Your Metrics Book serves the project's fonts to the origins of its declared apps, so the app draws them too. The page's background is `--mb-surface`, the panel around the frame.

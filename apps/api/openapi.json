@@ -53660,6 +53660,22 @@
                           "app": {
                             "type": "string"
                           },
+                          "app_links": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "app": {
+                                  "type": "string"
+                                },
+                                "opens": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["app", "opens"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "contract": {
                             "type": "string"
                           },
@@ -62655,6 +62671,22 @@
                                 }
                               },
                               "required": ["name", "label"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "app_links": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "app": {
+                                  "type": "string"
+                                },
+                                "opens": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["app", "opens"],
                               "type": "object"
                             },
                             "type": "array"
