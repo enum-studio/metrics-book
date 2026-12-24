@@ -693,7 +693,7 @@ except urllib.error.HTTPError as error:
 def reopen_marts(stack: E2eStack) -> None:
     """A new anfra, since an open connection still reads a file that was moved."""
     stack.compose("restart", "anfra")
-    stack.compose("up", "--detach", "--wait", "--no-deps", "--no-recreate", "anfra")
+    stack.compose("start", "--wait", "anfra")
 
 
 def test_a_missing_marts_file_gives_the_engines_error_without_its_path(
