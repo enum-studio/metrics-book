@@ -14,6 +14,11 @@ const screen = document.querySelector<HTMLElement>("#screen")!;
 const status = document.querySelector<HTMLParagraphElement>("#status")!;
 const again = document.querySelector<HTMLButtonElement>("#again")!;
 const root = document.documentElement;
+/** `unseen`: the screen below already shows it, so the line is only read out. */
+function tell(text: string, unseen = false) {
+  status.classList.toggle("unseen", unseen);
+  status.textContent = text;
+}
 /** The actions of the project that call this app's two operations. */
 const RECEIVE = "app_starter_receive_order";
 const SEND = "app_starter_send_order";
@@ -144,7 +149,7 @@ const page: Page = {
     void show(path);
   },
   say: (text) => {
-    status.textContent = text;
+    tell(text);
   },
   words,
   stock: (within) => void stock(within),
@@ -156,7 +161,7 @@ const page: Page = {
     if (shown !== `/orders/${id}` && shown !== "/orders/new")
       return void mb.notice(text || `${id} is saved`);
     void draw(`/orders/${id}`).then(() => {
-      if (text) status.textContent = text;
+      if (text) tell(text);
     });
   },
   missing: (error) => error instanceof Refusal && error.code === "not_found",
@@ -165,7 +170,7 @@ const page: Page = {
       return void mb.notice(ENDED);
     void mb.path("/orders");
     void draw("/orders").then(() => {
-      status.textContent = ENDED;
+      tell(ENDED);
     });
   },
 };
@@ -229,9 +234,10 @@ function act(
       // Read again first: the order may be why it failed.
       await draw(path);
       if (came === "done" && guest && said.here)
-        return void (status.textContent = said.here);
+        return void tell(said.here, true);
       if (came === "done") return mb.notice(said.done);
-      status.textContent = came === "failed" ? said.failed() : said.unknown();
+      const outcome = came === "failed" ? said.failed() : said.unknown();
+      tell(outcome, outcome === `${order.id} was not sent.`);
     })
     .catch(async (error: unknown) => {
       await draw(path);
@@ -240,7 +246,7 @@ function act(
         error instanceof CallRefused &&
         (error.code === "cancelled" || (guest && error.message.endsWith(TOLD)))
       ))
-        status.textContent = words(error);
+        tell(words(error));
     });
 }
 const receive = (order: Shown) => (button: HTMLButtonElement) =>
@@ -302,7 +308,7 @@ async function draw(path: string, quiet = false) {
   if (mine !== turn) return;
   read = undefined;
   again.hidden = true;
-  if (!quiet) status.textContent = "";
+  if (!quiet) tell("");
   const [, id] = /^\/orders\/(PO-\d+|new)/u.exec(path) ?? [];
   try {
     page.mayEdit = await mb.can("edit_orders");
@@ -344,7 +350,7 @@ async function draw(path: string, quiet = false) {
         if (mine !== turn) return;
         if (!quiet || drawn !== JSON.stringify(order)) {
           // What was said is of the order as it was.
-          status.textContent = "";
+          tell("");
           drawOrder(page, screen, order, receives ? receive(order) : undefined);
         }
         drawn = JSON.stringify(order);
@@ -359,7 +365,7 @@ async function draw(path: string, quiet = false) {
     if (error instanceof Refusal && error.permission !== undefined)
       screen.replaceChildren();
     else again.hidden = false;
-    status.textContent = words(error);
+    tell(words(error));
   }
 }
 
@@ -401,7 +407,7 @@ async function drawView() {
     status.textContent = orders.length === 0 ? "Nothing is on its way." : "";
   } catch (error) {
     again.hidden = false;
-    status.textContent = words(error);
+    tell(words(error));
   }
   // The block as high as what is drawn, within what a view may ask.
   const drawnHeight = Math.ceil(document.body.getBoundingClientRect().height);
@@ -422,6 +428,6 @@ mb.ready.then(
     void show(opened.path.split("?")[0]!);
   },
   (error: unknown) => {
-    status.textContent = words(error);
+    tell(words(error));
   },
 );

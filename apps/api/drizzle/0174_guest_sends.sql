@@ -4,15 +4,18 @@ ALTER TABLE "delivery_configuration" ADD COLUMN "guest_actions" text[] DEFAULT '
 CREATE INDEX "action_send_guest_idx" ON "action_send" USING btree ("requested_at") WHERE "action_send"."requested_by_kind" = 'anonymous';--> statement-breakpoint
 ALTER TABLE "action_send" ADD CONSTRAINT "action_send_guest_check" CHECK (case when "action_send"."requested_by_kind" = 'anonymous' then "action_send"."waits" = 0 and "action_send"."continues" is null and "action_send"."step_names" is null and "action_send"."action_entity" is null and ("action_send"."guest_address" is null or "action_send"."guest_address" ~ '^[a-f0-9]{64}$') else "action_send"."guest_address" is null end);--> statement-breakpoint
 ALTER TABLE "action_send" ADD CONSTRAINT "action_send_requester_check" CHECK (length("action_send"."requested_by") >= 1 and length("action_send"."requested_by") <= 256 and ("action_send"."requested_by_kind" in ('person','service_account') or ("action_send"."requested_by_kind" = 'anonymous' and "action_send"."requested_by" ~ '^guest:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')));--> statement-breakpoint
-ALTER TABLE "delivery_configuration" ADD CONSTRAINT "delivery_configuration_guest_actions" CHECK (array_position("delivery_configuration"."guest_actions",null) is null and "delivery_configuration"."guest_actions" <@ "delivery_configuration"."action_bindings");
+ALTER TABLE "delivery_configuration" ADD CONSTRAINT "delivery_configuration_guest_actions" CHECK (array_position("delivery_configuration"."guest_actions",null) is null);
 --> statement-breakpoint
 -- Whether a guest of an open demo may send this now, by what the api last deployed: the
 -- bindings of the actions whose app and permission take guests, and none at all while
--- anonymous access is off. The enqueue and the take both ask here.
+-- anonymous access is off. The enqueue and the take both ask here. An api from before
+-- guests deploys action_bindings alone, so an entry counts only while it is also the
+-- action's entry there: one left behind opens nothing.
 CREATE FUNCTION public.action_send_takes_guests(action_name text,connection_name text,operation_name text,declared_operation_digest text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS(SELECT FROM public.delivery_configuration c
-    WHERE concat_ws('/',action_name,connection_name,operation_name,declared_operation_digest)=ANY(c.guest_actions))
+    WHERE concat_ws('/',action_name,connection_name,operation_name,declared_operation_digest)=ANY(c.guest_actions)
+      AND concat_ws('/',action_name,connection_name,operation_name,declared_operation_digest)=ANY(c.action_bindings))
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.action_send_takes_guests(text,text,text,text) FROM public;
@@ -53,6 +56,11 @@ CREATE FUNCTION public.action_send_enqueue_guest(guest uuid,address text,guest_r
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE caller text='guest:'||guest::text; send uuid; observed timestamptz; held record;
 BEGIN
+  -- The caps are counted after the lock. A transaction that took its snapshot before
+  -- would not see what was queued while it waited.
+  IF current_setting('transaction_isolation')<>'read committed' THEN
+    RAISE EXCEPTION 'A guest''s send requires read committed isolation' USING ERRCODE='25000';
+  END IF;
   IF guest IS NULL OR address IS NULL OR address !~ '^[a-f0-9]{64}$' THEN
     RAISE check_violation USING CONSTRAINT='action_send_guest_check';
   END IF;

@@ -1184,6 +1184,61 @@ it("takes ten sent orders of one guest, beside the three drafts", async () => {
   expect((await sendOf(other.id, "other", OTHER)).status).toBe(200);
 });
 
+it.each([
+  ["the minute is full", 0],
+  ["they have sent all they may", 10],
+])(
+  "answers 502 for an unsure send of a guest once %s",
+  async (_, sentBefore) => {
+    let cut = false;
+    const real = nodeListener(
+      pretendSupplier({ token: SUPPLIER_TOKEN, now }),
+      "http://127.0.0.1",
+    );
+    const supplier = await supplierThat((request, response) => {
+      if (cut && request.method === "POST") lost(request, response);
+      else void real(request, response);
+    });
+    app = started(undefined, supplier.url, { guests: true });
+    const unsure = await drafted(guest(ONE));
+    cut = true;
+    expect((await sendOf(unsure.id, "lost")).status).toBe(502);
+    cut = false;
+    for (let at = 0; at < sentBefore; at += 1) {
+      clock += 60_000;
+      const { id } = await drafted(guest(ONE));
+      expect((await sendOf(id, `sent-${String(at)}`)).status).toBe(200);
+    }
+    if (sentBefore === 0) {
+      // Drafts made and deleted use up the guest's changes of this minute.
+      let status = 201;
+      for (let at = 0; at < 40 && status !== 429; at += 1) {
+        const made = await change("POST", "/api/orders", DRAFT, guest(ONE));
+        status = made.status;
+        if (!made.ok) break;
+        const { order } = (await made.json()) as { order: Seen };
+        status = (
+          await change(
+            "DELETE",
+            `/api/orders/${order.id}?version=${String(order.version)}`,
+            undefined,
+            guest(ONE),
+          )
+        ).status;
+      }
+      expect(status).toBe(429);
+    }
+    const asked = supplier.keys.length;
+    const answer = await sendOf(unsure.id, "again");
+    expect(answer.status).toBe(502);
+    expect(await answer.json()).toEqual({
+      message: expect.stringContaining("Nobody can tell") as string,
+    });
+    // Refused before the supplier is asked.
+    expect(supplier.keys).toHaveLength(asked);
+  },
+);
+
 it("takes a guest's call only where guests are let in, and only as one", async () => {
   const wrong = [
     { person: { id: `guest:${ONE}`, attributes: {} } },

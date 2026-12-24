@@ -4579,7 +4579,7 @@ export const deliveryConfiguration = pgTable(
   (table) => [
     check(
       "delivery_configuration_guest_actions",
-      sql`array_position(${table.guestActions},null) is null and ${table.guestActions} <@ ${table.actionBindings}`,
+      sql`array_position(${table.guestActions},null) is null`,
     ),
     check("delivery_configuration_singleton", sql`${table.singleton}`),
     check(

@@ -734,6 +734,26 @@ describe("the caps", () => {
     expect(rows).toEqual([{ reason: "action_send_guests_day" }]);
   });
 
+  it.each(["repeatable read", "serializable"])(
+    "counts for no transaction under %s, whose count could be stale",
+    async (level) => {
+      const client = await pool.connect();
+      try {
+        await client.query(`begin isolation level ${level}`);
+        await expect(
+          client.query(
+            "select public.action_send_enqueue_guest($1,$2,'{viewer}',$3,now(),$4,$5,'app_starter','send_order',repeat('a',64),'PO-1','{}','[]')",
+            [randomUUID(), digest(), randomUUID(), randomUUID(), SEND],
+          ),
+        ).rejects.toMatchObject({ code: "25000" });
+      } finally {
+        await client.query("rollback");
+        client.release();
+      }
+      expect(await sends()).toEqual([]);
+    },
+  );
+
   it("holds each when fifty press at the same moment", async () => {
     const who = randomUUID();
     expect(await outcomes(FIFTY.map(() => enqueue(who, digest())))).toEqual({
@@ -813,6 +833,48 @@ describe("the take", () => {
       status: 404,
       error: "action_not_found",
     });
+  });
+
+  // An api from before guests writes its release without guest_actions, which keeps
+  // what a later api wrote there.
+  it("ends it once an older api has deployed another binding", async () => {
+    const app = demo();
+    const id = await queued(await press(app, guest()));
+    const held = async () =>
+      (
+        await migrator.query<{ held: boolean }>(
+          "select public.action_send_held($1) as held",
+          [id],
+        )
+      ).rows[0]?.held;
+    expect(await held()).toBe(true);
+    await migrator.query(
+      `insert into delivery_configuration(singleton,project_name,digest,action_bindings,channels)
+        values(true,$1,$2,$3,'{}') on conflict(singleton) do update
+        set digest=excluded.digest,action_bindings=excluded.action_bindings,channels=excluded.channels
+        where delivery_configuration.project_name=excluded.project_name`,
+      [
+        "guests_test",
+        "c".repeat(64),
+        [`${SEND}/app_starter/send_order/${"b".repeat(64)}`],
+      ],
+    );
+    // The guests' entry is still there, and is no longer the action's.
+    const { rows } = await migrator.query(
+      "select guest_actions from delivery_configuration",
+    );
+    expect(rows).toEqual([
+      { guest_actions: guestBindings(catalogOf([orders])) },
+    ]);
+    expect(await held()).toBe(false);
+    expect(await refusal(await press(app, guest()))).toMatchObject({
+      status: 404,
+      error: "action_not_found",
+    });
+    expect(await take(id)).toBeNull();
+    expect(await sends()).toMatchObject([
+      { status: "failed", reason: "access_changed" },
+    ]);
   });
 
   it("ends it while the app is paused", async () => {

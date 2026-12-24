@@ -19,7 +19,14 @@ import {
   type Order,
   type Shown,
 } from "./orders.ts";
-import { CHANGED, checked, follow, receive, send } from "./send.ts";
+import {
+  CANNOT_TELL,
+  CHANGED,
+  checked,
+  follow,
+  receive,
+  send,
+} from "./send.ts";
 import { openStore, type Answer, type Orders } from "./store.ts";
 import { supplierClient } from "./supplier.ts";
 
@@ -223,18 +230,23 @@ export function createApp(config: Config) {
         const { id } = call.person;
         // An order that is not this person's is not there, and asking for it is
         // no change.
-        const full =
-          isGuest(id) && ordersOf(id).order(call.key)
-            ? as === SEND && guests.sentAll(id)
-              ? SENT_ALL
-              : guests.mayChange(id)
-                ? undefined
-                : BUSY
-            : undefined;
+        const theirs = isGuest(id) ? ordersOf(id).order(call.key) : undefined;
+        const full = theirs
+          ? as === SEND && guests.sentAll(id)
+            ? SENT_ALL
+            : guests.mayChange(id)
+              ? undefined
+              : BUSY
+          : undefined;
+        // Metrics Book reads a 4xx as "nothing was done", which a refusal here
+        // cannot say of an earlier send that nobody can tell of.
+        const unsure = as === SEND && theirs?.attempt !== undefined;
         const answer =
           full === undefined
             ? await change(call, tx)
-            : { status: 429, body: { message: full } };
+            : unsure
+              ? { status: 502, body: { message: CANNOT_TELL } }
+              : { status: 429, body: { message: full } };
         // What a person does here is in this app's log, and in Metrics Book's.
         console.log(
           JSON.stringify({

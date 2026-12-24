@@ -743,7 +743,9 @@ does not. Nothing else needs it, so only the app's token says it.
   goes with the send, a day after the send ended.
 - **What takes guests is the deploy's.** The api writes the actions' bindings to
   `delivery_configuration` as it starts, and none with anonymous access off. The sender's take asks
-  there, so a send that waits ends as `access_changed` once either switch is off. A guest's send is
+  there, so a send that waits ends as `access_changed` once either switch is off. An entry counts
+  only while it is also the action's binding. No constraint ties the two columns: an api from before
+  guests changes the bindings alone, and must still start. A guest's send is
   one step: a constraint refuses it a wake, a release or a Continue.
 - **All guests share one count of tokens,** 600 a minute, in the database
   (`MB_APP_GUEST_TOKENS_PER_MINUTE`). It stands behind the demo's limits by address, and no

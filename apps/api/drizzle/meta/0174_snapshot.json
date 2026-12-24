@@ -5168,7 +5168,7 @@
       "checkConstraints": {
         "delivery_configuration_guest_actions": {
           "name": "delivery_configuration_guest_actions",
-          "value": "array_position(\"delivery_configuration\".\"guest_actions\",null) is null and \"delivery_configuration\".\"guest_actions\" <@ \"delivery_configuration\".\"action_bindings\""
+          "value": "array_position(\"delivery_configuration\".\"guest_actions\",null) is null"
         },
         "delivery_configuration_singleton": {
           "name": "delivery_configuration_singleton",
