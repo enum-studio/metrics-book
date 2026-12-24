@@ -1509,7 +1509,8 @@ today's orders beside it.
   reader may not see, so two readers never get different numbers. Only the date
   leaves, and only for metrics of datasets they may see (`threat_model.md`).
 - **No complete day yet.** Today, and a period on its first day, show the day so far
-  and compare nothing.
+  and compare nothing. The filter bar says so beside its dates. Below 1280 px it has no
+  room for them, so one line under the page's title says it.
 - **A resource that yields nothing at all counts as not read.** It may have asked
   nobody. A pipeline that looked and knows its file is still current yields an empty
   page (`docs/standards/pipelines.md`). Guessing here would call a day complete
