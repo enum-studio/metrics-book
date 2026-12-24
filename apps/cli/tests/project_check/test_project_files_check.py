@@ -186,6 +186,50 @@ def test_maintenance_wait_is_at_most_one_day(
     assert "86400" in refusal["rule"] and refusal["suggestion"]
 
 
+@pytest.mark.parametrize(
+    ("job", "sources", "code", "suggestion"),
+    [
+        ("load", ["shop"], None, ""),
+        ("nightly", ["shop"], None, ""),
+        ("load", ["shop", "shpo"], "schedule_source_unknown", "Use shop"),
+        ("nightly", ["zzz"], "schedule_source_unknown", "Use one of: "),
+        ("chain", ["shop"], "schedule_sources_job", "schedule the job load"),
+        ("backup", ["shop"], "schedule_sources_job", "schedule the job load"),
+    ],
+)
+def test_a_schedule_names_sources_the_project_has(
+    project: Path,
+    job: str,
+    sources: list[str],
+    code: str | None,
+    suggestion: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import json
+
+    package = project / "pipelines/shop"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("import dlt\n")
+    path = project / "stack.yml"
+    stack = yaml.safe_load(path.read_text())
+    stack["checks"] = {"off": []}
+    stack["schedules"] = [
+        {
+            "job": job,
+            "cron": "5 1 * * *",
+            "max_wait_seconds": 600,
+            "sources": sources,
+        }
+    ]
+    path.write_text(yaml.safe_dump(stack))
+    assert main([str(path)]) == (0 if code is None else 1)
+    if code is None:
+        return
+    refusal = json.loads(capsys.readouterr().out)
+    assert (refusal["code"], refusal["field"]) == (code, "schedules[0].sources")
+    assert suggestion in refusal["suggestion"]
+
+
 @pytest.mark.parametrize("retired", [False, True])
 def test_record_retirement_is_refused_through_project_check(
     project: Path, retired: bool, capsys: pytest.CaptureFixture[str]

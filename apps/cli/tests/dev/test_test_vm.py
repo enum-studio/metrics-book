@@ -392,6 +392,28 @@ def test_a_proof_keeps_its_results_and_hands_the_clone_to_the_reaper(
     assert calls.index("flock --unlock 9") < calls.index(cleans[-1])
 
 
+def test_a_proofs_output_leaves_its_errors_in_the_log(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    speaks = "echo first; echo broken >&2; echo last"
+    result, checkouts, _ = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        SHA,
+        "--",
+        "uv",
+        "run",
+        "pytest",
+        status=3,
+        docker=DOCKER.replace("echo ran", speaks),
+    )
+
+    assert result.returncode == 3, result.stderr
+    [results] = (checkouts / "results" / SHA).glob("proof-*")
+    assert (results / "log.txt").read_text() == "first\nbroken\nlast\n"
+
+
 def test_a_full_run_writes_check_json(repo_root: Path, tmp_path: Path) -> None:
     result, checkouts, calls = run_vm(repo_root, tmp_path, "full", SHA)
 

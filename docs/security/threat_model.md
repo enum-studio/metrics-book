@@ -6950,17 +6950,22 @@ DuckDB external access is not a sandbox against a malicious catalog.
   Its crontab requests use that Unix socket without a database credential.
   The worker passes its configured schedule names plus `expire_query_results`
   to four handlers. A message has at most 256 bytes and a 100 ms read deadline.
-  Only those names are admitted, with empty arguments and a fixed author.
+  Only those names are admitted, with a fixed author. An entry of `stack.yml`
+  that names its `sources` is asked for as the job and the entry's number, such
+  as `load:2`, and the worker adds the sources it read from `stack.yml` itself:
+  no argument crosses the socket. Every other name has empty arguments.
   A transaction advisory lock serializes each job's admission across handlers
   and workers; chain ticks coalesce against any pending chain through the
   database's partial unique index. For other jobs an untaken socket request
-  refuses another only while it is younger than the job's `max_wait_seconds`.
+  for the same sources refuses another only while it is younger than the
+  entry's `max_wait_seconds`.
   Stale rows for those jobs remain queued for recorded skips and do not
   suppress fresh ticks. When
   `max_wait_seconds` equals the cron period, jitter can make a fresh tick look
   stale, which costs one lost tick and a gap of about 30 s, and never a double
   run. This bounds
-  fresh pending rows, not requests per minute when the worker takes them
+  fresh pending rows, one for each job and list of sources in `stack.yml`, not
+  requests per minute when the worker takes them
   quickly. A trusted uid 1001 caller can request a configured catalog job and
   spend embedding money; project steps cannot reach the socket.
   Database connections and statements have 2-second bounds. Clients retry a

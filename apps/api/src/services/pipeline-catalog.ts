@@ -59,7 +59,7 @@ const refreshSchedule = z.object({
   summary: z.string().optional(),
   /** The stages a run of this job goes through. */
   stages: z.array(z.enum(["load", "transform", "publish"])).optional(),
-  /** Whether the job loads the project's pipelines (all of them) or none. */
+  /** Whether the job loads this pipeline. */
   loads_pipelines: z.boolean().optional(),
 });
 const stageName = z.enum(["load", "transform", "publish"]);

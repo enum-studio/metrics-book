@@ -15,6 +15,7 @@ from jobs.jobs_support import Runs
 from runner_support import REPOSITORY, steps
 
 from metrics_book.output import codes
+from metrics_book.output.refusal import RefusalError
 from metrics_book.project import load_project
 from metrics_book_runner.context import JobContext, StepFailed
 from metrics_book_runner.jobs import find_job
@@ -405,6 +406,54 @@ def test_a_project_with_no_pipeline_packages_loads_nothing(
     load(loader)
 
     assert steps(loader) == []
+
+
+def test_a_load_of_named_sources_leaves_the_others_as_they_were(
+    loader: JobContext, target: Target
+) -> None:
+    write_package(loader.project.root, "broken", BROKEN_SOURCE)
+    shop_says(loader, SHOP_ROWS)
+    loader.args = {"sources": ["shop"]}
+
+    # The source that would fail is not asked, nor are its settings read.
+    (loader.project.root / "pipelines/broken/pipeline.yml").write_text("no: such\n")
+    load(loader)
+
+    recorded = steps(loader)
+    assert [(s["name"], s["detail"]) for s in recorded[:2]] == [
+        ("load_asked", {"sources": ["shop"]}),
+        ("load_started", {"sources": ["shop"], "part": True}),
+    ]
+    assert [s["name"] for s in recorded if s["kind"] == "dlt_pipeline"] == ["shop"]
+    assert target.query("select count(*) from raw_shop.stock")[0][0] > 0
+
+
+@pytest.mark.parametrize(
+    ("sources", "found"),
+    [
+        (["shop", "shpo"], "no source 'shpo'"),
+        (["records"], "no source 'records'"),
+        ([], "not a list of sources"),
+        ("shop", "not a list of sources"),
+        ({"shop": 1}, "not a list of sources"),
+        ([["shop"]], "no source ['shop']"),
+    ],
+)
+def test_a_load_refuses_sources_it_does_not_have_before_it_begins(
+    loader: JobContext, sources: object, found: str
+) -> None:
+    shop_says(loader, SHOP_ROWS)
+    loader.args = {"sources": sources}
+
+    with pytest.raises(RefusalError) as refused:
+        load(loader)
+
+    refusal = refused.value.refusals[0]
+    assert (refusal.code, refusal.field) == (codes.LOAD_SOURCES_INVALID, "args.sources")
+    assert refusal.value == found
+    assert "shop" in refusal.suggestion
+    # It says which sources failed to load, and nothing began.
+    assert [step["name"] for step in steps(loader)] == ["load_asked"]
 
 
 def test_a_failing_pipeline_fails_the_job_after_recording_its_step(

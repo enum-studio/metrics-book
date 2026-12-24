@@ -488,6 +488,7 @@ class Schedule:
     job: str                        # e.g. "chain"
     cron: str                       # five fields
     max_wait_seconds: int
+    sources: tuple[str, ...] = ()   # packages in pipelines/; empty means all
 
 @dataclass(frozen=True)
 class StackConfig:

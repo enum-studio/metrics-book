@@ -9,6 +9,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from jobs_support import Runs, served_net_sales, served_run, set_net_sales, steps
+from psycopg.types.json import Jsonb
 from testkit.postgres import Database
 from warehouses.warehouses_support import served_path, tables_path, views_path
 
@@ -264,6 +265,74 @@ def test_a_chain_skips_the_load_only_after_a_whole_one(
         load.refuse_unless_complete(context)
     assert error.value.refusals[0].code == "chain_load_incomplete"
     assert found in str(error.value.refusals[0].value)
+
+
+@pytest.mark.parametrize(
+    ("parts", "found"),
+    [
+        # The other source keeps what the whole load left.
+        ([(["shop"], "passed", ["passed"])], None),
+        ([(["shop"], "failed", ["failed"])], "the last load of shop did not pass"),
+        # It died inside the source, which so has no step.
+        ([(["shop"], "failed", [])], "the last load of shop did not pass"),
+        # The next good load of the same source makes it whole again.
+        ([(["shop"], "failed", []), (["shop"], "passed", ["passed"])], None),
+        # A good load of another source does not.
+        (
+            [(["shop"], "failed", []), (["fixture_orders"], "passed", ["passed"])],
+            "the last load of shop did not pass",
+        ),
+        (
+            [(["fixture_orders", "shop"], "failed", ["passed", "failed"])],
+            "the last load of fixture_orders, shop did not pass",
+        ),
+    ],
+)
+def test_a_load_of_some_sources_counts_for_those_alone(
+    context: JobContext,
+    parts: list[tuple[list[str], str, list[str]]],
+    found: str | None,
+) -> None:
+    for name in ("fixture_orders", "shop"):
+        shutil.copytree(PIPELINE, context.project.root / "pipelines" / name)
+
+    def loaded(
+        sources: list[str], status: str, ended: list[str], detail: dict[str, object]
+    ) -> None:
+        run_id = records.start_run(
+            context.connection, job="load", trigger="schedule", git_sha=context.git_sha
+        )
+        recorded = [("load_started", "ops", "passed", detail)]
+        recorded += [
+            (name, "dlt_pipeline", each, {})
+            for name, each in zip(sources, ended, strict=False)
+        ]
+        for name, kind, each, what in recorded:
+            context.connection.execute(
+                "insert into run_step (run_id, name, kind, started_at, wall_ms, "
+                "status, detail) values (%s, %s, %s, now(), 1, %s, %s)",
+                (run_id, name, kind, each, Jsonb(what)),
+            )
+        context.connection.execute(
+            "update run set status = %s, finished_at = now() where id = %s",
+            (status, run_id),
+        )
+
+    both = ["fixture_orders", "shop"]
+    # Loads of parts alone never make a whole one.
+    loaded(both, "passed", ["passed", "passed"], {"sources": both, "part": True})
+    with pytest.raises(RefusalError, match="no load is on record"):
+        load.refuse_unless_complete(context)
+    loaded(both, "passed", ["passed", "passed"], {"sources": both})
+    for sources, status, ended in parts:
+        loaded(sources, status, ended, {"sources": sources, "part": True})
+
+    if found is None:
+        load.refuse_unless_complete(context)
+        return
+    with pytest.raises(RefusalError) as error:
+        load.refuse_unless_complete(context)
+    assert error.value.refusals[0].value == found
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
