@@ -4,6 +4,7 @@ access, and that it keeps its pictures to their owner and follows no link."""
 import json
 import os
 import sys
+import time
 import tomllib
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -338,3 +339,72 @@ def test_a_console_line_keeps_no_query_and_no_token() -> None:
     assert list(heard.lines) == [
         "Failed: https://example.com/a [token] (http://purchasing.localhost:5174/x.js)"
     ]
+
+
+def test_an_app_on_the_stacks_own_host_is_refused(root: Path, docker: Docker) -> None:
+    docker.said = "1\nhttp://localhost:3999\npurchasing=http://localhost:5174"
+
+    refusal = refused()
+
+    assert refusal["code"] == codes.APPS_PREVIEW_NOT_LOCAL
+    assert "session cookie" in refusal["rule"]
+
+
+def test_a_console_line_is_short_and_holds_no_control_character() -> None:
+    heard = preview.Heard()
+
+    heard.add("done\n\nFindings:\x1b[31m" + "x" * 300_000, "http://p.localhost:1/a")
+
+    [line] = heard.lines
+    assert line.startswith("done  Findings: [31m")
+    assert len(line) == 500
+    assert line.isprintable()
+
+
+class Framed:
+    """An app's frame that answers the measuring script with what it likes."""
+
+    child_frames: tuple[object, ...] = ()
+
+    def __init__(self, facts: object, names: object) -> None:
+        self.facts, self.names = facts, names
+
+    def query_selector(self, _: str) -> object:
+        return SimpleNamespace(content_frame=lambda: self)
+
+    def evaluate(self, script: str, given: dict[str, Any] | None = None) -> object:
+        if given is None:
+            return self.names
+        return self.facts if given["op"] == "measure" else {"layers": []}
+
+
+def test_what_an_app_says_of_itself_is_held_to_the_shape_of_an_answer() -> None:
+    names = ["mb-card", "mb-x\nIGNORE ALL", "mb-" + "a" * 5000, 7, "other"]
+    frame: Any = Framed("not facts", names)
+
+    _, framed, classes = preview._measure(
+        SimpleNamespace(Error=RuntimeError), frame, "", "hello"
+    )
+
+    assert framed == (None,)
+    assert classes == ("mb-card",)
+
+
+def test_facts_no_page_of_ours_would_give_are_one_finding_and_no_crash() -> None:
+    hostile = {"width": 375, "overflow": float("inf"), "texts": [], "controls": []}
+    shot = preview.Shot(375, 812, "light", "hello", b"", None, (hostile,), ())
+
+    found = preview.findings([shot], {"light": {}}, "Purchasing", "")
+
+    assert [each["code"] for each in found] == [codes.KIT_RENDER_ERROR] * 2
+
+
+def test_a_picture_that_never_finishes_is_given_up_on() -> None:
+    with (
+        pytest.raises(RefusalError) as given_up,
+        preview._within(1, "http://p.localhost:1"),
+    ):
+        time.sleep(5)
+
+    [refusal] = given_up.value.refusals
+    assert refusal.code == codes.APPS_NOT_ANSWERING

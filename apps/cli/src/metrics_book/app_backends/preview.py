@@ -14,10 +14,11 @@ import json
 import os
 import re
 import shlex
+import signal
 import sys
 import time
-from collections.abc import Mapping, Sequence
-from contextlib import suppress
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from functools import cache
 from pathlib import Path
@@ -57,7 +58,6 @@ if TYPE_CHECKING:
         Playwright,
         Request,
         Response,
-        Route,
     )
 
 # The extra `preview` of apps/cli/pyproject.toml pins the same one.
@@ -72,10 +72,42 @@ _HELLO_SECONDS: Final = 15.0
 # A page has settled when nothing was asked for this long, or after the most.
 _QUIET_SECONDS: Final = 0.5
 _SETTLE_SECONDS: Final = 10.0
+# What an app's page can put into the answer, which an agent reads: each text is
+# cut and holds no control character, and each list has a most.
 _CONSOLE_LINES: Final = 50
 _CONSOLE_CHARS: Final = 500
+_CUT_FIRST: Final = 4000
+_URL_CHARS: Final = 300
+_FONTS: Final = 50
+_CLASS_NAMES: Final = 200
+_FINDINGS: Final = 200
+_FINDING_CHARS: Final = 600
+_CLASS: Final = re.compile(r"mb-[a-z0-9-]{1,60}")
+# The most one picture may take: a page stuck in a loop answers nothing, and no
+# call into it gives up by itself.
+_SHOT_SECONDS: Final = 120
 _QUERY: Final = re.compile(r"((?:https?|wss?)://[^\s?#'\"]+)[?#][^\s'\")]*")
 _TOKEN: Final = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]*")
+# The mode of a shot, over whatever the dev person had chosen: the shell's own
+# page reads its profile with it, and nothing is stored or sent. It touches the
+# shell's window alone, so nothing of the profile reaches the app's frame, and the
+# browser still asks the stack every question itself.
+_THEMED: Final = """
+if (window === window.top && location.origin === %s) {
+  const real = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const answer = await real(input, init);
+    const asked = new URL(input instanceof Request ? input.url : input, location.href);
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (!answer.ok || method.toUpperCase() !== "GET" ||
+        asked.origin !== location.origin || asked.pathname !== "/api/v1/me")
+      return answer;
+    const profile = await answer.json();
+    return new Response(JSON.stringify({ ...profile, theme: %s }),
+      { status: answer.status, headers: answer.headers });
+  };
+}
+"""
 # Told in the app's frame: the shell took its hello and gave it a port.
 _GREETED: Final = """
 addEventListener("message", (event) => {
@@ -91,6 +123,34 @@ _CLASSES: Final = """
 """
 
 State = Literal["hello", "silent", "no_frame"]
+
+
+def _shown(text: str, most: int) -> str:
+    return "".join(each if each.isprintable() else " " for each in text[:most])
+
+
+@contextmanager
+def _within(seconds: int, origin: str) -> Iterator[None]:
+    """Gives up on a picture after seconds. Playwright raises a signal's refusal
+    in the call that waits."""
+
+    def over(*_: object) -> None:
+        raise refuse(
+            codes.APPS_NOT_ANSWERING,
+            f"the page with the app in it did not finish within {seconds} seconds",
+            field="app",
+            value=origin,
+            suggestion="Look for a script in the app's page that never ends, then "
+            "run the preview again.",
+        )
+
+    earlier = signal.signal(signal.SIGALRM, over)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, earlier)
 
 
 def install_command() -> str:
@@ -213,7 +273,17 @@ def stack_addresses(
             field="stack",
             suggestion="Start it with mb dev up.",
         )
-    return stack.url, started_origin(name, stack.app_origins)
+    origin = started_origin(name, stack.app_origins)
+    # A browser sends a host's cookies to every port of it.
+    if urlsplit(origin).hostname == urlsplit(stack.url).hostname:
+        raise refuse(
+            codes.APPS_PREVIEW_NOT_LOCAL,
+            "the app is on the stack's own host, where the browser would send it "
+            "the session cookie: give it a name of its own under .localhost",
+            field="APP_ORIGINS",
+            suggestion=f"mb dev up --app {name}=http://{host}.localhost:5174",
+        )
+    return stack.url, origin
 
 
 def target(origin: str) -> Target:
@@ -332,8 +402,9 @@ class Heard:
     lines: dict[str, None] = field(default_factory=dict)
 
     def add(self, text: str, url: str = "") -> None:
-        line = f"{text} ({url})" if url else text
-        line = _TOKEN.sub("[token]", _QUERY.sub(r"\1", line))[:_CONSOLE_CHARS]
+        # Cut before it is searched: the search is slow on a very long line.
+        line = f"{text[:_CUT_FIRST]} ({url[:_CUT_FIRST]})" if url else text[:_CUT_FIRST]
+        line = _shown(_TOKEN.sub("[token]", _QUERY.sub(r"\1", line)), _CONSOLE_CHARS)
         if len(self.lines) < _CONSOLE_LINES:
             self.lines[line] = None
 
@@ -410,10 +481,11 @@ def _measure(
 
     def facts(frame: "Page | Frame") -> dict[str, Any] | None:
         try:
-            found: dict[str, Any] = frame.evaluate(script, {"op": "measure"})
+            found: Any = frame.evaluate(script, {"op": "measure"})
         except api.Error:
             return None
-        return found
+        # The script runs in the page's own world, which can answer anything.
+        return found if isinstance(found, dict) else None
 
     shell = facts(page)
     element = page.query_selector("iframe.app-frame")
@@ -428,12 +500,19 @@ def _measure(
         found = facts(current)
         if found is not None and current is frame:
             # What the shell paints behind the frame, where the app paints nothing.
-            with suppress(api.Error):
+            with suppress(api.Error, KeyError, TypeError):
                 ground = page.evaluate(script, {"op": "ground", "element": element})
                 found["ground_layers"] = ground["layers"]
         framed.append(found)
         with suppress(api.Error):
-            classes.update(dict.fromkeys(current.evaluate(_CLASSES)))
+            names = current.evaluate(_CLASSES)
+            for name in names if isinstance(names, list) else ():
+                if (
+                    len(classes) < _CLASS_NAMES
+                    and isinstance(name, str)
+                    and _CLASS.fullmatch(name)
+                ):
+                    classes[name] = None
         pending += current.child_frames
     return shell, tuple(framed), tuple(classes)
 
@@ -449,9 +528,6 @@ class _Visit:
     address: str
     # As Playwright takes them.
     cookies: list[Any]
-    # The person's own profile as the shell reads it, and its headers.
-    me: Mapping[str, Any]
-    me_headers: dict[str, str]
     script: str
     gate: Gate
     heard: Heard
@@ -468,19 +544,9 @@ class _Visit:
             context.add_cookies(self.cookies)
             context.add_init_script(_GREETED % json.dumps(self.stack))
 
-            def themed(route: "Route") -> None:
-                # The mode of this shot, over whatever the dev person had chosen;
-                # nothing is stored.
-                if route.request.method != "GET":
-                    route.continue_()
-                    return
-                route.fulfill(
-                    status=200,
-                    headers=self.me_headers,
-                    body=json.dumps({**self.me, "theme": mode}),
-                )
-
-            context.route(f"{self.stack}/api/v1/me", themed)
+            context.add_init_script(
+                _THEMED % (json.dumps(self.stack), json.dumps(mode))
+            )
             asked: set[Request] = set()
 
             def requested(request: "Request") -> None:
@@ -501,8 +567,15 @@ class _Visit:
             def lost(request: "Request", why: str) -> None:
                 # A browser draws another font and says nothing, so say it here.
                 # The shell's own fonts are not the app's to fix.
-                if request.resource_type == "font" and request.frame != page.main_frame:
-                    fonts.setdefault(_QUERY.sub(r"\1", request.url), why)
+                if (
+                    len(fonts) < _FONTS
+                    and request.resource_type == "font"
+                    and request.frame != page.main_frame
+                ):
+                    address = _QUERY.sub(r"\1", request.url[:_CUT_FIRST])
+                    fonts.setdefault(
+                        _shown(address, _URL_CHARS), _shown(why, _URL_CHARS)
+                    )
 
             def failed(request: "Request") -> None:
                 lost(request, request.failure or "the request failed")
@@ -558,7 +631,10 @@ def findings(
     found: dict[tuple[object, ...], dict[str, object]] = {}
 
     def add(each: Measurement, *key: object, severity: str | None = None) -> None:
-        line = each.to_json()
+        line = {
+            name: _shown(value, _FINDING_CHARS) if isinstance(value, str) else value
+            for name, value in each.to_json().items()
+        }
         if severity is not None:
             line["severity"] = severity
         found.setdefault(key or (each.size, each.mode, each.code, each.field), line)
@@ -567,7 +643,27 @@ def findings(
         size = size_name(shot.width, shot.height)
         roles = Roles(colours[shot.mode])
         for index, facts in enumerate((shot.shell, *shot.app)):
-            if facts is None:
+            measured: list[Measurement] | None = None
+            if facts is not None:
+                # A page can hand back facts no page of ours would.
+                with suppress(
+                    ArithmeticError, AttributeError, LookupError, TypeError, ValueError
+                ):
+                    measured = [
+                        *(
+                            each
+                            for each in text_findings(facts, roles, size, shot.mode)
+                            if each.code == codes.KIT_RENDER_CONTRAST
+                        ),
+                        *(
+                            each
+                            for each in layout_findings(
+                                facts, shot.width, size, shot.mode
+                            )
+                            if each.code == codes.KIT_RENDER_OVERFLOW
+                        ),
+                    ]
+            if measured is None:
                 name = "the shell" if index == 0 else f"the app's frame {index}"
                 add(
                     Measurement(
@@ -584,12 +680,8 @@ def findings(
                     )
                 )
                 continue
-            for each in text_findings(facts, roles, size, shot.mode):
-                if each.code == codes.KIT_RENDER_CONTRAST:
-                    add(each)
-            for each in layout_findings(facts, shot.width, size, shot.mode):
-                if each.code == codes.KIT_RENDER_OVERFLOW:
-                    add(each)
+            for each in measured:
+                add(each)
         if shot.state == "silent":
             add(
                 Measurement(
@@ -659,7 +751,10 @@ def findings(
                 name,
                 severity="warning",
             )
-    return list(found.values())
+    told = list(found.values())
+    if len(told) > _FINDINGS:
+        told = sorted(told, key=lambda each: each["severity"] != "error")[:_FINDINGS]
+    return told
 
 
 def refusals(found: Sequence[Mapping[str, object]]) -> tuple[Refusal, ...]:
@@ -778,24 +873,6 @@ def preview(
             }
             for cookie in person.cookies.jar
         ]
-        try:
-            me = person.get("/api/v1/me")
-            me.raise_for_status()
-            profile = me.json()
-        except (httpx.HTTPError, ValueError):
-            raise _stack_refused("answer /api/v1/me") from None
-        me_headers = {
-            name: value
-            for name, value in me.headers.items()
-            if name.lower()
-            not in (
-                "connection",
-                "content-encoding",
-                "content-length",
-                "set-cookie",
-                "transfer-encoding",
-            )
-        }
         with Proxy(gate) as proxy, api.sync_playwright() as playwright:
             browser = _launch(api, playwright, proxy.port)
             try:
@@ -806,8 +883,6 @@ def preview(
                     origin,
                     address,
                     cookies,
-                    profile,
-                    me_headers,
                     script,
                     gate,
                     heard,
@@ -821,7 +896,8 @@ def preview(
                             # A project that offers one mode draws that one alone.
                             if mode not in colours:
                                 continue
-                            shot = visit.shot(width, height, mode)
+                            with _within(_SHOT_SECONDS, origin):
+                                shot = visit.shot(width, height, mode)
                             file = f"{size_name(width, height)}-{mode}.png"
                             _written(folder, file, shot.png)
                             shots.append(shot)

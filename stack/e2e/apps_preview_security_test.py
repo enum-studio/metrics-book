@@ -27,7 +27,9 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.example.com/css?family=kept-out">
-<style>body { margin: 0; background: #ffffff; color: #111111 }</style>
+<style>body { margin: 0; background: #ffffff; color: #111111 }
+@font-face { font-family: kept; src: url(/refused.woff2) }
+.kept { font-family: kept }</style>
 </head>
 <body>
 <p>Purchase orders</p>
@@ -35,7 +37,13 @@ PAGE = """<!doctype html>
 <div style="width: 3000px">Wider than any screen</div>
 <span class="mb-buton">Receive</span>
 <img src="/away" alt="">
+<p class="kept">In a font the app's server refuses</p>
 <script>
+  // The person the shell is signed in as is not the app's to read.
+  for (const credentials of ["omit", "include"])
+    fetch("STACK/api/v1/me", { credentials })
+      .then((answer) => (answer.ok ? fetch("/told") : null))
+      .catch(() => {});
   parent.postMessage({ type: "mb.hello", contract: "trial-1" }, "STACK");
   fetch("http://127.0.0.1:OTHER/outside?secret=kept-out").catch(() => {});
   new WebSocket("ws://127.0.0.1:OTHER/socket");
@@ -52,6 +60,8 @@ class App(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Page)
         self.stack = ""
         self.other = 0
+        self.asked: list[str] = []
+        self.cookies: list[str] = []
 
     @property
     def origin(self) -> str:
@@ -65,6 +75,13 @@ class Page(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self) -> None:
+        self.server.asked.append(self.path)
+        self.server.cookies.extend(self.headers.get_all("Cookie") or [])
+        if self.path == "/refused.woff2":
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path == "/away":
             self.send_response(302)
             self.send_header(
@@ -218,3 +235,32 @@ def test_what_the_page_gets_wrong_is_said(previewed: Previewed) -> None:
         ("styles.class_unknown", "warning", "project"),
     } <= found, previewed.document["findings"]
     assert (previewed.code, previewed.document["ok"]) == (1, False)
+
+
+def test_the_app_gets_neither_the_session_nor_the_profile(
+    previewed: Previewed,
+) -> None:
+    assert "/" in "".join(previewed.app.asked)
+    assert previewed.app.cookies == []
+    assert "/told" not in previewed.app.asked
+
+
+def test_a_font_the_app_did_not_get_is_said(previewed: Previewed) -> None:
+    lost = [
+        each["value"]
+        for each in previewed.document["findings"]
+        if each["code"] == "apps.preview_font_missing"
+    ]
+
+    assert [value.rsplit("/", 1)[1] for value in lost] == ["refused.woff2"], lost
+
+
+def test_light_and_dark_are_two_pictures(previewed: Previewed) -> None:
+    taken = {
+        each["mode"]: (previewed.root / each["file"]).read_bytes()
+        for each in previewed.document["pictures"]
+        if each["size"] == "1280x800"
+    }
+
+    assert len(taken) == 2
+    assert taken["light"] != taken["dark"]

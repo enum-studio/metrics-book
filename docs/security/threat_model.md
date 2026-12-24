@@ -15294,7 +15294,8 @@ nothing. The preview job and its sealed browser take no part and gain no network
 - **Which stack and app.** The checkout's own running `mb dev up` stack, checked as for
   `mb apps try --queued`, and the app at the address the stack was started with
   (`APP_ORIGINS` of its `jobs` container): `localhost`, `127.0.0.1`, `[::1]` or a name
-  under `.localhost`. No flag names another address.
+  under `.localhost`, and never the stack's own host, since a browser sends a host's
+  cookies to every port of it. No flag names another address.
 - **What the browser may reach.** Those two origins. It is started with a proxy of the
   CLI's own (`app_backends/preview_proxy.py`, standard library), bound to `127.0.0.1` on a
   port of its own for the run, with loopback sent through it too
@@ -15311,8 +15312,15 @@ nothing. The preview job and its sealed browser take no part and gain no network
   that role. It reads the assignments as the dev admin and changes none. The session
   cookie is held in the CLI's process and the browser, is never printed or written, and is
   signed out when the run ends. The browser is a fresh one each run, with nothing of the
-  person's own profile. The theme of a shot is put into the browser's copy of
-  `/api/v1/me`, so nothing is stored.
+  person's own profile. The theme of a shot is put over `/api/v1/me` by a script in the
+  shell's own window alone, so nothing is stored and nothing of the profile reaches the
+  app's frame. No request is intercepted, so the browser asks the stack every question
+  itself, preflights included.
+- **What the app can put into the answer.** An agent reads it, and the measuring script
+  runs in the app's own world, so nothing from it is trusted: facts that are no facts are
+  one finding that nothing was checked, a class name is kept only as `mb-` and lower case
+  letters, and every text is cut and holds no control character, in lists with a most.
+  A picture that does not finish within two minutes ends the run.
 - **What it writes.** PNGs under `.metrics_book/state/app-preview/<app>/`, files `0600` in
   folders `0700`, following no link. They show what the dev person may see on the
   development stack. The output lists what was blocked as scheme, host, port and path,

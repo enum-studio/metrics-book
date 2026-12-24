@@ -296,3 +296,5 @@ def test_the_browser_is_started_with_every_lock() -> None:
     assert "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1" in given
     assert "--disable-quic" in given
     assert "--webrtc-ip-handling-policy=disable_non_proxied_udp" in given
+    # The headless shell reads this spelling.
+    assert "--force-webrtc-ip-handling-policy=disable_non_proxied_udp" in given

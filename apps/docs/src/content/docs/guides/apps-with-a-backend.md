@@ -554,7 +554,7 @@ It opens `/apps/purchasing` at 1920x1080, 1280x800, 768x1024 and 375x812, light 
 
 What is wrong in your app exits 1. What the shell itself shows is information. `console_errors` lists what the pages logged.
 
-The browser is a Chromium on your machine, started for the run, with nothing of your own browser's profile. It reaches the development stack and your app and nothing else. A font, script or image from anywhere else is missing from the pictures and listed under `blocked`, as scheme, host, port and path. It works on the running `mb dev up` stack of this checkout alone, and only with an app at `localhost`, `127.0.0.1`, `[::1]` or a name under `.localhost`.
+The browser is a Chromium on your machine, started for the run, with nothing of your own browser's profile. It reaches the development stack and your app and nothing else. A font, script or image from anywhere else is missing from the pictures and listed under `blocked`, as scheme, host, port and path. It works on the running `mb dev up` stack of this checkout alone, and only with an app on this machine under a name that is not the stack's own, such as `purchasing.localhost`.
 
 It needs Playwright and its Chromium, a download of about 200 MB. Without them the command refuses and prints the one command that installs both; `mb` downloads nothing itself. The package's `preview` extra pins the Playwright it uses.
 
