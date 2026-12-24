@@ -21,6 +21,7 @@ import {
   withApiKeys,
 } from "../../test/service-account.js";
 import type { PageCatalog, ProjectApp } from "../access/page-catalog.js";
+import { assistantOf } from "../access/action-question.js";
 import { anonymousPrincipal } from "../access/anonymous.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
@@ -897,6 +898,8 @@ describe("a declared read", () => {
     ).toBe(403);
     const stated = await statedPerson(pool, buyer.id);
     if (stated === null) throw new Error("no such person");
+    // Their own browser has the page open: the person, not an assistant of theirs.
+    expect(assistantOf(stated, new Set())).toBeNull();
     const session: Principal = {
       ...stated,
       via: "browser",

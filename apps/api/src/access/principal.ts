@@ -141,7 +141,8 @@ export type Principal = {
   connection?: Connection;
   /**
    * Set where the api builds a question about somebody who is not calling, such as
-   * whom to tell or what a role gives. Without it, a person without a connection is
+   * whom to tell or what a role gives, and for the person whose own browser has an
+   * app's page open, which reads through the app's server. Without it, a person without a connection is
    * taken for their assistant (access/action-question.ts). Credentials never set it.
    */
   nobody_calls?: true;

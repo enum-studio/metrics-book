@@ -47,7 +47,8 @@ export type Assistant = {
  * export and a sync keep and hand back later. Where there is none, only
  * `nobody_calls` makes a person the person alone: the api sets it where it asks
  * about somebody who is not calling. A send that is asked about again has it where
- * the person pressed in their browser. Everything unmarked is an assistant.
+ * the person pressed in their browser, and so has the person an app's token names,
+ * which only their own browser is given. Everything unmarked is an assistant.
  */
 export function assistantOf(
   caller: Caller,

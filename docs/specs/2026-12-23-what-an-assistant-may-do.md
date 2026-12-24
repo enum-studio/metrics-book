@@ -26,7 +26,9 @@ that carries it. Nothing has to be reconnected.
 **Who counts as an assistant.** Only a person's own browser session is the person alone. Every
 other sign-in a person has given away is an assistant to these rules: a connector, and `mb`
 too, since an agent is mostly at its keyboard and the api cannot tell. A declared app follows
-them as well, unless `access/apps.yml` says that a person uses it directly. This is worked out
+them as well, unless `access/apps.yml` says that a person uses it directly. A page of
+`apps/` that a person has open in our navigation is their own browser, also where it reads
+through the app's server: only that browser is given the token the server shows. This is worked out
 from the stored connection when a request comes in, with the client behind it. What an
 assistant made keeps it: a link to a CSV and a stored result are asked with both questions
 again each time they are read. An alert is checked against the ceiling when an assistant
