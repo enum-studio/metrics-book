@@ -17,9 +17,12 @@ from metrics_book.app_backends.starter import (
 )
 from metrics_book.assets.public_documents import APP_STARTER_FILES
 from metrics_book.cli import app
+from metrics_book.init import stack_yml
+from metrics_book.init.compose import project_compose
 from metrics_book.output import codes
 from metrics_book.project import FORMAT, parse_yaml
 from metrics_book.project.app_files import app_file_problems, load_app_files
+from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.domain_uses import aml_blocks
 from metrics_book.secrets.manifest import read_entries
 
@@ -171,6 +174,30 @@ def test_secrets_yml_gets_the_names_of_the_apps_secrets_and_no_value(
     # An app is declared before it runs, and must not stop a deployment until then.
     assert feed.required is False and signing.required is False
     assert any("SOURCES__STOCK_ORDERS__TOKEN" in step for step in done["next"])
+
+
+def test_compose_gets_what_an_action_is_sent_with_only_where_mb_wrote_it(
+    root: Path,
+) -> None:
+    # As mb init leaves them, before any action sends something.
+    (root / "stack.yml").write_text(stack_yml("acme", __version__))
+    compose = root / "compose.yml"
+    compose.write_text(project_compose("acme"))
+    assert "+++ b/compose.yml" in new("purchasing", "--dry-run")["diff"]
+    assert compose.read_text() == project_compose("acme")
+
+    assert "compose.yml" in new("purchasing")["changed"]
+    sending = project_compose("acme", connection_actions_enabled=True)
+    assert compose.read_text() == sending
+    # What mb check writes for this project, so the check has nothing to say of it.
+    assert has_connection_actions(root)
+    assert "compose.yml" not in new("buying")["changed"]
+
+    for path in (root / "actions").iterdir():
+        path.unlink()
+    compose.write_text(project_compose("acme") + "# ours\n")
+    assert "compose.yml" not in new("returns")["changed"]
+    assert compose.read_text().endswith("# ours\n")
 
 
 def test_a_secret_that_is_there_already_is_left_as_it_is(root: Path) -> None:

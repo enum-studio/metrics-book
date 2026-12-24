@@ -17,10 +17,11 @@ from metrics_book.assets.public_documents import (
 )
 from metrics_book.brand.assets import safe_write
 from metrics_book.definition_digest import DIRECTORIES
+from metrics_book.init.compose import project_compose
 from metrics_book.output import codes
 from metrics_book.output.dry_run import atomic_applied, compare
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
-from metrics_book.project import ProjectError, parse_yaml, validate
+from metrics_book.project import ProjectError, parse_stack, parse_yaml, validate
 from metrics_book.project.app_files import (
     FOLDER,
     NAME,
@@ -29,6 +30,8 @@ from metrics_book.project.app_files import (
     app_file_problems,
     load_app_files,
 )
+from metrics_book.project.connection_operations import has_connection_actions
+from metrics_book.project.notification_operations import has_notifications
 
 DECLARATION = "project/apps/app_starter.yml"
 # One action for each operation of the example, by the operation's name.
@@ -46,6 +49,7 @@ WORKSPACE_PACKAGE = '"@metrics-book/app": "workspace:*"'
 # from a file beside its package.json and never asks npm for a name nobody published.
 PACKAGE_FILE = f"metrics-book-app-{__version__}.tgz"
 SECRETS = "secrets.yml"
+COMPOSE = "compose.yml"
 
 
 @dataclass(frozen=True)
@@ -214,6 +218,33 @@ def _secrets_with(root: Path, app: str) -> str | None:
     return after
 
 
+def _compose_with_sending(root: Path) -> str | None:
+    """compose.yml with what `jobs` needs to send an action, where mb wrote the file and
+    no action of the project sends anything yet. One that somebody changed is left as it
+    is: mb check says what is missing there."""
+    path = root / COMPOSE
+    if not path.is_file() or path.is_symlink() or not (root / "stack.yml").is_file():
+        return None
+    try:
+        if has_connection_actions(root):
+            return None
+        name = parse_stack((root / "stack.yml").read_text(encoding="utf-8")).name
+        syncs, notifications = (root / "syncs.yml").is_file(), has_notifications(root)
+    except ProjectError:
+        return None
+    before, after = (
+        project_compose(
+            name,
+            syncs_enabled=syncs,
+            connection_actions_enabled=sends,
+            notifications_enabled=notifications,
+        )
+        for sends in (False, True)
+    )
+    ours = path.read_text(encoding="utf-8")
+    return after if ours == before and after != before else None
+
+
 def _check(root: Path, app: NewApp) -> None:
     """The rules of `mb check` on the new file, before anything is written."""
     relative = f"{FOLDER}/{app.name}.yml"
@@ -331,6 +362,9 @@ def write_app(
         project[SECRETS] = secret.encode()
         if (root / SECRETS).exists():
             before[SECRETS] = (root / SECRETS).read_bytes()
+    if (compose := _compose_with_sending(root)) is not None:
+        project[COMPOSE] = compose.encode()
+        before[COMPOSE] = (root / COMPOSE).read_bytes()
     files = dict(project)
     if starter is not None:
         files |= {

@@ -353,6 +353,7 @@ def new(
     The file holds a screen, two permissions and a feed to change into your own,
     with each key explained. Without --origin and --owner it holds example values.
     secrets.yml gets the name of the secret the feed is read with, never a value.
+    compose.yml gets what the jobs service sends actions with, where mb wrote that file.
     --starter writes the app itself to a folder of its own, usually beside the
     project and in a repository of its own. All of it is written, or nothing.
 
