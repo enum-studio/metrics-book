@@ -34,10 +34,8 @@ import { readersIdle } from "./services/compile-ahead.js";
 import { ANFRA_QUERIES_IN_FLIGHT } from "./semantic/engine.js";
 import { timeMethods, timeResults, timeService } from "./http/timing.js";
 import { createMetricValuesService } from "./services/metric-values.js";
-import {
-  createNotificationSettings,
-  notificationChannels,
-} from "./services/notification-settings.js";
+import { notificationChannels } from "./services/notification-channels.js";
+import { createNotificationSettings } from "./services/notification-settings.js";
 import {
   createAlertChecks,
   createNotifications,

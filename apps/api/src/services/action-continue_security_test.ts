@@ -502,8 +502,10 @@ describe("a send that is continued", () => {
       after: unknown;
       grants: number;
     }>(
-      `select s.id,e.after,(select count(*)::int from action_send_grant) as grants
+      // The api's own row of the press, under the request of the row its grant names.
+      `select s.id,said.after,(select count(*)::int from action_send_grant) as grants
          from action_send s join action_send_grant g on g.send_id=s.id join audit_event e on e.id=g.audit_id
+         join audit_event said on said.request_id=e.request_id and said.status='accepted'
          order by s.requested_at`,
     );
     expect(rows.map(({ id }) => id)).toEqual([first, second, third]);

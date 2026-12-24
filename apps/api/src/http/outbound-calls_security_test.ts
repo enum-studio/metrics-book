@@ -433,7 +433,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/visit-queries.ts", "railBadges"],
     ["@metrics-book/charts/page-queries", "services/visit-queries.ts", "railRequests"],
     ["ajv/dist/2020.js", "db/delivery-configuration.ts", "Ajv2020"],
-    ["ajv/dist/2020.js", "services/notification-settings.ts", "Ajv2020"],
+    ["ajv/dist/2020.js", "services/notification-channels.ts", "Ajv2020"],
     ["drizzle-orm/node-postgres", "auth/page-export-render.ts", "drizzle"],
     ["drizzle-orm/node-postgres", "services/page-exports.ts", "drizzle"],
     ["node:perf_hooks", "ops/event-loop-delay.ts", "monitorEventLoopDelay"],

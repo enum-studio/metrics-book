@@ -1,7 +1,7 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { readAccessFile } from "../access/project-access.js";
-import { notificationChannels } from "../services/notification-settings.js";
+import { notificationChannels } from "../services/notification-channels.js";
 import { guestActionsOf, servedApps } from "../services/apps.js";
 import {
   deliveryDeclaration,

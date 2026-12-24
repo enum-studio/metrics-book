@@ -37,6 +37,7 @@ const pages = {
       name: "correct_order",
       roles: ["order_editor"],
       target: { records: "correction" },
+      fields: [],
     },
   ],
   record_types: [{ name: "correction", entity: "order", edit: "anyone" }],

@@ -10,7 +10,6 @@ import { grantShape } from "../access/database-access.js";
 import { storedAlertFields } from "./alert-rule.js";
 import type pg from "pg";
 import { z } from "zod";
-import { Ajv2020 } from "ajv/dist/2020.js";
 import type { Authorizer } from "../access/authorize.js";
 import {
   alertCondition,
@@ -18,7 +17,6 @@ import {
   type CatalogAlertRule,
   type ProjectApp,
 } from "../access/page-catalog.js";
-import { readAccessFile } from "../access/project-access.js";
 import { type Principal, viaMbCli } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { authorizedAlertSource } from "./alert-source.js";
@@ -121,29 +119,6 @@ const DEFAULT: StoredSettings = {
 };
 const SETTING_COLUMNS =
   "channels,rule_channels,timezone,quiet_start,quiet_end,digest,digest_hour";
-const configValidator = new Ajv2020().compile<{
-  notifications?: { email?: boolean; slack?: boolean };
-}>({
-  type: "object",
-  properties: {
-    notifications: {
-      type: "object",
-      properties: { email: { type: "boolean" }, slack: { type: "boolean" } },
-    },
-  },
-});
-export function notificationChannels(root: string): string[] {
-  const config = readAccessFile(
-    root,
-    "stack.yml",
-    configValidator,
-  ).notifications;
-  return [
-    "inbox",
-    ...(config?.email ? ["email"] : []),
-    ...(config?.slack ? ["slack"] : []),
-  ];
-}
 export function createNotificationSettings(
   pool: pg.Pool,
   audit: AuditLog,
