@@ -364,7 +364,14 @@ export function appCalls({
 }: {
   app: Pick<
     ShellApp,
-    "name" | "labels" | "pages" | "app_links" | "reads" | "records" | "actions"
+    | "name"
+    | "label"
+    | "labels"
+    | "pages"
+    | "app_links"
+    | "reads"
+    | "records"
+    | "actions"
   >;
   /** The id of the person on the screen. */
   person: string;
@@ -387,7 +394,10 @@ export function appCalls({
   confirm?: Confirm;
   /** A send was queued. */
   onSent?: (send: AppSend) => void;
-  /** The api refused an action: its own sentence, for the person alone. */
+  /**
+   * Draws a refusal in the shell's own panel: the api's sentence on an action,
+   * for the person alone, or what a permission the app's server asked for is.
+   */
   onRefused?: (label: string, message: string) => void;
 }): Readonly<Record<string, Call>> {
   const openPage = pageOpener(
@@ -404,6 +414,8 @@ export function appCalls({
   // Safari throws after 100 changes of the address in 30 seconds.
   const mayMove = bucket(20, 2);
   const mayNotify = bucket(5, 0.5);
+  // A panel over the screen, so an app opens it seldom.
+  const mayRefuse = bucket(3, 0.2);
   // Each of these is a request to the api, which counts tokens a person over
   // all their apps (services/rate-limit.ts there).
   const maySign = bucket(5, 1);
@@ -455,6 +467,19 @@ export function appCalls({
       if (line === "") throw forbidden("Pass a text");
       if (!mayNotify()) throw tooMany("Too many notices at once.");
       onNotice(line);
+    },
+    // The app's server refused for this permission (D4). The app names it and
+    // no more: every word is the shell's or the reviewed file's.
+    missing(name) {
+      if (typeof name !== "string" || !Object.hasOwn(app.labels, name))
+        throw forbidden("This permission is not declared for this app");
+      if (permissions().includes(name))
+        throw forbidden("The person holds this permission");
+      if (!mayRefuse()) throw tooMany("Too many refusals at once.");
+      onRefused(
+        app.label,
+        `You can't do this in ${app.label}. Ask an administrator for: ${app.labels[name] ?? name}.`,
+      );
     },
     open(request) {
       if (record(request) && "app" in request) return openLinked(request);

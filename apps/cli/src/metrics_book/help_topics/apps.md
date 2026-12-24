@@ -143,7 +143,8 @@ the listed `records`; `mb.open` for the listed `links` that the person may see,
 another app's entry only for who holds its permission there and while neither app
 is paused;
 live columns in a page's table and live figures in its tiles for `provides`, and
-views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
+views as blocks (`mb help mixing`); and `mb.can`, `mb.missing` (the shell says which
+permission to ask for, after your server refused), `mb.title`, `mb.path`,
 `mb.unsaved` and `mb.notice`; and `feeds`, from the app to a dataset. The app's server can
 set `work`, which the web app lists and counts, and read its people. An action can call the
 app's `operations`, the page may ask for the listed `actions` with `mb.action`, without a key

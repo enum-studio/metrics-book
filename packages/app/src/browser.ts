@@ -209,6 +209,12 @@ export type MetricsBook = {
    * `need`. A permission the app's file does not declare is refused.
    */
   can(permission: string): Promise<boolean>;
+  /**
+   * Your server refused with `missing_permission`: Metrics Book says so itself,
+   * with your app's name and the permission's words from its file. It refuses
+   * a permission the file does not declare or the person holds, and a view.
+   */
+  missing(permission: string): Promise<void>;
   /** The title after the app's name. */
   title(text: string): Promise<void>;
   /** The page moved: its path and query, for the address bar. */
@@ -437,6 +443,9 @@ export function connect({
     },
     async height(pixels) {
       await call("height", pixels);
+    },
+    async missing(permission) {
+      await call("missing", permission);
     },
     async open(key, to) {
       await call(

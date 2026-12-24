@@ -111,7 +111,7 @@ if (await mb.can("edit_orders")) drawButton();
 
 `mb.can` decides whether to draw a button. It protects nothing: the server decides again at the click. The [package's page](https://github.com/enum-studio/metrics-book/tree/main/packages/app) lists every call and every refusal.
 
-The server refuses a permission by its name, `edit_orders`. `labels` holds the words of your file for it, "Create and change purchase orders", so the page can say what to ask an administrator for.
+The server refuses a permission by its name, `edit_orders`. Pass that name to `mb.missing("edit_orders")` and Metrics Book says it in its own panel: "You can't do this in Purchasing. Ask an administrator for: Create and change purchase orders." The words come from your file, never from the app. It refuses a permission the person holds, and a view on a page has no such call. `labels` holds the same words for a page that says it itself.
 
 Planned, and not in the package yet: listing records by a filter from the app's page. The list at the top of this guide says what works.
 

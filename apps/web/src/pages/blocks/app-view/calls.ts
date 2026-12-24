@@ -84,6 +84,7 @@ export function viewCalls({
   const { open, notice, token } = appCalls({
     app: {
       name: view.app,
+      label: view.label,
       labels: {},
       pages: [...(view.links ?? [])],
       app_links: view.app_links,

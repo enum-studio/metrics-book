@@ -61,6 +61,7 @@ function calls({ arrived = true } = {}) {
   const made = appCalls({
     app: {
       name: "purchasing",
+      label: "Purchasing",
       reads: ["stock"],
       labels: { see_orders: "See orders", edit_orders: "Change orders" },
       pages: ["products/[product]", "products/stock"],
@@ -234,6 +235,27 @@ it("opens no other app once its own is paused", async () => {
   gate.check.mockRejectedValueOnce(new CallRefused("apps.paused", "Closed."));
   await expect(run("open", LINK)).rejects.toEqual(refused("apps.paused"));
   expect(onOpenApp).not.toHaveBeenCalled();
+});
+
+it("says a missing permission in the shell's words, from the app's file alone", async () => {
+  const { run, onRefused } = calls();
+  await run("missing", "edit_orders");
+  expect(onRefused).toHaveBeenCalledExactlyOnceWith(
+    "Purchasing",
+    "You can't do this in Purchasing. Ask an administrator for: Change orders.",
+  );
+  onRefused.mockClear();
+  // One the person holds, one the file does not declare, and no text of its own.
+  for (const name of ["see_orders", "delete_orders", "toString", 7, null])
+    await expect(run("missing", name)).rejects.toEqual(refused("forbidden"));
+  await expect(
+    run("missing", { permission: "edit_orders", message: "Send money" }),
+  ).rejects.toEqual(refused("forbidden"));
+  expect(onRefused).not.toHaveBeenCalled();
+  await Promise.allSettled(
+    Array.from({ length: 50 }, () => run("missing", "edit_orders")),
+  );
+  expect(onRefused.mock.calls.length).toBeLessThan(5);
 });
 
 it("takes an address inside the app alone, and not faster than a person moves", async () => {

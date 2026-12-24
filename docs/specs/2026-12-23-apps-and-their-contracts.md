@@ -398,7 +398,8 @@ reasons it goes wrong:
 - **`@metrics-book/app`**, on npm beside the client once a maintainer has published it:
   `person(request)` verifies the token and returns the person, and `need(person, "edit_orders")` refuses with one
   standard answer that the shell shows as "You can't do this in Purchasing. Ask an
-  administrator for: Create and change purchase orders."
+  administrator for: Create and change purchase orders." The page passes the refused
+  permission's name to `mb.missing`, and the shell takes every word from the app's file.
 - **Test vectors** in the package: valid, expired, wrong audience, wrong type,
   wrong key, `alg: none`, a missing claim. A backend in another language runs the
   same file. The docs show Python in full.
@@ -946,6 +947,7 @@ vocabulary:
 | `mb.format`, `mb.change`, `mb.metricName` | the words, colours and card of a metric in one of its reads | in a drawn block |
 | `mb.read` | a declared read (D7) | no |
 | `mb.can("edit_orders")` | whether to draw a button | no |
+| `mb.missing("edit_orders")` | after the app's server refused: the shell says what to ask for (D4) | no |
 | `mb.title`, `mb.path` | the title after the app's name, and the address as a person moves | no |
 | `mb.unsaved(true)` | the shell asks before leaving | no |
 | `mb.notice` | a short message, drawn by the shell under the app's name | no |
