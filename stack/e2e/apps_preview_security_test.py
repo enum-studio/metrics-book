@@ -207,15 +207,20 @@ class Trying(BaseHTTPRequestHandler):
 
 
 def sends_by_webrtc(*, locked: bool) -> bool:
-    """Whether a page's packet leaves the browser, started as the preview starts it
-    or with no switch at all."""
+    """Whether a page's packet leaves the browser, started as the preview starts it,
+    or the same but for the two WebRTC switches: nothing else may differ, or
+    something else could be what holds the packet back."""
     with listener() as heard:
         server = Tried(heard)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         origin = f"http://127.0.0.1:{server.server_address[1]}"
         try:
             with Proxy(Gate([target(origin)])) as proxy, sync_playwright() as driver:
-                arguments = browser_args(proxy.port) if locked else []
+                arguments = [
+                    each
+                    for each in browser_args(proxy.port)
+                    if locked or "webrtc" not in each
+                ]
                 browser = driver.chromium.launch(headless=True, args=arguments)
                 try:
                     page = browser.new_page()
@@ -232,9 +237,10 @@ def sends_by_webrtc(*, locked: bool) -> bool:
 
 
 def test_the_switches_shut_webrtc_which_is_open_without_them() -> None:
+    assert sum("webrtc" in each for each in browser_args(9)) == 2
     assert sends_by_webrtc(locked=False), (
-        "this browser sends no packet even with no switch, so nothing here shows "
-        "that the switches shut anything"
+        "this browser sends no packet even without the WebRTC switches, so nothing "
+        "here shows that they shut anything"
     )
     assert not sends_by_webrtc(locked=True)
 
