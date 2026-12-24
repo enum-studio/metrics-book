@@ -14964,6 +14964,15 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **Who decides.** Cerbos: `open` on the `app` and `hold` on each `app_permission`, on
   each token. A person who holds no permission may not open the app. Cerbos or the audit
   log failing gives 503 and no token.
+- **A permission's own policy.** `policy:` under a permission names a file in
+  `access/policies/actions/`. `decideApps` asks it `submit` beside `hold`, and holds the
+  permission only when both say yes. So the file narrows and never widens, also when it
+  allows everyone or when a principal policy answers `submit`. A missing file, a missing
+  value or a condition that errors refuses. The token, the shell, frames, reads, live
+  parts, work, the people list, messages and the Access tab all decide through that one
+  function. The file is reviewed with `access/`, `mb check` holds it to what Cerbos is
+  told and asks for a test of both answers, and it refuses a principal policy that could
+  answer `submit` in its place.
 - **How often.** A person's apps get 120 tokens a minute together
   (`MB_APP_TOKENS_PER_MINUTE`), counted before Cerbos is asked. The first refusal of a
   minute is recorded and the rest are not.

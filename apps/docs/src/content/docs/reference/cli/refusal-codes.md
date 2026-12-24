@@ -80,6 +80,8 @@ and add a line under Changes. Do not delete the row.
 | `apps.owner_unreviewed` | current |
 | `apps.permission_unheld` | current |
 | `apps.policies_outdated` | current |
+| `apps.policy_invalid` | current |
+| `apps.policy_untested` | current |
 | `apps.redirect_invalid` | current |
 | `apps.scope_not_allowed` | current |
 | `apps.screen_unreachable` | current |
@@ -95,6 +97,7 @@ and add a line under Changes. Do not delete the row.
 | `apps.unknown_metric` | current |
 | `apps.unknown_page` | current |
 | `apps.unknown_permission` | current |
+| `apps.unknown_policy` | current |
 | `apps.unknown_policy_tag` | current |
 | `apps.unknown_record_type` | current |
 | `apps.unknown_role` | current |
@@ -1388,6 +1391,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `apps.unknown_policy`, `apps.policy_invalid` and `apps.policy_untested` added
+  for `policy:` on a permission of an app.
 - 2026-12-24: `access.pause_not_found` added for `mb access pause` and `resume`: the project
   has no app or connection of that name. `actions.paused` added for `mb actions run` and
   `show`: a person paused a connection the action uses.

@@ -237,11 +237,16 @@ export function createPauses(
         ...known.slice(0, ROLE_LIMIT).map(({ role }) => role),
       ]),
     ];
-    // One question is a check of the app and one of each permission, 50 at a time,
-    // and a holder is asked about at most twice.
+    // One question is a check of the app and one of each permission, two for one
+    // with a policy of its own, 50 at a time, and a holder is asked about at most
+    // twice.
     const checks = Math.ceil(
       apps.reduce(
-        (sum, { permissions }) => sum + 1 + Object.keys(permissions).length,
+        (sum, { permissions }) =>
+          Object.values(permissions).reduce(
+            (more, { policy }) => more + (policy === undefined ? 1 : 2),
+            sum + 1,
+          ),
         0,
       ) / CHUNK,
     );

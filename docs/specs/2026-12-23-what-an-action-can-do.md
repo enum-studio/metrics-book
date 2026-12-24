@@ -185,7 +185,8 @@ resourcePolicy:
   `mb check`, since it could tell what the person may not see.
 - **An action on an app** asks `app_permission: hold` in place of `run`, then `submit` as here.
 - **The same key works for an app's permission** (`policy:` under it), with the person, their
-  assigned values and the app. The rows inside the app are its backend's to decide.
+  assigned values and the app. The rows inside the app are its backend's to decide. It names
+  a file in the same folder, asked `submit` once `app_permission: hold` has said yes.
 
 ### R3. An agent can write and prove a rule
 

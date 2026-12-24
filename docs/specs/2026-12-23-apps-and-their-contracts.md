@@ -220,7 +220,11 @@ without knowing its roles.
   **`sensitive: true`** one that shows what most colleagues should not see.
   Access shows both words, and the change preview names them first.
 - **A finer rule is a Cerbos policy of the project's own,** named with `policy:`
-  ([what an action can do](2026-12-23-what-an-action-can-do.md), R2).
+  ([what an action can do](2026-12-23-what-an-action-can-do.md), R2). It lies with the
+  actions' policies, `access/policies/actions/<name>.yaml`, and is asked `submit` after
+  `hold`. Both must say yes, so it only narrows the roles. It hears the person, their
+  assigned values and the permission: `app`, `permission`, `roles`, `writes` and
+  `sensitive`. No field, row, email or door. A missing file or a missing value refuses.
 - **Teams and single people** need nothing new. Roles already come from teams,
   sign-in rules and direct assignments, and Access shows where each came from.
 
@@ -886,6 +890,9 @@ refusal has a code, the value, the rule and a suggestion.
 | `apps.name_taken` | a connection, pipeline, frontend or core screen has the name, compared as secrets are named | refused |
 | `apps.unknown_permission`, `apps.unknown_action`, `apps.unknown_record_type`, `apps.unknown_page` | a name the project lacks | refused, with the nearest |
 | `apps.unknown_role` | a role no person, team, page or policy uses, close to one that is | warned, with the nearest |
+| `apps.unknown_policy` | a permission's `policy:` names no file in `access/policies/actions/` | refused, with a likely typo's name |
+| `apps.policy_invalid` | that file is not a policy of `submit`, or reads what Cerbos is not told of a permission | refused |
+| `apps.policy_untested` | no test in `access/tests` allows it, or none refuses a person | refused |
 | `apps.permission_unheld` | no role holds a permission | warned |
 | `apps.screen_unreachable` | nobody who may open the app can see a screen | warned |
 | `apps.sensitive_for_everyone` | a `sensitive` permission is held by the role everyone has | refused |

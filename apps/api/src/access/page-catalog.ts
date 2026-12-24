@@ -1097,6 +1097,12 @@ export const projectApp = z
         roles: z.array(name),
         writes: z.boolean().optional(),
         sensitive: z.boolean().optional(),
+        /** Its own policy, asked `submit` on top of the roles (services/apps.ts). */
+        policy: z
+          .string()
+          .regex(/^[a-z][a-z0-9_]{0,62}$/u)
+          .refine((value) => value !== "default")
+          .optional(),
       }),
     ),
     attributes: z.array(name).optional(),

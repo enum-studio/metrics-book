@@ -18,6 +18,17 @@ from typing import Any, Final
 
 from metrics_book.output import codes
 from metrics_book.project import ProjectError, parse_yaml, validate
+from metrics_book.project.action_policies import (
+    ALLOW,
+    DENY,
+    TESTS,
+    action_policy_files,
+    read_action_policy,
+    tested_answers,
+)
+from metrics_book.project.action_policies import (
+    FOLDER as ACTION_POLICIES,
+)
 from metrics_book.project.apps import FILE as FRONTENDS_FILE
 from metrics_book.project.apps import bare_origin
 from metrics_book.project.goals import _team_roles
@@ -58,6 +69,13 @@ WITH_PERMISSION: Final = (
     "provides",
     "views",
 )
+# What Cerbos is told of an app's permission, also where its own policy is asked
+# (apps/api/src/services/apps.ts).
+PERMISSION_ATTRIBUTES: Final = frozenset(
+    {"app", "permission", "roles", "writes", "sensitive"}
+)
+# Of a person, what only the press of an action says.
+NOT_SAID: Final = frozenset({"email", "via", "asked_via"})
 
 
 @dataclass(frozen=True)
@@ -167,6 +185,7 @@ def app_file_problems(
         found += _origin_problems(app, origins, frontends)
         found += _account_problems(app, project.accounts, accounts)
         found += _permission_problems(app, project.roles)
+        found += _policy_problems(root, app)
         found += _reference_problems(app, project)
         found += _field_problems(app, project)
         found += _view_problems(app)
@@ -504,6 +523,80 @@ def _permission_problems(
                 f"{permission}",
                 f"Give {permission} a role, or use a permission that has one",
                 "warning",
+            )
+
+
+def _policy_problems(root: Path, app: AppFile) -> Iterator[AppFileProblem]:
+    """Each permission's `policy:`: the file is there, decides `submit` from what
+    Cerbos is told of a permission, and has a test for both answers."""
+    for name, entry in app.document["permissions"].items():
+        policy = entry.get("policy")
+        if policy is None:
+            continue
+        where = ("permissions", name, "policy")
+        file = f"{ACTION_POLICIES}/{policy}.yaml"
+
+        def problem(
+            code: str,
+            rule: str,
+            suggestion: str,
+            where: tuple[str, ...] = where,
+            policy: str = policy,
+        ) -> AppFileProblem:
+            return AppFileProblem(app.path, where, code, policy, rule, suggestion)
+
+        if not (root / file).is_file():
+            stems = sorted(path.stem for path in action_policy_files(root))
+            # Only a likely typo: another policy would change who holds it.
+            near = get_close_matches(policy, stems, n=1, cutoff=0.8)
+            yield problem(
+                codes.APPS_UNKNOWN_POLICY,
+                f"policy: names {ACTION_POLICIES}/<policy>.yaml, and {file} is not "
+                "there, so nobody would hold the permission",
+                near[0]
+                if near
+                else f"Run mb access policies new {policy}, then write {file}",
+            )
+            continue
+        read = read_action_policy(root, root / file)
+        if read.faults:
+            fault = read.faults[0]
+            yield problem(
+                codes.APPS_POLICY_INVALID,
+                f"{file} cannot decide a permission: {fault.rule}",
+                f"In {file}: {fault.suggestion}",
+            )
+            continue
+        unsaid = [
+            *sorted(
+                f"R.attr.{each}" for each in read.resource_reads - PERMISSION_ATTRIBUTES
+            ),
+            *sorted(f"P.attr.{each}" for each in read.person_reads & NOT_SAID),
+        ]
+        if unsaid:
+            yield problem(
+                codes.APPS_POLICY_INVALID,
+                f"{file} reads {', '.join(unsaid)}, which Cerbos is not told of an "
+                "app's permission. The rows inside an app are its backend's to decide",
+                "Decide on P.id, P.roles, the person's assigned values, R.attr.app and "
+                "R.attr.permission, or give the permission a policy of its own",
+            )
+            continue
+        # A service account never holds a permission, so refusing one proves nothing.
+        answers = tested_answers(root, policy, refused_person=True)
+        missing = [
+            word
+            for answer, word in ((ALLOW, "allows"), (DENY, "refuses a person"))
+            if answer not in answers
+        ]
+        if missing:
+            none = " or ".join(missing)
+            yield problem(
+                codes.APPS_POLICY_UNTESTED,
+                f"A policy has a test for both answers, and none {none}",
+                f"Add to {TESTS}/ a case for each answer of submit, on a resource with "
+                f"kind: action and policyVersion: {policy}, for a principal with "
+                "principal_kind: person",
             )
 
 

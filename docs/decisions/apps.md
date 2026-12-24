@@ -189,6 +189,23 @@ accepts is checked and not run.
 - **`mb connections test`, `mb actions can` and `mb apps verify` still run.** A person runs them
   from the project's files, and they do not ask the stack.
 
+## A permission's own policy
+
+- **It is a second question, never another policy for the first.** `hold` is asked of the
+  shipped `app_permission` policy as before, and `submit` of the named policy beside it, in
+  one call (`decideApps`). Both must say yes. So the file cannot widen `roles:`, and no
+  place that asks about a permission can forget it.
+- **It lies with the actions' policies,** as `resource: action`. So `mb check` reads it with
+  the same reader, a principal policy that could answer `submit` is refused as for an
+  action, and `mb access policies new` writes one. An action and a permission may share a
+  file that reads only the person and the app.
+- **It hears no email and no door.** A token, the Access tab and the people an app reads
+  must get the same answer, and only a request knows its door.
+- **A test for both answers,** in `access/tests`, and the refusal is of a person: a service
+  account is refused by `hold` whatever the file says.
+- **A role nobody holds, whose policy needs an assigned value,** is not listed on the Access
+  tab, as for any rule that needs one.
+
 ## Left for a later step
 
 `mb apps try` and `preview`, and an app that trades the token for a session of its own.
@@ -203,6 +220,7 @@ now would be a refusal with no way out.
 
 - When a contract is run: `SERVED` in `commands/apps.py` gains it, or `mb apps show` keeps
   saying "not served yet".
-- When a permission takes a `policy:` of its own, the schema gains the key.
+- When a permission's rule needs what only a request says, such as the door or a verified
+  email: every place that decides a permission would have to send it.
 - When `contract: 1` is released, `CONTRACTS` in `project/app_files.py` gains it, and
   `CONTRACT` in both entries of `packages/app`.

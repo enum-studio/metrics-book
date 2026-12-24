@@ -142,6 +142,8 @@ apps.owner_missing
 apps.owner_unreviewed
 apps.permission_unheld
 apps.policies_outdated
+apps.policy_invalid
+apps.policy_untested
 apps.provides_key
 apps.redirect_invalid
 apps.scope_not_allowed
@@ -159,6 +161,7 @@ apps.unknown_metric
 apps.unknown_page
 apps.unknown_part
 apps.unknown_permission
+apps.unknown_policy
 apps.unknown_policy_tag
 apps.unknown_record_type
 apps.unknown_role

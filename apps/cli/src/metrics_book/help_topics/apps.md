@@ -57,7 +57,51 @@ These are the required keys, with `description` as the one optional line.
   submodule in either folder is refused, since its files change unreviewed. A project below the repository's root
   is warned too, since GitHub reads only the repository's own `CODEOWNERS`.
 
-The optional contracts. Every name in them must exist, and each entry names the
+## A finer rule: `policy:`
+
+```yaml
+permissions:
+  approve_orders:
+    label: Approve purchase orders
+    roles: [buyer]
+    policy: own_desk
+```
+
+`policy: own_desk` names `access/policies/actions/own_desk.yaml`, a Cerbos policy of
+yours, as `policy:` in an action does (mb help actions):
+
+```yaml
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: own_desk
+  rules:
+    - actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          expr: '"north" in P.attr.desks'
+```
+
+A person holds the permission only when a role in `roles` gives it and the policy
+allows `submit`. So the file narrows and never widens. It may read `P.id`,
+`P.roles`, `P.attr.principal_kind`, the values assigned to the person, `R.attr.app`,
+`R.attr.permission`, `R.attr.roles`, `R.attr.writes` and `R.attr.sensitive`. It is
+told no typed field, no row, no email and no door: what is inside the app is its
+backend's to decide. A value the person lacks refuses.
+
+`mb access policies new own_desk` writes the file and a test to change into your
+rule. `mb check` refuses a `policy:` with no file (`apps.unknown_policy`), a file
+that cannot decide it (`apps.policy_invalid`) and one without a test in
+`access/tests` that allows and one that refuses a person (`apps.policy_untested`).
+While the file is missing, or Cerbos cannot be asked, nobody gets the permission.
+The token, the sidebar, reads, work, the people an app reads and the Access tab all
+follow it.
+
+## The optional contracts
+
+Every name in them must exist, and each entry names the
 permission it needs:
 
 | Key | What it declares |

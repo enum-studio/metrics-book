@@ -105,7 +105,12 @@ export type OpenedApp = { app: ProjectApp; held: string[] };
 const permissionsOf = ({ permissions }: ProjectApp) =>
   Object.entries(permissions).sort(([one], [other]) => (one < other ? -1 : 1));
 
-/** What Cerbos is asked about one app: opening it, then each permission by name. */
+/**
+ * What Cerbos is asked about one app: opening it, then each permission by name.
+ * One with `policy:` is asked a second time, as `submit` of that policy, which
+ * lies with the actions' own (access/policies/actions/). Cerbos denies where no
+ * such file is there.
+ */
 function resourcesOf(app: ProjectApp): AccessResource[] {
   const permissions = permissionsOf(app);
   return [
@@ -117,17 +122,24 @@ function resourcesOf(app: ProjectApp): AccessResource[] {
         roles: [...new Set(permissions.flatMap(([, { roles }]) => roles))],
       },
     },
-    ...permissions.map(([permission, { roles, writes, sensitive }]) => ({
-      kind: "app_permission" as const,
-      id: `${app.name}.${permission}`,
-      attr: {
-        app: app.name,
-        permission,
-        roles,
-        writes: writes === true,
-        sensitive: sensitive === true,
+    ...permissions.flatMap(
+      ([permission, { roles, writes, sensitive, policy }]) => {
+        const id = `${app.name}.${permission}`;
+        const attr = {
+          app: app.name,
+          permission,
+          roles,
+          writes: writes === true,
+          sensitive: sensitive === true,
+        };
+        return [
+          { kind: "app_permission" as const, id, attr },
+          ...(policy === undefined
+            ? []
+            : [{ kind: "action" as const, id, policyVersion: policy, attr }]),
+        ];
       },
-    })),
+    ),
   ];
 }
 
@@ -146,8 +158,9 @@ export async function openApps(
 
 /**
  * Which of these apps the person may open: Cerbos allows `open` on the app and
- * `hold` on one of its permissions at least. Cerbos failing answers 503 and
- * never an app. The caller says how the person is here: openApps for their own
+ * `hold` on one of its permissions at least. A permission with a policy of its
+ * own is held only where that allows `submit` too, so it narrows the roles and
+ * never widens them. Cerbos failing answers 503 and never an app. The caller says how the person is here: openApps for their own
  * browser, app-reads.ts for one an app's token names.
  */
 export async function decideApps(
@@ -156,8 +169,7 @@ export async function decideApps(
   apps: readonly ProjectApp[],
 ): Promise<OpenedApp[]> {
   if (apps.length === 0) return [];
-  const asked = apps.map(resourcesOf);
-  const all = asked.flat();
+  const all = apps.flatMap(resourcesOf);
   const batches: AccessResource[][] = [];
   for (let start = 0; start < all.length; start += CHUNK)
     batches.push(all.slice(start, start + CHUNK));
@@ -168,7 +180,7 @@ export async function decideApps(
         batches.map((batch) =>
           authorizer.authorize(
             principal,
-            { app: ["open"], app_permission: ["hold"] },
+            { app: ["open"], app_permission: ["hold"], action: ["submit"] },
             batch,
           ),
         ),
@@ -177,15 +189,24 @@ export async function decideApps(
   } catch (cause) {
     throw unavailable(cause);
   }
-  let start = 0;
-  return apps.flatMap((app, index) => {
-    const count = asked[index]?.length ?? 0;
-    const [open, ...holds] = decisions.slice(start, start + count);
-    start += count;
+  const allowed = new Set(
+    all.flatMap(({ kind, id }, index) =>
+      decisions[index] === true ? [`${kind} ${id}`] : [],
+    ),
+  );
+  return apps.flatMap((app) => {
     const held = permissionsOf(app)
-      .filter((_, position) => holds[position] === true)
+      .filter(([permission, { policy }]) => {
+        const id = `${app.name}.${permission}`;
+        return (
+          allowed.has(`app_permission ${id}`) &&
+          (policy === undefined || allowed.has(`action ${id}`))
+        );
+      })
       .map(([permission]) => permission);
-    return open === true && held.length > 0 ? [{ app, held }] : [];
+    return allowed.has(`app ${app.name}`) && held.length > 0
+      ? [{ app, held }]
+      : [];
   });
 }
 
