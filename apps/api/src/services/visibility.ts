@@ -221,13 +221,22 @@ export async function visibleCatalog(
   ]);
 }
 
+type AskedOf = {
+  entity?: string | undefined;
+  fields?: readonly { of?: string | undefined }[] | undefined;
+};
+
+/** The entities an action's datasets are asked for: its own, and each a row is picked from. */
+export const entitiesOf = ({ entity, fields = [] }: AskedOf): string[] =>
+  [entity, ...fields.map(({ of }) => of)].filter((each) => each !== undefined);
+
 /**
  * The declared actions a principal is offered, as every screen is: Cerbos
  * allows `run` on the action, and they may `query` every dataset that holds its
- * entity. `entities` are the entities that pass the second. Running one is
- * decided again, on the record it names.
+ * entity and the rows it picks. `entities` are the entities that pass the
+ * second. Running one is decided again, on the record it names.
  */
-export function offeredActions<T extends { entity?: string | undefined }>(
+export function offeredActions<T extends AskedOf>(
   actions: readonly T[],
   decisions: readonly boolean[],
   entities: ReadonlySet<string>,
@@ -236,7 +245,7 @@ export function offeredActions<T extends { entity?: string | undefined }>(
   return actions.filter(
     (action, index) =>
       decisions[index] === true &&
-      (action.entity === undefined || entities.has(action.entity)),
+      entitiesOf(action).every((entity) => entities.has(entity)),
   );
 }
 

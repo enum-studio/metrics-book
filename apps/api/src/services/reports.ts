@@ -22,6 +22,7 @@ import { recordDatasets } from "./records.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import {
   authorizeInChunks,
+  entitiesOf,
   offeredActions,
   queryableEntities,
   visibleDatasets,
@@ -209,15 +210,13 @@ export function createReportService({
       mayRunEach(authorizer, principal, wanted),
       visibleDatasets(authorizer, catalog, principal, "query"),
       Promise.all(
-        [...new Set(wanted.flatMap(({ entity }) => entity ?? []))].map(
-          async (entity) => ({
+        [...new Set(wanted.flatMap(entitiesOf))].map(async (entity) => ({
+          entity,
+          datasets: await recordDatasets(project.db, {
+            name: entity,
             entity,
-            datasets: await recordDatasets(project.db, {
-              name: entity,
-              entity,
-            }),
           }),
-        ),
+        })),
       ),
     ]);
     const run = new Set(

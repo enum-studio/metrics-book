@@ -20,6 +20,7 @@ import {
   pageResourcesOf,
   recordTypeResource,
   catalogUi,
+  type CatalogAction,
   type CatalogPage,
   type PageCatalog,
   type ProjectApp,
@@ -95,6 +96,7 @@ import {
   queryableEntities,
   visibleDatasets,
   mayRunEach,
+  entitiesOf,
 } from "./visibility.js";
 
 /** One entry of a shell group: a page the reader may view, or the goals app. */
@@ -1042,6 +1044,30 @@ export function createPageService({
     return rows[0]?.sent === true && "own";
   }
 
+  /** Takes out each action that picks a row of a dataset the person may not query. */
+  async function dropUnpickable(
+    principal: Principal,
+    runnable: Map<string, CatalogAction>,
+  ) {
+    const rowsOf = ({ fields }: CatalogAction) =>
+      fields.flatMap(({ of }) => of ?? []);
+    const picked = [...new Set([...runnable.values()].flatMap(rowsOf))];
+    if (picked.length === 0) return;
+    const [queryable, memberships] = await Promise.all([
+      visibleDatasets(authorizer, catalog, principal, "query"),
+      Promise.all(
+        picked.map(async (entity) => ({
+          entity,
+          datasets: await recordDatasets(pool, { name: entity, entity }),
+        })),
+      ),
+    ]);
+    const seen = queryableEntities(memberships, new Set(queryable));
+    for (const [name, action] of runnable)
+      if (!rowsOf(action).every((entity) => seen.has(entity)))
+        runnable.delete(name);
+  }
+
   /**
    * These apps as this person's menu shows them now, and what is paused. The only place
    * an app's `version` is made, so a press is held to the one the menu was drawn with.
@@ -1076,6 +1102,7 @@ export function createPageService({
         may[index] === true ? [[action.name, action] as const] : [],
       ),
     );
+    await dropUnpickable(principal, runnable);
     const held = await pausedNames(
       pool,
       opened.map(({ app }) => app.name),
@@ -1575,7 +1602,7 @@ export function createPageService({
             pages.value_names !== undefined ||
             pages.record_types.some((type) => type.entity !== undefined);
           const entities = new Set([
-            ...pages.actions.flatMap((action) => action.entity ?? []),
+            ...pages.actions.flatMap(entitiesOf),
             ...pages.record_types.flatMap((type) =>
               type.entity === undefined ? [] : [type.entity],
             ),

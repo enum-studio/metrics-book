@@ -110,7 +110,27 @@ const bounded: CatalogAction = {
   name: "add_in_market",
   fields: [{ ...choice, within: "markets" }],
 };
-const actions = [picking, lists, adding, bounded];
+const several: CatalogAction = {
+  ...adding,
+  name: "add_members",
+  fields: [{ ...choice, type: "list", min: 1, max: 3 }],
+};
+const boundedList: CatalogAction = {
+  ...adding,
+  name: "add_markets",
+  fields: [
+    {
+      name: "list",
+      type: "list",
+      options: ["DK", "SE", "NO"],
+      within: "markets",
+      required: true,
+      min: 1,
+      max: 3,
+    },
+  ],
+};
+const actions = [picking, lists, adding, bounded, several, boundedList];
 const connections = [
   {
     name: "shop",
@@ -252,6 +272,7 @@ beforeEach(async () => {
   await clear();
   theirs = true;
   hidden = false;
+  queryDataset.mockClear();
 });
 afterAll(async () => {
   await clear();
@@ -345,5 +366,50 @@ describe("a choice from a read", () => {
     const outside = await add(cookie, "SE", bounded.name);
     expect((await body(outside)).error).toBe("actions.outside_within");
     expect((await add(cookie, "DK", bounded.name)).status).toBe(202);
+  });
+});
+
+describe("a list of choices", () => {
+  const addAll = (cookie: string, list: string[], name = several.name) =>
+    press(cookie, name, { fields: { list } });
+
+  it("holds every choice to the person's own answer of the read", async () => {
+    const cookie = await person();
+    await fetched(cookie, ["a", "b"]);
+
+    const outside = await addAll(cookie, ["a", "c"]);
+    expect((await body(outside)).error).toBe("actions.choice_not_fetched");
+    expect(await queued()).toBe(0);
+    expect((await addAll(cookie, ["a", "b"])).status).toBe(202);
+  });
+
+  it("holds every choice to within, and keeps the order of the options", async () => {
+    const cookie = await person(["DK", "SE"]);
+
+    const outside = await addAll(cookie, ["DK", "NO"], boundedList.name);
+    expect((await body(outside)).error).toBe("actions.outside_within");
+    const none = await addAll(cookie, [], boundedList.name);
+    expect((await body(none)).error).toBe("records.choice_count");
+    expect(await queued()).toBe(0);
+    expect((await addAll(cookie, ["SE", "DK"], boundedList.name)).status).toBe(
+      202,
+    );
+    const { rows } = await migrator.query<{ fields: unknown }>(
+      "select fields from action_send where action=$1",
+      [boundedList.name],
+    );
+    expect(rows).toEqual([{ fields: { list: ["DK", "SE"] } }]);
+  });
+});
+
+describe("an action that picks a row", () => {
+  it("is not there for someone who may not query its dataset", async () => {
+    const cookie = await signIn(built, ["buyer"], { markets: ["DK"] });
+
+    const answer = await pick(cookie, SUPPLIER);
+
+    expect(answer.status).not.toBe(202);
+    expect(queryDataset).not.toHaveBeenCalled();
+    expect(await queued()).toBe(0);
   });
 });
