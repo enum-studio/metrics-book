@@ -6,6 +6,7 @@ fct_ecommerce_high_level__variant_days builds with the template's
 
 import json
 import shutil
+from decimal import Decimal
 from pathlib import Path
 
 import duckdb
@@ -254,3 +255,21 @@ def test_changed_rows_refuses_what_it_would_get_wrong(
         )
         assert "column amount of" in retyped
         assert rows() == [("a", 1, 2), ("a", 3, 4)]
+
+        # A mart BigQuery built holds money as NUMERIC. After a move to duckdb its
+        # column stays, because it holds every narrower amount exactly.
+        def money(kind: str, *, check: bool = True) -> str:
+            query = (
+                f"select 'a' as change_id, cast(1.5 as {kind}) as amount, 2 as added"
+            )
+            return build(query, check=check)
+
+        mart.write_text(
+            CONFIG + "select 'a' as change_id, "
+            "cast(1.5 as decimal(38,9)) as amount, 2 as added"
+        )
+        harness.dbt("run", "--select", SMALL, "--full-refresh")
+        money("decimal(18,4)")
+        assert rows() == [("a", Decimal("1.500000000"), 2)]
+        for lossy in ("decimal(38,10)", "decimal(38,8)", "double"):
+            assert "column amount of" in money(lossy, check=False), lossy

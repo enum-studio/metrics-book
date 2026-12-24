@@ -45,7 +45,7 @@ HALVES = {
         build_disks clear_stale_build remove_stale_staging engine_limit_mib
         refuse_unbuilt_marts tables_wanted write_tables""",
     "both": """bind_run prepare_lake fill_lake refuse_unreadable_served_generation
-        prune_published storage dbt_catalog_environment""",
+        prune_published storage dbt_catalog_environment copy_raw""",
 }
 
 

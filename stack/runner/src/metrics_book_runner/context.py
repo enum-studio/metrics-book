@@ -91,6 +91,11 @@ LAKE_STEP_PREFIX = "lake_"
 # client library looks there for a login or a certificate.
 MARTS_COPY_STEP = "marts_copy"
 MARTS_COPY_ENVIRONMENT = frozenset({"PATH", "LANG", "TZ", "DUCKDB_JE_MALLOC_CONF"})
+# The same for the step that copies raw tables into the build file
+# (warehouses/raw_copy.py). It is of another kind, because every reader of a build's
+# steps takes a dbt_build step as a sign that dbt ran.
+RAW_COPY_STEP = "raw_copy"
+CLOUD_COPY_STEPS = frozenset({(MARTS_COPY_STEP, "dbt_build"), (RAW_COPY_STEP, "ops")})
 STEP_ENVIRONMENT_NAMES = {
     "sync": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY"}),
     "dlt_pipeline": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY", "TMPDIR"}),
@@ -197,10 +202,11 @@ def validate_pipeline_packages(names: Sequence[str]) -> None:
         )
 
 
-def copies_marts(name: str, kind: str) -> bool:
-    """Whether a step is the core's marts_copy. A project may name a pipeline that,
-    and a pipeline is of another kind."""
-    return kind == "dbt_build" and name == MARTS_COPY_STEP
+def copies_from_cloud(name: str, kind: str) -> bool:
+    """Whether a step is one of the core's that reads a cloud warehouse with the
+    owner's credential. A project may name a pipeline that, and a pipeline is of
+    another kind."""
+    return (name, kind) in CLOUD_COPY_STEPS
 
 
 def is_lake_step(name: str, kind: str) -> bool:
@@ -539,12 +545,12 @@ class JobContext:
         environment = self._step_environment(name, kind, env, secrets)
         self._confirm_locks(name)
         # A monitor adds names to the child's environment and follows dbt and dlt.
-        # marts_copy takes no name but its own, and reserves its bytes up front. A
-        # lake step submits no job.
+        # A copy step takes no name but its own, and its bytes are reserved up front.
+        # A lake step submits no job.
         monitor = (
             self.warehouse.monitor_child(kind)
             if kind in {"dlt_pipeline", "dbt_build", "lineage"}
-            and not copies_marts(name, kind)
+            and not copies_from_cloud(name, kind)
             and not is_lake_step(name, kind)
             else None
         )
@@ -939,6 +945,14 @@ class JobContext:
         secrets: Sequence[str] = (),
     ) -> dict[str, str]:
         """Builds the environment each child kind needs, from named inputs only."""
+        if copies_from_cloud(name, kind):
+            if supplied or secrets:
+                raise ValueError(f"{name} takes no environment from its caller")
+            return {
+                key: os.environ[key]
+                for key in MARTS_COPY_ENVIRONMENT
+                if key in os.environ
+            }
         allowed_supplied = STEP_ENVIRONMENT_NAMES.get(kind)
         if allowed_supplied is None:
             raise ValueError(f"step kind '{kind}' has no child environment policy")
@@ -988,14 +1002,6 @@ class JobContext:
             return {
                 **{key: os.environ[key] for key in names if key in os.environ},
                 **(supplied or {}),
-            }
-        if copies_marts(name, kind):
-            if supplied:
-                raise ValueError(f"{name} takes no environment from its caller")
-            return {
-                key: os.environ[key]
-                for key in MARTS_COPY_ENVIRONMENT
-                if key in os.environ
             }
         if self.benchmark_environment is not None:
             warehouse = child_environment(self.project.stack.warehouse, kind, set())

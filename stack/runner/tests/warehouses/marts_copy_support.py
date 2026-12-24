@@ -108,9 +108,22 @@ class StandInJob:
             for index, batch in enumerate(self.asked_for(reader)):
                 if index and self.stand_in.script.get("kill") == "during":
                     os.kill(os.getpid(), signal.SIGKILL)
-                yield batch
-        if text := self.stand_in.script.get("stream_error"):
+                yield self.as_text(batch)
+        if self.stand_in.script.get("failing_stream", self.mart) == self.mart and (
+            text := self.stand_in.script.get("stream_error")
+        ):
             raise RuntimeError(text)
+
+    def as_text(self, batch: Any) -> Any:
+        """The batch with the text BigQuery writes for each column cast to a string."""
+        for name in re.findall(r"cast\(`(\w+)` as string\) as `\1`", self.sql):
+            position = batch.schema.get_field_index(name)
+            texts = [
+                None if value is None else f"{value:f}".rstrip("0").rstrip(".")
+                for value in batch.column(position).to_pylist()
+            ]
+            batch = batch.set_column(position, name, pa.array(texts, pa.string()))
+        return batch
 
     def asked_for(self, reader: Any) -> Any:
         """The rows BigQuery would return: all, or those the condition names."""
@@ -220,7 +233,7 @@ class StandIn:
         return StandInJob(self, dataset, mart, sql, config)
 
 
-def stand_in(folder: str) -> NoReturn:
+def stand_in(folder: str, step: str = "marts_copy_child") -> NoReturn:
     made = StandIn(Path(folder))
     if made.script.get("kill") == "after":
 
@@ -231,6 +244,12 @@ def stand_in(folder: str) -> NoReturn:
     if "reply" in made.script:
         os.write(int(sys.argv[2]), made.script["reply"].encode())
         os._exit(made.script["exit"])
+    if step == "raw_copy_child":
+        from metrics_book_runner.warehouses import raw_copy_child
+
+        marts_copy_child.main(
+            sys.argv[1:], clients=made.clients, work=raw_copy_child.run
+        )
     marts_copy_child.main(sys.argv[1:], clients=made.clients)
 
 
@@ -271,9 +290,9 @@ def key_digest(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def child_script(folder: Path) -> Path:
+def child_script(folder: Path, step: str = "marts_copy_child") -> Path:
     """The step's script, with the stand-in that reads folder for Google's clients."""
-    script = folder / "child.py"
+    script = folder / f"{step}.py"
     script.write_text(
         textwrap.dedent(f"""
             import sys
@@ -281,7 +300,7 @@ def child_script(folder: Path) -> Path:
             sys.path.insert(0, {str(Path(__file__).parent)!r})
             from marts_copy_support import stand_in
 
-            stand_in({str(folder)!r})
+            stand_in({str(folder)!r}, {step!r})
         """)
     )
     return script

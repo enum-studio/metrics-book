@@ -37,7 +37,7 @@ from testkit import ducklake
 
 from metrics_book.output.refusal import refuse
 
-NEEDED = {MERGED, TYPES, KEPT, "stg_e2e__events"}
+NEEDED = {MERGED, TYPES, KEPT, "stg_e2e__events", "e2e_event_history"}
 STAND_IN_SETTINGS: dict[str, object] = {
     "project": "test",
     "location": "EU",
@@ -81,6 +81,8 @@ def scenario(
     *,
     connect: Callable[[Stack], Any],
     policy_limit: int | None,
+    moves: bool,
+    only: tuple[str, ...] = (),
 ) -> None:
     """The build on DuckDB, then every step in the cloud that connect gives."""
     environment(patch, plan.scale)
@@ -104,6 +106,8 @@ def scenario(
         today=today,
         save=save,
         policy_limit=policy_limit,
+        moves=moves,
+        only=only,
     ).run(reference)
 
 
@@ -141,6 +145,8 @@ def real(folder: Path, patch: pytest.MonkeyPatch, output: Path) -> None:
             save,
             connect=connect,
             policy_limit=plan.total_bytes,
+            moves=True,
+            only=plan.steps,
         )
         evidence["status"] = "passed"
     finally:
@@ -170,6 +176,7 @@ def on_the_stand_in(folder: Path, patch: pytest.MonkeyPatch, output: Path) -> No
         lambda: write_evidence(output, evidence),
         connect=lambda stack: stand_in(stack, folder / "bigquery", patch),
         policy_limit=None,
+        moves=False,
     )
     evidence["status"] = "passed"
     write_evidence(output, evidence)
@@ -182,6 +189,7 @@ def started(plan: Plan) -> dict[str, Any]:
         "scale": plan.scale,
         "sample_day": date.fromisoformat(SAMPLE_DAY).isoformat(),
         "left_out": list(plan.leave_out),
+        "only_steps": list(plan.steps),
         "steps": {},
     }
 

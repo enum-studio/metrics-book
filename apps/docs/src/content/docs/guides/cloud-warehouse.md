@@ -175,6 +175,42 @@ A refused run changes nothing for readers. They keep the last good tables.
 
 The output of the run in the `jobs` service has the full message. [Warehouses](/docs/deploy/warehouses/) describes each step of a run, what does not work on BigQuery yet, and what is kept for a rollback.
 
+## Move off BigQuery again
+
+If your server can do the build itself, you can drop BigQuery and keep everything. Your finished tables are on the server already. Three things are only in BigQuery: the rows as they were loaded, the point each pipeline has reached, and your dbt snapshots. One command copies those.
+
+1. **Prepare the change on a branch.** In `stack.yml`, set the warehouse to `duckdb` and take the BigQuery settings out:
+
+   ```yaml
+   warehouse:
+     type: duckdb
+     settings: {}
+   ```
+
+   Run `mb check --json`. It names the SQL in your models that DuckDB refuses. Do not merge yet.
+
+2. **See what the copy takes.** Run this in the `jobs` service, while the project still builds in BigQuery. It lists each table, the bytes BigQuery bills and the disk space the server needs, and copies nothing:
+
+   ```bash
+   mbr run copy_raw --args '{"plan": true}' --json
+   ```
+
+3. **Copy.** Runs go on in BigQuery meanwhile, and readers notice nothing. If the copy stops, run it again: it goes on with what is left.
+
+   ```bash
+   mbr run copy_raw --json
+   ```
+
+   Run it once more just before you merge. It copies only the tables that changed since. A dbt snapshot taken after your last copy is lost.
+
+4. **Merge and deploy**, with `mb verify-baseline` before and `mb verify` after, as for [any later change](/docs/deploy/#changes-after-the-first-deployment). They show whether a closed month's number moved. Expect some amounts in that list: BigQuery keeps nine decimals and the shop template keeps four on DuckDB, and `mb verify` reports even that. It prints the old and the new value. If they differ only in the last decimals, name the metric under `expected_changes`. If they differ by more, find out why first.
+
+The first run on DuckDB starts from the tables readers see now, so an incremental table keeps rows that its source has since deleted. A pipeline that loads only what is new goes on from where it was.
+
+If that run says that a column `was removed or changed type`, [rebuild that table](/docs/guides/operating/#rebuild-an-incremental-mart-from-scratch). A project that installed the shop template in an older version meets this once, for `fct_ecommerce_high_level__variant_days`. That table is worked out from all its history each time, so a rebuild loses nothing. For a table that keeps rows its source no longer has, change the column's type in the model instead.
+
+**To go back**, run `mb ops rollback` until a run from before the move is served, then revert the pull request and deploy. The server keeps only the latest runs, so decide within the first few. Leave the key and the data in BigQuery until then. After that, [delete the key](#replace-or-remove-the-key) and the datasets in Google Cloud.
+
 ## Replace or remove the key
 
 A Google key works until someone deletes it in Google Cloud. Deleting your file does not stop it. Replace it every 180 days:

@@ -26,6 +26,7 @@ TOTAL = "MB_E2E_MAX_BILLED_BYTES"
 DROP = "MB_E2E_DROP_DATASETS"
 KEEP = "MB_E2E_KEEP"
 LEAVE_OUT = "MB_E2E_LEAVE_OUT"
+STEPS = "MB_E2E_STEPS"
 SCALE = "SOURCES__SAMPLE_ECOMMERCE__SCALE"
 
 GIB = 2**30
@@ -52,6 +53,8 @@ class Plan:
     keep: bool
     # The test's own models to go without, once one of them is known to fail.
     leave_out: tuple[str, ...]
+    # The steps to run after the first, to look into one that failed. Empty is all.
+    steps: tuple[str, ...] = ()
 
 
 def program_environment(environ: Mapping[str, str]) -> dict[str, str]:
@@ -180,6 +183,7 @@ def preflight(environ: Mapping[str, str]) -> Plan:
         drop,
         environ.get(KEEP) == "1",
         names(environ, LEAVE_OUT),
+        names(environ, STEPS),
     )
 
 

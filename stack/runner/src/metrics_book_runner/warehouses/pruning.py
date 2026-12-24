@@ -148,6 +148,16 @@ def manifest_nodes(manifest: Mapping[str, object]) -> list[Mapping[str, object]]
     return result
 
 
+def stored_schema(text: str) -> Any:
+    """What a `schema` value of `_dlt_version` holds: JSON, which dlt compresses where
+    a destination's text column is too short for it."""
+    return json.loads(
+        text
+        if text.lstrip().startswith("{")
+        else zlib.decompress(base64.b64decode(text, validate=True))
+    )
+
+
 class PruningWarehouse(ABC):
     _run_connection: records.Connection | None = None
     _run_id = ""
@@ -421,13 +431,7 @@ class PruningWarehouse(ABC):
         if not rows:
             return set()
         try:
-            text = rows[0][0]
-            document = json.loads(
-                text
-                if text.lstrip().startswith("{")
-                else zlib.decompress(base64.b64decode(text, validate=True))
-            )
-            tables = document["tables"]
+            tables = stored_schema(rows[0][0])["tables"]
             if not isinstance(tables, dict) or not all(
                 isinstance(name, str) for name in tables
             ):

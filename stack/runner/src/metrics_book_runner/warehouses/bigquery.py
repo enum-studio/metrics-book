@@ -44,6 +44,7 @@ from google.oauth2.service_account import Credentials
 from metrics_book.output.codes import (
     BUILD_SERVED_MART_MISSING,
     COPY_MART_MISSING,
+    COPY_RAW_UNKNOWN,
     COPY_TYPE_REFUSED,
 )
 from metrics_book.project import WarehouseConfig
@@ -108,6 +109,8 @@ INSTALLATION_LABEL = "mb_installation"
 STAGING_LAYOUT = "%s_staging"
 # The digits a NUMERIC has before and after the point.
 NUMERIC_WHOLE, NUMERIC_SCALE = 29, 9
+# The most digits a DuckDB DECIMAL has.
+DUCKDB_DIGITS = 38
 SETTINGS = frozenset(
     {
         "project",
@@ -990,6 +993,59 @@ class BigQueryWarehouse(PruningWarehouse):
             readings[name][partition_id] = read
         return {**readings, **{name: {} for name in incomplete}}
 
+    def raw_datasets(self) -> tuple[str, ...]:
+        """The datasets dlt loaded into, without the ones it stages a merge in. One
+        that this installation did not make, or shares, refuses."""
+        driver = self._driver()
+        found = [name for name in driver.list_datasets() if name.startswith("raw_")]
+        datasets = []
+        for dataset in found:
+            self._refuse_unless_owned(driver, dataset, self._installation())
+            # dlt completes a load in the dataset itself, never where it stages one.
+            if any(
+                staging_dataset(raw) == dataset for raw in found
+            ) and "_dlt_loads" not in driver.table_names(dataset):
+                continue
+            datasets.append(dataset)
+        return tuple(datasets)
+
+    def kept_tables(
+        self, dataset: str, names: Collection[str] | None = None
+    ) -> tuple[SourceTable, ...]:
+        """The tables of a dataset this installation made: all of them, or those of
+        these names that are there. Anything but a table refuses, as a copy would
+        leave it out."""
+        driver = self._driver()
+        if names is not None and not driver.dataset_exists(dataset):
+            return ()
+        self._refuse_unless_owned(driver, dataset, self._installation())
+        tables = []
+        for info in driver.list_tables(dataset):
+            if names is not None and info.name not in names:
+                continue
+            table = driver.table(dataset, info.name)
+            if table is None:
+                raise WarehouseRefusal(
+                    COPY_RAW_UNKNOWN,
+                    field=f"{dataset}.{info.name}",
+                    value=info.kind,
+                    rule="Only a table can be copied, and leaving something out would "
+                    "lose it without a word.",
+                    suggestion="Drop it in BigQuery if nobody needs it, then run "
+                    "copy_raw again. A model can make a table of it first.",
+                )
+            tables.append(source_table(info.name, table, kept_column))
+        return tuple(tables)
+
+    def stored_schemas(self, dataset: str, version_bytes: int) -> tuple[str, ...]:
+        """dlt's own description of the dataset's tables, one text for each schema.
+        version_bytes is the size of the table that keeps them."""
+        rows = self._driver().query(
+            cloud_sql.bigquery_stored_schemas(dataset),
+            most_bytes=cloud_sql.billed_bytes(version_bytes),
+        )
+        return tuple(str(text) for (text,) in rows)
+
     def drop_run_datasets(
         self, kept: Collection[str], *, dry_run: bool = False
     ) -> tuple[str, ...]:
@@ -1172,7 +1228,24 @@ def source_column(mart: str, field: bigquery.SchemaField) -> SourceColumn:
     return SourceColumn(field.name, declared, lake)
 
 
-def source_table(name: str, table: bigquery.Table) -> SourceTable:
+def kept_column(table: str, field: bigquery.SchemaField) -> SourceColumn:
+    """A column of a raw table or a snapshot. Nothing can be cast before it is stored,
+    so a BIGNUMERIC, which DuckDB cannot read, comes as text. An empty lake type is one
+    that no copy holds."""
+    declared = declared_type(field)
+    if big := re.fullmatch(r"BIGNUMERIC(?:\((\d+)(?:, (\d+))?\))?", declared):
+        precision, scale = big[1], int(big[2] or 0)
+        exact = precision and int(precision) <= DUCKDB_DIGITS
+        kind = f"DECIMAL({precision}, {scale})" if exact else "VARCHAR"
+        return SourceColumn(field.name, declared, kind, as_text=True)
+    return SourceColumn(field.name, declared, lake_type(declared) or "")
+
+
+def source_table(
+    name: str,
+    table: bigquery.Table,
+    column_of: Callable[[str, bigquery.SchemaField], SourceColumn] = source_column,
+) -> SourceTable:
     if table.num_rows is None or table.num_bytes is None:
         raise WarehouseError(f"{name}: BigQuery gave no size for the table")
     # Ingestion time partitioning names no column, so its grain says nothing.
@@ -1180,7 +1253,7 @@ def source_table(name: str, table: bigquery.Table) -> SourceTable:
     column = partitioning.field if partitioning else None
     return SourceTable(
         name,
-        tuple(source_column(name, field) for field in table.schema),
+        tuple(column_of(name, field) for field in table.schema),
         table.num_rows,
         table.num_bytes,
         partition_column=column,

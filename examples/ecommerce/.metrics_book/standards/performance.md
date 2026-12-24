@@ -350,7 +350,9 @@ mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
   [`--full-refresh`](https://docs.getdbt.com/reference/resource-configs/full_refresh):
   every incremental model the run builds is built from nothing, keeping its
   partitioning and sort order. A model with `full_refresh: false` is not.
-  `changed_rows` asks for it when a column was removed or changed type. On
+  `changed_rows` asks for it when a column was removed or changed type. A
+  `DECIMAL(38,9)` column, as BigQuery leaves money before a move to `duckdb`,
+  stays when it holds every value of the new decimal. On
   `duckdb`, add `"select": "+<mart>"` to build only that mart and its upstream
   models (Build only what changed). `--json` prints the run and each step. A
   person decides to run it (`sql.md`).

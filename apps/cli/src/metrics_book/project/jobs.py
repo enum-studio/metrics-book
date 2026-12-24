@@ -14,6 +14,7 @@ JOB_NAMES = frozenset(
         "sync",
         "load",
         "transform",
+        "copy_raw",
         "policy_tag_lineage",
         "publish",
         "prune",

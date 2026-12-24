@@ -7,6 +7,7 @@ from metrics_book_runner.warehouses import WarehouseRefusal
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 # The least BigQuery bills for each table that a query reads.
 LEAST_BILLED_BYTES = 10 * 1024**2
+BILLED_IN = 1024**2
 # The last way on from a run that lacks the rows it would add to.
 REBUILD = (
     'Only if you can lose old rows, run it with the argument {"full_refresh": true}: '
@@ -15,6 +16,11 @@ REBUILD = (
     "first."
 )
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*")
+
+
+def billed_bytes(logical_bytes: int) -> int:
+    """What BigQuery bills for a query that reads this much of one table."""
+    return max(LEAST_BILLED_BYTES, -(-logical_bytes // BILLED_IN) * BILLED_IN)
 
 
 def refuse_name(name: str) -> str:
@@ -39,6 +45,16 @@ def bigquery_partitions(dataset: str) -> str:
         "last_modified_time "
         f"from `{refuse_name(dataset)}`.INFORMATION_SCHEMA.PARTITIONS "
         "where table_name in unnest(@names) and partition_id is not null"
+    )
+
+
+def bigquery_stored_schemas(dataset: str) -> str:
+    """dlt's newest stored schema of each name, the last one stored last."""
+    return (
+        "select schema from (select schema, inserted_at, row_number() over "
+        "(partition by schema_name order by inserted_at desc) as age "
+        f"from {bigquery_relation(dataset, '_dlt_version')}) "
+        "where age = 1 order by inserted_at"
     )
 
 

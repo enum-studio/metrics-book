@@ -57,6 +57,7 @@ from metrics_book.dbt_profile import (
 )
 from metrics_book.output.codes import (
     BUILD_DUCKDB_HEADROOM,
+    COPY_RAW_WAREHOUSE,
     EXPORT_UNSEALED_GENERATION,
     PIPELINES_STORE_MOVED,
     ROLLBACK_BEFORE_UPGRADE,
@@ -167,6 +168,7 @@ if TYPE_CHECKING:
 
     from metrics_book_runner.context import JobContext
 
+from metrics_book_runner.warehouses import raw_copies
 from metrics_book_runner.warehouses.pruning import (
     Catalog,
     PruneBlockerError,
@@ -1429,6 +1431,39 @@ class DuckdbWarehouse(PruningWarehouse):
                 reader = dlt.destinations.duckdb(credentials=connection)
                 found |= zip(in_lake, destination_tables(reader, in_lake), strict=True)
         return [found[name] for name in packages]
+
+    def copy_raw(self, context: "JobContext", *, plan: bool, again: bool) -> None:
+        raise WarehouseRefusal(
+            COPY_RAW_WAREHOUSE,
+            field="warehouse.type",
+            value="duckdb",
+            rule="copy_raw brings the raw data of a cloud warehouse to this server, "
+            "and this project's is already here.",
+            suggestion="Run mbr run chain: it loads and builds on DuckDB. Before a "
+            "move, run copy_raw while warehouse.type is still bigquery.",
+        )
+
+    def dlt_columns(
+        self, schemas: Sequence[str]
+    ) -> Mapping[str, tuple[raw_copies.MadeColumn, ...]] | None:
+        """The columns dlt makes here for these stored schemas of one dataset, by
+        table. None when it cannot."""
+        with native.session(self.native_configuration()) as child:
+            return raw_copies.read_made(child.call("dlt_columns", list(schemas)))
+
+    def raw_held(self, schemas: Collection[str]) -> raw_copies.Held:
+        """What the build file holds in these schemas, and what copy_raw recorded."""
+        if not self.build_path.exists():
+            return raw_copies.Held({}, {})
+        with native.session(
+            self.native_configuration(), timeout=PRUNE_TIMEOUT_SECONDS
+        ) as child:
+            return raw_copies.read_held(child.call("raw_held", sorted(schemas)))
+
+    def _raw_held(self, schemas: Sequence[str]) -> object:
+        self._refuse_unsafe_build_paths()
+        with duckdb.connect(str(self.build_path), read_only=True) as connection:
+            return raw_copies.held_in(connection, schemas)
 
     def refuse_unsafe_build_file(self) -> None:
         # Native readers run as the step identity with a process deadline. Load and

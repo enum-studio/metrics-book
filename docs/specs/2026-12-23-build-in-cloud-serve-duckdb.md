@@ -643,22 +643,39 @@ Everything else about the move uses what exists:
 An earlier version of this section had a command of its own, `mb ops move-warehouse`, with
 `--plan` and a `--compare` that built the branch without publishing it. `mb check` and
 `mb verify` answer the same two questions, so neither is built. What is given up: a wrong
-number is found just after the switch, and not before it.
+number is found just after the switch, and not before it. `mb verify` compares almost
+exactly, so it also lists amounts that moved only in their last decimals. The guide says
+to read the two values it prints.
 
 **The job.** `mbr run copy_raw` runs on the host, like `mbr run chain`, under the same
 build lock. `--args '{"plan": true}'` lists each table with its rows and bytes and what
 reading them costs, and copies nothing.
 
-- **What.** Every dataset in the prune manifest's raw schemas and dbt's snapshot schemas
-  that this installation made, by D9's checks. Never a mart, a staging or an intermediate
-  model: the first run on `duckdb` builds those.
-- **Where.** Into the build file. `store: lake` is refused on `bigquery`, so no pipeline has it.
-- **Types.** dlt makes the raw tables itself, from its own stored schema, with its `duckdb`
-  destination. The rows then go in by column name. Its next load finds the tables it would
-  have made. A snapshot's tables take their types as the marts do.
-- **How.** D7's reader, in the same child with the same credential handling. Each table is
-  written in one transaction and its rows are counted against BigQuery's. A job that
-  stopped goes on with the next table when it is run again. `{"again": true}` starts over.
+- **What.** Every `raw_` dataset, without the ones dlt stages a merge in, and the
+  snapshots that the served run's manifest names. Each dataset must pass D9's checks, or
+  the job refuses. Never a mart, a staging or an intermediate model: the first run on
+  `duckdb` builds those.
+- **Where.** Into the build file. `store: lake` is refused on `bigquery`, so no pipeline
+  has it. A snapshot keeps its schema. One without a schema of its own is in `public` on
+  BigQuery and goes into `main`, which is where dbt looks for it on `duckdb`.
+- **Types.** dlt makes the raw tables from its own stored schema with its `duckdb`
+  destination, in a database in memory, and the step makes the same columns. Its next load
+  finds the tables it would have made. A table or column that the stored schema does not
+  have refuses by name. A snapshot's tables take their types as the marts do. A
+  `BIGNUMERIC` is read as text, which DuckDB can turn into a decimal of up to 38 digits.
+  Where a type may not hold every value, each value is compared with what was written.
+- **How.** D7's reader, with the same credential handling, in one step for each dataset.
+  Each table is made, written, counted against BigQuery's rows and recorded in one
+  transaction. A job that stopped goes on with the tables that are left when it is run
+  again. `{"again": true}` starts over.
+- **What counts as copied.** A table that is on record, that BigQuery has not changed
+  since, and that still has as many rows in the build file. A table that was only copied
+  once is not enough: loads go on after a job that stopped, and an old copy of a table
+  beside a newer position would lose the rows between them for good. For the same reason
+  each pipeline's position is copied after its rows.
+- **What it never replaces.** Rows in the build file that it did not put there, or that
+  changed since, such as those of a project that was on `duckdb` before. It refuses with
+  `copy.raw_in_use`, and `{"again": true}` replaces them.
 - **Limits.** The daily warehouse limit counts it (D4). `max_copy_bytes_per_run` does not
   apply: that is for a run on a schedule, and here a person has read the plan. The free
   space on the build disk is checked first, for the bytes the plan names.

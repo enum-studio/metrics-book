@@ -49,6 +49,7 @@ from metrics_book_runner.context import JobContext, secret_values
 from metrics_book_runner.jobs import publish, transform
 from metrics_book_runner.warehouses import (
     WarehouseChildMonitor,
+    cloud_sql,
     load_warehouse,
     marts_copy,
 )
@@ -122,10 +123,12 @@ def api_type(kind: Any) -> dict[str, str]:
     if pa.types.is_list(kind):
         return {**api_type(kind.value_type), "mode": "REPEATED"}
     if pa.types.is_decimal(kind):
-        if (kind.precision, kind.scale) == (38, 9):
-            return {"type": "NUMERIC"}
+        big = pa.types.is_decimal256(kind)
+        named = {"type": "BIGNUMERIC" if big else "NUMERIC"}
+        if (kind.precision, kind.scale) == ((76, 38) if big else (38, 9)):
+            return named
         sizes = {"precision": str(kind.precision), "scale": str(kind.scale)}
-        return {"type": "NUMERIC", **sizes}
+        return {**named, **sizes}
     names = {
         pa.int64(): "INTEGER",
         pa.float64(): "FLOAT",
@@ -158,6 +161,8 @@ class LocalCloud:
         # The record of the partitions does not show what dbt wrote.
         self.late = False
         self.answered: list[tuple[Any, ...]] = []
+        # The most each reading of dlt's stored schemas may bill.
+        self.stored_reads: list[int] = []
 
     def script(self, **script: Any) -> None:
         """What the next build and copy do beyond answering."""
@@ -225,15 +230,20 @@ class LocalCloud:
         return dict.fromkeys(views - self.table_names(dataset), "view")
 
     def list_tables(self, dataset: str) -> tuple[TableInfo, ...]:
-        return tuple(
-            TableInfo(name, "table", 10) for name in sorted(self.table_names(dataset))
-        )
+        kinds = {
+            **self.view_kinds(dataset),
+            **dict.fromkeys(self.table_names(dataset), "table"),
+        }
+        return tuple(TableInfo(name, kinds[name], 10) for name in sorted(kinds))
 
     def table(self, dataset: str, name: str) -> bigquery.Table | None:
         if name not in self.table_names(dataset):
             return None
         held = read_table(self.folder / dataset / f"{name}.arrow")
-        partitioned: dict[str, Any] = {}
+        file = self.folder / dataset / f"{name}.arrow"
+        partitioned: dict[str, Any] = {
+            "lastModifiedTime": str(file.stat().st_mtime_ns // 10**6)
+        }
         if marks := self.partitioned(dataset, name):
             partitioned = {
                 "timePartitioning": {
@@ -290,7 +300,16 @@ class LocalCloud:
     def query(
         self, sql: str, parameters: Sequence[Any] = (), *, most_bytes: int
     ) -> list[tuple[Any, ...]]:
-        """INFORMATION_SCHEMA.PARTITIONS of the marts asked for, the one query."""
+        """INFORMATION_SCHEMA.PARTITIONS of the marts asked for, or what dlt stored."""
+        if version := re.search(r"from `(\w+)`\.`_dlt_version`", sql):
+            assert sql == cloud_sql.bigquery_stored_schemas(version[1])
+            self.stored_reads.append(most_bytes)
+            with duckdb.connect() as connection:
+                held = read_table(self.folder / version[1] / "_dlt_version.arrow")
+                connection.register("held", held)
+                return connection.execute(
+                    sql.replace(f"`{version[1]}`.`_dlt_version`", "held")
+                ).fetchall()
         asked = re.fullmatch(
             r"select table_name, partition_id, total_rows, total_logical_bytes, "
             r"last_modified_time from `(\w+)`\.INFORMATION_SCHEMA\.PARTITIONS "
@@ -367,6 +386,7 @@ class Ledger:
         self.submissions: list[tuple[str, str, str, str | None]] = []
         self.observed: list[int] = []
         self.installation = INSTALLATION
+        self.trigger = "manual"
         self.answer: list[Any] = []
 
     @contextmanager
@@ -477,6 +497,8 @@ class Ledger:
             limit = self.daily_limit if self.policy_limit is None else self.policy_limit
             spent = sum(self.reserved) + sum(self.observed)
             return [(limit is None or spent <= limit,)]
+        if sql == "select trigger from run where id = %s":
+            return [(self.trigger,)]
         if sql == "select 1 from run where id = %s":
             return [(1,)] if parameters[0] in self.shas else []
         if "public.installation" in sql:
@@ -492,6 +514,8 @@ class Ledger:
         unanswered = (
             "publish_intent",
             "alert_check_enqueue",
+            # Whether the run loaded, for the words of a refusal (baseline.py).
+            "select 1 from run_step where run_id = %s and kind = 'ops'",
             # What artifacts.retain keeps beside the published runs' bundles.
             "select detail->>'run_id' from run_step where kind = 'rollback'",
             "select r.id::text from run r join run_step s",

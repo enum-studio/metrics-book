@@ -84,7 +84,7 @@ def compiled(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any
         harness = replace(original, env={**original.env, **offline})
         harness.dbt(
             "compile",
-            *("--select", "path:models/e2e", "path:functions"),
+            *("--select", "path:models/e2e", "path:snapshots", "path:functions"),
             *("--no-populate-cache", "--no-introspect"),
         )
         manifest = json.loads((harness.target / "manifest.json").read_text())

@@ -1,7 +1,7 @@
 """The rows the real-account test changes between runs, from events.json beside this."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -34,7 +34,15 @@ def rows() -> Iterator[dict[str, Any]]:
 
 
 @dlt.source(name="e2e_events", max_table_nesting=0)
-def source() -> DltResource:
-    return dlt.resource(
+def source() -> Sequence[DltResource]:
+    @dlt.resource(write_disposition="append", columns=COLUMNS)
+    def event_log(
+        cursor: Any = dlt.sources.incremental("updated_at", range_start="open"),
+    ) -> Iterator[dict[str, Any]]:
+        """Each version of an event once: a lost cursor would load them all again."""
+        yield from rows()
+
+    events = dlt.resource(
         rows(), name="events", write_disposition="replace", columns=COLUMNS
     )
+    return events, event_log

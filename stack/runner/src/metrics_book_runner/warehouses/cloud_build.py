@@ -22,6 +22,7 @@ from uuid import UUID
 
 from metrics_book.output.codes import (
     BUILD_SERVED_MART_MISSING,
+    COPY_RAW_NOTHING_SERVED,
     COPY_TYPE_REFUSED,
     PARTIAL_BUILD_VIEW_SKIPPED,
     PROJECT_UNUSABLE,
@@ -80,7 +81,10 @@ if TYPE_CHECKING:
         PreviewRows,
     )
     from metrics_book_runner.warehouses.model_profile import ModelProfile
+    from metrics_book_runner.warehouses.raw_copy import Part
 
+# Where dbt-duckdb builds what has no schema of its own: the profile names none.
+DUCKDB_TARGET_SCHEMA = "main"
 # The step that says what a build started from, or why it could not start.
 PREPARE_STEP = "start from served marts"
 NO_RUN = str(UUID(int=0))
@@ -673,6 +677,109 @@ class CloudBuildWarehouse:
                 threads=serve.threads,
             )
             serve.maintain_lake(context)
+
+    def copy_raw(self, context: JobContext, *, plan: bool, again: bool) -> None:
+        """The raw data and the snapshots of this project into the serve half's build
+        file, which a project of type duckdb loads and builds in. No step of the
+        project is left when they are read."""
+        from metrics_book_runner.warehouses.bigquery import (
+            OWNER_VARIABLE,
+            credential_info,
+        )
+        from metrics_book_runner.warehouses.marts_copy import BigQuerySource
+        from metrics_book_runner.warehouses.raw_copy import copy_parts
+
+        build, serve = self.build, self.serve
+        with self._asking_the_cloud():
+            end_step_processes()
+            serve.refuse_unsafe_build_file()
+            parts, not_built = self._snapshots(context)
+            copy_parts(
+                context,
+                parts=(*map(self._raw_part, build.raw_datasets()), *parts),
+                not_built=not_built,
+                held=serve.raw_held,
+                build_path=serve.build_path,
+                source=BigQuerySource(
+                    build.project,
+                    build.location,
+                    "",
+                    build.maximum_bytes_billed,
+                    build.job_timeout_seconds,
+                ),
+                credential=lambda: json.dumps(credential_info(OWNER_VARIABLE)),
+                reserve=build.reserve_copy,
+                memory_limit=serve.dbt_memory_limit(),
+                threads=serve.threads,
+                plan=plan,
+                again=again,
+            )
+
+    def _raw_part(self, dataset: str) -> "Part":
+        """A raw dataset, with how dlt would make its tables on DuckDB."""
+        from metrics_book_runner.warehouses.raw_copy import Part, unknown
+
+        tables = self.build.kept_tables(dataset)
+        versions = [each for each in tables if each.name == "_dlt_version"]
+        schemas = [
+            schema
+            for version in versions
+            for schema in self.build.stored_schemas(dataset, version.logical_bytes)
+        ]
+        made = self.serve.dlt_columns(schemas)
+        if made is None:
+            raise unknown(
+                f"{dataset}._dlt_version",
+                len(schemas),
+                f"dlt reads the schemas stored in {dataset}._dlt_version and makes "
+                "their tables on DuckDB.",
+                "Look for a column with more than 38 digits or a naming convention of "
+                "the project's own in the pipeline, and change it first.",
+            )
+        return Part(dataset, dataset, tables, made)
+
+    def _snapshots(self, context: JobContext) -> tuple[list["Part"], list[str]]:
+        """The served run's snapshots by dataset, and the ones BigQuery does not have.
+
+        dbt names a snapshot's dataset the same on every warehouse, except one without
+        a schema of its own: that is in the target's, which differs."""
+        from metrics_book_runner.warehouses.raw_copy import Part
+
+        served = self.serve.current_run()
+        try:
+            manifest = None if served is None else read_bundle(context, served)
+        except (ArtifactError, OSError):
+            manifest = None
+        project: Any = None if manifest is None else manifest.get("manifest")
+        if not isinstance(project, Mapping):
+            raise WarehouseRefusal(
+                COPY_RAW_NOTHING_SERVED,
+                field="run",
+                value=served,
+                rule="The served run's record names the project's dbt snapshots, whose "
+                "history only BigQuery holds.",
+                suggestion="Run mbr run chain, and copy_raw once it passed.",
+            )
+        nodes = {
+            unique_id: node
+            for unique_id, node in sorted(project["nodes"].items())
+            if node["resource_type"] == "snapshot"
+        }
+        dbt_datasets(project, nodes, self.build.project, store_failures=False)
+        places: dict[tuple[str, str], set[str]] = {}
+        for node in nodes.values():
+            config = node.get("config") or {}
+            own = config.get("schema") or config.get("target_schema")
+            place = node["schema"], node["schema"] if own else DUCKDB_TARGET_SCHEMA
+            places.setdefault(place, set()).add(node["alias"])
+        parts, not_built = [], []
+        for (dataset, schema), names in places.items():
+            tables = self.build.kept_tables(dataset, names)
+            if tables:
+                parts.append(Part(dataset, schema, tables))
+            missing = names - {table.name for table in tables}
+            not_built += [f"{dataset}.{name}" for name in sorted(missing)]
+        return parts, not_built
 
     def prune_published(self, *, dry_run: bool = False) -> PrunedGenerations:
         """The sealed generations, then the run datasets no kept one came from, whose
