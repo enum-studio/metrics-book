@@ -355,8 +355,9 @@ async function shoot(
     await page.goto(address);
     await settled();
     if (sample === `/pages/operations/${String(stack.orderKey)}`) {
-      await page.locator("[data-record] summary").first().click();
-      await page.getByText("Version 1", { exact: false }).waitFor();
+      const note = page.locator("[data-record]").first();
+      await note.locator("summary").click();
+      await note.getByText("Version 1", { exact: false }).waitFor();
     }
     if (route === "/pages/$" && sample === undefined && viewport.width < 640) {
       const layout = await page
