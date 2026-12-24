@@ -23,7 +23,6 @@ from psycopg.sql import SQL, Identifier
 from metrics_book.project import WarehouseConfig
 from metrics_book.project.warehouse_drops import DropEntry
 from metrics_book_runner.warehouses import (
-    ChildEnvironment,
     OrphanAnswer,
     PrunePlan,
     QueryPlan,
@@ -47,10 +46,15 @@ from metrics_book_runner.warehouses.pruning import (
 )
 from metrics_book_runner.warehouses.resource_policy import reserve
 from metrics_book_runner.warehouses.run_schemas import run_schema
+from metrics_book_runner.warehouses.snowflake_login import (
+    DBT_KEY_NAME,
+    OWNER_VARIABLE,
+    PLATFORM_DETECTION,
+)
+from metrics_book_runner.warehouses.snowflake_login import (
+    child_environment as child_environment,
+)
 
-OWNER_VARIABLE = "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"
-DBT_KEY_NAME = "DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY"
-PLATFORM_DETECTION = "SNOWFLAKE_DISABLE_PLATFORM_DETECTION"
 PRUNE_SHOW_LIMIT = 10_000
 SETTINGS = frozenset(
     {
@@ -64,12 +68,6 @@ SETTINGS = frozenset(
         "threads",
     }
 )
-
-
-def child_environment(kind: str, declared: set[str]) -> ChildEnvironment:
-    if kind == "dlt_pipeline":
-        return ChildEnvironment(inherited=frozenset({OWNER_VARIABLE}))
-    return ChildEnvironment(supplied=frozenset({DBT_KEY_NAME, PLATFORM_DETECTION}))
 
 
 class SnowflakeDriver(Protocol):

@@ -16,6 +16,7 @@ from warehouses_support import served_path
 
 from metrics_book_runner.artifacts import read_bundle
 from metrics_book_runner.context import is_lake_step
+from metrics_book_runner.identity import CHOOM
 from metrics_book_runner.jobs import transform
 from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.refusals import StepRefusal
@@ -183,10 +184,12 @@ def test_a_process_of_the_project_ends_before_the_copy_starts(
 
     class Watched(original):  # type: ignore[misc,valid-type]
         def __init__(self, args: object, *rest: object, **options: object) -> None:
+            command = [str(each) for each in args] if isinstance(args, list) else []
+            # On Linux a step starts behind choom, which ends its own words with --.
+            if command[:1] == [CHOOM]:
+                command = command[command.index("--") + 1 :]
             for name in ("lake_step.py", "child.py", "/dbt"):
-                if isinstance(args, list) and any(
-                    str(each).endswith(name) for each in args[:4]
-                ):
+                if any(each.endswith(name) for each in command[:4]):
                     order.append(name)
             super().__init__(args, *rest, **options)
 

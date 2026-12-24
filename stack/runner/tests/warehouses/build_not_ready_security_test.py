@@ -1,6 +1,8 @@
 """A project that names a cloud warehouse that cannot build yet is refused before a
 login is read. One that can build reads its login only for a request to the cloud."""
 
+import subprocess
+import sys
 from pathlib import Path
 from signal import SIGTERM
 
@@ -127,6 +129,28 @@ def test_a_build_job_fails_with_the_refusal_and_builds_nothing(
             (outcome.run_id,),
         ).fetchone() == (0,)
     assert MARKER not in (outcome.error or "")
+
+
+@pytest.mark.parametrize("kind", ["dlt_pipeline", "dbt_build", "lineage"])
+def test_the_steps_environment_needs_no_driver(kind: str) -> None:
+    """The standard jobs image holds no driver of a cloud warehouse, and the worker
+    asks for this environment before it starts."""
+    script = (
+        "import sys\n"
+        "from metrics_book.project import WarehouseConfig\n"
+        "from metrics_book_runner.warehouses import child_environment\n"
+        "import os\n"
+        "sys.modules['snowflake'] = None\n"
+        "before = dict(os.environ)\n"
+        f"found = child_environment(WarehouseConfig('snowflake', {SETTINGS!r}), "
+        f"{kind!r}, {{'WAREHOUSE_SNOWFLAKE_PRIVATE_KEY'}})\n"
+        "assert found.inherited or found.supplied\n"
+        "assert dict(os.environ) == before\n"
+    )
+    ran = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=False
+    )
+    assert ran.returncode == 0, ran.stderr
 
 
 def test_the_worker_says_so_once_and_keeps_taking_requests(

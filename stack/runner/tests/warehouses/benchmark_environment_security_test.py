@@ -250,5 +250,5 @@ def test_live_project_and_children_take_no_benchmark_setting_or_undeclared_name(
 
 
 def test_live_settings_refuse_a_benchmark_deadline() -> None:
-    with pytest.raises(WarehouseError, match="benchmark_config"):
+    with pytest.raises(WarehouseError, match="benchmark_deadline mean nothing"):
         load_warehouse(WarehouseConfig("duckdb", {"benchmark_deadline": 1.0}))

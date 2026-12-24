@@ -463,10 +463,15 @@ def child_environment(
     config: WarehouseConfig, kind: str, declared: set[str]
 ) -> ChildEnvironment:
     config = settings_override(config)
-    # A sync reads the sealed marts, which DuckDB serves wherever they were built.
-    module = warehouse_module(
-        WarehouseConfig("duckdb", {}) if kind == "sync" else config
-    )
+    if kind == "sync":
+        # A sync reads the sealed marts, which DuckDB serves wherever they were built.
+        module = warehouse_module(WarehouseConfig("duckdb", {}))
+    elif build_not_ready(config.type):
+        # The image may not hold this warehouse's driver, and the worker has to stay up
+        # to record the refusal of a build.
+        module = importlib.import_module(f"{__name__}.{config.type}_login")
+    else:
+        module = warehouse_module(config)
     policy: ChildEnvironment = module.child_environment(kind, declared)
     if "benchmark_run_id" in config.settings:
         inherited = {"MARTS_URI", "BUILD_ARTIFACTS_URI"}
