@@ -58,6 +58,7 @@ actions.handler_wait_undeclared
 actions.invalid
 actions.key_held
 actions.label_long
+actions.list_invalid
 actions.no_button
 actions.not_continued
 actions.options_from_invalid
@@ -763,6 +764,8 @@ questions.not_verified
 questions.person_required
 questions.rate_limited
 questions.self_verify
+records.choice_count
+records.choice_repeated
 records.choice_unknown
 records.cursor_invalid
 records.days_incomplete

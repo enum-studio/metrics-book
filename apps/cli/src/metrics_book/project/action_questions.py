@@ -16,7 +16,7 @@ from typing import Any, Literal
 from metrics_book.project.action_kinds import Does, action_connections
 
 Door = Literal["browser", "cli", "assistant", "api"]
-Value = str | float | bool
+Value = str | float | bool | list[str]
 # What `roles:` says, as a word and never in a list, for every signed-in person.
 EVERYONE = "everyone"
 # A decimal number as the api reads one written as text.
@@ -149,6 +149,9 @@ def _typed(kind: str, value: Any) -> Value | None:
             return decimal(value)
         number = isinstance(value, int | float) and not isinstance(value, bool)
         return value if number and math.isfinite(value) else None
+    if kind == "list":
+        texts = isinstance(value, list) and all(isinstance(each, str) for each in value)
+        return value if texts else None
     return value if isinstance(value, bool if kind == "bool" else str) else None
 
 

@@ -60,7 +60,7 @@
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
           "type": {
-            "enum": ["text", "number", "date", "bool", "choice", "row"]
+            "enum": ["text", "number", "date", "bool", "choice", "list", "row"]
           },
           "required": { "type": "boolean", "default": false },
           "max": { "type": "number" },
@@ -72,7 +72,7 @@
             "items": { "type": "string", "minLength": 1 }
           },
           "options_from": {
-            "description": "On a choice, in place of options: an action of this project with does: read whose table gives the choices. value and label name its columns.",
+            "description": "On a choice or a list, in place of options: an action of this project with does: read whose table gives the choices. value and label name its columns.",
             "oneOf": [
               { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
               {
@@ -150,8 +150,8 @@
               "suggestion": "Add required: true beside within.",
               "properties": {
                 "type": {
-                  "enum": ["text", "choice"],
-                  "suggestion": "Use type: text or choice on a field with within."
+                  "enum": ["text", "choice", "list"],
+                  "suggestion": "Use type: text, choice or list on a field with within."
                 },
                 "required": {
                   "const": true,
@@ -184,11 +184,36 @@
             }
           },
           {
+            "if": { "properties": { "type": { "const": "list" } } },
+            "then": {
+              "if": { "required": ["options_from"] },
+              "then": {
+                "not": { "required": ["options"] },
+                "errorMessage": "a list takes options or options_from, not both",
+                "suggestion": "Remove options, or remove options_from."
+              },
+              "else": { "required": ["options"] }
+            }
+          },
+          {
+            "if": { "properties": { "type": { "const": "list" } } },
+            "then": {
+              "properties": {
+                "min": { "type": "integer", "minimum": 0, "maximum": 50 },
+                "max": { "type": "integer", "minimum": 1, "maximum": 50 },
+                "options": {
+                  "maxItems": 200,
+                  "items": { "type": "string", "maxLength": 200 }
+                }
+              }
+            }
+          },
+          {
             "if": { "required": ["options_from"] },
             "then": {
-              "errorMessage": "options_from belongs to a field of type choice",
-              "suggestion": "Use type: choice, or remove options_from.",
-              "properties": { "type": { "const": "choice" } }
+              "errorMessage": "options_from belongs to a field of type choice or list",
+              "suggestion": "Use type: choice or list, or remove options_from.",
+              "properties": { "type": { "enum": ["choice", "list"] } }
             }
           },
           {

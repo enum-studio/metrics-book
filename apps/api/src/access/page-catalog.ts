@@ -1361,6 +1361,7 @@ export const declaredAction = action.extend({
         "date",
         "bool",
         "choice",
+        "list",
         "person",
         "row",
       ]),

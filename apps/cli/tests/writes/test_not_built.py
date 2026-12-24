@@ -38,7 +38,6 @@ def field(**keys: Any) -> dict[str, Any]:
     [
         ("actions", {"saves": ["note"]}, "saves", "records"),
         ("actions", {"rows": 50}, "rows", "Each press is one row"),
-        ("actions", field(type="list"), "type: list", "choice"),
         (
             "actions",
             {

@@ -193,7 +193,7 @@ rules hold them to rows they may see. A create has no row yet, and neither has a
 without an `entity`. So such an action says one of two things:
 
 - **`within: markets`** on a field: what is typed must be one of the person's own values of
-  `markets`. The field is `text` or `choice` and `required: true`: `mb check` refuses it
+  `markets`. The field is `text`, `choice` or `list` and `required: true`: `mb check` refuses it
   without, since leaving out a market must not get past the limit on markets. The name is one that a row
   rule or a policy in `access/policies/` reads (`actions.within_unknown`). A person without
   such a value can type nothing.
@@ -238,13 +238,30 @@ The api reads the row at the press, as the person. A row that is missing, one th
 hide and a masked key are refused alike (`actions.row_unknown`). Whoever may not query the
 model's datasets does not have the action. It is not offered under `roles: everyone`.
 
-**`options_from`** on a `choice`, in place of `options`, takes the choices from a read action:
+**`options_from`** on a `choice` or a `list`, in place of `options`, takes the choices from a read action:
 
 ```yaml
 # actions/add_member.yml
 fields:
   - {name: list, type: choice, options_from: {action: list_lists, value: id, label: title}, required: true}
 ```
+
+**Several choices** are `type: list`, with `options` (1 to 200 texts) or `options_from`:
+
+```yaml
+fields:
+  - {name: days, type: list, options: [mon, tue, wed], min: 1, max: 2}
+```
+
+`min` and `max` count the choices: `min` is 0, or 1 with `required: true`, and `max` is the
+number of options, at most 50. The value is a list of different texts, kept in the order of
+`options`. A handler gets a list and an operation's JSON body an array. A list is never part
+of a path, and a record has none (`actions.list_invalid`). `within` holds for every choice,
+and a policy under `decide_on` gets the list. No unit and no total. Where it is written out,
+as in a confirmation, it is the choices with commas.
+
+In the project, give `--field` once for each choice: `--field days=mon --field days=tue`.
+Anywhere, a JSON array works: `--json-field 'days=["mon","tue"]'`.
 
 `options_from: list_lists` alone takes the first column as the value and the second as the
 label. The read has `does: read`, no required field, no `from_row`, no `options_from` of its

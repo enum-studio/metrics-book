@@ -178,6 +178,8 @@ def typed_fields(
 def _value(option: str, name: str, kind: str, text: str) -> Value | None:
     if text == "":
         return None
+    if kind == "list":
+        return _choices(option, name, text)
     if kind == "number":
         number = (safe_number if option == "--row" else decimal)(text)
         if number is not None:
@@ -190,6 +192,17 @@ def _value(option: str, name: str, kind: str, text: str) -> Value | None:
     else:
         return text
     raise _used_wrongly(option, text, f"{name} is {rule}", f"{option} {name}={example}")
+
+
+def _choices(option: str, name: str, text: str) -> list[str]:
+    """A list as `_named_values` joins it: each value once given, as JSON."""
+    try:
+        found = json.loads(text)
+    except ValueError:
+        found = None
+    if isinstance(found, list) and all(isinstance(each, str) for each in found):
+        return found
+    return [text]
 
 
 def row_values(
@@ -531,11 +544,15 @@ def _within(
         held = asker.assigned[within]
         # The api finds no text in a number.
         values = [] if held is None or isinstance(held, int | float) else held
-        if typed.get(name) is not None and typed[name] not in values:
+        given = typed.get(name)
+        if given is None:
+            continue
+        chosen = given if isinstance(given, list) else [given]
+        if not chosen or any(one not in values for one in chosen):
             return [], Refusal(
                 codes.ACTIONS_OUTSIDE_WITHIN,
                 name,
-                str(typed[name]),
+                ", ".join(map(str, chosen)),
                 f"one of their {within}: {', '.join(values) or 'they have none'}",
                 "Ask with one of their own values.",
             )

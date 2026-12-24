@@ -47,6 +47,11 @@ export function typedValue(
       : undefined;
   }
   if (type === "bool") return typeof value === "boolean" ? value : undefined;
+  if (type === "list")
+    return Array.isArray(value) &&
+      value.every((each) => typeof each === "string")
+      ? value
+      : undefined;
   return typeof value === "string" ? value : undefined;
 }
 

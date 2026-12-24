@@ -204,6 +204,8 @@ An ambiguous name lists only visible candidates.
 | `rate_limited` | 429 | Wait for the retry interval in the refusal message. |
 | `recents.rate_limited` | 429 | Wait for `Retry-After`; record a visit only when a resource page settles. |
 | `record_type_not_found` | 404 | Read the page that shows the records, then ask for them. |
+| `records.choice_count` | 400 | Send as many choices as the field takes; `rule` says how few and how many. |
+| `records.choice_repeated` | 400 | Send each choice once. |
 | `records.choice_unknown` | 400 | Send one of the field's options; the suggestion names the nearest. |
 | `records.cursor_invalid` | 400 | Send `next_cursor` unchanged, with the same filters and `page_size`, as the same caller; or start again without a cursor. |
 | `records.days_incomplete` | 409 | Set a target for every day of the month, from the first missing day it names. |

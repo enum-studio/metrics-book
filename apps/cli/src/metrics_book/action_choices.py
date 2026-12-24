@@ -32,12 +32,23 @@ class Source:
     about_row: bool
 
 
-def sources(action: str) -> dict[str, Source]:
-    """Each field of the local project's action that takes options_from."""
+def _documents() -> dict[str, dict[str, Any]]:
     documents: dict[str, dict[str, Any]] = {}
     for each in read_writes(load_project().root, "actions"):
         validate(str(each.path), each.document, SCHEMAS["actions"])
         documents[each.name] = each.document
+    return documents
+
+
+def list_fields(action: str) -> set[str]:
+    """The fields of the local project's action that hold several choices."""
+    fields = _documents().get(action, {}).get("fields", [])
+    return {each["name"] for each in fields if each["type"] == "list"}
+
+
+def sources(action: str) -> dict[str, Source]:
+    """Each field of the local project's action that takes options_from."""
+    documents = _documents()
     found = {}
     for field in documents.get(action, {}).get("fields", []):
         if (given := field.get("options_from")) is None:
@@ -140,9 +151,11 @@ def check_choices(
         if source.read not in read:
             read[source.read] = fetch(client, source, entity_key)
         values = [each["value"] for each in read[source.read]]
-        if given in values:
+        chosen = given if isinstance(given, list) else [given]
+        unknown = [each for each in chosen if each not in values]
+        if not unknown:
             continue
-        near = get_close_matches(str(given), values, n=3, cutoff=0)
+        near = get_close_matches(str(unknown[0]), values, n=3, cutoff=0)
         raise refuse(
             codes.ACTIONS_CHOICE_NOT_FETCHED,
             f"{name}: not one of the values {source.read} gives you.",

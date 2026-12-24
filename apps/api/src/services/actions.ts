@@ -38,7 +38,11 @@ import {
   unfinished,
 } from "./action-decision.js";
 import { newestAnswer } from "./action-choices.js";
-import { declaredForDatabase } from "./action-limits.js";
+import {
+  declaredForDatabase,
+  inOptionOrder,
+  choicesOf,
+} from "./action-limits.js";
 import type { ActionLimits } from "./action-limits-shown.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { createActionStatus } from "./actions-status.js";
@@ -531,7 +535,9 @@ function confirmRequired(
       ? []
       : [rowWords(body.entity_key, row?.name)]),
     ...Object.entries(body.fields).map(
-      ([name, value]) => `${name} ${JSON.stringify(value)}`,
+      // Several choices are written as one text, with commas.
+      ([name, value]) =>
+        `${name} ${JSON.stringify(choicesOf(value)?.join(", ") ?? value)}`,
     ),
   ].join(", ");
   return new ServiceError(
@@ -1044,7 +1050,12 @@ export function createActionService({
       return onRecord(() => {
         const parsed = (sends ? sendBody : singleActionBody).safeParse(raw);
         if (!parsed.success) throw invalidBody();
-        body = parsed.data;
+        const sent: Body = parsed.data;
+        // Each list in the order of its options, before anything compares values.
+        body =
+          "fields" in sent
+            ? { ...sent, fields: inOptionOrder(action, sent.fields) }
+            : sent;
         return body;
       });
     };

@@ -128,10 +128,12 @@ behave the same, and nothing of a browser's list is trusted.
   outlast it.
 - Postgres holds only the shape: the api declares a row and such a choice to it as text. No
   migration was needed.
-- `list`, several choices in one field, is not built: `declared_fields_problem` in Postgres
-  refuses any type it does not know and has no case for an array, so it needs a migration.
+- **A list** is an array Postgres holds to its shape, count and options (migration 0175). The
+  api holds it to the same before `within`, a policy or a kept answer read it, and puts it in
+  the order of `options`, so one set of choices is one value. A list from a read keeps the
+  order it was sent in: the kept answer's order is nobody's to rely on.
 
-Stops being right: when Postgres learns a list, or results are kept for less than a day.
+Stops being right: when results are kept for less than a day.
 
 ## A handler as it is built
 

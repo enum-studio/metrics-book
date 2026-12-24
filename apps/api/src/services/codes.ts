@@ -200,6 +200,8 @@ export const RECORD_CODES = [
   "records.field_out_of_range",
   "records.field_scale",
   "records.choice_unknown",
+  "records.choice_count",
+  "records.choice_repeated",
   "records.person_unknown",
   "records.type_retired",
   "records.type_unknown",

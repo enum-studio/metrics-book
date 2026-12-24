@@ -1,5 +1,6 @@
 import json
 import sys
+from collections.abc import Collection
 from dataclasses import replace
 from difflib import get_close_matches
 from enum import StrEnum
@@ -10,7 +11,12 @@ from uuid import uuid4
 
 import typer
 
-from metrics_book.action_choices import check_choices, fetch, sources
+from metrics_book.action_choices import (
+    check_choices,
+    fetch,
+    list_fields,
+    sources,
+)
 from metrics_book.commands import project_unusable
 from metrics_book.commands.access import answer
 from metrics_book.output import codes
@@ -175,10 +181,18 @@ CAN_CODES = (
 )
 
 
-def _named_values(option: str, entries: list[str] | None) -> dict[str, str]:
+def _named_values(
+    option: str, entries: list[str] | None, lists: Collection[str] = ()
+) -> dict[str, str]:
+    """Each name once, but a list's once for each choice, joined as a JSON array."""
     found: dict[str, str] = {}
+    chosen: dict[str, list[str]] = {}
     for entry in entries or []:
         name, separator, value = entry.partition("=")
+        if separator and name in lists:
+            chosen.setdefault(name, []).extend([value] if value else [])
+            found[name] = json.dumps(chosen[name])
+            continue
         if not separator or not name or name in found:
             raise refuse(
                 codes.USAGE,
@@ -357,7 +371,18 @@ def can(
                 door,
                 door,
             ),
-            action_answers.typed_fields(action, _named_values("--field", field)),
+            action_answers.typed_fields(
+                action,
+                _named_values(
+                    "--field",
+                    field,
+                    {
+                        each["name"]
+                        for each in action["fields"]
+                        if each["type"] == "list"
+                    },
+                ),
+            ),
             action_answers.row_values(root, action, _named_values("--row", row)),
             action_answers.totals_before(action, _named_values("--total", total)),
         )
@@ -584,21 +609,32 @@ def confirm_the_row(error: RefusalError, key: str | None, json_output: bool) -> 
     ]
 
 
-def fields_from_options(field: list[str], json_field: list[str]) -> JsonObject:
+def fields_from_options(
+    field: list[str], json_field: list[str], lists: Collection[str] = ()
+) -> JsonObject:
+    """Each name once, but one of `lists`, the list fields of the local project,
+    once for each choice of its --field."""
     fields: JsonObject = {}
+    chosen: dict[str, list[str]] = {}
     for option, entries in (("field", field), ("json_field", json_field)):
         for entry in entries:
             key, separator, value = entry.partition("=")
-            if not separator or not key or key in fields:
+            again = option == "field" and key in chosen
+            if not separator or not key or (key in fields and not again):
                 raise refuse(
                     codes.USAGE,
                     "Fields need distinct names and name=value syntax.",
                     field=option,
-                    suggestion="Supply each field once with --field or --json-field.",
+                    suggestion="Supply each field once with --field or --json-field; "
+                    "in the project, a list's --field once for each choice.",
                     exit_code=2,
                 )
             if option == "field":
-                fields[key] = value
+                if key in lists:
+                    chosen.setdefault(key, []).extend([value] if value else [])
+                    fields[key] = list(chosen[key])
+                else:
+                    fields[key] = value
                 continue
             try:
                 fields[key] = json_value(json.loads(value))
@@ -740,7 +776,7 @@ def run(
             ),
             exit_code=2,
         )
-    fields = fields_from_options(field or [], json_field or [])
+    fields = fields_from_options(field or [], json_field or [], local_lists(name))
     payload: JsonObject = {}
     if entity_key is not None:
         payload["entity_key"] = entity_key
@@ -807,6 +843,15 @@ def answer_the_press(
             text=f"{told}\n{row_to_confirm(row, key)}",
         )
     answer(command, result, json_output)
+
+
+def local_lists(name: str) -> set[str]:
+    """The action's list fields, as the project here says. Outside a project a
+    --field given once is text, which the api refuses where it wants a list."""
+    try:
+        return list_fields(name)
+    except ProjectError:
+        return set()
 
 
 def local_choices(name: str) -> bool:

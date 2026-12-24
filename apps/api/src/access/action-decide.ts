@@ -195,6 +195,15 @@ export async function mayRun(
   };
 }
 
+/** Whether a value is one the person was given; of a list, each of one or more. */
+export function givenEach(held: readonly string[], value: unknown): boolean {
+  const values: unknown[] = Array.isArray(value) ? value : [value];
+  return (
+    values.length > 0 &&
+    values.every((each) => typeof each === "string" && held.includes(each))
+  );
+}
+
 /** Refuses a value the person was not given, as a row rule does for a read. */
 function outsideWithin(
   principal: Principal,
@@ -205,7 +214,7 @@ function outsideWithin(
     if (field.within === undefined) continue;
     const held = assignedTexts(principal.attributes, field.within);
     const value = fields[field.name];
-    if (typeof value === "string" && held.includes(value)) continue;
+    if (givenEach(held, value)) continue;
     return new ServiceError(
       403,
       "actions.outside_within",

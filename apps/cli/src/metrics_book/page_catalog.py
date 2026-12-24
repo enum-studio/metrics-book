@@ -206,9 +206,15 @@ def compiled_picks(
     found = []
     for declared in fields:
         field = declared
+        if field["type"] == "list":
+            # The api, Postgres and the form count the same two numbers.
+            least = 1 if field.get("required") else 0
+            most = min(len(field.get("options", ())) or 50, 50)
+            field = {**field, "min": field.get("min", least)}
+            field["max"] = field.get("max", most)
         if field["type"] == "row":
             field = {**field, "datasets": sorted(datasets_holding(blocks, field["of"]))}
-        elif "options_from" in field:
+        if "options_from" in field:
             given = field["options_from"]
             wanted = {"action": given} if isinstance(given, str) else given
             [read] = [

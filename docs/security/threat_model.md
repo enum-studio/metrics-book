@@ -13755,6 +13755,10 @@ read does not have the action. Both are asked again before a send first leaves. 
 an outside service's text, read from the sender's cleaned result with masked columns left out,
 and are drawn as text in the form, never as markup; `mb` removes unprintable characters from a
 label it prints.
+Of a `list`, every choice is held to the same, and to `within`, at the press and again before the
+send first leaves; Postgres holds its shape, count and options (migration 0175). A handler's call
+of a create or a read is narrowed by any one of the chosen values and may carry no other under
+the field's name, so one call for each choice passes.
 
 ### Guarded delivery of declared actions
 

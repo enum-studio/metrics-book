@@ -1115,8 +1115,66 @@ def check_writes(
                         column,
                     )
 
+    def check_list(d: WriteDefinition, field: dict[str, Any]) -> None:
+        """Several choices reach a service in a JSON body only."""
+        name = field["name"]
+        doc = d.document
+        target = doc["target"]
+
+        def no(part: str, value: object, rule: str, suggestion: str) -> None:
+            refuse(d, "list_invalid", f"fields.{name}.{part}", value, rule, suggestion)
+
+        if "records" in target:
+            no(
+                "type",
+                "list",
+                "A record has no list field, so an action on a record takes none",
+                "Use type: choice, or send it with an action on a connection.",
+            )
+            return
+        options = field.get("options")
+        least = field.get("min", 1 if field.get("required") else 0)
+        most = field.get("max", min(len(options or ()) or 50, 50))
+        if least > most or (options is not None and least > len(options)):
+            no(
+                "min",
+                least,
+                "min is at most max and at most the number of options",
+                f"Set min to at most {min(most, len(options or ()) or most)}.",
+            )
+        for connection, operation in operations_of(doc):
+            path = operation.get("path", "")
+            if f"{{{name}}}" in path:
+                no(
+                    "type",
+                    "list",
+                    f"A list goes in a JSON body, never in the path of {connection}",
+                    f"Remove {{{name}}} from the path, or use type: choice.",
+                )
+
+    def operations_of(doc: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        """Each operation the action may call whose file is there, by connection."""
+        target = doc["target"]
+        if "app" in target:
+            try:
+                declared = app_documents(root.parent)
+            except ProjectError:
+                return []  # The apps check names what is wrong with the file.
+            found = declared.get(target["app"], {}).get("operations", {})
+            entry = found.get(target.get("operation"))
+            return [(target["app"], entry)] if entry is not None else []
+        return [
+            (connection, entry)
+            for connection, name in action_uses(doc)
+            if (file := connections.get(connection)) is not None
+            for entry in file.document["allow"]
+            if entry["operation"] == name
+        ]
+
     def check_picks(d: WriteDefinition) -> None:
         for field in d.document["fields"]:
+            if field["type"] == "list":
+                check_list(d, field)
             if field["type"] == "row":
                 check_row(d, field)
                 if for_everyone(d.document):

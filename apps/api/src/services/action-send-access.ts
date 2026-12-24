@@ -3,6 +3,7 @@
  * was sent (action-sent.ts): one rule, so a line never says more than its status.
  */
 import type { Pool } from "pg";
+import { givenEach } from "../access/action-decide.js";
 import { onlyForPeople, runResources, runsOf } from "../access/action-runs.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
@@ -60,10 +61,9 @@ export const stillWithin = (
 ) =>
   action.fields.every((field) => {
     if (field.within === undefined) return true;
-    const value = fields?.[field.name];
-    return (
-      typeof value === "string" &&
-      assignedTexts(principal.attributes, field.within).includes(value)
+    return givenEach(
+      assignedTexts(principal.attributes, field.within),
+      fields?.[field.name],
     );
   });
 

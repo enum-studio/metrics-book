@@ -355,6 +355,8 @@ export function createActionDecision({
       const value = fields[field.name];
       const from = field.options_from;
       if (from === undefined || value === undefined || value === null) continue;
+      // An optional list with nothing picked asks nothing of the answer.
+      if (Array.isArray(value) && value.length === 0) continue;
       const read = readOf(from.action);
       let choices: string[] = [];
       if (read !== undefined)
@@ -371,7 +373,14 @@ export function createActionDecision({
         } catch (cause) {
           if (!refuses(cause)) throw new Undecided("row", cause);
         }
-      if (typeof value !== "string" || !choices.includes(value))
+      // Of a list, each choice; its own shape and count are the field's limits.
+      const picked: unknown[] =
+        field.type === "list" && Array.isArray(value) ? value : [value];
+      if (
+        !picked.every(
+          (each) => typeof each === "string" && choices.includes(each),
+        )
+      )
         return new ServiceError(
           409,
           "actions.choice_not_fetched",

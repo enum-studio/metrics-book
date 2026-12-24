@@ -938,6 +938,7 @@ ACTIONS_TOTAL_RESTARTS: Final = "actions.total_restarts"
 ACTIONS_UNIT_EDITABLE: Final = "actions.unit_editable"
 ACTIONS_UNIT_MISSING: Final = "actions.unit_missing"
 ACTIONS_OPTIONS_FROM_INVALID: Final = "actions.options_from_invalid"
+ACTIONS_LIST_INVALID: Final = "actions.list_invalid"
 ACTIONS_ROW_OF_INVALID: Final = "actions.row_of_invalid"
 ACTIONS_UNIT_UNKNOWN: Final = "actions.unit_unknown"
 ACTIONS_UNKNOWN: Final = "actions.unknown"
@@ -1299,6 +1300,8 @@ RECORDS_FIELD_SCALE: Final = "records.field_scale"
 RECORDS_DECLARATION_NARROWED: Final = "records.declaration_narrowed"
 RECORDS_PUBLISH_INVARIANT: Final = "records.publish_invariant"
 RECORDS_CHOICE_UNKNOWN: Final = "records.choice_unknown"
+RECORDS_CHOICE_COUNT: Final = "records.choice_count"
+RECORDS_CHOICE_REPEATED: Final = "records.choice_repeated"
 RECORDS_PERSON_UNKNOWN: Final = "records.person_unknown"
 RECORDS_TYPE_RETIRED: Final = "records.type_retired"
 RECORDS_TYPE_UNKNOWN: Final = "records.type_unknown"
@@ -1354,6 +1357,8 @@ ACTIONS_CODES: Final = (
     RECORDS_FIELD_OUT_OF_RANGE,
     RECORDS_FIELD_SCALE,
     RECORDS_CHOICE_UNKNOWN,
+    RECORDS_CHOICE_COUNT,
+    RECORDS_CHOICE_REPEATED,
     RECORDS_PERSON_UNKNOWN,
     RECORDS_TYPE_RETIRED,
     RECORDS_TYPE_UNKNOWN,

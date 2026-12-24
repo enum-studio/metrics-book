@@ -257,7 +257,8 @@
       "fields": {
         "type": "object",
         "additionalProperties": {
-          "type": ["string", "number", "boolean"]
+          "type": ["string", "number", "boolean", "array"],
+          "items": { "type": "string" }
         }
       },
       "person": {

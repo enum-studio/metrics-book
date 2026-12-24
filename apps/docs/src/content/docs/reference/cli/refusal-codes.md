@@ -52,6 +52,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_required` | current |
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
+| `actions.list_invalid` | current |
 | `actions.not_continued` | current |
 | `actions.options_from_invalid` | current |
 | `actions.outcome_unknown` | current |
@@ -219,6 +220,8 @@ and add a line under Changes. Do not delete the row.
 | `quality.ownership_missing` | current |
 | `quality.response_invalid` | current |
 | `quality.tests_missing` | current |
+| `records.choice_count` | current |
+| `records.choice_repeated` | current |
 | `records.field_unknown` | current |
 | `pipelines.reserved_name` | current |
 | `pipelines.settings_invalid` | current |
@@ -1482,6 +1485,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `actions.list_invalid` added for a `list` field that `mb check` refuses, and
+  `records.choice_count` and `records.choice_repeated` for a list with too few or too many
+  choices, or one twice.
 - 2026-12-24: `actions.options_from_invalid` and `actions.row_of_invalid` added for a
   `row` field and `options_from` that `mb check` refuses, and `actions.row_unknown` and
   `actions.choice_not_fetched` for a press with a row or a choice the person was not given.

@@ -43,8 +43,6 @@ _OTHERWISE: dict[tuple[str, tuple[str, ...]], tuple[str, str]] = {
     ),
 }
 _VALUES: dict[tuple[str, tuple[str, ...], str], str] = {
-    ("action", ("fields", "*", "type"), "list"): "Use type: choice for one choice "
-    "each press, or type: text that the handler splits.",
     ("action", ("result", "*", "type"), "file"): "Give the file's address back as "
     "type: url, on the connection's origin.",
 }

@@ -52,6 +52,8 @@ def test_the_example_projects_catalog_has_none_of_the_new_keys(repo_root: Path) 
     for action in catalog["actions"]:
         written = {"name": action["name"], **files[action["name"]]}
         written.pop("owners", None)
+        # What names a row is the build's to work out, from the pages' labels.
+        action.pop("entity_label", None)
         # Roles alone may be longer: `owners: true` is written out as roles.
         assert {**action, "roles": None} == {**written, "roles": None}
 

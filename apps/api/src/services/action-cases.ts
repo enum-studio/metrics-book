@@ -43,7 +43,7 @@ export const actionCase = z.strictObject({
   ),
   entity_key: z.string().optional(),
   attach_metric: z.string().optional(),
-  fields: z.record(z.string(), value),
+  fields: z.record(z.string(), z.union([value, z.array(z.string())])),
   /** The columns this person sees, by name. One that is hidden is left out. */
   row: z.record(z.string(), value),
   /** What each total held before this press. */
