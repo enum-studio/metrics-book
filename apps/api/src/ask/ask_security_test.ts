@@ -217,6 +217,8 @@ const queried: string[] = [];
 /** Where set, a value list never comes back; its signals are kept. */
 let stalled = false;
 const stalledSignals: (AbortSignal | undefined)[] = [];
+/** What each value list took, in the order they were read. */
+const listingMs: number[] = [];
 const admin: Principal = {
   kind: "person",
   id: randomUUID(),
@@ -313,11 +315,16 @@ resourcePolicy:
         ...service,
         queryDataset: (...args: Parameters<typeof service.queryDataset>) => {
           queried.push(args[1].aql);
+          if (!args[1].aql.startsWith("explore { dimensions { value:"))
+            return service.queryDataset(...args);
           if (stalled) {
             stalledSignals.push(args[2]?.responseSignal);
             return new Promise<never>(() => undefined);
           }
-          return service.queryDataset(...args);
+          const started = performance.now();
+          return service.queryDataset(...args).finally(() => {
+            listingMs.push(Math.round(performance.now() - started));
+          });
         },
       },
     };
@@ -412,6 +419,8 @@ resourcePolicy:
 }, 300_000);
 
 afterAll(async () => {
+  // The figures behind the listing deadline (VALUES_DEADLINE_MS).
+  console.log(`value lists took, in ms, in order: ${listingMs.join(" ")}`);
   await migrator.query(
     "update catalog_node set label=$2, description=$3, attrs=$4 where id=$1",
     [before.id, before.label, before.description, before.attrs],
@@ -905,7 +914,7 @@ describe("what a reply may do", () => {
     // From here on each names a value or a split that a list could be read for.
     [
       "no answer that names a value",
-      { ...NO_ANSWER, values: [{ field: "f1", typed: "sell" }] },
+      { ...NO_ANSWER, block: "b1", values: [{ field: "f1", typed: "sell" }] },
     ],
     [
       "an unknown block with a value",
@@ -1156,6 +1165,7 @@ describe("reading a new block", () => {
   it.each<[string, Record<string, unknown>]>([
     ["a metric of a dataset the reader may not query", { metrics: [COGS] }],
     ["a split by a tagged field", { kind: "table", rows: TAGGED }],
+    ["a trend by a tagged field", { kind: "trend", rows: TAGGED }],
     [
       "a value with no split to hold it",
       { values: [{ field: TAGGED, values: ["c_1"] }] },
@@ -1210,6 +1220,44 @@ describe("the audit of a question", () => {
       { decision: "allow", status: "sent", n: 5 },
       { decision: "deny", status: "rate_limited", n: 1 },
     ]);
+  });
+});
+
+describe("a trend whose lines could not be listed", () => {
+  // The project names one country of the four the build holds.
+  it("is a table, and the answer says so", async () => {
+    const cookie = await signIn(claude, ["viewer"]);
+    reply = made({ kind: "trend", metrics: ["m1"], rows: "f2" });
+    stalled = true;
+    try {
+      const got = await asked(claude, cookie, "Sales by country over time");
+      expect(got).toMatchObject({
+        selection: { kind: "table", rows: COUNTRY_FIELD },
+        banner: expect.anything() as unknown,
+      });
+
+      const response = await post(
+        claude,
+        "/ask/read",
+        {
+          kind: "trend",
+          metrics: [SALES],
+          rows: COUNTRY_FIELD,
+          columns: null,
+          values: [],
+          period: "year_to_date",
+          compare: "none",
+        },
+        { cookie },
+      );
+      expect(response.status).toBe(200);
+      const lines = (await response.text()).trim().split("\n");
+      // Every country, not the named one alone.
+      expect(lines.join("\n")).toContain('"DK"');
+      expect(lines.join("\n")).toContain('"SE"');
+    } finally {
+      stalled = false;
+    }
   });
 });
 

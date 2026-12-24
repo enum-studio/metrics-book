@@ -48,6 +48,7 @@ const project: Project = {
       "orders.country": {
         names: { DE: "Germany", DK: "Denmark" },
         alsoCalled: { DE: ["Tyskland"] },
+        listed: ["DE", "DK"],
       },
       "orders.channel": { listed: ["a", "b", "c", "d", "e", "f", "g"] },
     })[field],
@@ -155,6 +156,18 @@ describe("resolve, a new block", () => {
     );
     expect(one).toMatchObject({
       block: { trend: { metrics: [{ label: "net, Germany" }] } },
+    });
+  });
+
+  it("draws a table where the lines were not listed, though some have names", () => {
+    const named = { names: { DE: "Germany" } };
+    const got = resolve(make({ kind: "trend" }), list, "net sales by country", {
+      ...project,
+      values: () => named,
+    });
+    expect(got).toMatchObject({
+      selection: { kind: "table" },
+      gaps: [{ code: "not_over_time" }],
     });
   });
 
