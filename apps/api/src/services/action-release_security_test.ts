@@ -2707,6 +2707,17 @@ describe("a handler that waits", () => {
     }
   });
 
+  it("is released at a wake however the clock ticks", async () => {
+    const id = await begun(await person());
+    expect(await passed(id)).toBeUndefined();
+    // Two readings of the clock made a grant a microsecond too long, now and then.
+    await migrator.query(`do $$ begin for i in 1..500 loop
+      update action_send set release_wanted_at='2026-01-01' where id='${id}';
+      if not action_send_release('${id}','2026-01-01') then raise 'not released'; end if;
+    end loop; end $$`);
+    expect(await take(id)).toBe(id);
+  });
+
   const pause = (name: string) =>
     migrator.query("insert into paused(name,paused_by) values($1,'operator')", [
       name,

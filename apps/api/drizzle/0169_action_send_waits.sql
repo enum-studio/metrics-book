@@ -249,15 +249,17 @@ $$;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION public.action_send_release(send uuid,wanted timestamptz) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE observed timestamptz;
 BEGIN
   UPDATE public.action_send s SET released_until=clock_timestamp()+interval '30 seconds',release_wanted_at=NULL
     WHERE s.id=send AND s.status='pending' AND s.needs_release AND s.release_wanted_at=wanted
       AND CASE WHEN s.waits>0 THEN s.waits_until>clock_timestamp()
         ELSE EXISTS(SELECT FROM public.action_send_grant g WHERE g.send_id=s.id AND g.expires_at>clock_timestamp()) END;
   IF NOT FOUND THEN RETURN false; END IF;
-  -- Each wake leaves on a grant of its own, which only this answer gives.
-  UPDATE public.action_send_grant g SET issued_at=clock_timestamp(),
-      expires_at=clock_timestamp()+interval '10 minutes',consumed_at=NULL
+  -- Each wake leaves on a grant of its own, which only this answer gives. One reading of the
+  -- clock: a grant may live ten minutes, and not a microsecond more.
+  observed=clock_timestamp();
+  UPDATE public.action_send_grant g SET issued_at=observed,expires_at=observed+interval '10 minutes',consumed_at=NULL
     FROM public.action_send s WHERE g.send_id=send AND s.id=send AND s.waits>0;
   PERFORM pg_notify('action_send',send::text);
   RETURN true;
