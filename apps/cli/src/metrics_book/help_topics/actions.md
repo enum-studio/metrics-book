@@ -65,8 +65,8 @@ screen offers (`actions.no_button`) and gives the line to add.
 
 A table lists an action on a connection that has an `entity` only where its `rows` are that
 entity, and a press from a row sends the row's value of `rows`. `mb check` and `mb build`
-refuse it on other rows (`pages.app_action`). Which key a custom block's script sends is not
-checked there.
+refuse it on other rows (`pages.app_action`). Which key the script of a custom or drawn
+block sends is not checked there.
 
 **Fields may start from the row.** A table's `fill` says which of its columns a button's
 fields start from, `fill: {hold_order: {comment: owner}}`, by action, then field, a column

@@ -15221,7 +15221,8 @@ sync lane signs and sends it. None of the three trusts the one before it for all
   where a key came from, so each rule holds for every press, dry run and question about limits.
   An action on a connection with an `entity` is held to the same rows of a table, and its press
   sends the value of `rows`. That keeps a customer's key from leaving as an order's. A `custom`
-  block's script chooses the key it sends for one, and there only the api's row check holds.
+  or drawn block's script chooses the key it sends for one, and there only the api's row check
+  holds.
   - *The row.* The person may query every dataset of the entity and sees the row under their row
     rules (`actionRowVisible`), as for an action on a connection. A row that is not theirs
     answers like one that is not there. The status and the Sent list check it again.
