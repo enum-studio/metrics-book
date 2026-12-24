@@ -466,3 +466,26 @@ def test_a_page_that_logs_without_end_costs_nothing_after_the_last_line() -> Non
         heard.add(f"line {number}")
 
     assert len(heard.lines) == 50
+
+
+def test_a_broken_browser_run_is_a_refusal_without_the_pages_text(
+    root: Path, docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken() -> object:
+        raise RecursionError("text of the page")
+
+    monkeypatch.setattr(
+        preview,
+        "_playwright",
+        lambda: SimpleNamespace(Error=RuntimeError, sync_playwright=broken),
+    )
+    asked: list[str] = []
+    monkeypatch.setattr(preview, "sign_in", access([], asked))
+
+    refusal = refused()
+
+    assert refusal["code"] == codes.APPS_NOT_ANSWERING
+    assert "RecursionError" in refusal["rule"]
+    assert "text of the page" not in json.dumps(refusal)
+    # The session still ends.
+    assert asked == ["POST /api/auth/sign-out"]

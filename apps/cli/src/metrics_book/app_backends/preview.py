@@ -929,47 +929,66 @@ def preview(
             }
             for cookie in person.cookies.jar
         ]
-        with Proxy(gate) as proxy, api.sync_playwright() as playwright:
-            browser = _launch(api, playwright, proxy.port)
-            try:
-                visit = _Visit(
-                    api,
-                    browser,
-                    stack,
-                    origin,
-                    address,
-                    cookies,
-                    script,
-                    gate,
-                    heard,
-                )
-                folder = _folder(root, declared.name)
+        try:
+            with Proxy(gate) as proxy, api.sync_playwright() as playwright:
+                browser = _launch(api, playwright, proxy.port)
                 try:
-                    shots: list[Shot] = []
-                    pictures: list[dict[str, object]] = []
-                    for width, height in SIZES:
-                        for mode in ("light", "dark"):
-                            # A project that offers one mode draws that one alone.
-                            if mode not in colours:
-                                continue
-                            with _within(_SHOT_SECONDS, origin):
-                                shot = visit.shot(width, height, mode)
-                            file = f"{size_name(width, height)}-{mode}.png"
-                            _written(folder, file, shot.png)
-                            shots.append(shot)
-                            pictures.append(
-                                {
-                                    "file": (FOLDER / declared.name / file).as_posix(),
-                                    "size": size_name(width, height),
-                                    "mode": mode,
-                                    "app": shot.state,
-                                }
-                            )
+                    visit = _Visit(
+                        api,
+                        browser,
+                        stack,
+                        origin,
+                        address,
+                        cookies,
+                        script,
+                        gate,
+                        heard,
+                    )
+                    folder = _folder(root, declared.name)
+                    try:
+                        shots: list[Shot] = []
+                        pictures: list[dict[str, object]] = []
+                        for width, height in SIZES:
+                            for mode in ("light", "dark"):
+                                # A project that offers one mode draws that one alone.
+                                if mode not in colours:
+                                    continue
+                                with _within(_SHOT_SECONDS, origin):
+                                    shot = visit.shot(width, height, mode)
+                                file = f"{size_name(width, height)}-{mode}.png"
+                                _written(folder, file, shot.png)
+                                shots.append(shot)
+                                pictures.append(
+                                    {
+                                        "file": (
+                                            FOLDER / declared.name / file
+                                        ).as_posix(),
+                                        "size": size_name(width, height),
+                                        "mode": mode,
+                                        "app": shot.state,
+                                    }
+                                )
+                    finally:
+                        os.close(folder)
                 finally:
-                    os.close(folder)
-            finally:
-                with suppress(api.Error):
-                    browser.close()
+                    with suppress(api.Error):
+                        browser.close()
+        except RefusalError:
+            raise
+        except Exception as error:
+            # The page chooses what reaches the driver, and a driver it has broken
+            # fails wherever it is called next, the closing included. Never the
+            # message, which can hold the page's own text.
+            raise refuse(
+                codes.APPS_NOT_ANSWERING,
+                "the browser run broke off while it showed the app's page "
+                f"({type(error).__name__})",
+                field="app",
+                value=origin,
+                suggestion="Run it again. If it breaks off again, look in the app's "
+                "page for a script that floods the console or returns very deep "
+                "values.",
+            ) from None
     finally:
         # The session ends with the run.
         for client in {admin, person}:
