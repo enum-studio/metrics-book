@@ -30,17 +30,18 @@ const FILE_HEADERS = {
  * loads fonts by CORS. `null` is also the origin of any sandboxed or `data:`
  * document on any site, so this admits no less than `*`; the fonts are public.
  *
- * An app of apps/<name>.yml draws the project's look on an origin of its own,
- * so a request from exactly a declared one is answered with that origin. Vary
+ * An app of apps/<name>.yml and a frontend of access/apps.yml draw the
+ * project's look on an origin of their own, so a request from exactly a
+ * declared one is answered with that origin, never with credentials. Vary
  * keeps a cache from handing one origin's answer to another.
  */
 const fontHeaders = (
   origin: string | undefined,
-  apps: ReadonlySet<string>,
+  declared: (origin: string) => boolean,
 ) => ({
   "Cache-Control": "no-cache",
   "Access-Control-Allow-Origin":
-    origin !== undefined && apps.has(origin) ? origin : "null",
+    origin !== undefined && declared(origin) ? origin : "null",
   Vary: "Origin",
 });
 
@@ -50,15 +51,15 @@ const fontHeaders = (
  * the project lacks is a 404. No route takes a parameter: nothing a request
  * says reaches a file system. The favicons answer at the root as well
  * (ROOT_ICONS). The access pages' stylesheet is the core's, so it answers from
- * the code whatever the project has. `appOrigins` are the origins of the
- * project's apps, whose pages may read the fonts and nothing else here.
+ * the code whatever the project has. `declared` says whether an origin is one
+ * the project declares for an app or a frontend, whose pages may read the
+ * fonts and nothing else here.
  */
 export function brandRoutes(
   brand: Brand,
-  appOrigins: readonly string[] = [],
+  declared: (origin: string) => boolean = () => false,
 ): Hono {
   const routes = new Hono();
-  const apps: ReadonlySet<string> = new Set(appOrigins);
   for (const name of [
     ...Object.keys(BRAND_FILE_TYPES),
     ...publicFontNames(brand),
@@ -73,7 +74,7 @@ export function brandRoutes(
       if (file === undefined) return c.json({ error: "not_found" }, 404);
       const headers = {
         ...FILE_HEADERS,
-        ...(font && fontHeaders(c.req.header("origin"), apps)),
+        ...(font && fontHeaders(c.req.header("origin"), declared)),
         ETag: etag,
       };
       if (c.req.header("if-none-match") === etag)

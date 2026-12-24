@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from metrics_book.brand import DEFAULTS, BrandError, support_link
+from metrics_book.brand.app_css import stylesheet as app_stylesheet
 from metrics_book.brand.assets import (
     effective,
     ensure_inside,
@@ -110,6 +111,8 @@ def stage_brand(root: Path) -> Path:
             brand.settings, brand.files, brand.colours
         ).encode(),
         "palette.css": stylesheet(colours, modes_of(brand.settings)).encode(),
+        # What an app on an origin of its own links.
+        "app.css": app_stylesheet(brand.settings, brand.files, brand.colours).encode(),
     }
     paths = {
         **{

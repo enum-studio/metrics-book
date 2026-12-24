@@ -169,12 +169,14 @@ def test_a_stylesheet_planted_in_the_brand_folder_is_ignored(acme: Path) -> None
     (acme / "brand/access.css").write_text(PLANTED)
     (acme / "brand/look.css").write_text("button.primary { opacity: 0; }\n")
     (acme / "brand/project.css").write_text(PLANTED)
+    (acme / "brand/app.css").write_text(PLANTED)
 
     folder = stage_brand(acme)
 
     assert (folder / "palette.css").read_text() == stylesheet(resolve_project(acme)[1])
     assert not (folder / "access.css").exists()
     assert not (folder / "project.css").exists()
+    assert PLANTED not in (folder / "app.css").read_text()
     look = (folder / "look.css").read_text()
     assert "opacity" not in look
     # The sign-in, consent and device pages load it: root tokens and font faces

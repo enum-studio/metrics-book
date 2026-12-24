@@ -97,6 +97,7 @@ exports[`walks every registered route and refuses every non-allowlisted route be
   "GET /assets/:name",
   "GET /book/*",
   "GET /brand/access.css",
+  "GET /brand/app.css",
   "GET /brand/apple-touch-icon.png",
   "GET /brand/brand.json",
   "GET /brand/favicon.ico",

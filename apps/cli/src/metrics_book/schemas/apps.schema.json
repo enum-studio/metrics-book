@@ -26,7 +26,7 @@
             "items": { "type": "string", "minLength": 1 }
           },
           "origins": {
-            "description": "Optional: the browser origins whose calls to /api/v1 and the token endpoint get CORS. Each is scheme, host and port only, like https://portal.example.com. An app without origins is called from a server.",
+            "description": "Optional: the browser origins whose calls to /api/v1 and the token endpoint get CORS, and whose pages may load the brand fonts. Each is scheme, host and port only, like https://portal.example.com. An app without origins is called from a server.",
             "type": "array",
             "items": { "type": "string", "minLength": 1 }
           },

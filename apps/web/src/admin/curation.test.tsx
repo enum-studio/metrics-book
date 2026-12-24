@@ -491,7 +491,7 @@ it("says where to declare teams when the project has none", async () => {
   });
   const main = document.querySelector("main");
   expect(main?.textContent).toContain("No teams yet");
-  expect(main?.textContent).toContain("shell.yml");
+  expect(main?.textContent).toContain("Teams are declared");
   expect(main?.querySelector("table")).toBeNull();
 });
 it("lets a home of a role that is no team only be cleared", async () => {

@@ -2400,7 +2400,7 @@ file and grants no read or write operation.
 
 - The brand's files are public, because the sign-in page shows them before a
   session: `/brand/<name>` for each name in `apps/api/src/brand/paths.ts`
-  (`brand.json`, `palette.css`, `look.css`, `project.css`, the icons, and the logo and mark as SVG or
+  (`brand.json`, `palette.css`, `look.css`, `app.css`, `project.css`, the icons, and the logo and mark as SVG or
   PNG), each written out in the public-paths list. No folder or prefix is
   public. Project fonts at `/brand/fonts/<name>` are additional exact public
   paths, taken from the checked `font_files` list in baked `brand.json` at
@@ -2419,12 +2419,19 @@ file and grants no read or write operation.
   report frame. It does not admit only that frame: any sandboxed or `data:`
   document on any site has origin `null`, so it gives nothing beyond `*`, and
   the fonts are public. A request whose `Origin` is exactly that of a declared
-  app (`apps/<name>.yml`, at this deployment's origin) is answered with that origin
+  app (`apps/<name>.yml`, at this deployment's origin), or one a frontend of
+  `access/apps.yml` names under `origins`, is answered with that origin
   instead, never with credentials, and `Vary: Origin` is always sent. The gate's public set for fonts is
   built from the same start-time list (`isPublic` takes it), and the route walk
   in `public-paths_security_test.ts` covers a branded app with a font.
   `look.css` contains only generated token values (on `:root`, and a tinted
-  card's dark shadow) and font-face rules.
+  card's dark shadow) and font-face rules. `app.css` is what a declared app
+  links from its own origin (D13): the same checked token values on `:root`,
+  the same font-face rules and the core's static kit, written by `mb build`.
+  It holds no project CSS, no name of a person and no setting, and it loads
+  only the fonts above. It is public like the other brand files, so anyone can
+  read the project's colours and font names there, as from `palette.css` and
+  `brand.json`.
   The build rechecks settings and quoted font families at the CSS writer,
   so project CSS cannot enter this path. `project.css` is the project's own CSS, for
   its pages alone: "The project's stylesheet, 23 December 2026" below. The report frame's font-src adds
