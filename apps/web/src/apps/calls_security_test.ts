@@ -582,6 +582,8 @@ it("follows a send of a listed action, and hands over nothing from the destinati
     message: "Order PO-1042 is closed",
     advice: "Look at it",
     reason: "request_refused",
+    steps: [{ name: "Book the van", state: "stopped", finished: 0 }],
+    last_finished: null,
   };
   const response = new Response(null, {
     headers: { "x-answered-for": "person:p-1:v1" },

@@ -1,5 +1,4 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Clock } from "lucide-react";
 import { useEffect } from "react";
 import {
   useChangedHands,
@@ -20,6 +19,13 @@ import {
   notShown,
   type ResultRow,
 } from "./action-answer";
+import {
+  lastFinished,
+  MARKS,
+  NamedSteps,
+  StepLine,
+  type Steps,
+} from "./action-steps";
 
 type Send =
   operations["get_action_send"]["responses"][200]["content"]["application/json"];
@@ -103,14 +109,6 @@ export type { ResultRow } from "./action-answer";
 /** `failed`: nothing was done. `part`: some of it was. */
 export type ResultState = "waiting" | "done" | "failed" | "part" | "unknown";
 
-const MARKS = {
-  waiting: ["bg-sunken text-ink-secondary", <Clock key="m" size={18} />],
-  done: ["bg-accent-soft text-accent", <Check key="m" size={18} />],
-  failed: ["bg-worse-soft text-worse", "!"],
-  part: ["bg-warning-soft text-warning", "!"],
-  unknown: ["bg-warning-soft text-warning", "?"],
-} as const;
-
 /** A call that writes, as the person reads it. */
 export type ResultStep = {
   operation: string;
@@ -127,6 +125,9 @@ const STEPS = {
     (service: string) => `${service}: not known whether it went through`,
   ],
 } as const;
+
+/** Over the calls that did not go through, below the steps the action names. */
+const CALLS = "Calls to check";
 
 /** Names and values, a line each. */
 export function ResultRows({ rows }: { rows: readonly ResultRow[] }) {
@@ -160,12 +161,15 @@ export function ActionResult({
   state,
   title,
   said,
+  named = [],
   steps = [],
   rows = [],
 }: {
   state: ResultState;
   title: string;
   said: readonly string[];
+  /** The steps that the action's file names, as far as the run came. */
+  named?: Steps["steps"];
   steps?: readonly ResultStep[];
   rows?: readonly ResultRow[];
 }) {
@@ -186,32 +190,31 @@ export function ActionResult({
           </p>
         ))}
       </div>
+      <NamedSteps steps={named} />
       {steps.length > 0 && (
-        <ol aria-label="Steps" className="border-t border-border">
-          {steps.map((step, at) => {
-            const [kind, line] = STEPS[step.state];
-            const [colours, icon] = MARKS[kind];
-            return (
-              <li key={at} className="flex gap-3 border-b border-border py-3">
-                <span
-                  aria-hidden="true"
-                  className={`grid size-6 shrink-0 place-items-center rounded-full text-meta font-semibold ${colours}`}
-                >
-                  {icon}
-                </span>
-                <span className="min-w-0 break-words">
-                  <span className="block font-semibold">{step.operation}</span>
-                  <span className="block text-meta text-ink-secondary">
-                    {step.state === "done" && (
-                      <span className="sr-only">Done in </span>
-                    )}
-                    {line(step.service)}
-                  </span>
-                </span>
-              </li>
-            );
-          })}
-        </ol>
+        <section className="flex flex-col gap-2">
+          {named.length > 0 && (
+            <h4 className="text-meta font-semibold text-ink-secondary">
+              {CALLS}
+            </h4>
+          )}
+          <ol
+            aria-label={named.length > 0 ? CALLS : "Steps"}
+            className="border-t border-border"
+          >
+            {steps.map((step, at) => {
+              const [kind, line] = STEPS[step.state];
+              return (
+                <StepLine key={at} mark={kind} title={step.operation}>
+                  {step.state === "done" && (
+                    <span className="sr-only">Done in </span>
+                  )}
+                  {line(step.service)}
+                </StepLine>
+              );
+            })}
+          </ol>
+        </section>
       )}
       <ResultRows rows={rows} />
     </div>
@@ -219,11 +222,12 @@ export function ActionResult({
 }
 
 /** What the words of a result are made from: a send's status, or its line in a list. */
-type Told = Pick<Send, "status" | "effect" | "advice" | "local"> & {
-  message?: string | null | undefined;
-  /** The action's own `done` line, the heading where all of it was done. */
-  done?: string | undefined;
-};
+type Told = Pick<Send, "status" | "effect" | "advice" | "local"> &
+  Steps & {
+    message?: string | null | undefined;
+    /** The action's own `done` line, the heading where all of it was done. */
+    done?: string | undefined;
+  };
 const told = (send: Send): Told => ({ ...send, message: send.run?.message });
 
 const ended = <T extends Pick<Send, "status">>(send: T | undefined) =>
@@ -266,13 +270,14 @@ const HERE = "Delivered on this computer, not by the server.";
  * always stands, the message below it.
  */
 function saidOf(
-  { advice, message, local }: Told,
+  { advice, message, local, last_finished }: Told,
   state: ResultState,
 ): string[] {
   const said =
     state === "unknown" || state === "part"
       ? [advice || LOOK_FIRST, message]
       : [message || advice];
+  said.push(...lastFinished({ last_finished }));
   if (local) said.push(HERE);
   return [
     ...new Set(
@@ -306,7 +311,10 @@ export const RESULT_DOTS: Record<ResultState, string> = {
   unknown: "bg-warning",
 };
 
-/** A lookup changes nothing, so only the calls that write are steps. */
+/**
+ * A lookup changes nothing, so only the calls that write are steps. Where the action
+ * names its own, those say what was done, and only what did not go through is added.
+ */
 function stepsOf(send: Send): ResultStep[] {
   return (send.run?.calls ?? [])
     .filter(
@@ -337,7 +345,8 @@ function stepsOf(send: Send): ResultStep[] {
         service: service ?? sentence(connection),
         state,
       };
-    });
+    })
+    .filter(({ state }) => !send.steps?.length || state !== "done");
 }
 
 export function ActionSendStatus({
@@ -384,6 +393,8 @@ export function ActionSendStatus({
       : line === undefined && gaveUp(send.error),
   );
   const words = shown && resultWords({ ...shown, done });
+  // Refused since, or read for someone else: nothing of the last answer stands.
+  const stands = words?.state === state && !gaveUp(send.error);
   const client = useQueryClient();
   const finished = over !== undefined;
   // What an app says live may have changed with the send (D17).
@@ -407,7 +418,6 @@ export function ActionSendStatus({
     line !== undefined && over === undefined && send.error
       ? [`We could not check it again just now. ${send.error.message}`]
       : [];
-  // Refused since, or read for someone else: nothing of the last answer stands.
   const gave = state === "done" && !gaveUp(send.error) ? over : undefined;
   const not =
     gave?.answer === undefined || gave.answer === "shown"
@@ -449,6 +459,7 @@ export function ActionSendStatus({
       <ActionResult
         state={state}
         title={title}
+        named={stands ? shown?.steps : []}
         steps={over ? stepsOf(over) : []}
         rows={[...(gave ? answerRows(gave) : []), ...rows]}
         said={[

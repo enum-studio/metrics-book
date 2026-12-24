@@ -6,6 +6,7 @@ import { datasetAttributes } from "../../test/project-catalog.js";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   BASE,
   body,
@@ -58,6 +59,17 @@ const actions: CatalogAction[] = [
       request_bytes: 32768,
     },
     result: [{ name: "note", type: "text", max: 100 }],
+  },
+  {
+    ...base,
+    name: "launch_product",
+    does: "create",
+    starts_from: "nothing",
+    entity: undefined,
+    target: { connection: "crm", handler: "launch_product" },
+    uses: ["crm.create_task"],
+    handler_digest: "b".repeat(64),
+    steps: ["Create the product", "Add the pictures", "Publish"],
   },
   {
     ...base,
@@ -128,53 +140,55 @@ const connections = [
   },
 ];
 const built = build([]);
-const app = createApp({
-  pool,
-  auth: built.auth,
-  logger,
-  gitSha: "test",
-  actionService: createActionService({
+const serve = (declared: CatalogAction[]) =>
+  createApp({
     pool,
+    auth: built.auth,
     logger,
-    authorizer,
-    audit: createAuditLog(auditPool, pool),
-    actions,
-    connections,
-    apps: [
-      projectApp.parse({
-        name: "desk",
-        label: "Desk",
-        owner: "owner@example.com",
-        contract: "1",
-        origin: "https://desk.example.com",
-        permissions: { see: { label: "See it", roles: ["viewer"] } },
-        screens: {},
-        actions: ["make_partner"],
+    gitSha: "test",
+    actionService: createActionService({
+      pool,
+      logger,
+      authorizer,
+      audit: createAuditLog(auditPool, pool),
+      actions: declared,
+      connections,
+      apps: [
+        projectApp.parse({
+          name: "desk",
+          label: "Desk",
+          owner: "owner@example.com",
+          contract: "1",
+          origin: "https://desk.example.com",
+          permissions: { see: { label: "See it", roles: ["viewer"] } },
+          screens: {},
+          actions: ["make_partner", "launch_product"],
+        }),
+        projectApp.parse({
+          name: "other_desk",
+          label: "Other desk",
+          owner: "owner@example.com",
+          contract: "1",
+          origin: "https://other-desk.example.com",
+          permissions: { see: { label: "See it", roles: ["viewer"] } },
+          screens: {},
+          actions: ["send_task"],
+        }),
+      ],
+      recordTypes: [],
+      records: createRecordStore(pool, authorizer, {
+        actions: declared,
+        record_types: [],
       }),
-      projectApp.parse({
-        name: "other_desk",
-        label: "Other desk",
-        owner: "owner@example.com",
-        contract: "1",
-        origin: "https://other-desk.example.com",
-        permissions: { see: { label: "See it", roles: ["viewer"] } },
-        screens: {},
-        actions: ["send_task"],
-      }),
-    ],
-    recordTypes: [],
-    records: createRecordStore(pool, authorizer, {
-      actions,
-      record_types: [],
+      limiter: createRateLimiter(pool),
+      maskingKey: maskingKey("a test secret of enough length"),
+      catalog: {
+        names: () => ["sales"],
+        attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+      },
     }),
-    limiter: createRateLimiter(pool),
-    maskingKey: maskingKey("a test secret of enough length"),
-    catalog: {
-      names: () => ["sales"],
-      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
-    },
-  }),
-});
+  });
+const app = serve(actions);
 
 const sender = (markets: string[] = ["DK"]) =>
   signIn(built, ["account_manager", "viewer"], { markets });
@@ -206,8 +220,10 @@ const sent = async (
   if (typeof answer.send_id !== "string") throw new Error("missing send id");
   return answer.send_id;
 };
-const status = async (cookie: string, id: string) =>
-  body(await from(app, `/api/v1/actions/sends/${id}`, { headers: { cookie } }));
+const status = async (cookie: string, id: string, served = app) =>
+  body(
+    await from(served, `/api/v1/actions/sends/${id}`, { headers: { cookie } }),
+  );
 /** The same, as the page of an app is told it. */
 const forApp = async (cookie: string, id: string, name: string) =>
   body(
@@ -858,4 +874,200 @@ it("does not take a run for abandoned before the time its action may take", asyn
   await consumer.query("select public.action_send_recover()");
   expect(await status(cookie, short)).toMatchObject({ status: "unknown" });
   expect(await status(cookie, long)).toMatchObject({ status: "sending" });
+});
+
+const LAUNCH = ["Create the product", "Add the pictures", "Publish"];
+const launch = async (cookie: string, ...steps: number[]) => {
+  const id = await sent(cookie, "launch_product", {
+    fields: {},
+    press_id: randomUUID(),
+  });
+  await take(id);
+  for (const step of steps) {
+    const { rows } = await consumer.query<{ kept: boolean }>(
+      "select public.action_send_step($1,$2) as kept",
+      [id, step],
+    );
+    expect(rows).toEqual([{ kept: true }]);
+  }
+  return id;
+};
+const finish = (
+  id: string,
+  ending: "done" | "failed",
+  reason: string | null,
+  calls: readonly (number | null)[],
+) =>
+  consumer.query(
+    "select public.action_send_finish($1,$2,$3,null::jsonb,$4::jsonb)",
+    [
+      id,
+      ending,
+      reason,
+      JSON.stringify({
+        status: ending,
+        cause: null,
+        message: null,
+        error: null,
+        calls: calls.map((answered) => ({
+          operation: "crm.create_task",
+          status: answered,
+          ms: 1,
+          write: true,
+          started: true,
+        })),
+      }),
+    ],
+  );
+const line = async (cookie: string, id: string, served = app, query = "") => {
+  const answer = z
+    .object({ sends: z.array(z.looseObject({ send_id: z.string() })) })
+    .parse(
+      await body(
+        await from(served, `/api/v1/action-sends${query}`, {
+          headers: { cookie },
+        }),
+      ),
+    );
+  return answer.sends.find((each) => each.send_id === id);
+};
+
+it("says what is finished and what is running, and names no step not reached", async () => {
+  const cookie = await sender();
+  const id = await sent(cookie, "launch_product", {
+    fields: {},
+    press_id: randomUUID(),
+  });
+  expect((await status(cookie, id)).steps).toEqual([]);
+  await take(id);
+  for (const step of [1, 2, 2])
+    await consumer.query("select public.action_send_step($1,$2)", [id, step]);
+  const steps = [
+    { name: LAUNCH[0], state: "finished", finished: 1 },
+    { name: LAUNCH[1], state: "running", finished: 1 },
+  ];
+  const running = await status(cookie, id);
+  expect(running).toMatchObject({ status: "sending", steps });
+  expect(running).not.toHaveProperty("last_finished");
+  expect(JSON.stringify(running)).not.toContain("Publish");
+  expect(await line(cookie, id)).toMatchObject({ steps });
+});
+
+it.each([
+  ["done", null, [201, 201, 201], "all", undefined],
+  ["done", null, [201, 422], "part", "Publish"],
+  ["failed", "sender_failed", [201, null], "part", LAUNCH[1]],
+  ["failed", "sender_failed", [null], "unknown", LAUNCH[1]],
+  ["failed", "destination_refused", [422], "none", LAUNCH[1]],
+] as const)(
+  "says the last step that finished of a run that ended %s (%s) after %j",
+  async (ending, reason, calls, effect, last) => {
+    const cookie = await sender();
+    const id = await launch(cookie, 1, 2, 3);
+    await finish(id, ending, reason, calls);
+    for (const told of [await status(cookie, id), await line(cookie, id)]) {
+      expect(told).toMatchObject({
+        effect,
+        steps: [
+          { state: "finished", finished: 1 },
+          { state: "finished", finished: 1 },
+          ending === "done"
+            ? { state: "finished", finished: 1 }
+            : { state: "stopped", finished: 0 },
+        ],
+      });
+      // What was done is still the api's word, by the calls and not by the steps.
+      if (last === undefined) expect(told).not.toHaveProperty("last_finished");
+      else expect(told).toHaveProperty("last_finished", last);
+    }
+  },
+);
+
+it("says of a run that finished no step that none did", async () => {
+  const cookie = await sender();
+  const id = await launch(cookie, 1);
+  await finish(id, "failed", "handler_failed", []);
+  expect(await status(cookie, id)).toMatchObject({
+    effect: "none",
+    steps: [{ name: LAUNCH[0], state: "stopped", finished: 0 }],
+    last_finished: null,
+  });
+});
+
+it("keeps the words a send was queued with, whatever the file says later", async () => {
+  const cookie = await sender();
+  const id = await launch(cookie, 1, 2);
+  const changed = (change: Partial<CatalogAction>) =>
+    serve(
+      actions.map((action) =>
+        action.name === "launch_product" ? { ...action, ...change } : action,
+      ),
+    );
+  const steps = [
+    { name: LAUNCH[0], state: "finished", finished: 1 },
+    { name: LAUNCH[1], state: "running", finished: 0 },
+  ];
+  const other = changed({ steps: ["Publish", "Refund the buyer", "Pay"] });
+  expect(await status(cookie, id, other)).toMatchObject({ steps });
+  expect(await line(cookie, id, other)).toMatchObject({ steps });
+  // Another handler: its status is not told any more, and its line keeps the words.
+  const newer = changed({ handler_digest: "c".repeat(64), steps: ["Pay"] });
+  expect(await status(cookie, id, newer)).not.toHaveProperty("steps");
+  expect(await line(cookie, id, newer)).toMatchObject({ opens: false, steps });
+  // Only on their own line: nobody can say who may read another person's.
+  const admin = await signIn(built, ["admin", "account_manager"], {});
+  const theirs = await line(admin, id, newer, "?everyone=true&limit=100");
+  expect(theirs).toMatchObject({ opens: false });
+  expect(theirs).not.toHaveProperty("steps");
+  // And not for somebody who may no longer run the action, which is the same one.
+  const closed = await line(
+    cookie,
+    id,
+    changed({ roles: ["nobody_has_this"] }),
+  );
+  expect(closed).toMatchObject({ opens: false });
+  expect(closed).not.toHaveProperty("steps");
+});
+
+it("tells the page of an app nothing of the steps", async () => {
+  const cookie = await sender();
+  const id = await launch(cookie, 1, 2);
+  for (const ended of [false, true]) {
+    if (ended) await finish(id, "failed", "sender_failed", [201, null]);
+    const told = await forApp(cookie, id, "desk");
+    expect(told).toMatchObject({ send_id: id });
+    expect(told).not.toHaveProperty("steps");
+    expect(told).not.toHaveProperty("last_finished");
+    for (const word of LAUNCH) expect(JSON.stringify(told)).not.toContain(word);
+  }
+});
+
+it("says nothing of steps for an action whose file names none", async () => {
+  const cookie = await sender();
+  const id = await sent(cookie, "send_task", task());
+  for (const told of [await status(cookie, id), await line(cookie, id)]) {
+    expect(told).toMatchObject({ status: "pending" });
+    expect(told).not.toHaveProperty("steps");
+  }
+});
+
+it("holds the words and the counts of a send in the database", async () => {
+  const id = await launch(await sender(), 1);
+  for (const change of [
+    "step_names=array_append(step_names,'Mine')",
+    "step_names=array_fill(repeat('x',500),array[3])",
+    "step_names=array['a',null,'c']",
+    "step_counts='{0,-1,0}'",
+    "step_counts='{0,1001,0}'",
+    "step_now=4",
+    "step_now=null,step_before=1",
+    "step_names=null",
+  ])
+    await expect(
+      migrator.query(`update action_send set ${change} where id=$1`, [id]),
+      change,
+    ).rejects.toMatchObject({
+      code: "23514",
+      constraint: "action_send_steps_check",
+    });
 });

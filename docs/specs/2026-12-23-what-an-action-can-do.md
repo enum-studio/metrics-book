@@ -28,7 +28,7 @@ the catalog, the sender and the api's half are built, so every kind of action an
 handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). The screens that start
 a create or a read and show what came back are built. Not built of A3: `current`, `list`,
-`row` and `options_from`. A key of this spec that is not built is refused as "not built yet",
+`row` and `options_from`. `steps` is built. A key of this spec that is not built is refused as "not built yet",
 with what to use today. What was sent has a list, each
 person's own and everyone's for an administrator, on the page Sent, over the API and in
 `mb actions sent`. Of A5, `decide_on`, `policy`,

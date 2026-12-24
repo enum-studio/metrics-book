@@ -140,6 +140,36 @@ it("says what came of each send in the panel's words, with one line of why", asy
   );
 });
 
+it("says of each send which step it is on, or the last that finished", async () => {
+  await openAt(
+    "/sent",
+    seeded([
+      sent("a", {
+        status: "sending",
+        effect: null,
+        steps: [
+          { name: "Create the product", state: "finished", finished: 1 },
+          { name: "Add the pictures", state: "running", finished: 2 },
+        ],
+      }),
+      sent("b", {
+        status: "unknown",
+        effect: "part",
+        advice: LOOK,
+        last_finished: "Create the product",
+        steps: [
+          { name: "Create the product", state: "finished", finished: 1 },
+          { name: "Add the pictures", state: "stopped", finished: 0 },
+        ],
+      }),
+    ]),
+  );
+  expect(cells().map((row) => row[3])).toEqual([
+    "SendingNow: Add the pictures",
+    `Only part of it was done${LOOK}The last step that finished: Create the product`,
+  ]);
+});
+
 it("gives an administrator everyone's, with who sent each", async () => {
   await openAt(
     "/sent?show=everyone",

@@ -92,7 +92,8 @@ def test_action(
     one, in a process of its own and answers each call from the file. It compares the
     calls and the ending with `expect`. It sends nothing and reads no secret.
     `status` says how the run would end for the person: `done`, `failed`, which gives
-    back what it held of a running total, or `unknown`, which keeps it. Who may run
+    back what it held of a running total, or `unknown`, which keeps it. `steps` lists
+    each step the handler named, for `expect: {steps: [...]}`. Who may run
     the action is asked by `mb check`. `mb help actions` has the format.
 
     On Linux the kernel keeps the handler from files and the network. Elsewhere only
@@ -829,7 +830,9 @@ def status(
     `unknown`. After `part` a repeat does the done part twice. Who sent it is also
     given the result, for 24 hours, and each call of a handler, with `write`. Where a
     handler said done and the calls do not bear it out, what it said is in
-    `run.result`, never in `result`.
+    `run.result`, never in `result`. Where the action's file names `steps`, those the
+    run came to are there in its words, each `finished`, `running` or `stopped`, and
+    `last_finished` names the last that finished of a run that did not do all of it.
 
     Example: mb actions status <send_id> --wait --json
     """
@@ -887,9 +890,10 @@ def sent(
     `not_in_data` says that the row was not in our data when it was sent: the key
     stands alone, also after the row has arrived.
     `when_done` holds the action's `done` line, for a send whose `effect` is
-    `all`. `message` is the handler's own sentence, for 24 hours and only on your
-    own sends. `opens` says whether `mb actions status` answers you for that send.
-    What was typed is in no list.
+    `all`. `steps` and `last_finished` say where a handler's run is or ended, in the
+    words of the action's file. `message` is the handler's own sentence, for 24
+    hours and only on your own sends. `opens` says whether `mb actions status`
+    answers you for that send. What was typed is in no list.
 
     --everyone adds `who`, and is refused to anybody but an administrator.
 

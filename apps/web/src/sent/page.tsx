@@ -13,6 +13,7 @@ import {
   RESULT_DOTS,
   resultWords,
 } from "../pages/blocks/table/action-send";
+import { stepWords } from "../pages/blocks/table/action-steps";
 import { RowName } from "../pages/blocks/records/row-name";
 import { shellQuery } from "../pages/data";
 import { type Column, DataRow, DataTable } from "../shell/data-table";
@@ -112,6 +113,11 @@ function Result({ sent }: { sent: Sent }) {
     ...sent,
     done: sent.when_done?.title,
   });
+  // In a list the step stands on a line of its own, below the reason.
+  const step = stepWords(sent);
+  const lines = [said.find((each) => each !== step), step].filter(
+    (each) => each !== undefined,
+  );
   return (
     <div className="flex items-baseline gap-2">
       <span
@@ -120,9 +126,11 @@ function Result({ sent }: { sent: Sent }) {
       />
       <div className="min-w-0">
         {title}
-        {said[0] !== undefined && (
-          <p className="text-meta break-words text-ink-secondary">{said[0]}</p>
-        )}
+        {lines.map((each) => (
+          <p key={each} className="text-meta break-words text-ink-secondary">
+            {each}
+          </p>
+        ))}
       </div>
     </div>
   );

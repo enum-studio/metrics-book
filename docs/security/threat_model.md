@@ -13103,6 +13103,39 @@ seconds `delivery_reconcile` ends up to 100 sends whose ten minutes ran out, and
 a minute past its longest run. While the api is down as well, or its delivery configuration is not
 the one deployed, they stay until one of the two runs again.
 
+**The boundary moved on 24 December 2026: a handler says which step it is on, and the
+screens show it while it runs.** An action's file may list `steps`. What holds:
+
+- Only a number leaves the handler's process. `run_handler` takes a message of the shape
+  `{type, step}` whose `step` is a whole number from 1 to the length of the deployed file's list.
+  Any other shape, a name beside it included, ends the run (`handler_protocol`) and is kept
+  nowhere. So no word of a handler, and none that a service answered, reaches a screen by this way.
+- The words are those of the page catalog, written by `action_send_steps_keep` (`api_rw`) in the
+  transaction that queues the send, once, and only while it waits. The sender reads
+  them through `action_send_steps_read` while it holds the send, and sends nothing where they
+  are not the deployed file's list.
+- `action_send_step` (`sync_grant_consumer`) changes one send that is being sent, by a place its own
+  list has, at most 1,000 times. The sender passes the id of the send it took; the handler gives
+  none, and a message that names one is refused. No role may update the table itself. A
+  constraint bounds the words, their number and the counts.
+- A step is committed before the sender reads the handler's next message, so before its next call.
+  A sender that dies leaves the steps as they were, and nothing writes them once the send
+  ended. A step that cannot be kept ends the run.
+- The steps decide nothing. The effect, the advice and what is given back of a total come from the
+  record of the calls, as before.
+- `GET /api/v1/actions/sends/{id}` gives `steps` and `last_finished` to whoever may read the
+  status, an administrator included, and nothing of them with `?app=`. `GET /api/v1/action-sends`
+  gives them on a line that opens, and on the caller's own line of an action that has changed
+  since. The shell hands an app's page neither. Reports and `custom` blocks never read a send.
+
+What remains: how often a step finished is the handler's to choose, and which it names. So a
+handler could put a number it read into a count, for the person who pressed and an
+administrator to see, and it stays with the send and in backups. It could also name a step
+that it never did. Review of `handlers/` is what stops both. Any process that holds the
+`sync_grant_consumer` login can write a step of any send that is being sent, as it can end one.
+Proofs: `handler_steps_security_test.py` in `stack/runner` and in `apps/cli`, and
+`rest/action-sends_security_test.ts` in `apps/api`.
+
 **The boundary moved on 24 December 2026: a result reaches the screens and an
 app's page.** In our own screens a result is held in memory alone, under the name of
 the person it was read for: it is never in the tab's kept answers, it is dropped
