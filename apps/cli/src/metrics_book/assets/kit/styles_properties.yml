@@ -5,14 +5,16 @@
 # and the filter chips' floor (apps/web/src/pages/filter-chips.css) must hold
 # against the new one at its extreme.
 #
+# styles.css says how a part looks. The layout says where it stands and how wide it
+# is. Whoever wants another shape draws the part. So nothing here sizes or arranges.
+#
 # A property takes any of:
 #   tokens    var(--mb-<name>) of these families, a whole name or its first part
 #   roles     var(--mb-<palette role>), the ones the kit gives the property
 #   words     these words
 #   sizes     a length or a percentage from the first to the second, by unit
 #   numbers   a plain number from the first to the second
-#   integers  a whole number from the first to the second
-#   form      a shape of its own: gradient, tracks, line, flex, transition
+#   form      a shape of its own: gradient, transition
 # terms is how many values it takes, 1 when left out. inherits marks what a child
 # takes over from its parent, so what a sealed element is given a value of its own.
 version: 1
@@ -64,17 +66,17 @@ allowed:
       padding-right: *space1
       padding-bottom: *space1
       padding-left: *space1
-      margin: &margin { tokens: [space, density-pad, density-gap], words: ["0", auto], terms: 4 }
-      margin-block: &margin2 { tokens: [space, density-pad, density-gap], words: ["0", auto], terms: 2 }
-      margin-inline: *margin2
-      margin-block-start: &margin1 { tokens: [space, density-pad, density-gap], words: ["0", auto] }
-      margin-block-end: *margin1
-      margin-inline-start: *margin1
-      margin-inline-end: *margin1
-      margin-top: *margin1
-      margin-right: *margin1
-      margin-bottom: *margin1
-      margin-left: *margin1
+      margin: *space
+      margin-block: *space2
+      margin-inline: *space2
+      margin-block-start: *space1
+      margin-block-end: *space1
+      margin-inline-start: *space1
+      margin-inline-end: *space1
+      margin-top: *space1
+      margin-right: *space1
+      margin-bottom: *space1
+      margin-left: *space1
       gap: *space2
       row-gap: *space1
       column-gap: *space1
@@ -118,63 +120,10 @@ allowed:
   - area: Background
     properties:
       background-image: { form: gradient, words: [none] }
-  - area: Sizing
-    properties:
-      inline-size:
-        words: [auto, min-content, max-content, fit-content]
-        sizes: { px: [64, 1440], rem: [4, 90], ch: [10, 120], "%": [25, 100] }
-      max-inline-size:
-        words: [none, max-content, fit-content]
-        sizes: { px: [64, 1440], rem: [4, 90], ch: [10, 120], "%": [25, 100] }
-      min-inline-size:
-        words: ["0", auto, min-content, max-content, fit-content]
-        sizes: { px: [0, 640], rem: [0, 40], ch: [0, 60], "%": [0, 100] }
-      box-sizing: { words: [border-box, content-box] }
-  - area: Arranging inside a box
-    properties:
-      display:
-        words: [block, inline, inline-block, flow-root, flex, inline-flex, grid, inline-grid, list-item, table, inline-table, table-row, table-cell]
-      flex: { form: flex, words: [none, auto, initial] }
-      flex-grow: { numbers: [1, 12] }
-      flex-shrink: { numbers: [0, 12] }
-      # No length: in a column it is a height, less than the words need.
-      flex-basis: { words: [auto, min-content, max-content, fit-content] }
-      flex-direction: { words: [row] }
-      flex-wrap: { words: [wrap, nowrap] }
-      flex-flow: { words: [row, wrap, nowrap], terms: 2 }
-      grid-template-columns: { form: tracks, words: [none] }
-      grid-template-rows: { words: [none, auto, min-content, max-content], terms: 6 }
-      grid-auto-columns: { form: tracks }
-      grid-auto-rows: { words: [auto, min-content, max-content] }
-      grid-auto-flow: { words: [row, dense], terms: 2 }
-      grid-column: { form: line, words: [auto] }
-      grid-column-start: { form: line, words: [auto] }
-      grid-column-end: { form: line, words: [auto] }
-      order: { integers: [-12, 12] }
-      align-items: &align
-        words: [normal, stretch, start, end, center, baseline, flex-start, flex-end, self-start, self-end, first, last, safe]
-        terms: 2
-      align-self: &alignself
-        words: [auto, normal, stretch, start, end, center, baseline, flex-start, flex-end, self-start, self-end, first, last, safe]
-        terms: 2
-      align-content: &content
-        words: [normal, stretch, start, end, center, baseline, flex-start, flex-end, space-between, space-around, space-evenly, safe]
-        terms: 2
-      justify-content: *content
-      justify-items: *align
-      justify-self: *alignself
-      place-items: *align
-      place-self: *alignself
-      place-content: *content
-      vertical-align: { words: [baseline, top, middle, bottom, text-top, text-bottom, sub, super] }
-  - area: Lists and tables
+  - area: Lists
     properties:
       list-style-type: { words: [none, disc, circle, square, decimal, lower-alpha, lower-roman], inherits: true }
       list-style-position: { words: [inside, outside], inherits: true }
-      border-collapse: { words: [collapse, separate], inherits: true }
-      border-spacing: { tokens: [space], words: ["0"], terms: 2, inherits: true }
-      table-layout: { words: [auto, fixed] }
-      caption-side: { words: [top, bottom], inherits: true }
   - area: Motion
     properties:
       transition: { form: transition, words: [none] }
@@ -192,11 +141,12 @@ allowed:
       --mb-chip-ground: { roles: true, inherits: true }
       --mb-chip-icon-size: { sizes: { px: [12, 24], rem: [0.75, 1.5] }, inherits: true }
 
-# What hides, moves, covers or fades, refused as styles.hides with the option that
-# does the job. A name that ends in * is every property that starts so.
+# What hides, moves, covers, fades, sizes or arranges, refused as styles.hides with
+# the option that does the job. A name that ends in * is every property that starts
+# so. The first that names a property or its value answers.
 refused:
   - names: [visibility]
-    values: { display: [none, contents, table-column, table-column-group] }
+    values: { display: [none, contents] }
     why: hides a part or a block
     use: "Use a width's stack or top in the layout, or the part's option, such as counts: hidden"
   - names: []
@@ -206,19 +156,27 @@ refused:
   - names: [position, inset*, top, right, bottom, left, z-index, float]
     why: can lie over another part
     use: Place it in a row's start, middle or end, or in a column of the layout's body
+  - names: [inline-size, max-inline-size, min-inline-size, width, max-width, min-width]
+    why: says how wide a part is, which the layout does, and can leave its words no room
+    use: "Use the block's width: third, half, two_thirds or full, the span of the layout's column, or draw the block yourself with draw: <name>"
+  - names: [box-sizing]
+    why: changes how wide a part is
+    use: "Remove it: a box counts its padding and border already"
   - names: [block-size, max-block-size, min-block-size, height, max-height, min-height, aspect-ratio]
     why: can make a box less high than its words, which are then drawn over what follows
     use: "Use padding, or the layout's body scroll: block"
-  - names: [grid-row*, grid-area]
-    why: can put two boxes in one place
-    use: Use order, or grid-column span N
-  - names: []
-    values:
-      flex-direction: [column, row-reverse, column-reverse]
-      flex-wrap: [wrap-reverse]
-      flex-flow: [column, row-reverse, column-reverse, wrap-reverse]
-    why: can run what does not fit off the page or over what stands before it
-    use: "Use display: grid to stack, and order to change the order"
+  - names: [order]
+    why: says where a part stands, which the layout does
+    use: "Use the order in the page file, or in a row's start, middle and end; a phone or a tablet has its own top and body.stack in the layout"
+  - names: [display, flex*, grid*]
+    why: arranges what is inside a box, which can leave its words no room
+    use: "Use the layout's rows and columns, tiles: {per_row: N} in its body, or draw the block yourself with draw: <name>"
+  - names: [align-*, justify-*, place-*]
+    why: says where a part stands, which the layout does
+    use: "Use text-align for words, or a row's start, middle or end in the layout"
+  - names: [vertical-align, table-layout, border-collapse, border-spacing, caption-side]
+    why: arranges the cells of a table, which can cut one of them
+    use: "Use padding and border, or draw the table yourself with draw: <name>"
   - names: [overflow, overflow-x, overflow-y, overflow-block, overflow-inline, overflow-clip-margin, contain, content-visibility, text-overflow, line-clamp, -webkit-line-clamp]
     why: cuts off what does not fit
     use: "Use the layout body's scroll, or the row's scroll: sideways"
@@ -227,7 +185,7 @@ refused:
     use: Use a palette role for the colour, such as color var(--mb-ink-muted)
   - names: [transform*, translate, scale, rotate, zoom, text-indent, offset*, perspective*]
     why: moves a box off where the layout put it
-    use: Use the layout's rows and columns, or order
+    use: Use the layout's rows and columns
   - names: [clip, clip-path, mask*, -webkit-mask*, shape*]
     why: hides part of a box
     use: "Remove it: a box shows all it holds"
@@ -243,14 +201,8 @@ refused:
 
 # A property that is another name for an allowed one, for the suggestion alone.
 instead:
-  width: inline-size
-  max-width: max-inline-size
-  min-width: min-inline-size
   font: font-size
   list-style: list-style-type
-  grid: grid-template-columns
-  grid-template: grid-template-columns
-  grid-template-areas: grid-template-columns
 
 # What a selector may add after a class of the file's own.
 states:

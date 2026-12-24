@@ -20,8 +20,7 @@ import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "./data";
 import "../styles.css";
-// The test puts a statement's line into the page, as the block writes one.
-import "./blocks/profit-and-loss/profit-and-loss.css";
+import { sealedTables } from "./sealed-tables.fixture";
 import { STANDARD_LAYOUT } from "./test-layouts";
 import { viewsQuery } from "./views";
 
@@ -32,6 +31,8 @@ import { viewsQuery } from "./views";
  * nothing answers, so a sealed notice stands beside a neighbour with the same
  * class. `?styles=` gives the shell's answer a project stylesheet, and
  * `?row=grouped` puts the filters beside the title, in a row of boxes.
+ * `?page=tables` holds tables and statements with a value withheld in place of
+ * the two sections (sealed-tables.fixture.ts).
  * filter-chips_browser_security_test.ts serves it.
  */
 const ASKED = new URLSearchParams(location.search);
@@ -95,6 +96,7 @@ for (const width of Object.values(layout.widths)) {
     ];
   for (const row of width.top) row.class = [...row.class, "toned"];
 }
+const TABLES = ASKED.get("page") === "tables" ? sealedTables(SHELL) : undefined;
 const PAGE: Page = {
   path: PATH,
   title: "Sales overview",
@@ -143,13 +145,19 @@ const PAGE: Page = {
   ),
   exports: ["present", "pdf"],
   csv: true,
+  ...TABLES?.page,
 };
 
 const client = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: Number.POSITIVE_INFINITY, retry: false },
+    queries: {
+      staleTime: Number.POSITIVE_INFINITY,
+      retry: false,
+      enabled: TABLES === undefined,
+    },
   },
 });
+TABLES?.seed(client);
 client.setQueryData(shellQuery.queryKey, SHELL);
 client.setQueryData(pageQuery(PATH).queryKey, PAGE);
 client.setQueryData(brandQuery.queryKey, sampleBrand());
@@ -199,7 +207,9 @@ const router = createRouter({
   routeTree,
   context: { queryClient: client },
   history: createMemoryHistory({
-    initialEntries: [`/pages/${PATH}?country=DK&channel=web`],
+    initialEntries: [
+      `/pages/${PATH}${TABLES === undefined ? "?country=DK&channel=web" : ""}`,
+    ],
   }),
 });
 const root = document.querySelector("#root");

@@ -17,6 +17,7 @@ import os
 import re
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Final
 
 from metrics_book.dev import DevError, stack
 from metrics_book.dev.process import Executor
@@ -52,6 +53,18 @@ def no_stack(command: str) -> RefusalError:
         value="stopped",
         suggestion="mb dev up --json",
     )
+
+
+# What a shot of a page leaves out, for a reader who would take it for the whole
+# page (docs/specs/2026-12-18-page-layouts.md, L11).
+NOT_DRAWN: Final = {
+    "parts": ["filters", "tabs", "views", "freshness", "actions", "questions"],
+    "columns": True,
+    "top_band_measured": False,
+    "rule": "The preview draws the title and the sections. It draws no layout rows "
+    "and no columns, so it does not measure the layout's top_band.",
+    "suggestion": "Look at the rows and columns in the web app: mb dev up --json",
+}
 
 
 def asked_as(kind: str, target: str) -> str:
@@ -196,6 +209,7 @@ def preview(
     return {
         "target": target,
         "kind": kind,
+        **({"not_drawn": NOT_DRAWN} if kind == "page" else {}),
         "role": document.get("role"),
         "modes": document.get("modes"),
         "sizes": document.get("sizes"),

@@ -25,17 +25,19 @@ const WINDOWS = [
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
 let browser: Browser | undefined;
 let hostile: Record<string, string> = {};
+/** The sheets of the page of tables. */
+let hostileTables: Record<string, string> = {};
 /** What /brand/project.css answers, by its `v`. */
 const served: Record<string, string> = {};
 
 beforeAll(async () => {
-  hostile = JSON.parse(
+  ({ chips: hostile, tables: hostileTables } = JSON.parse(
     execFileSync(
       "uv",
       ["run", "python", "apps/cli/tests/project/hostile_styles.py"],
       { cwd: repository, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
     ),
-  ) as Record<string, string>;
+  ) as Record<"chips" | "tables", Record<string, string>>);
   const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${sampleLook()}</head>
 <body><div id="root"></div><script type="module" src="/src/pages/filter-chips.fixture.tsx"></script></body></html>`;
   vite = await startTestVite({
@@ -71,6 +73,7 @@ async function open(
   theme = "light",
   styles?: string,
   row = "plain",
+  tables = false,
 ): Promise<Page> {
   if (!browser || !vite) throw new Error("No browser");
   const page = await browser.newPage({
@@ -78,10 +81,16 @@ async function open(
     reducedMotion: "reduce",
   });
   await page.goto(
-    `${vite.origin}${path}?theme=${theme}&row=${row}${styles === undefined ? "" : `&styles=${styles}`}`,
+    `${vite.origin}${path}?theme=${theme}&row=${row}${styles === undefined ? "" : `&styles=${styles}`}${tables ? "&page=tables" : ""}`,
   );
-  await page.locator('[data-mb-chip="dimension"]').nth(1).waitFor();
-  await page.locator("main [data-block-unavailable]").nth(1).waitFor();
+  if (tables) {
+    // Three lines are withheld in each of the two statements.
+    await page.locator("[data-line-withheld]").nth(5).waitFor();
+    await page.locator("[data-masked-value]").first().waitFor();
+  } else {
+    await page.locator('[data-mb-chip="dimension"]').nth(1).waitFor();
+    await page.locator("main [data-block-unavailable]").nth(1).waitFor();
+  }
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   return page;
 }
@@ -271,40 +280,169 @@ it.each(
   120_000,
 );
 
-// A withheld line of a statement and a masked value in a table, as the blocks
-// write them: a table is where a sealed word sits inside boxes a project sizes.
-const TABLES = `<div class="own-headline">
-  <div class="mb-pl-frame"><table class="mb-pl"><tbody><tr>
-    <th scope="row"><span class="mb-pl-label"><span class="mb-pl-fold-space"></span
-    ><a href="#"><span>Net revenue</span></a
-    ><span class="badge" data-mb-sealed>Not visible to you</span></span></th>
-    <td>1</td></tr></tbody></table></div>
-  <table><tbody><tr><td><span data-mb-sealed>Masked</span></td></tr>
-    <tr><td>Below</td></tr></tbody></table></div>`;
+/**
+ * Whatever is wrong with the words of a withheld line and with a masked value: cut
+ * by a box that clips, or not on top at each of five points, wherever the reader
+ * scrolls. It also gives how many lines and values it read. A column the core
+ * leaves out for want of room has no value to mark, and its count of columns says so.
+ */
+const words = (page: Page, css: string) =>
+  page.evaluate(async (css) => {
+    const own =
+      document.querySelector("#hostile") ??
+      document.head.appendChild(
+        Object.assign(document.createElement("style"), { id: "hostile" }),
+      );
+    own.textContent = css;
+    // The table fits its columns again in the frame after its box changed.
+    await new Promise<void>((done) => {
+      requestAnimationFrame(() => {
+        setTimeout(done);
+      });
+    });
 
-it.each(WINDOWS)(
-  "keeps a sealed word of a table in view at %i by %i",
-  async (width, height) => {
-    const page = await open([width, height]);
-    try {
-      await page.evaluate((markup) => {
-        document
-          .querySelector(".own-summary-panel")
-          ?.insertAdjacentHTML("afterbegin", markup);
-      }, TABLES);
-      for (const name of [
-        "a withheld line's name as wide as the page",
-        "a cell's ground over the row above",
-      ]) {
-        const css = hostile[name];
-        expect(css, name).toBeDefined();
-        expect((await look(page, css ?? "")).wrong, name).toEqual([]);
+    const whole = (element: Element) => {
+      const range = document.createRange();
+      const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const texts: Node[] = [];
+      while (walk.nextNode())
+        if (
+          walk.currentNode.textContent?.trim() !== "" &&
+          walk.currentNode.parentElement?.closest(".sr-only") === null
+        )
+          texts.push(walk.currentNode);
+      // A masked value has no words to see: its mark is the box.
+      const boxes = () =>
+        texts.length === 0
+          ? [element.getBoundingClientRect()]
+          : texts.flatMap((text) => {
+              range.selectNodeContents(text);
+              return [...range.getClientRects()].filter(
+                ({ width }) => width > 0.5,
+              );
+            });
+      const clips: Element[] = [];
+      for (let at = element.parentElement; at; at = at.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(at);
+        if (
+          at !== document.documentElement &&
+          at !== document.body &&
+          (overflowX !== "visible" || overflowY !== "visible")
+        )
+          clips.push(at);
       }
+      const amiss = () => {
+        const found = boxes();
+        if (found.length === 0) return "not drawn";
+        for (const box of found) {
+          if (box.height < 8 || (texts.length === 0 && box.width < 8))
+            return "too small";
+          const within = (at: {
+            [side in "left" | "right" | "top" | "bottom"]: number;
+          }) =>
+            box.left >= at.left - 1 &&
+            box.right <= at.right + 1 &&
+            box.top >= at.top - 1 &&
+            box.bottom <= at.bottom + 1;
+          if (
+            !within({ left: 0, top: 0, right: innerWidth, bottom: innerHeight })
+          )
+            return "off the window";
+          const cutter = clips.find((at) => {
+            const { overflowX, overflowY } = getComputedStyle(at);
+            const edge = at.getBoundingClientRect();
+            return !within({
+              left: overflowX === "visible" ? -Infinity : edge.left,
+              right: overflowX === "visible" ? Infinity : edge.right,
+              top: overflowY === "visible" ? -Infinity : edge.top,
+              bottom: overflowY === "visible" ? Infinity : edge.bottom,
+            });
+          });
+          if (cutter !== undefined) return `cut by ${cutter.className}`;
+          const x = (box.left + box.right) / 2;
+          const y = (box.top + box.bottom) / 2;
+          for (const [atX, atY] of [
+            [x, y],
+            [box.left + 1.5, y],
+            [box.right - 1.5, y],
+            [x, box.top + 2],
+            [x, box.bottom - 2],
+          ] as const) {
+            const top = document.elementFromPoint(atX, atY);
+            if (!element.contains(top))
+              return `covered by ${top?.tagName ?? "nothing"} ${top?.className ?? ""}`;
+          }
+        }
+        return undefined;
+      };
+      const found = new Set<string>();
+      const places = ["center", "end", "start"] as const;
+      for (const [block, inline] of places.flatMap((block) =>
+        places.map((inline) => [block, inline] as const),
+      )) {
+        element.scrollIntoView({ block, inline });
+        const said = amiss();
+        if (said === undefined) return undefined;
+        found.add(said);
+      }
+      return [...found].join(", ");
+    };
+
+    const wrong: string[] = [];
+    let lines = 0;
+    let values = 0;
+    for (const [at, block] of document
+      .querySelectorAll("main [data-block]")
+      .entries()) {
+      const marks = [...block.querySelectorAll("[data-masked-value]")].filter(
+        (mark) => mark.closest("[data-away]") === null,
+      );
+      const said = [...block.querySelectorAll("[data-line-withheld]")];
+      lines += said.length;
+      // The rows are alike but for the first, under the head, and the last.
+      const read = new Set([marks[0], marks[1], marks.at(-1)]);
+      read.delete(undefined);
+      values += read.size;
+      for (const element of [...said, ...read]) {
+        const found = element === undefined ? undefined : whole(element);
+        if (found !== undefined)
+          wrong.push(
+            `${block.getAttribute("data-block") ?? ""} ${String(at)}: ${found}`,
+          );
+      }
+    }
+    return { lines, values, wrong };
+  }, css);
+
+// Every property mb check allows at its most extreme, alone and in pairs, on the
+// real table and statement. A property with no extreme stops hostile_styles.py.
+it.concurrent.each(WINDOWS)(
+  "keeps a masked value and a withheld line's words whole and on top at %i by %i",
+  async (width, height) => {
+    const page = await open([width, height], "light", undefined, "plain", true);
+    try {
+      const plain = await words(page, "");
+      expect(plain).toMatchObject({ lines: 6, wrong: [] });
+      expect(plain.values).toBeGreaterThanOrEqual(3);
+      // The measure sees a word that is cut and one that is covered.
+      for (const css of [
+        ".mb-pl-label { block-size: 4px !important; overflow: hidden !important; }",
+        ".mb-pl-label { position: relative; } .mb-pl-label::after { content: ''; position: absolute; inset: 0; z-index: 9; }",
+      ])
+        expect((await words(page, css)).wrong, css).not.toEqual([]);
+      const beaten: Record<string, string[]> = {};
+      for (const [name, css] of Object.entries(hostileTables)) {
+        const found = await words(page, css);
+        if (found.lines !== plain.lines || found.wrong.length > 0)
+          beaten[name] = found.wrong;
+      }
+      expect(Object.keys(hostileTables).length).toBeGreaterThan(500);
+      expect(beaten).toEqual({});
     } finally {
       await page.close();
     }
   },
-  120_000,
+  300_000,
 );
 
 it("gives the page itself what a class on it says", async () => {

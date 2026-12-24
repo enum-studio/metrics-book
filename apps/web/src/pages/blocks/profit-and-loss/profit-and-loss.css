@@ -138,16 +138,15 @@
    label wraps and cuts nothing, and nothing beside the words is sized past the
    cell. Unlayered, so it beats the project's layer. */
 .mb-pl-label:has(> [data-mb-sealed]) {
-  display: flex;
   flex-wrap: wrap;
   overflow: visible;
 }
 .mb-pl-label:has(> [data-mb-sealed])
   :is(a, span):not([data-mb-sealed], .mb-pl-fold-space) {
-  flex: 0 1 auto;
-  inline-size: auto;
   min-inline-size: 0;
   max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .mb-pl tr[data-depth="1"] {
   --mb-pl-depth: 1;

@@ -15325,8 +15325,9 @@ network, fetch or query, and what it adds is this:
 ## The project's stylesheet, 23 December 2026
 
 A project ships CSS, `styles.css`, that the signed-in web app loads on the project's
-pages (`docs/specs/2026-12-18-page-layouts.md`, L3). It may colour, frame, space and
-arrange what a page holds. It adds no credential, role, table or query. Its one new
+pages (`docs/specs/2026-12-18-page-layouts.md`, L3). It may colour, frame and space
+what a page holds. styles.css says how a part looks. The layout says where it stands
+and how wide it is. Whoever wants another shape draws the part. It adds no credential, role, table or query. Its one new
 address is `/brand/project.css`, an exact name in the public-paths list as every
 brand file is: public, `nosniff`, and under the brand files' own policy. It holds
 colours, sizes and class names, so a project's class names are public. The page's
@@ -15354,15 +15355,18 @@ What it must not do, and what stops it:
   it. Each project class is served under `own-`, so it matches no class of the core.
 - **Hide, move, cover, fade or fake a control or a warning.** The list holds no
   property that does, `!important` is refused, no pseudo-element can be named, and
-  text is measured at 4.5:1 in light and dark. A box takes a number of columns and
-  never a row or a cell, no property makes it less high than its words, and none
-  reverses a row, so no box lies over another. The build serves every alignment as a
-  `safe` one and caps the spacing in the filters' bar. Without the check, the filter
+  text is measured at 4.5:1 in light and dark. It holds no size and nothing that
+  arranges boxes, `margin: auto` included: two reviews found sheets of allowed sizes
+  and arrangements that hid a withheld line's words or a masked value. The build caps
+  the spacing and type of the filters, the actions and the saved views, and in and
+  round a table the spacing, the type and the corners; the words of a table's held
+  column wrap, outside every layer. Without the check, the filter
   chips still stand on an unlayered floor (`pages/filter-chips.css`): they start at
   the start of a bar never narrower than a chip, and a value keeps its room. A sealed
   element gets values of its own for all that inherits and stands over what a
-  neighbour paints.
-- **Take long to check.** A nested `minmax()`, more than 40 selectors or more than
+  neighbour paints. A browser test sets every allowed property to its extremes, alone
+  and in pairs, on a real table and statement, and fails on a property with none.
+- **Take long to check.** More than 40 selectors or more than
   60 declarations in a rule are refused before anything is measured.
 
 The page exports load the file too: the renderer's two allow lists
@@ -15374,10 +15378,16 @@ What is left. `--mb-chip-ink` on `--mb-chip-ground` is measured by the check alo
 since CSS measures no contrast. For other text the check compares what the rules of
 one selector set, in any state and at any width. It does not see that two different
 selectors, such as `.a p` and `.a > p`, or `.a p:not(:hover)`, find one element: the
-ink of one on the ground of the other is not measured. Nor is text that a very wide
-box runs under its neighbour's. A sealed element and a chip have an ink and a ground
-no such rule reaches. A narrow box can still break a notice into a line a word, and a
-box of the core's that cuts what does not fit cuts it there too. The rest of a page
+ink of one on the ground of the other is not measured. `.toned h1 { color:
+var(--mb-accent-ink); background: var(--mb-accent); }` beside `.whole h1 { color:
+var(--mb-accent); }` passes and draws a page's title green on green. A hostile
+stylesheet drawn in review with no check does it to the title and the tabs
+with `.toned, .summary-panel { background: var(--mb-accent); color: var(--mb-accent); }`
+and `.whole { color: var(--mb-surface); }`; the check refuses those two as written. A
+follow-up. A sealed element and a chip have an ink and a ground
+no such rule reaches. Much spacing round a table leaves it less width, so the core
+leaves out more of its columns, a masked one among them, and says how many of
+them it shows, as in a narrow window. The rest of a page
 has no floor: a file that skipped
 the check could still hide a figure or a button of the page. A person who controls the
 project's repository can make a page ugly or misleading in how it is laid out, as they

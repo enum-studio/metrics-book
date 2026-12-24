@@ -42,6 +42,12 @@ sections:
 }}
 ```
 
+styles.css says how a part looks. The layout says where it stands and how wide it is.
+Whoever wants another shape draws the part. A width is `width:` on a block or a
+column's `span` in the layout (`mb help layouts`), a place is a layout's row or
+column, and a drawing is `draw: <name>` on a block, with your script
+in `blocks/<name>.js`.
+
 ```bash
 mb check --json    # refuses what is below with line, value, rule and suggestion
 mb styles --json   # each class, where it is used, and what it changes of the kit
@@ -66,8 +72,11 @@ slim bar. No other kit class can be given with `class:`.
   measured on the page's, and a state or a width with what the element has at rest.
   A rule for a button, a change, a status, or whatever `*` finds, that sets a ground
   or an ink sets both.
-- A box takes `grid-column: span N`, never a row or a line of its own, and is as
-  high as what it holds.
+- No size, no `display`, no alignment, no order and no `margin: auto`. A box is as
+  wide as its place and as high as what it holds.
+- A table and the boxes round it in its block take up to 8 px of padding and margin,
+  a cell up to 16, what a cell holds up to 4, type up to the heading's size and
+  corners up to a card's. More is cut to that, so no word in it is cut or covered.
 - `@media` is {", ".join(f"`{each}`" for each in table()["media"])}. No other
   at-rule.
 - No `!important`, `calc()`, `min()`, `max()`, `clamp()`, `url()`, fallback in
@@ -86,7 +95,8 @@ figure's `where` words, dialogs, and the buttons that step through a presentatio
 A chip takes a border, corners, padding, a font and an icon size. Its ink and
 ground are two properties, and a rule that sets one sets both. `color` and
 `background` do nothing on a chip, and no rule can hide, move or shrink one. The
-filters' bar and all in it take up to 16 px of padding and 8 px of gap.
+filters, the actions and the saved views take up to 16 px of padding, 8 px of gap
+and the heading's size of type.
 `+ Filter` and Clear filters are chips too.
 
 ```css

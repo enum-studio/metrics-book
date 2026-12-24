@@ -527,7 +527,7 @@ mb layouts new compact --extends standard
 
 `mb layouts` lists each layout, what it extends and how many Pages use it. `show` prints one at its three widths with each part's options, the default marked. `new` writes `extends` alone, never overwrites a file and does not edit `shell.yml` or a Page: it prints the line to add. `mb shell parts` lists the project's default layout, the others and what each Page uses.
 
-A layout whose body scrolls the block says the most the rows above it may take, `body: {scroll: block, top_band: 4rem}`, with a width's own where it differs. `mb page preview PATH --width 375` draws the Page on the local stack at 375, 768, 1280 or 1920 px. The preview draws the title and the sections, not yet the filters, tabs, buttons or columns, so look at those in the web app. It therefore does not measure `top_band` yet.
+A layout whose body scrolls the block says the most the rows above it may take, `body: {scroll: block, top_band: 4rem}`, with a width's own where it differs. `mb page preview PATH --width 375` draws the Page on the local stack at 375, 768, 1280 or 1920 px. The preview draws the title and the sections, not yet the filters, tabs, buttons or columns, so look at those in the web app. It therefore does not measure `top_band` yet, and its output says so (`not_drawn` in the JSON).
 
 ## Give a Page a look of your own
 
@@ -554,7 +554,9 @@ sections:
 }
 ```
 
-Every selector starts with a class of your own, and every size, space, corner, font and colour is a token. `mb check` refuses, with the line and what to write instead, whatever hides, moves, covers or fades something, loads a file, or puts text under 4.5:1 on its ground in light or dark. It also refuses a `class` that no rule defines.
+`styles.css` says how a part looks. The layout says where it stands and how wide it is. Whoever wants another shape draws the part. So a width is `width` on the block or the `span` of a layout's column, a place is a layout's row or column, and another shape is `draw` on the block.
+
+Every selector starts with a class of your own, and every size, space, corner, font and colour is a token. `mb check` refuses, with the line and what to write instead, whatever hides, moves, covers, fades, sizes or arranges something, loads a file, or puts text under 4.5:1 on its ground in light or dark. It also refuses a `class` that no rule defines.
 
 The filter chips take a look too: `--mb-chip-ink` and `--mb-chip-ground` on `[data-mb-chip]`, with a border, corners, padding and an icon size. No rule can hide a chip. What tells a reader that a value is masked, late, failed or part of a total keeps the core's look, and so do dialogs, the menu and the sign-in page.
 

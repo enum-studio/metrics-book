@@ -576,8 +576,9 @@ def preview_page(
 
     --width N draws your edits on the local dev stack at 375, 768, 1280 or
     1920 px, in each mode brand.modes offers: the title and the sections, not
-    yet the layout's rows of filters, tabs and buttons, or its columns. It
-    starts nothing (mb dev up), and runs as mb kit preview does: the same job,
+    yet the layout's rows of filters, tabs and buttons, or its columns, so it
+    does not measure top_band; `not_drawn` in the JSON says so. It starts
+    nothing (mb dev up), and runs as mb kit preview does: the same job,
     PNGs under .metrics_book/state/kit-preview/page-<path>/, and the same
     findings, where the project's refuse (mb help preview).
 

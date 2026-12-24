@@ -330,6 +330,7 @@ def run_preview(
     from metrics_book.commands.dev import executor, stack_refused, workspace_here
     from metrics_book.dev import DevError
     from metrics_book.kit.preview import (
+        NOT_DRAWN,
         core_findings,
         note_findings,
         preview,
@@ -390,6 +391,11 @@ def run_preview(
                     for each in notes
                 ),
                 *([note] if note else []),
+                *(
+                    [f"not drawn: {NOT_DRAWN['rule']} {NOT_DRAWN['suggestion']}"]
+                    if "not_drawn" in document
+                    else []
+                ),
                 f"{shown}: no render findings of this project's. Read the PNGs above.",
             ]
         ),
