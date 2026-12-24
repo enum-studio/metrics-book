@@ -340,15 +340,29 @@ describe("navObject", () => {
   });
 
   it("gives a demo visitor the entries of an app that takes guests alone", () => {
-    const shell: Shell = {
-      ...SHELL,
-      apps: SHELL.apps?.map((app) => ({ ...app, guest: true as const })),
+    const purchasing = {
+      name: "purchasing",
+      label: "Purchasing",
+      labels: {},
+      version: "1",
+      origin: "https://purchasing.example.com",
+      actions: [],
+      opens: {},
+      pages: [],
+      permissions: [],
+      reads: [],
+      records: [],
+      screens: [],
     };
+    const seen = (app: NonNullable<Shell["apps"]>[number]) =>
+      ids({
+        person: "anonymous",
+        team: "supply",
+        shell: { ...SHELL, apps: [app] },
+      });
     const entry = "app:purchasing/orders";
-    expect(ids({ person: "anonymous", team: "supply" })).not.toContain(entry);
-    expect(ids({ person: "anonymous", team: "supply", shell })).toContain(
-      entry,
-    );
+    expect(seen(purchasing)).not.toContain(entry);
+    expect(seen({ ...purchasing, guest: true })).toContain(entry);
   });
 
   it("gives no app entry or count to a demo visitor or a view as someone", () => {

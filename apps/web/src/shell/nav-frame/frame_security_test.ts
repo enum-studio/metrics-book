@@ -140,11 +140,19 @@ it("is used with the keyboard, and hands our keys to the page", async () => {
         .poll(async () => acts(await asked()))
         .toEqual([["go", "home"]]);
       await page.keyboard.press("Tab");
-      await page.keyboard.press("Enter");
-      await page.keyboard.press("[");
-      await page.keyboard.press("/");
-      await page.keyboard.press("ControlOrMeta+k");
-      await page.keyboard.press("Escape");
+      // One press does one thing, so each is answered before the next.
+      for (const [index, key] of [
+        "Enter",
+        "[",
+        "/",
+        "ControlOrMeta+k",
+        "Escape",
+      ].entries()) {
+        await page.keyboard.press(key);
+        await expect
+          .poll(async () => acts(await asked()).length)
+          .toBe(index + 2);
+      }
       // Another key of the page's is not handed on.
       await page.keyboard.press("g");
       await expect
