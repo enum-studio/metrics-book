@@ -388,8 +388,9 @@ to change them:
   most, so a full 20 are five minutes of sending, half the ten minutes another
   caller's send may wait. Syncs and notifications have a lane of their own. A handler
   may take the time its action allows, so behind one the wait can still pass ten
-  minutes. The database counts them,
-  since sends arrive together.
+  minutes. A send whose handler waits to look again counts until it ends, or one
+  caller could fill the lane. The database counts them, since sends arrive
+  together.
 
 A person's send leaves only while they are not suspended and still hold every
 role they queued it with. The database checks that when the lane takes the send,

@@ -97,7 +97,7 @@ describe("a send whose handler waited", () => {
     started: true,
   };
   const run = { status: "waiting", calls: [call] };
-  const did = { single: false, reads: false, run, connections, own: true };
+  const did = { single: false, reads: false, run, connections };
 
   it("names its next look only while it waits", () => {
     const told = sendStatus({ ...row, status: "waiting", reason: null }, did);
@@ -114,7 +114,7 @@ describe("a send whose handler waited", () => {
 
   it.each([
     ["paused", "Crm was paused."],
-    ["access_changed", "You no longer have access."],
+    ["access_changed", "It is no longer allowed."],
     ["connection_changed", "The action changed while it waited."],
     ["wait_over", "It was not ready in the time the action gives it."],
   ])("says why it ended as %s before where to look", (reason, why) => {

@@ -752,7 +752,8 @@ is run again.
   it could mean something else. So a deployment that changes the action, its handler or its
   connection ends a send that waits. One that changes nothing of it does not.
 - **The file sets the bounds** (`waits`), as `limits` does. The shortest pause is at least 5
-  seconds, since each wake is a decision, an audit row and often a query. `total_seconds` says
+  seconds, since each wake is a decision, an audit row and often a query, and below
+  `total_seconds`, or it would never be woken. `total_seconds` says
   until when a run may begin. One that began in time may finish within `limits`: to cut it off
   would leave a write that nobody knows of.
 - **The limits are of the whole job.** Calls, working time and steps are added up from run to run, so
@@ -763,6 +764,8 @@ is run again.
 - **What an earlier run did is remembered with the send** (`action_send.wrote`), beside the
   record of the calls. That record is gone after a day, and "Nothing was done" and giving an
   amount back must not come back when it is.
+- **It counts among its caller's 20** until it ends. One lane runs every handler, so without that
+  one person's waiting sends could fill it.
 - **It waits its turn.** A wake that is due queues behind the sends that were asked for before it
   was due.
 - **An empty state is refused.** That is how a handler knows its first run, so one that kept

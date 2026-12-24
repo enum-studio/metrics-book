@@ -415,7 +415,6 @@ export function createSentList({
         const status = sendStatus(row, {
           ...sendDid(judged, row.run, connections),
           unnamed: typeof action === "string",
-          own: row.own,
         });
         return sentLine.parse({
           ...status,

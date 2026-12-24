@@ -829,7 +829,7 @@
         },
         "action_send_waits_check": {
           "name": "action_send_waits_check",
-          "value": "(\"action_send\".\"waits\" = 0 and \"action_send\".\"wakes_at\" is null and \"action_send\".\"waits_until\" is null and \"action_send\".\"woken_at\" is null and not \"action_send\".\"wrote\") or (\"action_send\".\"waits\" >= 1 and \"action_send\".\"waits\" <= 60 and \"action_send\".\"started_at\" is not null and \"action_send\".\"wakes_at\" is not null and \"action_send\".\"waits_until\" is not null and \"action_send\".\"wakes_at\" > \"action_send\".\"started_at\" and \"action_send\".\"wakes_at\" <= \"action_send\".\"waits_until\" and \"action_send\".\"waits_until\" <= \"action_send\".\"started_at\" + interval '1 hour' and (\"action_send\".\"woken_at\" is null or (isfinite(\"action_send\".\"woken_at\") and \"action_send\".\"woken_at\" >= \"action_send\".\"started_at\")))"
+          "value": "(\"action_send\".\"waits\" = 0 and \"action_send\".\"wakes_at\" is null and \"action_send\".\"waits_until\" is null and \"action_send\".\"woken_at\" is null) or (\"action_send\".\"waits\" >= 1 and \"action_send\".\"waits\" <= 60 and \"action_send\".\"started_at\" is not null and \"action_send\".\"wakes_at\" is not null and \"action_send\".\"waits_until\" is not null and \"action_send\".\"wakes_at\" > \"action_send\".\"started_at\" and \"action_send\".\"wakes_at\" <= \"action_send\".\"waits_until\" and \"action_send\".\"waits_until\" <= \"action_send\".\"started_at\" + interval '1 hour' and (\"action_send\".\"woken_at\" is null or (isfinite(\"action_send\".\"woken_at\") and \"action_send\".\"woken_at\" >= \"action_send\".\"started_at\")))"
         },
         "action_send_paused_name_check": {
           "name": "action_send_paused_name_check",

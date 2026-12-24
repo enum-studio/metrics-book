@@ -2712,7 +2712,7 @@ describe("a handler that waits", () => {
       name,
     ]);
   const CHANGED = "The action changed while it waited.";
-  const LOST = "You no longer have access.";
+  const LOST = "It is no longer allowed.";
 
   it.each([
     [
@@ -2818,7 +2818,7 @@ describe("a handler that waits", () => {
     expect(await wide().releases.drain()).toEqual(["refused"]);
     const admin = await person(["DK"], ["admin", "account_manager"]);
     const told = await line(admin, id, "?everyone=true&limit=100");
-    expect(told?.advice).toMatch(/^Whoever sent it no longer has access\./u);
+    expect(told?.advice).toMatch(/^It is no longer allowed\./u);
   });
 
   it("ends when its whole time is over, though nobody could decide", async () => {

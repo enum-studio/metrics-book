@@ -12925,7 +12925,8 @@ audited, and only a window's first refusal is audited. It bounds calls, not
 audit rows: a batch writes a row for each of its targets, for a caller who may
 set them. One lane sends for
 everyone, so a caller has at most 20 sends waiting: `action_send_enqueue` counts
-them under a lock for each caller, and the api answers 429.
+those in the queue, and until they end those whose handler waits to look again,
+under a lock for each caller, and the api answers 429.
 
 The grant binds the send id, connection, operation, the deployed operation digest
 and SHA-256 of the UTF-8
@@ -12949,8 +12950,9 @@ queues the send (`requested_attributes`), and gaining one ends nothing. That is 
 after the api read what it decided with. A value taken away in between is not in the list,
 so its loss does not end the send. One that needs a release is asked about again. A service
 account's waiting sends are checked again only where they need a release, and revoking
-a key, a session or a connector ends none that wait: they leave or expire within ten
-minutes. Removing the
+a key, a session or a connector ends none that wait: one that has not run yet leaves or
+expires within ten minutes, and one whose handler waits goes on for up to an hour, asked
+again before each run. Removing the
 action's connection binding ends them. Finishing accepts
 only done or a failure from the closed reason list, and only once after take.
 
@@ -12965,7 +12967,8 @@ Each pass locks at most 100 rows of each queue with SKIP LOCKED,
 cancels removed action bindings and disabled channels, expires pending grants,
 terminalizes sends abandoned beyond one minute and the action's own declared run
 time (`run_seconds`, at most an hour), and deletes results older than a day.
-Fresh sending rows and consumed grants are preserved. No grant is recreated or released for retry.
+Fresh sending rows and consumed grants are preserved. Reconciliation recreates and releases no
+grant. Only a handler's wait is followed by a new one, at its release (below).
 Only backup_reader can read the configuration directly; the API cannot mutate
 it. This boundary has focused real-Postgres regression coverage; execution and
 independent security review remain deployment gates.
@@ -12983,7 +12986,7 @@ consumed grant and never retries an uncertain send. The api shows it as
 An actual database recovery is different from ordinary sender reconciliation:
 the archive can predate a delivery that already reached its destination. Before
 any recovered API or sender starts, the recovery runbook deletes restored action
-grants and terminally fails pending/sending actions and external notification
+grants and terminally fails pending, waiting and sending actions and external notification
 deliveries with `sender_failed`. It preserves action, delivery and audit history
 and inbox state. The reason records uncertainty; another send requires a new
 explicit request after checking the destination. The sandbox archive inventory
@@ -13142,13 +13145,15 @@ What holds:
 
 What remains: the service has the values for good. The handler chooses which call carries them,
 among those under `uses`, and could give one back as a result or a sentence, which is kept for
-24 hours; its review is what stops that. A send without a release leaves up to ten minutes after
-the press, so a tag added in that time does not stop it. An app may list an action whose columns
+24 hours; its review is what stops that. A send that has not run and needs no release leaves up to
+ten minutes after the press, so a tag added in that time does not stop it. One whose handler waits
+is asked again before each later run. An app may list an action whose columns
 have no tag. Postgres holds the values in its write-ahead log for as long as it keeps that, and
 a deleted row's version stays in the table's files until vacuum clears it. The values stay until
 something ends the send. A stopped sender lane ends none, but the api does without it: every ten
-seconds `delivery_reconcile` ends up to 100 sends whose ten minutes ran out, and any left `sending`
-a minute past its longest run. While the api is down as well, or its delivery configuration is not
+seconds `delivery_reconcile` ends up to 100 sends whose ten minutes ran out, or whose whole time
+did where their handler waits (at most an hour), and any left `sending` a minute past its longest
+run. While the api is down as well, or its delivery configuration is not
 the one deployed, they stay until one of the two runs again.
 
 **The boundary moved on 24 December 2026: a handler may end its run and be woken for another.**
@@ -13157,8 +13162,8 @@ What holds:
 
 - A wait is written by `action_send_wait` (`sync_grant_consumer`), for a send that is being sent and
   whose grant was consumed. The bounds are those of the deployed file, and the database holds its own
-  over them: a pause of 5 seconds or more, at most 60 wakes, at most an hour from the start of the
-  first run. The sender passes the id of the send it took; the handler gives none.
+  over them: a pause of 5 seconds or more and below the whole time, at most 60 wakes, at most an
+  hour from the start of the first run. The sender passes the id of the send it took; the handler gives none.
 - A wake is taken once. The send goes back to `pending` with no grant that works, and
   `action_send_take` lets it go only on a new one. `action_send_wake` deletes the state in the statement
   that returns it, and only while the send is being sent. Two workers cannot both have it. A run that
@@ -13185,7 +13190,9 @@ What holds:
 What remains: an effect at the service may come up to an hour after the press, and each wake is
 decided on the person as they are then, not on a session that is still open. A handler that passed
 review can keep up to 8 KiB of what it read for an hour, out of everybody's sight. Nobody can stop
-one send: pausing the app or connection ends all that wait there, at their next look. Proof:
+one send: pausing the app or connection ends all that wait there, at their next look. A token
+that a connection fetched in one run is not known to a later run's redaction, so an answer that
+repeats it then is not cleaned of it. Proof:
 `handler_waits_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`, and
 `services/action-release_security_test.ts` ("a handler that waits").
 

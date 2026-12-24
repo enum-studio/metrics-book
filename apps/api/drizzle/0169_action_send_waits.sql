@@ -18,7 +18,7 @@ ALTER TABLE "action_send" ADD COLUMN "wrote" boolean DEFAULT false NOT NULL;--> 
 ALTER TABLE "action_send" ADD COLUMN "paused_name" text;--> statement-breakpoint
 ALTER TABLE "action_send_wait" ADD CONSTRAINT "action_send_wait_send_id_action_send_id_fk" FOREIGN KEY ("send_id") REFERENCES "public"."action_send"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "action_send_waiting_idx" ON "action_send" USING btree ("wakes_at") WHERE "action_send"."status" = 'waiting';--> statement-breakpoint
-ALTER TABLE "action_send" ADD CONSTRAINT "action_send_waits_check" CHECK (("action_send"."waits" = 0 and "action_send"."wakes_at" is null and "action_send"."waits_until" is null and "action_send"."woken_at" is null and not "action_send"."wrote") or ("action_send"."waits" >= 1 and "action_send"."waits" <= 60 and "action_send"."started_at" is not null and "action_send"."wakes_at" is not null and "action_send"."waits_until" is not null and "action_send"."wakes_at" > "action_send"."started_at" and "action_send"."wakes_at" <= "action_send"."waits_until" and "action_send"."waits_until" <= "action_send"."started_at" + interval '1 hour' and ("action_send"."woken_at" is null or (isfinite("action_send"."woken_at") and "action_send"."woken_at" >= "action_send"."started_at"))));--> statement-breakpoint
+ALTER TABLE "action_send" ADD CONSTRAINT "action_send_waits_check" CHECK (("action_send"."waits" = 0 and "action_send"."wakes_at" is null and "action_send"."waits_until" is null and "action_send"."woken_at" is null) or ("action_send"."waits" >= 1 and "action_send"."waits" <= 60 and "action_send"."started_at" is not null and "action_send"."wakes_at" is not null and "action_send"."waits_until" is not null and "action_send"."wakes_at" > "action_send"."started_at" and "action_send"."wakes_at" <= "action_send"."waits_until" and "action_send"."waits_until" <= "action_send"."started_at" + interval '1 hour' and ("action_send"."woken_at" is null or (isfinite("action_send"."woken_at") and "action_send"."woken_at" >= "action_send"."started_at"))));--> statement-breakpoint
 ALTER TABLE "action_send" ADD CONSTRAINT "action_send_paused_name_check" CHECK ("action_send"."paused_name" is null or ("action_send"."reason" is not null and "action_send"."reason" = 'paused'));--> statement-breakpoint
 ALTER TABLE "action_send" ADD CONSTRAINT "action_send_state_check" CHECK (("action_send"."status" = 'pending' and "action_send"."reason" is null and ("action_send"."started_at" is null or "action_send"."waits" > 0) and "action_send"."finished_at" is null) or ("action_send"."status" = 'waiting' and "action_send"."reason" is null and "action_send"."waits" > 0 and "action_send"."finished_at" is null) or ("action_send"."status" = 'sending' and "action_send"."reason" is null and "action_send"."started_at" is not null and "action_send"."finished_at" is null) or ("action_send"."status" = 'done' and "action_send"."reason" is null and "action_send"."started_at" is not null and "action_send"."finished_at" is not null) or ("action_send"."status" = 'failed' and "action_send"."reason" is not null and "action_send"."finished_at" is not null));--> statement-breakpoint
 ALTER TABLE "action_send" ADD CONSTRAINT "action_send_reason_check" CHECK ("action_send"."reason" is null or "action_send"."reason" in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed','paused','wait_over'));--> statement-breakpoint
@@ -45,14 +45,18 @@ BEGIN
   IF NOT FOUND OR NOT EXISTS(SELECT FROM public.action_send_grant g WHERE g.send_id=send AND g.consumed_at IS NOT NULL) THEN
     RAISE no_data_found;
   END IF;
-  IF (pause_seconds>=5 AND total_seconds BETWEEN pause_seconds AND 3600 AND most BETWEEN 1 AND 60
+  IF (pause_seconds>=5 AND pause_seconds<total_seconds AND total_seconds<=3600 AND most BETWEEN 1 AND 60
       AND may_have_written IS NOT NULL AND jsonb_typeof(ran)='object') IS NOT TRUE THEN
     RAISE check_violation USING CONSTRAINT='action_send_waits_check';
   END IF;
   observed=clock_timestamp();
   last_look=held.started_at+make_interval(secs=>total_seconds);
   wakes=observed+make_interval(secs=>pause_seconds);
-  IF held.waits>=most OR wakes>last_look THEN RETURN NULL; END IF;
+  IF held.waits>=most OR wakes>last_look THEN
+    -- The sender ends it next. What this run may have written counts from here on.
+    UPDATE public.action_send x SET wrote=x.wrote OR may_have_written WHERE x.id=send;
+    RETURN NULL;
+  END IF;
   INSERT INTO public.action_send_wait AS w (send_id,state,calls,ran_ms) VALUES(send,kept_state,calls_made,worked_ms)
     ON CONFLICT (send_id) DO UPDATE SET state=excluded.state,calls=excluded.calls,ran_ms=excluded.ran_ms;
   -- What it did so far, for however it ends: a pause ends it with no sender at hand.
@@ -420,3 +424,53 @@ BEGIN
       AND (t.settled_at IS NOT NULL OR t.expires_at>observed)
       AND (s.status='failed' AND s.reason IS DISTINCT FROM 'sender_failed' AND NOT s.wrote) IS NOT TRUE);
 END $$;
+--> statement-breakpoint
+-- As before, and one whose handler waits counts, or one caller could fill the only lane.
+CREATE OR REPLACE FUNCTION public.action_send_enqueue(action_name text,connection_name text,operation_name text,
+  entity text,checked_fields jsonb,caller_kind text,caller_id text,caller_roles text[],caller_via text,
+  caller_client text,caller_session text,request uuid,dataset_name text,declared_fields jsonb,declared_operation_digest text,
+  declared_entity text,declared_key text,declared_datasets text[],press uuid,declared_run_seconds integer,
+  require_release boolean) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE send uuid; earlier record;
+BEGIN
+  IF press IS NULL THEN
+    RAISE check_violation USING CONSTRAINT='action_send_press_missing';
+  END IF;
+  -- An action about nothing the warehouse holds names no entity and no dataset.
+  IF declared_entity IS NULL THEN
+    IF dataset_name IS NOT NULL OR declared_key IS NOT NULL OR cardinality(declared_datasets) IS DISTINCT FROM 0 THEN
+      RAISE check_violation USING CONSTRAINT='action_send_scope_check';
+    END IF;
+  ELSIF (dataset_name=ANY(declared_datasets)) IS DISTINCT FROM true THEN
+    RAISE check_violation USING CONSTRAINT='action_send_scope_check';
+  END IF;
+  -- One at a time per caller, so a repeat finds the first and sends that arrive
+  -- together are counted together.
+  PERFORM pg_advisory_xact_lock(hashtextextended('action_send:'||caller_kind||':'||caller_id,0));
+  SELECT p.send,p.same INTO earlier
+    FROM public.action_send_pressed(caller_kind,caller_id,press,action_name,entity,checked_fields) p;
+  -- A repeat changes nothing of the first send, its release included.
+  IF FOUND THEN
+    IF earlier.same THEN RETURN earlier.send; END IF;
+    RAISE check_violation USING CONSTRAINT='action_send_press_used';
+  END IF;
+  IF (SELECT count(*) FROM public.action_send s JOIN public.action_send_grant g ON g.send_id=s.id
+      WHERE s.requested_by_kind=caller_kind AND s.requested_by=caller_id
+        AND ((s.status='pending' AND g.expires_at>clock_timestamp()) OR s.status='waiting'
+          OR (s.status IN ('pending','sending') AND s.waits>0))) >= 20 THEN
+    RAISE check_violation USING CONSTRAINT='action_send_waiting_check';
+  END IF;
+  send=public.action_send_enqueue(action_name,connection_name,operation_name,entity,checked_fields,caller_kind,caller_id,
+    caller_roles,caller_via,caller_client,caller_session,request,dataset_name,declared_fields,declared_operation_digest);
+  UPDATE public.action_send SET action_entity=declared_entity,key_dimension=declared_key,
+    required_datasets=declared_datasets,press_id=press,run_seconds=declared_run_seconds,
+    -- Only a clear no leaves without one.
+    needs_release=require_release IS DISTINCT FROM false,
+    -- Read here, a moment after the api read what it decided with. A value lost in
+    -- between is not missed by the take; a send with a release is asked about again.
+    requested_attributes=CASE WHEN caller_kind='person' THEN public.access_person(caller_id)->'attributes' END
+    WHERE id=send;
+  RETURN send;
+END $$;
+

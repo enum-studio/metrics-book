@@ -173,7 +173,7 @@ type Waited = {
   /** How often its handler has asked to be run again. */
   waits: number;
   wakes_at: Date | null;
-  /** A run before the last wait may have changed something. */
+  /** A run that waited, or asked to, may have changed something. */
   wrote: boolean;
   /** The app or connection whose pause ended it. */
   paused_name: string | null;
@@ -186,19 +186,16 @@ type Waited = {
 function whyStopped(
   reason: Reason | null,
   { waits = 0, paused_name: paused = null }: Partial<Waited>,
-  { run, connections = [], own = false, unnamed = false }: Did,
+  { connections = [], unnamed = false }: Did,
 ): string | undefined {
-  const over = z.object({ cause: z.literal("wait_over") });
-  if (reason === "wait_over" || over.safeParse(run).success)
-    return ADVICE.wait_over;
+  if (reason === "wait_over") return ADVICE.wait_over;
   if (waits === 0) return undefined;
   switch (reason) {
     case "connection_changed":
       return "The action changed while it waited.";
+    // True also where only the row changed, and for whoever else reads the send.
     case "access_changed":
-      return own
-        ? "You no longer have access."
-        : "Whoever sent it no longer has access.";
+      return "It is no longer allowed.";
     case "paused":
       return paused === null || unnamed
         ? "An app or a connection it uses was paused."
@@ -295,8 +292,6 @@ type Did = {
   connection?: string | undefined;
   /** The advice names no service: for someone who may no longer run the action. */
   unnamed?: boolean;
-  /** The caller sent it, so a sentence about the sender is about them. */
-  own?: boolean;
 };
 
 /**

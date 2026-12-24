@@ -635,6 +635,19 @@ it("tells the page of a paused app nothing, nor one its person may no longer ope
   ]);
 });
 
+it("names no service to the page of an app where a pause ended a wait", async () => {
+  const cookie = await sender();
+  const id = await made(cookie);
+  await migrator.query(
+    "update action_send set status='failed',reason='paused',paused_name='crm',waits=1,wakes_at=started_at+interval '5 seconds',waits_until=started_at+interval '10 minutes' where id=$1",
+    [id],
+  );
+  expect((await forApp(cookie, id, "desk")).advice).toMatch(
+    /^An app or a connection it uses was paused\./u,
+  );
+  expect((await status(cookie, id)).advice).toMatch(/^Crm was paused\./u);
+});
+
 it("keeps a result for a day, and only while the value is still the person's", async () => {
   const cookie = await sender();
   const id = await made(cookie);

@@ -259,10 +259,11 @@ export function createActionStatus({
           row = rows[0];
           does = action.does;
           const record = row && (await recorded(requestId, row));
+          // The page of an app is another origin: its reasons name no service.
           if (row !== undefined)
             did = {
               ...sendDid(action, record?.run, connections),
-              own: scope.own,
+              unnamed: asking !== undefined,
             };
           // A result that cannot be decided is left out; the outcome is not.
           if (row !== undefined)

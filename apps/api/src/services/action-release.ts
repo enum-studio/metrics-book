@@ -59,10 +59,12 @@ export type ActionReleaseDeps = {
 };
 
 /**
- * Asks again before a send leaves, and each time a handler that waits is woken (docs/decisions/connections.md, "Asked again
- * before it is sent"). The sender names the sends it waits for, and the database
- * lets none of them go without the release given here. So an api that is down, or
- * that cannot decide, sends nothing: the grant runs out after ten minutes.
+ * Asks again before a send leaves, and each time a handler that waits is woken
+ * (docs/decisions/connections.md, "Asked again before it is sent"). The sender
+ * names the sends it waits for, and the database lets none of them go without the
+ * release given here. So an api that is down, or that cannot decide, sends
+ * nothing: the grant runs out after ten minutes, and a send that has waited ends
+ * when its whole time is over.
  */
 export function createActionReleases(deps: ActionReleaseDeps) {
   const { pool, decision, logger, now = () => performance.now() } = deps;

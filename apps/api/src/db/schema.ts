@@ -3570,7 +3570,7 @@ export const actionSend = pgTable(
     ),
     check(
       "action_send_waits_check",
-      sql`(${t.waits} = 0 and ${t.wakesAt} is null and ${t.waitsUntil} is null and ${t.wokenAt} is null and not ${t.wrote}) or (${t.waits} >= 1 and ${t.waits} <= 60 and ${t.startedAt} is not null and ${t.wakesAt} is not null and ${t.waitsUntil} is not null and ${t.wakesAt} > ${t.startedAt} and ${t.wakesAt} <= ${t.waitsUntil} and ${t.waitsUntil} <= ${t.startedAt} + interval '1 hour' and (${t.wokenAt} is null or (isfinite(${t.wokenAt}) and ${t.wokenAt} >= ${t.startedAt})))`,
+      sql`(${t.waits} = 0 and ${t.wakesAt} is null and ${t.waitsUntil} is null and ${t.wokenAt} is null) or (${t.waits} >= 1 and ${t.waits} <= 60 and ${t.startedAt} is not null and ${t.wakesAt} is not null and ${t.waitsUntil} is not null and ${t.wakesAt} > ${t.startedAt} and ${t.wakesAt} <= ${t.waitsUntil} and ${t.waitsUntil} <= ${t.startedAt} + interval '1 hour' and (${t.wokenAt} is null or (isfinite(${t.wokenAt}) and ${t.wokenAt} >= ${t.startedAt})))`,
     ),
     check(
       "action_send_paused_name_check",

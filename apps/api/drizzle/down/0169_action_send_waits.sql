@@ -309,3 +309,50 @@ alter table public.action_send add constraint action_send_state_check CHECK (("a
 alter table public.action_send add constraint action_send_reason_check CHECK ("action_send"."reason" is null or "action_send"."reason" in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed','paused'));
 --> statement-breakpoint
 alter table public.action_send add constraint action_send_effect_check CHECK ("action_send"."effect" is null or ("action_send"."effect" in ('none','part','all','unknown') and "action_send"."status" in ('done','failed') and ("action_send"."effect" <> 'all' or "action_send"."status" = 'done') and ("action_send"."effect" <> 'none' or ("action_send"."status" = 'failed' and "action_send"."reason" is distinct from 'sender_failed'))));
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION public.action_send_enqueue(action_name text,connection_name text,operation_name text,
+  entity text,checked_fields jsonb,caller_kind text,caller_id text,caller_roles text[],caller_via text,
+  caller_client text,caller_session text,request uuid,dataset_name text,declared_fields jsonb,declared_operation_digest text,
+  declared_entity text,declared_key text,declared_datasets text[],press uuid,declared_run_seconds integer,
+  require_release boolean) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE send uuid; earlier record;
+BEGIN
+  IF press IS NULL THEN
+    RAISE check_violation USING CONSTRAINT='action_send_press_missing';
+  END IF;
+  -- An action about nothing the warehouse holds names no entity and no dataset.
+  IF declared_entity IS NULL THEN
+    IF dataset_name IS NOT NULL OR declared_key IS NOT NULL OR cardinality(declared_datasets) IS DISTINCT FROM 0 THEN
+      RAISE check_violation USING CONSTRAINT='action_send_scope_check';
+    END IF;
+  ELSIF (dataset_name=ANY(declared_datasets)) IS DISTINCT FROM true THEN
+    RAISE check_violation USING CONSTRAINT='action_send_scope_check';
+  END IF;
+  -- One at a time per caller, so a repeat finds the first and sends that arrive
+  -- together are counted together.
+  PERFORM pg_advisory_xact_lock(hashtextextended('action_send:'||caller_kind||':'||caller_id,0));
+  SELECT p.send,p.same INTO earlier
+    FROM public.action_send_pressed(caller_kind,caller_id,press,action_name,entity,checked_fields) p;
+  -- A repeat changes nothing of the first send, its release included.
+  IF FOUND THEN
+    IF earlier.same THEN RETURN earlier.send; END IF;
+    RAISE check_violation USING CONSTRAINT='action_send_press_used';
+  END IF;
+  IF (SELECT count(*) FROM public.action_send s JOIN public.action_send_grant g ON g.send_id=s.id
+      WHERE s.status='pending' AND s.requested_by_kind=caller_kind AND s.requested_by=caller_id
+        AND g.expires_at>clock_timestamp()) >= 20 THEN
+    RAISE check_violation USING CONSTRAINT='action_send_waiting_check';
+  END IF;
+  send=public.action_send_enqueue(action_name,connection_name,operation_name,entity,checked_fields,caller_kind,caller_id,
+    caller_roles,caller_via,caller_client,caller_session,request,dataset_name,declared_fields,declared_operation_digest);
+  UPDATE public.action_send SET action_entity=declared_entity,key_dimension=declared_key,
+    required_datasets=declared_datasets,press_id=press,run_seconds=declared_run_seconds,
+    -- Only a clear no leaves without one.
+    needs_release=require_release IS DISTINCT FROM false,
+    -- Read here, a moment after the api read what it decided with. A value lost in
+    -- between is not missed by the take; a send with a release is asked about again.
+    requested_attributes=CASE WHEN caller_kind='person' THEN public.access_person(caller_id)->'attributes' END
+    WHERE id=send;
+  RETURN send;
+END $$;
