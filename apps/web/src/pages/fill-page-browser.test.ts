@@ -115,7 +115,7 @@ const layout = (page: Page) =>
 it.each(WINDOWS)(
   "fills a window of %i by %i beside the menu, and only the app scrolls",
   async (width, height) => {
-    for (const which of ["app", "tabs", "bare"]) {
+    for (const which of ["app", "tabs", "bare", "classed"]) {
       const { page, app } = await open([width, height], which);
       const { app: frame, bar, menu, scrolls, sideways } = await layout(page);
       expect(frame, which).toEqual({

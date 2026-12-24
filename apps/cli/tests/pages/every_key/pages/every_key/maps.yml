@@ -3,6 +3,7 @@ filters: [period, compare, channel]
 sections:
   - blocks:
       - map:
+          class: quiet
           hint: The hint of a map.
           width: full
           points: dim_orders_base__shipping_cities.city
@@ -57,6 +58,7 @@ sections:
           metrics: [number_of_orders]
           ignores: { number_of_orders: [channel] }
       - custom:
+          class: quiet
           hint: The hint of a script's block.
           script: every_key
           datasets: [ecommerce_sales, ecommerce_inventory]

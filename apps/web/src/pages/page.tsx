@@ -22,7 +22,13 @@ import { AddBlock } from "../space/add-block";
 import { useSectionOn } from "../shell/ui";
 import { useViewing } from "../shell/viewing";
 import { pagesSearch } from "../url-state";
-import { isGuidePage, pageQuery, shellQuery, type Shell } from "./data";
+import {
+  isGuidePage,
+  pageQuery,
+  shellQuery,
+  type PageFamily,
+  type Shell,
+} from "./data";
 import { entityHead } from "./entity";
 import { ChooseEntity, EntitySwitcher } from "./entity-picker";
 import { ShellFiltersContext } from "./blocks/shell-filters";
@@ -68,12 +74,24 @@ import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 import { ActionsPart } from "./layout/actions-part";
-import { placement } from "./layout/placement";
+import type { BarSlots, DrawnRow, TopParts } from "./layout/page-top";
+import { classNames } from "./layout/classes";
+import { type Member, placement, rowOf } from "./layout/placement";
 import { movable } from "./layout/typing";
 import { useLayoutWidth } from "./layout/width";
 import { QuestionsPart } from "./layout/questions-part";
 
 const route = getRouteApi("/shell/wide/pages/$");
+
+/**
+ * The family's tabs, in the row that holds them alone. `path` is the opened
+ * address: an entity page's tab paths carry its key.
+ */
+const tabsOf =
+  (family: PageFamily, path: string, className?: string) =>
+  (row: DrawnRow | undefined) => (
+    <PageTabs family={family} open={path} row={row} className={className} />
+  );
 
 /**
  * The first page under an address that is a folder of pages and no page, in
@@ -405,10 +423,10 @@ export default function PageScreen() {
   );
   // What the layout says of the rows and parts holds on the page on screen.
   const onScreen = format === undefined;
-  const { rows, parts } = placed;
-  const filtersRow = onScreen ? rows.filters : undefined;
-  // The filters' row on its own, or a line of the title's header.
-  const tabsRow = onScreen && placed.tabs !== "beside" ? rows.tabs : undefined;
+  const { settings } = placed;
+  const partClass = (part: keyof typeof settings) =>
+    onScreen ? classNames(settings[part].class) : undefined;
+  const filtersRow = onScreen ? rowOf(placed.rows, "filters") : undefined;
   // A block that fills the window has no page around it: what stands over a
   // block or under the sections moves into its bar.
   const fill = format === undefined && placed.fills;
@@ -435,10 +453,14 @@ export default function PageScreen() {
     : undefined;
   // Save, usage, alert and export: beside the title, or on the filters' row
   // of a dashboard when the layout puts them there.
-  const onBar = live && placed.actionsWithFilters;
-  const actionsNode = (
+  const buttons = (onBar: boolean, member?: Member) => (
     <ActionsPart
       onBar={onBar}
+      members={onScreen ? placed.grouped : undefined}
+      member={member}
+      hidden={
+        member === "actions.save" && width !== "desktop" && placed.saveInTopBar
+      }
       path={path}
       page={page.data}
       named={resource}
@@ -456,7 +478,7 @@ export default function PageScreen() {
       exportFilters={exportFilters}
       theme={theme}
       // A guide keeps the words and the usage chip it has at every width.
-      options={live ? parts.actions : undefined}
+      options={live ? settings.actions : undefined}
       saveStays={onScreen && width !== "desktop" && !placed.saveInTopBar}
       present={() => {
         if (document.fullscreenEnabled)
@@ -474,68 +496,90 @@ export default function PageScreen() {
       }}
     />
   );
-  const bar = (
-    <FilterBar
-      compact={format === undefined}
-      aboveHeading={live && placed.filtersFirst}
-      order={live ? placed.parts.filters.order : "as_listed"}
-      nameWhenStuck={placed.parts.filters.name_when_stuck}
-      filters={declared}
-      page={page.data}
-      values={values}
-      off={takenOff(declared, shared.search)}
-      clear={clear}
-      views={
-        live &&
-        canSaveView && (
-          <ViewTabs
-            key={path}
-            path={path}
-            filters={page.data.filters}
-            needed={needed}
-            choices={drawnChoices}
-            sections={page.data.sections}
-          />
-        )
-      }
-      actions={onBar ? actionsNode : undefined}
-      // A slim bar's page does not scroll, so nothing sticks or unsticks there.
-      stick={
-        filtersRow === undefined || placed.bar
-          ? undefined
-          : !filtersRow.sticky
-            ? "never"
-            : width === "phone"
-              ? "always"
-              : undefined
-      }
-      trailing={
-        live && saysFreshness(freshness) ? (
-          <FreshnessPill
-            freshness={freshness}
-            size={onScreen ? parts.freshness.size : undefined}
-          />
-        ) : undefined
-      }
+  // Saved views and freshness, on the live dashboard.
+  const views = live && canSaveView && (
+    <ViewTabs
+      key={path}
+      path={path}
+      filters={page.data.filters}
+      needed={needed}
+      choices={drawnChoices}
+      sections={page.data.sections}
+      className={partClass("views")}
     />
   );
-  // Below 640 the filters and the saved views are one sideways strip, unless
-  // the layout wraps them; wider, they wrap unless it scrolls them.
-  const wraps = width === "phone" && filtersRow?.sideways === false;
-  const controls = (
-    <div
-      {...movable}
-      className={["page-controls", !wraps && "edge-strip", filtersRow?.classes]
-        .filter(Boolean)
-        .join(" ")}
-      data-mb-row={filtersRow?.name}
-      data-scroll={
-        width !== "phone" && filtersRow?.sideways ? "sideways" : undefined
+  const fresh =
+    live && saysFreshness(freshness) ? (
+      <FreshnessPill
+        freshness={freshness}
+        size={onScreen ? settings.freshness.size : undefined}
+        className={partClass("freshness")}
+      />
+    ) : undefined;
+  // The filters' bar in the box of its row, with what else the row puts in it.
+  const controls = (row: DrawnRow | undefined, slots: BarSlots) => {
+    // Below 640 the filters and the saved views are one sideways strip wherever
+    // the layout puts them; wider, they wrap unless it scrolls them.
+    // From 640 the wrapper is no box of its own, so the bar is the row's.
+    const onBox = width === "phone";
+    const barRow =
+      !onBox && row?.name !== undefined
+        ? { name: row.name, classes: row.classes }
+        : undefined;
+    return (
+      <div
+        {...movable}
+        className={["page-controls", "edge-strip", onBox && row?.classes]
+          .filter(Boolean)
+          .join(" ")}
+        data-mb-row={onBox ? row?.name : undefined}
+        data-scroll={
+          width !== "phone" && row?.sideways ? "sideways" : undefined
+        }
+      >
+        <FilterBar
+          compact={format === undefined}
+          aboveHeading={live && placed.filtersFirst}
+          order={
+            live && settings.filters.period_first ? "period_first" : "as_listed"
+          }
+          nameWhenStuck={settings.filters.name_when_stuck}
+          row={barRow}
+          className={partClass("filters")}
+          filters={declared}
+          page={page.data}
+          values={values}
+          off={takenOff(declared, shared.search)}
+          clear={clear}
+          // A slim bar's page does not scroll, so nothing sticks or unsticks there.
+          stick={
+            row === undefined || placed.bar
+              ? undefined
+              : !row.sticky
+                ? "never"
+                : width === "phone"
+                  ? "always"
+                  : undefined
+          }
+          {...slots}
+        />
+      </div>
+    );
+  };
+  // A dashboard on screen is drawn from its layout's rows; a guide and a file
+  // keep their own order.
+  const top: TopParts | undefined = live
+    ? {
+        filters: controls,
+        views,
+        freshness: fresh,
+        actions: buttons,
+        tabs:
+          page.data.family === null
+            ? undefined
+            : tabsOf(page.data.family, path, partClass("tabs")),
       }
-    >
-      {bar}
-    </div>
-  );
+    : undefined;
   // A block's picture is made from the page as its reader has it, for a
   // person signed in on the page on screen.
   const picture =
@@ -560,79 +604,87 @@ export default function PageScreen() {
                   remove: removeFilter,
                 }}
               >
-                {format !== undefined && controls}
-                <BlockChoicesContext.Provider
-                  value={format === undefined ? liveChoices : presentChoices}
+                <div
+                  data-mb-page=""
+                  className={classNames(page.data.class) ?? "contents"}
                 >
-                  <PageContent
-                    key={path}
-                    blocks={BLOCKS}
-                    exportFormat={format}
-                    controls={format === undefined ? controls : undefined}
-                    waiting={
-                      open && (
-                        <ChooseNeeded
-                          key={open.name}
-                          filter={open}
-                          chosen={chosenFilters(
-                            declared,
-                            values.dimensions,
-                            shell.data.filters,
-                          )}
-                        />
-                      )
-                    }
-                    tabs={
-                      format === undefined && page.data.family !== null ? (
-                        // The opened address: an entity page's tab paths carry its key.
-                        <PageTabs
-                          family={page.data.family}
-                          open={path}
-                          row={tabsRow}
-                        />
-                      ) : undefined
-                    }
-                    actions={onBar ? undefined : actionsNode}
-                    entity={
-                      format === undefined &&
-                      parameter?.choices !== undefined ? (
-                        <EntitySwitcher
-                          page={page.data}
-                          parameter={parameter}
-                          filters={linkFilters}
-                        />
-                      ) : undefined
-                    }
-                    eyebrow={guide?.eyebrow}
-                    period={period}
-                    page={page.data}
-                    filters={values}
-                    theme={theme}
-                    metricSearch={{
-                      value:
-                        typeof search.metric_search === "string"
-                          ? search.metric_search
-                          : "",
-                      change: (value) => {
-                        void navigate({
-                          search: (previous) => ({
-                            ...previous,
-                            metric_search: value,
-                          }),
-                          replace: true,
-                          resetScroll: false,
-                        });
-                      },
-                    }}
-                  />
-                </BlockChoicesContext.Provider>
-                {resource && !waiting && placed.questionsBelow && (
-                  <QuestionsPart
-                    guide={page.data.kind === "guide"}
-                    path={path}
-                    label={page.data.title}
-                  />
-                )}
+                  {format !== undefined && controls(undefined, {})}
+                  <BlockChoicesContext.Provider
+                    value={format === undefined ? liveChoices : presentChoices}
+                  >
+                    <PageContent
+                      key={path}
+                      blocks={BLOCKS}
+                      exportFormat={format}
+                      top={top}
+                      controls={
+                        !live && format === undefined
+                          ? controls(filtersRow, {})
+                          : undefined
+                      }
+                      waiting={
+                        open && (
+                          <ChooseNeeded
+                            key={open.name}
+                            filter={open}
+                            chosen={chosenFilters(
+                              declared,
+                              values.dimensions,
+                              shell.data.filters,
+                            )}
+                          />
+                        )
+                      }
+                      tabs={
+                        !live &&
+                        format === undefined &&
+                        page.data.family !== null
+                          ? tabsOf(page.data.family, path)(undefined)
+                          : undefined
+                      }
+                      actions={live ? undefined : buttons(false)}
+                      entity={
+                        format === undefined &&
+                        parameter?.choices !== undefined ? (
+                          <EntitySwitcher
+                            page={page.data}
+                            parameter={parameter}
+                            filters={linkFilters}
+                          />
+                        ) : undefined
+                      }
+                      eyebrow={guide?.eyebrow}
+                      period={period}
+                      page={page.data}
+                      filters={values}
+                      theme={theme}
+                      metricSearch={{
+                        value:
+                          typeof search.metric_search === "string"
+                            ? search.metric_search
+                            : "",
+                        change: (value) => {
+                          void navigate({
+                            search: (previous) => ({
+                              ...previous,
+                              metric_search: value,
+                            }),
+                            replace: true,
+                            resetScroll: false,
+                          });
+                        },
+                      }}
+                    />
+                  </BlockChoicesContext.Provider>
+                  {resource && !waiting && placed.questionsBelow && (
+                    <QuestionsPart
+                      guide={page.data.kind === "guide"}
+                      path={path}
+                      label={page.data.title}
+                      className={partClass("questions")}
+                    />
+                  )}
+                </div>
               </RowFilterHostContext.Provider>
             </ShellFiltersContext.Provider>
           </ClearFilters.Provider>

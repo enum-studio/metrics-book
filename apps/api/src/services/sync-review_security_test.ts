@@ -357,9 +357,9 @@ it("allows a symlink outside covered paths", async () => {
 });
 
 const PATHS_WITHOUT_APPS = [
-  ...definitionPaths.files,
+  ...definitionPaths.files.filter((path) => path !== "styles.css"),
   ...definitionPaths.directories
-    .filter((path) => !["apps", "handlers", "shell"].includes(path))
+    .filter((path) => !["apps", "handlers", "layouts", "shell"].includes(path))
     .map((path) => `${path}/`),
   ".github/CODEOWNERS",
   "CODEOWNERS",
@@ -396,11 +396,13 @@ function inspectFolder(
   });
 }
 
-it("asks no owner for apps, handlers and shell that no reviewed commit holds", async () => {
+it("asks no owner for apps, handlers, layouts, shell and styles.css that no reviewed commit holds", async () => {
   expect(definitionPaths.owners_when_present).toEqual([
     "apps",
     "handlers",
+    "layouts",
     "shell",
+    "styles.css",
   ]);
   expect(
     (await inspectFolder(PATHS_WITHOUT_APPS, [], blob("unused"))).verified,
@@ -408,7 +410,7 @@ it("asks no owner for apps, handlers and shell that no reviewed commit holds", a
 });
 
 it.each(
-  ["apps", "handlers", "shell"].flatMap((folder) => [
+  ["apps", "handlers", "layouts", "shell"].flatMap((folder) => [
     { folder, side: "merged", held: [TIP_TREE] },
     { folder, side: "parent", held: [PARENT_TREE] },
     { folder, side: "both", held: [TIP_TREE, PARENT_TREE] },
@@ -427,7 +429,24 @@ it.each(
   },
 );
 
-it.each(["apps", "handlers", "shell"])(
+it("refuses styles.css without an owner when either tree holds it", async () => {
+  const entry = blob("styles.css");
+  for (const held of [[TIP_TREE], [PARENT_TREE], [TIP_TREE, PARENT_TREE]]) {
+    const verified = async (line: string) =>
+      (await inspectFolder(`${PATHS_WITHOUT_APPS}${line}`, held, entry))
+        .verified;
+    expect(await verified("")).toBe(false);
+    expect(await verified("/styles.css @attacker\n")).toBe(false);
+    expect(await verified("/styles.css @owner\n")).toBe(true);
+  }
+  // Another file whose name begins the same is not the stylesheet.
+  expect(
+    (await inspectFolder(PATHS_WITHOUT_APPS, [TIP_TREE], blob("styles.css.md")))
+      .verified,
+  ).toBe(true);
+});
+
+it.each(["apps", "handlers", "layouts", "shell", "styles.css"])(
   "refuses a link or a submodule in the parent tree at %s",
   async (path) => {
     for (const [mode, type] of [

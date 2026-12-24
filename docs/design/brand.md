@@ -59,8 +59,11 @@ the phone top bar is solid `surface`, the colour of the rail and of the menu it 
 Only `glass` frosts it.
 
 Two things are left out on purpose:
-- **Custom CSS and custom script.** They would bypass the palette's checks, and
-  script would run with a signed-in person's session.
+- **Custom script.** It would run with a signed-in person's session. Custom CSS is
+  no part of the brand either: a project's own CSS lives in `styles.css` alone,
+  under the rules of `mb help styles`, and reaches its pages and nothing else
+  ([Page layouts](../specs/2026-12-18-page-layouts.md), L3). A colour, a font or a
+  corner is one value for every page, so it stays a setting here.
 - **Hiding where the product comes from.** The help menu always links to
   Metrics Book.
 

@@ -1,0 +1,17 @@
+/* The classes the pages of every key put on a page, a section, a block and a column. */
+.quiet-page {
+  font-family: var(--mb-font-text);
+}
+.wide {
+  row-gap: var(--mb-space-6);
+}
+.quiet-panel {
+  padding: var(--mb-space-4);
+  border-radius: var(--mb-radius-card);
+}
+.quiet {
+  background: var(--mb-page);
+}
+.summary-panel {
+  background: var(--mb-sunken);
+}

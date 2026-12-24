@@ -3,20 +3,21 @@
 The spec is `docs/design/brand.md`. Each decision below says when it stops
 being right.
 
-## No custom CSS and no custom script
+## No custom script, and no CSS in the brand
 
 **A project changes the brand through named settings and image files, never
-through a stylesheet or a script.** A stylesheet would step around the palette
-checks (contrast, colour-blind separation), and a script would run with a
-signed-in person's session. Every SVG is read with an allowlist
+through a stylesheet or a script.** A stylesheet there would step around the palette
+checks (contrast, colour-blind separation) on every screen, the sign-in page too,
+and a script would run with a signed-in person's session. A project's own CSS lives
+in `styles.css`: `mb check` measures it in the project's palette, and it reaches the
+project's pages alone (`docs/specs/2026-12-18-page-layouts.md`, L3). Every SVG is read with an allowlist
 (`metrics_book.brand.svg`): shapes, paths, groups, gradients, clip paths,
 masks, `title`, `desc`, and a `<use>` or gradient reference to an id inside the
 file. `style` may not hold `url()`, and a DOCTYPE or an entity is refused
 before the file is parsed, which closes XXE and entity expansion.
 
-Stops being right when an organisation needs a layout the settings cannot
-express and a person reviews the CSS in the same pull request, with a
-sandboxed way to serve it. Until then the answer to "can we change X" is a new
+Stops being right when an organisation needs a look of the shell or the sign-in page
+that the settings cannot express. Until then the answer to "can we change X" is a new
 setting in the spec.
 
 ## Icons are generated from the mark, never supplied

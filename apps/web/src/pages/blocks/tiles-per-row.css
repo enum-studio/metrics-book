@@ -1,0 +1,68 @@
+/* A row of KPI tiles whose layout or section names how many stand in it
+   (tiles-per-row.ts): the dashboard's shared row and the kit's row read the
+   same figure. Without data-per-row, at the core's 4, nothing here matches.
+   --tile-step is far below nothing where the row is too narrow for that many
+   tiles of 10rem, and far above any tile where it is not, so max and min pick
+   one of the two bases without a media query. */
+.dashboard-metrics[data-per-row] {
+  --tile-gap: var(--density-kpi-gap);
+}
+
+.mb-kpi-row[data-per-row] {
+  --tile-gap: calc(var(--mb-density-pad) - var(--mb-space-1));
+}
+
+.dashboard-metrics[data-per-row] .mb-kpi.mb-kpi,
+.mb-kpi-row[data-per-row] > .mb-kpi.mb-kpi {
+  --tile-wide: calc(
+    (100% - (var(--per-row) - 1) * var(--tile-gap)) / var(--per-row) - 1px
+  );
+  --tile-narrow: max(
+    10rem,
+    (100% - (var(--half-row) - 1) * var(--tile-gap)) / var(--half-row) - 1px
+  );
+  --tile-step: calc(
+    (
+        100% - var(--per-row) * 10rem - (var(--per-row) - 1) * var(--tile-gap) +
+          0.5px
+      ) *
+      999
+  );
+
+  flex: 1 1
+    max(
+      min(
+        var(--lead-wide, var(--hero-wide, var(--tile-wide))),
+        var(--tile-step)
+      ),
+      min(
+        var(--lead-narrow, var(--hero-narrow, var(--tile-narrow))),
+        -1 * var(--tile-step)
+      )
+    );
+}
+
+.dashboard-metrics[data-per-row][data-lead~="wide"]
+  > [data-block]:first-child
+  .mb-kpi:nth-child(1 of .mb-kpi),
+.mb-kpi-row[data-per-row][data-lead~="wide"] > .mb-kpi:nth-child(1 of .mb-kpi) {
+  --lead-wide: 100%;
+}
+
+.dashboard-metrics[data-per-row][data-lead~="narrow"]
+  > [data-block]:first-child
+  .mb-kpi:nth-child(1 of .mb-kpi),
+.mb-kpi-row[data-per-row][data-lead~="narrow"]
+  > .mb-kpi:nth-child(1 of .mb-kpi) {
+  --lead-narrow: 100%;
+}
+
+.dashboard-metrics[data-per-row][data-hero-double~="wide"] .mb-kpi[data-hero],
+.mb-kpi-row[data-per-row][data-hero-double~="wide"] > .mb-kpi[data-hero] {
+  --hero-wide: calc(2 * var(--tile-wide) + var(--tile-gap));
+}
+
+.dashboard-metrics[data-per-row][data-hero-double~="narrow"] .mb-kpi[data-hero],
+.mb-kpi-row[data-per-row][data-hero-double~="narrow"] > .mb-kpi[data-hero] {
+  --hero-narrow: calc(2 * var(--tile-narrow) + var(--tile-gap));
+}

@@ -68,7 +68,7 @@ The rest of what mb knows is in `.metrics_book/agents/`, one file per topic. The
 | add or change a metric, dimension, dataset, relationship or golden query, or write AQL | `.metrics_book/agents/semantic.md` |
 | add or change a report, a brand, a theme or any screen people see | `.metrics_book/agents/reports.md` |
 | tag a column, choose a mask, declassify a value or decide who may see a column | `.metrics_book/agents/policy-tags.md` |
-| add or change a page, a sub page, a filter, a trend, the sidebar, the home or a hint | `.metrics_book/agents/pages.md` |
+| add or change a page, its layout, a sub page, a filter, a trend, the sidebar, the home or a hint | `.metrics_book/agents/pages.md` |
 | add or change a `kpi_tiles` block, a tile's `link`, a table, a row split, a row's click filter, an opened row or a figure limited with `where` | `.metrics_book/agents/page-tables.md` |
 | add or change a `map`, `pivot`, `waterfall` or `profit_and_loss` block | `.metrics_book/agents/page-maps-and-charts.md` |
 | write a `draw` script or a `custom` block, add a page `header`, or link to an entity page | `.metrics_book/agents/page-scripts.md` |
@@ -216,6 +216,14 @@ encrypted file; `--dry-run` previews names only.
 | a term with no field behind it | `terms/<term_name>.md`, with `domain: <name>.<folder>` for its place on the Terms page |
 | who may sign in, and what they see | `access/` |
 | a job of the project's own | `jobs/`, scheduled in `stack.yml` |
+
+A page's shape is a layout, `layout: <name>`: `layouts/<name>.yml` or the core's `standard` and `fill`.
+It places every part at every width, never removes one. Start with `mb layouts new <name> --extends standard`,
+change only what differs, look with `mb page preview <path> --width <px>`. Read `mb help layouts` first.
+
+A look of your own is a class in `styles.css`, given with `class: <name>` on a page, section, block, row,
+column or part: tokens for every value, your own class in every selector, and nothing that hides, moves,
+fades, sizes or arranges what is on the page: the layout does that, or `draw:` on a block. Read `mb help styles` first; `mb styles --json` lists each class and what uses it.
 
 ### Driving `mb`
 

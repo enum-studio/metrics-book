@@ -46,10 +46,16 @@ semantic/**/*.key/**/*
 conventions.yml/*
 !shell.yml
 shell.yml/*
+!styles.css
+styles.css/*
 !pages
 pages/**
 !pages/**/*.yml
 pages/**/*.yml/*
+!layouts
+layouts/**
+!layouts/*.yml
+layouts/*.yml/*
 !blocks
 blocks/**
 !blocks/*.js

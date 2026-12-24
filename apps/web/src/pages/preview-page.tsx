@@ -1,6 +1,7 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo } from "react";
 import { brandQuery } from "../shell/brand";
+import { showProjectStyles } from "../shell/project-styles";
 import { chooseTheme } from "../shell/theme";
 import { treeQuery } from "../api/catalog";
 import { catalogHref, labelOf, lookup } from "../catalog/terms/data";
@@ -12,6 +13,7 @@ import { MarkdownContent } from "../catalog/markdown/markdown-content";
 import { pageBlocks } from "./blocks/registry";
 import { type BlockProps } from "./blocks/types";
 import { PageContent } from "./content";
+import { classNames } from "./layout/classes";
 import { pageQuery } from "./data";
 import { pageFilters, blockChoices, WEEK_DAYS } from "./filters";
 import { PageReadContext, pageReadQuery } from "./page-read";
@@ -54,6 +56,8 @@ export function PagePreview({
         client.query(brandQuery),
         client.query(treeQuery),
       ]);
+      // An export draws in the project's own look, as the screen does.
+      await showProjectStyles(brand.styles);
       const today = previewReferenceDate(
         parameters.exportFormat,
         page.reference_date,
@@ -120,10 +124,11 @@ export function PagePreview({
       >
         <PreviewProse.Provider value={names}>
           <main
+            data-mb-page=""
             className={`preview-sheet min-h-screen bg-surface text-ink ${
               // A block's picture has its margin in its own frame (print.css).
               parameters.block === undefined ? "p-6" : ""
-            }`}
+            } ${classNames(page.class) ?? ""}`}
           >
             <PageReadContext.Provider value={readOptions}>
               <BlockChoicesContext.Provider value={choices}>

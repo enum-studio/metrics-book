@@ -106,6 +106,17 @@ const appliesWhen = z.strictObject({
   source: name,
 });
 
+/** A layout's, a row's or a column's name, as `mb check` holds it. */
+const layoutName = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u);
+/** A layout's `top_band`: a height in rem, as layout.schema.json holds it. */
+const topBand = z.string().regex(/^[0-9]{1,2}(\.[0-9]{1,2})?rem$/u);
+/** `class:` as mb build lists it: names of the project's own, or the kit's. */
+const classList = z.array(layoutName).max(3);
+/** A block's width in its section's six columns. */
+const blockWidth = z.enum(["full", "half", "third", "two_thirds"]);
+/** How many KPI tiles stand in one row. */
+const tiles = z.strictObject({ per_row: z.number().int().min(2).max(6) });
+
 /** The blocks whose metrics may be limited by `where`. */
 const LIMITED_BLOCKS: ReadonlySet<string> = new Set(["kpi_tiles", "trend"]);
 /** The grains a period record attaches to, as Postgres checks them. */
@@ -345,6 +356,7 @@ const appBlock = z.object({
 const inputs = z
   .object({
     ...hint,
+    class: classList.optional(),
     /** An `app` block's view. */
     view: appBlock.shape.view.optional(),
     settings: settings.optional(),
@@ -434,7 +446,8 @@ const inputs = z
 const waterfall = z
   .strictObject({
     ...hint,
-    width: z.enum(["full", "half", "third"]).optional(),
+    width: blockWidth.optional(),
+    class: classList.optional(),
     exports: exportsSchema.optional(),
     count: metric,
     start: metric.optional(),
@@ -563,49 +576,76 @@ const layoutPart = z.enum([
   "views",
   "freshness",
   "actions",
+  "actions.save",
+  "actions.usage",
+  "actions.alert",
+  "actions.export",
+  "actions.space",
   "questions",
 ]);
 const layoutRow = z.strictObject({
-  row: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u),
+  row: layoutName,
   sticky: z.boolean(),
   scroll: z.enum(["wrap", "sideways"]),
-  class: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,47}$/u)).max(8),
-  start: z.array(layoutPart).max(8),
-  middle: z.array(layoutPart).max(8),
-  end: z.array(layoutPart).max(8),
+  class: classList,
+  start: z.array(layoutPart).max(12),
+  middle: z.array(layoutPart).max(12),
+  end: z.array(layoutPart).max(12),
 });
+const layoutColumn = z.strictObject({
+  name: layoutName,
+  span: z.number().int().min(1).max(6),
+  sticky: z.boolean(),
+  class: classList,
+});
+/** A part's `class`, which every part takes. */
+const partClass = { class: classList };
 const layoutWidth = z.strictObject({
   top: z.array(layoutRow).max(6),
-  body: z.strictObject({ scroll: z.enum(["page", "block"]) }),
+  body: z.strictObject({
+    scroll: z.enum(["page", "block"]),
+    /** The most the rows over the block may take; null on a page that scrolls. */
+    top_band: topBand.nullable(),
+    columns: z.array(layoutColumn).max(3),
+    stack: z.array(layoutName).max(3),
+    tiles,
+  }),
   below: z.array(z.literal("questions")).max(8),
   top_bar: z.array(z.literal("actions.save")).max(1),
-  parts: z.strictObject({
+  settings: z.strictObject({
     title: z.strictObject({
       size: z.enum(["title", "heading"]),
       subtitle: z.enum(["hint", "line"]),
       crumb: z.enum(["above", "inline"]),
       facts: z.enum(["line", "inline"]),
+      ...partClass,
     }),
-    tabs: z.strictObject({}),
+    tabs: z.strictObject(partClass),
     filters: z.strictObject({
-      order: z.enum(["period_first", "as_listed"]),
+      period_first: z.boolean(),
       name_when_stuck: z.boolean(),
+      ...partClass,
     }),
-    views: z.strictObject({}),
-    freshness: z.strictObject({ size: z.enum(["chip", "icon"]) }),
+    views: z.strictObject(partClass),
+    freshness: z.strictObject({
+      size: z.enum(["chip", "icon"]),
+      ...partClass,
+    }),
     actions: z.strictObject({
       labels: z.enum(["words", "icons", "auto"]),
       counts: z.enum(["shown", "hidden"]),
+      ...partClass,
     }),
-    questions: z.strictObject({}),
+    questions: z.strictObject(partClass),
+    sections: z.strictObject(partClass),
   }),
 });
 /**
- * A page's layout resolved by mb build from the core's layout files
+ * A page's layout resolved by mb build from the core's and the project's layout files
  * (packages/layouts/README.md): every width complete, every option filled.
  */
 export const layoutDefinition = z.strictObject({
-  name: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u),
+  name: layoutName,
   widths: z.strictObject({
     desktop: layoutWidth,
     tablet: layoutWidth,
@@ -627,8 +667,9 @@ const page = z
     subtitle: z.string(),
     ...hint,
     kind: z.enum(["dashboard", "guide"]),
-    /** The page's one block fills the window; mb check holds it to that. */
-    layout: z.literal("fill").optional(),
+    /** The page's layout by name; left out for `standard`. */
+    layout: layoutName.optional(),
+    class: classList.optional(),
     /** The page's layout at desktop, tablet and phone widths, resolved by mb build. */
     layout_definition: layoutDefinition,
     parameter: name.nullable(),
@@ -720,6 +761,10 @@ const page = z
       z.strictObject({
         title: name.optional(),
         ...hint,
+        class: classList.optional(),
+        /** The column of the page's layout it stands in; left out, the first. */
+        in: layoutName.optional(),
+        tiles: tiles.optional(),
         blocks: z.array(block),
       }),
     ),

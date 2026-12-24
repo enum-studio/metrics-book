@@ -112,6 +112,7 @@ export function SideSheet({
       aria-label={label}
       tabIndex={-1}
       data-side-sheet
+      data-mb-sealed=""
       onCancel={(event) => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
