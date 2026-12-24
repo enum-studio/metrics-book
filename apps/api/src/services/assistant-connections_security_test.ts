@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, beforeEach, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import type { PageCatalog } from "../access/page-catalog.js";
@@ -28,19 +28,39 @@ afterAll(async () => {
   await Promise.all([owner.end(), api.end(), writer.end()]);
 });
 
+const tool = (name: string, label: string) =>
+  ({ name, label, about: "Purchasing" }) as AssistantTool;
+/** The tools this person has no right to today, and how often that was asked. */
+let withheld: string[] = [];
+let asked = 0;
+let rights: () => Promise<void>;
+/** The pages they may open today. */
+let open: string[];
+let pageRights: () => Promise<void>;
+beforeEach(() => {
+  withheld = [];
+  asked = 0;
+  rights = () => Promise.resolve();
+  open = ["sales", "margin"];
+  pageRights = () => Promise.resolve();
+});
 let offered: () => Promise<Switch[]> = () =>
   Promise.resolve([{ name: "purchasing", label: "Purchasing", asks: true }]);
 const service = createAssistantConnections({
   pool: api,
   access: {
     tools: [
-      {
-        name: "purchasing_stock",
-        label: "Stock on hand",
-        about: "Purchasing",
-      } as AssistantTool,
+      tool("purchasing_stock", "Stock on hand"),
+      tool("purchasing_cost", "Stock cost"),
     ],
     labelOf: (name) => (name === "shop" ? "The shop" : name),
+    verdicts: async (_, tools) => {
+      asked += 1;
+      await rights();
+      return tools.map(({ name }) =>
+        withheld.includes(name) ? "person" : null,
+      );
+    },
   },
   choices: { switches: () => offered() },
   catalog: {
@@ -56,7 +76,16 @@ const service = createAssistantConnections({
           ),
       }) as unknown as CatalogService,
   },
-  pages: { pages: [{ path: "sales", title: "Sales" }] } as PageCatalog,
+  pages: {
+    pages: [
+      { path: "sales", title: "Sales" },
+      { path: "margin", title: "Margin by supplier" },
+    ],
+  } as PageCatalog,
+  openPages: async (_, paths) => {
+    await pageRights();
+    return new Set(paths.filter((path) => open.includes(path)));
+  },
   logger,
 });
 
@@ -156,6 +185,118 @@ it("holds three, says what was refused or failed, and never a word an assistant 
     ["Stock on hand", "refused"],
     // A metric the person may no longer see is not named.
     ["Read metrics", "failed"],
+  ]);
+});
+
+const called = (
+  id: string,
+  status = "ok",
+  refusedBy?: string,
+): Partial<AuditEvent> => ({
+  action: "use_assistant_tool",
+  resource: { kind: "assistant_tool", id },
+  status,
+  decision: status === "unknown_tool" ? "deny" : "allow",
+  assistantTool: {
+    level: "look",
+    ...(refusedBy !== undefined && { refused_by: refusedBy }),
+  },
+});
+const readPage = (path: string): Partial<AuditEvent> => ({
+  action: "export",
+  resource: { kind: "page", id: `page:${path}` },
+  status: "decided",
+});
+const linesOf = async ({
+  person,
+  connection,
+}: Awaited<ReturnType<typeof connected>>) =>
+  (await service.own(person, [connection]))[0]?.recent?.map(
+    ({ what, where, outcome }) => [what, where, outcome],
+  );
+
+it("tells nothing of a call that the person or the file refused, and tells one their choice refused", async () => {
+  const held = await connected();
+  await held.did(called("purchasing_cost", "unknown_tool", "person"));
+  await held.did(called("purchasing_cost", "unknown_tool", "file"));
+  expect(await linesOf(held)).toEqual([]);
+  await held.did(called("purchasing_stock", "unknown_tool", "choice"));
+  await held.did(called("purchasing_cost", "unknown_tool", "person"));
+  expect(await linesOf(held)).toEqual([
+    ["Stock on hand", "Purchasing", "refused"],
+  ]);
+});
+
+it("names no app or page the person may not use today, whatever they could when it was used", async () => {
+  const held = await connected();
+  await held.did(called("purchasing_cost"));
+  await held.did(called("purchasing_stock"));
+  await held.did(readPage("margin"));
+  expect(await linesOf(held)).toEqual([
+    ["Read the page Margin by supplier", null, "ok"],
+    ["Stock on hand", "Purchasing", "ok"],
+    ["Stock cost", "Purchasing", "ok"],
+  ]);
+  // All the names on the page are asked about at once.
+  expect(asked).toBe(1);
+  withheld = ["purchasing_cost"];
+  open = ["sales"];
+  expect(await linesOf(held)).toEqual([
+    ["Read a page", null, "ok"],
+    ["Stock on hand", "Purchasing", "ok"],
+    ["Used an app", null, "ok"],
+  ]);
+});
+
+it("names nothing where nobody can say what the person may use", async () => {
+  const held = await connected();
+  await held.did(called("purchasing_stock"));
+  await held.did(readPage("sales"));
+  const down = () => Promise.reject(new Error("no policies"));
+  rights = down;
+  pageRights = down;
+  expect(await linesOf(held)).toEqual([
+    ["Read a page", null, "ok"],
+    ["Used an app", null, "ok"],
+  ]);
+});
+
+it("finds what it did behind any number of names it made up", async () => {
+  const held = await connected();
+  await held.did(called("purchasing_stock"));
+  for (let each = 0; each < 60; each += 1)
+    await held.did(called(`(invalid name) ${String(each)}`, "unknown_tool"));
+  for (let each = 0; each < 60; each += 1)
+    await held.did(called("purchasing_cost", "unknown_tool", "person"));
+  expect(await linesOf(held)).toEqual([["Stock on hand", "Purchasing", "ok"]]);
+});
+
+it("says that it made an alert or asked a question, and nothing of what was written", async () => {
+  const held = await connected();
+  const made = (
+    kind: string,
+    action: string,
+    over: Partial<AuditEvent> = {},
+  ): Partial<AuditEvent> => ({
+    action,
+    resource: { kind, id: "orders.margin" },
+    ...over,
+  });
+  await held.did(made("question", "create"));
+  await held.did(
+    made("personal_alert", "create", {
+      decision: "deny",
+      status: "alerts.scope_required",
+    }),
+  );
+  await held.did(made("personal_alert", "remove"));
+  // Not what it made: a list, and the same word on another thing.
+  await held.did(made("personal_alert", "list"));
+  await held.did(made("saved_item", "create"));
+  expect(await linesOf(held)).toEqual([
+    ["Removed an alert", null, "ok"],
+    ["Made an alert", null, "refused"],
+    ["Asked a question", null, "ok"],
   ]);
 });
 

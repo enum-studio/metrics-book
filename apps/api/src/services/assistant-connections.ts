@@ -16,10 +16,12 @@ import type { Connection } from "./connections.js";
 /*
  * What My connected apps says of each assistant: what it may do in each app, and what it did
  * last. The words are those of the project's own files, never the assistant's, and only
- * the person themselves is told what their assistants did.
+ * the person themselves is told what their assistants did. An app, a page or a metric is
+ * named only if this person may use it today: an assistant can call a tool by a name
+ * it guessed, and the answer must not reach the person as proof that there is one.
  */
 
-/** One thing an assistant did. */
+/** One thing an assistant did: read metrics, a page or an app, make or remove an alert, or ask a question. */
 export type Did = {
   what: string;
   /** The app or service it was in; null where that says nothing more. */
@@ -36,34 +38,55 @@ type Row = {
   request_id: string;
   at: Date;
   action: string;
+  resource_kind: string;
   resource_id: string;
   dataset: string | null;
   metrics: string[] | null;
   decision: string;
   status: string | null;
 };
+/** What it made for its person, by kind and action. Never what the person or it wrote. */
+const MADE: Record<string, string> = {
+  "personal_alert create": "Made an alert",
+  "personal_alert remove": "Removed an alert",
+  "question create": "Asked a question",
+};
 /** Where one request left several rows, the one that says what was asked for. */
 const WEIGHT: Record<string, number> = {
   use_assistant_tool: 3,
+  create: 3,
+  remove: 3,
   export: 2,
   query: 1,
 };
 
 export function createAssistantConnections(deps: {
   pool: Pick<Pool, "query">;
-  access: Pick<AssistantAccess, "tools" | "labelOf">;
+  access: Pick<AssistantAccess, "tools" | "labelOf" | "verdicts">;
   choices: Pick<AssistantChoices, "switches">;
   catalog: { forPrincipal(principal: Principal): CatalogService };
   pages: Pick<PageCatalog, "pages">;
+  /** Which of these pages the person may open, as every link to a page asks it. */
+  openPages: (
+    principal: Principal,
+    paths: readonly string[],
+  ) => Promise<ReadonlySet<string>>;
   logger: Logger;
 }) {
   const { pool, access } = deps;
   const tools = new Map(access.tools.map((tool) => [tool.name, tool]));
-  const titles = new Map(
-    deps.pages.pages.map(({ path, title }) => [`page:${path}`, title]),
+  const pages = new Map(
+    deps.pages.pages.map((page) => [`page:${page.path}`, page]),
   );
   const mayChoose = ({ kind, scopes }: Connection) =>
     kind === "oauth_client" && scopes.includes(APPS_USE_SCOPE);
+
+  /** What is shown beside a connection must not keep a person from ending it. */
+  const orNothing = async <T>(what: string, work: Promise<T>) =>
+    work.catch((cause: unknown) => {
+      deps.logger.error(`${what} not read`, describeError(cause));
+      return undefined;
+    });
 
   /** What is stored for these connections, by the connection's id. */
   async function stored(connections: readonly Connection[]) {
@@ -79,20 +102,34 @@ export function createAssistantConnections(deps: {
     return Map.groupBy(rows, ({ id }) => id);
   }
 
+  const usedTool = ({ action }: Row) => action === "use_assistant_tool";
+  const toolOf = ({ resource_id }: Row) => tools.get(resource_id);
+
   async function did(
     principal: Principal,
     connections: readonly Connection[],
   ): Promise<Map<string, Did[]>> {
     const { rows } = await pool.query<Row>(
-      `select e.client_id,e.request_id,e.at,e.action,e.resource_id,e.dataset,e.metrics,e.decision,e.status
+      // A name that is no tool of the project is nothing it did, and what the person or
+      // the file refused is nothing to tell. Neither takes the place of what it did do.
+      `select e.client_id,e.request_id,e.at,e.action,e.resource_kind,e.resource_id,e.dataset,e.metrics,e.decision,e.status
         from unnest($2::text[]) as client(id) cross join lateral (
           select * from audit_event a
            where a.principal_id=$1 and a.client_id=client.id and a.via='mcp'
-             and a.action in ('use_assistant_tool','export','query')
-             and (a.action='export' or a.status is distinct from 'decided')
+             and (a.action='export'
+               or a.action='query' and a.status is distinct from 'decided'
+               or a.action='use_assistant_tool' and a.resource_id=any($4::text[])
+                 and coalesce(a."after"#>>'{assistant_tool,refused_by}','') not in ('person','file')
+               or a.resource_kind='personal_alert' and a.action in ('create','remove')
+               or a.resource_kind='question' and a.action='create')
            order by a.id desc limit $3) e
         order by e.id desc`,
-      [principal.id, connections.map(({ client }) => client.id), READ],
+      [
+        principal.id,
+        connections.map(({ client }) => client.id),
+        READ,
+        [...tools.keys()],
+      ],
     );
     const asked = new Map<string, Row>();
     for (const row of rows) {
@@ -104,47 +141,82 @@ export function createAssistantConnections(deps: {
       )
         asked.set(key, row);
     }
-    // A name that is no tool of the project is nothing it did.
-    const known = [...asked.values()].filter(
-      ({ action, resource_id }) =>
-        action !== "use_assistant_tool" || tools.has(resource_id),
-    );
     const last = new Map<string, Row[]>();
-    for (const row of known) {
+    for (const row of asked.values()) {
       const held = last.get(row.client_id) ?? [];
       if (held.length < SHOWN) last.set(row.client_id, [...held, row]);
     }
+    const shown = [...last.values()].flat();
     const metrics = [
       ...new Set(
-        [...last.values()]
-          .flat()
-          .flatMap(({ dataset, metrics }) =>
-            dataset === null
-              ? []
-              : (metrics ?? []).map((metric) => `${dataset}.${metric}`),
-          ),
+        shown.flatMap(({ dataset, metrics }) =>
+          dataset === null
+            ? []
+            : (metrics ?? []).map((metric) => `${dataset}.${metric}`),
+        ),
       ),
     ].sort();
-    // As this person reads them today: one they may no longer see is not named.
-    const words =
+    const called = [...new Set(shown.filter(usedTool).map(toolOf))].filter(
+      (tool) => tool !== undefined,
+    );
+    const paths = [
+      ...new Set(
+        shown.flatMap((row) => {
+          const page = row.action === "export" && pages.get(row.resource_id);
+          return page ? [page.path] : [];
+        }),
+      ),
+    ];
+    // As this person may use them today. What cannot be answered is not named.
+    const [words, theirs, open] = await Promise.all([
       metrics.length === 0
-        ? {}
-        : await deps.catalog
-            .forPrincipal(principal)
-            .drawnMetrics(principal, metrics);
+        ? undefined
+        : orNothing(
+            "metrics that assistants read",
+            deps.catalog
+              .forPrincipal(principal)
+              .drawnMetrics(principal, metrics),
+          ),
+      called.length === 0
+        ? []
+        : orNothing(
+            "rights to what assistants used",
+            access.verdicts(principal, called),
+          ),
+      paths.length === 0
+        ? new Set<string>()
+        : orNothing(
+            "pages that assistants read",
+            deps.openPages(principal, paths),
+          ),
+    ]);
+    const may = new Set(
+      called.filter((_, index) => {
+        const said = theirs?.[index];
+        return said !== undefined && said !== "person";
+      }),
+    );
     const told = (row: Row): Pick<Did, "what" | "where"> => {
-      const tool = tools.get(row.resource_id);
-      if (row.action === "use_assistant_tool" && tool !== undefined)
-        return { what: tool.label, where: tool.about };
+      if (usedTool(row)) {
+        const tool = toolOf(row);
+        return tool !== undefined && may.has(tool)
+          ? { what: tool.label, where: tool.about }
+          : { what: "Used an app", where: null };
+      }
       if (row.action === "export") {
-        const title = titles.get(row.resource_id);
+        const page = pages.get(row.resource_id);
         return {
-          what: title === undefined ? "Read a page" : `Read the page ${title}`,
+          what:
+            page !== undefined && open?.has(page.path) === true
+              ? `Read the page ${page.title}`
+              : "Read a page",
           where: null,
         };
       }
+      const made = MADE[`${row.resource_kind} ${row.action}`];
+      if (made !== undefined) return { what: made, where: null };
       const names: string[] = (row.metrics ?? []).flatMap((metric) => {
-        const said = words[`${row.dataset ?? ""}.${metric}`];
+        const said = words?.[`${row.dataset ?? ""}.${metric}`];
         return said?.label === undefined || said.label === null
           ? []
           : [said.label];
@@ -170,13 +242,6 @@ export function createAssistantConnections(deps: {
       ]),
     );
   }
-
-  /** What is shown beside a connection must not keep a person from ending it. */
-  const orNothing = async <T>(what: string, work: Promise<T>) =>
-    work.catch((cause: unknown) => {
-      deps.logger.error(`${what} not read`, describeError(cause));
-      return undefined;
-    });
 
   return {
     /** The person's own connections, with what each may do and what it did last. */

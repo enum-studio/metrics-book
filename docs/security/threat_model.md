@@ -16666,8 +16666,13 @@ connector causes a call to an outside service, and reads what an app's page read
   backup.
 - **A forged form.** The consent page's answer is checked again against the person, the files and
   the ceiling. One app or level that is not offered, or given twice, refuses the whole of it. The
-  provider's signed query stays the proof of who asks. The choices are stored after the provider
-  took the consent and before the client has its code; where they cannot be, it gets none.
+  provider's signed query stays the proof of who asks.
+- **A connection stands that the person was told does not.** The provider stores its consent apart
+  from the choices, and a client with a consent gets a code with no page. So what an answer takes
+  away is stored before the provider is asked: where that fails, nothing was approved and nothing
+  wider stands. Where the choices cannot be stored after it, the whole grant is ended: consent,
+  tokens, codes, and a revocation. Where that fails as well, the page says that it may be connected
+  and names Settings, My connected apps. No code goes out with either page.
 - **A tool shows more than its call allows, or a person learns what exists.** The list and the call
   ask one function: the person, the file, the ceiling, the choice (`services/assistant-calls.ts`).
   A tool that is withheld and a name that is none get the same words, and each costs one tool's
@@ -16678,14 +16683,21 @@ connector causes a call to an outside service, and reads what an app's page read
   review.
 - **An assistant puts what it read into what it sends.** An action that reads may send typed fields
   to a service the project declared. `mb check` warns of it (`assistants.sends_out`), and the
-  person switches that service on by itself. It is the most that a deceived assistant can do here:
+  person switches that service on by itself, with a line under its name that says so on the consent
+  page and in Settings. It is the most that a deceived assistant can do here:
   a value the person may see, to a host the project chose. A column that must not leave carries a
   tag the ceiling withholds.
 - **What an assistant did is told to others, or in its own words.** My connected apps reads the last
   three things from `audit_event` for the person who asks and no other
   (`services/assistant-connections.ts`), and words them from the project's files: a name an
-  assistant made up is no line. Whoever manages access sees the levels, not the lines. A client's
-  own name is plain text, with "Name not checked" where no host vouches for it.
+  assistant made up is no line, and takes no line's place. An alert or a question is a line without
+  its metric or its text. Whoever manages access sees the levels, not the lines. A client's own
+  name is plain text, with "Name not checked" where no host vouches for it.
+- **A person learns from those lines what is withheld from them.** An assistant can call a tool by a
+  name it guessed. A call that the person's rights or the file refused is no line. A tool is named
+  if the person may use it now, and a page if they may open it now, by the checks that the tool and
+  the page themselves ask. Otherwise, and where nobody can say, the line is "Used an app" or "Read a
+  page".
 - **An administrator reads what others' assistants get.** `GET /admin/assistants` and
   `GET /admin/people/{id}/assistants` need a person with `read_access`, are counted and audited, and
   name no row, value or call. They ask what a list asks (`services/assistant-rights.ts`).
@@ -16694,7 +16706,9 @@ connector causes a call to an outside service, and reads what an app's page read
   press or read counts against. A list holds at most `MB_ASSISTANT_TOOLS`.
 
 What is left. A client that a person allowed the same scopes before is not asked again, and keeps
-its choices: they are in view under Settings. A send that waits in the queue is asked again only
+its choices: they are in view under Settings. An api that stops after the provider took a consent and
+before the choices are stored leaves that consent, with no level the person had not chosen both
+before and now. A send that waits in the queue is asked again only
 where its action already is; the choice is asked again before its answer is given, not before it
 leaves. That is seconds. The words of `tools_left_out` tell an assistant the names of apps its
 person switched on for it, and no others.

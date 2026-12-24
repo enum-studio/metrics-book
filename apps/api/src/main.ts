@@ -1050,6 +1050,7 @@ const assistantConnections = createAssistantConnections({
   choices: assistantChoices,
   catalog: catalogService,
   pages,
+  openPages: openPages(authorizer, pages),
   logger,
 });
 // An app's own page and its server read by it, and so do a person's assistants.
