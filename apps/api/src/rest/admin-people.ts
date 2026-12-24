@@ -397,7 +397,7 @@ export function accessManagementRoutes(
       },
       {
         response: pausesResult,
-        description: `${description} Every app and connection of the project's files, with who paused it, when and why, or null. waiting counts the sends still pending that a pause ends as not sent: for a connection its own and those of every handler action that may call it, and 0 for an app. A connection also says the host its file points at and the labels of the actions that go through it.`,
+        description: `${description} Every app and connection of the project's files, with who paused it, when and why, or null. An app also says its owner and what people can do there: each permission of its file with the roles that the policies give it to now, each with how many people hold the role, or null where only some of them have the permission or there were too many to ask about each. can_change says whether the policies let you pause and resume. waiting counts the sends still pending that a pause ends as not sent: for a connection its own and those of every handler action that may call it, and 0 for an app. A connection also says the host its file points at and the labels of the actions that go through it.`,
       },
     ),
   );

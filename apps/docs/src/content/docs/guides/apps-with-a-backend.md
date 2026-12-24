@@ -20,7 +20,7 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Opening the pages under `links`, for a person who may see them | |
 | [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`) | |
 | [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`) | |
-| Pausing the app for everyone at once, without a deployment: `mb access pause app purchasing` | |
+| Pausing the app for everyone at once, without a deployment: **Apps** in Access, or `mb access pause app purchasing` | |
 
 `mb apps show` marks the second column.
 

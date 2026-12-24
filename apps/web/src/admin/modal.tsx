@@ -13,6 +13,7 @@ export function Modal({
   disabled = false,
   destructive = false,
   error = null,
+  cancel,
   aside,
   onSubmit,
   onClose,
@@ -25,6 +26,12 @@ export function Modal({
   disabled?: boolean;
   destructive?: boolean;
   error?: Error | null;
+  /**
+   * What leaving things as they are is called, for a question about something
+   * that runs. The question then comes from below on a phone, and its two answers
+   * stand at the end of the foot, the one that does it last.
+   */
+  cancel?: string;
   /** An action apart from the form's own, at the far end of the foot. */
   aside?: ReactNode;
   onSubmit?: (data: FormData) => void;
@@ -42,12 +49,27 @@ export function Modal({
       focusKey={title}
       opener={null}
       dialog
+      below={cancel !== undefined}
       onClose={onClose}
       footer={
         submit === undefined ? (
           <button type="button" className={PRIMARY} onClick={onClose}>
             Done
           </button>
+        ) : cancel !== undefined ? (
+          <div className="flex w-full min-w-0 flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button type="button" className={BUTTON} onClick={onClose}>
+              {cancel}
+            </button>
+            <button
+              type="submit"
+              form={id}
+              className={`${PRIMARY} min-w-0`}
+              disabled={pending || disabled}
+            >
+              <span className="truncate">{submit}</span>
+            </button>
+          </div>
         ) : (
           <>
             <button

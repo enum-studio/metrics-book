@@ -167,6 +167,11 @@
         "count": {
           "$ref": "#/$defs/any_count"
         },
+        "note": {
+          "description": "A word to know before it is opened, drawn at the end of the row, such as Paused.",
+          "type": "string",
+          "minLength": 1
+        },
         "entries": {
           "type": "array",
           "items": {

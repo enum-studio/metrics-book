@@ -235,7 +235,8 @@ top_example: |
       } else if (entry.href) {
         const link = document.createElement("span");
         link.dataset.mbEntry = entry.id;
-        link.textContent = entry.count ? `${entry.label}: ${counted(entry.count)}` : entry.label;
+        const more = entry.note ?? (entry.count && counted(entry.count));
+        link.textContent = more ? `${entry.label}: ${more}` : entry.label;
         add(link);
       }
       if (entry.open) walk(entry.entries ?? []);
@@ -265,7 +266,7 @@ example: |
     const made = element("span", "mb-type-ui");
     if (entry.href) made.setAttribute("data-mb-entry", entry.id);
     if (entry.icon) made.append(mb.icon(entry.icon));
-    if (!nav.compact) made.append(` ${entry.label} ${counted(entry.count)}`);
+    if (!nav.compact) made.append(` ${entry.label} ${entry.note ?? counted(entry.count)}`);
     else made.setAttribute("aria-label", entry.label);
     return [made, ...(entry.entries ?? []).flatMap((each) => row(nav, each))];
   }
