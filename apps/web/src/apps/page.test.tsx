@@ -1118,7 +1118,7 @@ it("lets the person continue a send in our panel, and tells the app nothing of i
   await change(() => {
     confirm()?.click();
   });
-  const said = () => document.querySelector("dialog")?.textContent;
+  const said = () => dialog()?.textContent;
   await shows(() => {
     expect(said()).toContain("Only part of it was done");
   });
