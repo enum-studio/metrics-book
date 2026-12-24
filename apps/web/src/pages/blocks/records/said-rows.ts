@@ -25,7 +25,7 @@ function saidChoice(
 }
 
 /** One value of a field, as text on one side of a row. */
-function saidValue(
+export function saidValue(
   value: unknown,
   field: Field | undefined,
   unit: string | null | undefined,

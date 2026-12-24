@@ -61,6 +61,7 @@ export const SPA_PATHS: readonly string[] = [
   "/catalog/*",
   "/search",
   "/inbox",
+  "/requests/*",
   "/goals",
   "/saved",
   "/questions/*",
@@ -80,6 +81,8 @@ export const SPA_SECTION_OF: Readonly<Record<string, Section>> = {
   "/catalog/*": "catalog",
   "/search": "search",
   "/inbox": "inbox",
+  // What an assistant asks the person for, which waits in the inbox.
+  "/requests/*": "inbox",
   // What the actions on the pages sent.
   "/sent": "pages",
   "/goals": "goals",

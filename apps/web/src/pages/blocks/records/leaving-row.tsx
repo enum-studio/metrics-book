@@ -22,7 +22,7 @@ import { ResultRows } from "../table/action-send";
 import { ALSO_SENT, inWords } from "./leaving-words";
 
 /** A decimal by its digits: no figure of it is rounded, as the service gets it. */
-function exact(value: string) {
+export function exact(value: string) {
   const [, sign = "", whole = "", fraction = ""] =
     /^([+-]?)(\d+)(?:\.(\d*))?$/u.exec(value) ?? [];
   if (whole === "") return value;
@@ -62,7 +62,8 @@ export const Said = ({ text }: { text: string }) => (
 
 type Column = LeavingRow["columns"][number];
 
-function shown({ value, type, format }: Column): ReactNode {
+/** One value of a row, as the service gets it. */
+export function shown({ value, type, format }: Column): ReactNode {
   if (value === null) return <NoValue />;
   // The service gets an empty text here, and nothing for the dash above.
   if (value === "") return "(empty)";

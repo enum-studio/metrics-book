@@ -618,7 +618,9 @@ export function navObject(given: NavInput): NavObject {
       label: WORDS.alerts,
       icon: "bell",
       href: "/inbox",
-      ...(input.path === "/inbox" && { current: "page" }),
+      ...((input.path === "/inbox" || input.path.startsWith("/requests/")) && {
+        current: "page",
+      }),
       ...counted(given.counts, "alerts"),
     });
   const guide = guideForScreen(sections, input.path, addresses);

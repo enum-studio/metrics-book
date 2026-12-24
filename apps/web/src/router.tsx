@@ -468,6 +468,11 @@ const notreeScreens = [
   }),
   createRoute({
     getParentRoute: () => notreeRoute,
+    path: "requests/$id",
+    component: lazyRouteComponent(() => import("./requests/page")),
+  }),
+  createRoute({
+    getParentRoute: () => notreeRoute,
     path: "sent",
     validateSearch: sentSearch,
     component: lazyRouteComponent(() => import("./sent/page")),

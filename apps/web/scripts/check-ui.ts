@@ -82,6 +82,7 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "/catalog/terms/$name": "/catalog/terms/attribution",
   "/catalog/policy-tags/$name": "/catalog/policy-tags/pii",
   "/questions/$id": "/questions/00000000-0000-4000-8000-000000000000",
+  "/requests/$id": "/requests/00000000-0000-4000-8000-000000000000",
   "/search": "/search?q=net%20sales",
   "/reports/$": "/reports/fixtures/ecommerce/executive/flash.html",
   "/pages/$": "/pages/operations/orders",

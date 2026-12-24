@@ -31,6 +31,7 @@ export const SPEC_ROUTES: readonly string[] = [
   "/catalog/policy-tags/$name",
   "/search",
   "/inbox",
+  "/requests/$id",
   "/sent",
   "/questions",
   "/questions/$id",
@@ -77,6 +78,13 @@ export const CANNOT_LOAD: Readonly<
     }
   >
 > = {
+  "/requests/$id": {
+    path: "/api/v1/requests/00000000-0000-4000-8000-000000000000",
+    status: 404,
+    reason:
+      "no assistant asks for anything in the seeded project, so the sample id is one nobody has",
+    allowErrorState: true,
+  },
   "/questions/$id": {
     path: "/api/v1/questions/00000000-0000-4000-8000-000000000000",
     status: 404,

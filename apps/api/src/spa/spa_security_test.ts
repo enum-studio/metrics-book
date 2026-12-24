@@ -125,6 +125,7 @@ const SCREENS = [
   "/catalog/terms/attribution",
   "/search?q=net%20sales",
   "/inbox",
+  "/requests/0a1b2c3d-0000-4000-8000-000000000003",
   "/sent?show=everyone",
   "/goals",
   "/saved",
