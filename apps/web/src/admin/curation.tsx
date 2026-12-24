@@ -511,8 +511,8 @@ export default function Curation() {
           table("Teams", declared)
         ) : (
           <EmptyState title="No teams yet">
-            This project declares its teams in shell.yml, as teams: on a group
-            of pages.
+            Teams are declared with the project's pages, on a group of them, as
+            a change in git.
           </EmptyState>
         )}
         {editors.isPending && <Loading what="alert editors" />}
