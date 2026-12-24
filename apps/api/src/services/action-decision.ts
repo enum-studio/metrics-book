@@ -71,7 +71,14 @@ import { recordDatasets } from "./records.js";
 import { notFound } from "./service-error.js";
 
 /** A press as the api meets it: the reads for it are audited under its request. */
-export type Request = Press & { requestId: string };
+export type Request = Press & {
+  requestId: string;
+  /**
+   * The send has left once and waited. Its choices were held to their answer then,
+   * and that answer is kept a day, which a wait may outlast.
+   */
+  left?: boolean;
+};
 /** What names the metric or the record, before the body is read as a whole. */
 type Target = { record_id?: string; metric?: string };
 
@@ -339,10 +346,11 @@ export function createActionDecision({
    * read, or null. Where they have none it is refused alike. It holds no value.
    */
   async function unfetched(
-    { principal, requestId, action }: Request,
+    { principal, requestId, action, left }: Request,
     fields: Readonly<Record<string, unknown>>,
     entityKey: string | null,
   ): Promise<ServiceError | null> {
+    if (left === true) return null;
     for (const field of action.fields) {
       const value = fields[field.name];
       const from = field.options_from;

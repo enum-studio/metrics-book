@@ -1,6 +1,7 @@
 import json
 import sys
 from dataclasses import replace
+from difflib import get_close_matches
 from enum import StrEnum
 from pathlib import Path
 from time import monotonic, sleep
@@ -9,6 +10,7 @@ from uuid import uuid4
 
 import typer
 
+from metrics_book.action_choices import check_choices, fetch, sources
 from metrics_book.commands import project_unusable
 from metrics_book.commands.access import answer
 from metrics_book.output import codes
@@ -761,8 +763,12 @@ def run(
             payload["confirm"] = confirm
         if confirm_row is not None:
             payload["row_digest"] = confirm_row
+    client = remote_client(url)
+    # A repeat answers with the first send, so it asks for no choices again.
+    if press_id is None and fields and local_choices(name):
+        check_choices(client, name, fields, entity_key)
     try:
-        reply = remote_client(url).call(
+        reply = client.call(
             "run_action",
             path_parameters={"name": name},
             parameters={"dry_run": str(dry_run).lower()},
@@ -801,6 +807,63 @@ def answer_the_press(
             text=f"{told}\n{row_to_confirm(row, key)}",
         )
     answer(command, result, json_output)
+
+
+def local_choices(name: str) -> bool:
+    """Whether the project here says that a field of the action takes options_from.
+    Outside a project the api alone checks the value."""
+    try:
+        return bool(sources(name))
+    except ProjectError:
+        return False
+
+
+@app.command("options")
+@refusing(
+    "actions options",
+    (
+        codes.PROJECT_UNUSABLE,
+        codes.FILESYSTEM,
+        codes.USAGE,
+        *codes.REMOTE_CODES,
+        *codes.ACTIONS_CODES,
+    ),
+)
+def options(
+    name: str,
+    field: str,
+    entity_key: Annotated[
+        str | None,
+        typer.Option(help="The row's key, where the read starts from a row."),
+    ] = None,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Print the choices of a field with options_from.
+
+    It runs the field's read action with your own sign-in, as `mb actions run`
+    does: its roles, limits, pauses and audit are the read's own. Agents run it
+    against a production project only when a person tells them to.
+
+    Example: mb actions options add_member list --json
+    """
+    try:
+        found = sources(name)
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    if field not in found:
+        near = get_close_matches(field, found, n=1, cutoff=0)
+        raise refuse(
+            codes.USAGE,
+            "This field takes no choices from a read.",
+            field="field",
+            suggestion=(
+                f"Use {near[0]}." if near else "Name a field with options_from."
+            ),
+            exit_code=2,
+        )
+    choices = fetch(remote_client(url), found[field], entity_key)
+    answer("actions options", Result(details={"options": choices}), json_output)
 
 
 @app.command("continue")
