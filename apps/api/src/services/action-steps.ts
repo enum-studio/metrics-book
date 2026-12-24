@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** What a send that has not ended reads. */
+export const UNDER_WAY: readonly string[] = ["pending", "sending", "waiting"];
+
 /** The columns of `action_send` with what a send keeps of the steps its action's file named as it was queued. */
 export type KeptSteps = {
   /** Their words, or null where the file named none. */
@@ -44,7 +47,7 @@ export function toldSteps(
   { status, effect }: { status: string; effect: string | null },
 ): z.infer<z.ZodObject<typeof sendSteps>> {
   if (step_names === null || step_counts === null) return {};
-  const running = status === "pending" || status === "sending";
+  const running = UNDER_WAY.includes(status);
   const last = status === "done" ? step_now : step_before;
   return {
     steps: step_names.flatMap((name, index) => {

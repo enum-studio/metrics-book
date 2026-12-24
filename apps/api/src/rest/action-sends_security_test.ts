@@ -1042,6 +1042,25 @@ it("tells the page of an app nothing of the steps", async () => {
   }
 });
 
+it("tells the page of an app that a send that waits is on its way, and no more", async () => {
+  const cookie = await sender();
+  const id = await launch(cookie, 1, 2);
+  await consumer.query(
+    `select public.action_send_wait($1,60,600,3,'{"job":"kept-between-runs"}',1,5,true,$2::jsonb)`,
+    [id, JSON.stringify({ status: "waiting", calls: [] })],
+  );
+  expect(await status(cookie, id)).toMatchObject({
+    status: "waiting",
+    waits: 1,
+    wakes_at: expect.any(String) as string,
+  });
+  const told = await forApp(cookie, id, "desk");
+  expect(told).toMatchObject({ send_id: id, status: "sending", effect: null });
+  expect(told).not.toHaveProperty("waits");
+  expect(told).not.toHaveProperty("wakes_at");
+  expect(JSON.stringify(told)).not.toContain("kept-between-runs");
+});
+
 it("says nothing of steps for an action whose file names none", async () => {
   const cookie = await sender();
   const id = await sent(cookie, "send_task", task());

@@ -1,7 +1,7 @@
 """A handler that waits is woken once, under a new release, with what it left.
 
 As in handler_lane_security_test.py the handler runs in its real process and the send is
-a real row. What the api asks before it gives a release: action-waits_security_test.ts.
+a real row. What the api asks before a release: action-release_security_test.ts.
 """
 
 import json

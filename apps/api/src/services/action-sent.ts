@@ -366,7 +366,8 @@ export function createSentList({
     const after = cursor === undefined ? null : place(cursor);
     const { rows: found } = await pool.query<Row>(
       `select l.*,k.* from public.action_send_list($1,$2,$3,$4,$5,$6) l
-         cross join lateral (select s.row_not_in_data,s.step_names,s.step_counts,s.step_now,s.step_before
+         cross join lateral (select s.row_not_in_data,s.step_names,s.step_counts,s.step_now,s.step_before,
+             s.waits,s.wakes_at,s.wrote,s.paused_name
            from public.action_send s where s.id=l.id) k
          order by l.requested_at desc,l.id desc`,
       [
@@ -414,6 +415,7 @@ export function createSentList({
         const status = sendStatus(row, {
           ...sendDid(judged, row.run, connections),
           unnamed: typeof action === "string",
+          own: row.own,
         });
         return sentLine.parse({
           ...status,

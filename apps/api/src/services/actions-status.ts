@@ -253,14 +253,17 @@ export function createActionStatus({
         const action = asked && (await visible(principal, scope));
         if (asked && action) {
           const { rows } = await pool.query<Row>(
-            "select id,status,reason,effect,requested_at,started_at,finished_at,requested_by,requested_by_kind,step_names,step_counts,step_now,step_before from public.action_send where id=$1",
+            "select id,status,reason,effect,requested_at,started_at,finished_at,requested_by,requested_by_kind,step_names,step_counts,step_now,step_before,waits,wakes_at,wrote,paused_name from public.action_send where id=$1",
             [id],
           );
           row = rows[0];
           does = action.does;
           const record = row && (await recorded(requestId, row));
           if (row !== undefined)
-            did = sendDid(action, record?.run, connections);
+            did = {
+              ...sendDid(action, record?.run, connections),
+              own: scope.own,
+            };
           // A result that cannot be decided is left out; the outcome is not.
           if (row !== undefined)
             answered = await kept(
@@ -335,11 +338,20 @@ export function createActionStatus({
     if (row === undefined && failed !== undefined) throw unavailable(failed);
     if (row === undefined || did === undefined)
       throw notFound("action_not_found");
-    const status = sendStatus(row, did);
+    // To the page of an app a send that waits is still on its way.
+    const { waits, ...status } = sendStatus(
+      app !== undefined && row.status === "waiting"
+        ? { ...row, status: "sending" }
+        : row,
+      did,
+    );
     return {
       ...withKept(status, answered),
       // The page of an app learns how it ended, and nothing of the way there.
-      ...(app === undefined && toldSteps(row, status)),
+      ...(app === undefined && {
+        ...(waits !== undefined && { waits }),
+        ...toldSteps(row, status),
+      }),
       // Said only of a send that did all of it: any other gave no result.
       ...(answer !== undefined &&
         status.status === "done" &&

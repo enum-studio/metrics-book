@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
-import { sendSteps } from "./action-steps.js";
+import { sendSteps, UNDER_WAY } from "./action-steps.js";
 import { againWords, partWords, serviceName } from "./action-words.js";
 import { ServiceError } from "./service-error.js";
 
@@ -139,6 +139,7 @@ const REASONS = [
   "token_changes",
   "handler_failed",
   "paused",
+  "wait_over",
 ] as const;
 type Reason = (typeof REASONS)[number];
 
@@ -164,10 +165,52 @@ const ADVICE: Record<Reason, string> = {
     "The service gives a new refresh token at each use, which a connection cannot keep yet.",
   handler_failed: "The action's code failed. Nothing was changed.",
   paused: "Nothing was sent: an app or a connection it uses was paused first.",
+  wait_over: "It was not ready in the time the action gives it.",
 };
 
+/** A handler's send that waited: what the database keeps of that, for its words. */
+type Waited = {
+  /** How often its handler has asked to be run again. */
+  waits: number;
+  wakes_at: Date | null;
+  /** A run before the last wait may have changed something. */
+  wrote: boolean;
+  /** The app or connection whose pause ended it. */
+  paused_name: string | null;
+};
+
+/**
+ * Why a send that waited came to no end of its own. What it did stands beside it, so
+ * this never says that nothing was sent.
+ */
+function whyStopped(
+  reason: Reason | null,
+  { waits = 0, paused_name: paused = null }: Partial<Waited>,
+  { run, connections = [], own = false, unnamed = false }: Did,
+): string | undefined {
+  const over = z.object({ cause: z.literal("wait_over") });
+  if (reason === "wait_over" || over.safeParse(run).success)
+    return ADVICE.wait_over;
+  if (waits === 0) return undefined;
+  switch (reason) {
+    case "connection_changed":
+      return "The action changed while it waited.";
+    case "access_changed":
+      return own
+        ? "You no longer have access."
+        : "Whoever sent it no longer has access.";
+    case "paused":
+      return paused === null || unnamed
+        ? "An app or a connection it uses was paused."
+        : `${serviceName(connections, paused)} was paused.`;
+    default:
+      return undefined;
+  }
+}
+
 export const sendRun = z.object({
-  status: z.enum(["done", "failed", "unknown"]),
+  /** `waiting`: its last word was to be run again later, and no later run told of itself. */
+  status: z.enum(["done", "failed", "unknown", "waiting"]),
   cause: z.string().nullable(),
   /** The handler's own sentence for the person. */
   message: z.string().nullable(),
@@ -252,6 +295,8 @@ type Did = {
   connection?: string | undefined;
   /** The advice names no service: for someone who may no longer run the action. */
   unnamed?: boolean;
+  /** The caller sent it, so a sentence about the sender is about them. */
+  own?: boolean;
 };
 
 /**
@@ -309,7 +354,7 @@ export function sendEffect(
   reason: Reason | null,
   { single, reads, run }: Did,
 ): Effect | null {
-  if (status === "pending" || status === "sending") return null;
+  if (UNDER_WAY.includes(status)) return null;
   if (status === "done" && single) return "all";
   const record = recordedCalls.safeParse(run);
   if (!record.success) {
@@ -402,7 +447,15 @@ function sendAdvice(
   connections: Connections,
   only: string | undefined,
   unnamed: boolean,
+  stopped: string | undefined,
 ): string | null {
+  if (stopped !== undefined)
+    return [
+      stopped,
+      ...(effect === "part" || effect === "unknown"
+        ? [sendAdvice(null, effect, run, connections, only, unnamed, undefined)]
+        : []),
+    ].join(" ");
   if (effect === "part" || effect === "unknown")
     return unnamed
       ? checkAdvice(effect, undefined, [], undefined)
@@ -410,16 +463,16 @@ function sendAdvice(
   if (reason === null) return null;
   const record = recordedCalls.safeParse(run);
   const calls = record.success ? record.data.calls : undefined;
-  const stopped = "It stopped before anything was changed.";
+  const early = "It stopped before anything was changed.";
   switch (reason) {
     case "destination_refused":
       if (calls === undefined) return "It was refused. Nothing was changed.";
       // An address the sender refused, or a handler that stopped by itself.
-      return calls.some(wasRefused) ? ADVICE.destination_refused : stopped;
+      return calls.some(wasRefused) ? ADVICE.destination_refused : early;
     case "destination_unavailable":
       // The time ran out between two calls, or before the first.
       return calls !== undefined && calls.at(-1)?.status !== null
-        ? stopped
+        ? early
         : ADVICE.destination_unavailable;
     default:
       return ADVICE[reason];
@@ -428,8 +481,22 @@ function sendAdvice(
 
 export const sendAnswer = z.object({
   send_id: z.string(),
-  /** `unknown`: it may have gone through, so it is not to be done again blindly. */
-  status: z.enum(["pending", "sending", "done", "failed", "unknown"]),
+  /**
+   * `unknown`: it may have gone through, so it is not to be done again blindly.
+   * `waiting`: its handler looks again at `wakes_at`, and it goes on by itself.
+   */
+  status: z.enum([
+    "pending",
+    "sending",
+    "waiting",
+    "done",
+    "failed",
+    "unknown",
+  ]),
+  /** When its handler is run again. Beside `waiting` alone. */
+  wakes_at: z.string().optional(),
+  /** How often its handler has asked to be run again, once it has. */
+  waits: z.number().int().min(1).optional(),
   /**
    * What it did at the service: `none` nothing, `part` some of it, `all` all of it,
    * `unknown` nobody can tell. Null before it ended, and for a handler's done run
@@ -509,15 +576,21 @@ export function sendStatus(
     requested_at: Date;
     started_at: Date | null;
     finished_at: Date | null;
-  },
+  } & Partial<Waited>,
   did: Did,
 ): SendAnswer {
   const reason = z.enum(REASONS).nullable().parse(row.reason);
   const status = sendAnswer.shape.status.parse(
-    row.status === "failed" && reason === "sender_failed"
+    row.status === "failed" &&
+      (reason === "sender_failed" || row.wrote === true)
       ? "unknown"
       : row.status,
   );
+  // A sender that was lost after a wake left the record of the runs before. Its own
+  // calls are in none, so no service is said to have it or not.
+  const lost =
+    reason === "sender_failed" &&
+    z.object({ status: z.literal("waiting") }).safeParse(did.run).success;
   const effect =
     z.enum(EFFECTS).nullish().parse(row.effect) ??
     sendEffect(status, reason, did);
@@ -529,11 +602,15 @@ export function sendStatus(
     advice: sendAdvice(
       reason,
       effect,
-      did.run,
+      lost ? undefined : did.run,
       did.connections ?? [],
       did.connection,
       did.unnamed === true,
+      whyStopped(reason, row, did),
     ),
+    ...(status === "waiting" &&
+      row.wakes_at && { wakes_at: row.wakes_at.toISOString() }),
+    ...(row.waits !== undefined && row.waits > 0 && { waits: row.waits }),
     requested_at: row.requested_at.toISOString(),
     started_at: row.started_at?.toISOString() ?? null,
     finished_at: row.finished_at?.toISOString() ?? null,

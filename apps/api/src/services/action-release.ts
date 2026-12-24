@@ -40,6 +40,8 @@ type Wanted = {
   client_id: string | null;
   session_id: string | null;
   request_id: string;
+  /** Its handler has run before and waited, so what it kept is from that code. */
+  waited: boolean;
 };
 /** `unused`: decided, and the answer changed nothing, since it came too late. */
 export type ReleaseOutcome = "released" | "refused" | "unused" | "undecided";
@@ -57,7 +59,7 @@ export type ActionReleaseDeps = {
 };
 
 /**
- * Asks again before a send leaves (docs/decisions/connections.md, "Asked again
+ * Asks again before a send leaves, and each time a handler that waits is woken (docs/decisions/connections.md, "Asked again
  * before it is sent"). The sender names the sends it waits for, and the database
  * lets none of them go without the release given here. So an api that is down, or
  * that cannot decide, sends nothing: the grant runs out after ten minutes.
@@ -94,6 +96,8 @@ export function createActionReleases(deps: ActionReleaseDeps) {
 
   type Verdict = {
     reason?: string;
+    /** The action, or what it calls, is another one than the send is bound to. */
+    changed?: true;
     /** What it calls, where one of these is paused: it then ends as that. */
     paused?: readonly string[];
     dataset?: string;
@@ -112,7 +116,7 @@ export function createActionReleases(deps: ActionReleaseDeps) {
       (action.entity ?? null) !== send.action_entity ||
       (action.starts_from === "nothing") !== (send.entity_key === null)
     )
-      return { reason: "action_changed" };
+      return { reason: "action_changed", changed: true };
     const calls = actionConnections(action);
     if ((await pausedNames(pool, calls)).size > 0)
       return { reason: "paused", paused: calls };
@@ -136,11 +140,10 @@ export function createActionReleases(deps: ActionReleaseDeps) {
     const [dataset] = made.datasets;
     const about = dataset === undefined ? {} : { dataset };
     if (made.refused !== undefined)
-      return {
-        // Its fields passed when it was pressed, so it is the action that changed.
-        reason: made.by === "field" ? "action_changed" : made.reason,
-        ...about,
-      };
+      // Its fields passed when it was pressed, so it is the action that changed.
+      return made.by === "field"
+        ? { reason: "action_changed", changed: true, ...about }
+        : { reason: made.reason, ...about };
     // Asked after who they are and what is theirs, as at the press.
     if ((await decision.keyHeld(principal, action)) !== null)
       return { reason: "key_held", ...about };
@@ -168,7 +171,29 @@ export function createActionReleases(deps: ActionReleaseDeps) {
     const started = now();
     try {
       const principal = await requester(send);
-      const { reason, paused, ...about } = await ask(send, principal);
+      const {
+        reason,
+        paused,
+        changed = false,
+        ...about
+      } = await ask(send, principal);
+      const [status, answer, given] =
+        reason === undefined
+          ? (["released", "action_send_release", send.wanted] as const)
+          : paused !== undefined
+            ? // The database looks again, so a resume in between ends nothing.
+              (["paused", "action_send_pause", paused] as const)
+            : changed && send.waited
+              ? ([
+                  "connection_changed",
+                  "action_send_release_changed",
+                  send.wanted,
+                ] as const)
+              : ([
+                  "access_changed",
+                  "action_send_release_refuse",
+                  send.wanted,
+                ] as const);
       if (now() - started > DECISION_MS) throw new Error("decided too late");
       const event = {
         principal,
@@ -180,26 +205,16 @@ export function createActionReleases(deps: ActionReleaseDeps) {
       // On record before it has any effect, as a press is.
       await deps.audit.record({
         ...event,
-        status:
-          reason === undefined
-            ? "released"
-            : paused === undefined
-              ? "access_changed"
-              : "paused",
+        status,
         ...(reason !== undefined && { reason }),
         ...about,
       });
       // With the request it answers: the sender may have asked anew since.
       const { rows } = await pool
-        .query<{ held: boolean }>(
-          reason === undefined
-            ? "select public.action_send_release($1,$2) as held"
-            : paused === undefined
-              ? "select public.action_send_release_refuse($1,$2) as held"
-              : // The database looks again, so a resume in between ends nothing.
-                "select public.action_send_pause($1,$2) as held",
-          [send.id, paused ?? send.wanted],
-        )
+        .query<{ held: boolean }>(`select public.${answer}($1,$2) as held`, [
+          send.id,
+          given,
+        ])
         .catch(async (cause: unknown) => {
           // The row above says more than happened, so another says how it ended.
           await deps.audit.record({
@@ -236,7 +251,8 @@ export function createActionReleases(deps: ActionReleaseDeps) {
   /** Starts a decision for every send that waits; one that is slow holds up no other. */
   async function scan(): Promise<Promise<ReleaseOutcome>[]> {
     const { rows } = await pool.query<Wanted>(
-      "select * from public.action_send_release_wanted()",
+      `select w.*,s.waits>0 as waited from public.action_send_release_wanted() w
+         join public.action_send s on s.id=w.id`,
     );
     const waiting = new Set(rows.map((row) => row.id));
     for (const id of taken.keys()) if (!waiting.has(id)) taken.delete(id);
