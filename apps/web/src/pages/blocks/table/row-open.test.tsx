@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { afterEach, expect, it } from "vitest";
 import { pageQuery, shellQuery, type Shell } from "../../data";
 import { pageFilters } from "../../filters";

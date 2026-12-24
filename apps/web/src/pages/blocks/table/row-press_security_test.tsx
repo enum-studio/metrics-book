@@ -1,6 +1,6 @@
-// @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import type * as apiClient from "../../../api/client";
 import { pageQuery, shellQuery } from "../../data";
 import { pageFilters } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
@@ -10,6 +10,17 @@ import type { Action } from "../records/data";
 import { tableQuery } from "./data";
 import { ANSWER, APP, APPROVE, ENTITY, INPUTS } from "./row-press.fixture";
 
+// An address of its own, so a request is made and can be seen.
+vi.mock("../../../api/client", async (original) => {
+  const module = await original<typeof apiClient>();
+  return {
+    ...module,
+    api: module.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => fetch(request),
+    }),
+  };
+});
 vi.mock("../custom/bridge", async (original) => {
   const module = await original<typeof bridge>();
   return { ...module, blockPlugin: vi.fn(module.blockPlugin) };
@@ -27,7 +38,8 @@ const NOTIFY: Action = {
 const CUSTOM = {
   code: { text: "" },
   datasets: [],
-  actions: [NOTIFY.name, APPROVE.name],
+  // The last is one the page does not offer this person.
+  actions: [NOTIFY.name, APPROVE.name, "close_order"],
 };
 const DRAWN = {
   ...INPUTS,
@@ -38,6 +50,7 @@ const DRAWN = {
 afterEach(() => {
   close();
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "userActivation");
 });
 
 type Handler = (
@@ -61,6 +74,11 @@ const scripts = () =>
   );
 
 it("gives no block's script an action on an app's operation, which the table's row still offers", async () => {
+  // No press stands, so a name that passes the list stops at the next check.
+  Object.defineProperty(navigator, "userActivation", {
+    configurable: true,
+    value: { isActive: false },
+  });
   const sent: string[] = [];
   vi.stubGlobal("fetch", (request: Request) => {
     sent.push(request.method);
