@@ -7,6 +7,7 @@ import type { Authorizer } from "../access/authorize.js";
 import { readableFigures, wholeFigures } from "./page-figures.js";
 import { visibleSections } from "./pages.js";
 import { readerBlocks, searchBlocks } from "./search-blocks.js";
+import { createWordStems } from "./search-words.js";
 import { blockAt, blockKey } from "./space-blocks.js";
 
 // What a block says of itself names what it shows, so it reaches only a reader
@@ -14,6 +15,8 @@ import { blockAt, blockKey } from "./space-blocks.js";
 
 const db = new pg.Pool({ connectionString: roleUrl("api_rw") });
 afterAll(() => db.end());
+// One store for every reader here, as the service has.
+const shared = createWordStems();
 
 const margin = { dataset: "finance", metric: "margin" };
 const sales = { dataset: "sales", metric: "net_sales" };
@@ -59,6 +62,7 @@ const search = async (
   datasets: ReadonlySet<string>,
   query: string,
   limit = 10,
+  stems = shared,
 ) => {
   const { blocks } = await readerBlocks(
     { pool: db, authorizer: {} as never, catalog: {} as never },
@@ -69,7 +73,13 @@ const search = async (
     db,
     blocks,
     { nodes: NODES, text: (value) => value, valueNames: {} },
-    { query, limit, capped: false, rank: (position) => 1 / (60 + position) },
+    {
+      query,
+      limit,
+      capped: false,
+      rank: (position) => 1 / (60 + position),
+      stems,
+    },
   );
 };
 
@@ -94,6 +104,20 @@ describe("a block's words reach only a reader who sees it whole", () => {
     expect(
       (await search(PAGE, ALL, "hidden surcharge worth")).anchors[0]?.name,
     ).toBe("Secret margin");
+  });
+
+  it("answers each reader from a full store of words as from an empty one", async () => {
+    // Filled by the reader who sees everything, then read by one who does not.
+    for (const datasets of [ALL, SOME, ALL])
+      for (const query of QUERIES)
+        for (const limit of [1, 10])
+          expect(await search(PAGE, datasets, query, limit)).toEqual(
+            await search(PAGE, datasets, query, limit, createWordStems()),
+          );
+    expect((await search(PAGE, ALL, "surcharge", 1)).truncated).toBe(true);
+    expect(
+      JSON.stringify(await search(PAGE, SOME, "market surcharge")),
+    ).not.toMatch(/secret|surcharge/iu);
   });
 
   it("serves a trimmed block without its title and questions, found by neither", async () => {

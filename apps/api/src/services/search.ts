@@ -25,6 +25,7 @@ import {
 import { visibleDatasets, visiblePages } from "./visibility.js";
 import { mergeHits, searchPages } from "./search-pages.js";
 import { readerBlocks, searchBlocks, type SeenBlock } from "./search-blocks.js";
+import { createWordStems } from "./search-words.js";
 import { catalogGraph } from "./catalog-graph.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
 import { createNameSearch, namesFirst } from "./search-names.js";
@@ -258,6 +259,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
     pages === undefined || queries === undefined
       ? undefined
       : createNameSearch(pages, queries, limiter);
+  const stems = createWordStems();
 
   async function search(
     principal: Principal,
@@ -608,6 +610,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
             // Only a search for blocks alone may be all blocks.
             capped: input.kinds?.every((kind) => kind === "block") !== true,
             rank,
+            stems,
           },
         );
         const found = mergeHits(
