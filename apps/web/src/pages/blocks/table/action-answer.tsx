@@ -25,8 +25,8 @@ type Shape = NonNullable<Send["result_shape"]>[number];
 type Table = Extract<Shape, { type: "table" }>;
 type Masks = Parameters<typeof maskedValueTitle>[0];
 
-/** A term and what it holds, such as Sent and when. */
-export type ResultRow = readonly [string, ReactNode];
+/** A term and what it holds, such as Sent and when, with the term's exact name. */
+export type ResultRow = readonly [string, ReactNode, string?];
 
 /** What to say of an answer that is not shown. Only a lookup was asked anything. */
 export function notShown(
@@ -55,7 +55,7 @@ function webAddress(value: string) {
   return url?.protocol === "https:" || url?.protocol === "http:" ? url : null;
 }
 
-function written(value: unknown, type: string): ReactNode {
+export function written(value: unknown, type: string): ReactNode {
   if (value === null || value === undefined || value === "") return <NoValue />;
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number") return NUMBER.format(value);

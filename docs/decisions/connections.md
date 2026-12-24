@@ -510,6 +510,8 @@ answers before passing them on.
   is what stops that.
 - **This moves a boundary:** data from a destination now reaches the app
   database and the person, through the declared result only.
+- **So does `from_row`:** data from the warehouse reaches an outside service, one row at a time,
+  as the person sees it and has confirmed it.
 
 ## Testing an action
 
@@ -566,22 +568,105 @@ the pinned Cerbos with the project's policies and the core's api image with
 **Reconsider when** a project cannot run Docker where it checks, or the two starts take most of
 the 30 seconds that 50 actions may cost.
 
-## Later: the row's own columns
+## The row's own columns
 
-Wanted, not part of this. A handler gets the row's key and the typed fields, so
-it cannot build a shipment from an order's address unless the destination
-already has it. An action would declare `reads: [orders.shipping_address]`; the
-API would read those columns at the click through the person's own governed
-query, with their row rules and masking, and hand them to the handler with the
-rest of the input. It needs its own review: it sends warehouse data out of the
-stack.
+24 December 2026. If the person may change it, it is a field; if it must be what our data says, the api reads it. `from_row: [products.product_name]` gives the handler
+`action.row["products.product_name"]`.
+
+- **Its own word.** The first design said `reads`. `reads: true` on an operation already says that
+  a call changes nothing, and one word for two things is misread.
+- **Two reads, one answer.** The read before the press (`GET /api/v1/actions/{name}` with the row's
+  key, or a dry run) gives each value, when it was read and a digest. The press carries the
+  digest. The api reads the row again at the press and refuses where the digest differs, with the
+  values as they are now. So what was confirmed is what leaves, and nothing has to be kept
+  between the two. The digest covers the action, what its send is bound to, the key, and every
+  name and value. A press with no digest gets the same answer, so the caller always has the values
+  to show.
+- **The digest is keyed and stays with the send.** It is an HMAC under a key derived from
+  `AUTH_SECRET`, since it lands in shells and transcripts where a short value could be guessed
+  from a plain hash. The send keeps it after the values are deleted, so a repeated press with
+  another digest is refused as other values under one press are.
+- **A mask refuses.** For a policy a masked column is left out, and a rule about it says no. Here
+  nothing would say no: the handler would send an empty text or a hash as if it were the value.
+  So the press is refused and names the column. A tag that `unmask` does not name refuses for
+  everyone, also one added since the build, since the tags are read from the catalog each time.
+- **Asked before the row.** Whether a column may leave is asked of the column alone and answers
+  the same for every key, so it tells nothing of a row the person may not see.
+- **A number is exact decimal text,** as every governed read gives it. A policy compares numbers,
+  so `decide_on.row` hands them over as numbers and leaves out one a double cannot hold. A value
+  that is sent on must not change on the way.
+- **A table of their own** (`action_send_row`), not the send's `fields`: those stay for good and are
+  in the backup. So a table's `fill` takes no tagged column for such an action, whatever `unmask`
+  says. The api writes it in the transaction that queues the send, the sender reads it
+  through one function while it holds the send, and a trigger deletes it when the send ends.
+  A trigger, since about ten functions end a send, and one that forgot would leave values
+  behind. Backups leave its rows out. The sender refuses a send whose values are not exactly the
+  columns the deployed file lists.
+- **The release asks about the columns again, not for the values.** The person confirmed those.
+  An action without a release keeps the check of the press for its at most ten minutes.
+- **No app lists an action with `unmask`.** The app's page reads the result with `mb.sent`, and a
+  handler could put a value it was given into that.
+- **One dialog for a script's press.** The shell first asked about the action and then, once the api
+  refused, about the values or the delete. Two questions in a row teach a person to press without
+  reading. It asks the api first now (`GET /api/v1/actions/{name}`, and for a delete a dry run, since
+  only that gives `confirm` for the very values), and the script's call waits. A second dialog means
+  that something changed. The price is a request before each dialog.
+- **A format never rounds what is confirmed.** A number is written as its dimension's `format` says,
+  and by its digits where the format would leave some out.
+- **What a handler does with a value** is for its review, as with every call it makes. It could
+  give one back as a result or say it in `action.fail`, which is kept for 24 hours.
+
+This stops being right when a press takes many rows (`rows: 50`): nobody reads 50 rows of values,
+so another way to confirm is needed. It also stops when a handler needs a value of another row or
+a metric.
+
+## What an action's row is called
+
+24 December 2026. A person who reads "Purchase order 7" on an app's page and "For 7" in our dialog
+cannot tell whether the two are one thing. So every dialog that asks for an action says the row's
+name, then its key, and so does the page Sent.
+
+- **No key of its own.** The name is the `label:` of the entity's page, else the one `label:` that
+  the tables of those rows have (`project/entity_names.py`). A second place to say it could say
+  something else. Tables without a `label:` are not counted against the others. Two that differ
+  give the key alone and a warning.
+- **One digest.** The row's digest covers the name beside the values of `from_row`, so the refusals
+  (`actions.row_unconfirmed`, `actions.row_changed`), `--confirm-row` and the dialogs stay one
+  mechanism. A second one would ask a person twice about one row. An action whose rows have no
+  name keeps the digest it had.
+- **The send keeps the digest of values only.** `action_send.row_digest` stays null where a name
+  alone was confirmed. A repeated press then answers with the first send also after a rename: what
+  was sent is the key.
+- **Asked for where the action asks to confirm.** A press of an action with `confirm: true` needs
+  the digest where the row has a name. Any other press runs without one, for callers that were
+  shown nothing, and one with an old digest is refused. Our own screens always send it.
+- **No row yet, the key alone.** An app makes an order, and the next press is about it. The
+  warehouse has it after the next load, so a key without a row goes on where saying so tells
+  nobody anything: `row.name.not_in_data`, "Not in our data yet, so check the number". The digest
+  covers that state, and an action with `confirm: true` asks for it, so a row that arrives with a
+  name before the press is `actions.row_changed`.
+- **Not where a row rule could be the reason.** With a rule on any dataset of the entity, a missing
+  row and one that is not theirs get one answer, `action_not_found`: another one would tell the two
+  apart. A rule holds for everyone, so it is asked of the data and not of the person. Where the
+  published catalog or the api does not say whether there is a rule, there is one.
+- **Not where the decision needs the row.** `from_row` has nothing to send, and a policy with
+  `decide_on: {row: [...]}` nothing to decide on.
+- **Only a read that was answered counts.** One that failed, and rules that are not published yet,
+  are "try again". Two rows with the key, a masked key, and a key no row can have, such as a word
+  where keys are numbers, are not found as before.
+- **What was not known stays so.** `action_send.row_not_in_data` keeps it with the send and
+  `row_not_in_data` with the audit row, so Sent gives the key with "Not in our data when this was
+  sent" also after the next load: a name there would say that the person had read it.
+
+**Reconsider when** a project with row rules needs its apps to act on things newer than the last
+load, or a project needs another name in the dialog than its pages show.
 
 ## Not in this design
 
 Client certificates, AWS signing, a sign-in script, a refresh token that changes,
 sending files. [What an action
 can do](../specs/2026-12-23-what-an-action-can-do.md) proposes them, and the [apps spec](../specs/2026-12-23-apps-and-their-contracts.md) (D6) proposes named
-steps, continuing after a failure and the row's own columns.
+steps and continuing after a failure.
 
 ## Built in steps
 

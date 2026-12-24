@@ -469,15 +469,27 @@ describe("a column an action's fields start from", () => {
   const COLUMN = "dbt_column:purchase_orders.note";
   const fields = { comment: NOTE, amount: "order_value" };
   const both = { approve_order: fields, approve_tagged: fields };
-  /** The same two fields on an action with a handler, which names no tags. */
+  /** The same two fields on an action with a handler whose file names no tag. */
   const handled: CatalogAction = {
     ...connected,
     name: "hold_order",
     target: { connection: "crm", handler: "hold_order" },
   };
+  /** One whose file names the tag, which counts for its `from_row` alone. */
+  const listed: CatalogAction = {
+    ...handled,
+    name: "list_order",
+    from_row: ["purchase_orders.status"],
+    unmask: ["pii"],
+  };
   // One that sends a single operation has no fill, whatever the file says.
-  const written = { ...both, hold_order: fields, send_task: fields };
-  const untagged = { ...both, hold_order: fields, send_task: {} };
+  const written = {
+    ...both,
+    hold_order: fields,
+    list_order: fields,
+    send_task: fields,
+  };
+  const untagged = { ...written, send_task: {} };
   let served: Awaited<ReturnType<typeof serveFlaggedRun>>;
 
   const service = () =>
@@ -509,6 +521,7 @@ describe("a column an action's fields start from", () => {
                         approve.name,
                         unmasked.name,
                         handled.name,
+                        listed.name,
                         connected.name,
                       ],
                       fill: written,
@@ -519,7 +532,7 @@ describe("a column an action's fields start from", () => {
             ],
           },
         ],
-        actions: [...actions, handled],
+        actions: [...actions, handled, listed],
         connections,
         record_types: [],
         alert_rules: [],
@@ -618,13 +631,17 @@ describe("a column an action's fields start from", () => {
         approve_order: left,
         approve_tagged: left,
         hold_order: left,
+        list_order: left,
         send_task: {},
       });
-      // A handler's action has no list of tags, whatever this person may see.
+      // A handler's action gives none, whatever its file unmasks and this person may
+      // see. This replaced the rule that its own `unmask` let the value through: a
+      // filled value is kept with the send and in backups for good.
       expect(await filled("pii_reader")).toEqual({
         approve_order: left,
         approve_tagged: fields,
         hold_order: left,
+        list_order: left,
         send_task: {},
       });
     },
@@ -697,6 +714,7 @@ describe("a column an action's fields start from", () => {
       approve_order: {},
       approve_tagged: { comment: NOTE },
       hold_order: {},
+      list_order: {},
       send_task: {},
     });
   });

@@ -1314,6 +1314,10 @@ const ownTargets = [
     handler: snakeName,
   }),
 ] as const;
+/** A column of the row an action starts from, as model.dimension. */
+const rowColumn = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$/u);
 /** What a reader is told of an app's operation. */
 const offeredAppTarget = z.object({
   app: name,
@@ -1337,6 +1341,13 @@ export const declaredAction = action.extend({
   roles: z.union([z.literal(EVERYONE), z.array(name)]),
   /** Absent for a create or a read about something the warehouse does not hold. */
   entity: name.optional(),
+  /**
+   * What names the row for a person, read by mb build from what labels these rows
+   * already (project/entity_names.py): the dimension, and every dataset that holds it.
+   */
+  entity_label: z
+    .strictObject({ dimension: rowColumn, datasets: z.array(name) })
+    .optional(),
   fields: z.array(
     field.extend({
       /** The assigned value that must hold what is typed. */
@@ -1358,14 +1369,17 @@ export const declaredAction = action.extend({
   decide_on: z
     .strictObject({
       fields: z.array(name).optional(),
-      row: z
-        .array(
-          z.string().regex(/^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$/u),
-        )
-        .optional(),
+      row: z.array(rowColumn).optional(),
       totals: z.array(snakeName).optional(),
     })
     .optional(),
+  /**
+   * Columns of the row that the api reads for the handler, as the person sees them.
+   * They leave the stack, so whoever presses is shown them and confirms them.
+   */
+  from_row: z.array(rowColumn).min(1).max(20).optional(),
+  /** The policy tags a column under `from_row` may leave with, for who may see them. */
+  unmask,
   /** Running totals, by the name its policy reads each under. */
   totals: z
     .record(
@@ -1446,6 +1460,7 @@ export const offeredAction = declaredAction
     labels: true,
     does: true,
     starts_from: true,
+    from_row: true,
     result: true,
   })
   .extend({
@@ -1552,6 +1567,17 @@ const catalog = z
                 row.length)
           );
         }, "decide_on names columns of the row the action starts from, each once")
+        // Only a handler is given them, and only of the row the press names.
+        .refine(({ from_row, unmask, target, entity, starts_from }) => {
+          if (from_row === undefined) return unmask === undefined;
+          const model = entity?.split(".")[0];
+          return (
+            "handler" in target &&
+            starts_from !== "nothing" &&
+            from_row.every((each) => each.split(".")[0] === model) &&
+            new Set(from_row).size === from_row.length
+          );
+        }, "from_row names columns of the row an action with a handler starts from, each once, and unmask stands beside it")
         .refine(({ decide_on, fields }) => {
           const columns = (decide_on?.row ?? []).map(
             (each) => each.split(".")[1],
@@ -1589,6 +1615,15 @@ const catalog = z
     for (const message of familyProblems(value.pages, value.shell))
       context.addIssue({ code: "custom", path: ["pages"], message });
     const apps = new Map((value.apps ?? []).map((app) => [app.name, app]));
+    // What the handler gives back is told to the app's page, which is another origin.
+    for (const { name: named, actions = [] } of value.apps ?? [])
+      for (const each of value.actions)
+        if (each.unmask !== undefined && actions.includes(each.name))
+          context.addIssue({
+            code: "custom",
+            path: ["apps"],
+            message: `app ${named} lists the action ${each.name}, which unmasks a column of its row`,
+          });
     for (const { name: named, target, entity } of value.actions) {
       if (!("app" in target)) continue;
       // The permission is the app's word. What the action carries of it is a copy.

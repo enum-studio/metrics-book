@@ -152,6 +152,7 @@ BACKUP_OUT = frozenset(
     {
         "access_impersonation",
         "action_send_result",
+        "action_send_row",
         "catalog_demo_profile_binding",
         "catalog_model_sql",
         "catalog_dbt_test_sql",

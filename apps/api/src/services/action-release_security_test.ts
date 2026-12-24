@@ -1700,7 +1700,7 @@ describe("the limits shown", () => {
     expect(await limits(await person(), "refund_deal", ON_ROW)).toMatchObject({
       allowed: false,
       limits: [],
-      text: "You cannot run Action on this row.",
+      text: "You may not use Action on this row.",
     });
   });
 

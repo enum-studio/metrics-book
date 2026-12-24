@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api, read } from "../../../api/client";
+import { readFor } from "../../../api/reader";
 import type { operations } from "../../../api/schema";
 import type { SignedInPageViewer } from "../../viewer";
 
@@ -20,19 +21,25 @@ export const limitsQuery = (
 ) =>
   queryOptions({
     queryKey: ["pages", "action_limits", action, entityKey, viewer, turn],
-    queryFn: ({ signal }) =>
-      read(
-        api.GET("/api/v1/actions/{name}", {
-          params: {
-            path: { name: action },
-            // One that starts from nothing has no row to name.
-            query: entityKey === null ? {} : { entity_key: entityKey },
-          },
-          signal,
-        }),
-      ),
+    queryFn: async ({ signal }) => {
+      const asked = api.GET("/api/v1/actions/{name}", {
+        params: {
+          path: { name: action },
+          // One that starts from nothing has no row to name.
+          query: entityKey === null ? {} : { entity_key: entityKey },
+        },
+        signal,
+      });
+      const limits = await read(asked);
+      // Values of the row are shown to whom they were read for, and to nobody else.
+      if (limits.row !== undefined) readFor((await asked).response, viewer);
+      return limits;
+    },
     retry: false,
+    // It may hold values of the row: gone when the panel closes, and never in the
+    // answers a tab keeps across a reload.
     gcTime: 0,
+    meta: { keep: () => false },
     refetchOnWindowFocus: false,
   });
 

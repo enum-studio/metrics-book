@@ -1,9 +1,16 @@
-import { api, ApiError, read as answered } from "../api/client";
+import {
+  api,
+  ApiError,
+  type LeavingRow,
+  read as answered,
+} from "../api/client";
 import { ANSWERED_FOR_HEADER } from "../api/reader";
 import type { operations } from "../api/schema";
 import { entityPagePath } from "../pages/filters";
+import { rowStays, rowStaysWords } from "../pages/blocks/records/leaving-words";
 import {
   KEY,
+  MAYBE_GONE,
   pageOpener,
   readableKey,
   readRecords,
@@ -119,6 +126,8 @@ export type AppSend = {
   label: string;
   /** What it is for; null for an action that starts from nothing. */
   key: string | null;
+  /** What it is called, as the person confirmed it. */
+  name?: LeavingRow["name"];
 };
 
 /**
@@ -237,6 +246,16 @@ async function stillSignedIn(judge: (answer: Response) => void) {
 const NOT_CONFIRMED =
   "Metrics Book did not confirm this action. The person reads why on the screen.";
 
+/** Why the api refused, as the person reads it. */
+const inPersonsWords = (error: ApiError) => {
+  if (!rowStays(error)) return error.message;
+  // The api's own sentence names the columns as the action's file does.
+  const { why, advice } = rowStaysWords(error);
+  // Of a repeat, what is refused now says nothing of the first try.
+  const again = error.message.endsWith(MAYBE_GONE) ? ` ${MAYBE_GONE}` : "";
+  return `${why} ${advice}${again}`;
+};
+
 /**
  * The api's refusal of an action, split: its sentence can name a limit of the
  * person's own, so the shell shows it to them, and the app gets the code.
@@ -248,7 +267,7 @@ const toPerson =
     try {
       return await refusal(
         call.catch((error: unknown) => {
-          if (error instanceof ApiError) said = error.message;
+          if (error instanceof ApiError) said = inPersonsWords(error);
           throw error;
         }),
       );
@@ -443,12 +462,24 @@ export function appCalls({
   const mine = answeredFor(person);
   // Asked before the dialog and again after it: a pause may come while it
   // stands open, which also closes it.
+  // One action runs at a time, so this is what the last dialog called its row.
+  let called: LeavingRow["name"];
   const asks: Confirm = async (save) => {
     await gate.check(standing);
-    if (await confirm(save, gate.signal)) {
+    const { look } = save;
+    called = save.row?.values.name;
+    const heard = look && {
+      look: async () => {
+        const found = await look();
+        called = found.row?.name;
+        return found;
+      },
+    };
+    const answer = await confirm({ ...save, ...heard }, gate.signal);
+    if (answer !== false) {
       await stillSignedIn(mine);
       await gate.check(standing);
-      return true;
+      return answer;
     }
     throw new CallRefused(
       "cancelled",
@@ -589,7 +620,12 @@ export function appCalls({
       const id = answer.send_id;
       // A record write is done; a send is still on its way.
       if (id === undefined) return { status: "done" };
-      onSent({ id, label: action.label, key: about });
+      onSent({
+        id,
+        label: action.label,
+        key: about,
+        ...(called !== undefined && { name: called }),
+      });
       return { id, status: answer.status };
     },
     sent(id, signal) {

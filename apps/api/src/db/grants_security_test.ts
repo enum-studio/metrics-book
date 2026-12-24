@@ -3400,6 +3400,28 @@ const PAGE_DELIVERY_FUNCTIONS = [
     "pg_catalog, pg_temp",
     ["api_rw"],
   ],
+  ["action_send_row_drop", [], true, "pg_catalog, pg_temp", []],
+  [
+    "action_send_row_keep",
+    ["uuid", "jsonb", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "action_send_row_not_in_data",
+    ["uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "action_send_row_read",
+    ["uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
   [
     "action_send_scope",
     ["uuid", "text", "text", "boolean"],
@@ -3850,6 +3872,7 @@ it.each([
   ],
   ["action_send_grant", [["backup_reader", ["SELECT"]]]],
   ["action_send_result", [["backup_reader", ["MAINTAIN"]]]],
+  ["action_send_row", [["backup_reader", ["MAINTAIN"]]]],
   ["action_total", [["backup_reader", ["SELECT"]]]],
   ["app_work", [["backup_reader", ["SELECT"]]]],
   [
@@ -3975,6 +3998,8 @@ const ACTION_STATUS_COLUMNS = [
   "requested_at",
   "requested_by",
   "requested_by_kind",
+  "row_digest",
+  "row_not_in_data",
   "started_at",
   "status",
 ];

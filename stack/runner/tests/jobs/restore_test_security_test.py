@@ -162,7 +162,8 @@ def database(
 ) -> Database:
     with psycopg.connect(isolated_restore_server.url("migrator")) as connection:
         connection.execute(
-            "truncate action_send_grant,action_send_result,action_send,\n"
+            "truncate action_send_grant,action_send_result,action_send_row,\n"
+            "action_send,\n"
             "sync_verification,audit_event,sync_authorization_request,\n"
             "sync_caller,sync_grant,sync_quota,alert_check,run,run_step,dbt_test_result,\n"
             "policy_tag_lineage,policy_tag_lineage_flag,\n"
@@ -2705,7 +2706,8 @@ def test_normal_restore_fits_the_capped_sandbox(
         thread.join()
         with psycopg.connect(database.url("migrator")) as connection:
             connection.execute(
-                "truncate action_send_grant,action_send_result,action_send,"
+                "truncate action_send_grant,action_send_result,action_send_row,"
+                "action_send,"
                 "sync_verification,audit_event,sync_grant,sync_quota"
             )
     after = sandbox_memory(database.sandbox)

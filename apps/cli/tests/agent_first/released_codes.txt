@@ -44,6 +44,8 @@ actions.field_required
 actions.field_reserved
 actions.field_unknown
 actions.field_wider
+actions.from_row_filled
+actions.from_row_tagged
 actions.handler_call_undeclared
 actions.handler_import
 actions.handler_invalid
@@ -64,6 +66,13 @@ actions.press_id_required
 actions.press_reused
 actions.read_writes
 actions.refused
+actions.row_changed
+actions.row_held
+actions.row_names_differ
+actions.row_too_large
+actions.row_unsendable
+actions.row_unconfirmed
+actions.row_unnamed
 actions.secret_undeclared
 actions.test_failed
 actions.test_invalid
@@ -82,6 +91,7 @@ actions.unknown_dimension
 actions.unknown_operation
 actions.unknown_policy_tag
 actions.unknown_record_type
+actions.unmask_in_app
 actions.unscoped
 actions.value_missing
 actions.within_unknown

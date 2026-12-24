@@ -4,6 +4,7 @@ import { CallRefused } from "./bridge";
 import { appCalls, MAX_NOTICE, MAX_TITLE, plainText } from "./calls";
 import type { ShellApp } from "./contract";
 import { tokenCall } from "./token";
+import type { Save } from "../reports/calls";
 import { spelled } from "../reports/unseen";
 
 const signal = new AbortController().signal;
@@ -360,7 +361,12 @@ it("runs a listed action only on a press and after the shell's dialog", async ()
     run("action", { ...receive, record_id: "r1", hide: true, confirm: "x" }),
   ).resolves.toEqual({ id: ORDER, status: "pending" });
   expect(confirm).toHaveBeenCalledWith(
-    { name: "receive_order", body: { entity_key: "PO-1042", fields: {} } },
+    {
+      name: "receive_order",
+      body: { entity_key: "PO-1042", fields: {} },
+      // Reads what the order is called, for the shell's dialog alone.
+      look: expect.any(Function) as unknown,
+    },
     expect.any(AbortSignal),
   );
   expect(post.mock.calls[0]?.[1]).toMatchObject({
@@ -437,6 +443,65 @@ it("sends nothing where another person signed in while the dialog stood open", a
   expect(get.mock.calls[0]?.[0]).toBe("/api/v1/me");
   expect(post).not.toHaveBeenCalled();
   expect(onSent).not.toHaveBeenCalled();
+});
+
+const NAMED = {
+  read_at: "2026-12-24T09:12:00Z",
+  digest: "one",
+  name: { dimension: "orders.title", text: "Purchase order 7", hidden: false },
+  columns: [],
+};
+/** The api as the person's own session asks it: the row, then who is signed in. */
+const readsRow = (row: () => Promise<unknown>) =>
+  vi.spyOn(api, "GET").mockImplementation((async (path: string) => ({
+    data: path === "/api/v1/actions/{name}" ? await row() : { id: "p-1" },
+    response: new Response(null, {
+      headers: { "x-answered-for": "person:p-1:v1" },
+    }),
+  })) as never);
+
+it("sends the name the person was shown with the press, and tells the app none", async () => {
+  const post = queued();
+  readsRow(() =>
+    Promise.resolve({ allowed: true, text: "", fields: [], row: NAMED }),
+  );
+  const { run, confirm, onSent } = calls();
+  confirm.mockImplementationOnce((async ({ look }: Save) => {
+    expect((await look?.())?.row).toEqual(NAMED);
+    return true;
+  }) as never);
+  const told = await run("action", receive);
+  expect(post.mock.calls[0]?.[1]).toMatchObject({
+    body: { entity_key: "PO-1042", row_digest: "one" },
+  });
+  expect(onSent).toHaveBeenCalledWith({
+    id: ORDER,
+    label: "Receive order",
+    key: "PO-1042",
+    name: NAMED.name,
+  });
+  expect(JSON.stringify(told)).not.toContain("Purchase order 7");
+});
+
+it("refuses a key the person may not see before they are asked", async () => {
+  const post = queued();
+  readsRow(() =>
+    Promise.reject(new ApiError(404, "action_not_found", "It is not there.")),
+  );
+  const { run, confirm, onRefused } = calls();
+  const asked = vi.fn();
+  confirm.mockImplementationOnce((async ({ look }: Save) => {
+    await look?.();
+    asked();
+    return true;
+  }) as never);
+  await expect(run("action", receive)).rejects.toMatchObject({
+    message:
+      "Metrics Book did not confirm this action. The person reads why on the screen.",
+  });
+  expect(asked).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  expect(onRefused).toHaveBeenCalledWith("Receive order", "It is not there.");
 });
 
 it("shows the api's refusal to the person, and tells the app its code alone", async () => {
@@ -936,4 +1001,37 @@ it("leaves an emoji whole, and writes out its marks anywhere else", () => {
   expect(spelled("a\u200db")).toBe("a<U+200D>b");
   expect(spelled("a\ufe0f")).toBe("a<U+FE0F>");
   expect(spelled("\u{1F469}\u200db")).toBe("\u{1F469}<U+200D>b");
+});
+
+it("says in the person's words that a column of the row is hidden, and tells the app no name of it", async () => {
+  signedInAs("p-1");
+  // It got its tag after the dialog had read the row.
+  vi.spyOn(api, "POST").mockRejectedValue(
+    new ApiError(
+      403,
+      "actions.row_held",
+      "orders.unit_cost may not be sent by Receive order for you.",
+      undefined,
+      undefined,
+      {
+        field: "from_row",
+        value: "orders.unit_cost",
+        rule: null,
+        suggestion: null,
+        columns: [{ name: "orders.unit_cost", label: "Purchase price" }],
+      },
+    ),
+  );
+  const { run, onRefused } = calls();
+  const error = await run("action", receive).then(
+    () => undefined,
+    (thrown: unknown) => thrown as { message: string },
+  );
+  expect(onRefused).toHaveBeenCalledWith(
+    "Receive order",
+    "This needs the purchase price, which is hidden from you. Ask someone who may see it to do it, or ask for access.",
+  );
+  expect(`${error?.message ?? ""} ${JSON.stringify(error)}`).not.toMatch(
+    /unit_cost|purchase price/iu,
+  );
 });

@@ -26,6 +26,7 @@ from metrics_book.project.action_kinds import (
     action_connections,
     action_deletes,
     action_does,
+    action_from_row,
     action_uses,
     starts_from_nothing,
 )
@@ -80,6 +81,14 @@ from metrics_book.project.writes import (
 from metrics_book.secrets.errors import SecretsError
 from metrics_book.secrets.manifest import read_entries
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField
+from metrics_book.semantic_rules.from_row import (
+    app_rule,
+    filled,
+    held_tags,
+    listed_by_apps,
+    tagged_rule,
+)
+from metrics_book.semantic_rules.row_fill import names_of
 from metrics_book.semantic_rules.rules import UNITS, Problem
 from metrics_book.semantic_rules.terms import Document, read_document
 from metrics_book.templates.library import MANIFEST as TEMPLATE_MANIFEST
@@ -1652,6 +1661,73 @@ def check_writes(
                     area="scenarios",
                 )
 
+    def check_from_row(d: WriteDefinition) -> None:
+        """What leaves of the row is a column of that row, may leave, and is asked of
+        the api alone. The api asks each of them again at the press."""
+        doc = d.document
+        columns = action_from_row(doc)
+        if not columns:
+            return
+        if starts_from_nothing(doc):
+            refuse(
+                d,
+                "invalid",
+                "from_row",
+                ", ".join(columns),
+                "An action that starts from no row has none to read",
+                "Remove from_row, or add the entity whose row it starts from.",
+            )
+            return
+        unmask = doc.get("unmask", [])
+        for tag in unmask:
+            # Unknown when the file cannot be read; its own check says so.
+            if tags is not None:
+                unknown(d, "unmask", tag, tags, "policy_tag")
+        entity = dimensions.get(doc["entity"])
+        model = (entity.model or entity.owner) if entity else None
+        for name in columns:
+            if unknown(d, "from_row", name, dimensions, "dimension"):
+                continue
+            field = dimensions[name]
+            if model and (field.model or field.owner) != model:
+                refuse(
+                    d,
+                    "entity_mismatch",
+                    "from_row",
+                    name,
+                    "from_row reads columns of the row the action starts from",
+                    f"Name a dimension of {model}, the model of {doc['entity']}.",
+                )
+        # Without tags its file cannot be read, and that file's own check says so.
+        for name, held in held_tags(root.parent, blocks, doc) if tags else ():
+            refuse(d, "from_row_tagged", "from_row", name, *tagged_rule(name, held))
+        if model and len(primary_keys(doc["entity"])) != 1:
+            # The api finds the row by this key, and answers not found without one.
+            refuse(
+                d,
+                "invalid",
+                "from_row",
+                ", ".join(columns),
+                "from_row finds the row by its model's primary key",
+                f"Declare one primary_key: true dimension in {model}, or remove "
+                "from_row.",
+            )
+        for page, field_name, named in filled(root.parent, d.name, names_of(blocks)):
+            if named in columns:
+                refuse(
+                    d,
+                    "from_row_filled",
+                    "from_row",
+                    named,
+                    "If the person may change it, it is a field; if it must be what "
+                    "our data says, the api reads it",
+                    f"Remove {named} from from_row, or {field_name} from the fill of "
+                    f"{d.name} in {page}.",
+                )
+        if unmask:
+            for name in listed_by_apps(root.parent, d.name):
+                refuse(d, "unmask_in_app", "unmask", name, *app_rule(name, d.name))
+
     def check_result(d: WriteDefinition) -> None:
         given = [result["name"] for result in d.document.get("result", [])]
         for name in sorted({n for n in given if given.count(n) > 1}):
@@ -1811,6 +1887,7 @@ def check_writes(
             )
         check_everyone(d)
         check_decide_on(d)
+        check_from_row(d)
         if "app" in target:
             check_app(d)
             check_scope(d, "update", {})

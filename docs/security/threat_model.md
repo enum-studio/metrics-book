@@ -1400,15 +1400,17 @@ file and grants no read or write operation.
   activation receive the same refusal, even after the first call finishes.
   Before it posts, the host asks the person to confirm every hide and every
   action with `confirm: true`, every action whose target is not a record (a
-  connection, a handler or an app), and any action it holds no declaration for. A delete is asked about
-  again in the api's own words of what goes, after the api refused the
-  unconfirmed send; only that answer adds `confirm`, so a script cannot supply it
-  (the host builds the body from the fields alone). A connection or app action posts the script's
+  connection, a handler or an app), and any action it holds no declaration for. For a delete the
+  shell gets `confirm` from its own dry run before that one dialog, and sends it
+  only after a yes to a dialog that said it deletes. It asks a second time, in the
+  api's own words of what goes, only where nothing had said so, or the
+  confirmation it held no longer matches, and the api refused the send. A script cannot supply `confirm` (the host builds the body from the
+  fields alone). A connection or app action posts the script's
   values to an origin outside the project, the one way out of a frame whose
   `connect-src` is closed, so it is always asked about. A page names each
   action's target, and `mb build` marks such an action `confirm` in an app's
   list. The
-  dialog is the host's, outside the frame, and shows the action, the record and
+  dialog is the host's, outside the frame, and shows the action by its label, the row and
   every value from the one parsed body it then posts, each isolated against
   text direction, with control, bidi and zero-width characters written as their
   code points. An app page's dialog also names the app that asks and, for an
@@ -12884,7 +12886,7 @@ and SHA-256 of the UTF-8
 Postgres jsonb text of that body. It expires after ten minutes. The existing
 isolated lane credential, `sync_grant_consumer`, can read only
 `action_send_pending` and execute `action_send_next`, `action_send_take`,
-`action_send_finish` and `action_send_recover`. The view's `person` column gives it the requester's id,
+`action_send_finish`, `action_send_recover`, `action_send_pause` and `action_send_row_read`. The view's `person` column gives it the requester's id,
 their email where they are a person, and the roles the send was queued with,
 for a handler's `action.person`.
 It cannot insert a send, create a grant, change a binding or extend expiry.
@@ -13004,8 +13006,102 @@ does, with the masking in the audit row. An admin gets the status alone. The
 text of a destination is data: it is shown as text, and an agent reading it over
 the API treats it as it treats a query result. What remains: a tag is only as
 good as the action's file, so an untagged column of personal data is shown as it
-came, as are a handler's sentence and its values that are not a table; the value
-typed, and the answer, sit in the database for a day.
+came, as are a handler's sentence and its values that are not a table; the answer
+sits in the database for a day, and the values typed stay with the send for good
+(`action_send.fields`), in backups too.
+
+**The boundary moved on 24 December 2026: a dialog, a refusal and the Sent list name a row.** An
+action on a row whose entity the project's pages label gives the row's name beside its key. What
+holds:
+
+- The api reads the name through the caller's own governed query: Cerbos decides it,
+  `audit_event` records it, and row rules and masks apply. A masked or withheld name is said to
+  be hidden and its mask is not given. A key with more than one row for the caller, or with a
+  masked key, is a missing action, whichever it is, in the limits, a dry run and a press that
+  reads the name.
+- A key without a row goes on by its key alone (`not_in_data`) only where no row rule is on any
+  dataset of the entity, asked after the read in the published catalog and in this api's own.
+  With a rule on one of them, and where either does not say, a missing row and one that is not the
+  caller's get the same status, code and words. So `not_in_data` never tells of a row that somebody
+  else sees. It is no yes either: the role, the check of the key's tags, the policy and the totals
+  are asked as for any row. An action with `from_row`, or whose policy reads columns of the
+  row, never goes on without it. A read that failed, or rules not published yet, are "try again".
+- The digest covers that state, so a press that was shown "not in our data yet" sends nothing once
+  the row has a name. The send and the audit row keep that no name was known
+  (`action_send.row_not_in_data`, `row_not_in_data`), and the Sent list gives none afterwards.
+- The digest of the row covers the name, under the same HMAC key, so a press after a rename sends
+  nothing. `row_digest` is the only thing a request can say of it. A press with none runs where the
+  action does not ask to confirm and has no `from_row`: that caller was shown nothing, and its row
+  is held to the row rules as before.
+- A script in a frame is told no name: the shell reads it, shows it in its own dialog outside the
+  frame, and rewords a refusal that has one. It does learn from the code of a refusal that the
+  person may not act on a key it named, as it did from a refused press.
+- The Sent list reads the names of one entity in one query, only for keys that passed the checks of
+  a line. A failed read leaves the line without its name.
+- The name is in no log line, no audit row and not in `action_send`. It is in the answers above and
+  in the memory of the tab, under the person it was read for.
+
+What remains: where the data has no row rule, a person who may run the action can type a key that
+stands for nothing, and only they and the service it goes to can tell. The dialog asks them to check
+the number. `mb` prints the name to a terminal, where it stays in the scrollback or an agent's
+transcript. A name is what the data says, so two rows can have the same one: the key stands beside
+it, and marks that draw nothing or turn text around are written out.
+
+**The boundary moved on 24 December 2026: columns of a row leave the warehouse for an
+outside service.** An action with a handler may name columns of its row (`from_row`).
+What holds:
+
+- The api reads them, at the press, through the caller's own governed query: Cerbos decides
+  it, `audit_event` records it, and row rules and masks apply. A row they may not see answers
+  as a missing action. No key of a request can carry a value: the body takes only
+  `row_digest`, and an unknown key is refused.
+- A column the caller sees masked refuses the press, by whatever mask, and so does a tag it
+  carries now that the action's `unmask` does not name, or a column the lineage step flags.
+  That is asked of the columns, before the row, so the answer is the same for every key.
+  `mb check` and `mb build` refuse a tagged column without `unmask`.
+- The caller confirms the values: the read before the press gives them with an HMAC-SHA256 over
+  the action, its binding, the key and every name and value, and the press carries it. The api
+  compares it with its own read of that moment, so a change in between sends nothing. The digest
+  is no proof that a person looked: a caller that asks and sends at once confirms by itself,
+  as an agent that uses `mb` could. It is given only with the values and is in no log or audit
+  row. It does land in shell history and transcripts, where a plain hash would let a short value
+  be guessed, so its key is derived from `AUTH_SECRET` by HKDF with a label of its own
+  (`metrics-book row digest`). The send keeps the confirmed digest (`action_send.row_digest`),
+  also after its values are gone, so a repeated press with another one is refused.
+- Our own screens show the values and hold them in the memory of the tab alone, under the person
+  they were read for: gone when the panel closes, not in the answers a tab keeps across a reload,
+  and off the screen once an answer names another reader. Without the values on the screen the
+  button is off. The panel never swaps them by itself. A script in a frame (an app's page, an
+  HTML report, a `custom` block) cannot confirm them: the shell's dialog, outside the frame,
+  shows them, and the script is told that the person confirmed or not, and no value. The shell
+  reads them, and a delete's `confirm` from a dry run, before that one dialog opens. Its yes
+  covers only what it drew: `runAction` sends the digest and `confirm` where the dialog answers
+  with the very answer it showed, and any other yes leaves the api's refusal to ask again. A
+  repeat of a save whose answer was lost keeps its press and the digest it was confirmed with, so
+  a value that changed since cannot turn a send that went through into a refusal. That a person
+  may not act on the row is said in the dialog, and the script hears that nobody confirmed.
+- The values are kept in `action_send_row`, at most 32 KiB, written by `action_send_row_keep`
+  (`api_rw`) in the transaction that queues the send. `action_send_row_read`
+  (`sync_grant_consumer`) gives them only while that send is being sent. No role reads the
+  table; `backup_reader` holds MAINTAIN alone and `pg_dump` leaves its rows out. A trigger on
+  `action_send` deletes them in the statement that ends the send, whatever ends it.
+- The sender refuses a send whose values are not exactly the columns its deployed file lists,
+  and the handler's digest covers `from_row` and `unmask`, so a send that waits over a
+  deployment that changes either is not sent. For an action with a policy or a `within`
+  field the release asks again whether each column may leave.
+- An action with `unmask` stands in no app's `actions:` (`mb check`, `mb build` and the api's
+  start refuse it), since the app's page is told what the handler gives back.
+
+What remains: the service has the values for good. The handler chooses which call carries them,
+among those under `uses`, and could give one back as a result or a sentence, which is kept for
+24 hours; its review is what stops that. A send without a release leaves up to ten minutes after
+the press, so a tag added in that time does not stop it. An app may list an action whose columns
+have no tag. Postgres holds the values in its write-ahead log for as long as it keeps that, and
+a deleted row's version stays in the table's files until vacuum clears it. The values stay until
+something ends the send. A stopped sender lane ends none, but the api does without it: every ten
+seconds `delivery_reconcile` ends up to 100 sends whose ten minutes ran out, and any left `sending`
+a minute past its longest run. While the api is down as well, or its delivery configuration is not
+the one deployed, they stay until one of the two runs again.
 
 **The boundary moved on 24 December 2026: a result reaches the screens and an
 app's page.** In our own screens a result is held in memory alone, under the name of
@@ -15287,8 +15383,9 @@ sync lane signs and sends it. None of the three trusts the one before it for all
     sees, never of a masked value; the api trusts only what is sent, and is not told where it
     came from. A value a person may see is still not one the app may have: a column fills only
     where every tag it carries stands under the operation's `unmask`, as for the key. A handler's
-    action leaves for its connections and has no reviewed place that names tags, so none of its
-    fields starts from a tagged column, whoever asks. `mb check`
+    action takes no tagged column at all, whatever its own `unmask` says: a filled value is kept
+    with the send (`action_send.fields`) and in backups for good, where a value under `from_row` is
+    deleted when the send ends. For an app's operation the reviewed `unmask` accepts that. `mb check`
     holds the file to the tags the project declares (`semantic_rules/row_fill.py`), and the
     page's answer holds each field to the tags the column carries now and to this person
     (`heldFill` in `services/part-keys.ts`: a dimension by `keysMayLeave`, a metric by

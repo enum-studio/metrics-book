@@ -705,7 +705,9 @@ async function openThenPause() {
             )
           : path === "/api/v1/me"
             ? ME
-            : null,
+            : path === "/api/v1/actions/{name}"
+              ? { allowed: true, text: "", fields: [] }
+              : null,
       response: new Response(null, {
         headers: { "x-answered-for": "person:viewer:v1" },
       }),

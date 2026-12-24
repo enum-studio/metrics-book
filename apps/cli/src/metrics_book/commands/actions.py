@@ -418,6 +418,17 @@ def show(
     for you. A total that everyone shares needs --entity-key where the action
     starts from a row.
 
+    --entity-key also gives `row`, where something names these rows: the `name` of the
+    row as you see it, which the project's pages declare with `label:`, or `hidden`
+    where it is masked for you. A row you may not see answers like a missing action.
+    A key that no row has yet, such as of a thing made in an app a moment ago, is
+    `not_in_data: true` and "Not in our data yet, so check the number", where no row
+    rule is on that data and the action needs nothing of the row.
+
+    For an action with `from_row`, `row` also holds every value of the
+    row that a press would send to the service, when it was read, and the `digest`
+    that confirms them. One you see masked is refused (actions.row_held).
+
     An action you may not run answers like one that does not exist. `mb actions
     can` asks about somebody else from the project's files, with values.
 
@@ -436,18 +447,129 @@ def show(
         reply.data, status_code=reply.status_code, request_id=reply.request_id
     )
     shown = reply.data if isinstance(reply.data, dict) else {}
+    done_text = "" if json_output else row_to_confirm(shown.get("row"), entity_key)
     # A unit or a value of a list may come from the warehouse.
     summary, text, done = (
         "".join(each for each in str(shown.get(key) or "") if each.isprintable())
         for key in ("summary", "text", "done")
     )
-    lines = (summary, text, f"When done: {done}" if done else "")
+    lines = (summary, text, f"When done: {done}" if done else "", done_text)
     emit(
         "actions show",
         result,
         json_output=json_output,
         text="\n".join(line for line in lines if line),
     )
+
+
+def printed(text: str) -> str:
+    """A value with nothing hidden in it: what no terminal shows is written out."""
+    return "".join(
+        each if each.isprintable() else each.encode("unicode_escape").decode()
+        for each in text
+    )
+
+
+def row_called(row: object, key: str | None) -> str:
+    """The row by its name and its key, as a person reads it before a press; "" where
+    nothing names it."""
+    name = row.get("name") if isinstance(row, dict) else None
+    if not isinstance(name, dict):
+        return ""
+    at = printed(key or "")
+    if name.get("hidden") is True:
+        return f"For {at}, name hidden from you"
+    if name.get("not_in_data") is True:
+        return f"For {at}\nNot in our data yet, so check the number"
+    if not isinstance(text := name.get("text"), str):
+        return ""
+    return f"For {printed(json.dumps(text, ensure_ascii=False))} ({at})"
+
+
+def not_in_data(row: object) -> bool:
+    """No row has the key in our data yet, so there is only the key to check."""
+    name = row.get("name") if isinstance(row, dict) else None
+    return isinstance(name, dict) and name.get("not_in_data") is True
+
+
+def row_lines(row: object) -> str:
+    """The values a press sends of its row, a line each, and when they were read. Text
+    stands in quotes, so an empty one and a space at its end are seen."""
+    if not isinstance(row, dict) or not isinstance(columns := row.get("columns"), list):
+        return ""
+    if not columns:
+        return ""
+    lines = [
+        f"  {printed(str(each.get('name')))}: "
+        + printed(json.dumps(each.get("value"), ensure_ascii=False))
+        for each in columns
+        if isinstance(each, dict)
+    ]
+    return "\n".join([*lines, f"  read at {printed(str(row.get('read_at')))}"])
+
+
+def row_to_confirm(row: object, key: str | None) -> str:
+    """What the row is called, the values a press would send of it, and what confirms
+    both."""
+    if not isinstance(row, dict):
+        return ""
+    named = row_called(row, key)
+    if not (lines := row_lines(row)):
+        if not named or not isinstance(row.get("digest"), str):
+            return named
+        while_ = "is not in our data" if not_in_data(row) else "is called that"
+        return (
+            f"{named}\nTo run it for this row only while it {while_}, add "
+            f"--confirm-row {printed(row['digest'])}"
+        )
+    return (f"{named}\n" if named else "") + (
+        f"What a press sends of this row:\n{lines}\n"
+        "Only when the person says these may leave, run the action with "
+        f"--confirm-row {printed(str(row.get('digest')))}"
+    )
+
+
+def confirm_the_row(error: RefusalError, key: str | None, json_output: bool) -> None:
+    """Show what the row is called and what would leave of it, and say how to send it
+    once somebody agrees."""
+    row = error.details.get("row")
+    digest = row.get("digest") if isinstance(row, dict) else None
+    if not isinstance(digest, str):
+        return
+    called, lines = row_called(row, key), row_lines(row)
+    if not json_output:
+        if called:
+            typer.echo(called, err=True)
+        if lines:
+            typer.echo("This would be sent of the row:\n" + lines, err=True)
+    # A delete asks for its own confirmation too, and takes both at once.
+    delete = (
+        f"--confirm {error.refusals[0].value} "
+        if error.details.get("api_error") == codes.ACTIONS_UNCONFIRMED
+        else ""
+    )
+    row_said = (
+        "the key, and that it is not in our data yet so they check the number"
+        if not_in_data(row)
+        else "what the row is called and its key"
+    )
+    what = " and ".join(
+        [
+            *([] if lines and not called else [row_said]),
+            *(["every value under row"] if lines else []),
+            *(["what goes"] if delete else []),
+        ]
+    )
+    agreed = "that these may leave" if lines else "that it is the one they mean"
+    error.refusals[:] = [
+        replace(
+            item,
+            suggestion=f"Nothing was sent. Show the person {what}. Only "
+            f"when they say {agreed}, run the same command with "
+            f"{delete}--confirm-row {digest}",
+        )
+        for item in error.refusals
+    ]
 
 
 def fields_from_options(field: list[str], json_field: list[str]) -> JsonObject:
@@ -537,6 +659,13 @@ def run(
         str | None,
         typer.Option(help="What a refused or dry-run delete asked to be sent back."),
     ] = None,
+    confirm_row: Annotated[
+        str | None,
+        typer.Option(
+            help="The digest of the row's name and values that a refused or dry run, "
+            "or `mb actions show`, printed."
+        ),
+    ] = None,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -554,6 +683,23 @@ def run(
     A delete is refused with the text of what goes and a confirm value: show the
     person the text, and send it back with --confirm only when they say yes.
 
+    An action with `confirm: true` on a row that has a name is refused without
+    --confirm-row (actions.row_unconfirmed), and prints the name: show the person what
+    the row is called, and run it again with the digest only when they say that it is
+    the one they mean. Any other action on a row runs without it. A digest from before
+    the row was renamed is refused (actions.row_changed) and the new name printed.
+
+    A key that no row has in our data yet is printed alone with "Not in our data yet, so
+    check the number", and needs --confirm-row in the same way. Where the row arrives
+    with a name before the press, nothing is sent and the name is printed. Where a row
+    rule is on that data it answers like a missing action, as a row of somebody else.
+
+    An action with `from_row` sends values of the row to an outside service. The first
+    run prints them and is refused (actions.row_unconfirmed), as --dry-run prints them
+    under `row`: show the person every value, and run it again with --confirm-row and
+    the digest only when they say yes. Where the row changed meanwhile nothing is sent
+    and the new values are printed (actions.row_changed).
+
     Example: mb actions run add_note --entity-key P1 --field text=Called --json
     From nothing: mb actions run create_product --field name=Lamp
     Annotation: mb actions run add_annotation --metric revenue --from 2026-11-01
@@ -566,7 +712,10 @@ def run(
         sum(item is not None for item in (entity_key, record_id, metric)) > 1
         or (metric is None and any((from_date, to_date, narrow)))
         or (metric is not None and not from_date)
-        or (not sends and any(item is not None for item in (press_id, confirm)))
+        or (
+            not sends
+            and any(item is not None for item in (press_id, confirm, confirm_row))
+        )
     ) or (hide and (record_id is None or field or json_field)):
         raise refuse(
             codes.USAGE,
@@ -600,6 +749,8 @@ def run(
             payload["press_id"] = press
         if confirm is not None:
             payload["confirm"] = confirm
+        if confirm_row is not None:
+            payload["row_digest"] = confirm_row
     try:
         reply = remote_client(url).call(
             "run_action",
@@ -610,12 +761,24 @@ def run(
     except RefusalError as error:
         if press is not None and not dry_run:
             name_the_press(error, press)
+        confirm_the_row(error, entity_key, json_output)
         raise
     result = remote_result(
         reply.data, status_code=reply.status_code, request_id=reply.request_id
     )
     if press is not None:
         result = replace(result, details={**result.details, "press_id": press})
+    data = result.details.get("data")
+    if not json_output and isinstance(data, dict) and (row := data.get("row")):
+        # A dry run's values are read by a person: each on its line, not as JSON.
+        rest = {key: value for key, value in data.items() if key != "row"}
+        told = json.dumps({**result.details, "data": rest}, indent=2)
+        emit(
+            "actions run",
+            result,
+            json_output=False,
+            text=f"{told}\n{row_to_confirm(row, entity_key)}",
+        )
     answer("actions run", result, json_output)
 
 
@@ -718,7 +881,9 @@ def sent(
     Each has the `status`, `effect`, `reason` and `advice` of `mb actions status`.
     `on` names the row it was about while you may see it; otherwise its label says
     "A row you can no longer see", or that the action has changed since, and no
-    field holds its key. It is null for an action that starts from no row.
+    field holds its key. It is null for an action that starts from no row. Its
+    `not_in_data` says that the row was not in our data when it was sent: the key
+    stands alone, also after the row has arrived.
     `when_done` holds the action's `done` line, for a send whose `effect` is
     `all`. `message` is the handler's own sentence, for 24 hours and only on your
     own sends. `opens` says whether `mb actions status` answers you for that send.

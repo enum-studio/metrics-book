@@ -50,19 +50,48 @@ async function tagsMayLeave(
 }
 
 /**
+ * Those of these columns that may not leave, by the tags each carries now: one the
+ * lineage step flags or that cannot be decided, one with a tag outside `unmask`, or one
+ * with a tag this person sees masked. The tags are read once and decided once, however
+ * many columns there are.
+ */
+export async function columnsStaying(
+  { pool, authorizer }: { pool: ReadPool; authorizer: Authorizer },
+  principal: Principal,
+  columns: readonly string[],
+  unmask: readonly string[] = [],
+): Promise<string[]> {
+  const tags = await readSnapshot(pool, (db) => dimensionTags(db, columns));
+  // Null where the column stays whoever asks.
+  const carried = columns.map((column) => {
+    const all = carriedTags(tags, column);
+    return all === null || all.some((tag) => !unmask.includes(tag))
+      ? null
+      : all;
+  });
+  const { masked } = await decideTags(
+    authorizer,
+    principal,
+    carried.flatMap((each) => each ?? []),
+  );
+  return columns.filter(
+    (_, at) => carried[at]?.some((tag) => masked.has(tag)) ?? true,
+  );
+}
+
+/**
  * True where every tag the column `by` carries is listed under the part's
  * `unmask` and is one this person sees in the clear. A column the lineage step
  * flags, or one that cannot be decided, never leaves. A part without `by`
  * takes no key.
  */
 export async function keysMayLeave(
-  { pool, authorizer }: { pool: ReadPool; authorizer: Authorizer },
+  deps: { pool: ReadPool; authorizer: Authorizer },
   principal: Principal,
-  { by, unmask = [] }: Pick<Provided, "by" | "unmask">,
+  { by, unmask }: Pick<Provided, "by" | "unmask">,
 ): Promise<boolean> {
   if (by === undefined) return true;
-  const read = await readSnapshot(pool, (db) => dimensionTags(db, [by]));
-  return tagsMayLeave(authorizer, principal, carriedTags(read, by), unmask);
+  return (await columnsStaying(deps, principal, [by], unmask)).length === 0;
 }
 
 /**
@@ -283,20 +312,19 @@ async function columnTags(
 
 /**
  * The tags a column may carry and still start a field of this action: those an
- * app's operation lists under `unmask`. An action with a handler takes them from
- * its own `unmask`, which no action has yet, so it is none. Undefined for an
- * action whose fields start from no row.
+ * app's operation lists under `unmask`. An action with a handler takes none, whatever
+ * its own `unmask` says: a field's value is kept with the send and in backups for good,
+ * where one the api reads under `from_row` is deleted when the send ends. Undefined for
+ * an action whose fields start from no row.
  */
 function fillTags(
-  action: Pick<CatalogAction, "target" | "starts_from"> & {
-    unmask?: readonly string[] | undefined;
-  },
+  action: Pick<CatalogAction, "target" | "starts_from">,
 ): readonly string[] | undefined {
   const { target } = action;
   if ("app" in target) return target.unmask ?? [];
-  if (!("handler" in target) || action.starts_from === "nothing")
-    return undefined;
-  return action.unmask ?? [];
+  return "handler" in target && action.starts_from !== "nothing"
+    ? []
+    : undefined;
 }
 
 /**

@@ -73,10 +73,11 @@ export function ReportFrame({
   const records = signedIn ? types : NO_RECORDS;
   const waiting = unnamed || viewer === undefined;
   const open = useOpenPage();
-  const { confirm, dialog } = useActionConfirm(declared);
+  const reader = usePersonOnScreen();
+  const { confirm, dialog } = useActionConfirm(declared, undefined, reader);
   // Read at the press, for the frame that mounted before the account was in.
   const person = useRef<string>(undefined);
-  person.current = usePersonOnScreen();
+  person.current = reader;
   useEffect(() => {
     if (!loaded || waiting) return;
     const body = frame.current?.contentDocument?.body;

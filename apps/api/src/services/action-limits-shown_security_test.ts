@@ -309,7 +309,7 @@ describe("no number is stated", () => {
         allowed: false,
         limits: [],
         text: row
-          ? "You cannot run Refund on this row."
+          ? "You may not use Refund on this row."
           : "You cannot run Refund.",
       });
     expect(await limits("at_most", { roles: [] })).toMatchObject({
@@ -631,7 +631,7 @@ describe("a running total", () => {
       limitsAnswer(of, { allowed: false, limits: [], more: false }, null, true),
     ).toMatchObject({
       presses_left: 0,
-      text: "You cannot run Refund on this row.",
+      text: "You may not use Refund on this row.",
     });
   });
 

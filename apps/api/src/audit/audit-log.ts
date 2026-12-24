@@ -77,6 +77,16 @@ export type AuditEvent = {
     /** The running totals, only where the action has one. */
     totals?: readonly string[];
   };
+  /**
+   * The columns of the row that were read to leave with an action's send. Kept in the
+   * row's `after` column as from_row. Names alone: a value is in no audit row.
+   */
+  fromRow?: readonly string[];
+  /**
+   * Whoever pressed was shown that the row is not in the data yet, so no name was known.
+   * Kept in the row's `after` column as row_not_in_data.
+   */
+  rowNotInData?: true;
 };
 const SECRET_ACTIONS = ["list_secrets", "read_secret_hints"];
 
@@ -323,7 +333,8 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
 /**
  * What a row keeps in `after`: the tags a query read and the number whose rows
  * it lists, the positions of the secrets an answer held, or what a start of a
- * run confirmed, or what an action's own policy was asked about.
+ * run confirmed, what an action's own policy was asked about, the columns of the
+ * row that leave with its send, or that its row was not in the data yet.
  */
 function after({
   action,
@@ -332,6 +343,8 @@ function after({
   secrets,
   confirmed,
   submitted,
+  fromRow,
+  rowNotInData,
 }: AuditEvent): string | null {
   if (secrets !== undefined) {
     if (!SECRET_ACTIONS.includes(action))
@@ -344,7 +357,9 @@ function after({
   if (confirmed !== undefined) return JSON.stringify({ confirmed });
   return masking === undefined &&
     rowsBehind === undefined &&
-    submitted === undefined
+    submitted === undefined &&
+    fromRow === undefined &&
+    rowNotInData === undefined
     ? null
     : JSON.stringify(
         {
@@ -361,6 +376,8 @@ function after({
             masked: masking.masked,
           }),
           ...(rowsBehind && { rows_behind: rowsBehind }),
+          ...(fromRow && { from_row: fromRow }),
+          ...(rowNotInData && { row_not_in_data: true }),
         },
         // One value that holds a credential is hashed, not the whole object.
         (_key, value: unknown) =>
