@@ -2,6 +2,7 @@ import { ANONYMOUS_ANSWER_BYTES } from "./http/anonymous-refusals.js";
 import {
   ALERT_PREVIEW_MULTIPLE,
   APP_READ_KEY_LIMIT,
+  ASSISTANT_TOOL_LIMIT,
   APP_SERVER_READ_LIMIT,
   APP_MESSAGE_LIMIT,
   APP_MESSAGE_TOTAL_LIMIT,
@@ -64,6 +65,8 @@ export type Config = {
   appMessagesPerDayTotal: number;
   /** MB_APP_READ_KEYS: the keys one app read may name. */
   appReadKeys: number;
+  /** The most tools of the project one assistant's list holds. */
+  assistantTools: number;
   /** MB_APP_READ_ROWS: the rows one app read answers. */
   appReadRows: number;
   databaseUrl: string;
@@ -135,6 +138,7 @@ export function loadConfig(
     appMessagesPerDay: readAppMessagesPerDay(environment),
     appMessagesPerDayTotal: readAppMessagesPerDayTotal(environment),
     appReadKeys: readAppReadKeys(environment),
+    assistantTools: readAssistantTools(environment),
     appReadRows: readAppReadRows(environment),
     anonymousDiskPath: readAnonymousDiskPath(environment, publicBaseUrl),
     databaseUrl: readDatabaseUrl(environment, "DATABASE_URL"),
@@ -670,6 +674,8 @@ export const readAppMessagesPerDayTotal = (environment: Environment) =>
   );
 export const readAppReadKeys = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_READ_KEYS", APP_READ_KEY_LIMIT);
+export const readAssistantTools = (environment: Environment) =>
+  readPerMinute(environment, "MB_ASSISTANT_TOOLS", ASSISTANT_TOOL_LIMIT);
 export const readAppReadRows = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_READ_ROWS", APP_READ_ROW_LIMIT);
 export const HTTP_TIMEOUTS = {

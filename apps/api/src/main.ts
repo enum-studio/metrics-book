@@ -185,6 +185,11 @@ import { createRecordStore } from "./services/record-store.js";
 import { createActionEffects } from "./services/action-effects.js";
 import { createActionReleases } from "./services/action-release.js";
 import { createActionService } from "./services/actions.js";
+import { createAssistantCalls } from "./services/assistant-calls.js";
+import { createAssistantChoices } from "./services/assistant-choices.js";
+import { createAssistantConnections } from "./services/assistant-connections.js";
+import { createAssistantRights } from "./services/assistant-rights.js";
+import { createAssistantAccess } from "./services/assistant-tools.js";
 import {
   createRecordAdmission,
   createRecordService,
@@ -630,6 +635,16 @@ const actionService = createActionService({
   ...(config.anonymous !== null && { guests: guestLimiter }),
   appVersion: pageService.appVersion,
 });
+const assistantAccess = createAssistantAccess({
+  authorizer,
+  pages,
+  decision: actionService.decision,
+});
+const assistantChoices = createAssistantChoices({
+  pool: limiterPool,
+  audit,
+  access: assistantAccess,
+});
 // Asks again before a send leaves, for the actions that need it. A send of an
 // action that no longer does may still wait, so any action that sends starts it.
 const actionReleases = createActionReleases({
@@ -1029,6 +1044,34 @@ const accessManagement = createAccessManagement({
   password: config.signInProviders.password === true,
   pausable,
 });
+const assistantConnections = createAssistantConnections({
+  pool: limiterPool,
+  access: assistantAccess,
+  choices: assistantChoices,
+  catalog: catalogService,
+  pages,
+  openPages: openPages(authorizer, pages),
+  logger,
+});
+// An app's own page and its server read by it, and so do a person's assistants.
+const appReads = createAppReads({
+  days: dataDays,
+  apps: servedApps(pages),
+  authorizer,
+  audit,
+  catalog: catalogService,
+  datasets: catalog,
+  queries,
+  pool: limiterPool,
+  pages,
+  brand,
+  verify: appTokenVerifier(config.publicBaseUrl, signingKeys),
+  person: (id) => statedPerson(limiterPool, id),
+  limiter: appReadLimiter(limiterPool, config.appReadsPerMinute),
+  calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
+  server: appServerReadLimiter(limiterPool, config.appServerReadsPerMinute),
+  limits: { keys: config.appReadKeys, rows: config.appReadRows },
+});
 const app = createApp({
   signingKeys,
   days: dataDays,
@@ -1066,24 +1109,7 @@ const app = createApp({
         guests: guestLimiter,
       }),
     }),
-    appReads: createAppReads({
-      days: dataDays,
-      apps: servedApps(pages),
-      authorizer,
-      audit,
-      catalog: catalogService,
-      datasets: catalog,
-      queries,
-      pool: limiterPool,
-      pages,
-      brand,
-      verify: appTokenVerifier(config.publicBaseUrl, signingKeys),
-      person: (id) => statedPerson(limiterPool, id),
-      limiter: appReadLimiter(limiterPool, config.appReadsPerMinute),
-      calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
-      server: appServerReadLimiter(limiterPool, config.appServerReadsPerMinute),
-      limits: { keys: config.appReadKeys, rows: config.appReadRows },
-    }),
+    appReads,
     appWork: createAppWork({
       apps: servedApps(pages),
       authorizer,
@@ -1312,6 +1338,7 @@ const app = createApp({
     pool: limiterPool,
     access: config.access,
     act,
+    details: (connections) => assistantConnections.all(connections),
   }),
   teamCuration,
   book: createBookService({
@@ -1331,7 +1358,24 @@ const app = createApp({
   }),
   accessManagement,
   metricOwners,
+  assistantChoices,
+  assistantCalls: createAssistantCalls({
+    access: assistantAccess,
+    pool: limiterPool,
+    audit,
+    logger,
+    actions: actionService,
+    reads: appReads,
+    calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
+    most: config.assistantTools,
+  }),
   adminPeople: createAdminPeople({
+    assistants: assistantConnections,
+    assistantRights: createAssistantRights({
+      pool: limiterPool,
+      access: assistantAccess,
+      roles: accessRoles.known,
+    }),
     accessRoles,
     actionRights: createActionRights({
       pool: limiterPool,

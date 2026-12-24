@@ -78,6 +78,21 @@ export const connectionsQuery = (own: boolean) =>
         api.GET(own ? "/api/v1/me/connections" : "/api/v1/admin/connections"),
       ),
   });
+export type Connection = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof connectionsQuery>["queryFn"]>>
+>["connections"][number];
+/** What one of the person's own assistants may do in one app, from its next call. */
+export const chooseAssistantApp = (
+  id: string,
+  app: string,
+  level: "off" | "look" | "ask",
+) =>
+  read(
+    api.PUT("/api/v1/me/connections/{id}/apps/{app}", {
+      params: { path: { id, app } },
+      body: { level },
+    }),
+  );
 export type AuditFilters = NonNullable<
   operations["read_audit"]["parameters"]["query"]
 >;

@@ -21,7 +21,7 @@ import {
   type Question,
 } from "./authorize.js";
 import { withDecisionScope } from "./decision-scope.js";
-import type { CatalogAction } from "./page-catalog.js";
+import { askingOf, type CatalogAction } from "./page-catalog.js";
 import type { Connection, Principal } from "./principal.js";
 
 // An assistant never has more than its person, and may have less
@@ -584,6 +584,37 @@ it("keeps the thing's own kind and name beside the action that asks", () => {
   expect(
     told({ kind: "action", id: "remove_order", attr: {} }, "run").attr.action,
   ).toBe("remove_order");
+});
+
+it("says the level a file gives, and keeps two such questions apart", () => {
+  const declared = {
+    name: "remove_order",
+    target: { connection: "shop", operation: "remove" },
+  } as CatalogAction;
+  expect(askingOf(declared).level).toBeUndefined();
+  expect(askingOf({ ...declared, assistants: "ask" }).level).toBe("ask");
+  const told = (asking?: AccessResource["asking"]) =>
+    ceilingQuestion(
+      { client: "" },
+      {
+        kind: "app_permission",
+        id: "purchasing.see",
+        attr: { app: "purchasing", writes: false },
+        ...(asking && { asking }),
+      },
+      "hold",
+    ).resource;
+  const read = told({ does: "read", level: "look" });
+  expect(read.attr).toMatchObject({ level: "look", does: "read", action: "" });
+  expect(told().attr.level).toBe("");
+  expect(read.id).not.toBe(told().id);
+  expect(
+    told({
+      action: { name: "find", app: "purchasing" },
+      does: "read",
+      level: "look",
+    }).attr,
+  ).toMatchObject({ level: "look", action: "find" });
 });
 
 it("takes what nobody has judged for a change", () => {

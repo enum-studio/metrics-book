@@ -1,6 +1,7 @@
 import { ACCESS_WRITE_SCOPE, DATA_SCOPE, OPS_WRITE_SCOPE } from "./scopes.js";
 import { SECRETS_READ_SCOPE } from "./client-ids.js";
 import {
+  APPS_USE_SCOPE,
   PERSONAL_ALERTS_WRITE_SCOPE,
   QUESTIONS_WRITE_SCOPE,
 } from "./requested-scope.js";
@@ -40,11 +41,12 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
       ],
     },
     {
-      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, what is left of their limits on actions, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, what a change of access would open, who paused which app or connection and why, and the limits on the data warehouse",
+      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, what is left of their limits on actions, what their assistants get, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, what a change of access would open, who paused which app or connection and why, and the limits on the data warehouse",
       opens: [
         "get_curated_team",
         "get_person_access",
         "get_person_actions",
+        "get_person_assistants",
         "get_usage_report",
         "get_warehouse_resources",
         "list_alert_editors",
@@ -53,6 +55,7 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
         "list_access_pauses",
         "list_access_roles",
         "list_action_rights",
+        "list_role_assistants",
         "list_curated_teams",
         "list_people",
         "list_policy_tag_people",
@@ -249,6 +252,13 @@ export const APP_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
     {
       text: "Ask questions about metrics, datasets, pages and reports in your name.",
       opens: ["ask_question"],
+    },
+  ],
+  // Its tools are the project's own (services/assistant-tools.ts), each behind a choice.
+  [APPS_USE_SCOPE]: [
+    {
+      text: "Use your apps as far as you let it for each one, and nothing in an app that is Off",
+      opens: [],
     },
   ],
 };

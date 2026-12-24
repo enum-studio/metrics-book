@@ -20,6 +20,9 @@ action on a record has no `does`: each request creates, changes or hides one.
 `mb actions list --json` shows for every action what it does, what it starts from and
 what it may call, worked out where the file leaves it out.
 
+`assistants: look` gives a `read` to a person's assistant as a tool, and `assistants: ask`
+says a change may be asked for (`mb help assistants`).
+
 ```yaml
 # actions/create_product.yml
 label: Create product
@@ -420,7 +423,7 @@ triple-quoted string.
 | `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values: a list of text, or one number |
 | `P.attr.principal_kind` | `person` or `service_account` |
 | `P.attr.email` | a person's address, only where their sign-in verified it |
-| `P.attr.via`, `P.attr.asked_via` | the door: `browser`, `cli` or `api`. `cli` may be a person or their agent. No action comes through `assistant` yet: an agent that uses `mb` counts as the person |
+| `P.attr.via`, `P.attr.asked_via` | the door: `browser`, `cli` or `api`. `cli` may be a person or their agent, and counts as the person. A person's connector comes through `assistant`, for an action with `assistants: look` (`mb help assistants`) |
 
 **`roles: everyone` leaves it all to the policy.** Write the word, not a list, where no role
 says who may, such as "only the owner of the row":
@@ -614,7 +617,7 @@ policy is never asked about. Hide those one at a time first.
 | `actions.unit_unknown` | `unit` is no word or currency we know, or names a column that is not under `decide_on.row`; or the policy compares that column with text that is not trimmed and in capitals |
 | `actions.unit_editable` | a warning: a role of the action may also write the column that says the unit |
 | `actions.policy_placeholder` | a warning: a rule still has the sentence `mb access policies new` wrote. Refused where an action with `roles: everyone` names the policy |
-| `actions.assistant_door` | a warning: a rule tells an assistant apart. No assistant comes through this door yet, so the rule holds nothing back |
+| `actions.assistant_door` | a warning: a rule tells an assistant apart, and no action with this policy has `assistants: look`. No assistant comes through this door, so the rule holds nothing back |
 
 A policy changes in git with a reviewer. Propose the rule with its tests; a person merges it.
 

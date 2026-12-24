@@ -426,6 +426,10 @@ besides the work calls below, keep their limit of 120 a minute.
 The operator owns them. Set them the same way. Every query of a read also counts against
 the person's own query rate.
 
+`MB_ASSISTANT_TOOLS` says how many of the project's own tools one assistant's list holds:
+default 40, from 1 to 200. The operator owns it. Set it the same way. An app whose tools do
+not all fit is left out whole, and the list tells the assistant which app that is.
+
 ## App work allowance
 
 An app's server says what waits for its people. `MB_APP_WORK_PER_MINUTE` says how many pieces

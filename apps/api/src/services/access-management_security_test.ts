@@ -1,7 +1,10 @@
 import { createMetricOwners } from "./metric-owners.js";
 import { databaseRolesForUser } from "../access/database-access.js";
 import { accessTestResult, createAdminPeople } from "./admin-people.js";
-import { noAccessRoles } from "../../test/no-access-roles.js";
+import {
+  noAccessRoles,
+  noAssistantRights,
+} from "../../test/no-access-roles.js";
 import { noActionRights } from "../../test/no-action-rights.js";
 import { createAdminActions } from "./admin-action.js";
 import { z } from "zod";
@@ -452,6 +455,7 @@ it("accepts a pending invitation through real sign-in and loses access immediate
     accessManagement: service,
     adminPeople: createAdminPeople({
       accessRoles: noAccessRoles,
+      assistantRights: noAssistantRights,
       actionRights: noActionRights,
       authorizer: createAuthorizer(cerbosUrl()),
       metricOwners: createMetricOwners({
@@ -539,6 +543,7 @@ it("serves access reads and changes through authenticated routes with CSRF and n
     accessManagement: service,
     adminPeople: createAdminPeople({
       accessRoles: noAccessRoles,
+      assistantRights: noAssistantRights,
       actionRights: noActionRights,
       authorizer: createAuthorizer(cerbosUrl()),
       metricOwners: createMetricOwners({
@@ -1125,6 +1130,7 @@ function reviewApplication(authPool: pg.Pool = pool) {
     accessManagement: service,
     adminPeople: createAdminPeople({
       accessRoles: noAccessRoles,
+      assistantRights: noAssistantRights,
       actionRights: noActionRights,
       authorizer: createAuthorizer(cerbosUrl()),
       metricOwners: createMetricOwners({
@@ -1323,6 +1329,7 @@ it("uses the SQL matcher for non-ASCII admission and address-only previews", asy
   const application = reviewApplication();
   const people = createAdminPeople({
     accessRoles: noAccessRoles,
+    assistantRights: noAssistantRights,
     actionRights: noActionRights,
     authorizer: createAuthorizer(cerbosUrl()),
     metricOwners: createMetricOwners({

@@ -44,7 +44,11 @@ import {
 import { connectionEnded } from "./revocation.js";
 import { AUTHORIZE_RETURN } from "./sign-in-page.js";
 import type { guardedFetch } from "../http/guarded-fetch.js";
-import { MCP_WRITE_SCOPES, requestedScope } from "./requested-scope.js";
+import {
+  CONNECTOR_SCOPES,
+  MCP_WRITE_SCOPES,
+  requestedScope,
+} from "./requested-scope.js";
 import { ACCESS_WRITE_SCOPE, DATA_SCOPE, OPS_WRITE_SCOPE } from "./scopes.js";
 
 // RFC 8628's device grant, written out: outbound-calls_security_test.ts lets a
@@ -225,9 +229,9 @@ export function oauthPlugins(deps: OAuthDeps) {
         // well. Only src/services/connections.ts does, in one transaction; the
         // provider's own consent routes are not served (routes.ts).
         consentPage: CONSENT_PATH,
-        scopes: [...OAUTH_SCOPES, ...MCP_WRITE_SCOPES],
+        scopes: [...OAUTH_SCOPES, ...CONNECTOR_SCOPES],
         clientRegistrationDefaultScopes: OAUTH_SCOPES,
-        clientRegistrationAllowedScopes: [...MCP_WRITE_SCOPES],
+        clientRegistrationAllowedScopes: [...CONNECTOR_SCOPES],
         grantTypes: [
           "authorization_code",
           "refresh_token",
@@ -393,13 +397,13 @@ function deviceGuards(pool: Pool, apiResource: string): BetterAuthPlugin {
             await makeCliClient();
             await requireOneReading(context, ["scope", "client_id", "user_id"]);
             const scopes = requestedScope(context.body).split(" ");
-            const mcpWrite = MCP_WRITE_SCOPES.find((scope) =>
+            const connectorOnly = CONNECTOR_SCOPES.find((scope) =>
               scopes.includes(scope),
             );
-            if (mcpWrite !== undefined)
+            if (connectorOnly !== undefined)
               throw refusal(
                 "invalid_scope",
-                `${mcpWrite} is available only through the MCP OAuth consent flow.`,
+                `${connectorOnly} is available only through the MCP OAuth consent flow.`,
               );
             const restricted = RESTRICTED_SCOPES.find((scope) =>
               scopes.includes(scope),
@@ -967,15 +971,23 @@ function oauthGuards(
               );
             // The provider's registration scopes describe what a client can
             // ask for. With no scope parameter, its default would request
-            // every one of those, including optional personal-alert writes.
+            // every one of those, including optional personal-alert writes. Only
+            // apps:use stays, for the connector: it opens nothing until the
+            // person switches an app on.
             if (field(context.query, "scope") === undefined && context.query) {
               const clientId = field(context.query, "client_id");
               const { rows } = await pool.query<{ scopes: string[] | null }>(
                 "select scopes from oauth_client where client_id=$1",
                 [typeof clientId === "string" ? clientId : ""],
               );
+              const withheld = resourcesAllowed(
+                field(context.query, "resource"),
+                [resources.mcp],
+              )
+                ? MCP_WRITE_SCOPES
+                : CONNECTOR_SCOPES;
               const defaults = (rows[0]?.scopes ?? OAUTH_SCOPES).filter(
-                (scope) => !MCP_WRITE_SCOPES.includes(scope),
+                (scope) => !withheld.includes(scope),
               );
               Object.assign(context.query, { scope: defaults.join(" ") });
             }
@@ -992,7 +1004,7 @@ function oauthGuards(
             if (!resourcesAllowed(field(context.query, "resource"), audiences))
               throw wrongResource;
             if (
-              MCP_WRITE_SCOPES.some((scope) => scopes.includes(scope)) &&
+              CONNECTOR_SCOPES.some((scope) => scopes.includes(scope)) &&
               !resourcesAllowed(field(context.query, "resource"), [
                 resources.mcp,
               ])

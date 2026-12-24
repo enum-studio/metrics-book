@@ -7,7 +7,7 @@ import {
 } from "./shared-access.js";
 import { createAccessManagement } from "../../src/services/access-management.js";
 import { createAdminPeople } from "../../src/services/admin-people.js";
-import { noAccessRoles } from "../no-access-roles.js";
+import { noAccessRoles, noAssistantRights } from "../no-access-roles.js";
 import { noActionRights } from "../no-action-rights.js";
 import { signInAudit } from "../sign-in-audit.js";
 import {
@@ -1209,6 +1209,7 @@ export async function startCliStack(
             }),
             adminPeople: createAdminPeople({
               accessRoles: noAccessRoles,
+              assistantRights: noAssistantRights,
               actionRights: noActionRights,
               authorizer,
               metricOwners,

@@ -743,6 +743,7 @@ PROJECT_PROBES = sorted(
             "MB_APP_READS_PER_MINUTE",
             "MB_APP_READ_KEYS",
             "MB_APP_READ_ROWS",
+            "MB_ASSISTANT_TOOLS",
             "MB_APP_SERVER_READS_PER_MINUTE",
             "MB_APP_WORK_PER_MINUTE",
             "MB_APP_OPEN_WORK",

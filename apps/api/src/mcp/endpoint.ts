@@ -54,6 +54,8 @@ import { listReports } from "./tools/list-reports.js";
 import { getPage } from "./tools/get-page.js";
 import { getReport } from "./tools/get-report.js";
 import { INSTRUCTIONS } from "./server-info.js";
+import { executing, registerTool } from "./register.js";
+import type { ProjectTool } from "../services/assistant-calls.js";
 
 import {
   bufferQueryAnswer,
@@ -66,6 +68,35 @@ type Services = ToolServices & {
   logger: Logger;
   links: QueryResultLinks;
 };
+
+/** What a project's tool reaches is a service or an app of theirs, so its world is open. */
+const PROJECT_ANNOTATIONS = { readOnlyHint: true, openWorldHint: true };
+
+const asksForList = (body: unknown) =>
+  (Array.isArray(body) ? body : [body]).some((each) => {
+    const request = JSONRPCRequestSchema.safeParse(each);
+    return request.success && request.data.method === "tools/list";
+  });
+
+/** The project's tool a call names, once the four said yes to it; undefined for no such. */
+async function projectTool(context: ToolContext, name: string) {
+  let tool: ProjectTool | null | undefined;
+  try {
+    tool = await context.services.assistantCalls?.open(
+      context.principal,
+      context.requestId,
+      name,
+    );
+  } catch (error) {
+    // Nobody could say whether it is there: the same words for any name.
+    return () => toolResult(context, () => Promise.reject(error as Error));
+  }
+  if (!tool) return undefined;
+  const { inputSchema, run } = tool;
+  return executing(context, inputSchema, (input) =>
+    run(input, context.responseSignal),
+  );
+}
 
 const toolResponseBuffer = (result: CallToolResult, id: RequestId) =>
   Buffer.from(JSON.stringify({ result, jsonrpc: "2.0", id }));
@@ -147,6 +178,13 @@ export function mcpEndpoint(
   ) => {
     const principal = await authenticate(c, resource);
     if (c.req.method !== "POST") return c.body(null, 405, { allow: "POST" });
+    let parsedBody: unknown;
+    try {
+      parsedBody = await c.req.raw.clone().json();
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      // The transport answers malformed JSON with its protocol-level parse error.
+    }
     const buffers = new Map<RequestId, Buffer>();
     const releases: (() => void)[] = [];
     const answers: object[] = [];
@@ -215,6 +253,25 @@ export function mcpEndpoint(
         responseSignal,
       };
       for (const register of TOOL_REGISTRARS) register(server, context);
+      // The list alone holds the project's own; a call asks for the one it names.
+      if (c.req.header("host") === host && asksForList(parsedBody))
+        for (const tool of (await services.assistantCalls?.list(
+          principal,
+          context.requestId,
+        )) ?? [])
+          if (!context.tools.has(tool.name))
+            registerTool(
+              server,
+              context,
+              tool.name,
+              {
+                title: tool.title,
+                description: tool.description,
+                inputSchema: tool.inputSchema,
+                annotations: PROJECT_ANNOTATIONS,
+              },
+              (input) => tool.run(input, responseSignal),
+            );
       // The SDK's default handler discards structured validation refusals.
       server.server.setRequestHandler(
         CallToolRequestSchema,
@@ -224,7 +281,9 @@ export function mcpEndpoint(
               ErrorCode.InvalidParams,
               "These tools do not support tasks.",
             );
-          const execute = context.tools.get(request.params.name);
+          const execute =
+            context.tools.get(request.params.name) ??
+            (await projectTool(context, request.params.name));
           if (execute === undefined)
             throw new McpError(
               ErrorCode.InvalidParams,
@@ -352,13 +411,6 @@ export function mcpEndpoint(
     });
     await server.connect(transport);
     try {
-      let parsedBody: unknown;
-      try {
-        parsedBody = await c.req.raw.clone().json();
-      } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error;
-        // The transport answers malformed JSON with its protocol-level parse error.
-      }
       const normalize = (body: unknown): unknown => {
         const request = JSONRPCRequestSchema.safeParse(body);
         if (request.success && request.data.method === "tools/call") {

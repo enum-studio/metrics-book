@@ -793,6 +793,8 @@ const field = z
     options: z.array(name).optional(),
   })
   .meta({ id: "PageField" });
+/** `look` reads and `ask` changes something, once a person approved it. */
+const assistantLevel = z.enum(["look", "ask"]);
 export const action = z.strictObject({
   name,
   label: name,
@@ -1206,6 +1208,10 @@ export const projectApp = z
         appName,
         z.strictObject({
           permission: appName,
+          /** Words for the person whose assistant uses it, and for the assistant. */
+          label: name.optional(),
+          description: name.optional(),
+          assistants: assistantLevel.optional(),
           rows: name.optional(),
           metrics: z
             .array(z.strictObject({ metric: name, dataset: name }))
@@ -1487,6 +1493,8 @@ export const declaredAction = action.extend({
     .string()
     .regex(/^[a-f0-9]{64}$/u)
     .optional(),
+  /** What a person's assistant may do with it; absent is nothing. */
+  assistants: assistantLevel.optional(),
 });
 
 /**
@@ -1823,7 +1831,7 @@ export const linksOf = ({ links = [] }: Pick<ProjectApp, "links">) => ({
  * falls back to serving everything. Every service and route takes the answer
  * as a required `ui`.
  */
-export function catalogUi(catalog: PageCatalog | undefined): Ui {
+export function catalogUi(catalog: Pick<PageCatalog, "shell"> | undefined): Ui {
   return catalog?.shell.ui ?? DEFAULT_UI;
 }
 /**
@@ -1990,6 +1998,7 @@ export const askingOf = (action: CatalogAction, does?: Does): Asking => ({
     does ??
     action.does ??
     ("records" in action.target ? "" : ("update" as const)),
+  level: action.assistants,
 });
 
 /**

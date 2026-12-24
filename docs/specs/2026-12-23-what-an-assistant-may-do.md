@@ -228,7 +228,10 @@ account runs what its roles allow, as today.
 
 It needs actions with a kind (A2), fine rights (A5) and apps with operations (7), so it comes
 in round 2, before the branch lands. Each step gets a security review.
-**M1 is built** (`docs/decisions/access.md`, "A person's assistant is asked about twice"). The rest is not.
+**M1 is built** (`docs/decisions/access.md`, "A person's assistant is asked about twice"), and
+so is **M2** (the same file, "What a person lets their assistant do hangs on their consent" and
+"An assistant's tool is a press or a read"). M3 and M4 are not: "Look and ask" can be chosen,
+and gives what Look gives until M3.
 A rule of the ceiling reads the thing's own `kind` and `name`, and the action a question is for
 as `action`, `""` where there is none.
 

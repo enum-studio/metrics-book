@@ -63,6 +63,8 @@ export type Asking = {
   action?: { name: string; app: string };
   /** "" only on a look, where nothing is about to be written. */
   does: Does | "";
+  /** What its file gives an assistant (`assistants:`); absent where it says nothing. */
+  level?: "look" | "ask" | undefined;
 };
 
 /**

@@ -12,6 +12,7 @@ import {
   readAppServerReadsPerMinute,
   readAppReadKeys,
   readAppReadRows,
+  readAssistantTools,
   readAppMessagesPerDay,
   readAppMessagesPerDayTotal,
   readAppOpenWork,
@@ -146,6 +147,11 @@ describe("loadConfig", () => {
     expect(readAppReadsPerMinute({ MB_APP_READS_PER_MINUTE: "600" })).toBe(600);
     expect(readAppReadKeys({ MB_APP_READ_KEYS: "1000" })).toBe(1000);
     expect(readAppReadRows({ MB_APP_READ_ROWS: "1" })).toBe(1);
+    expect(readAssistantTools({ MB_ASSISTANT_TOOLS: "200" })).toBe(200);
+    for (const value of ["0", "201", "all"])
+      expect(() => readAssistantTools({ MB_ASSISTANT_TOOLS: value })).toThrow(
+        "MB_ASSISTANT_TOOLS must be an integer from 1 to 200",
+      );
     expect(readAppServerReadsPerMinute({})).toBe(1200);
     for (const value of ["119", "12001"])
       expect(() =>
@@ -341,6 +347,7 @@ describe("loadConfig", () => {
       appWorkPerMinute: 600,
       appOpenWork: 10_000,
       appReadKeys: 200,
+      assistantTools: 40,
       appReadRows: 1000,
       anonymousDiskPath: "/",
       docsDir: undefined,

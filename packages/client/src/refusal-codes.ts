@@ -161,6 +161,8 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "app_part_not_found",
     "ambiguous_name",
     "apps.paused",
+    "assistants.answer_late",
+    "assistants.choice_refused",
     "app_changed",
     "app_token_refused",
     "app_work_limit",

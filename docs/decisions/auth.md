@@ -319,6 +319,37 @@ one of them, and a client is linked only to `/api/mcp`.
   must prove every sign-out; then the delete and the row need one transaction.
 - **The consent page** shows a client's name capped at 64 characters, without
   control or bidi characters, inside `<bdi>`.
+- **The consent page asks what an assistant may do, app by app.** A client that
+  asked for `apps:use` gets a switch for each app, outside service or `Records`
+  in which the person has a tool: Off, Look, or Look and ask where something asks.
+  It stands as stored, Off at first. The switches are radio buttons, so the page
+  still runs no script. For an assistant that reads metrics, the two lists and the
+  addresses are under "All the details". Who asks, that nobody here runs it, where
+  the answer goes, that it sees people's names and what it may write stay in view.
+  The answer is checked against the person and the files again. One app or level
+  that is not offered, or given twice, refuses it whole. A consent without
+  `apps:use` ends the choices of an earlier one. A client that the person already
+  allowed the same scopes is not asked again, and keeps its choices: they are in
+  view under Settings, My connected apps. Under an outside service that Look sends
+  typed values to, a line says so (`sends_out`).
+- **An answer is stored in two steps, and one that cannot be stored ends the
+  connection.** The provider keeps its consent in a transaction of its own, so
+  holding back the code is not enough: the client would get one on its next try,
+  with no page. What the answer takes away is stored first. If that fails, the
+  provider is not asked and nothing was approved. Once the provider took the
+  consent, the whole answer is stored. If that fails, or the provider answers an
+  Allow without a code, which it can after its consent is written (its lookup of the
+  client may ask the client's own host), the grant is ended as the
+  person's own disconnect ends it (`endGrant`, audited as `revoke_connection`), an
+  earlier grant of the same client included, and the page says to connect again. If
+  ending it fails too, the page says that the client may be connected and where to
+  disconnect it, and this answer carries no code. What the api cannot undo is its
+  own stop between the two steps: the consent then stands with no more than the
+  person had chosen both before and now, which for a new client is Off everywhere.
+  A 401, a 403 and a 503 come before the consent is written and end nothing. Where the
+  client cannot be read when an Allow arrives, the provider is not asked.
+  It stops being right when the provider can store its answer and the choices in one
+  transaction.
 
 What does not hold, yet:
 

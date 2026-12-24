@@ -11,7 +11,7 @@ import { clearShared } from "../pages/shared-filters";
 import { ErrorState } from "../shell/states";
 import { ConfirmButton, Page } from "../admin/ui";
 import { ConnectApp } from "./connect-guide";
-import { Grants } from "./grants";
+import { OwnAssistants } from "./assistants";
 
 export function finishSignOut(client: QueryClient, navigate: () => void) {
   client.clear();
@@ -76,10 +76,17 @@ export default function Connections() {
   return (
     <Page
       title="My connected apps"
-      note="Connect Claude, ChatGPT, your editor or the command line, and see and end what you connected. All times are UTC."
+      note={
+        <>
+          <b className="font-medium text-ink">Look</b> lets an assistant read
+          what you can see in an app.{" "}
+          <b className="font-medium text-ink">Look and ask</b> also lets it
+          prepare changes. Nothing changes until you approve. All times are UTC.
+        </>
+      }
     >
+      <OwnAssistants />
       <ConnectApp />
-      <Grants own />
       <SignOutAll
         pending={signOut.isPending}
         onConfirm={() => {

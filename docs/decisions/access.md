@@ -430,6 +430,9 @@ two questions: the one about the thing itself, unchanged, and one of the resourc
   `GET /me/views` likewise leaves out saved views of a page the ceiling withholds.
 - **Denying `ask` does not make an assistant read only.** Questions, personal alerts,
   metric follows, saved views and pins never ask it. That stays in this step.
+- **A question carries the level its file gives**, as `level`: `assistants:` of the action,
+  or of the app's read when an assistant calls it as a tool. It is `""` where the file says
+  nothing and for everything that has no such key.
 - **`look` reads, `ask` changes something.** `LEVELS` in `assistant-ceiling.ts` says which,
   by kind and action. A new kind does not compile until it stands there, and an action
   nobody judged is `ask`.
@@ -448,6 +451,51 @@ two questions: the one about the thing itself, unchanged, and one of the resourc
 Scoped policies of Cerbos were considered: an action a scope does not mention falls back to
 its parent, and here forgetting must mean no. This stops being right if Cerbos gets a way to
 intersect two principals, or if a plan ever needs a condition of the ceiling.
+
+## What a person lets their assistant do hangs on their consent
+
+Decided 24 December 2026 (`docs/specs/2026-12-23-what-an-assistant-may-do.md`, step M2). For
+each connected client a person chooses, app by app, Off, Look, or Look and ask. `assistant_choice`
+holds one row for an app, an outside service or our own records (`@records`). No row is Off.
+
+- **It hangs on the consent** (`oauth_consent`), which is one person and one client. Whatever
+  deletes a consent deletes the choices in the same transaction: a disconnect, an administrator's
+  revoke, sign out everywhere, access that ends, a client or a person that is deleted. No code has
+  to remember it, and a client that connects again starts from Off.
+- **Only the person's own browser session writes it**: the consent page, and Settings, My
+  connected apps. A connector, `mb`, a key and a declared app are refused, since an assistant that
+  could write it would raise its own level. Viewing as somebody else refuses every change.
+- **A new answer replaces the old one whole.** The consent page opens with what is stored, so
+  nothing wider is kept unseen, and what is pressed counts.
+- **It is read from the database at every call** and never from the token. The token carries only
+  `apps:use`, which says that the connection may have choices at all.
+- **It is in no backup.** A restore ends every connection.
+
+This stops being right if one client ever holds more than one connection of a person at a time,
+each with choices of its own.
+
+## An assistant's tool is a press or a read
+
+Decided 24 December 2026 (the same spec, step M2). An action or a read of an app whose file says
+`assistants: look` is one named tool of the connector (`services/assistant-calls.ts`).
+
+- **One question for the list and the call.** Both ask the same function, at every request: the
+  person, then the file, then the ceiling, then what the person chose. So the list never holds
+  more than a call allows.
+- **A tool that is withheld is one that is not there:** the same words, and about the same time,
+  since a name nobody declared is answered for another tool that is off. `audit_event` says which
+  of the four said no, and holds a digest of a name that is no tool.
+- **It goes through the action service or the app read service,** with their own checks, limits,
+  masks and rows. Nothing is decided twice in two places. The row `use_assistant_tool` comes
+  beside theirs.
+- **What comes back is under the name of the app or service,** and is said to be data.
+- **A call waits for the sender, at most 25 seconds,** since clients give up after a minute. What
+  the person switched off meanwhile is not answered.
+- **At most 40 tools of a project in one list** (`MB_ASSISTANT_TOOLS`), whole apps only, and a tool
+  that says which app is left out.
+
+This stops being right when tools change something (M3), or when a client can be told that its list
+changed while it is connected.
 
 ## Cerbos keeps no decision log
 

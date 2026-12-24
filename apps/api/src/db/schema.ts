@@ -31,7 +31,7 @@ import {
   warehouseIsMetered,
   warehouseResourceMetadata,
 } from "../services/warehouse-resource-metadata.js";
-import { oauthClient, user } from "./auth-schema.js";
+import { oauthClient, oauthConsent, user } from "./auth-schema.js";
 
 /*
  * The run records and the job queue. The api owns these migrations; the
@@ -506,6 +506,10 @@ export const auditEvent = pgTable(
       .where(
         sql`${table.principalKind} = 'anonymous' and ${table.action} = 'open_app' and ${table.decision} = 'allow'`,
       ),
+    // What a person's assistant did last (services/assistant-connections.ts).
+    index("audit_event_assistant_idx")
+      .on(table.principalId, table.clientId, table.id)
+      .where(sql`${table.via} = 'mcp'`),
     // The admin audit read pages newest first by (at, id).
     index("audit_event_at_id_idx").on(table.at, table.id),
     check(
@@ -4023,6 +4027,36 @@ export const appVisit = pgTable(
     ),
     check("app_visit_opened_check", sql`isfinite(${t.openedAt})`),
     index("app_visit_opened_idx").on(t.openedAt),
+  ],
+);
+
+/**
+ * What a person lets one connected assistant do in one app, on one outside service or
+ * with our own records (docs/specs/2026-12-23-what-an-assistant-may-do.md). No row is
+ * Off. It hangs on the consent, which is one person and one client, so whatever ends the
+ * connection ends its choices in the same transaction and a new one starts from none.
+ * Only services/assistant-choices.ts writes it, from the person's own browser session.
+ */
+export const assistantChoice = pgTable(
+  "assistant_choice",
+  {
+    consentId: text("consent_id")
+      .notNull()
+      .references(() => oauthConsent.id, { onDelete: "cascade" }),
+    /** An app, a connection, which share one namespace, or `@records`. */
+    app: text("app").notNull(),
+    level: text("level").notNull(),
+    chosenAt: timestamp("chosen_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    primaryKey({ name: "assistant_choice_pk", columns: [t.consentId, t.app] }),
+    check(
+      "assistant_choice_app_check",
+      sql`${t.app} ~ '^(@records|[a-z][a-z0-9_]{0,126})$'`,
+    ),
+    check("assistant_choice_level_check", sql`${t.level} in ('look','ask')`),
   ],
 );
 

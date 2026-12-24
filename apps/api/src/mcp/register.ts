@@ -41,6 +41,7 @@ export function registerTool<Shape extends z.ZodRawShape>(
   context: ToolContext,
   name: string,
   config: {
+    title?: string;
     description: string;
     inputSchema: z.ZodObject<Shape>;
     annotations: ToolAnnotations;
@@ -50,7 +51,20 @@ export function registerTool<Shape extends z.ZodRawShape>(
   ) => Promise<Record<string, unknown>>,
   admit?: (input: unknown) => Promise<void>,
 ) {
-  const execute = async (input: unknown) => {
+  const execute = executing(context, config.inputSchema, work, admit);
+  context.tools.set(name, execute);
+  // Retain the SDK's discovery metadata; dispatch below owns validation refusals.
+  server.registerTool(name, config, (input: unknown) => execute(input));
+}
+
+/** What runs a tool once its input holds: the shape is refused in the words every tool uses. */
+export function executing<Schema extends z.ZodObject>(
+  context: ToolContext,
+  schema: Schema,
+  work: (input: z.output<Schema>) => Promise<Record<string, unknown>>,
+  admit?: (input: unknown) => Promise<void>,
+) {
+  return async (input: unknown) => {
     if (admit) {
       const refused = await toolResult(context, async () => {
         await admit(input);
@@ -58,13 +72,10 @@ export function registerTool<Shape extends z.ZodRawShape>(
       });
       if (refused.isError) return refused;
     }
-    const result = await config.inputSchema.safeParseAsync(
+    const result = await schema.safeParseAsync(
       input === undefined ? {} : input,
     );
     if (!result.success) return invalidInput(input, result.error.issues);
     return toolResult(context, () => work(result.data));
   };
-  context.tools.set(name, execute);
-  // Retain the SDK's discovery metadata; dispatch below owns validation refusals.
-  server.registerTool(name, config, (input: unknown) => execute(input));
 }

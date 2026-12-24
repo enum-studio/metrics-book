@@ -49,6 +49,7 @@ from metrics_book.project.action_policies import (
 )
 from metrics_book.project.action_questions import EVERYONE, for_everyone
 from metrics_book.project.app_operations import app_documents
+from metrics_book.project.assistant_tools import refused_code
 from metrics_book.project.connection_operations import (
     connection_problems,
     operation_reads,
@@ -230,7 +231,12 @@ def schema_findings(folder: str, document: Document) -> list[Problem]:
     for broken in document.schema_problems(SCHEMAS[folder]):
         shape = shapes.get(broken.field)
         if shape is None:
-            found.append(replace(broken, code=f"{folder}.invalid"))
+            found.append(
+                replace(
+                    broken,
+                    code=refused_code(broken.field, broken.value, f"{folder}.invalid"),
+                )
+            )
         elif broken.field not in said:
             # Once, however many settings the method misses.
             said.add(broken.field)
@@ -2086,19 +2092,25 @@ def check_writes(
         Problem(
             file,
             1,
-            "No assistant comes through this door yet",
+            "No assistant comes through this door",
             "actions.assistant_door",
             "resourcePolicy.rules.condition",
             "assistant",
-            "No assistant comes through this door yet: an agent that uses mb counts "
-            "as the person",
+            "No action with this policy is a tool of an assistant, and an agent that "
+            "uses mb counts as the person",
             "Do not count on this rule to hold an agent back. Limit the person, or "
             "do not give the role that may run it to whoever hands their sign-in "
-            "to an agent.",
+            "to an agent. An action that reads comes through this door once its file "
+            "says assistants: look.",
             severity="warning",
         )
         for file, read in own_policies.items()
         if read.names_assistant
+        and not any(
+            d.document.get("policy") == file.stem
+            and d.document.get("assistants") == "look"
+            for d in definitions["actions"].values()
+        )
     ]
     if any(
         for_everyone(d.document) for d in definitions["actions"].values()

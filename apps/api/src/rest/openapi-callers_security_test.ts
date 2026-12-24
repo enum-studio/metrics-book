@@ -26,6 +26,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { deadlinedPool } from "../services/deadlined-pool.js";
 import { createOpsAction } from "../services/ops-action.js";
 import { createApps } from "../services/apps.js";
+import { createAssistantChoices } from "../services/assistant-choices.js";
 import { createAppReads } from "../services/app-reads.js";
 import { createAppHolders } from "../services/app-holders.js";
 import { createAppWork } from "../services/app-work.js";
@@ -69,6 +70,16 @@ const act = createOpsAction({
 // check comes before any of their other dependencies, so these stand in for
 // the rest.
 const extra = {
+  assistantChoices: createAssistantChoices({
+    pool,
+    audit,
+    access: {
+      tools: [],
+      labelOf: (name) => name,
+      verdicts: () => Promise.resolve([]),
+      switches: () => Promise.resolve([]),
+    },
+  }),
   apps: createApps({
     apps: [],
     authorizer,
@@ -192,6 +203,12 @@ const ROUTES: Route[] = [
   { id: "list_connections", method: "GET", path: "/admin/connections" },
   { id: "read_audit", method: "GET", path: "/admin/audit" },
   { id: "list_own_connections", method: "GET", path: "/me/connections" },
+  {
+    id: "choose_assistant_app",
+    method: "PUT",
+    path: "/me/connections/consent_missing/apps/purchasing",
+    body: { level: "off" },
+  },
   {
     id: "sign_out_everywhere",
     method: "POST",

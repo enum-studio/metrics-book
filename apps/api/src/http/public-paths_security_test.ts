@@ -87,6 +87,8 @@ const deps = {
     personAccess: unreachable,
     actionRights: unreachable,
     personActions: unreachable,
+    roleAssistants: unreachable,
+    personAssistants: unreachable,
     accessTest: unreachable,
     serviceAccounts: unreachable,
     policyTagPeople: unreachable,
@@ -95,6 +97,15 @@ const deps = {
       revoke: unreachable,
       signOut: unreachable,
     }),
+  },
+  assistantChoices: {
+    switches: unreachable,
+    choices: unreachable,
+    offered: unreachable,
+    narrow: unreachable,
+    end: unreachable,
+    answer: unreachable,
+    change: unreachable,
   },
   accessManagement: {
     change: unreachable,
@@ -841,6 +852,8 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/access/roles",
   "/api/v1/admin/people/:id/access",
   "/api/v1/admin/people/:id/actions",
+  "/api/v1/admin/people/:id/assistants",
+  "/api/v1/admin/assistants",
   "/api/v1/admin/audit",
   "/api/v1/admin/connections",
   "/api/v1/admin/connections/:id",
@@ -902,6 +915,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/me/alerts/:id/reset",
   "/api/v1/me/connections",
   "/api/v1/me/connections/:id",
+  "/api/v1/me/connections/:id/apps/:app",
   "/api/v1/me/follows",
   "/api/v1/me/follows/:metric",
   "/api/v1/me/home",
@@ -1100,7 +1114,14 @@ describe("every REST endpoint", () => {
     // 167: /api/v1/actions/sends/:id/continue, which lets a send that waits for a person
     // go on. The walk above proves it refuses without a credential, and
     // services/action-continue_security_test.ts who may continue which send.
-    expect(paths.size).toBe(167);
+    // 168: /api/v1/me/connections/:id/apps/:app, what a person lets one assistant do.
+    // The walk above proves it refuses without a credential, and
+    // services/assistant-choices_security_test.ts that only their own browser writes it.
+    // 170: /api/v1/admin/assistants and /api/v1/admin/people/:id/assistants, what the
+    // assistants of a role and of one person get. The walk above proves they refuse
+    // without a credential, and rest/admin-people_security_test.ts that only an admin
+    // reads them.
+    expect(paths.size).toBe(170);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1229,6 +1250,7 @@ it("walks every route group mounted by app.ts", () => {
     goalsRoutes: "/api/v1/goals",
     accessManagementRoutes: "/api/v1/admin/access/changes",
     adminPeopleRoutes: "/api/v1/admin/people",
+    assistantChoiceRoutes: "/api/v1/me/connections/:id/apps/:app",
     meRoutes: "/api/v1/me",
     contractRoutes: "/api/v1/openapi.json",
     opsUsageRoutes: "/api/v1/ops/usage",

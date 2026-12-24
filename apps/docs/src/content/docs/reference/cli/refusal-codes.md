@@ -152,9 +152,15 @@ and add a line under Changes. Do not delete the row.
 | `assistants.allow_without_effect` | current |
 | `assistants.client_unproven` | current |
 | `assistants.deny_by_role` | current |
+| `assistants.hard_to_choose` | current |
+| `assistants.level_not_fitting` | current |
 | `assistants.metric_by_name` | current |
+| `assistants.name_taken` | current |
 | `assistants.never_asked` | current |
 | `assistants.policies_outdated` | current |
+| `assistants.run_not_allowed` | current |
+| `assistants.sends_out` | current |
+| `assistants.tool_unknown` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
@@ -2111,3 +2117,8 @@ Metric reading metadata refuses these forms:
 - 2026-12-24: `apps.guests_closed` added. `mb check` and `mb build` refuse
   `guests: true` on a permission of an app in a project without
   `access/anonymous.yml`: it would open the permission to anyone.
+- 2026-12-24: `assistants.level_not_fitting`, `assistants.name_taken` and
+  `assistants.run_not_allowed` added, for `assistants:` of an action and of an app's read,
+  and two warnings, `assistants.hard_to_choose` and `assistants.sends_out`.
+- 2026-12-24: `assistants.tool_unknown` added. `mb assistants can` answers it for a name
+  that no action and no read of an app has.

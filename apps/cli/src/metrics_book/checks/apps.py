@@ -40,6 +40,7 @@ from metrics_book.project.app_files import (
     read_app_files,
 )
 from metrics_book.project.apps import FILE, app_problems
+from metrics_book.project.assistant_tools import refused_code
 from metrics_book.project.codeowners import (
     CODEOWNERS_PATHS,
     Ownership,
@@ -374,7 +375,11 @@ def _read(
         documents[path] = document
         problems = document.schema_problems(SCHEMA)
         findings += [
-            {**_finding(each), "code": codes.APPS_INVALID, "rule": each.what}
+            {
+                **_finding(each),
+                "code": refused_code(each.field, each.value, codes.APPS_INVALID),
+                "rule": each.what,
+            }
             for each in problems
         ]
         if not problems:

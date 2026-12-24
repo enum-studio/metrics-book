@@ -2107,6 +2107,33 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "apps": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "asks": {
+                        "type": "boolean"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "level": {
+                        "enum": ["off", "look", "ask"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "sends_out": {
+                        "const": true,
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["name", "label", "asks", "level"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
                 "client": {
                   "additionalProperties": false,
                   "properties": {
@@ -2148,6 +2175,29 @@
                   },
                   "required": ["id", "email"],
                   "type": "object"
+                },
+                "recent": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "at": {
+                        "type": "string"
+                      },
+                      "outcome": {
+                        "enum": ["ok", "refused", "failed"],
+                        "type": "string"
+                      },
+                      "what": {
+                        "type": "string"
+                      },
+                      "where": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["what", "where", "outcome", "at"],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "revoke": {
                   "type": "string"
@@ -5376,6 +5426,188 @@
         ],
         "type": "object"
       },
+      "PersonAssistants": {
+        "additionalProperties": false,
+        "properties": {
+          "connections": {
+            "description": "Each assistant they connected, newest first, at most 10.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "client": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["id", "name"],
+                  "type": "object"
+                },
+                "tools": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "about": {
+                        "description": "The app, the services or our records it is in.",
+                        "type": "string"
+                      },
+                      "held_back_by": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "person",
+                              "file",
+                              "ceiling",
+                              "choice",
+                              "not_served"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), choice (what the person chose for the connection), or not_served (it asks for a change, which assistants cannot do yet)."
+                      },
+                      "kind": {
+                        "enum": ["action", "read"],
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "level": {
+                        "anyOf": [
+                          {
+                            "enum": ["look", "ask"],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "What its file gives an assistant, or null where it gives none."
+                      },
+                      "tool": {
+                        "description": "The name an assistant calls it by.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "label",
+                      "about",
+                      "kind",
+                      "level",
+                      "held_back_by"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "uses_apps": {
+                  "description": "False where it was connected without apps:use, so it gets none.",
+                  "type": "boolean"
+                }
+              },
+              "required": ["client", "uses_apps", "tools"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "suspended": {
+            "type": "boolean"
+          },
+          "tools": {
+            "description": "For any assistant of theirs, before what they chose for one.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "about": {
+                  "description": "The app, the services or our records it is in.",
+                  "type": "string"
+                },
+                "held_back_by": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "person",
+                        "file",
+                        "ceiling",
+                        "choice",
+                        "not_served"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), choice (what the person chose for the connection), or not_served (it asks for a change, which assistants cannot do yet)."
+                },
+                "kind": {
+                  "enum": ["action", "read"],
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "level": {
+                  "anyOf": [
+                    {
+                      "enum": ["look", "ask"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What its file gives an assistant, or null where it gives none."
+                },
+                "tool": {
+                  "description": "The name an assistant calls it by.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tool",
+                "label",
+                "about",
+                "kind",
+                "level",
+                "held_back_by"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "suspended",
+          "roles",
+          "tools",
+          "connections"
+        ],
+        "type": "object"
+      },
       "QueryValue": {
         "anyOf": [
           {
@@ -5979,6 +6211,8 @@
               "app_part_not_found",
               "ambiguous_name",
               "apps.paused",
+              "assistants.answer_late",
+              "assistants.choice_refused",
               "app_changed",
               "app_token_refused",
               "app_work_limit",
@@ -6366,6 +6600,91 @@
           }
         },
         "required": ["kid", "revoked_at"],
+        "type": "object"
+      },
+      "RoleAssistants": {
+        "additionalProperties": false,
+        "properties": {
+          "roles": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "tools": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "about": {
+                        "description": "The app, the services or our records it is in.",
+                        "type": "string"
+                      },
+                      "held_back_by": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "person",
+                              "file",
+                              "ceiling",
+                              "choice",
+                              "not_served"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), choice (what the person chose for the connection), or not_served (it asks for a change, which assistants cannot do yet)."
+                      },
+                      "kind": {
+                        "enum": ["action", "read"],
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "level": {
+                        "anyOf": [
+                          {
+                            "enum": ["look", "ask"],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "What its file gives an assistant, or null where it gives none."
+                      },
+                      "tool": {
+                        "description": "The name an assistant calls it by.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "label",
+                      "about",
+                      "kind",
+                      "level",
+                      "held_back_by"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": ["role", "tools"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["roles", "truncated"],
         "type": "object"
       },
       "SavedBlock": {
@@ -7715,7 +8034,7 @@
         "type": "http"
       },
       "cliToken": {
-        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. If you are an admin, also read who has access, with their email addresses, roles and what they can do, what is left of their limits on actions, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, what a change of access would open, who paused which app or connection and why, and the limits on the data warehouse. If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. A link not used yet keeps working after the hour, for up to 24 hours, unless this access is revoked first. Pause an app or a connection for everyone, and resume it. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until its account's age limit, or until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
+        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. If you are an admin, also read who has access, with their email addresses, roles and what they can do, what is left of their limits on actions, what their assistants get, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, what a change of access would open, who paused which app or connection and why, and the limits on the data warehouse. If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. A link not used yet keeps working after the hour, for up to 24 hours, unless this access is revoked first. Pause an app or a connection for everyone, and resume it. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until its account's age limit, or until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
         "scheme": "bearer",
         "type": "http"
       },
@@ -13251,6 +13570,164 @@
         "tags": ["Administration"]
       }
     },
+    "/api/v1/admin/assistants": {
+      "get": {
+        "description": "Every action and every read of an app, with the level its file gives an assistant and which answer holds it back, for somebody who holds the role alone, has no value of their own and switched every app on. Send role to read one. A help and never the decision, which each call makes again.",
+        "operationId": "list_role_assistants",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "role",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleAssistants"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List what the assistants of each role get of the project's tools",
+        "tags": ["Administration"]
+      }
+    },
     "/api/v1/admin/audit": {
       "get": {
         "operationId": "read_audit",
@@ -15138,6 +15615,165 @@
           }
         ],
         "summary": "Show what one person may do with each action",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/people/{id}/assistants": {
+      "get": {
+        "description": "Every action and every read of an app for any assistant of theirs, and for each one they connected with what they chose for it: the level its file gives and which answer holds it back. A help and never the decision, which each call makes again.",
+        "operationId": "get_person_assistants",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonAssistants"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Show what one person's assistants get of the project's tools",
         "tags": ["Administration"]
       }
     },
@@ -36572,6 +37208,219 @@
           }
         ],
         "summary": "Revoke one of your connections",
+        "tags": ["Profile"]
+      }
+    },
+    "/api/v1/me/connections/{id}/apps/{app}": {
+      "put": {
+        "description": "`off`, `look` or `ask`, for an app, an outside service or `@records`, by the `name` that list_own_connections gives. It counts from the connection's next call. Your own signed-in browser session alone: a connector, the command line, a key and a declared app are refused.",
+        "operationId": "choose_assistant_app",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "level": {
+                    "enum": ["off", "look", "ask"],
+                    "type": "string"
+                  }
+                },
+                "required": ["level"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "enum": ["off", "look", "ask"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["app", "level"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Say what one of your assistants may do in an app",
         "tags": ["Profile"]
       }
     },

@@ -89,6 +89,8 @@ _ALLOWED = {
     "list_access_roles",
     "list_action_rights",
     "get_person_actions",
+    "list_role_assistants",
+    "get_person_assistants",
     "change_access",
     "preview_access_change",
     "issue_password_link",

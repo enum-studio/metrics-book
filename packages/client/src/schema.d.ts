@@ -349,6 +349,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/assistants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List what the assistants of each role get of the project's tools
+     * @description Every action and every read of an app, with the level its file gives an assistant and which answer holds it back, for somebody who holds the role alone, has no value of their own and switched every app on. Send role to read one. A help and never the decision, which each call makes again.
+     */
+    get: operations["list_role_assistants"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/audit": {
     parameters: {
       query?: never;
@@ -466,6 +486,26 @@ export interface paths {
      * @description One sentence or two for each action, with the person's own values and what is left of their totals now, or why they may not. It is what get_action_limits tells that person in the browser, with the row rules and no row named. A help and never the decision, which a press makes with the real values.
      */
     get: operations["get_person_actions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/people/{id}/assistants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Show what one person's assistants get of the project's tools
+     * @description Every action and every read of an app for any assistant of theirs, and for each one they connected with what they chose for it: the level its file gives and which answer holds it back. A help and never the decision, which each call makes again.
+     */
+    get: operations["get_person_assistants"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1483,6 +1523,26 @@ export interface paths {
     post?: never;
     /** Revoke one of your connections */
     delete: operations["revoke_own_connection"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/me/connections/{id}/apps/{app}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Say what one of your assistants may do in an app
+     * @description `off`, `look` or `ask`, for an app, an outside service or `@records`, by the `name` that list_own_connections gives. It counts from the connection's next call. Your own signed-in browser session alone: a connector, the command line, a key and a declared app are refused.
+     */
+    put: operations["choose_assistant_app"];
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -3657,6 +3717,15 @@ export interface components {
     };
     ConnectionList: {
       connections: {
+        apps?: {
+          asks: boolean;
+          label: string;
+          /** @enum {string} */
+          level: "off" | "look" | "ask";
+          name: string;
+          /** @constant */
+          sends_out?: true;
+        }[];
         client: {
           id: string;
           name: string | null;
@@ -3671,6 +3740,13 @@ export interface components {
           email: string;
           id: string;
         };
+        recent?: {
+          at: string;
+          /** @enum {string} */
+          outcome: "ok" | "refused" | "failed";
+          what: string;
+          where: string | null;
+        }[];
         revoke: string;
         scopes: string[];
       }[];
@@ -4473,6 +4549,50 @@ export interface components {
       suspended: boolean;
       title: string | null;
     };
+    PersonAssistants: {
+      /** @description Each assistant they connected, newest first, at most 10. */
+      connections: {
+        client: {
+          id: string;
+          name: string | null;
+        };
+        tools: {
+          /** @description The app, the services or our records it is in. */
+          about: string;
+          /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), choice (what the person chose for the connection), or not_served (it asks for a change, which assistants cannot do yet). */
+          held_back_by:
+            ("person" | "file" | "ceiling" | "choice" | "not_served") | null;
+          /** @enum {string} */
+          kind: "action" | "read";
+          label: string;
+          /** @description What its file gives an assistant, or null where it gives none. */
+          level: ("look" | "ask") | null;
+          /** @description The name an assistant calls it by. */
+          tool: string;
+        }[];
+        /** @description False where it was connected without apps:use, so it gets none. */
+        uses_apps: boolean;
+      }[];
+      email: string;
+      id: string;
+      roles: string[];
+      suspended: boolean;
+      /** @description For any assistant of theirs, before what they chose for one. */
+      tools: {
+        /** @description The app, the services or our records it is in. */
+        about: string;
+        /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), choice (what the person chose for the connection), or not_served (it asks for a change, which assistants cannot do yet). */
+        held_back_by:
+          ("person" | "file" | "ceiling" | "choice" | "not_served") | null;
+        /** @enum {string} */
+        kind: "action" | "read";
+        label: string;
+        /** @description What its file gives an assistant, or null where it gives none. */
+        level: ("look" | "ask") | null;
+        /** @description The name an assistant calls it by. */
+        tool: string;
+      }[];
+    };
     QueryValue: QueryValue;
     Question: {
       answer_count: number;
@@ -4771,6 +4891,8 @@ export interface components {
         | "app_part_not_found"
         | "ambiguous_name"
         | "apps.paused"
+        | "assistants.answer_late"
+        | "assistants.choice_refused"
         | "app_changed"
         | "app_token_refused"
         | "app_work_limit"
@@ -4959,6 +5081,26 @@ export interface components {
     RevokedKey: {
       kid: string;
       revoked_at: string;
+    };
+    RoleAssistants: {
+      roles: {
+        role: string;
+        tools: {
+          /** @description The app, the services or our records it is in. */
+          about: string;
+          /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), choice (what the person chose for the connection), or not_served (it asks for a change, which assistants cannot do yet). */
+          held_back_by:
+            ("person" | "file" | "ceiling" | "choice" | "not_served") | null;
+          /** @enum {string} */
+          kind: "action" | "read";
+          label: string;
+          /** @description What its file gives an assistant, or null where it gives none. */
+          level: ("look" | "ask") | null;
+          /** @description The name an assistant calls it by. */
+          tool: string;
+        }[];
+      }[];
+      truncated: boolean;
     };
     SavedBlock: {
       filters: {
@@ -8092,6 +8234,118 @@ export interface operations {
       };
     };
   };
+  list_role_assistants: {
+    parameters: {
+      query?: {
+        role?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleAssistants"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   read_audit: {
     parameters: {
       query?: {
@@ -8996,6 +9250,118 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PersonActionRights"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_person_assistants: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonAssistants"];
         };
       };
       /** @description The request is invalid. */
@@ -19098,6 +19464,148 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  choose_assistant_app: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        app: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          level: "off" | "look" | "ask";
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            app: string;
+            /** @enum {string} */
+            level: "off" | "look" | "ask";
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
