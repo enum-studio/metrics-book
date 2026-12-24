@@ -65,6 +65,29 @@ Metrics unanswered when the budget ends refuse, including during verification.
 Error codes and reasons are kept, without the response values. Metadata GETs also
 retry 429 within a 120-second budget and honour Retry-After.
 
+Run in the project's checkout, verification also lists which roles gain or
+lose a permission of an app (`apps/<name>.yml`) between the baseline's commit
+and `--sha`:
+
+```
+App permissions from 1a2b3c4d5e6f to 6f5e4d3c2b1a:
+  buyer gains: Create and change purchase orders (Purchasing, changes something)
+```
+
+It reads `apps/` at both commits with git, so fetch both first. It asks the
+deployment nothing and needs no other credential. It lists the roles each file
+gives. A permission's `policy:` is named where it narrows a gain or changes, and
+a changed file under `access/policies/` is named. No policy is evaluated, so who
+holds a permission in the running app is in Access, on the tab Apps. It does not
+list who has a role. The list passes and fails nothing. A first deployment has no
+earlier commit.
+
+`--json` carries it as `app_permissions`: `compared`, `from`, `to`, `gains` and
+`losses` (each with `role`, `app`, `permission`, `label`, `writes`, `sensitive`,
+`policy` and the `holders` at `--sha`), `policy_changed`, `policy_files_changed`,
+`apps` and `not_compared_apps`. Where it could not look, `compared` is false and
+`reason` says why.
+
 For a first deployment use `mb verify --url URL --sha SHA --first-deploy`.
 It refuses when previous deployment evidence exists. Use `--without-host-inventory`
 on hosts such as Railway without host inventory. This reports container health and

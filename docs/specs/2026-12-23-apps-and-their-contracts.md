@@ -1086,7 +1086,8 @@ refusal has a code, the value, the rule and a suggestion.
 
 `mb verify` lists, for a pull request that touches `apps/`, which roles gain and
 lose which permission, so a reviewer sees "buyer gains: Create and change purchase
-orders" and not a diff of YAML.
+orders" and not a diff of YAML. It reads `apps/` at the baseline's commit and at
+`--sha` in the project's checkout ([decision](../decisions/apps.md)).
 
 ### D16. The contract only grows
 

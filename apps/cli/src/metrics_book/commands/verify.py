@@ -12,6 +12,7 @@ from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import emit, refusing
 from metrics_book.remote.options import JsonOption, UrlOption
 from metrics_book.verify import readonly_client
+from metrics_book.verify.app_permissions import permission_changes, permission_lines
 from metrics_book.verify.baseline import call, read, unreadable
 from metrics_book.verify.checks import baseline_details, verify
 from metrics_book.verify.pr_body import expected_changes
@@ -65,6 +66,14 @@ def command(
     pr_body_sha256 against the merge and saved PR body. This does not bind
     the local file to the SHA. Use none or - metric_name: reason in its
     single expected_changes section. Report failures for a person to resolve.
+    In the project's checkout it also lists which roles gain or lose a
+    permission of an app between the baseline's commit and --sha, as apps/
+    gives them, such as "buyer gains: Create and change purchase orders". It
+    names the policy a permission gained and the policy files that changed,
+    and evaluates none. --json carries it as app_permissions, with compared
+    false and a reason where it could not look. The list passes and fails
+    nothing.
+
     Example: mb verify --sha SHA --baseline baseline.json --pr-body pr.md --json
     """
     if (first_deploy and (baseline is not None or pr_body is not None)) or (
@@ -146,6 +155,9 @@ def command(
         raise
     # Nothing binds the file to the merge: the reviewer compares these two.
     result.details.update(sha=sha, pr_body_sha256=digest)
+    result.details["app_permissions"] = permission_changes(
+        None if before is None else before.git_sha, sha
+    )
     if not json_output:
         _print_context(result.details, failed=not result.ok)
         skipped_review = result.details.get("review")
@@ -182,3 +194,7 @@ def _print_context(details: dict[str, object], *, failed: bool) -> None:
     assert isinstance(excluded, dict)
     for name, reason in excluded.items():
         typer.echo(f"Not compared: {name}: {reason}", err=failed)
+    permissions = details.get("app_permissions")
+    if isinstance(permissions, dict):
+        for line in permission_lines(permissions):
+            typer.echo(line, err=failed)
