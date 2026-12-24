@@ -349,7 +349,6 @@ it.each([
     [shop, at("mail.send", 201), at("books.add", 422)],
     "Shop and Mail have it, Business Central does not. Check Business Central before you do the rest.",
   ],
-  [[shop], "Check what is missing before you do the rest."],
   // A record that names no operation names no service.
   [
     [shop, { status: 422, ms: 3, write: true, started: true }],
@@ -367,6 +366,24 @@ it.each([
   };
   const did = { ...handler, run: { calls }, connections: labelled };
   expect(sendStatus(row, did)).toMatchObject({ effect: "part", advice });
+});
+
+// Ended with done it did all of it; here it stopped, so more was to come.
+it("says a part where a handler failed after the one write it started took", () => {
+  const when = new Date("2026-11-25T00:00:00Z");
+  const row = {
+    id: "send",
+    status: "failed",
+    reason: "handler_failed",
+    requested_at: when,
+    started_at: when,
+    finished_at: when,
+  };
+  const did = { ...handler, run: { calls: [shop] }, connections: labelled };
+  expect(sendStatus(row, did)).toMatchObject({
+    effect: "part",
+    advice: "Check what is missing before you do the rest.",
+  });
 });
 
 it("names the services to check where nobody can tell", () => {

@@ -216,7 +216,7 @@ describe("a person who manages access", () => {
   it("reads what can be paused, and pauses and resumes it with one audit row each", async () => {
     const shop = {
       name: "shop_api",
-      label: "Shop api",
+      label: "Shop API",
       host: "shop.example.com",
       actions: ["Book order", "Hide product"],
       paused: null,
