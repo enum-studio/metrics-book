@@ -264,15 +264,30 @@ invitation are caught as a direct assignment is.
   are no such person. Somebody viewing as another person changes no access, so it counts for
   neither. An account whose sign-in provider was taken out of the project still counts until it is
   suspended or loses `admin`.
+- **After a suspension** a change passes that would have been refused had an administrator not been
+  suspended in the last 24 hours, so that nobody who is left alone is locked out. It is not
+  quiet: the audit rows of its gains hold who was suspended, the owner's notice ends "X and Y were
+  suspended shortly before.", with at most 20 display names, and the preview says it beforehand.
+  Only who could otherwise have done it counts, as below. The database reads the time of the
+  suspension from the audit, its only record, through one function that answers nothing else. A rule that
+  waits for a sign-in gives nothing yet: the preview says it, the notice after the sign-in does not.
 - **What it does not stop.** An administrator can suspend the others and then give it to
-  themselves, or join a group at the identity provider that a rule already names. Where a
+  themselves, take `admin` from them first, or join a group at the identity provider that a rule
+  already names. Where a
   project's rules can take a role's permission away, they can also hold everyone back with a
   rule, give themselves and another administrator the role, and revoke the rule: that revoke
   gives to every administrator, so it passes. None of these is silent: all are recorded and
   the owner is told.
 - **Before the change,** `POST /api/v1/admin/access/changes/preview` and `--preview` on the commands of
   `mb access` say who gains and loses which roles, what each person can then do in the apps,
-  sensitive ones first, who is told, and whether it would be refused and who could do it.
+  sensitive ones first, who is told, whether it would be refused and who could do it, and whether
+  only a suspension lets it pass.
+  Access asks it when a change is confirmed. One that gives a sensitive permission is shown
+  and asked about first, and a refused one says who can make it. Removing
+  a rule and suspending never ask. Unticking a role is an edit of its rule, so it is asked about
+  like any other. The question is a second step of the form's own dialog, with the way back to
+  what was typed. Where the preview fails in a project with a sensitive permission, Access says so
+  and changes nothing.
 
 **Pausing.** A person who manages access can pause an app or a connection at once, in
 Access or with `mb` under an `access:write` login, with an audit row. Resuming is the same
@@ -422,8 +437,32 @@ confirm: true
   order, with the attributes it is given. This is its own path through the api and the
   database, chosen by the `app` target. An action with any other target
   keeps its `entity` and row check, or says why it has none
-  ([what an action can do](2026-12-23-what-an-action-can-do.md), C1). One with an app target
-  has no `entity`, `reads:`, `uses:`, handler or `decide_on.row`. The object's key is always asked for.
+  ([what an action can do](2026-12-23-what-an-action-can-do.md), C1). The file of one with an app
+  target has no `entity`, `reads:`, `uses:`, handler or `decide_on.row`. The object's key is always asked for.
+- **A table's row may offer it** where the object is also a row of ours. The operation then says
+  so in the app's file, with an optional `entity`, a model's unique key, and `unmask`, as an
+  `opens` entry does. Without `entity` the operation is for the app's own page and `mb actions run`,
+  as before. With it:
+  - **Only a table whose `rows` are that entity** may list the action. `mb check` and `mb build`
+    refuse the rest with both names (`pages.app_action`): another entity, a list of rows, a drawn
+    table, a `custom` block and an HTML report. The refusal says where it does work.
+  - **Every press is held to the person's rows,** as an entity action of a connection is, whoever
+    asks: the api cannot tell where a key came from, so this holds on the app's own page too.
+  - **The key leaves only in the clear.** Each tag its column carries now stands under `unmask`
+    and the person may see it, asked before the row so that the answer tells nothing of one.
+    Otherwise the row says why it has no button, and the press is refused (`actions.key_held`),
+    also when a send that waited is asked about again. An empty key has no button.
+  - **No right for each row.** The permission and its `policy:` decide, asked once for the list
+    and again at the press. The app's backend decides for each object, such as refusing an order
+    that is already closed.
+  - **Bound to what was shown.** The press carries the app's `version` from the menu it was drawn
+    with, and the api refuses one that is no longer that person's (`actions.app_changed`), with a
+    sentence that says to reload. A caller with no menu sends none. The app's own page sends none
+    yet: its frame ends when the version changes, and the shell reads the menu before each send.
+  - **A paused app** has words in place of the button, and a panel that stood open sends nothing.
+  - It uses the panel every action has, which says "Goes to Purchasing" and always asks once more.
+  - **Next, not built:** fields that start from the row's visible columns, never from a masked one.
+    Today the row gives its key alone and the person types the fields. Assistants follow with D14.
 - **The permission is the operation's own,** named in the app's file. The action has no
   `roles:`, so a second action cannot open the same operation to more people. Cerbos is
   asked `app_permission: hold` where it is asked `run` for another action, in every place
@@ -437,7 +476,7 @@ confirm: true
   the
   database refuses it if the person is suspended, or no longer holds a role or an
   assigned value they asked with. The send also names a digest of what git declares of the
-  operation: app, name, path, permission, contract, origin and attributes, and the
+  operation: app, name, path, permission, contract, origin, attributes, `entity` and `unmask`, and the
   permission's roles, `writes`, `sensitive` and `policy`. When a deployment
   has changed one of them, nothing is sent. A send that waits longer than ten minutes expires.
 - **The request is signed** by the Standard Webhooks scheme, which connections
@@ -451,8 +490,8 @@ confirm: true
   writes the id in the same transaction as the change. A repeat gets the first
   answer back. The starter shows it on Postgres.
 - The app's screen, `mb actions run` and an assistant (D14) all use the same
-  action. A table row, a page block and an HTML app do not offer one yet: `mb check`
-  refuses a block or a report that lists it (`pages.app_action`).
+  action, and so does a table's row, above. A table's row can also open the app (D8),
+  which runs nothing.
 
 A deployed backend must be reachable over public `https`: the sender refuses
 private addresses, and that rule stays.
@@ -561,7 +600,14 @@ A feed is a table the app gives back:
   decides who reads the numbers, so it is asked for and never guessed. The one metric counts
   the rows, since a declaration does not say which column adds up. An agent
   shapes them from there. Once the dataset exists, its key can be an `entity` in
-  `opens`, and a table's row opens the order.
+  `opens`, and a table's row opens the order: `open: {app: purchasing, name: order}`
+  on the table, whose `rows` are the entry's `entity`. The row's name is a link for who
+  holds the entry's `permission`, with the key as one segment of its path. A masked or
+  empty key, a paused app, a drawing and a printed, PDF or preview view have none. A
+  tagged key column needs `unmask:` on the entry (D7), and the page's answer holds the
+  column to the tags it carries now, as for a part's `by` (D17). `mb check` refuses an
+  entry that does not exist or opens another entity, a path without `{key}`, `open`
+  beside `link`, `filter`, `draw` or a list of rows, and an HTML report that writes it.
 - **Secrecy is declared with the column.** `policy_tags` follow it into the
   warehouse. `mb check` asks for a tag, or `policy_tags: []`, on a text column
   whose name reads like personal data (`email`, `phone`, `address`, `name`).
@@ -954,7 +1000,13 @@ refusal has a code, the value, the rule and a suggestion.
 | `apps.screen_unreachable` | nobody who may open the app can see a screen | warned |
 | `apps.sensitive_for_everyone` | a `sensitive` permission is held by the role everyone has | refused |
 | `apps.write_without_mark` | an operation's permission lacks `writes: true` | refused |
-| `apps.open_not_entity_key` | an `opens` entity is not a model's unique key | refused, with the key |
+| `apps.open_not_entity_key` | the `entity` of an `opens` entry, a view or an operation is not a model's unique key | refused, with the key |
+| `apps.unknown_open` | a table's `open` names no entry of the app's `opens` | refused, with the nearest |
+| `apps.open_entity` | that entry's `entity` is not what the table's rows are, or it has none | refused, with the rows to set |
+| `apps.open_key` | that entry's path has no `{key}` | refused |
+| `apps.open_conflict` | a table's `open` beside `link`, `filter`, `draw` or a list of rows | refused |
+| `pages.app_open` | an HTML report writes `open` | refused |
+| `pages.app_action` | an action on an app's operation stands anywhere but on a table whose rows are the operation's `entity` | refused, with where it works |
 | `apps.secret_missing` | the secret of a feed, or the signing key of an operation, is not in `secrets.yml` | refused |
 | `apps.masked_filter` | a read has a tagged column as key, filter or sort without `unmask` | refused |
 | `apps.feed_untagged_personal` | a column that reads like personal data has no tag | refused |

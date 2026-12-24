@@ -46,8 +46,8 @@ ALTER TABLE "notification" ADD CONSTRAINT "notification_kind" CHECK (("notificat
       and "notification"."question_id" is null and "notification"."question_event" is null and "notification"."question_label" is null and "notification"."question_routed_to" is null
       and cardinality("notification"."unmasked_tags")=0)
       or ("notification"."kind"='access' and "notification"."rule" ~ '^access:[a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}$'
-      and "notification"."group" ?& array['app','permission','app_label','permission_label','people','count','by','cause']
-      and "notification"."group" - array['app','permission','app_label','permission_label','people','count','by','cause']='{}'::jsonb
+      and "notification"."group" ?& array['app','permission','app_label','permission_label','people','count','by','cause','suspended','suspended_count']
+      and "notification"."group" - array['app','permission','app_label','permission_label','people','count','by','cause','suspended','suspended_count']='{}'::jsonb
       and "notification"."severity" is null and "notification"."metric" is null and "notification"."period" is null
       and "notification"."value" is null and "notification"."change" is null and not "notification"."withheld" and "notification"."follow_up" is null
       and "notification"."catalog_sync_id" is null and "notification"."semantic_source_digest" is null and "notification"."personal_rule_id" is null and "notification"."team_rule_id" is null
@@ -66,6 +66,23 @@ GRANT SELECT ON TABLE public.sensitive_role,public.sensitive_holder TO backup_re
 GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE public.sensitive_role,public.sensitive_holder TO access_owner;
 --> statement-breakpoint
 GRANT INSERT(recipient_user_id,kind,rule,"group",withheld,link) ON TABLE public.notification TO access_owner;
+--> statement-breakpoint
+-- When an administrator was suspended stands in the audit alone. access_owner writes the
+-- audit and reads none of it: this runs as the audit's owner and answers one time, for one
+-- suspended person who would be admin, from the last 24 hours, else null. Suspending
+-- somebody who is suspended already is no new suspension.
+CREATE FUNCTION public.access_admin_suspended_since(person_id text) RETURNS timestamp with time zone
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+  SELECT max(e.at) FROM public.audit_event e JOIN public."user" u ON u.id=e.resource_id
+    WHERE e.resource_id=person_id AND e.action='access_suspend' AND e.status='ok'
+      AND e."before"->>'banned'='false' AND e.at>statement_timestamp()-interval '24 hours'
+      AND u.banned
+      AND public.access_person(u.email,u.provider,u.email_verified_at_sign_in,u.domain_verified,u.groups,false,false)->'roles' ? 'admin'
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.access_admin_suspended_since(text) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.access_admin_suspended_since(text) TO access_owner;
 --> statement-breakpoint
 -- As 0103 left it, and a gain that a deployed file or policy gave is written by nobody.
 create or replace function public.access_audit_guard() returns trigger
@@ -107,13 +124,24 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.access_other_admins(text) FROM PUBLIC;
 --> statement-breakpoint
+-- access_admin_suspended_since asks it who is admin.
+GRANT EXECUTE ON FUNCTION public.access_person(text,text,boolean,boolean,text[],boolean,boolean) TO migrator;
+--> statement-breakpoint
+-- Who would be one of them, had they not been suspended in the last 24 hours.
+CREATE FUNCTION public.access_suspended_admins(person_id text) RETURNS TABLE(id text,name text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+  SELECT u.id,u.name FROM public."user" u
+    WHERE u.id<>person_id AND u.banned
+      AND (u.provider<>'password' OR EXISTS(SELECT FROM public.password_credential c WHERE c.user_id=u.id))
+      AND public.access_admin_suspended_since(u.id) IS NOT NULL
+    ORDER BY u.name,u.id
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.access_suspended_admins(text) FROM PUBLIC;
+--> statement-breakpoint
 -- Compares what these people (everyone without a list) hold now with what was recorded,
--- records it, and answers the gains. Each gain has an audit row, and each owner with an
--- account gets one inbox notice for a permission, whoever many people gained it at once.
--- cause: change (an administrator's, by actor), sign_in (the person's own facts or an
--- invitation) or reading (a deployed file or policy). It refuses nothing.
-CREATE FUNCTION public.access_sensitive_settle(people text[],cause text,actor text,actor_session text,
-  channel text,client text,request uuid) RETURNS jsonb
+-- records it, and answers the gains. It tells nobody: access_sensitive_tell does.
+CREATE FUNCTION public.access_sensitive_record(people text[]) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE gains jsonb;
 BEGIN
@@ -147,7 +175,21 @@ BEGIN
       'app_label',g.app_label,'permission_label',g.permission_label,'roles',g.roles,
       'owners',(SELECT coalesce(jsonb_agg(o.id ORDER BY o.id),'[]') FROM owners o WHERE o.app=g.app))
       ORDER BY g.app,g.permission,g.id) INTO gains FROM gained g;
-  IF gains IS NULL THEN RETURN '[]'; END IF;
+  RETURN coalesce(gains,'[]');
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.access_sensitive_record(text[]) FROM PUBLIC;
+--> statement-breakpoint
+-- Each gain has an audit row, and each owner with an account gets one inbox notice for a
+-- permission, however many people gained it at once. cause: change (an administrator's, by
+-- actor), sign_in (the person's own facts or an invitation) or reading (a deployed file or
+-- policy). suspended: the administrators without whose suspension the change would have
+-- been refused.
+CREATE FUNCTION public.access_sensitive_tell(gains jsonb,cause text,actor text,actor_session text,
+  channel text,client text,request uuid,suspended text[]) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+  IF gains='[]' THEN RETURN; END IF;
   INSERT INTO public.audit_event(principal_kind,principal_id,via,client_id,session_id,request_id,
       action,resource_kind,resource_id,decision,status,roles,actor_person_id,actor_session_id,"after")
     SELECT CASE WHEN cause='reading' THEN 'system' ELSE 'person' END,
@@ -156,20 +198,28 @@ BEGIN
         CASE WHEN actor IS NULL THEN '{}' ELSE ARRAY(SELECT jsonb_array_elements_text(public.access_person(actor)->'roles')) END,
         actor,actor_session,
         jsonb_build_object('person_id',g->'person_id','app',g->'app','permission',g->'permission','roles',g->'roles',
-          'cause',cause,'told',g->'owners')
+          'cause',cause,'told',g->'owners','suspended',suspended)
       FROM jsonb_array_elements(gains) g;
   INSERT INTO public.notification(recipient_user_id,kind,rule,"group",withheld,link)
     SELECT o.owner,'access','access:'||(g.app)||'/'||(g.permission),
         jsonb_build_object('app',g.app,'permission',g.permission,'app_label',g.app_label,'permission_label',g.permission_label,
-          'people',to_jsonb((array_agg(g.person_id ORDER BY g.person_id))[1:20]),'count',count(*),'by',actor,'cause',cause),
+          'people',to_jsonb((array_agg(g.person_id ORDER BY g.person_id))[1:20]),'count',count(*),'by',actor,'cause',cause,
+          'suspended',suspended[1:20],'suspended_count',cardinality(suspended)),
         false,'/inbox'
       FROM jsonb_to_recordset(gains) AS g(person_id text,app text,permission text,app_label text,permission_label text,owners jsonb),
         jsonb_array_elements_text(g.owners) AS o(owner)
       GROUP BY o.owner,g.app,g.permission,g.app_label,g.permission_label;
-  RETURN gains;
 END $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.access_sensitive_settle(text[],text,text,text,text,text,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.access_sensitive_tell(jsonb,text,text,text,text,text,uuid,text[]) FROM PUBLIC;
+--> statement-breakpoint
+-- Records and tells what no administrator's change brought. It refuses nothing.
+CREATE FUNCTION public.access_sensitive_settle(people text[],cause text,channel text) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+  SELECT public.access_sensitive_tell(public.access_sensitive_record(people),cause,NULL,NULL,channel,NULL,gen_random_uuid(),'{}')
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.access_sensitive_settle(text[],text,text) FROM PUBLIC;
 --> statement-breakpoint
 -- Which roles give which sensitive permission, as the api read it from Cerbos:
 -- [{app, permission, role, sure, app_label, permission_label, owner}]. It answers whether
@@ -194,7 +244,7 @@ BEGIN
     INSERT INTO public.sensitive_role SELECT * FROM jsonb_populate_recordset(NULL::public.sensitive_role,rights);
   END IF;
   IF everyone THEN
-    PERFORM public.access_sensitive_settle(NULL,'reading',NULL,NULL,'api',NULL,gen_random_uuid());
+    PERFORM public.access_sensitive_settle(NULL,'reading','api');
   END IF;
   RETURN fresh;
 END $$;
@@ -212,10 +262,11 @@ $$;
 REVOKE ALL ON FUNCTION public.access_change_people(jsonb) FROM PUBLIC;
 --> statement-breakpoint
 -- What each of these people has: `now`, and `next`, with what waits for their address once
--- they sign in through the provider `via`.
+-- they sign in through the provider `via`. For a suspended person it is what they would have.
 CREATE FUNCTION public.access_standing(people text[],via text) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-  SELECT coalesce(jsonb_object_agg(u.id,jsonb_build_object('now',public.access_person(u.id)-'assignments',
+  SELECT coalesce(jsonb_object_agg(u.id,jsonb_build_object(
+      'now',public.access_person(u.email,u.provider,u.email_verified_at_sign_in,u.domain_verified,u.groups,false,false)-'assignments',
       'next',CASE WHEN via IS NOT NULL
         THEN public.access_person(u.email,via,true,true,u.groups,false,true)-'assignments' END)),'{}')
     FROM public."user" u WHERE u.id=ANY(people)
@@ -224,14 +275,17 @@ $$;
 REVOKE ALL ON FUNCTION public.access_standing(text[],text) FROM PUBLIC;
 --> statement-breakpoint
 -- What must be read before a change is made, so that no change can first take the other
--- administrators away: what its maker and each other administrator have, the provider of the
--- rule it touches, and whether it only takes away.
+-- administrators away: what its maker and each other administrator have, those suspended in
+-- the last 24 hours among them, the provider of the rule it touches, and whether it only
+-- takes away.
 CREATE FUNCTION public.access_change_before(person_id text,change jsonb) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-  SELECT jsonb_build_object('via',rule.via,'narrows',coalesce(rule.narrows,false),'people',public.access_standing(
-      ARRAY(SELECT access_change_before.person_id UNION SELECT o.id FROM public.access_other_admins(access_change_before.person_id) o),
+  SELECT jsonb_build_object('via',rule.via,'narrows',coalesce(rule.narrows,false),'suspended',away.ids,'people',public.access_standing(
+      ARRAY(SELECT access_change_before.person_id UNION SELECT o.id FROM public.access_other_admins(access_change_before.person_id) o
+        UNION SELECT unnest(away.ids)),
       rule.via))
-    FROM (SELECT CASE WHEN change->>'kind'='create' THEN change->>'provider' ELSE held.provider END AS via,
+    FROM (SELECT ARRAY(SELECT s.id FROM public.access_suspended_admins(access_change_before.person_id) s) AS ids) away,
+      (SELECT CASE WHEN change->>'kind'='create' THEN change->>'provider' ELSE held.provider END AS via,
         change->>'kind'='revoke' OR (held.roles @> ARRAY(SELECT jsonb_array_elements_text(change->'roles'))
           AND held.attributes @> (change->'attributes')) AS narrows
       FROM (SELECT) one LEFT JOIN public.access_assignment held
@@ -264,37 +318,49 @@ REVOKE ALL ON FUNCTION public.access_sensitive_gained(text,jsonb,jsonb,jsonb) FR
 --> statement-breakpoint
 -- What follows a change that access_apply_change made, before it is committed: the record,
 -- and the refusal of a sensitive permission for its own maker. earlier is what
--- access_change_before answered; without it nothing is refused.
+-- access_change_before answered; without it nothing is refused. It answers the gains and the
+-- ids of the administrators without whose suspension it would have refused.
 CREATE FUNCTION public.access_sensitive_change(result jsonb,person_id text,session_id text,channel text,client text,
   request uuid,earlier jsonb,answers jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE gains jsonb; was jsonb=earlier->'people'; becomes jsonb; own text[]; refused boolean;
+DECLARE gains jsonb; was jsonb=earlier->'people'; becomes jsonb; own text[]; gained boolean; could text[]; away text[]='{}';
 BEGIN
-  IF NOT EXISTS(SELECT FROM public.sensitive_role) THEN RETURN '[]'; END IF;
-  gains=public.access_sensitive_settle(public.access_change_people(result),'change',person_id,session_id,channel,client,request);
-  IF was IS NULL OR was-person_id='{}' THEN RETURN gains; END IF;
+  IF NOT EXISTS(SELECT FROM public.sensitive_role) THEN RETURN '{"gains":[],"suspended":[]}'; END IF;
+  gains=public.access_sensitive_record(public.access_change_people(result));
+  IF was IS NULL OR was-person_id='{}' THEN
+    PERFORM public.access_sensitive_tell(gains,'change',person_id,session_id,channel,client,request,away);
+    RETURN jsonb_build_object('gains',gains,'suspended',away);
+  END IF;
   becomes=public.access_standing(ARRAY(SELECT jsonb_object_keys(was)),earlier->>'via');
   own=public.access_sensitive_gained(person_id,was->person_id,becomes->person_id,answers);
   IF own IS NULL THEN
     -- Nobody asked Cerbos about exactly this, so whatever may be a gain is one. That holds
     -- for a rule for one's own address or domain through another provider too, which is one
     -- sign-in away from an assignment to oneself.
-    refused=EXISTS(SELECT FROM jsonb_array_elements(gains) g WHERE g->>'person_id'=person_id)
+    gained=EXISTS(SELECT FROM jsonb_array_elements(gains) g WHERE g->>'person_id'=person_id)
       OR (was->person_id->'next' IS DISTINCT FROM becomes->person_id->'next'
         AND EXISTS(SELECT FROM public.sensitive_role r WHERE becomes->person_id->'next'->'roles' ? r.role
           AND NOT EXISTS(SELECT FROM public.sensitive_holder h WHERE h.sure
             AND (h.person_id,h.app,h.permission)=(access_sensitive_change.person_id,r.app,r.permission))));
   ELSE
-    -- What only takes away must stay possible for somebody: it passes where each other
-    -- administrator is known to gain one by it too, and would be refused as well.
-    refused=own<>'{}' AND NOT ((earlier->>'narrows')::boolean AND NOT EXISTS(
-      SELECT FROM jsonb_object_keys(was) AS o(id) WHERE o.id<>person_id
-        AND coalesce(public.access_sensitive_gained(o.id,was->o.id,becomes->o.id,answers),'{}')='{}'));
+    gained=own<>'{}';
   END IF;
-  IF refused THEN
-    RAISE EXCEPTION 'Another administrator must give you this' USING ERRCODE='23514',CONSTRAINT='access_sensitive_self_check';
+  IF gained THEN
+    -- Who could make it instead. What only takes away must stay possible for somebody, so
+    -- there an administrator who is known to gain one by it too, and would be refused as
+    -- well, is none of them.
+    could=ARRAY(SELECT o.id FROM jsonb_object_keys(was) AS o(id) WHERE o.id<>person_id
+      AND NOT (own IS NOT NULL AND (earlier->>'narrows')::boolean
+        AND coalesce(public.access_sensitive_gained(o.id,was->o.id,becomes->o.id,answers),'{}')<>'{}')
+      ORDER BY 1);
+    -- Somebody suspended refuses nothing, or one who is left alone could be locked out.
+    IF EXISTS(SELECT FROM unnest(could) AS o(id) WHERE NOT earlier->'suspended' ? o.id) THEN
+      RAISE EXCEPTION 'Another administrator must give you this' USING ERRCODE='23514',CONSTRAINT='access_sensitive_self_check';
+    END IF;
+    away=could;
   END IF;
-  RETURN gains;
+  PERFORM public.access_sensitive_tell(gains,'change',person_id,session_id,channel,client,request,away);
+  RETURN jsonb_build_object('gains',gains,'suspended',away);
 END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.access_sensitive_change(jsonb,text,text,text,text,uuid,jsonb,jsonb) FROM PUBLIC;
@@ -325,7 +391,8 @@ $$;
 REVOKE ALL ON FUNCTION public.access_apply(text,text,text,text,uuid,jsonb) FROM PUBLIC;
 --> statement-breakpoint
 -- The standings of a change's maker and of each other administrator before and after it, by
--- making it and taking it back, for the api to ask Cerbos about. It refuses what the change does.
+-- making it and taking it back, for the api to ask Cerbos about, and who of them was
+-- suspended in the last 24 hours. It refuses what the change does.
 CREATE FUNCTION public.access_change_standing(person_id text,session_id text,channel text,client text,
   request uuid,change jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
@@ -338,18 +405,19 @@ BEGIN
     becomes=public.access_standing(ARRAY(SELECT jsonb_object_keys(earlier->'people')),earlier->>'via');
     RAISE EXCEPTION 'Taken back' USING ERRCODE='MB001';
   EXCEPTION WHEN SQLSTATE 'MB001' THEN NULL; END;
-  RETURN jsonb_build_object('before',earlier->'people','after',becomes);
+  RETURN jsonb_build_object('before',earlier->'people','after',becomes,'suspended',earlier->'suspended');
 END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.access_change_standing(text,text,text,text,uuid,jsonb) FROM PUBLIC;
 --> statement-breakpoint
 -- What a change would do, by making it and taking it back: the same refusals, and the
 -- roles and values before and after of each person it touches, for the api to ask Cerbos
--- about. A change it refuses for oneself is answered as refused, with who could make it.
+-- about. A change it refuses for oneself is answered as refused, with who could make it, and
+-- one it would refuse but for a suspension in the last 24 hours with who was suspended.
 CREATE FUNCTION public.access_change_preview(person_id text,session_id text,channel text,client text,
   request uuid,change jsonb,rights jsonb,answers jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE result jsonb; earlier jsonb; admins jsonb='[]'; gains jsonb='[]'; refused boolean=false; hit text;
+DECLARE result jsonb; earlier jsonb; admins jsonb='[]'; follows jsonb; refused boolean=false; hit text;
   rule public.access_assignment; people text[]; afterwards jsonb; invited jsonb;
 BEGIN
   PERFORM FROM public.access_state WHERE id FOR UPDATE;
@@ -366,18 +434,19 @@ BEGIN
       invited=public.access_person(rule.email,rule.provider,true,false,ARRAY[]::text[],false,true)-'assignments';
     END IF;
     BEGIN
-      gains=public.access_sensitive_change(result,person_id,session_id,channel,client,request,earlier,answers);
+      follows=public.access_sensitive_change(result,person_id,session_id,channel,client,request,earlier,answers);
     EXCEPTION WHEN check_violation THEN
       GET STACKED DIAGNOSTICS hit=CONSTRAINT_NAME;
       IF hit<>'access_sensitive_self_check' THEN RAISE; END IF;
       refused=true;
-      gains=public.access_sensitive_change(result,person_id,session_id,channel,client,request,NULL,NULL);
+      follows=public.access_sensitive_change(result,person_id,session_id,channel,client,request,NULL,NULL);
     END;
     -- The last administrator and the like, which a commit would refuse.
     SET CONSTRAINTS ALL IMMEDIATE;
     RAISE EXCEPTION 'Taken back' USING ERRCODE='MB001';
   EXCEPTION WHEN SQLSTATE 'MB001' THEN NULL; END;
-  RETURN jsonb_build_object('rule',result->'assignment','invited',invited,'gains',gains,'refused',refused,'admins',admins,
+  RETURN jsonb_build_object('rule',result->'assignment','invited',invited,'gains',follows->'gains','refused',refused,'admins',admins,
+    'suspended',(SELECT coalesce(jsonb_agg(u.name ORDER BY u.name),'[]') FROM public."user" u WHERE follows->'suspended' ? u.id),
     'people',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',u.id,'name',u.name,'email',u.email,
         'before',was.held,'after',afterwards->u.id) ORDER BY u.id),'[]')
       FROM public."user" u, LATERAL (SELECT public.access_person(u.id)-'assignments' AS held) was
@@ -404,7 +473,7 @@ BEGIN
       people=people||public.access_change_people(jsonb_build_object('assignment',to_jsonb(old)));
     END IF;
   END IF;
-  PERFORM public.access_sensitive_settle(people,'sign_in',NULL,NULL,'web',NULL,gen_random_uuid());
+  PERFORM public.access_sensitive_settle(people,'sign_in','web');
   RETURN NULL;
 END $$;
 --> statement-breakpoint

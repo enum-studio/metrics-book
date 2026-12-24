@@ -234,6 +234,78 @@ def test_who_holds_the_permission_is_in_the_digest(change: dict[str, Any]) -> No
     )
 
 
+ORDER = "fct_orders_base__orders.order_id"
+
+
+def keyed(**change: Any) -> dict[str, Any]:
+    """The app whose operation takes the key of a row of ours."""
+    entry = {**APP["operations"]["approve_order"], "entity": ORDER}
+    return {**APP, "operations": {"approve_order": {**entry, **change}}}
+
+
+def test_the_entity_and_what_it_unmasks_are_in_the_digest() -> None:
+    digests = {
+        app_operation_digest("purchasing", app, "approve_order")
+        for app in (
+            APP,
+            keyed(),
+            keyed(entity="orders.reference"),
+            keyed(unmask=["pii"]),
+            keyed(unmask=["pii", "pay"]),
+        )
+    }
+    assert len(digests) == 5
+
+
+def test_the_build_writes_the_entity_of_the_operation_on_the_action(
+    root: Path,
+) -> None:
+    write(root, "apps/purchasing.yml", keyed())
+    [action] = [
+        each
+        for each in json.loads(page_catalog_json(root))["actions"]
+        if each["name"] == "approve_order"
+    ]
+    # The action's own file still takes none: the operation says what its key is.
+    assert action["entity"] == ORDER
+    assert "unmask" not in action["target"]
+    assert action["target"]["digest"] == app_operation_digest(
+        "purchasing", keyed(), "approve_order"
+    )
+
+
+def test_a_row_actions_cases_ask_the_permission_and_the_rows_dataset(
+    root: Path,
+) -> None:
+    write(root, "apps/purchasing.yml", keyed())
+    people = {"buyer": {"roles": ["buyer", "viewer"]}, "reader": {"roles": ["viewer"]}}
+    write(root, "tests/people.yml", people)
+    row = {"row": {"key": "1001"}}
+    cases = [
+        {
+            "name": "a buyer approves",
+            "who": "buyer",
+            **row,
+            "expect": {"outcome": "done"},
+        },
+        {
+            "name": "a reader may not",
+            "who": "reader",
+            **row,
+            "expect": {"outcome": "refused", "by": "role"},
+        },
+    ]
+    write(root, "tests/actions/approve_order.yml", cases)
+    asked, faults, unknown = scenarios(root, ["approve_order"])
+    assert (faults, unknown) == ([], [])
+    allowed, refused = [each for each in asked if not each.made_from]
+    assert (allowed.allowed, refused.allowed, refused.by) == (True, False, "role")
+    # The key is a row's now, so whoever may not query what it is of is refused.
+    names = [each["name"] for each in allowed.case["datasets"]]
+    assert names
+    assert allowed.case["entity_key"] == "1001"
+
+
 def test_the_order_of_the_roles_is_not_in_the_digest() -> None:
     one, other = (
         app_operation_digest("purchasing", permitted(roles=roles), "approve_order")
@@ -329,13 +401,18 @@ def test_can_asks_for_the_permission_and_refuses_an_account(
 
 def write_desk_policy(root: Path, name: str, desk: str) -> None:
     """An action's policy that lets in who was given this desk."""
+    write_submit_policy(root, name, f'"{desk}" in P.attr.desks')
+
+
+def write_submit_policy(root: Path, name: str, expr: str) -> None:
+    """An action's policy that lets in whoever `expr` holds for."""
     policy = root / f"access/policies/actions/{name}.yaml"
     policy.parent.mkdir(parents=True, exist_ok=True)
     rule = {
         "actions": ["submit"],
         "effect": "EFFECT_ALLOW",
         "roles": ["*"],
-        "condition": {"match": {"expr": f'"{desk}" in P.attr.desks'}},
+        "condition": {"match": {"expr": expr}},
     }
     policy.write_text(
         yaml.safe_dump(
@@ -406,6 +483,20 @@ def test_can_tells_the_permissions_policy_from_the_actions_own(
     ):
         no = can_approve("--attr", f"desks={desk}")
         assert (no["allowed"], no["decided_by"], no["policy"]) == (False, by, policy)
+
+
+def test_can_gives_a_policy_the_entity_of_the_operation(
+    root: Path, testkit_cerbos: Cerbos, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The api sends it as R.attr.entity, so a rule may read it.
+    write(root, "apps/purchasing.yml", keyed())
+    write(root, "actions/approve_order.yml", {**ACTION, "policy": "approvals"})
+    write_submit_policy(root, "approvals", f'R.attr.entity == "{ORDER}"')
+    monkeypatch.chdir(root)
+
+    said = can_approve()
+
+    assert (said["allowed"], said["policy"]) == (True, "approvals")
 
 
 def test_a_file_that_reads_wrongly_is_no_crash_of_the_secrets(root: Path) -> None:

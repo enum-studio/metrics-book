@@ -572,8 +572,19 @@ def test_preview_text_says_who_gains_what_who_is_told_and_who_could_do_it() -> N
             "code": "access.sensitive_self",
             "message": "Another administrator must make the change: Bo Example.",
             "administrators": ["Bo Example"],
+            "unnamed": 0,
         },
+        "suspended": None,
     }
+    allowed: JsonObject = {
+        "message": "It would be refused, had Bo Example not been suspended.",
+        "administrators": ["Bo Example"],
+        "unnamed": 0,
+    }
+    assert (
+        preview_text({**data, "refused": None, "suspended": allowed}).splitlines()[0]
+        == allowed["message"]
+    )
     assert preview_text(data).splitlines() == [
         "Refused (access.sensitive_self): "
         "Another administrator must make the change: Bo Example.",

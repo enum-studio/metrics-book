@@ -31,13 +31,19 @@ DROP FUNCTION public.access_change_before(text,jsonb);
 DROP FUNCTION public.access_standing(text[],text);
 DROP FUNCTION public.access_change_people(jsonb);
 DROP FUNCTION public.access_sensitive_set(jsonb,boolean);
-DROP FUNCTION public.access_sensitive_settle(text[],text,text,text,text,text,uuid);
+DROP FUNCTION public.access_sensitive_settle(text[],text,text);
+DROP FUNCTION public.access_sensitive_tell(jsonb,text,text,text,text,text,uuid,text[]);
+DROP FUNCTION public.access_sensitive_record(text[]);
+DROP FUNCTION public.access_suspended_admins(text);
 DROP FUNCTION public.access_other_admins(text);
+REVOKE EXECUTE ON FUNCTION public.access_person(text,text,boolean,boolean,text[],boolean,boolean) FROM migrator;
 ALTER FUNCTION public.access_apply_change(text,text,text,text,uuid,jsonb) RENAME TO access_apply;
 GRANT EXECUTE ON FUNCTION public.access_apply(text,text,text,text,uuid,jsonb) TO api_rw;
 RESET ROLE;
 --> statement-breakpoint
 REVOKE CREATE ON SCHEMA public FROM access_owner;
+--> statement-breakpoint
+DROP FUNCTION public.access_admin_suspended_since(text);
 --> statement-breakpoint
 create or replace function public.access_audit_guard() returns trigger
 language plpgsql security invoker set search_path=pg_catalog,public as $$

@@ -1007,6 +1007,7 @@ PAGES_UNKNOWN_METRIC: Final = "pages.unknown_metric"
 PAGES_UNKNOWN_DIMENSION: Final = "pages.unknown_dimension"
 PAGES_HIDDEN_DIMENSION: Final = "pages.hidden_dimension"
 PAGES_APP_ACTION: Final = "pages.app_action"
+PAGES_APP_OPEN: Final = "pages.app_open"
 PAGES_UNKNOWN_PAGE: Final = "pages.unknown_page"
 PAGES_LINK_SPELLING: Final = "pages.link_spelling"
 PAGES_UNKNOWN_FILTER: Final = "pages.unknown_filter"
@@ -1240,6 +1241,10 @@ APPS_VIEW_ENTITY: Final = "apps.view_entity"
 APPS_VIEW_KEY: Final = "apps.view_key"
 APPS_VIEW_LIMIT: Final = "apps.view_limit"
 APPS_VIEW_TAKES: Final = "apps.view_takes"
+APPS_UNKNOWN_OPEN: Final = "apps.unknown_open"
+APPS_OPEN_ENTITY: Final = "apps.open_entity"
+APPS_OPEN_KEY: Final = "apps.open_key"
+APPS_OPEN_CONFLICT: Final = "apps.open_conflict"
 
 ACTION_NOT_FOUND: Final = "action_not_found"
 ACTIONS_BATCH_DUPLICATE: Final = "actions.batch_duplicate"
@@ -1252,6 +1257,7 @@ ACTIONS_PRESS_REUSED: Final = "actions.press_reused"
 ACTIONS_OUTCOME_UNKNOWN: Final = "actions.outcome_unknown"
 ACTIONS_REFUSED: Final = "actions.refused"
 ACTIONS_PAUSED: Final = "actions.paused"
+ACTIONS_KEY_HELD: Final = "actions.key_held"
 ACTIONS_OUTSIDE_WITHIN: Final = "actions.outside_within"
 ACTIONS_UNCONFIRMED: Final = "actions.unconfirmed"
 ACTIONS_CONNECTION_NOT_YET: Final = "actions.connection_not_yet"
@@ -1302,6 +1308,7 @@ ACTIONS_CODES: Final = (
     ACTIONS_OUTCOME_UNKNOWN,
     ACTIONS_OUTSIDE_WITHIN,
     ACTIONS_PAUSED,
+    ACTIONS_KEY_HELD,
     ACTIONS_UNCONFIRMED,
     RECORDS_FIELD_UNKNOWN,
     RECORDS_FIELD_REQUIRED,

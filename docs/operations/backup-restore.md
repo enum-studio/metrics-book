@@ -475,14 +475,19 @@ DO $$ BEGIN
   END IF;
 END $$;
 DO $$ BEGIN
-  -- Migration 0165 creates the tables and their access_owner functions together.
+  -- Migration 0165 creates the tables and their functions together.
   IF pg_catalog.to_regclass('public.sensitive_role') IS NOT NULL THEN
+    -- The migrator's own: access_owner reads nothing of the audit but this one time.
+    REVOKE ALL ON FUNCTION public.access_admin_suspended_since(text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.access_admin_suspended_since(text) TO access_owner;
     SET LOCAL ROLE access_owner;
+    GRANT EXECUTE ON FUNCTION public.access_person(text,text,boolean,boolean,text[],boolean,boolean) TO migrator;
     REVOKE ALL ON FUNCTION public.access_apply_change(text,text,text,text,uuid,jsonb),
-      public.access_other_admins(text), public.access_change_people(jsonb),
+      public.access_other_admins(text), public.access_suspended_admins(text), public.access_change_people(jsonb),
       public.access_standing(text[],text), public.access_change_before(text,jsonb),
       public.access_sensitive_gained(text,jsonb,jsonb,jsonb),
-      public.access_sensitive_settle(text[],text,text,text,text,text,uuid),
+      public.access_sensitive_record(text[]), public.access_sensitive_settle(text[],text,text),
+      public.access_sensitive_tell(jsonb,text,text,text,text,text,uuid,text[]),
       public.access_sensitive_set(jsonb,boolean),
       public.access_sensitive_change(jsonb,text,text,text,text,uuid,jsonb,jsonb),
       public.access_apply_answered(text,text,text,text,uuid,jsonb,jsonb),

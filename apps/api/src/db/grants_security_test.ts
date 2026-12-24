@@ -2936,6 +2936,33 @@ it("pins the columns the api may change of a stored compile: its SQL with all it
   });
 });
 
+it("gives access_owner nothing to read of audit_event but when an administrator was suspended", async () => {
+  const { rows } = await asRole("migrator", (session) =>
+    session.query(
+      `select array(select privilege from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege
+           where has_table_privilege('access_owner','public.audit_event',privilege)) as table_rights,
+         array(select attname::text from pg_attribute
+           where attrelid='public.audit_event'::regclass and attnum>0 and not attisdropped
+             and has_column_privilege('access_owner',attrelid,attnum,'SELECT')) as columns_read,
+         pg_get_userbyid(p.proowner) as owner,p.prosecdef,p.proconfig,pg_get_function_result(p.oid) as answers,
+         array(select pg_get_userbyid(grantee)::text from aclexplode(p.proacl)
+           where grantee<>p.proowner) as callers
+       from pg_proc p where p.oid='public.access_admin_suspended_since(text)'::regprocedure`,
+    ),
+  );
+  expect(rows).toEqual([
+    {
+      table_rights: ["INSERT"],
+      columns_read: [],
+      owner: "migrator",
+      prosecdef: true,
+      proconfig: ["search_path=pg_catalog, public, pg_temp"],
+      answers: "timestamp with time zone",
+      callers: ["access_owner"],
+    },
+  ]);
+});
+
 it("gives access_owner nothing on rate_limit: password counts are keyed under the api's secret, which the database never holds", async () => {
   await asRole("migrator", async (session) => {
     const { rows } = await session.query<{

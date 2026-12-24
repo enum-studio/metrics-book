@@ -168,6 +168,18 @@ def test_live_columns_for_a_page_are_served(root: Path) -> None:
     assert run("show", "purchasing")["not_served"] == []
 
 
+def test_the_entries_a_page_opens_are_served(root: Path) -> None:
+    entry = {"path": "/orders/{key}", "permission": "see_orders"}
+    (root / "apps/purchasing.yml").write_text(
+        yaml.safe_dump({**APP, "opens": {"order": entry}}, sort_keys=False)
+    )
+
+    assert run("show", "purchasing")["not_served"] == []
+    text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
+    # A contract this version does not run is marked before the colon.
+    assert "Opened from a page or another app:" in text
+
+
 def test_show_refuses_an_unknown_app_with_the_nearest(root: Path) -> None:
     [refusal] = run("show", "purchase", exit_code=1)["refusals"]
 

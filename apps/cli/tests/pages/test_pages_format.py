@@ -248,7 +248,9 @@ def test_page_references_use_only_selected_write_definitions(
 
 
 @pytest.mark.parametrize("name", ["table", "custom"])
-def test_a_page_block_offers_no_action_of_an_app(page_project: Path, name: str) -> None:
+def test_a_page_block_offers_no_action_that_only_an_apps_page_takes(
+    page_project: Path, name: str
+) -> None:
     # A script no block names is a finding of its own.
     if name == "custom":
         (page_project / "blocks").mkdir(exist_ok=True)
@@ -268,9 +270,12 @@ def test_a_page_block_offers_no_action_of_an_app(page_project: Path, name: str) 
     write_page(page_project, [{name: {**block, "actions": ["approve_order"]}}])
     (problem,) = findings(page_project)
     assert (problem.code, problem.value) == ("pages.app_action", "approve_order")
-    assert "cannot offer an app's action yet" in str(problem.rule)
-    assert "mb.action" in str(problem.suggestion)
-    assert "mb actions run" in str(problem.suggestion)
+    if name == "custom":
+        assert "only a page's table" in str(problem.rule)
+        assert "mb.action" in str(problem.suggestion)
+        assert "mb actions run" in str(problem.suggestion)
+    else:
+        assert "names no entity" in str(problem.rule)
 
 
 def test_a_custom_block_reads_only_record_types_on_an_entity(
