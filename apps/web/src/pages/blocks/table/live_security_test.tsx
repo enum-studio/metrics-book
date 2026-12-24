@@ -111,20 +111,30 @@ async function show({
   };
   const { client } = await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, page);
-    if (read !== undefined) return;
-    client.setQueryData(
-      tableQuery(inputs, FILTERS, null, undefined, "person:viewer").queryKey,
-      {
-        rows,
-        key,
-        types,
-        data: { columns: [], rows: [] },
-        formats: {},
-        csv,
-        capped: false,
-        ...(masked && { masked }),
-      },
+    const { queryKey } = tableQuery(
+      inputs,
+      FILTERS,
+      null,
+      undefined,
+      "person:viewer",
     );
+    // No read leaves here, so one that is not there yet stays that way.
+    if (read === "failed")
+      client
+        .getQueryCache()
+        .build(client, { queryKey })
+        .setState({ status: "error", error: new Error("The read failed.") });
+    if (read !== undefined) return;
+    client.setQueryData(queryKey, {
+      rows,
+      key,
+      types,
+      data: { columns: [], rows: [] },
+      formats: {},
+      csv,
+      capped: false,
+      ...(masked && { masked }),
+    });
   });
   await settle();
   return { client, token };
@@ -763,19 +773,12 @@ it.each(["loading", "failed"] as const)(
       app: answered({ rows: {} }),
       live: LEFT_OUT,
       read,
-      post: () =>
-        read === "loading"
-          ? new Promise(() => undefined)
-          : Promise.resolve({
-              error: { error: "unavailable", message: "The read failed." },
-              response: new Response(null, { status: 400 }),
-            }),
     });
-    await vi.waitFor(() => {
-      if (read === "failed")
-        expect(table()?.querySelector('[role="alert"]')).not.toBeNull();
-      expect(said()).toContain(NONE_OF_IT);
-    });
+    expect(table()?.querySelector("[data-block-unavailable]") != null).toBe(
+      read === "failed",
+    );
+    expect(said()).not.toContain("A-1");
+    expect(said()).toContain(NONE_OF_IT);
   },
 );
 
@@ -812,31 +815,42 @@ it("tells two parts' columns of one name apart", async () => {
 });
 
 it("gives the token and the answer ten seconds together", async () => {
-  vi.useFakeTimers({
-    toFake: ["setTimeout", "clearTimeout"],
-    shouldAdvanceTime: true,
+  let signs = true;
+  const app = answered({ rows: { "A-1": { units: 3 } } });
+  await show({
+    app,
+    live: {
+      live_parts: { "purchasing.on_order": { ...PART, part: "slow" } },
+    },
+    // The api signs once and then never again; the call ends when the page gives up.
+    post: (_path, { signal }) =>
+      signs
+        ? Promise.resolve({
+            data: { token: "part-token", expires_at: 0, permissions: [] },
+            response: new Response(),
+          })
+        : new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => {
+              reject(new DOMException("Aborted", "AbortError"));
+            });
+          }),
   });
+  await vi.waitFor(() => {
+    expect(cells()).toContain("3");
+  });
+  signs = false;
+  // Only from here, since opening the page sets a clock of its own.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
   try {
-    const app = answered({ rows: {} });
-    await show({
-      app,
-      live: {
-        live_parts: { "purchasing.on_order": { ...PART, part: "slow" } },
-      },
-      // The api never signs; the call ends when the page gives up.
-      post: (_path, { signal }) =>
-        new Promise((_resolve, reject) => {
-          signal?.addEventListener("abort", () => {
-            reject(new DOMException("Aborted", "AbortError"));
-          });
-        }),
+    act(() => {
+      button("Refresh Purchasing")?.click();
     });
-    expect(said()).toContain("Purchasing loading");
-    await act(() => vi.advanceTimersByTimeAsync(LIVE_MS));
-    await vi.waitFor(() => {
-      expect(said()).toContain("Purchasing isn't answering");
-    });
-    expect(sentToApps(app)).toEqual([]);
+    await pass(LIVE_MS - 100);
+    expect(said()).not.toContain("Purchasing isn't answering");
+    await pass(200);
+    expect(said()).toContain("Purchasing isn't answering");
+    expect(sentToApps(app)).toHaveLength(1);
   } finally {
     vi.useRealTimers();
   }

@@ -142,18 +142,22 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
   const [stopped, setStopped] = useState<Stopped>();
   const app = props.view.app;
   const held = useHeldStop(client, app);
+  // Its Try again goes away with the line: the view's box takes the focus, once.
+  const [back, setBack] = useState(false);
   // What another view of the app heard closes this one too, while it stands.
-  if (held !== undefined && stopped === undefined) setStopped(held.why);
+  if (held !== undefined && stopped === undefined) {
+    setStopped(held.why);
+    setBack(false);
+  }
   const stop = useCallback(
     (why: Stopped) => {
       holdStopped(client, app, why);
       setStopped(why);
+      setBack(false);
     },
     [client, app],
   );
   const [state, setState] = useState<ViewState>("loading");
-  // Its Try again goes away with the line: the view's box takes the focus.
-  const [back, setBack] = useState(false);
   const listed = menu?.apps?.find(({ name }) => name === app);
   // The menu lists an app by the decision that grants its views.
   const unlisted = menu !== undefined && listed === undefined;

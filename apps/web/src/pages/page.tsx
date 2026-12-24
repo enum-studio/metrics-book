@@ -111,16 +111,16 @@ function firstUnder(path: string, shell: Shell | undefined) {
     ?.path;
 }
 
+/** A page that may show something live from an app. */
+const showsLive = (page: object) =>
+  "live_parts" in page || "live_views" in page;
+
 /**
  * One page: its title, filters and each section in
  * order with its blocks laid out by width. An entity page names its value
  * beside the title and holds every block to it; at its own path, with no
  * entity, it offers the entities and reads nothing else.
  */
-/** A page that may show something live from an app. */
-const showsLive = (page: object) =>
-  "live_parts" in page || "live_views" in page;
-
 export default function PageScreen() {
   const { _splat: path = "" } = route.useParams();
   const shell = useQuery(shellQuery);
