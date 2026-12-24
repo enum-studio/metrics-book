@@ -555,6 +555,7 @@ def test_current_access_schema_passes_the_trusted_restore_inventory(
         b"access_other_admins",
         b"access_standing",
         b"access_suspended_admins",
+        b"access_admin_suspended_since",
         b"access_sensitive_change",
         b"access_sensitive_follow",
         b"access_sensitive_gained",

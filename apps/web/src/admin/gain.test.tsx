@@ -101,13 +101,14 @@ const preview = (over: Partial<AccessPreview> = {}): AccessPreview => ({
   ...over,
 });
 const NOTHING = preview({ people: [who({ opens: [TEAM] })], told: [] });
-const refused = (administrators: string[]) =>
+const refused = (administrators: string[], unnamed = 0) =>
   preview({
     people: [who({ id: "me", name: "Me", email: "me@example.com" })],
     refused: {
       code: "access.sensitive_self",
       message: "Another administrator must make the change.",
       administrators,
+      unnamed,
     },
   });
 
@@ -222,7 +223,9 @@ const press = (name: string) => {
 };
 const submit = () => {
   act(() => {
-    front().querySelector("form")?.requestSubmit();
+    front()
+      .querySelector<HTMLFormElement>("form:not([hidden])")
+      ?.requestSubmit();
   });
 };
 const until = async (ready: () => boolean) => {
@@ -232,6 +235,8 @@ const until = async (ready: () => boolean) => {
 };
 const texts = (selector: string) =>
   [...front().querySelectorAll(selector)].map((each) => each.textContent);
+/** The form behind the question is still there, out of sight. */
+const asking = () => front().querySelector("form[hidden]") !== null;
 const type = (selector: string, value: string) => {
   const input = front().querySelector(selector);
   if (!(input instanceof HTMLInputElement))
@@ -289,7 +294,7 @@ it("asks what it opens and who is told before a sensitive permission is given", 
   expect(front().textContent).toContain(
     "Noor Dahl, who owns People, is told that Ada Berg can see pay.",
   );
-  expect(buttons()).toEqual(["Cancel", "Give the role"]);
+  expect(buttons()).toEqual(["Back", "Give the role"]);
   expect(changeAccess).not.toHaveBeenCalled();
   submit();
   await until(() => title() === "Access added");
@@ -299,22 +304,73 @@ it("asks what it opens and who is told before a sensitive permission is given", 
 it("says who was suspended shortly before, where only that lets a change pass", async () => {
   const message = "Sam Lind was suspended shortly before.";
   vi.mocked(previewAccess).mockResolvedValueOnce(
-    preview({ suspended: { message, administrators: ["Sam Lind"] } }),
+    preview({
+      suspended: { message, administrators: ["Sam Lind"], unnamed: 0 },
+    }),
   );
   givePerson();
   await until(() => title() === "Give Ada Berg the role HR lead?");
   expect(front().textContent).toContain(message);
 });
 
-it("makes nothing when the question is cancelled, and keeps what was typed", async () => {
+it("asks about a change that only a suspension lets pass, whatever else it does", async () => {
+  const message = "Sam Lind was suspended shortly before.";
+  vi.mocked(previewAccess).mockResolvedValueOnce(
+    preview({
+      people: [],
+      told: [],
+      suspended: { message, administrators: ["Sam Lind"], unnamed: 0 },
+    }),
+  );
   givePerson();
-  await until(() => dialogs() === 2);
-  press("Cancel");
+  await until(asking);
+  expect(front().textContent).toContain(message);
+  expect(changeAccess).not.toHaveBeenCalled();
+});
+
+it("asks in the form's own dialog, and goes back to it as it was filled in", async () => {
+  givePerson();
+  const dialog = front();
+  await until(asking);
+  expect(front()).toBe(dialog);
+  expect(dialogs()).toBe(1);
+  expect(document.activeElement).toBe(front().querySelector("h2"));
+  expect(document.activeElement?.textContent).toBe(
+    "Give Ada Berg the role HR lead?",
+  );
+  press("Back");
+  expect(front()).toBe(dialog);
   expect(title()).toBe("Add person");
+  expect(document.activeElement?.textContent).toBe("Add person");
+  expect(document.activeElement?.tagName).toBe("BUTTON");
   expect(
     front().querySelector<HTMLInputElement>("input[type=email]")?.value,
   ).toBe("ada@example.com");
+  expect(
+    front().querySelector<HTMLInputElement>(
+      'label:has([title="hr_lead"]) input',
+    )?.checked,
+  ).toBe(true);
   expect(changeAccess).not.toHaveBeenCalled();
+  submit();
+  await until(asking);
+  submit();
+  await until(() => title() === "Access added");
+  expect(front()).toBe(dialog);
+});
+
+it("shows at the question why its change was not made, and forgets it on the way back", async () => {
+  vi.mocked(changeAccess).mockRejectedValueOnce(
+    new ApiError(409, "access.stale_revision", "The rule has changed."),
+  );
+  givePerson();
+  await until(asking);
+  submit();
+  await until(() => front().querySelector('[role="alert"]') !== null);
+  expect(title()).toBe("Give Ada Berg the role HR lead?");
+  press("Back");
+  expect(title()).toBe("Add person");
+  expect(front().querySelector('[role="alert"]')).toBeNull();
 });
 
 it("asks nothing for a change that gives nothing sensitive", async () => {
@@ -338,7 +394,7 @@ it("says that nobody can be told where the owner has no account", async () => {
     }),
   );
   givePerson();
-  await until(() => dialogs() === 2);
+  await until(asking);
   expect(front().textContent).toContain(
     "Nobody can be told that Ada Berg can see pay: noor@example.com, who owns People, has no account here. It is recorded.",
   );
@@ -395,12 +451,13 @@ it("refuses a gain of one's own and names who can make the change", async () => 
   );
   givePerson();
   await until(() => title() === "You can't give yourself this");
-  expect(texts("form p")).toEqual([
+  expect(texts("form:not([hidden]) p")).toEqual([
     "HR lead lets you see pay, and another administrator could give it to you.",
     "Ask Eli Strand or Noor Dahl.",
   ]);
-  expect(buttons()).toEqual(["Close"]);
-  press("Close");
+  expect(buttons()).toEqual(["Back"]);
+  expect(dialogs()).toBe(1);
+  press("Back");
   expect(title()).toBe("Add person");
   expect(changeAccess).not.toHaveBeenCalled();
 });
@@ -415,6 +472,20 @@ it("lists twenty administrators one by one", async () => {
   await until(() => title() === "You can't give yourself this");
   expect(texts('[aria-label="Administrators who can"] li')).toEqual(names);
 });
+
+it.each([
+  [["Eli Strand"], 1, "Ask Eli Strand and 1 more without a name."],
+  [[], 2, "Ask another administrator."],
+  [["Ann", "Bo", "Cy", "Di"], 2, "Diand 2 more without a name"],
+])(
+  "names administrators first and counts who has no name, %j and %i",
+  async (names, unnamed, said) => {
+    vi.mocked(previewAccess).mockResolvedValue(refused(names, unnamed));
+    givePerson();
+    await until(() => title() === "You can't give yourself this");
+    expect(front().textContent).toContain(said);
+  },
+);
 
 const SELF = () =>
   new ApiError(
@@ -460,6 +531,8 @@ it.each([
     givePerson();
     await until(() => title() === "You can't give yourself this");
     expect(front().textContent).toContain(ask);
+    // Said once, not again as an error under it.
+    expect(front().querySelector('[role="alert"]')).toBeNull();
   },
 );
 
@@ -520,18 +593,41 @@ it.each([
   },
 );
 
-it("says where it was pressed that nothing changed when the preview fails", async () => {
-  vi.mocked(previewAccess).mockRejectedValue(DOWN());
-  await withApps(true, async () => {
-    givePerson();
-    await until(() => front().querySelector('[role="alert"]') !== null);
-  });
-  expect(title()).toBe("Add person");
-  expect(front().querySelector('[role="alert"]')?.textContent).toContain(
-    "Nothing was changed",
-  );
-  expect(changeAccess).not.toHaveBeenCalled();
-});
+it.each([
+  [
+    DOWN(),
+    1,
+    "The access policies can't be asked now, so nothing was changed. Try again.",
+  ],
+  // What the people page read before a deployment is not trusted.
+  [
+    DOWN(),
+    0,
+    "The access policies can't be asked now, so nothing was changed. Try again.",
+  ],
+  [
+    new ApiError(500, "internal", "The answer was cut short."),
+    1,
+    "The answer was cut short. Nothing was changed. Try again.",
+  ],
+  [
+    new Error("Odd"),
+    1,
+    "What this gives can't be checked now, so nothing was changed. Try again.",
+  ],
+])(
+  "says why nothing changed where it was pressed when the preview fails, %s with %i",
+  async (error, pausable, said) => {
+    vi.mocked(previewAccess).mockRejectedValue(error);
+    await withApps(true, async () => {
+      givePerson(pausable);
+      await until(() => front().querySelector('[role="alert"]') !== null);
+    });
+    expect(title()).toBe("Add person");
+    expect(front().querySelector('[role="alert"]')?.textContent).toBe(said);
+    expect(changeAccess).not.toHaveBeenCalled();
+  },
+);
 
 it("shows a change the preview refuses in the api's words", async () => {
   vi.mocked(previewAccess).mockRejectedValue(
@@ -575,7 +671,7 @@ it("asks before a suspension is ended that gives a sensitive permission back", a
   ));
   submit();
   await until(() => title() === "Unsuspend Ada Berg?");
-  expect(buttons()).toEqual(["Cancel", "Unsuspend"]);
+  expect(buttons()).toEqual(["Back", "Unsuspend"]);
   expect(changeAccess).not.toHaveBeenCalled();
   submit();
   await until(() => vi.mocked(changeAccess).mock.calls.length > 0);

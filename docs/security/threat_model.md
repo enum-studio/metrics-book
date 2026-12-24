@@ -15549,9 +15549,11 @@ themselves while another administrator could (`access-sensitive.ts` and `app-rig
 - **What it trusts.** The api says which roles give the permission, from Cerbos. A taken-over api could
   say nothing, as it could skip Cerbos. It cannot write the audit row, the notice or the tables:
   `access_owner`'s functions do. It can no longer call the change without the rule, since
-  `access_apply_change` is granted to nobody. `access_owner` reads when a person was suspended from
-  five columns of the audit, since `audit_event` alone has it; whoever could add rows there still
-  cannot write one that starts with `access_`. What the maker of a change holds before and after it is
+  `access_apply_change` is granted to nobody. `access_owner` reads no column of `audit_event`. When an
+  administrator was suspended stands there alone, so `access_admin_suspended_since`, which the
+  migrator owns, answers that one time from the last 24 hours, and null for anyone who is not
+  suspended or would not be admin. Only `access_owner` may call it. Whoever could add rows to the
+  audit still cannot write one that starts with `access_`. What the maker of a change holds before and after it is
   the api's word as well, from Cerbos. The database takes it only for exactly the roles and values it
   finds itself, and refuses every possible gain without it.
 - **What leaves.** Nothing. The owner of the app reads names in their own inbox, never an address. The

@@ -16,11 +16,11 @@ import {
 } from "./access";
 import { peopleQuery, type Person } from "./data";
 import {
-  AskFirst,
   mayBeSensitive,
   refusedStop,
   stopFor,
   unchecked,
+  useQuestion,
   type Stop,
   type Subject,
 } from "./gain";
@@ -48,8 +48,9 @@ const subjectOf = (asked: AccessChange, known?: Subject): Subject =>
 
 /**
  * One change of access, from the press that confirms it. Where it may give
- * somebody a sensitive permission the api is asked first, and `dialog` shows
- * what it opens before it is made. Removing and suspending never ask.
+ * somebody a sensitive permission the api is asked first, and `step` shows what
+ * it opens before it is made, in the form's place. Removing and suspending
+ * never ask.
  *
  * After a change, the people and the rules are read again: the database
  * decided. After a refusal too, since a stale revision stays stale until then.
@@ -114,9 +115,23 @@ function useChange(
       },
     });
   };
+  const step = useQuestion(
+    stop,
+    () => {
+      if (stop !== null) make(stop.asked);
+    },
+    () => {
+      change.reset();
+      setStop(null);
+    },
+  );
   return {
     isPending: check.isPending || change.isPending,
-    error: unread ?? check.error ?? change.error,
+    // Who can make it instead says what a refusal to its maker would.
+    error:
+      stop !== null && stop.could !== null
+        ? null
+        : (unread ?? check.error ?? change.error),
     /** `read` makes the change of what was typed, or throws the sentence that refuses it. */
     mutateTyped: (read: () => AccessChange) => {
       let asked;
@@ -130,19 +145,8 @@ function useChange(
       ask(asked);
     },
     mutate: ask,
-    /** What stands between the press and the change, to draw beside the form. */
-    dialog: stop !== null && (
-      <AskFirst
-        stop={stop}
-        onConfirm={() => {
-          setStop(null);
-          make(stop.asked);
-        }}
-        onClose={() => {
-          setStop(null);
-        }}
-      />
-    ),
+    /** What stands between the press and the change, for the form's modal. */
+    step,
   };
 }
 
@@ -240,8 +244,9 @@ export function GiveAccess({
       </Modal>
     );
   const field = MATCHERS[matcher];
-  const form = (
+  return (
     <Modal
+      step={change.step}
       title={kind === "person" ? "Add person" : "Add rule"}
       submit={kind === "person" ? "Add person" : "Add rule"}
       pending={change.isPending}
@@ -317,12 +322,6 @@ export function GiveAccess({
       )}
     </Modal>
   );
-  return (
-    <>
-      {form}
-      {change.dialog}
-    </>
-  );
 }
 
 function Attributes({
@@ -396,8 +395,9 @@ export function ChangeRoles({
         <Warnings said={warned} />
       </Modal>
     );
-  const form = (
+  return (
     <Modal
+      step={change.step}
       title={
         rule.email === null ? admits(rule) : `Change access of ${rule.email}`
       }
@@ -432,12 +432,6 @@ export function ChangeRoles({
       <Attributes value={attributes} onChange={setAttributes} />
     </Modal>
   );
-  return (
-    <>
-      {form}
-      {change.dialog}
-    </>
-  );
 }
 
 /**
@@ -470,8 +464,9 @@ export function RemoveAccess({
     (other) => other.assignment_id !== rule.id && other.outcome !== "no_match",
   );
   const invitation = rule.state === "pending";
-  const form = (
+  return (
     <Modal
+      step={change.step}
       title={
         invitation
           ? `Withdraw the invitation for ${rule.email ?? ""}?`
@@ -521,12 +516,6 @@ export function RemoveAccess({
         </>
       )}
     </Modal>
-  );
-  return (
-    <>
-      {form}
-      {change.dialog}
-    </>
   );
 }
 
@@ -677,8 +666,9 @@ export function Suspension({
     roles: [],
   });
   const verb = person.suspended ? "Unsuspend" : "Suspend";
-  const form = (
+  return (
     <Modal
+      step={change.step}
       title={`${verb} ${person.email}?`}
       submit={verb}
       destructive={!person.suspended}
@@ -713,12 +703,6 @@ export function Suspension({
         </Labelled>
       )}
     </Modal>
-  );
-  return (
-    <>
-      {form}
-      {change.dialog}
-    </>
   );
 }
 

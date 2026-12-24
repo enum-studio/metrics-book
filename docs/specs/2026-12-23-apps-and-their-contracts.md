@@ -267,7 +267,8 @@ invitation are caught as a direct assignment is.
   suspended in the last 24 hours, so that nobody who is left alone is locked out. It is not
   quiet: the audit rows of its gains hold who was suspended, the owner's notice ends "X and Y were
   suspended shortly before.", with at most 20 display names, and the preview says it beforehand.
-  Only who could otherwise have done it counts, as below. The database reads the time of the suspension from the audit, its only record. A rule that
+  Only who could otherwise have done it counts, as below. The database reads the time of the
+  suspension from the audit, its only record, through one function that answers nothing else. A rule that
   waits for a sign-in gives nothing yet: the preview says it, the notice after the sign-in does not.
 - **What it does not stop.** An administrator can suspend the others and then give it to
   themselves, take `admin` from them first, or join a group at the identity provider that a rule
@@ -281,8 +282,10 @@ invitation are caught as a direct assignment is.
   sensitive ones first, who is told, whether it would be refused and who could do it, and whether
   only a suspension lets it pass.
   Access asks it when a change is confirmed. One that gives a sensitive permission is shown
-  and asked about first, and a refused one says who can make it. Removing and suspending
-  never ask. Where the preview fails in a project with a sensitive permission, Access says so
+  and asked about first, and a refused one says who can make it. Removing
+  a rule and suspending never ask. Unticking a role is an edit of its rule, so it is asked about
+  like any other. The question is a second step of the form's own dialog, with the way back to
+  what was typed. Where the preview fails in a project with a sensitive permission, Access says so
   and changes nothing.
 
 **Pausing.** A person who manages access can pause an app or a connection at once, in

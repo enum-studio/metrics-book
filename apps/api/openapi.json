@@ -438,7 +438,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "administrators": {
-                    "description": "The display names of those who could make the change.",
+                    "description": "The display names of those who could make the change, at most 20.",
                     "items": {
                       "type": "string"
                     },
@@ -450,9 +450,15 @@
                   },
                   "message": {
                     "type": "string"
+                  },
+                  "unnamed": {
+                    "description": "How many more have no name of their own here, only an address.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
-                "required": ["code", "message", "administrators"],
+                "required": ["code", "message", "administrators", "unnamed"],
                 "type": "object"
               },
               {
@@ -475,9 +481,15 @@
                   },
                   "message": {
                     "type": "string"
+                  },
+                  "unnamed": {
+                    "description": "How many more have no name of their own here, only an address.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
-                "required": ["message", "administrators"],
+                "required": ["message", "administrators", "unnamed"],
                 "type": "object"
               },
               {

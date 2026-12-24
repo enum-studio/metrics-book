@@ -579,6 +579,7 @@ resourcePolicy:
       ["select * from sensitive_role", []],
       ["delete from sensitive_holder", []],
       ["select * from access_suspended_admins('admin')", []],
+      ["select access_admin_suspended_since('second')", []],
       [
         "select access_apply_change('admin','admin-session','web',null,$1,'{}')",
         [randomUUID()],
@@ -649,15 +650,47 @@ describe("giving one to yourself after a suspension", () => {
     });
   });
 
+  it("reads the time of a suspension for an administrator alone", async () => {
+    await person("clerk");
+    await assigned("clerk", ["viewer"]);
+    const since = async () =>
+      (
+        await owner.query<{ id: string }>(
+          `select id from "user" where access_admin_suspended_since(id) is not null order by id`,
+        )
+      ).rows.map(({ id }) => id);
+    expect(await since()).toEqual([]);
+    await suspend("clerk");
+    await suspend("second");
+    expect(await since()).toEqual(["second"]);
+    await apply({ kind: "unsuspend", person_id: "second" });
+    expect(await since()).toEqual([]);
+  });
+
   it("names two, and one without a name here by no address", async () => {
     await person("third");
     await assigned("third", ["admin"]);
     await suspend("second");
     await suspend("third");
     const change = await grown(["admin", "lead"]);
-    expect(await service.preview(actor, randomUUID(), change)).toMatchObject({
-      suspended: { administrators: ["Example second", "Example third"] },
+    const away = async () =>
+      (await service.preview(actor, randomUUID(), change)).suspended;
+    expect(await away()).toMatchObject({
+      administrators: ["Example second", "Example third"],
+      unnamed: 0,
     });
+    await owner.query(
+      `update "user" set name='a.third@example.com' where id='third'`,
+    );
+    expect(await away()).toEqual({
+      administrators: ["Example second"],
+      unnamed: 1,
+      message:
+        "This gives you a sensitive permission. It would be refused, had these administrators not been suspended in the last 24 hours: Example second and 1 more without a name.",
+    });
+    await owner.query(
+      `update "user" set name='Example third' where id='third'`,
+    );
     await apply(change);
     expect(await said()).toEqual({
       audit: ["second", "third"],
@@ -980,8 +1013,28 @@ describe("the preview", () => {
       refused: {
         code: "access.sensitive_self",
         administrators: ["Example second"],
+        unnamed: 0,
       },
     });
+    // Who has no name of their own counts, after those who have, and by no address.
+    await person("third");
+    await assigned("third", ["admin"]);
+    await owner.query(
+      `update "user" set name='a.third@example.com' where id='third'`,
+    );
+    const grow = { ...mine, roles: ["admin", "lead"] };
+    expect((await preview(grow)).refused).toMatchObject({
+      administrators: ["Example second"],
+      unnamed: 1,
+    });
+    await expect(apply(grow)).rejects.toMatchObject({
+      ...self,
+      value: "Example second and 1 more without a name",
+    });
+    await owner.query(
+      "delete from access_assignment where accepted_user_id='third'",
+    );
+    await owner.query(`delete from "user" where id='third'`);
     await expect(
       preview({ ...mine, revision: "999", roles: ["admin"] }),
     ).rejects.toMatchObject({ code: "access.stale_revision" });

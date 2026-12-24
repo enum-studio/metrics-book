@@ -336,6 +336,7 @@ FUNCTIONS = frozenset(
         "access_other_admins",
         "access_standing",
         "access_suspended_admins",
+        "access_admin_suspended_since",
         "access_sensitive_change",
         "access_sensitive_follow",
         "access_sensitive_gained",

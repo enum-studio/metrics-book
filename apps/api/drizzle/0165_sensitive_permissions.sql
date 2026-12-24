@@ -67,8 +67,22 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE public.sensitive_role,public.sensitiv
 --> statement-breakpoint
 GRANT INSERT(recipient_user_id,kind,rule,"group",withheld,link) ON TABLE public.notification TO access_owner;
 --> statement-breakpoint
--- When a person was suspended stands in the audit alone (access_suspended_admins).
-GRANT SELECT(action,status,resource_id,at,"before") ON TABLE public.audit_event TO access_owner;
+-- When an administrator was suspended stands in the audit alone. access_owner writes the
+-- audit and reads none of it: this runs as the audit's owner and answers one time, for one
+-- suspended person who would be admin, from the last 24 hours, else null. Suspending
+-- somebody who is suspended already is no new suspension.
+CREATE FUNCTION public.access_admin_suspended_since(person_id text) RETURNS timestamp with time zone
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+  SELECT max(e.at) FROM public.audit_event e JOIN public."user" u ON u.id=e.resource_id
+    WHERE e.resource_id=person_id AND e.action='access_suspend' AND e.status='ok'
+      AND e."before"->>'banned'='false' AND e.at>statement_timestamp()-interval '24 hours'
+      AND u.banned
+      AND public.access_person(u.email,u.provider,u.email_verified_at_sign_in,u.domain_verified,u.groups,false,false)->'roles' ? 'admin'
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.access_admin_suspended_since(text) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.access_admin_suspended_since(text) TO access_owner;
 --> statement-breakpoint
 -- As 0103 left it, and a gain that a deployed file or policy gave is written by nobody.
 create or replace function public.access_audit_guard() returns trigger
@@ -110,16 +124,16 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.access_other_admins(text) FROM PUBLIC;
 --> statement-breakpoint
--- Who would be one of them, had they not been suspended in the last 24 hours. Suspending
--- somebody who is suspended already is no new suspension.
+-- access_admin_suspended_since asks it who is admin.
+GRANT EXECUTE ON FUNCTION public.access_person(text,text,boolean,boolean,text[],boolean,boolean) TO migrator;
+--> statement-breakpoint
+-- Who would be one of them, had they not been suspended in the last 24 hours.
 CREATE FUNCTION public.access_suspended_admins(person_id text) RETURNS TABLE(id text,name text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
   SELECT u.id,u.name FROM public."user" u
     WHERE u.id<>person_id AND u.banned
-      AND public.access_person(u.email,u.provider,u.email_verified_at_sign_in,u.domain_verified,u.groups,false,false)->'roles' ? 'admin'
       AND (u.provider<>'password' OR EXISTS(SELECT FROM public.password_credential c WHERE c.user_id=u.id))
-      AND EXISTS(SELECT FROM public.audit_event e WHERE e.action='access_suspend' AND e.status='ok' AND e.resource_id=u.id
-        AND e."before"->>'banned'='false' AND e.at>statement_timestamp()-interval '24 hours')
+      AND public.access_admin_suspended_since(u.id) IS NOT NULL
     ORDER BY u.name,u.id
 $$;
 --> statement-breakpoint
