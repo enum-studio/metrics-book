@@ -117,7 +117,7 @@ def test_a_word_of_sql_is_refused_as_a_column_and_as_a_feed(
         (word, f"apps/purchasing.yml: feeds.{word}"),
     ):
         refused = feed("--domain", "supply", "--feed", feed_name, exit_code=1)
-        [error] = refused["errors"]
+        [error] = refused["refusals"]
         assert error["code"] == codes.APPS_INVALID
         assert (error["field"], error["value"]) == (field, word)
         assert "Rename the" in error["suggestion"]
