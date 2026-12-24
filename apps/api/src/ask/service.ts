@@ -112,7 +112,17 @@ export const askAnswerShape = z
       .describe("What to rate, for found, made and none."),
     page: z.string().optional(),
     place: z.string().optional(),
+    key: z
+      .string()
+      .optional()
+      .describe("With page and place, what a link to a found block carries."),
     choice: z.string().nullable().optional(),
+    opens: z
+      .object({ split: z.string(), key: z.string() })
+      .optional()
+      .describe(
+        "The press that puts a found block on its choice: the split, and the name it goes by in the page's address.",
+      ),
     filters: z.array(filter).optional(),
     selection: z
       .object({
@@ -211,8 +221,17 @@ function shown(answer: Answer): Omit<AskAnswer, "id"> {
   const { period, compare, values } = answer;
   const read = { period, compare, values, banner, open };
   if (answer.outcome === "found") {
-    const { page, place, choice, filters } = answer;
-    return { outcome: "found", page, place, choice, filters, ...read };
+    const { page, place, key, choice, opens, filters } = answer;
+    return {
+      outcome: "found",
+      page,
+      place,
+      key,
+      choice,
+      ...(opens && { opens }),
+      filters,
+      ...read,
+    };
   }
   const { selection, block } = answer;
   return {

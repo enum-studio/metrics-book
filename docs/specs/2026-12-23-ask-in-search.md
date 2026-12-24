@@ -204,6 +204,11 @@ to its shape.
 - **The api refuses the rest.** A reference that is not on this person's list, an
   unknown key, a split the metric does not declare or an impossible combination
   gives "no answer", never a guess.
+- **Another split than the one asked for is not seen.** The api does not read the
+  question for a split, and we do not ask the model to name the one asked for,
+  because a model that misread it would mostly name its misreading and the changed
+  instructions would need measuring again, so the line above the block, never
+  folded or cut short, is what shows it.
 - **One try.** A refusal from the query is shown as it is, redacted as it is on a
   page. The model is not asked again.
 - **The person says whether it was right,** with Yes or No under the block. It is

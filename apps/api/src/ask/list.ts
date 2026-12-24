@@ -2,6 +2,7 @@
 // for (docs/specs/2026-12-23-ask-in-search.md, decision 4). Everything here is
 // given what the reader may see: it decides nothing about access. No number, no
 // stored value, no owner, tag or formula goes on the list.
+import type { Opens } from "../services/block-opens.js";
 
 /** The most characters a list holds; a larger project is narrowed to fit. */
 export const LIST_MOST = 60_000;
@@ -21,6 +22,8 @@ export type ListBlock = {
   page: { path: string; title: string };
   /** `<section>.<block>`, counted from 0 in the reader's view of the page. */
   place: string;
+  /** What a link and a search hit carry for this block, as the reader has it. */
+  key: string;
   section: string | undefined;
   name: string;
   kind: string;
@@ -31,7 +34,13 @@ export type ListBlock = {
   splitBy: readonly string[];
   /** The splits a reader switches between, and the field each reads. */
   /** A table's split buttons; `splitLabel` is the label of the field. */
-  choices: readonly { label: string; field: string; splitLabel: string }[];
+  choices: readonly {
+    label: string;
+    field: string;
+    splitLabel: string;
+    /** The press that puts the block on this split. */
+    opens?: Opens;
+  }[];
   /** Every split button's field, in order: the table opens on the first. */
   buttons: readonly string[];
   /** The fields the page's own filters narrow. */
