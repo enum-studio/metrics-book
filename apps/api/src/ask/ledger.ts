@@ -3,7 +3,7 @@ import type { Usage } from "./provider.js";
 import type { AskSettings } from "./settings.js";
 
 // The ledger of model calls (decision 10). The database checks every limit and
-// holds the amount in one transaction (drizzle/0156_ask_limits.sql).
+// holds the amount in one transaction (drizzle/0157_ask_limits.sql).
 
 /** The limit a call would pass: the one that lasts longest. */
 export type LimitReached = "person_month" | "project_month" | "project_day";

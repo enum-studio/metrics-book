@@ -83,6 +83,7 @@ export function requestLog(
     const started = performance.now();
     const requestId = randomUUID();
     c.set("requestId", requestId);
+    c.set("arrivedAt", new Date());
     c.header("X-Request-Id", requestId);
     await next();
     c.header("X-Request-Id", requestId);

@@ -31,12 +31,16 @@ const audit = createAuditLog(
   new pg.Pool({ connectionString: roleUrl("audit_writer") }),
   pool,
 );
+// The routes mount only with both services; no test here sends a question.
+const notAsked = () => Promise.reject(new Error("no question is asked here"));
 const on = build([account], {}, undefined, {
+  ask: { ask: notAsked, read: notAsked, rate: notAsked },
   askLimits: createAskLimits({
     pool: deadlinedPool(roleUrl("api_rw")),
     authorizer,
     audit,
     baseUrl: new URL(BASE),
+    provider: "anthropic",
   }),
 });
 /** A project that does not turn Ask AI in search on. */
@@ -46,6 +50,28 @@ const ROUTES = [
   ["GET", "/ask-in-search/use", undefined],
   ["GET", "/ask-in-search/limits", undefined],
   ["PUT", "/ask-in-search/limits", { project_month_micro_usd: 10_000_000 }],
+] as const;
+/** The routes a person's question goes through, each with a body it takes. */
+const ASKS = [
+  ["POST", "/ask-in-search/ask", { question: "How much did we sell?" }],
+  [
+    "POST",
+    "/ask-in-search/ask/read",
+    {
+      kind: "kpi_tiles",
+      metrics: ["ecommerce_sales.total_net_sales_excl_vat"],
+      rows: null,
+      columns: null,
+      values: [],
+      period: null,
+      compare: null,
+    },
+  ],
+  [
+    "POST",
+    "/ask-in-search/00000000-0000-4000-8000-000000000000/rating",
+    { right: true },
+  ],
 ] as const;
 
 function call(
@@ -106,12 +132,12 @@ async function cliToken(cookie: string, scope: string): Promise<string> {
   return z.string().parse(token.access_token);
 }
 
-it.each(ROUTES)("%s %s needs a credential", async (...route) => {
+it.each([...ROUTES, ...ASKS])("%s %s needs a credential", async (...route) => {
   const response = await call(on.app, route, { origin: BASE });
   expect(response.status).toBe(401);
 });
 
-it.each(ROUTES)(
+it.each([...ROUTES, ...ASKS])(
   "%s %s refuses a signed-in browser's request from another site",
   async (...route) => {
     const cookie = await signIn(on, ["admin"]);

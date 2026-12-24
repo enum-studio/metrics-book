@@ -39,7 +39,8 @@ makes no request. Never retry an uncertain write automatically. Inspect the
 target and audit first. Bootstrap and recover-admin are local VM operator
 commands; agents do not run them on production. `mb access password-link` is
 an access change too: an agent runs it only when a person tells them to, and
-gives the link to that person alone.
+gives the link to that person alone. An unused link ends when the grant it was
+made with is revoked, so revoke that only after the link is used.
 
 Read team homes with `mb curation home --json` or `mb curation teams view ROLE`.
 A team is a role named under `teams:` on a group in `shell.yml`; only those have

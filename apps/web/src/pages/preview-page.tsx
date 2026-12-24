@@ -55,12 +55,9 @@ export function PagePreview({
         client.query(brandQuery),
         client.query(treeQuery),
       ]);
-      const today = previewReferenceDate(
-        parameters.exportFormat,
-        page.reference_date,
-      );
+      previewReferenceDate(parameters.exportFormat, page.reference_date);
       chooseTheme(parameters.theme);
-      return { page, brand, names, today };
+      return { page, brand, names };
     },
   });
   useEffect(() => watchPageSettled(client), [client]);
@@ -102,12 +99,12 @@ export function PagePreview({
           : "Page preview could not load."}
       </p>
     );
-  const { page, brand, names, today } = content.data;
+  const { page, brand, names } = content.data;
   const filters = pageFilters(
     page.filter_definitions ?? [],
     parameters.filters ?? {},
     {
-      today,
+      ...page.days,
       weekStarts: WEEK_DAYS.find((day) => day === brand.weekStarts) ?? "monday",
       shown: page.filters,
     },

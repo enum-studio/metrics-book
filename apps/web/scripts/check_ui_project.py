@@ -178,20 +178,20 @@ def seed_records(
         (record_id, Jsonb({"text": "Autumn campaign began."})),
     )
 
-    note = next(
-        item for item in declared["record_types"] if item["name"] == "order_note"
-    )
-    owner.execute(
-        "insert into record_type(name,entity,key,fields,edit,deployed_at) "
-        "values (%s,%s,%s,%s,%s,now()) on conflict (name) do nothing",
-        (
-            note["name"],
-            note["entity"],
-            note["key"],
-            Jsonb(note["fields"]),
-            note["edit"],
-        ),
-    )
+    for record_type in declared["record_types"]:
+        if record_type["name"] not in ("order_note", "order_follow_up"):
+            continue
+        owner.execute(
+            "insert into record_type(name,entity,key,fields,edit,deployed_at) "
+            "values (%s,%s,%s,%s,%s,now()) on conflict (name) do nothing",
+            (
+                record_type["name"],
+                record_type["entity"],
+                record_type["key"],
+                Jsonb(record_type["fields"]),
+                record_type["edit"],
+            ),
+        )
     if entity_key is None:
         return
     note_id = "3c915fc3-c5f6-4df0-9d40-027f6eab71cb"
@@ -207,6 +207,22 @@ def seed_records(
             "on conflict (record_id,version) do nothing",
             (note_id, version, Jsonb({"note": text}), f"2026-09-0{version}T12:00:00Z"),
         )
+    follow_up_id = "8a4f2f0e-6d0b-4c53-9b8e-5f1d2c7a9e10"
+    owner.execute(
+        "insert into record(id,type,entity_key,created_by,created_by_kind) "
+        "values (%s,'order_follow_up',%s,'check:ui','person') "
+        "on conflict (id) do nothing",
+        (follow_up_id, entity_key),
+    )
+    owner.execute(
+        "insert into record_version(record_id,version,fields,author,at) "
+        "values (%s,1,%s,'check:ui','2026-09-03T12:00:00Z') "
+        "on conflict (record_id,version) do nothing",
+        (
+            follow_up_id,
+            Jsonb({"status": "solved", "note": "The carrier found the parcel."}),
+        ),
+    )
 
 
 # Channel, net sales, change, hours since it fired, and whether it was read.

@@ -38,7 +38,7 @@ All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
 | `my_metrics` | optional `compare`, `limit`, `cursor` | `GET /me/metrics` |
 | `ask_question` | `resource_kind`, `resource_key`, `title`, optional `body` | `POST /questions` |
 
-`get_page` without a path lists visible Pages, each with the questions it answers under `purpose`, each entity page with the dataset and dimensions that hold its keys and names under `parameter`, and each page that reads nothing without a filter with that filter, its dimension and dataset under `needed_filters`; with a path it reads authorized Markdown under the page's export permissions, and the page's question, decision and action under `about`. `my_metrics` reads the signed-in person's owned and followed metrics, with at most 25 metrics per page. Neither tool writes records or runs actions.
+`get_page` without a path lists visible Pages, each with the questions it answers under `purpose`, each entity page with the dataset and dimensions that hold its keys and names under `parameter`, and each page that reads nothing without a filter with that filter, its dimension and dataset under `needed_filters`, and each page with a filter that takes one value or none with that filter and its dimension under `pick_one_filters`; with a path it reads authorized Markdown under the page's export permissions, and the page's question, decision and action under `about`. `my_metrics` reads the signed-in person's owned and followed metrics, with at most 25 metrics per page. Neither tool writes records or runs actions.
 
 Personal alerts become active when you create them. Pass a qualified metric,
 a condition using `change`, `above` or `below`, and a metric period of
@@ -146,7 +146,8 @@ and no last line.
 With `"plan": true` the API answers JSON instead and runs nothing: each planned
 query's `dataset`, `aql`, `priority` and the `parts` it serves, and the parts
 refused before any query. A Page that needs more than 40 queries is refused with
-`page.too_many_queries`, naming the blocks to move to a sub page. `mb check`
+`page.too_many_queries`, naming the blocks to move to a sub page. Queries over the
+complete days of a running period do not count toward the 40. `mb check`
 refuses the same page before it is deployed, and warns from 32 queries up.
 
 ## Today's query answer

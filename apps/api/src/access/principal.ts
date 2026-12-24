@@ -1,3 +1,5 @@
+import type { DataDays } from "@metrics-book/charts/page-filters";
+
 /** The credential a download follows after its bearer has left the request. */
 export type Connection =
   | { kind: "session"; id: string }
@@ -51,6 +53,8 @@ export type Principal = {
     attachment_sources?: Record<string, Record<string, string[]>>;
     alert_rules: string[];
     reference_date: string;
+    /** The days its numbers end on. Absent in an export asked for before they were pinned. */
+    days?: DataDays;
     /** The export's format; its page read plans only the blocks the format draws. */
     format: string;
     /** A picture's one block, by its place on the page the renderer draws; its read plans that block alone. */

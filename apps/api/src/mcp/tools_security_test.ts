@@ -1,3 +1,4 @@
+import { clockDays } from "../services/clock-days.js";
 import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { DEFAULT_UI } from "../services/ui.js";
 import { DEFAULT_NUMBER_BRAND, sentence } from "@metrics-book/charts";
@@ -487,8 +488,12 @@ function appWith(
     authorizer: contentAuthorizer,
     pool: api,
     pages,
-    // The pivot's dataset is the project's, not the fixture's.
-    ...(maskedPivot && { catalog: datasets }),
+    // The pivot's dataset is the project's, not the fixture's, and it reads
+    // the weeks the sample data holds.
+    ...(maskedPivot && {
+      catalog: datasets,
+      days: clockDays(() => new Date("2026-10-20T12:00:00Z")),
+    }),
     catalogService: maskedPivot ? catalog : services.catalog,
   });
   services.pageExports = createPageExports({
@@ -1164,6 +1169,7 @@ it.each(["sales_viewer", "admin"])(
         sid: String(identity(role).claims.sid),
       },
       {
+        days: await clockDays().read({ datasets: new Set() }),
         path: `${fixture.prefix}/sales`,
         title: "Sales",
         subtitle: "",
@@ -1263,6 +1269,7 @@ it.each([
           sid: String(identity(role).claims.sid),
         },
         {
+          days: await clockDays().read({ datasets: new Set() }),
           path: `${fixture.prefix}/sales`,
           title: "Sales",
           subtitle: "",

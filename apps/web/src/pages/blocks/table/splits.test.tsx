@@ -2,7 +2,7 @@ import { act, useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { viewsQuery } from "../../views";
 import { pageQuery, type Page } from "../../data";
-import { close, openAt, PAGE } from "../../test-open";
+import { close, openAt, OVER, PAGE } from "../../test-open";
 import { meQuery } from "../../../shell/theme";
 import { record } from "../records/fixtures";
 
@@ -217,6 +217,7 @@ const open = async (
   const opened = await openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      days: OVER,
       filters,
       metric_descriptors: {
         viewer: "person:viewer",

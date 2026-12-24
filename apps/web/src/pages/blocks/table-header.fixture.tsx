@@ -13,7 +13,7 @@ import { sampleBrand } from "../../shell/sample-look.fixture";
 import { meQuery } from "../../shell/theme";
 import { viewingQuery } from "../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../data";
-import { pageFilters } from "../filters";
+import { lastCompleteDay, pageFilters } from "../filters";
 import { presentQuery } from "../present";
 import { pivotPartQuery } from "./pivot/data";
 import { tableQuery } from "./table/data";
@@ -25,9 +25,12 @@ import { STANDARD_LAYOUT } from "../test-layouts";
  * page of their own, and a cohort pivot over months, drawn by the app's own router from answers already in the cache.
  * Only table-header-browser.test.ts serves it.
  */
-const TODAY = new Date().toISOString().slice(0, 10);
+// A fixed day inside a month, so the change headings name the same last day.
+const TODAY = "2026-10-30";
+const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const VIEWER = "person:viewer";
 const SHELL: Shell = {
+  days: DAYS,
   guides: [],
   guide_jobs: [],
   groups: [
@@ -82,6 +85,7 @@ const PIVOT: Inputs = {
   width: "full",
 };
 const PAGE: Page = {
+  days: DAYS,
   path: "sales/overview",
   title: "Sales overview",
   family: null,

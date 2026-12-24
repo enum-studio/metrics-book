@@ -57,7 +57,10 @@ An ambiguous name lists only visible candidates.
 | `api_key_not_allowed` | 400 | Declare `api_key` in the account's `credential_kinds` in git and deploy. |
 | `api_key_not_found` | 404 | Use the API key id returned when it was created. |
 | `ask_in_search.admin_required` | 403 | Ask an administrator to change the limit, or sign in as one. |
+| `ask_in_search.forbidden` | 403 | Sign in to the app in your own browser; an administrator writes the policy that lets you use Ask AI. |
+| `ask_in_search.not_a_block` | 400 | Ask the question again and read the answer it gives. |
 | `ask_in_search.person_unknown` | 400 | Use the email of a person who has signed in; `mb ask limits show` and Access list them. |
+| `ask_question_not_found` | 404 | Use the id of an answer you got from Ask AI. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
 | `chain_limit` | 409 | The day's runs by hand are used up. Wait until 00:00 UTC, or raise the setting `field` names in `stack.yml`. |
 | `chain_limit_unset` | 409 | The build worker has not written the day's limit. Check that it runs the current release. |
@@ -74,6 +77,7 @@ An ambiguous name lists only visible candidates.
 | `demo_disk_low` | 503 | Ask the operator to expand the VM disk and filesystem above the free-space guard. |
 | `demo_rate_limited` | 429 | Wait for `Retry-After` before more anonymous requests. |
 | `demo_result_too_large` | 400 | Narrow the date range, select fewer columns or aggregate the query. |
+| `engine_out_of_memory` | 503 | The query engine had no memory left for this query, usually on a second try too. Retry in a few seconds. If it fails again, narrow the period or select fewer columns. |
 | `engine_query_failed` | 400 | The AQL was accepted but the warehouse could not run it. Check the warehouse and the dataset's models with `mb ops doctor --json` and `mb ops run --json`, then retry. |
 | `engine_unavailable` | 502 | Retry after the query engine recovers. |
 | `expiry_too_long` | 400 | Shorten `expires_in_days` to the stated limit. |
@@ -111,6 +115,8 @@ An ambiguous name lists only visible candidates.
 | `masked_field_filter` | 403 | Remove the filter on the masked field. Select it as a plain column, or use an aggregate its tag allows, as `suggestion` says; under `aggregates: deny` no aggregate passes. A record write narrowed by a masked key: leave `narrow.<key>` out, or ask for the tag. |
 | `masked_field_passthrough` | 403 | Rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions: `field` names where the call sits and `value` the function. Use AQL functions instead. |
 | `masked_field_use` | 403 | Select the masked field as a plain column, or use an aggregate its tag allows, as `suggestion` says. |
+| `measure_counts_two_ways` | 400 | Ask for the metrics the measure is built from, each in a query of its own, and combine them. |
+| `measures_not_together` | 400 | Send the queries `suggestion` lists, with the same filters and breakdowns, and join their rows yourself. |
 | `metric_not_found` | 404 | Search for metrics, then use a returned name or id. |
 | `metric_rows.invalid` | 400 | Read `rule` and `suggestion` on the refusal, and ask for a field and value the metric's rows offer. |
 | `metric_tree.no_positive_term` | 400 | Ask for a metric whose sum in `semantic/metric_tree.yml` adds at least one term. |
@@ -151,6 +157,7 @@ An ambiguous name lists only visible candidates.
 | `pages.export_width_needed` | 400 | Send `width` with `format: png`: the block's width on your screen in pixels, from 160 to 2000. |
 | `pages.export_width_unused` | 400 | Only `format: png` takes `width` and `window_width`. Leave it out for a PDF, PowerPoint or Markdown. |
 | `pages.filter_needed` | 400 | Choose a value for the filter in `field` and send it in `filters`; `suggestion` says how to list the values. |
+| `pages.filter_takes_one` | 400 | Send one value of the filter in `field`, or an empty list for all where the page does not need it. |
 | `pages.filters_too_long` | 400 | Choose fewer filter values or open fewer rows, as `suggestion` says, or export Markdown, which has no such limit. |
 | `pages.grain_not_offered` | 400 | Send one of the steps `suggestion` lists for the trend in `field`, or leave the key out to read the step the page opens on. |
 | `pages.open_not_offered` | 400 | Use one of the keys `suggestion` lists, which name the tables of the page whose rows open, or leave the key out to read every row closed. |

@@ -58,6 +58,8 @@ export function useOpenPage(): Page | undefined {
 export function usePageFilters(
   applied?: FilterSearch,
   shownOverride?: readonly string[],
+  /** Those of what is drawn, for a block that stands away from its page. */
+  daysOverride?: Page["days"],
 ): PageFilters | undefined {
   const shell = useQuery(shellQuery);
   const brand = useQuery(brandQuery);
@@ -71,12 +73,23 @@ export function usePageFilters(
       shell.data.filters,
       applied ?? pagesSearch({ ...search }),
       {
-        today: new Date().toISOString().slice(0, 10),
+        // Of the page's own answer, so the browser and the api's page read
+        // end on the same day; elsewhere the shell's.
+        ...(daysOverride ?? page?.days ?? shell.data.days),
         weekStarts,
         shown: shownOverride ?? page?.filters,
       },
     );
-  }, [shell.data, brand.data, search, applied, page?.filters, shownOverride]);
+  }, [
+    shell.data,
+    brand.data,
+    search,
+    applied,
+    page?.days,
+    page?.filters,
+    shownOverride,
+    daysOverride,
+  ]);
 }
 
 /** Clears the open page's filters, or undefined where nothing may be cleared. */

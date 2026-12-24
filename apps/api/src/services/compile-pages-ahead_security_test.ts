@@ -1,3 +1,4 @@
+import { clockDays } from "./clock-days.js";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -368,6 +369,7 @@ describe("the pages' planner", () => {
         });
       },
       weekStarts: "monday",
+      days: clockDays(),
       limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
       logger: createLogger("debug", (line) => warned.push(line)),
     });

@@ -549,6 +549,13 @@ export function TeamMenu({ compact = false }: { compact?: boolean }) {
 /** Team preferences change how the server-provided Pages links are grouped. */
 export function ShellPages({ compact = false }: { compact?: boolean }) {
   const filters = usePageFilters();
+  const shell = useQuery(shellQuery);
+  // A badge reads the open page's filters, so it shows none while a filter
+  // that takes one value holds several.
+  const several = shell.data?.filters.some(
+    ({ name, pick }) =>
+      pick === "one" && (filters?.dimensions[name]?.length ?? 0) > 1,
+  );
   const { groups: all, selected, viewer } = useTeamChoice();
   const space = useOwnSpace();
   // The Metrics Book sits at the bottom of the sidebar, below Pages.
@@ -575,7 +582,7 @@ export function ShellPages({ compact = false }: { compact?: boolean }) {
               key={group.name}
               group={group}
               compact={compact}
-              filters={filters}
+              filters={several ? undefined : filters}
               first={index === 0}
               viewer={viewer}
             />

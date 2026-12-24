@@ -13,7 +13,7 @@ import { sampleBrand } from "../../shell/sample-look.fixture";
 import { meQuery } from "../../shell/theme";
 import { viewingQuery } from "../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../data";
-import { pageFilters } from "../filters";
+import { lastCompleteDay, pageFilters } from "../filters";
 import { breakdownRead } from "./breakdown/data";
 import { tileQuery, trendQuery } from "./data";
 import { metricRefs } from "./types";
@@ -25,10 +25,16 @@ import { STANDARD_LAYOUT } from "../test-layouts";
  * follow. Drawn by the app's own router from answers already in the cache.
  * Only tiles-hover-browser.test.ts serves it.
  */
-/** With #long, the first tile is a north star with a value of many digits. */
+/**
+ * With #long, the first tile is a north star with a value of many digits, and
+ * a change is the pill: the figure, the percent and the day it runs to.
+ */
 const LONG = location.hash === "#long";
-const TODAY = new Date().toISOString().slice(0, 10);
+// Fixed there, so its period has complete days to compare on any date.
+const TODAY = LONG ? "2026-11-24" : new Date().toISOString().slice(0, 10);
+const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const SHELL: Shell = {
+  days: DAYS,
   guides: [],
   guide_jobs: [],
   groups: [
@@ -89,6 +95,7 @@ const STATUS =
 // Its value has a status and the value it is compared with has none.
 const PART_STATUS = '[>=54][status:warning]"Watch";0.0';
 const PAGE: Page = {
+  days: DAYS,
   path: "sales/overview",
   title: "Sales overview",
   family: null,
@@ -125,7 +132,19 @@ const weeks = (from: string, scale: number) =>
 function seed(client: QueryClient) {
   client.setQueryData(shellQuery.queryKey, SHELL);
   client.setQueryData(pageQuery(PAGE.path).queryKey, PAGE);
-  client.setQueryData(brandQuery.queryKey, sampleBrand());
+  const brand = sampleBrand();
+  client.setQueryData(
+    brandQuery.queryKey,
+    LONG
+      ? {
+          ...brand,
+          components: {
+            ...brand.components,
+            kpi_tiles: { ...brand.components.kpi_tiles, change: "pill" },
+          },
+        }
+      : brand,
+  );
   client.setQueryData(meQuery.queryKey, {
     kind: "person",
     id: "viewer",

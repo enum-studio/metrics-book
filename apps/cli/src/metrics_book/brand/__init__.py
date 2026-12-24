@@ -18,6 +18,7 @@ DEFAULTS = {
     "locale": "en-GB",
     "currency": "EUR",
     "week_starts": "monday",
+    "time_zone": "UTC",
     "sign_in_line": "",
     "support": "",
     "statement_footer": "",

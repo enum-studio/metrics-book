@@ -31,6 +31,7 @@ const metrics = [
 const block: ListBlock = {
   page: { path: "management/overview", title: "Overview" },
   place: "0.1",
+  key: "0123456789ab",
   section: "This week",
   name: "Sales by channel",
   kind: "table",
@@ -48,6 +49,7 @@ const project: Project = {
       "orders.country": {
         names: { DE: "Germany", DK: "Denmark" },
         alsoCalled: { DE: ["Tyskland"] },
+        listed: ["DE", "DK"],
       },
       "orders.channel": { listed: ["a", "b", "c", "d", "e", "f", "g"] },
     })[field],
@@ -155,6 +157,18 @@ describe("resolve, a new block", () => {
     );
     expect(one).toMatchObject({
       block: { trend: { metrics: [{ label: "net, Germany" }] } },
+    });
+  });
+
+  it("draws a table where the lines were not listed, though some have names", () => {
+    const named = { names: { DE: "Germany" } };
+    const got = resolve(make({ kind: "trend" }), list, "net sales by country", {
+      ...project,
+      values: () => named,
+    });
+    expect(got).toMatchObject({
+      selection: { kind: "table" },
+      gaps: [{ code: "not_over_time" }],
     });
   });
 
@@ -280,9 +294,41 @@ describe("resolve, a block a page has", () => {
       outcome: "found",
       page: "management/overview",
       place: "0.1",
+      key: "0123456789ab",
       filters: [],
       gaps: [],
     });
+    expect(ask(shown())).not.toHaveProperty("opens");
+  });
+
+  it("carries the press that puts it on the split it chose", () => {
+    const opens = { split: "orders.country", key: "table.orders.by" };
+    const pressed = renderList(
+      [
+        {
+          ...block,
+          buttons: ["orders.channel", "orders.country"],
+          choices: [
+            {
+              label: "Channel",
+              field: "orders.channel",
+              splitLabel: "Channel",
+            },
+            {
+              label: "Market",
+              field: "orders.country",
+              splitLabel: "Country",
+              opens,
+            },
+          ],
+        },
+      ],
+      metrics,
+    );
+    const at = (choice: string | null) =>
+      resolve(shown({ choice }), pressed, "sales by country", project);
+    expect(at("c2")).toMatchObject({ choice: "orders.country", opens });
+    expect(at(null)).not.toHaveProperty("opens");
   });
 
   it("sets the page's filter to a typed value", () => {

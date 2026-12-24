@@ -192,7 +192,7 @@ export interface paths {
     put?: never;
     /**
      * Issue a one-time password link
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Issues a one-time set-password link for a person who signs in with a password: it lives 24 hours, works once, revokes the address's earlier links, and when used ends the person's sessions. The link is in this answer alone; the database keeps its digest and the audit names the admin and the address.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Issues a one-time set-password link for a person who signs in with a password: it lives 24 hours, works once, ends when the sign-in that made it is revoked, revokes the address's earlier links, and when used ends the person's sessions. The link is in this answer alone; the database keeps its digest and the audit names the admin and the address.
      */
     post: operations["issue_password_link"];
     delete?: never;
@@ -578,6 +578,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/ask-in-search/ask": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Ask a question and get the block that answers it */
+    post: operations["ask"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ask-in-search/ask/read": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Read the data of a new block */
+    post: operations["read_ask_block"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/ask-in-search/limits": {
     parameters: {
       query?: never;
@@ -607,6 +641,23 @@ export interface paths {
     get: operations["get_ask_use"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ask-in-search/{id}/rating": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Say whether your answer was right */
+    post: operations["rate_ask"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3062,6 +3113,118 @@ export interface components {
       verified_at: string | null;
       verified_by: string | null;
     };
+    AskAnswer: {
+      /** @description What is missing, in the app's words. */
+      banner?: {
+        heading: string;
+        lines: string[];
+      } | null;
+      /** @description A new block as the built catalog holds one. */
+      block?: {
+        [key: string]: unknown;
+      };
+      choice?: string | null;
+      compare?: ("prior_period" | "prior_year" | "none") | null;
+      /** @description The days a new block's figures end on, as a page has them. */
+      days?: {
+        /** @description The last complete day of each metric here with a source that is behind, by dataset.metric. */
+        late?: {
+          [key: string]: string;
+        };
+        /**
+         * Format: date
+         * @description The last complete day. A change ends on it, on both sides; the number itself runs to today.
+         */
+        through: string;
+        /**
+         * Format: date
+         * @description The day it is in the project's time zone, brand.time_zone.
+         */
+        today: string;
+      };
+      filters?: {
+        field: string;
+        label: string;
+        values: string[];
+      }[];
+      /** @description What to rate, for found, made and none. */
+      id?: string;
+      /** @description With page and place, what a link to a found block carries. */
+      key?: string;
+      /** @enum {string} */
+      limit?: "person_month" | "project_month" | "project_day";
+      /** @description Metrics worth opening, as dataset.metric. */
+      open?: string[];
+      /** @description The press that puts a found block on its choice: the split, and the name it goes by in the page's address. */
+      opens?: {
+        key: string;
+        split: string;
+      };
+      /**
+       * @description found: a block a page has. made: a new block. none: the data cannot answer. limit and in_flight: nothing was sent. The rest: the assistant did not answer.
+       * @enum {string}
+       */
+      outcome:
+        | "found"
+        | "made"
+        | "none"
+        | "limit"
+        | "in_flight"
+        | "refused"
+        | "cut_off"
+        | "unreadable"
+        | "unavailable";
+      page?: string;
+      /** @description A new block as YAML for a page file. Absent where a page file cannot say it. */
+      page_block?: string;
+      period?:
+        | (
+            | "today"
+            | "yesterday"
+            | "week_to_date"
+            | "month_to_date"
+            | "quarter_to_date"
+            | "year_to_date"
+            | "last_7_days"
+            | "last_30_days"
+            | "last_month"
+            | "last_quarter"
+            | "last_year"
+          )
+        | null;
+      place?: string;
+      /** @description What a found or a made answer shows, by label: its metrics and what splits them. */
+      read_as?: {
+        by: string[];
+        /**
+         * @description Which of the metrics have a date the period narrows.
+         * @enum {string}
+         */
+        dated: "all" | "some" | "none";
+        metrics: string[];
+      };
+      /** Format: date-time */
+      resets_at?: string;
+      /** @description A new block by names: what the read route is sent. */
+      selection?: {
+        columns: string | null;
+        /** @enum {string} */
+        kind: "kpi_tiles" | "trend" | "table" | "pivot";
+        metrics: string[];
+        rows: string | null;
+        values: {
+          field: string;
+          label: string;
+          values: string[];
+        }[];
+      };
+      values?: {
+        applied: boolean;
+        field: string;
+        typed: string;
+        value: string | null;
+      }[];
+    };
     AskLimitChange: {
       /** @description A named person's own line; {"email", "default": true} removes it. */
       people?: (
@@ -3133,9 +3296,48 @@ export interface components {
         };
       };
     };
+    AskQuestion: {
+      question: string;
+    };
+    AskRated: {
+      /** @constant */
+      rated: true;
+    };
+    AskRating: {
+      right: boolean;
+    };
+    AskSelection: {
+      columns: string | null;
+      compare: ("prior_period" | "prior_year" | "none") | null;
+      /** @enum {string} */
+      kind: "kpi_tiles" | "trend" | "table" | "pivot";
+      metrics: string[];
+      period:
+        | (
+            | "today"
+            | "yesterday"
+            | "week_to_date"
+            | "month_to_date"
+            | "quarter_to_date"
+            | "year_to_date"
+            | "last_7_days"
+            | "last_30_days"
+            | "last_month"
+            | "last_quarter"
+            | "last_year"
+          )
+        | null;
+      rows: string | null;
+      values: {
+        field: string;
+        values: string[];
+      }[];
+    };
     AskUse: {
       /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
       limit_micro_usd: number | null;
+      /** @description Who your question would go to. Null where none can be asked: no policy lets you, or the project holds no key. */
+      provider: ("anthropic" | "openai" | "gemini") | null;
       questions: number;
       /**
        * Format: date-time
@@ -3581,8 +3783,9 @@ export interface components {
       };
       target_to_date: string | null;
       unavailable: boolean;
-      /** @constant */
-      unavailable_code?: "records.split_binding_conflict";
+      /** @enum {string} */
+      unavailable_code?:
+        "records.split_binding_conflict" | "measure_counts_two_ways";
     };
     GoalsAnswer: {
       csv_url: string;
@@ -3637,8 +3840,9 @@ export interface components {
           value: string;
         }[];
         unavailable: boolean;
-        /** @constant */
-        unavailable_code?: "records.split_binding_conflict";
+        /** @enum {string} */
+        unavailable_code?:
+          "records.split_binding_conflict" | "measure_counts_two_ways";
       }[];
       status_rules: {
         at_risk: string;
@@ -4375,6 +4579,7 @@ export interface components {
         | "ops_not_found"
         | "question_not_found"
         | "map_tile_not_found"
+        | "ask_question_not_found"
         | "ambiguous_name"
         | "answer_too_large"
         | "answer_budget_full"
@@ -4384,6 +4589,7 @@ export interface components {
         | "busy"
         | "compiled_plan_changed"
         | "connection_not_found"
+        | "engine_out_of_memory"
         | "engine_query_failed"
         | "engine_unavailable"
         | "result_pending"
@@ -4392,6 +4598,8 @@ export interface components {
         | "forbidden"
         | "invalid_body"
         | "ask_in_search.admin_required"
+        | "ask_in_search.forbidden"
+        | "ask_in_search.not_a_block"
         | "ask_in_search.person_unknown"
         | "warehouse_resources.admin_required"
         | "warehouse_resources.changed"
@@ -4429,6 +4637,8 @@ export interface components {
         | "row_scoped_passthrough"
         | "row_scoped_expression"
         | "passthrough_not_allowed"
+        | "measures_not_together"
+        | "measure_counts_two_ways"
         | "masked_field_use"
         | "stored_result_masking_changed"
         | "reserved_source_check"
@@ -4464,6 +4674,7 @@ export interface components {
         | "pages.export_too_many"
         | "pages.choice_not_offered"
         | "pages.filter_needed"
+        | "pages.filter_takes_one"
         | "pages.filters_too_long"
         | "pages.grain_not_offered"
         | "pages.open_not_offered"
@@ -9292,6 +9503,252 @@ export interface operations {
       };
     };
   };
+  ask: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AskQuestion"];
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AskAnswer"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  read_ask_block: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AskSelection"];
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/x-ndjson": string;
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   get_ask_limits: {
     parameters: {
       query?: never;
@@ -9553,6 +10010,140 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  rate_ask: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AskRating"];
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AskRated"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -25353,6 +25944,22 @@ export interface operations {
               live_input_withheld?: true;
               transformed_at: string | null;
             };
+            days: {
+              /** @description The last complete day of each metric here with a source that is behind, by dataset.metric. */
+              late?: {
+                [key: string]: string;
+              };
+              /**
+               * Format: date
+               * @description The last complete day. A change ends on it, on both sides; the number itself runs to today.
+               */
+              through: string;
+              /**
+               * Format: date
+               * @description The day it is in the project's time zone, brand.time_zone.
+               */
+              today: string;
+            };
             descriptions?: {
               dimensions: {
                 [key: string]: {
@@ -25400,6 +26007,8 @@ export interface operations {
               narrowed?: boolean;
               /** @enum {string} */
               needed?: "one" | "several";
+              /** @constant */
+              pick?: "one";
               /** @constant */
               show?: "always";
               under?: string;
@@ -26297,7 +26906,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}; a part whose metric is withheld from the reader, a policy tag masked for them denying every aggregate of it, carries withheld: true, and no query asks for that metric. For a signed-in reader, an alerts block sends {block, part: "alerts", alerts}, the rules as GET /api/v1/alerts answers them, or its refusal. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. For a signed-in browser read with "inline_complete": true, an answer within 4 MiB of rows arrives whole, unless its part needs a stored result (a drawn pivot): result.records holds every row, past page_size too, and next_cursor is null; its result_id names the stored result its CSV link reads, which can still be publishing (csv_status "pending"). A larger answer, or one the api has no room to hold, arrives as its first page with a cursor. A planned table answer can include table_layout with its dataset, key and field aliases, and withheld: the metric columns left out of its queries for this reader, each with its refusal. The final line is {done: true, queries, timings}, with unapplied when a figure does not follow the page: each {block, dataset, metric, field, kind, filter} names a metric that a filter with a value or the open entity (kind "filter"), the period ("period") or what the block groups by ("rows", which has no filter: every row repeats one total) does not reach. A metric withheld from the reader is not named. For a field the reader sees masked, field and filter are left out. A figure the api cannot decide is left out; mb check decides those. For a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes. */
+      /** @description With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}; a part whose metric is withheld from the reader, a policy tag masked for them denying every aggregate of it, carries withheld: true, and no query asks for that metric. For a signed-in reader, an alerts block sends {block, part: "alerts", alerts}, the rules as GET /api/v1/alerts answers them, or its refusal. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. For a signed-in browser read with "inline_complete": true, an answer within 4 MiB of rows arrives whole, unless its part needs a stored result (a drawn pivot): result.records holds every row, past page_size too, and next_cursor is null; its result_id names the stored result its CSV link reads, which can still be publishing (csv_status "pending"). A larger answer, or one the api has no room to hold, arrives as its first page with a cursor. A planned table answer can include table_layout with its dataset, key and field aliases, and withheld: the metric columns left out of its queries for this reader, each with its refusal. The final line is {done: true, queries, days, timings}, where days are those the periods end on, as in the answer of the page itself, with unapplied when a figure does not follow the page: each {block, dataset, metric, field, kind, filter} names a metric that a filter with a value or the open entity (kind "filter"), the period ("period") or what the block groups by ("rows", which has no filter: every row repeats one total) does not reach. A metric withheld from the reader is not named. For a field the reader sees masked, field and filter are left out. A figure the api cannot decide is left out; mb check decides those. For a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -30376,6 +30985,22 @@ export interface operations {
         content: {
           "application/json": {
             csv: boolean;
+            days: {
+              /** @description The last complete day of each metric here with a source that is behind, by dataset.metric. */
+              late?: {
+                [key: string]: string;
+              };
+              /**
+               * Format: date
+               * @description The last complete day. A change ends on it, on both sides; the number itself runs to today.
+               */
+              through: string;
+              /**
+               * Format: date
+               * @description The day it is in the project's time zone, brand.time_zone.
+               */
+              today: string;
+            };
             exports: ("present" | "markdown" | "pdf" | "pptx" | "png")[];
             filters: {
               default?: components["schemas"]["__schema0"];
@@ -30384,6 +31009,8 @@ export interface operations {
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
               narrowed?: boolean;
+              /** @constant */
+              pick?: "one";
               under?: string;
             }[];
             groups: {

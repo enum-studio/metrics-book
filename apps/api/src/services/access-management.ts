@@ -519,7 +519,9 @@ export function createPersonAccess(deps: {
       );
       if (write && resourceId !== "metric_follow")
         await client.query("select lock_access_state()");
-      if (curation && write)
+      // A revocation waits for this, so it is later than the link made here and
+      // ends it (password_link_live), or comes first and is read below.
+      if ((curation && write) || resourceId === "password_link")
         await client.query(
           `select u.id from "user" u join session s on s.user_id=u.id
           where u.id=$1 and s.id=$2 for share of u,s`,

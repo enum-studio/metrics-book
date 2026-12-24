@@ -35,16 +35,32 @@ it("uses each period’s actual preceding day and compares only completed days w
       .filter(({ part }) => part.endsWith(":opening"))
       .map(({ range }) => range.start),
   ).toEqual(["2026-03-31", "2026-02-28"]);
-  expect(waterfallRanges(completed, ranges, "2026-05-01")).toEqual(ranges);
+  expect(waterfallRanges(completed, ranges)).toEqual(ranges);
   const live = {
     range: { start: "2026-04-01", end: "2026-04-16" },
-    comparison: { start: "2025-04-01", end: "2025-04-16" },
+    whole: { start: "2026-04-01", end: "2026-04-15" },
+    comparison: { start: "2025-04-01", end: "2025-04-15" },
+    through: "2026-04-15",
   };
-  expect(waterfallRanges(completed, live, "2026-04-16")).toEqual({
-    range: { ...live.range, end: "2026-04-15" },
-    comparison: { ...live.comparison, end: "2025-04-15" },
+  const { through: _, ...drawn } = live;
+  // Today so far is drawn, and the change is of the complete days.
+  expect(waterfallRanges(spec, live)).toEqual(drawn);
+  // With `completed_days` the days drawn are the days compared.
+  expect(waterfallRanges(completed, live)).toEqual({
+    range: live.whole,
+    comparison: live.comparison,
   });
-  expect(waterfallRanges(completed, live, "2026-04-01")).toBeNull();
+  const soFar = {
+    range: { start: "2026-04-01", end: "2026-04-01" },
+    comparison: null,
+    soFar: true,
+    through: "2026-03-31",
+  };
+  expect(waterfallRanges(completed, soFar)).toBeNull();
+  expect(waterfallRanges(spec, soFar)).toEqual({
+    range: soFar.range,
+    comparison: null,
+  });
   expect(
     waterfallRanges({ ...spec, compare: false }, ranges)?.comparison,
   ).toBeNull();
@@ -199,4 +215,40 @@ it("keeps negative and flat balances in view without manufacturing decimal movem
   const decimal = readRows([0.1, 0.3, 0.2, 0, 0, 0, 0, 0, 0, 0]);
   expect(decimal.some((row) => row.kind === "rest")).toBe(false);
   expect(waterfallPlot(decimal, "zoomed")).not.toBeNull();
+});
+
+it("sets the comparison against the complete days, and shows today so far", () => {
+  const running: WaterfallRanges = {
+    range: { start: "2026-04-01", end: "2026-04-16" },
+    whole: { start: "2026-04-01", end: "2026-04-15" },
+    comparison: { start: "2026-03-01", end: "2026-03-15" },
+  };
+  const one = { ...spec, steps: spec.steps.slice(0, 1) };
+  const values: Record<string, [number, number, number]> = {
+    // Opening, closing and the received step, for each period.
+    current: [100, 160, 60],
+    whole: [100, 150, 50],
+    comparison: [80, 120, 40],
+  };
+  const rows = waterfallRows(
+    one,
+    running,
+    (part) => {
+      const [, period = "", name] = part.split(":");
+      const [opening, closing, received] = values[period] ?? [];
+      return name === "opening"
+        ? opening
+        : name === "closing"
+          ? closing
+          : received;
+    },
+    (ref) => ref.metric,
+  );
+  const received = rows.find((row) => row.kind === "step");
+  expect(received).toMatchObject({ current: 60, base: 50, comparison: 40 });
+  expect(rows.at(-1)).toMatchObject({
+    current: 160,
+    base: 150,
+    comparison: 120,
+  });
 });

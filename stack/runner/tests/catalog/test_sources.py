@@ -5,7 +5,7 @@ from catalog_support import edges_of, load_packages, write_package
 from dlt.pipeline import track
 from jobs.jobs_support import Runs
 
-from metrics_book.project import Project
+from metrics_book.project import Project, Schedule
 from metrics_book_runner.catalog.graph import Graph
 from metrics_book_runner.catalog.sources import read_sources
 from metrics_book_runner.warehouses import Warehouse
@@ -95,6 +95,29 @@ def test_read_sources_gives_each_package_its_resources_tables_and_columns(
         "_dlt_load_id": "text",
         "_dlt_id": "text",
     }
+
+
+def test_a_source_has_only_the_schedules_that_load_it(
+    runs: Runs, job_project: Project, warehouse: Warehouse
+) -> None:
+    load_packages(runs)
+    graph = read_sources(
+        job_project.root,
+        warehouse,
+        (
+            Schedule("chain", "0 2 * * *", 60),
+            Schedule("load", "5 * * * *", 60, ("shop",)),
+        ),
+    )
+
+    def crons(name: str) -> tuple[object, list[str]]:
+        attrs = graph.nodes[f"source:{name}"].attrs
+        plans = attrs["refresh_schedules"]
+        assert isinstance(plans, list)
+        return attrs["schedule"], [plan["cron"] for plan in plans]
+
+    assert crons("shop") == ("0 2 * * *, 5 * * * * UTC", ["0 2 * * *", "5 * * * *"])
+    assert crons("fixture_orders") == ("0 2 * * * UTC", ["0 2 * * *"])
 
 
 def test_read_sources_joins_resources_tables_and_child_tables(

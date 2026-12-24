@@ -1,5 +1,5 @@
 {
-  "id": "18ce56c9-7d3d-4ef2-9a45-f5acbd51779c",
+  "id": "9aeffc67-5dbd-452f-98a9-437965246651",
   "prevId": "ef863d6b-aef2-44f8-ba9b-6b127c369532",
   "version": "7",
   "dialect": "postgresql",
@@ -623,6 +623,24 @@
         "consumed_at": {
           "name": "consumed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asked_at": {
+          "name": "asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_attributes": {
+          "name": "caller_attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_key": {
+          "name": "caller_key",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -1881,285 +1899,6 @@
         "answer_verified_check": {
           "name": "answer_verified_check",
           "value": "\"answer\".\"verified_by\" is null or \"answer\".\"verified_at\" is not null"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.ask_in_search_limit": {
-      "name": "ask_in_search_limit",
-      "schema": "",
-      "columns": {
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "micro_usd": {
-          "name": "micro_usd",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "set_by": {
-          "name": "set_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "set_at": {
-          "name": "set_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "ask_in_search_limit_default_key": {
-          "name": "ask_in_search_limit_default_key",
-          "columns": [
-            {
-              "expression": "scope",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"ask_in_search_limit\".\"person_id\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ask_in_search_limit_person_key": {
-          "name": "ask_in_search_limit_person_key",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"ask_in_search_limit\".\"person_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "ask_in_search_limit_person_id_user_id_fk": {
-          "name": "ask_in_search_limit_person_id_user_id_fk",
-          "tableFrom": "ask_in_search_limit",
-          "tableTo": "user",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "ask_in_search_limit_scope_check": {
-          "name": "ask_in_search_limit_scope_check",
-          "value": "\"ask_in_search_limit\".\"scope\" in ('project_day', 'project_month', 'person_month')"
-        },
-        "ask_in_search_limit_person_check": {
-          "name": "ask_in_search_limit_person_check",
-          "value": "\"ask_in_search_limit\".\"person_id\" is null or \"ask_in_search_limit\".\"scope\" = 'person_month'"
-        },
-        "ask_in_search_limit_amount_check": {
-          "name": "ask_in_search_limit_amount_check",
-          "value": "\"ask_in_search_limit\".\"micro_usd\" >= 0 and \"ask_in_search_limit\".\"micro_usd\" <= '10000000000'::bigint"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.ask_in_search_use": {
-      "name": "ask_in_search_use",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'ask'"
-        },
-        "request_id": {
-          "name": "request_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hold_micro_usd": {
-          "name": "hold_micro_usd",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cost_micro_usd": {
-          "name": "cost_micro_usd",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "input_tokens": {
-          "name": "input_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cache_write_tokens": {
-          "name": "cache_write_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cache_read_tokens": {
-          "name": "cache_read_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "output_tokens": {
-          "name": "output_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "whole": {
-          "name": "whole",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "marked_right": {
-          "name": "marked_right",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "duration_ms": {
-          "name": "duration_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "ask_in_search_use_at_idx": {
-          "name": "ask_in_search_use_at_idx",
-          "columns": [
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ask_in_search_use_person_at_idx": {
-          "name": "ask_in_search_use_person_at_idx",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "ask_in_search_use_provider_check": {
-          "name": "ask_in_search_use_provider_check",
-          "value": "\"ask_in_search_use\".\"provider\" in ('anthropic', 'openai', 'gemini')"
-        },
-        "ask_in_search_use_purpose_check": {
-          "name": "ask_in_search_use_purpose_check",
-          "value": "\"ask_in_search_use\".\"purpose\" = 'ask'"
-        },
-        "ask_in_search_use_money_check": {
-          "name": "ask_in_search_use_money_check",
-          "value": "\"ask_in_search_use\".\"hold_micro_usd\" >= 0 and \"ask_in_search_use\".\"cost_micro_usd\" >= 0"
-        },
-        "ask_in_search_use_tokens_check": {
-          "name": "ask_in_search_use_tokens_check",
-          "value": "\"ask_in_search_use\".\"input_tokens\" >= 0 and \"ask_in_search_use\".\"cache_write_tokens\" >= 0 and \"ask_in_search_use\".\"cache_read_tokens\" >= 0 and \"ask_in_search_use\".\"output_tokens\" >= 0 and \"ask_in_search_use\".\"duration_ms\" >= 0"
-        },
-        "ask_in_search_use_outcome_check": {
-          "name": "ask_in_search_use_outcome_check",
-          "value": "\"ask_in_search_use\".\"outcome\" in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')"
         }
       },
       "isRLSEnabled": false
@@ -5762,7 +5501,7 @@
           "name": "client_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "session_id": {
           "name": "session_id",
@@ -5838,7 +5577,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "oauth_revocation_scope_check": {
+          "name": "oauth_revocation_scope_check",
+          "value": "\"oauth_revocation\".\"client_id\" is not null or \"oauth_revocation\".\"session_id\" is null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.page_export": {
@@ -6350,6 +6094,18 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

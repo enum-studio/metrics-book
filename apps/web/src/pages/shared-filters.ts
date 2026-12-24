@@ -345,7 +345,8 @@ const shared = (state: SharedFilters, filter: ShellFilter) => {
 /**
  * Arriving at a page: an address that already names one of the page's
  * filters wins as it is, but for a needed filter it leaves open, which the
- * shared state may fill: the page reads nothing without it. Otherwise the
+ * shared state may fill: the page reads nothing without it. Several values of
+ * a `pick: one` filter stay, for the reader to choose from. Otherwise the
  * address gains each of the page's filters the shared state holds. Undefined
  * when the address stays.
  */
@@ -357,6 +358,8 @@ export function arrivalSearch(
   const named = declared.some((filter) => address[filter.name] !== undefined);
   const fill = declared.flatMap((filter) => {
     if (named && !unmet(filter, address)) return [];
+    const given = [address[filter.name] ?? []].flat().filter(Boolean);
+    if (filter.pick === "one" && given.length > 1) return [];
     const value = shared(state, filter);
     return value === undefined ? [] : [[filter.name, value] as const];
   });

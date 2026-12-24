@@ -18,6 +18,7 @@ import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { KindLink, targetOf, useUi } from "../../../shell/ui";
+import { changeUntil } from "../../ends-apart";
 import type { PageFilters } from "../../filters";
 import { useMeanings, type Meanings } from "../../meanings";
 import { useBlockView } from "../../block-choices";
@@ -109,7 +110,11 @@ export default function ProfitAndLoss(props: BlockProps) {
               <BlockReach />
               <DownloadText
                 name="Profit and loss.csv"
-                text={offersCsv ? () => statementCsv(data) : undefined}
+                text={
+                  offersCsv
+                    ? () => statementCsv(data, filters.whole?.end)
+                    : undefined
+                }
               />
               {!whole && large.offered && (
                 <>
@@ -230,7 +235,7 @@ export function Statement({
   brand: NumberBrand;
   /** Amounts in millions and thousands, 13.58M and 56.7K (`amounts: short`). */
   short?: boolean;
-  filters: Pick<PageFilters, "compare" | "range">;
+  filters: Pick<PageFilters, "compare" | "range" | "whole">;
   folded: ReadonlySet<number>;
   fold: (folded: ReadonlySet<number>) => void;
   meanings?: Meanings;
@@ -250,10 +255,13 @@ export function Statement({
       data.comparison === null
         ? null
         : values((i) => data.comparison?.[i] ?? null);
+    // What the comparison is set against: complete days, where the total holds more.
+    const base =
+      data.whole == null ? current : values((i) => data.whole?.[i] ?? null);
     const steps = data.steps.map((_, column) =>
       values((i) => data.cells[i]?.[column] ?? null),
     );
-    return { current, comparison, steps, withheld };
+    return { current, comparison, base, steps, withheld };
   }, [data, lines]);
   const base = lines.find((line) => line.base);
   const bottom = bottomLine(lines);
@@ -277,6 +285,7 @@ export function Statement({
     (base === undefined ? 0 : 1) + (shown.comparison === null ? 0 : 1);
   const compareName =
     filters.compare === "prior_year" ? "vs last year" : "vs previous period";
+  const until = changeUntil(filters, brand.locale);
   return (
     <div className="mb-pl-block" data-file={file ? "" : undefined}>
       {(groups.length > 0 || tools !== undefined) && (
@@ -305,7 +314,7 @@ export function Statement({
       <ColumnParts
         columns={stepNames}
         closing={closing}
-        draw={({ from, to, last }) => {
+        draw={({ from, to, last, split }) => {
           // Each part has its own ids, as a page may hold several.
           const at = from === 0 ? id : `${id}-${String(from)}`;
           return (
@@ -345,7 +354,7 @@ export function Statement({
                         </th>
                       ))}
                       <th scope="col" role="columnheader" data-total>
-                        Total
+                        {split ? `Total, all ${data.grain}s` : "Total"}
                       </th>
                       {last && base !== undefined && (
                         <th scope="col" role="columnheader" data-share>
@@ -355,6 +364,7 @@ export function Statement({
                       {last && shown.comparison !== null && (
                         <th scope="col" role="columnheader" data-change>
                           {compareName}
+                          {until !== undefined && `, ${until}`}
                         </th>
                       )}
                     </tr>
@@ -397,6 +407,7 @@ export function Statement({
                           .map((column) => column[line.index] ?? null)}
                         current={shown.current[line.index] ?? null}
                         comparison={shown.comparison?.[line.index] ?? null}
+                        changing={shown.base[line.index] ?? null}
                         compares={last && shown.comparison !== null}
                         share={
                           !last || base === undefined
@@ -435,6 +446,7 @@ function Row({
   steps,
   current,
   comparison,
+  changing,
   compares,
   share,
   compareName,
@@ -456,6 +468,8 @@ function Row({
   steps: (number | null)[];
   current: number | null;
   comparison: number | null;
+  /** The value the change is worked out from: `current`, or its complete days'. */
+  changing: number | null;
   compares: boolean;
   share: number | null | undefined;
   compareName: string;
@@ -480,8 +494,8 @@ function Row({
     null;
   const ratio = kind === "ratio";
   const answer = ratio
-    ? ratioChange(current, comparison, line.lowerIsBetter)
-    : statementChange(current, comparison, line.effective);
+    ? ratioChange(changing, comparison, line.lowerIsBetter)
+    : statementChange(changing, comparison, line.effective);
   // A change that rounds to nothing at one decimal reads as flat, with no
   // arrow and no colour: "0.0" in red would claim a move it cannot show.
   const change =

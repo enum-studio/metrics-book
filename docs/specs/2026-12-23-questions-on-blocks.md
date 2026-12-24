@@ -241,14 +241,17 @@ not know exists.
 - **Blocks do not crowd out the rest.** At most 5 come back, and at most 2 from
   one page, unless the caller asks for blocks alone: with `kinds=block` only
   `limit` applies. The app's search names every kind, so it is capped too.
-- **Limits:** the same 64-word cap as pages, and one statement for all blocks. The
-  words of each page's blocks are built once per build of the catalog, never per
-  request.
+- **Limits:** the same 64-word cap as pages, and one statement ranks all blocks.
+  Postgres stems their words; the api keeps each text's stems between searches, by
+  the exact text, up to 16 MiB, the least recently used first out
+  (`services/search-words.ts`). Only texts not held are sent, in one statement.
+  The texts themselves are put together on every search, from the reader's view.
 
 ### D6. In the app
 
 - **Search page:** a group "On your pages" above Reports, with the block's title and
-  its page. Search shortcuts that ask for one type get a Blocks type.
+  its page. Search shortcuts that ask for one type get a Blocks type. ⌘K lists at
+  most three of the strong hits under the same name, above its pages.
 - **Opening one** goes to `/pages/<path>#block=<place>-<key>`, scrolls to the block
   once the page is laid out. The frame marks it briefly, whatever draws it. With
   reduced motion it jumps. A key the page no longer has opens the page at the top.

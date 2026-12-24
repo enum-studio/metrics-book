@@ -9,8 +9,10 @@ import {
   searchBlocks,
   type SeenBlock,
 } from "./search-blocks.js";
+import { createWordStems } from "./search-words.js";
 
 const db = new pg.Pool({ connectionString: roleUrl("api_rw") });
+const stems = createWordStems();
 afterAll(() => db.end());
 
 const DATASETS = new Set(["sales", "returns", "marketing"]);
@@ -94,6 +96,7 @@ async function find(
     limit,
     capped,
     rank: (position) => 1 / (60 + position),
+    stems,
   });
 }
 const names = async (...asked: Parameters<typeof find>) =>
@@ -114,6 +117,7 @@ describe("search finds a block of a page", () => {
       page: { path: "operations", title: "Operations and returns" },
       score: 1 / 61,
       from_template: false,
+      strong: true,
     });
   });
 
@@ -246,6 +250,7 @@ describe("a hit whose question needs a press", () => {
         limit: 5,
         capped: false,
         rank: (position) => 1 / position,
+        stems,
       })
     ).anchors[0];
 

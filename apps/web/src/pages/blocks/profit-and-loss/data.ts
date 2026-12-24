@@ -53,6 +53,8 @@ export type StatementData = {
   /** By line index; null where the line has no metric or no value. */
   current: (number | null)[];
   comparison: (number | null)[] | null;
+  /** The totals over the period's complete days, which a change sets against `comparison`; null where `current` is over those. */
+  whole?: (number | null)[] | null;
   /** By line index, then by step. */
   cells: (number | null)[][];
   /** The lines withheld from this reader, and the groups that would sum one. */
@@ -64,7 +66,7 @@ const scalarPart = (
   source: BlockRead,
   signal: AbortSignal,
   index: number,
-  period: "current" | "comparison",
+  period: "current" | "comparison" | "whole",
 ) =>
   pagePart(client, source, statementParts.total(index, period), signal).then(
     (answer) => valueData(answer).value,
@@ -142,6 +144,7 @@ export const statementQuery = (
         inputs.compare,
         filters.range,
         filters.comparison,
+        filters.whole,
         filters.input,
         parameter,
         viewer,
@@ -215,7 +218,10 @@ export const statementQuery = (
       const groups = statementGroups(lines, (index) => dates[index] ?? null);
       const empty = () => lines.map((): number | null => null);
 
-      const totals = async (period: "current" | "comparison", range: Range) => {
+      const totals = async (
+        period: "current" | "comparison" | "whole",
+        range: Range,
+      ) => {
         const found = empty();
         await Promise.all(
           groups.map(async (group) => {
@@ -287,10 +293,13 @@ export const statementQuery = (
         return { steps, cells };
       };
 
-      const [current, comparison, { steps, cells }] = await Promise.all([
+      const [current, comparison, whole, { steps, cells }] = await Promise.all([
         totals("current", filters.range),
         compares && filters.comparison !== null
           ? totals("comparison", filters.comparison)
+          : null,
+        compares && filters.whole !== undefined
+          ? totals("whole", filters.whole)
           : null,
         columns(),
       ]);
@@ -300,6 +309,7 @@ export const statementQuery = (
         steps,
         current,
         comparison,
+        whole,
         cells,
         withheld,
       };

@@ -1,4 +1,5 @@
 import type { CatalogPage } from "../access/page-catalog.js";
+import type { Opens } from "../services/block-opens.js";
 import {
   type AskList,
   type ListBlock,
@@ -47,6 +48,8 @@ export type Selection = {
 };
 
 type Read = {
+  /** What the answer splits by, by label: what the person asked to see it by. */
+  by: string[];
   period: Reply["period"];
   compare: Reply["compare"];
   values: Typed[];
@@ -65,8 +68,11 @@ export type Answer = { gaps: Gap[]; open: string[] } & (
       outcome: "found";
       page: string;
       place: string;
+      key: string;
       /** The field a reader's split button is set to. */
       choice: string | null;
+      /** The press that sets it, where the block offers one. */
+      opens?: Opens;
       /** Page filters set to what was typed. */
       filters: Filter[];
     } & Read)
@@ -123,7 +129,8 @@ export function blockOf(
     return null;
   if (
     (kind === "kpi_tiles" && (rows !== null || columns !== null)) ||
-    (kind === "trend" && columns !== null) ||
+    (kind === "trend" &&
+      (columns !== null || chosen.some(({ undated }) => undated))) ||
     (kind === "table" && (rows === null || columns !== null)) ||
     (kind === "pivot" &&
       (rows === null || columns === null || rows === columns))
@@ -162,7 +169,10 @@ export function blockOf(
       // One line a value, as a page writes it; asked values narrow the lines.
       const asked = values.find(({ field }) => field === rows)?.values;
       const held = project.values(rows);
-      const lines = asked ?? (held && valuesOf(held).map(({ value }) => value));
+      // Only a list that was read names every line: the names a project gives
+      // some values would draw those alone, as if they were all.
+      const lines =
+        asked ?? (held?.listed && valuesOf(held).map(({ value }) => value));
       const others = values.filter(({ field }) => field !== rows);
       if (
         chosen.length === 1 &&
@@ -181,7 +191,14 @@ export function blockOf(
         };
       kind = "table";
     }
-    if (kind === "table") return { title, rows, columns: figures };
+    if (kind === "table")
+      return {
+        title,
+        rows,
+        columns: figures,
+        // As `mb build` marks a table no period narrows.
+        ...(chosen.every(({ undated }) => undated) && { dates: "all" }),
+      };
     return {
       title,
       rows,
@@ -314,6 +331,9 @@ export function resolve(
     const choice =
       reply.choice === null ? undefined : refs.choices.get(reply.choice);
     if (reply.choice !== null && choice?.block !== reply.block) return none();
+    const opens = block.choices.find(
+      ({ field }) => field === choice?.field,
+    )?.opens;
     const own = [...refs.metrics]
       .filter(([, metric]) => block.metrics.includes(metricKey(metric)))
       .map(([ref]) => ref);
@@ -325,12 +345,10 @@ export function resolve(
         .filter(({ field }) => hidden.has(field))
         .map(({ splitLabel }) => splitLabel),
     );
-    const splitBy = [
-      ...block.splitBy.filter(
-        (label) => label === inView?.splitLabel || !away.has(label),
-      ),
-      ...(choice ? [inView?.label ?? ""] : []),
-    ];
+    const by = block.splitBy.filter(
+      (label) => label === inView?.splitLabel || !away.has(label),
+    );
+    const splitBy = [...by, ...(choice ? [inView?.label ?? ""] : [])];
     for (const each of typed) {
       const field = fieldOf(each.field, own);
       const value =
@@ -363,7 +381,10 @@ export function resolve(
       outcome: "found",
       page: block.page.path,
       place: block.place,
+      key: block.key,
       choice: choice?.field ?? null,
+      by,
+      ...(opens && { opens }),
       filters,
       ...read,
       values,
@@ -443,6 +464,9 @@ export function resolve(
   return {
     outcome: "made",
     ...built,
+    by: [make.rows, make.columns].flatMap((ref) =>
+      ref === null ? [] : [refs.fields.get(ref) ?? ""],
+    ),
     ...read,
     values,
     gaps: [

@@ -989,9 +989,11 @@ run() {
   if [ -n "${MB_CHECK_CPUS:-}" ]; then
     passed+=(--env "MB_CHECK_CPUS=$MB_CHECK_CPUS")
   fi
+  # Both streams append: a proof's go to one file, and a plain > would write its
+  # output over the errors already there.
   docker exec "${passed[@]}" --workdir "$clone" "$container" bash -c \
     'echo $$ > "$1"; shift; stack/dev/setup.sh > /dev/null && exec "$@"' \
-    run "$pid_file" "$@" > "$stdout_file" 2>> "$results/log.txt" &
+    run "$pid_file" "$@" >> "$stdout_file" 2>> "$results/log.txt" &
   exec_pid=$!
   run_status=0
   # A proof has a limit, counted from here: the slot is held and the command

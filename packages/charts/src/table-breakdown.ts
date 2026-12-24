@@ -104,6 +104,7 @@ export const offeredOpenRows = (
 export const BREAKDOWN_PARTS = {
   current: "table_breakdown",
   comparison: "table_breakdown_comparison",
+  whole: "table_breakdown_whole",
 } as const;
 
 /**
@@ -119,7 +120,12 @@ export function tableBreakdownQueries(
   inputs: Inputs,
   { by }: TableBreakdown,
   table: { dataset: string; key: string; date: string | null },
-  options: { anonymous: boolean; range: Range; comparison: Range | null },
+  options: {
+    anonymous: boolean;
+    range: Range;
+    comparison: Range | null;
+    whole?: Range | undefined;
+  },
 ) {
   const { dataset, key, date } = table;
   const query = (
@@ -149,7 +155,12 @@ export function tableBreakdownQueries(
     query("current", metrics, options.range),
     ...(comparison === null || compared === undefined
       ? []
-      : [query("comparison", compared.metrics, comparison)]),
+      : [
+          query("comparison", compared.metrics, comparison),
+          ...(options.whole === undefined
+            ? []
+            : [query("whole", compared.metrics, options.whole)]),
+        ]),
   ];
 }
 
@@ -218,7 +229,7 @@ export function tableRowParts(
   inputs: Inputs,
   breakdown: TableBreakdown,
   table: { dataset: string; key: string; rows: readonly Inputs[] },
-  [now, before]: readonly {
+  [now, before, whole]: readonly {
     metrics: readonly string[];
     rows: readonly Inputs[];
   }[],
@@ -249,6 +260,7 @@ export function tableRowParts(
             metrics: before.metrics,
             rows: named(before.rows),
             cut: false,
+            whole: whole && { rows: named(whole.rows), cut: false },
           },
         ];
   const lost = compared.flatMap(({ rows }) =>

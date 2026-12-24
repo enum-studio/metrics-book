@@ -2,6 +2,7 @@
 // for (docs/specs/2026-12-23-ask-in-search.md, decision 4). Everything here is
 // given what the reader may see: it decides nothing about access. No number, no
 // stored value, no owner, tag or formula goes on the list.
+import type { Opens } from "../services/block-opens.js";
 
 /** The most characters a list holds; a larger project is narrowed to fit. */
 export const LIST_MOST = 60_000;
@@ -14,13 +15,26 @@ export type ListMetric = {
   alsoCalled: readonly string[];
   definition: string;
   /** The `model.field`s it may be split or filtered by, as splitsOf gives them. */
-  splits: readonly { field: string; label: string }[];
+  splits: readonly Split[];
+  /** It has no date, so no period narrows it. */
+  undated?: true;
+};
+
+export type Split = {
+  field: string;
+  label: string;
+  /** The name a page file limits this metric by, where it offers one. */
+  breakdown?: string;
+  /** The type of the field's values, as the semantic layer names it. */
+  type?: string;
 };
 
 export type ListBlock = {
   page: { path: string; title: string };
   /** `<section>.<block>`, counted from 0 in the reader's view of the page. */
   place: string;
+  /** What a link and a search hit carry for this block, as the reader has it. */
+  key: string;
   section: string | undefined;
   name: string;
   kind: string;
@@ -31,7 +45,13 @@ export type ListBlock = {
   splitBy: readonly string[];
   /** The splits a reader switches between, and the field each reads. */
   /** A table's split buttons; `splitLabel` is the label of the field. */
-  choices: readonly { label: string; field: string; splitLabel: string }[];
+  choices: readonly {
+    label: string;
+    field: string;
+    splitLabel: string;
+    /** The press that puts the block on this split. */
+    opens?: Opens;
+  }[];
   /** Every split button's field, in order: the table opens on the first. */
   buttons: readonly string[];
   /** The fields the page's own filters narrow. */
@@ -57,6 +77,7 @@ export type FieldNode = {
   hidden: boolean;
   /** Its policy tags. A tagged field is never a split. */
   tags: readonly string[];
+  type?: string | undefined;
 };
 
 const READ_IT_BY = /\*\*Read it by:\*\*[ \t]*(.*)/u;
@@ -75,8 +96,9 @@ export function splitsOf(
     breakdowns?: Readonly<Record<string, string>> | undefined;
   },
   fields: ReadonlyMap<string, FieldNode>,
-): { field: string; label: string }[] {
-  const breakdowns = Object.values(metric.breakdowns ?? {});
+): Split[] {
+  const offered = Object.entries(metric.breakdowns ?? {});
+  const breakdowns = offered.map(([, field]) => field);
   const named = (READ_IT_BY.exec(metric.description)?.[1] ?? "")
     .split(",")
     .map((each) => each.trim().replaceAll("`", ""))
@@ -97,7 +119,7 @@ export function splitsOf(
             ))
     );
   };
-  const splits = new Map<string, { field: string; label: string }>();
+  const splits = new Map<string, Split>();
   for (const name of [...breakdowns, ...named]) {
     const field = resolve(name);
     if (field === undefined || field === metric.date) continue;
@@ -105,7 +127,16 @@ export function splitsOf(
     if (node === undefined || node.hidden || node.tags.length > 0) continue;
     // One field a label: a reader could not tell two apart.
     const key = node.label.toLowerCase();
-    if (!splits.has(key)) splits.set(key, { field, label: node.label });
+    if (splits.has(key)) continue;
+    const breakdown = offered.find(
+      ([, each]) => (resolve(each) ?? each) === field,
+    )?.[0];
+    splits.set(key, {
+      field,
+      label: node.label,
+      ...(breakdown !== undefined && { breakdown }),
+      ...(node.type !== undefined && { type: node.type }),
+    });
   }
   return [...splits.values()];
 }

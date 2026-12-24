@@ -3,7 +3,10 @@
 verify checks the version sources; --heavy adds the full suites, on request.
 
 security-runs reads the result folders of those proofs and refuses while a
-security test file the release needs has not run whole and green.
+security test file the release needs has not run whole and green. pytest-runs
+reads the same folders and names every Python test file, security or not, that
+pytest finds and no run passed whole. It refuses nothing: a release does not need
+them all.
 
 checks-run is a step before tagging: it asks GitHub whether the release check
 set (release-checks.yml: lint, types and the fast suites) has a green newest run
@@ -52,19 +55,22 @@ WHOLE_STACK = {"stack/e2e", "stack/tests"}
 # guard the rest (database roles, Cerbos settings, the shared test setup).
 OWN_STACK_AREAS = {"runner", "monitoring", "e2e", "tests"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# The names pytest collects by default: they give the areas to ask it about, and
+# the files it left out.
+PYTEST_PATHSPECS = ("*_test.py", "*/test_*.py")
+TEST_DEFINITION = re.compile(r"^ *(async )?def test_", re.MULTILINE)
 # Test sources only: a Vitest snapshot sits beside them under the same stem.
 SECURITY_PATHSPECS = tuple(f"*_security_test*.{end}" for end in ("py", "ts", "tsx"))
 # The files a version bump rewrites (prepare and its commands).
 BUMPED = ("uv.lock", "apps/api/openapi.json")
 BUMPED_NAMES = ("jobs_constraints.txt",)
 OUTCOME = r"(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)"
-PYTEST_ID = r"(\S+_security_test\S*?\.py)::(.+?)"
+# Any Python file: the list of files a count asks about decides which it reads.
+PYTEST_ID = r"(\S+?\.py)::(.+?)"
 # A result line under xdist, without it, and in the short summary.
 XDIST_LINE = re.compile(rf"^\[gw\d+\]\s+(?:\[\s*\d+%\]\s+)?{OUTCOME} {PYTEST_ID}\s*$")
 PLAIN_LINE = re.compile(rf"^{PYTEST_ID} {OUTCOME}(?:\s+\(.*\))?(?:\s+\[\s*\d+%\])?\s*$")
-BROKEN_LINE = re.compile(
-    r"^(?:FAILED|ERROR|SKIPPED \[\d+\]) (\S+_security_test\S*?\.py)(?::|\s|$)"
-)
+BROKEN_LINE = re.compile(r"^(?:FAILED|ERROR|SKIPPED \[\d+\]) (\S+?\.py)(?::|\s|$)")
 # The xdist group pytest appends to a test id; a parameter's own "@" ends in "]".
 GROUP = re.compile(r"@[\w.\-]+$")
 VITEST_FILE = r"(\S+_security_test\S*?\.tsx?)"
@@ -477,7 +483,7 @@ def security_files_of(files: Iterable[str], areas: set[str] | None) -> set[str]:
 
 
 class Outcomes:
-    """What result logs say of each security test file."""
+    """What result logs say of each test file listed."""
 
     def __init__(self, files: list[str]):
         self.files = files
@@ -491,7 +497,7 @@ class Outcomes:
         return found[0] if len(found) == 1 else None
 
     def read(self, log: str) -> int:
-        """Take in one log and count its lines about a security file."""
+        """Take in one log and count its lines about a listed file."""
         count = 0
         for line in ANSI.sub("", log).splitlines():
             name, outcome, test = None, "FAILED", None
@@ -527,12 +533,95 @@ def collected(root: Path, paths: list[str], run: Runner) -> dict[str, set[str]]:
         areas.setdefault("/".join(path.split("/")[:2]), []).append(path)
     ids: dict[str, set[str]] = {path: set() for path in paths}
     for group in areas.values():
-        argv = ["uv", "run", "--frozen", "pytest", "--collect-only", "-q"]
-        for line in run([*argv, "-p", "no:cacheprovider", *group], root).splitlines():
-            path, separator, test = line.partition("::")
-            if separator and path in ids:
-                ids[path].add(GROUP.sub("", test.rstrip()))
+        found = found_by_pytest(root, group, run)
+        ids |= {path: found[path] for path in group if path in found}
     return ids
+
+
+def found_by_pytest(root: Path, targets: list[str], run: Runner) -> dict[str, set[str]]:
+    """The test ids pytest itself finds in some files or folders, by file."""
+    argv = ["uv", "run", "--frozen", "pytest", "--collect-only", "-q"]
+    return listed_ids(run([*argv, "-p", "no:cacheprovider", *targets], root))
+
+
+def listed_ids(listing: str) -> dict[str, set[str]]:
+    ids: dict[str, set[str]] = {}
+    for line in listing.splitlines():
+        path, separator, test = line.partition("::")
+        if separator and path.endswith(".py"):
+            ids.setdefault(path, set()).add(GROUP.sub("", test.rstrip()))
+    return ids
+
+
+def pytest_runs(
+    root: Path, version: str, results: list[Path], *, run: Runner
+) -> dict[str, object]:
+    """Compare the Python test files pytest finds with those the results passed.
+
+    pytest makes the list, one area at a time, so no name pattern of ours can
+    leave a file out. A file its conftest leaves out of the area is asked for by
+    name. One that defines a test and that pytest still cannot collect, such as a
+    site test before the site is built, is named and stops nothing."""
+    valid(version)
+    commit = run(["git", "rev-parse", "HEAD"], root).strip()
+    listed = run(["git", "ls-files", *PYTEST_PATHSPECS], root).splitlines()
+
+    def found(targets: list[str]) -> dict[str, set[str]]:
+        try:
+            return found_by_pytest(root, targets, run)
+        except subprocess.CalledProcessError as error:
+            # pytest lists what it could collect before it exits on an error.
+            print(error.output or error, file=sys.stderr)
+            return listed_ids(error.output or "")
+
+    ids: dict[str, set[str]] = {}
+    left_out: list[str] = []
+    areas: dict[str, list[str]] = {}
+    for path in sorted(listed):
+        areas.setdefault("/".join(path.split("/")[:2]), []).append(path)
+    for area, paths in areas.items():
+        ids |= found([area])
+        by_name = [
+            path
+            for path in paths
+            if path not in ids and TEST_DEFINITION.search((root / path).read_text())
+        ]
+        if by_name:
+            named = found(by_name)
+            ids |= {path: named[path] for path in by_name if path in named}
+            left_out += [path for path in by_name if path not in named]
+    outcomes = Outcomes(sorted([*ids, *left_out]))
+    ignored = read_results(results, commit, outcomes, "its log names no test found")
+    passed = {
+        path: tests <= outcomes.passed.get(path, set()) for path, tests in ids.items()
+    }
+    rest = {path for path in ids if not passed[path]} - outcomes.failed
+    return success(
+        "pytest-runs",
+        version,
+        [],
+        commit=commit,
+        found=len(ids),
+        passed=len(ids.keys() - rest - outcomes.failed),
+        failed=sorted(outcomes.failed),
+        partly_run=sorted(path for path in rest if outcomes.passed.get(path)),
+        not_run=sorted(path for path in rest if not outcomes.passed.get(path)),
+        not_collected=left_out,
+        ignored_results=ignored,
+    )
+
+
+def read_results(
+    results: list[Path], commit: str, outcomes: Outcomes, nothing: str
+) -> list[dict[str, str]]:
+    """Take in the result folders of this commit; say why each other is ignored."""
+    ignored: list[dict[str, str]] = []
+    for folder in results:
+        if json.loads((folder / "summary.json").read_text())["sha"] != commit:
+            ignored.append(dict(results=str(folder), reason="another commit"))
+        elif not outcomes.read((folder / "log.txt").read_text(errors="replace")):
+            ignored.append(dict(results=str(folder), reason=nothing))
+    return ignored
 
 
 def security_runs(
@@ -549,13 +638,7 @@ def security_runs(
     areas = changed_areas(root, version, run)
     required = security_files_of(files, areas) | {ALWAYS_RUN}
     outcomes = Outcomes(files)
-    ignored: list[dict[str, str]] = []
-    for folder in results:
-        if json.loads((folder / "summary.json").read_text())["sha"] != commit:
-            ignored.append(dict(results=str(folder), reason="another commit"))
-        elif not outcomes.read((folder / "log.txt").read_text(errors="replace")):
-            reason = "its log names no security test"
-            ignored.append(dict(results=str(folder), reason=reason))
+    ignored = read_results(results, commit, outcomes, "its log names no security test")
     failed = outcomes.failed
     ran = sorted(set(outcomes.passed) - failed)
     ids = collected(root, ran, run) if ran else {}
@@ -744,6 +827,7 @@ def main(
         "check-tag",
         "checks-run",
         "security-runs",
+        "pytest-runs",
         "notes",
         "docs-archive",
         "docs-entry",
@@ -764,7 +848,7 @@ def main(
                 action="store_true",
                 help="Run mb check --all and the end-to-end suite, on request.",
             )
-        elif name == "security-runs":
+        elif name in ("security-runs", "pytest-runs"):
             command.add_argument(
                 "--results",
                 type=Path,
@@ -803,6 +887,8 @@ def main(
             result = checks_run(root, args.version, run=run)
         elif args.command == "security-runs":
             result = security_runs(root, args.version, args.results, run=run)
+        elif args.command == "pytest-runs":
+            result = pytest_runs(root, args.version, args.results, run=run)
         elif args.command == "notes":
             args.out.write_text(notes(root, args.version))
             result = success("notes", args.version, [str(args.out)])

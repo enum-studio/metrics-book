@@ -43,9 +43,11 @@ import {
 import { sentence } from "../../shell/text";
 import { RowsNumber } from "../../rows/number";
 import { pageTarget } from "../../rows/open";
-import type { PageFilters } from "../filters";
+import { changeUntil } from "../ends-apart";
+import { changeBase, type PageFilters } from "../filters";
 import { tileQuery } from "./data";
 import {
+  figureFilters,
   PeriodCaption,
   isHidden,
   NOT_VISIBLE,
@@ -106,12 +108,15 @@ export function MetricSheetHost({
   current,
   change,
   filters,
+  filtered,
   parameter,
   children,
 }: {
   current: string | undefined;
   change: (key: string | undefined) => void;
   filters: PageFilters;
+  /** The page has a filter bar; without one a figure reads the guide's period. */
+  filtered: boolean;
   parameter: Parameter;
   children: ReactNode;
 }) {
@@ -131,7 +136,8 @@ export function MetricSheetHost({
       {reference !== undefined && (
         <MetricSheet
           reference={reference}
-          filters={filters}
+          // The figure's own days, as the block it was opened from has them.
+          filters={figureFilters(filters, filtered, [reference])}
           parameter={parameter}
           opener={opener.current}
           close={() => {
@@ -194,8 +200,10 @@ function SheetValue({
   if (tile.data === undefined || brand.data === undefined)
     return <Loading what="the value" />;
   const { value, comparison, format, direction } = tile.data;
-  const delta =
-    value !== null && comparison !== null ? value - comparison : null;
+  // The change is of the complete days, where the number holds more.
+  const base = changeBase(tile.data);
+  const until = changeUntil(filters, brand.data.locale);
+  const delta = base !== null && comparison !== null ? base - comparison : null;
   const percent =
     delta !== null && comparison !== null && comparison !== 0
       ? delta / Math.abs(comparison)
@@ -214,7 +222,7 @@ function SheetValue({
   const quietChange =
     status === null
       ? null
-      : statusChange(value, comparison, format, filters.compare, brand.data);
+      : statusChange(base, comparison, format, filters.compare, brand.data);
   return (
     <div className="grid gap-1">
       <div
@@ -248,6 +256,7 @@ function SheetValue({
                 className="text-meta text-ink-secondary"
               >
                 <StatusChangeLine change={quietChange} />
+                {until !== undefined && ` ${until}`}
               </span>
             )
           : delta !== null && (
@@ -263,6 +272,7 @@ function SheetValue({
                 {percent !== null &&
                   ` (${formatValue(Math.abs(percent), "0.0%", brand.data)})`}
                 {result !== null && result !== "flat" && ` ${result}`}
+                {until !== undefined && ` ${until}`}
               </span>
             )}
       </div>

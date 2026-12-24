@@ -38,7 +38,7 @@ describe("splitsOf", () => {
         fields,
       ),
     ).toEqual([
-      { field: "orders.country", label: "Country" },
+      { field: "orders.country", label: "Country", breakdown: "country" },
       { field: "sales.channel", label: "Sales channel" },
     ]);
   });
@@ -78,6 +78,7 @@ const metric = (name: string, over: Partial<ListMetric> = {}): ListMetric => ({
 const block: ListBlock = {
   page: { path: "a", title: "Overview" },
   place: "0.0",
+  key: "0123456789ab",
   section: "This week",
   name: "Sales",
   kind: "table",
