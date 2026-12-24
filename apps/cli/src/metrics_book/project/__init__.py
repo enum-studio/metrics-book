@@ -24,6 +24,7 @@ from yaml.parser import ParserError
 from metrics_book import __version__
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
+from metrics_book.project.not_built import say_not_built
 
 if TYPE_CHECKING:
     from metrics_book.project.syncs import SyncDefinition
@@ -620,7 +621,7 @@ def schema_errors(
         definition = definition[key]
     if path:
         validator = validator.evolve(schema=definition)
-    return list(validator.iter_errors(document))
+    return [say_not_built(schema, e) for e in validator.iter_errors(document)]
 
 
 @cache

@@ -36,6 +36,28 @@ class HandlerError(Exception):
     """The handler did something it cannot do. The message is for its author."""
 
 
+# What the specs name and this process does not do yet, with what to do instead.
+# Only words: nothing here gives a handler anything.
+_NO_WAIT = (
+    "A run does not wait and come back: wait with time.sleep and call again in "
+    "this run, within limits.timeout_seconds"
+)
+_UNBUILT_ON_ACTION = {
+    "again": _NO_WAIT,
+    "state": "A run does not wait and come back, so keep it in a variable",
+    "chain_id": "Use action.id, which is the same for the whole run",
+    "save": "Write the record with an action of its own, and give back what to "
+    "keep with action.done(...)",
+}
+_UNBUILT_ON_ANSWER = {
+    "file": "Give the file's address back as a result of type url",
+}
+
+
+def _unbuilt(name: str, instead: str) -> HandlerError:
+    return HandlerError(f"{name} is not built yet. {instead}")
+
+
 @dataclass(frozen=True)
 class Person:
     id: str
@@ -57,10 +79,20 @@ class Action:
     fields: dict[str, Any]
     person: Person
 
+    def __getattr__(self, name: str) -> NoReturn:
+        if name in _UNBUILT_ON_ACTION:
+            raise _unbuilt(f"action.{name}", _UNBUILT_ON_ACTION[name])
+        raise AttributeError(f"'Action' object has no attribute '{name}'")
+
     def done(self, **values: Any) -> _Ending:
         return _Ending({"type": "done", "values": values})
 
-    def fail(self, message: str) -> _Ending:
+    def fail(self, message: str, *, resume: bool = False) -> _Ending:
+        if resume:
+            raise _unbuilt(
+                "action.fail(..., resume=True)",
+                "Fail with a sentence that says what was already done",
+            )
         if not isinstance(message, str) or not message.strip():
             raise HandlerError("action.fail takes a sentence for the person")
         return _Ending({"type": "fail", "message": message})
@@ -74,6 +106,11 @@ class Answer:
     # A 2xx that holds no refusal. The other side reads the answer for one.
     ok: bool
     _body: str | None = field(repr=False)
+
+    def __getattr__(self, name: str) -> NoReturn:
+        if name in _UNBUILT_ON_ANSWER:
+            raise _unbuilt(f".{name} on an answer", _UNBUILT_ON_ANSWER[name])
+        raise AttributeError(f"'Answer' object has no attribute '{name}'")
 
     @property
     def text(self) -> str:

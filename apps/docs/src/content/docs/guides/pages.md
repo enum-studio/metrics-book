@@ -998,7 +998,7 @@ allow:
 | `query: {name, secret}` | the secret in the address, after the path. The service's own logs may keep it, so `mb check` warns |
 | `client_credentials: {url, client_id, client_secret}` | the token the service gives for an id and a secret, fetched for each send |
 | `jwt: {algorithm, key}` | a token signed with a private key, or with `exchange: {url}` the token it is traded for. `key_field` reads the key from a JSON file, such as a Google service account |
-| `refresh_token: {url, client_id, refresh_token}` | the token the service gives for a refresh token that stays the same. A service that changes it at each use is refused |
+| `refresh_token: {url, client_id, refresh_token, changes: false}` | the token the service gives for a refresh token that stays the same. `changes` has no default: a service that changes it at each use says `true`, which is refused |
 | `sign: {scheme: standard_webhooks}` | the [Standard Webhooks](https://www.standardwebhooks.com) headers; the secret is `whsec_...` |
 | `sign: {scheme: hmac_sha256, header}` | an HMAC of the body in `header`, `hex` (default) or `base64` by `encoding`, after an optional `prefix` |
 

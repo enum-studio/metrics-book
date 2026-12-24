@@ -80,7 +80,7 @@ A handler writes the document itself, and nobody checks what it holds. There a r
 | `query` | a key that must stand in the address | `name`, `secret`. The service's own logs may keep it, so `mb check` warns |
 | `client_credentials` | an id and a secret traded for a short token | `url`, `client_id`, `client_secret`; optional `send: body` or `basic` |
 | `jwt` | a token signed with a private key | `algorithm` RS256 or ES256, `key`; the rest is below |
-| `refresh_token` | an account somebody allowed once | `url`, `client_id`, `refresh_token`; optional `client_secret`, `send` |
+| `refresh_token` | an account somebody allowed once | `url`, `client_id`, `refresh_token`, `changes`; optional `client_secret`, `send` |
 | `sign` | a signed body | `scheme: standard_webhooks`, or `hmac_sha256` with `header` |
 
 `sign`, `headers` and the public `headers` beside `auth` combine with the others. A
@@ -100,9 +100,19 @@ operation in `allow` may reach it: a `{field}` of a path counts as any text, sla
 included. Neither path may have a `.` or `..` between slashes, and a field's value with one is not sent. It must answer within 7 seconds. A token is
 fetched for each send, kept in memory and never stored.
 
-`refresh_token` works where the refresh token stays the same. A service that gives a
-new one at each use is refused, and the action fails: keeping the new one is not
-built. Certificates, AWS signatures and sign-in scripts are not built either.
+**`changes` has no default.** Say under `refresh_token` whether the service gives a new
+refresh token at each use: `changes: false` or `changes: true`. A changed token is lost,
+because nothing stores the new one yet. So `true` is refused by `mb check` and the build,
+before any token is spent, and so is a file that leaves it out. Look it up in the
+service's documentation and do not guess: where a file says `false` and the service
+changes the token all the same, the action fails and the old token may be dead.
+
+Certificates, AWS signatures and sign-in scripts are not built yet. Neither are the keys
+`check`, `limits` (write them in the action's file), `auth_origins` and `link_origins`.
+`mb check` says so.
+
+A connection shows nothing by itself. The action on it has the button: see "Where the
+button stands" in `mb help actions`.
 
 ## A private key, or a whole key file
 

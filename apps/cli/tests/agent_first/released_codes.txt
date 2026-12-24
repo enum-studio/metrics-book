@@ -50,6 +50,7 @@ actions.handler_invalid
 actions.handler_missing
 actions.handler_untested
 actions.invalid
+actions.no_button
 actions.outcome_unknown
 actions.outside_within
 actions.owners_not_owned
