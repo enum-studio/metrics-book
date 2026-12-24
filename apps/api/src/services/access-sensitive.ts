@@ -107,6 +107,19 @@ export const accessPreview = z
       .describe(
         "Set when the change would be refused, because it gives you a sensitive permission.",
       ),
+    suspended: z
+      .object({
+        message: z.string(),
+        administrators: z
+          .array(z.string())
+          .describe(
+            "The display names of those who were suspended, at most 20.",
+          ),
+      })
+      .nullable()
+      .describe(
+        "Set when the change is allowed only because administrators who could have made it were suspended in the last 24 hours. The audit and the owner's notice of a gain the change makes at once say so too.",
+      ),
   })
   .meta({ id: "AccessPreview" });
 
@@ -122,6 +135,7 @@ const drawn = z.object({
   gains: z.array(z.object({ app: z.string() })),
   refused: z.boolean(),
   admins: z.array(z.string()),
+  suspended: z.array(z.string()),
   people: z.array(
     z.object({
       id: z.string(),
@@ -142,6 +156,9 @@ const displayNames = (names: readonly string[]) =>
 
 const selfMessage = (names: readonly string[]) =>
   `This gives you a sensitive permission, so another administrator must make the change: ${names.join(", ")}.`;
+
+const suspendedMessage = (names: readonly string[]) =>
+  `This gives you a sensitive permission. It would be refused, had these administrators not been suspended in the last 24 hours: ${names.join(", ")}.`;
 
 /** The refusal, with the names of who could make the change. Call it after the rollback. */
 export async function selfRefusal(client: Client, person: string) {
@@ -255,7 +272,7 @@ export function createAccessPreview({
 
   /** What it means, asked of Cerbos once the database has let go. */
   const explain = async ({
-    drawn: { rule, invited, gains, refused, admins, people },
+    drawn: { rule, invited, gains, refused, admins, suspended, people },
     owners,
   }: Awaited<ReturnType<typeof draw>>): Promise<
     z.infer<typeof accessPreview>
@@ -309,6 +326,7 @@ export function createAccessPreview({
       ].flatMap(({ app, sensitive }) => (sensitive ? [app] : [])),
     );
     const administrators = displayNames(admins);
+    const away = displayNames(suspended);
     const first = ({ opens }: (typeof answered)[number]) =>
       opens[0] === undefined ? 4 : RANK(opens[0]);
     return {
@@ -331,6 +349,10 @@ export function createAccessPreview({
             administrators,
           }
         : null,
+      suspended:
+        away.length > 0
+          ? { message: suspendedMessage(away), administrators: away }
+          : null,
     };
   };
   return { draw, explain };

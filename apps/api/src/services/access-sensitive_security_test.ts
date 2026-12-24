@@ -578,14 +578,12 @@ resourcePolicy:
     for (const [text, values] of [
       ["select * from sensitive_role", []],
       ["delete from sensitive_holder", []],
+      ["select * from access_suspended_admins('admin')", []],
       [
         "select access_apply_change('admin','admin-session','web',null,$1,'{}')",
         [randomUUID()],
       ],
-      [
-        "select access_sensitive_settle(null,'reading',null,null,'api',null,$1)",
-        [randomUUID()],
-      ],
+      ["select access_sensitive_settle(null,'reading','api')", []],
       [
         "insert into notification(recipient_user_id,kind,rule,\"group\",withheld,link) values('supply','access','access:a/b','{}',false,'/inbox')",
         [],
@@ -594,6 +592,146 @@ resourcePolicy:
       await expect(pool.query(text, [...values]), text).rejects.toMatchObject({
         code: "42501",
       });
+  });
+});
+
+describe("giving one to yourself after a suspension", () => {
+  const suspend = (id: string) =>
+    apply({ kind: "suspend", person_id: id, reason: "On leave" });
+  /** What the audit, the owner's notice and its sentence say of the one gain. */
+  const said = async () => {
+    const { rows } = await owner.query<{ suspended: string[] }>(
+      `select "after"->'suspended' as suspended from audit_event where action='access_sensitive_gain'`,
+    );
+    const { notifications } = await createNotifications(pool, {
+      ui: DEFAULT_UI,
+      authorizer,
+      datasets: {} as DatasetCatalog,
+      audit: createAuditLog(writer, pool),
+      gitSha: "test",
+    }).list(
+      { ...actor, id: "supply", roles: ["viewer"] },
+      false,
+      undefined,
+      randomUUID(),
+    );
+    const [notice] = notifications;
+    if (rows.length !== 1 || notifications.length !== 1)
+      throw new Error("One gain, one notice");
+    if (notice?.kind !== "access") throw new Error("A notice of access");
+    expect(notice.suspended_count).toBe(notice.suspended.length);
+    return {
+      audit: rows[0]?.suspended,
+      notice: notice.suspended,
+      message: notice.message,
+    };
+  };
+  const plain =
+    "Example admin can now do this in Purchasing: See what suppliers charge. Example admin changed their access.";
+  const nothing = { audit: [], notice: [], message: plain };
+
+  it("says who was suspended, beforehand, in the audit and to the owner", async () => {
+    await suspend("second");
+    const change = await grown(["admin", "lead"]);
+    expect(await service.preview(actor, randomUUID(), change)).toMatchObject({
+      refused: null,
+      suspended: {
+        administrators: ["Example second"],
+        message:
+          "This gives you a sensitive permission. It would be refused, had these administrators not been suspended in the last 24 hours: Example second.",
+      },
+    });
+    await apply(change);
+    expect(await said()).toEqual({
+      audit: ["second"],
+      notice: ["Example second"],
+      message: `${plain} Example second was suspended shortly before.`,
+    });
+  });
+
+  it("names two, and one without a name here by no address", async () => {
+    await person("third");
+    await assigned("third", ["admin"]);
+    await suspend("second");
+    await suspend("third");
+    const change = await grown(["admin", "lead"]);
+    expect(await service.preview(actor, randomUUID(), change)).toMatchObject({
+      suspended: { administrators: ["Example second", "Example third"] },
+    });
+    await apply(change);
+    expect(await said()).toEqual({
+      audit: ["second", "third"],
+      notice: ["Example second", "Example third"],
+      message: `${plain} Example second and Example third were suspended shortly before.`,
+    });
+    await owner.query(
+      `update "user" set name='third@example.com' where id='third'`,
+    );
+    const unnamed = await said();
+    expect(unnamed.message).toBe(
+      `${plain} Example second and 1 other were suspended shortly before.`,
+    );
+    expect(JSON.stringify(unnamed)).not.toContain("@");
+  });
+
+  it("is refused while a third administrator is there, whoever else was suspended", async () => {
+    await person("third");
+    await assigned("third", ["admin"]);
+    await suspend("second");
+    const change = await grown(["admin", "lead"]);
+    expect(await service.preview(actor, randomUUID(), change)).toMatchObject({
+      refused: { administrators: ["Example third"] },
+      suspended: null,
+    });
+    await expect(apply(change)).rejects.toMatchObject({
+      ...self,
+      value: "Example third",
+    });
+  });
+
+  it("says nothing of a suspension more than 24 hours old, also when it is repeated", async () => {
+    await suspend("second");
+    await owner.query(
+      "update audit_event set at=now()-interval '24 hours 1 minute' where action='access_suspend'",
+    );
+    await suspend("second");
+    const change = await grown(["admin", "lead"]);
+    expect(await service.preview(actor, randomUUID(), change)).toMatchObject({
+      refused: null,
+      suspended: null,
+    });
+    await apply(change);
+    expect(await said()).toEqual(nothing);
+  });
+
+  it("says nothing of a suspended person who could not have made the change", async () => {
+    // No administrator, and an administrator who signs in with a password and has none.
+    await person("clerk");
+    await assigned("clerk", ["viewer"]);
+    await person("locked", { provider: "password" });
+    await assigned("locked", ["admin"]);
+    await owner.query(
+      "update access_assignment set roles='{viewer}' where accepted_user_id='second'",
+    );
+    for (const id of ["clerk", "locked", "second"]) await suspend(id);
+    const change = await grown(["admin", "lead"]);
+    expect(await service.preview(actor, randomUUID(), change)).toMatchObject({
+      refused: null,
+      suspended: null,
+    });
+    await apply(change);
+    expect(await said()).toEqual(nothing);
+  });
+
+  it("says nothing where the change gives its maker nothing", async () => {
+    await person("buyer");
+    await suspend("second");
+    const change = create({ email: "buyer@example.com", roles: ["lead"] });
+    expect(await service.preview(actor, randomUUID(), change)).toMatchObject({
+      suspended: null,
+    });
+    await apply(change);
+    expect(await said()).toMatchObject({ audit: [], notice: [] });
   });
 });
 
@@ -715,6 +853,29 @@ describe("under a rule of the project's own", () => {
       { who: "second", by: "admin", cause: "change", told: ["supply"] },
     ]);
   });
+
+  it("names a suspended administrator who could have made a revoke, and none who would gain by it", async () => {
+    const id = await leads(north, {
+      roles: ["viewer", "trainee"],
+      attributes: {},
+    });
+    const revoke = { kind: "revoke", id, revision: "1" };
+    await apply(
+      { kind: "suspend", person_id: "second", reason: "On leave" },
+      ruled,
+    );
+    // Not suspended, they would have gained it too, so it would have passed.
+    expect(await ruled.preview(actor, randomUUID(), revoke)).toMatchObject({
+      refused: null,
+      suspended: null,
+    });
+    // Outside the rule they have it already, so they could have made the change.
+    await owner.query(`update "user" set groups='{}' where id='second'`);
+    expect(await ruled.preview(actor, randomUUID(), revoke)).toMatchObject({
+      refused: null,
+      suspended: { administrators: ["Example second"] },
+    });
+  });
 });
 
 it("suspends and revokes while the roles cannot be read, and gives nothing then", async () => {
@@ -797,6 +958,7 @@ describe("the preview", () => {
         },
       ],
       refused: null,
+      suspended: null,
     });
     expect(
       await preview(create({ email: "new@example.com", roles: ["pay"] })),

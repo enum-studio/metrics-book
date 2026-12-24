@@ -114,11 +114,14 @@ def _opens(rows: list[JsonObject]) -> list[str]:
 
 
 def preview_text(data: JsonObject) -> str:
-    """The refusal if there is one, each person, a later sign-in, and who is told."""
+    """A refusal or the suspension that avoids it, who gains what, and who is told."""
     lines = []
     refused = data["refused"]
     if isinstance(refused, dict):
         lines.append(f"Refused ({refused['code']}): {refused['message']}")
+    suspended = data["suspended"]
+    if isinstance(suspended, dict):
+        lines.append(str(suspended["message"]))
     for person in _rows(data, "people"):
         name = person["name"]
         who = person["email"] if name is None else f"{name} <{person['email']}>"

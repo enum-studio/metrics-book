@@ -479,10 +479,11 @@ DO $$ BEGIN
   IF pg_catalog.to_regclass('public.sensitive_role') IS NOT NULL THEN
     SET LOCAL ROLE access_owner;
     REVOKE ALL ON FUNCTION public.access_apply_change(text,text,text,text,uuid,jsonb),
-      public.access_other_admins(text), public.access_change_people(jsonb),
+      public.access_other_admins(text), public.access_suspended_admins(text), public.access_change_people(jsonb),
       public.access_standing(text[],text), public.access_change_before(text,jsonb),
       public.access_sensitive_gained(text,jsonb,jsonb,jsonb),
-      public.access_sensitive_settle(text[],text,text,text,text,text,uuid),
+      public.access_sensitive_record(text[]), public.access_sensitive_settle(text[],text,text),
+      public.access_sensitive_tell(jsonb,text,text,text,text,text,uuid,text[]),
       public.access_sensitive_set(jsonb,boolean),
       public.access_sensitive_change(jsonb,text,text,text,text,uuid,jsonb,jsonb),
       public.access_apply_answered(text,text,text,text,uuid,jsonb,jsonb),
