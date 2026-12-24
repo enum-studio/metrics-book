@@ -103,10 +103,7 @@ function Verdict({ data, now }: { data: Sources; now: number }) {
   );
   const next = nextRun(loads, now);
   const due = loads.filter((schedule) => nextRun([schedule], now) === next);
-  // Whose load is next, where no load of every source comes with it.
-  const nextOf = due.some((schedule) => !loadsOnly(schedule, sources))
-    ? undefined
-    : due[0] && loadsOnly(due[0], sources);
+  const nextOf = next && loadsOnly(due, sources);
   const facts = [
     names === "run" &&
       models?.started_at &&
@@ -162,15 +159,17 @@ function distinctSchedules(sources: readonly Source[]): Schedule[] {
   return [...seen.values()];
 }
 
-/** The one source, or how many, that a schedule loads; undefined for all of them. */
+/** The one source, or how many, that these schedules load; undefined for all of them. */
 function loadsOnly(
-  schedule: Schedule,
+  schedules: readonly Schedule[],
   sources: readonly Source[],
 ): string | undefined {
   const known = sources.filter((source) => source.refresh_schedules);
   const loaded = known.filter((source) =>
-    source.refresh_schedules?.some(
-      (each) => each.job === schedule.job && each.cron === schedule.cron,
+    source.refresh_schedules?.some((each) =>
+      schedules.some(
+        (schedule) => each.job === schedule.job && each.cron === schedule.cron,
+      ),
     ),
   );
   if (loaded.length === known.length) return undefined;
@@ -182,7 +181,7 @@ function loadsOnly(
 /** When a job runs, what it does when it does not load, and which sources it loads. */
 function scheduleWords(schedule: Schedule, sources: readonly Source[]): string {
   const when = `${schedule.example ? "Example: " : ""}${schedule.summary ?? schedule.cron}`;
-  const only = loadsOnly(schedule, sources);
+  const only = loadsOnly([schedule], sources);
   if (schedule.loads_pipelines !== false)
     return only ? `${when}, ${only} only` : when;
   return schedule.stages?.length === 1 && schedule.stages[0] === "publish"

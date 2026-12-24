@@ -557,9 +557,8 @@ def refuse_unless_complete(
                 codes.CHAIN_LOAD_INCOMPLETE,
                 field,
                 found[:256],
-                "The last load of all sources must have loaded each one of the "
-                "project, and its run must have passed or gone on to build. A later "
-                "load of some sources must have passed.",
+                "The last load of all sources must have passed or gone on to build, "
+                "and the newest load of each source must have passed.",
                 suggestion,
             )
         ],

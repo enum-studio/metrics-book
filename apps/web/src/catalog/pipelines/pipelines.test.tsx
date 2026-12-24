@@ -351,13 +351,16 @@ it("names the source a schedule loads, unless it loads every one", async () => {
     daily_minutes: [780],
     summary: "Every day at 13:00 UTC",
   };
-  const open = (rates: Source["refresh_schedules"]) =>
+  const open = (
+    rates: Source["refresh_schedules"],
+    other: Source["refresh_schedules"] = [nightly],
+  ) =>
     openAt("/catalog/data-sources", (client) =>
       client.setQueryData(sourcesQuery.queryKey, {
         truncated: false,
         sources: [
           { ...healthy, refresh_schedules: rates },
-          { ...failing, refresh_schedules: [nightly] },
+          { ...failing, refresh_schedules: other },
         ],
       }),
     );
@@ -371,6 +374,12 @@ it("names the source a schedule loads, unless it loads every one", async () => {
   status = text('main section[aria-label="Status"]');
   expect(status).toContain("Next load tomorrow 06:00, in 17 h");
   expect(status).not.toContain("only");
+  close();
+  // Two schedules at one time that load every source between them.
+  await open([midday], [{ ...midday, cron: "0 13 * * 1-5" }]);
+  expect(text('main section[aria-label="Status"]')).toContain(
+    "Next load 14:00, in 60 min",
+  );
 });
 
 it("says the data is up to date when every source is on time, and nothing more when none has loaded", async () => {
