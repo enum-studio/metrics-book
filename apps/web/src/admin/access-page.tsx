@@ -457,9 +457,9 @@ export default function AccessPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h1 className="page-title">Access</h1>
+          {/* One string: the Hint reads it out, which it cannot do with pieces. */}
           <Hint about="this page">
-            Who can sign in and what they can do. Changes apply at once and go
-            to the audit log.{onApps ? "" : " All times are UTC."}
+            {`Who can sign in and what they can do. Changes apply at once and go to the audit log.${onApps ? "" : " All times are UTC."}`}
           </Hint>
         </div>
         {/* Someone who may not read the page may not add to it either. */}
