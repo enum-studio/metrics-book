@@ -167,6 +167,12 @@ accepts is checked and not run.
 - **`mb connections test`, `mb actions can` and `mb apps verify` still run.** A person runs them
   from the project's files, and they do not ask the stack.
 
+## Telling people about work
+
+`app_work_tell` tells at most 1,000 people in one statement, under the api's limit of
+5 seconds. That took about 2.2 seconds on a server under load, so 2,000 would not fit: a
+higher cap needs the telling split into several statements.
+
 ## Left for a later step
 
 `mb apps try` and `preview`, and an app that trades the token for a session of its own.
