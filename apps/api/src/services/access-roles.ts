@@ -706,4 +706,5 @@ const asPerson = ({
   attributes,
   via: "api",
   client_id: null,
+  nobody_calls: true,
 });

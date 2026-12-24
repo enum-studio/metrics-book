@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { Pool, PoolClient } from "pg";
-import { type Submitted, Undecided } from "../access/action-decide.js";
+import {
+  doesToRecord,
+  type Submitted,
+  Undecided,
+} from "../access/action-decide.js";
 import type { Authorizer } from "../access/authorize.js";
 import type {
   CatalogAction,
@@ -1147,6 +1151,15 @@ export function createActionService({
             "records" in action.target
               ? byType.get(action.target.explanation ?? action.target.records)
               : undefined,
+          // Asked with what this press writes, before anything else of it is read.
+          ...("records" in action.target && {
+            does: doesToRecord(declared, {
+              ...(recordId !== undefined && { record_id: recordId }),
+              ...(typeof raw === "object" &&
+                raw !== null &&
+                "hide" in raw && { hide: true as const }),
+            }),
+          }),
         },
         { record_id: recordId, metric: attachMetric },
         { typed, ready },
@@ -1626,6 +1639,7 @@ export function createActionService({
             parsed.data.replace ?? false,
             parsed.data.backfill ?? false,
             settle,
+            checked[0]?.action,
           );
           return {
             status: dryRun ? "dry_run" : "done",
@@ -1988,6 +2002,7 @@ export function createActionService({
                     body.record_id,
                     dryRun,
                     settle,
+                    action,
                   )
                 : await records.addVersion(
                     principal,

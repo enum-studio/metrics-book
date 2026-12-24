@@ -81,6 +81,7 @@ export function createAppHolders({
                   attributes,
                   via: "api",
                   client_id: null,
+                  nobody_calls: true,
                 };
                 const [opened] = await decideApps(authorizer, principal, [app]);
                 return opened === undefined

@@ -2,6 +2,9 @@ import { globSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
+import { createRecordStore } from "../services/record-store.js";
+import { mayRunEach } from "../services/visibility.js";
+import { mayRun } from "./action-decide.js";
 import { type Caller, assistantOf } from "./action-question.js";
 import { ceilingQuestion, LEVELS, levelOf } from "./assistant-ceiling.js";
 import {
@@ -13,6 +16,7 @@ import {
   type Question,
 } from "./authorize.js";
 import { withDecisionScope } from "./decision-scope.js";
+import type { CatalogAction } from "./page-catalog.js";
 import type { Connection, Principal } from "./principal.js";
 
 // An assistant never has more than its person, and may have less
@@ -189,7 +193,8 @@ const signal = () => AbortSignal.timeout(5000);
  * authorizer has, so a new one is not left out.
  */
 const WAYS: Record<
-  Exclude<keyof Authorizer, "sharedReadsMore">,
+  // `forAssistant` asks Cerbos nothing: it only says which callers are asked twice.
+  Exclude<keyof Authorizer, "sharedReadsMore" | "forAssistant">,
   Record<string, (from: Authorizer, who: Principal) => Promise<boolean>>
 > = {
   authorize: {
@@ -243,7 +248,9 @@ it("knows every way the authorizer asks", async () => {
   const { authorizer } = await cerbos(() => "yes");
   const methods = Object.entries(authorizer)
     .filter(([, value]) => typeof value === "function")
-    .map(([name]) => name);
+    // It asks Cerbos nothing.
+    .map(([name]) => name)
+    .filter((name) => name !== "forAssistant");
   expect(Object.keys(WAYS).sort()).toEqual(methods.sort());
 });
 
@@ -474,9 +481,12 @@ it("says who is an assistant, from the connection behind the request", () => {
   expect(of({ ...bare, via: "api", client_id: "mb-cli" })).toBe("");
   for (const via of ["mcp", "cli", "download_link"] as const)
     expect(of({ ...bare, via, client_id: null }), via).toBe("");
-  // Somebody the api asks about is not calling.
-  for (const via of ["api", "browser", "alert_check", "alert_test"] as const)
-    expect(of({ ...bare, via }), via).toBeNull();
+  // Somebody the api asks about is not calling, and says so.
+  for (const via of ["api", "browser", "alert_check", "alert_test"] as const) {
+    expect(of({ ...bare, via, nobody_calls: true }), via).toBeNull();
+    // Unmarked, a caller without a connection is an assistant.
+    expect(of({ ...bare, via }), via).toBe("");
+  }
   // A name is only an app's where the core gave it.
   expect(of({ via: "mcp", connection: client("portal") })).toBe("");
   for (const kind of ["service_account", "anonymous", "channel"] as const)
@@ -543,8 +553,12 @@ it("takes what nobody has judged for a change", () => {
       if (typeof level === "string") expect(levelOf(of, action)).toBe(level);
   }
   // An action and a permission say themselves whether they write.
-  expect(levelOf(thing("action", { does: "read" }), "run")).toBe("look");
-  expect(levelOf(thing("action", { does: "delete" }), "run")).toBe("ask");
+  expect(levelOf(thing("action", { asking: { does: "read" } }), "run")).toBe(
+    "look",
+  );
+  expect(levelOf(thing("action", { asking: { does: "delete" } }), "run")).toBe(
+    "ask",
+  );
   expect(levelOf(thing("action"), "run")).toBe("ask");
   expect(levelOf(thing("action", { attr: { does: "read" } }), "submit")).toBe(
     "look",
@@ -565,4 +579,131 @@ it("is the only place that can ask Cerbos, so no route goes past it", () => {
       ),
   );
   expect(asking).toEqual(["access/authorize.ts"]);
+});
+
+const DOES_DELETE = (asked: Asked): Answer =>
+  asked.kind === "assistant" &&
+  asked.action === "ask" &&
+  asked.attr.does === "delete"
+    ? "no"
+    : "yes";
+const BY_NAME = (asked: Asked): Answer =>
+  asked.kind === "assistant" &&
+  asked.attr.kind === "action" &&
+  asked.attr.name === "drop_order"
+    ? "no"
+    : "yes";
+const drop = (
+  target: CatalogAction["target"],
+  over: Partial<CatalogAction> = {},
+): CatalogAction => ({
+  name: "drop_order",
+  label: "Drop",
+  roles: ["viewer"],
+  fields: [],
+  does: "delete",
+  target,
+  ...over,
+});
+const onApp = drop({
+  app: "purchasing",
+  operation: "drop",
+  permission: "remove",
+  roles: ["viewer"],
+  sensitive: false,
+} as unknown as CatalogAction["target"]);
+const onRecord = drop({ records: "note" }, { does: undefined });
+
+it.each([
+  {
+    target: "a connection",
+    action: drop({ connection: "shop", operation: "drop" }),
+    app: "",
+  },
+  { target: "an app's operation", action: onApp, app: "purchasing" },
+  { target: "a record", action: onRecord, app: "" },
+])(
+  "asks a delete on $target as a delete of that action, with no policy of its own",
+  async ({ action, app }) => {
+    for (const rule of [DOES_DELETE, BY_NAME]) {
+      const { authorizer, trips } = await cerbos(rule);
+      const runs = async (principal: Principal) =>
+        (
+          await mayRun(
+            { principal, action, does: "delete" },
+            { datasets: () => Promise.resolve([]) },
+            authorizer,
+          )
+        ).run;
+      expect(await runs(person())).toBe(true);
+      expect(await runs(assistant)).toBe(false);
+      const ceilings = trips.flat().filter(({ kind }) => kind === "assistant");
+      expect(ceilings.length).toBeGreaterThan(0);
+      for (const { attr } of ceilings)
+        expect(attr).toMatchObject({
+          kind: "action",
+          name: "drop_order",
+          app,
+          does: "delete",
+        });
+      // The person's own half says nothing of it.
+      for (const { kind, attr } of trips.flat())
+        if (kind !== "assistant") expect(attr).not.toHaveProperty("asking");
+    }
+  },
+);
+
+/** The record store over a database that keeps the decision it was given. */
+function records(authorizer: Authorizer) {
+  const decided: unknown[] = [];
+  const pool = {
+    query: (_text: string, values: unknown[]) => {
+      decided.push(values[8]);
+      return Promise.resolve({
+        rows: [
+          { result: values[8] === "allow" ? { id: "r", version: 2 } : null },
+        ],
+      });
+    },
+  };
+  const store = createRecordStore(pool as never, authorizer, {
+    record_types: [{ name: "note", fields: [] }],
+    actions: [],
+  } as never);
+  return { store, decided };
+}
+
+it("asks a record's hide as a delete, pressed by an action or by none", async () => {
+  for (const { rule, action } of [
+    { rule: DOES_DELETE, action: undefined },
+    { rule: DOES_DELETE, action: onRecord },
+    { rule: BY_NAME, action: onRecord },
+  ]) {
+    const { authorizer, trips } = await cerbos(rule);
+    const { store, decided } = records(authorizer);
+    const hide = (who: Principal) =>
+      store.hideRecord(who, "q", "note", "r", false, undefined, action);
+    await hide(person());
+    await expect(hide(assistant)).rejects.toMatchObject({ code: "forbidden" });
+    expect(decided).toEqual(["allow", "deny"]);
+    expect(
+      trips.flat().find(({ kind }) => kind === "assistant")?.attr,
+    ).toMatchObject(
+      action === undefined
+        ? { kind: "record_type", name: "note", does: "delete" }
+        : { kind: "action", name: "drop_order", does: "delete" },
+    );
+  }
+});
+
+it("asks a list of buttons about each action, where two share a permission", async () => {
+  const keep = { ...onApp, name: "keep_order" };
+  const { authorizer } = await cerbos(BY_NAME);
+  const listed = (who: Principal) => mayRunEach(authorizer, who, [onApp, keep]);
+  expect(await listed(person())).toEqual([true, true]);
+  expect(await listed(assistant)).toEqual([false, true]);
+  expect(await withDecisionScope(() => listed(assistant))).toEqual([
+    false,
+    true,
+  ]);
 });

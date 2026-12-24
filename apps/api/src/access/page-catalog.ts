@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { waterfallOf } from "@metrics-book/charts/waterfall";
 import { aqlLiteral } from "@metrics-book/charts/page-queries";
-import type { AccessResource } from "./authorize.js";
+import type { AccessResource, Asking, Does } from "./authorize.js";
 import { LABEL_NAME } from "./labels.js";
 import { EVERYONE } from "./principal.js";
 import { z } from "zod";
@@ -1940,8 +1940,23 @@ export const actionResource = (action: CatalogAction): AccessResource => ({
           ? "records"
           : "connection",
   },
-  // A write to a record says what it does only with the request itself.
-  ...(!("records" in action.target) && { does: action.does ?? "update" }),
+  asking: askingOf(action),
+});
+
+/**
+ * What a question put because of this action carries for the ceiling on assistants.
+ * A write to a record says what it does only with the request itself, so `does` is
+ * the request's where there is one.
+ */
+export const askingOf = (action: CatalogAction, does?: Does): Asking => ({
+  action: {
+    name: action.name,
+    app: "app" in action.target ? action.target.app : "",
+  },
+  does:
+    does ??
+    action.does ??
+    ("records" in action.target ? "" : ("update" as const)),
 });
 
 /**

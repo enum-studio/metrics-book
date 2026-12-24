@@ -1,3 +1,8 @@
+import {
+  hiddenFromAssistant,
+  isAssistant,
+  refuseWithheldFromAssistant,
+} from "./assistant-alerts.js";
 import type pg from "pg";
 import { z } from "zod";
 import { nameFor, session, type Principal } from "../access/principal.js";
@@ -9,7 +14,10 @@ import {
   teamSuggestion,
 } from "../access/page-catalog.js";
 import type { createPersonalAlerts } from "./personal-alerts.js";
-import { alertWithholding } from "./team-alert-visibility.js";
+import {
+  alertWithholding,
+  type WithheldCandidate,
+} from "./team-alert-visibility.js";
 import { alertRule } from "./alert-rule.js";
 import { alertField, alertFilters } from "./alert-fields.js";
 import { checkAlertFields } from "./alert-field-access.js";
@@ -487,11 +495,12 @@ export function createTeamAlerts(deps: Deps) {
         (value): value is Snapshot => Boolean(value),
       ),
     );
-    const hidden = await alertWithholding(deps, principal, [
-      ...alerts,
-      ...snapshots,
-    ]);
-    return alerts.map((alert) => {
+    const hidden = await withholding(principal, [...alerts, ...snapshots]);
+    // Left out whole for an assistant, not blanked.
+    const listed = isAssistant(deps.authorizer, principal)
+      ? alerts.filter((alert) => !hidden(alert))
+      : alerts;
+    return listed.map((alert) => {
       const withheld = hidden(alert);
       return {
         ...alert,
@@ -522,6 +531,17 @@ export function createTeamAlerts(deps: Deps) {
           : null,
       };
     });
+  }
+  /** What is withheld from this reader, and from their assistant a metric's value too. */
+  async function withholding(principal: Principal, rules: WithheldCandidate[]) {
+    const withheld = await alertWithholding(deps, principal, rules);
+    const hidden = await hiddenFromAssistant(
+      deps,
+      principal,
+      rules.map(({ metric }) => metric),
+    );
+    return (rule: WithheldCandidate) =>
+      withheld(rule) || (rule.metric !== null && hidden.has(rule.metric));
   }
   async function readOne(
     client: Pick<pg.Pool, "query">,
@@ -613,8 +633,7 @@ export function createTeamAlerts(deps: Deps) {
           [id],
         );
         const history = rows.rows.map((r) => teamAlertHistory.parse(r.change));
-        const hidden = await alertWithholding(
-          deps,
+        const hidden = await withholding(
           live,
           history.flatMap((h) =>
             [h.before, h.after].filter((value): value is Snapshot =>
@@ -622,10 +641,13 @@ export function createTeamAlerts(deps: Deps) {
             ),
           ),
         );
+        const redacted = history.map((h) =>
+          redactHistory({ ...h, actor: told(live, h.actor) }, hidden),
+        );
         return {
-          history: history.map((h) =>
-            redactHistory({ ...h, actor: told(live, h.actor) }, hidden),
-          ),
+          history: isAssistant(deps.authorizer, live)
+            ? redacted.filter(({ withheld }) => !withheld)
+            : redacted,
         };
       });
     },
@@ -717,6 +739,9 @@ export function createTeamAlerts(deps: Deps) {
                 body.filters ?? [],
                 body.by,
               );
+            // Whether it fires says what its value is.
+            if (operation === "create" || !onlyEnabled)
+              await refuseWithheldFromAssistant(deps, live, body.metric);
           }
           return transaction(
             dryRun,
@@ -790,6 +815,7 @@ export function createTeamAlerts(deps: Deps) {
             rule.filters ?? [],
             rule.by,
           );
+          await refuseWithheldFromAssistant(deps, live, rule.metric);
           return transaction(
             dryRun,
             async (client) => ({

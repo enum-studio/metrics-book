@@ -1,3 +1,10 @@
+import { maskedAlertFields } from "./alert-field-access.js";
+import {
+  hiddenFromAssistant,
+  isAssistant,
+  refuseWithheldFromAssistant,
+  type AssistantAlertDeps,
+} from "./assistant-alerts.js";
 import type pg from "pg";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
@@ -216,6 +223,8 @@ export function createPersonalAlerts(deps: {
   available: readonly string[];
   /** The project's first day of the week, which a weekly alert's period follows. */
   weekStarts: string;
+  /** Says whether an assistant may see a metric's value. */
+  queries?: AssistantAlertDeps["queries"];
 }) {
   const {
     pool,
@@ -529,9 +538,31 @@ export function createPersonalAlerts(deps: {
               [principal.id],
             ),
           ]);
+          const hidden = await hiddenFromAssistant(
+            { pool, authorizer, datasets, queries: deps.queries },
+            principal,
+            rules.map(
+              ({ rule }) => `${rule.metric.dataset}.${rule.metric.metric}`,
+            ),
+          );
+          // A filter's field that is withheld tells the same as the value would.
+          const masked = isAssistant(authorizer, principal)
+            ? await maskedAlertFields(
+                { pool, authorizer },
+                principal,
+                rules.flatMap(({ rule }) =>
+                  (rule.filters ?? []).map(({ field }) => field),
+                ),
+              )
+            : new Set<string>();
           const checked = new Map(checks.rows.map((row) => [row.id, row]));
           const overrides = settings.rows[0]?.rule_channels ?? {};
           const alerts = rules
+            .filter(
+              ({ rule }) =>
+                !hidden.has(`${rule.metric.dataset}.${rule.metric.metric}`) &&
+                !(rule.filters ?? []).some((f) => masked.has(f.field)),
+            )
             .sort(
               (a, b) =>
                 b.created_at.getTime() - a.created_at.getTime() ||
@@ -624,6 +655,12 @@ export function createPersonalAlerts(deps: {
             definition,
             filters,
             by,
+          );
+          // Whether it fires says what its value is.
+          await refuseWithheldFromAssistant(
+            { pool, authorizer, datasets, queries: deps.queries },
+            principal,
+            input.metric,
           );
           return transaction(async (client) => {
             const inserted = await client.query<{ id: string }>(
@@ -751,11 +788,17 @@ export function createPersonalAlerts(deps: {
           const stored = await client.query<{
             revision: string;
             grain: z.infer<typeof grain>;
+            metric: string;
           }>(
-            "select revision,grain from personal_alert_rule where user_id=$1 and id=$2",
+            "select revision,grain,metric from personal_alert_rule where user_id=$1 and id=$2",
             [principal.id, id],
           );
           if (!stored.rows[0]) throw notFound("not_found");
+          await refuseWithheldFromAssistant(
+            { pool, authorizer, datasets, queries: deps.queries },
+            principal,
+            stored.rows[0].metric,
+          );
           return resetAlert(client, principal, requestId, weekStarts, {
             id,
             team: null,

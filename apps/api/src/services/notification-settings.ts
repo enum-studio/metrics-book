@@ -1,3 +1,8 @@
+import {
+  hiddenFromAssistant,
+  isAssistant,
+  type AssistantAlertDeps,
+} from "./assistant-alerts.js";
 import type { CatalogService } from "./catalog.js";
 import { channelState, channelStates } from "./channel-states.js";
 import { alertWithholding } from "./team-alert-visibility.js";
@@ -151,6 +156,8 @@ export function createNotificationSettings(
     authorizer: Authorizer;
     /** The project's apps, whose work a person routes too. */
     apps?: readonly ProjectApp[];
+    /** Says whether an assistant may see a metric's value. */
+    queries?: AssistantAlertDeps["queries"];
   },
 ) {
   async function access(
@@ -287,10 +294,19 @@ export function createNotificationSettings(
           withheld,
         });
       }
+      // Left out whole for an assistant, a withheld team rule too.
+      if (!isAssistant(authorizer, principal)) return visible;
+      const kept = await hiddenFromAssistant(
+        { pool, ...visibility },
+        principal,
+        visible.map((rule) => rule.metric),
+      );
+      return visible.filter(
+        ({ metric }) => metric !== null && !kept.has(metric),
+      );
     } catch (cause) {
       throw unavailable(cause);
     }
-    return visible;
   }
   const listed = async (principal: Principal): Promise<Listed> => {
     const [rules, opened] = await Promise.all([

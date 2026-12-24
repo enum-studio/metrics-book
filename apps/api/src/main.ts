@@ -881,6 +881,7 @@ const notifications = createNotifications(limiterPool, {
   audit,
   questionsVisibleTo: questions.visibleTo,
   ui,
+  assistant: { pool: limiterPool, queries },
 });
 const myMetrics = createMyMetrics({
   pool: limiterPool,
@@ -989,6 +990,7 @@ const teamAlerts = createTeamAlerts({
   gitSha: config.gitSha,
   datasets: catalog,
   authorizer,
+  queries,
 });
 const personalAlerts = createPersonalAlerts({
   weekStarts: queries.weekStarts,
@@ -1000,6 +1002,7 @@ const personalAlerts = createPersonalAlerts({
   authorizer,
   limiter,
   available: enabledNotifications,
+  queries,
 });
 // One set of the provider's public keys: sign-in's and the app reads'.
 const signingKeys = publishedKeys(auth);
@@ -1189,6 +1192,7 @@ const app = createApp({
       catalog: catalogService,
       authorizer,
       apps: servedApps(pages),
+      queries,
     },
   ),
   preferences: createPreferences({

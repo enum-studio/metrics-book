@@ -44,10 +44,25 @@ export type AccessResource = {
   policyVersion?: string;
   attr: Record<string, AttributeValue>;
   /**
-   * What an action does, where its attributes do not say. Only the question about an
-   * assistant carries it (assistant-ceiling.ts): it is never sent with the thing itself.
+   * What the question is for, where its attributes do not say. Only the question about
+   * an assistant carries it (assistant-ceiling.ts): it is never sent with the thing
+   * itself.
    */
-  does?: string;
+  asking?: Asking;
+};
+
+/** What a write or a run does, as a rule on assistants reads it. */
+export type Does = "create" | "read" | "update" | "delete";
+
+/**
+ * Why a question is put. A question put because of an action names it, whatever
+ * resource it is about: its run, its submit, an app permission behind its operation,
+ * or the record type its write is for.
+ */
+export type Asking = {
+  action?: { name: string; app: string };
+  /** "" only on a look, where nothing is about to be written. */
+  does: Does | "";
 };
 
 /**
@@ -86,6 +101,8 @@ export class DuplicateResource extends Error {
 }
 
 export interface Authorizer {
+  /** Whether this caller is somebody's assistant, and asked about a second time. */
+  forAssistant?(principal: Principal): boolean;
   /**
    * Whether a shared policy file may read the clock, so that what Cerbos says of
    * an action without a policy of its own may be another answer a moment later.
@@ -195,7 +212,7 @@ type CerbosCheck = {
 };
 /** A resource as it leaves: a thing itself, or the ceiling of its question. */
 type SentResource =
-  | Omit<AccessResource, "does">
+  | Omit<AccessResource, "asking">
   | (CeilingQuestion["resource"] & { policyVersion?: undefined });
 type Sent = { resource: SentResource; actions: string[] };
 
@@ -221,7 +238,7 @@ export function cerbosPrincipal(
  */
 export function cerbosResource(
   resource: AccessResource,
-): Omit<AccessResource, "does"> {
+): Omit<AccessResource, "asking"> {
   return structuredClone({
     kind: resource.kind,
     id: resource.id,
@@ -652,6 +669,7 @@ export function createAuthorizer(
       ? unnamedCaller(principal.attr)
       : assistantOf(asked_by, directApps);
   const authorizer: Authorizer = {
+    forAssistant: (principal) => assistantOf(principal, directApps) !== null,
     sharedReadsMore: options.readsMore?.() === true,
     async hasAdminPermission(principal, actions) {
       if (!principal.roles.length) return false;

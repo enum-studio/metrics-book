@@ -19,9 +19,9 @@ export type CeilingQuestion = {
   action: Level;
 };
 
-/** What the action does, where its question says: `run` in the catalog, `submit` in attr. */
-const doesOf = ({ does, attr }: AccessResource): string =>
-  does ?? (typeof attr.does === "string" ? attr.does : "");
+/** What the action does, where its question says: `asking`, or else `submit` in attr. */
+const doesOf = ({ asking, attr }: AccessResource): string =>
+  asking?.does ?? (typeof attr.does === "string" ? attr.does : "");
 /** A permission of an app says itself whether it writes. */
 const writes = ({ attr }: AccessResource): Level =>
   attr.writes === false ? "look" : "ask";
@@ -100,17 +100,24 @@ export function ceilingQuestion(
   resource: AccessResource,
   action: string,
 ): CeilingQuestion {
-  const { kind, id, attr } = resource;
+  const { kind, id, attr, asking } = resource;
+  const forAction = asking?.action;
+  // As the project writes it: a page's id is `page:<path>`.
+  const name = id.startsWith(`${kind}:`) ? id.slice(kind.length + 1) : id;
+  // Two actions may ask one app permission, or write one record type.
+  const other =
+    forAction === undefined || (kind === "action" && forAction.name === name)
+      ? ""
+      : `:for:${forAction.name}`;
   return {
     resource: {
       kind: "assistant",
       // Neither a kind nor an action has a colon, so no two questions share an id.
-      id: `${kind}:${id}:${action}`,
+      id: `${kind}:${id}:${action}${other}`,
       attr: {
-        kind,
-        // As the project writes it: a page's id is `page:<path>`.
-        name: id.startsWith(`${kind}:`) ? id.slice(kind.length + 1) : id,
-        app: typeof attr.app === "string" ? attr.app : "",
+        kind: forAction === undefined ? kind : "action",
+        name: forAction?.name ?? name,
+        app: forAction?.app ?? (typeof attr.app === "string" ? attr.app : ""),
         does: doesOf(resource),
         tags: tagsOf(resource),
         // Nothing declares one yet (step M2 of the spec).

@@ -41,24 +41,38 @@ export async function mayRunEach(
 ): Promise<boolean[]> {
   // Two operations may ask for one permission, and Cerbos takes each id once. The
   // project's own actions are asked apart, since an app's are asked something else.
-  const asked = new Map<
-    ReturnType<typeof runsOf>,
-    Map<string, AccessResource>
-  >();
+  // An assistant is asked about each action by name, so where two share a
+  // permission the second goes in a batch of its own.
+  const byName = authorizer.forAssistant?.(principal) === true;
+  const batches: {
+    runs: ReturnType<typeof runsOf>;
+    same: Map<string, AccessResource>;
+  }[] = [];
   const wanted = actions.map((action) => {
     if (onlyForPeople(principal, action)) return undefined;
     const runs = runsOf(action);
-    const same = asked.get(runs) ?? new Map<string, AccessResource>();
-    asked.set(runs, same);
     return runResources(action, principal).map((resource) => {
       const key = `${resource.kind}\0${resource.id}`;
-      same.set(key, resource);
-      return { same, key };
+      let batch = batches.find((each) => {
+        const held = each.same.get(key);
+        return (
+          each.runs === runs &&
+          (!byName ||
+            held === undefined ||
+            held.asking?.action?.name === resource.asking?.action?.name)
+        );
+      });
+      if (batch === undefined) {
+        batch = { runs, same: new Map() };
+        batches.push(batch);
+      }
+      batch.same.set(key, resource);
+      return { same: batch.same, key };
     });
   });
   const allowed = new Map(
     await Promise.all(
-      [...asked].map(async ([runs, same]) => {
+      batches.map(async ({ runs, same }) => {
         const decisions = await authorizeInChunks(authorizer, principal, runs, [
           ...same.values(),
         ]);

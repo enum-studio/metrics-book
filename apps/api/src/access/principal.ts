@@ -139,6 +139,12 @@ export type Principal = {
   /** Internal alert preview context; credentials never populate it. */
   alert_test?: { actor: Principal; request_id: string };
   connection?: Connection;
+  /**
+   * Set where the api builds a question about somebody who is not calling, such as
+   * whom to tell or what a role gives. Without it, a person without a connection is
+   * taken for their assistant (access/action-question.ts). Credentials never set it.
+   */
+  nobody_calls?: true;
   impersonation?: {
     id: string;
     actor_person_id: string;

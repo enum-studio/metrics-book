@@ -1,3 +1,9 @@
+import {
+  hiddenFromAssistant,
+  isAssistant,
+  type AssistantAlertDeps,
+} from "./assistant-alerts.js";
+import { maskedAlertFields } from "./alert-field-access.js";
 import { teamAlertRows } from "./team-alert-rows.js";
 import type pg from "pg";
 import { z } from "zod";
@@ -344,9 +350,77 @@ export function createNotifications(
       principal: Principal,
       ids: readonly string[],
     ) => Promise<ReadonlySet<string>>;
+    /**
+     * What says whether an assistant may see a metric's value and an alert's
+     * filtered fields. Without it an assistant is told of no alert.
+     */
+    assistant?: {
+      pool: Parameters<typeof maskedAlertFields>[0]["pool"];
+      queries: AssistantAlertDeps["queries"];
+    };
   },
 ) {
   const { ui } = deps;
+  /**
+   * Which alert notices are left out whole for this assistant, so that neither
+   * the list nor a count tells of one: by metric, by rule, where it filters on a
+   * field withheld from them, and by a tag the notice showed in the clear.
+   * Nothing for a person.
+   */
+  async function keptFrom(principal: Principal) {
+    const nothing = { metrics: [], rules: [], tags: [], all: false };
+    if (!isAssistant(deps.authorizer, principal)) return nothing;
+    const { assistant } = deps;
+    if (assistant === undefined) return { ...nothing, all: true };
+    const { rows: told } = await pool.query<{
+      metric: string | null;
+      unmasked_tags: string[];
+    }>(
+      "select distinct metric,unmasked_tags from notification where recipient_user_id=$1 and inbox_visible and kind in ('alert','delivery')",
+      [principal.id],
+    );
+    const metrics = await hiddenFromAssistant(
+      {
+        pool,
+        authorizer: deps.authorizer,
+        datasets: deps.datasets,
+        queries: assistant.queries,
+      },
+      principal,
+      told.map(({ metric }) => metric),
+    );
+    const tags = await maskedNow(deps.authorizer, principal, told);
+    const { rows: filtered } = await pool.query<{
+      name: string;
+      filters: { field: string }[];
+    }>(
+      `select 'personal_'||replace(id::text,'-','') as name,filters from personal_alert_rule where user_id=$1 and jsonb_array_length(coalesce(filters,'[]'::jsonb))>0
+       union all select 'team_'||replace(id::text,'-',''),filters from team_alert_rule where jsonb_array_length(coalesce(filters,'[]'::jsonb))>0`,
+      [principal.id],
+    );
+    const masked = await maskedAlertFields(
+      { pool: assistant.pool, authorizer: deps.authorizer },
+      principal,
+      filtered.flatMap(({ filters }) => filters.map(({ field }) => field)),
+    );
+    return {
+      metrics: [...metrics],
+      rules: filtered
+        .filter(({ filters }) => filters.some((f) => masked.has(f.field)))
+        .map(({ name }) => name),
+      tags: [...tags],
+      all: false,
+    };
+  }
+  /** The condition on `notification` for `keptFrom`, whose values start at $`at`. */
+  const notKept = (at: number) =>
+    ` and not coalesce(metric=any($${String(at)}::text[]),false) and not coalesce(rule=any($${String(at + 1)}::text[]),false) and not coalesce(unmasked_tags && $${String(at + 2)}::text[],false) and not ($${String(at + 3)}::boolean and kind in ('alert','delivery'))`;
+  const keptValues = (kept: Awaited<ReturnType<typeof keptFrom>>) => [
+    kept.metrics,
+    kept.rules,
+    kept.tags,
+    kept.all,
+  ];
   return {
     async list(
       principal: Principal,
@@ -365,6 +439,7 @@ export function createNotifications(
         principal,
         principal.id,
         async () => {
+          const kept = keptValues(await keptFrom(principal));
           const { rows: listed } = await pool.query<{
             [key: string]: unknown;
             kind: "alert" | "question" | "delivery" | "access";
@@ -398,6 +473,7 @@ export function createNotifications(
               and ($7::text is null or rule=$7)
               and ($8::date is null or period=$8)
               and ($3::uuid is null or (created_at,id)<(select created_at,id from notification where id=$3 and recipient_user_id=$1 and inbox_visible and ($6::boolean or personal_rule_id is null)))
+              ${notKept(10)}
               order by created_at desc,id desc limit 51`,
             [
               principal.id,
@@ -409,6 +485,7 @@ export function createNotifications(
               of.rule ?? null,
               of.period ?? null,
               principal.roles.includes("admin"),
+              ...kept,
             ],
           );
           const rows = listed.filter((row) => row.kind === "alert");
@@ -520,12 +597,13 @@ export function createNotifications(
                 follow_up_type: null,
               });
           const count = await pool.query<{ count: number }>(
-            "select count(*)::int as count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::text[] is null or metric=any($2::text[])) and ($3::boolean or personal_rule_id is null) and ($4::boolean or kind<>'delivery')",
+            `select count(*)::int as count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::text[] is null or metric=any($2::text[])) and ($3::boolean or personal_rule_id is null) and ($4::boolean or kind<>'delivery')${notKept(5)}`,
             [
               principal.id,
               metrics ?? null,
               !principal.impersonation,
               principal.roles.includes("admin"),
+              ...kept,
             ],
           );
           const page = rows.filter((row) => listed.indexOf(row) < 50);
@@ -769,11 +847,12 @@ export function createNotifications(
         principal.id,
         async () => {
           const { rows } = await pool.query<{ unread_count: number }>(
-            "select count(*)::int as unread_count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::boolean or personal_rule_id is null) and ($3::boolean or kind<>'delivery')",
+            `select count(*)::int as unread_count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::boolean or personal_rule_id is null) and ($3::boolean or kind<>'delivery')${notKept(4)}`,
             [
               principal.id,
               !principal.impersonation,
               principal.roles.includes("admin"),
+              ...keptValues(await keptFrom(principal)),
             ],
           );
           if (!rows[0]) throw new Error("Missing inbox count");
@@ -1020,6 +1099,7 @@ export function createAlertChecks(deps: {
           ? { alert_test: { actor: preview, request_id: check } }
           : {}),
         client_id: check,
+        nobody_calls: true,
       };
       try {
         let allowed = false;

@@ -295,6 +295,7 @@ async function impersonateAnswers(
         ...grant,
         via: "browser",
         client_id: null,
+        nobody_calls: true,
       });
   });
   const answers = new Map<string, Impersonate>();

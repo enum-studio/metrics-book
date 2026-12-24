@@ -15,7 +15,11 @@ import type {
   Authorizer,
   Question,
 } from "./authorize.js";
-import type { CatalogAction, CatalogRecordType } from "./page-catalog.js";
+import {
+  askingOf,
+  type CatalogAction,
+  type CatalogRecordType,
+} from "./page-catalog.js";
 import { assignedTexts, type Principal } from "./principal.js";
 
 /**
@@ -80,6 +84,11 @@ export type Press = {
   written?: CatalogRecordType;
   /** A send that waits. Its values were held to their limits when it was queued. */
   again?: true;
+  /**
+   * What this press writes to a record, which only its request says. A look at
+   * whether the button is there leaves it out.
+   */
+  does?: "create" | "update" | "delete";
 };
 
 type Row = Readonly<Record<string, AttributeValue>>;
@@ -152,7 +161,7 @@ async function decided<T>(
 
 /** May this person use the action at all, and query what it is about? */
 export async function mayRun(
-  { principal, action }: Pick<Press, "principal" | "action">,
+  { principal, action, does }: Pick<Press, "principal" | "action" | "does">,
   { datasets }: Pick<Sources<Asked>, "datasets">,
   authorizer: Authorizer,
 ) {
@@ -162,7 +171,7 @@ export async function mayRun(
   const aboutNothing =
     !("records" in action.target) && action.entity === undefined;
   const about = aboutNothing ? [] : await decided("datasets", datasets);
-  const runs = runResources(action, principal);
+  const runs = runResources(action, principal, does);
   const asked: AccessResource[] = [
     ...runs,
     ...about.flatMap(({ name, attr }) =>
@@ -326,7 +335,7 @@ export async function admit<Typed extends Asked, Stop = never>(
  * nothing can be there already: a budget's period may hold a record, and the
  * write then replaces its value.
  */
-function doesToRecord(
+export function doesToRecord(
   type: CatalogRecordType | undefined,
   { hide, record_id }: Asked,
 ): "create" | "update" | "delete" {
@@ -361,7 +370,17 @@ export async function questionOf(
     row,
     totals,
   );
-  return { ...question, asked_by: principal };
+  return {
+    ...question,
+    resource: {
+      ...question.resource,
+      asking: askingOf(
+        action,
+        "records" in action.target ? doesToRecord(type, typed) : undefined,
+      ),
+    },
+    asked_by: principal,
+  };
 }
 
 /**

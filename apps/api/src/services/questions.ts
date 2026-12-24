@@ -802,8 +802,8 @@ export function createQuestions(deps: {
               roles: parsed.data.roles,
               attributes: parsed.data.attributes,
               via: "api",
-              // Nobody is calling: a client here would make it their assistant's.
               client_id: null,
+              nobody_calls: true,
             });
             return allowed ? id : null;
           }),
