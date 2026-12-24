@@ -1,5 +1,5 @@
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { tileQuery, trendQuery, noticeQuery } from "../data";
 import { alertsQuery } from "../alerts/data";
 import { customDataQuery } from "./data";
@@ -144,6 +144,7 @@ it.each(["/report-frame", "/report-preview-frame"] as const)(
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
+    const client = new QueryClient();
     const data: unknown[] = [];
     const datasets = {};
     const actions: string[] = [];
@@ -160,9 +161,11 @@ it.each(["/report-frame", "/report-preview-frame"] as const)(
     );
     act(() => {
       root.render(
-        <PreviewFrame.Provider value={path}>
-          {render("light")}
-        </PreviewFrame.Provider>,
+        <QueryClientProvider client={client}>
+          <PreviewFrame.Provider value={path}>
+            {render("light")}
+          </PreviewFrame.Provider>
+        </QueryClientProvider>,
       );
     });
     const frame = container.querySelector("iframe");
@@ -194,9 +197,11 @@ it.each(["/report-frame", "/report-preview-frame"] as const)(
     );
     act(() => {
       root.render(
-        <PreviewFrame.Provider value={path}>
-          {render("dark")}
-        </PreviewFrame.Provider>,
+        <QueryClientProvider client={client}>
+          <PreviewFrame.Provider value={path}>
+            {render("dark")}
+          </PreviewFrame.Provider>
+        </QueryClientProvider>,
       );
     });
     expect(frame.contentDocument?.documentElement.style.colorScheme).toBe(
@@ -356,15 +361,17 @@ it.each([
   const root = createRoot(container);
   act(() => {
     root.render(
-      <CustomFrame
-        {...props}
-        inputs={inputs}
-        script=""
-        data={[]}
-        datasets={{}}
-        actions={[]}
-        brand={DEFAULT_NUMBER_BRAND}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <CustomFrame
+          {...props}
+          inputs={inputs}
+          script=""
+          data={[]}
+          datasets={{}}
+          actions={[]}
+          brand={DEFAULT_NUMBER_BRAND}
+        />
+      </QueryClientProvider>,
     );
   });
   expect(container.querySelector("iframe")?.style.height).toBe(height);
