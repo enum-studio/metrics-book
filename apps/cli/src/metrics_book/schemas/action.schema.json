@@ -59,7 +59,9 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-          "type": { "enum": ["text", "number", "date", "bool", "choice"] },
+          "type": {
+            "enum": ["text", "number", "date", "bool", "choice", "row"]
+          },
           "required": { "type": "boolean", "default": false },
           "max": { "type": "number" },
           "min": { "type": "number" },
@@ -68,6 +70,43 @@
             "minItems": 1,
             "uniqueItems": true,
             "items": { "type": "string", "minLength": 1 }
+          },
+          "options_from": {
+            "description": "On a choice, in place of options: an action of this project with does: read whose table gives the choices. value and label name its columns.",
+            "oneOf": [
+              { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                  },
+                  "label": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                  }
+                },
+                "required": ["action"]
+              }
+            ]
+          },
+          "of": {
+            "description": "On a row field, the key dimension of a model, as model.dimension: the one with primary_key.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+            "patternErrorMessage": "of names a dimension as model.dimension, like dim_warehouses.warehouse_id"
+          },
+          "label": {
+            "description": "On a row field, the dimension of the same model that names a row.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+            "patternErrorMessage": "label names a dimension as model.dimension, like dim_warehouses.name"
           },
           "within": {
             "description": "The assigned value, such as markets, that must hold what is typed. A person who has none can type nothing.",
@@ -134,7 +173,37 @@
           },
           {
             "if": { "properties": { "type": { "const": "choice" } } },
-            "then": { "required": ["options"] }
+            "then": {
+              "if": { "required": ["options_from"] },
+              "then": {
+                "not": { "required": ["options"] },
+                "errorMessage": "a choice takes options or options_from, not both",
+                "suggestion": "Remove options, or remove options_from."
+              },
+              "else": { "required": ["options"] }
+            }
+          },
+          {
+            "if": { "required": ["options_from"] },
+            "then": {
+              "errorMessage": "options_from belongs to a field of type choice",
+              "suggestion": "Use type: choice, or remove options_from.",
+              "properties": { "type": { "const": "choice" } }
+            }
+          },
+          {
+            "if": { "properties": { "type": { "const": "row" } } },
+            "then": { "required": ["of"] }
+          },
+          {
+            "if": {
+              "anyOf": [{ "required": ["of"] }, { "required": ["label"] }]
+            },
+            "then": {
+              "errorMessage": "of and label belong to a field of type row",
+              "suggestion": "Use type: row, or remove of and label.",
+              "properties": { "type": { "const": "row" } }
+            }
           }
         ]
       }

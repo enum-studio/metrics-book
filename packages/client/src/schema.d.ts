@@ -4686,6 +4686,8 @@ export interface components {
         | "actions.row_held"
         | "actions.row_too_large"
         | "actions.row_unconfirmed"
+        | "actions.row_unknown"
+        | "actions.choice_not_fetched"
         | "actions.row_unsendable"
         | "actions.unconfirmed"
         | "sync.unavailable"
@@ -27966,14 +27968,29 @@ export interface operations {
               done?: string;
               entity?: string;
               fields: {
+                datasets?: string[];
+                label?: string;
                 max?: number;
                 min?: number;
                 name: string;
+                of?: string;
                 options?: string[];
+                options_from?: {
+                  action: string;
+                  label: string;
+                  value: string;
+                };
                 required?: boolean;
                 scale?: number;
                 /** @enum {string} */
-                type: "text" | "number" | "date" | "bool" | "choice" | "person";
+                type:
+                  | "text"
+                  | "number"
+                  | "date"
+                  | "bool"
+                  | "choice"
+                  | "person"
+                  | "row";
                 unit?:
                   | string
                   | {

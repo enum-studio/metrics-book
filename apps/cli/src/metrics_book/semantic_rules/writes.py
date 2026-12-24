@@ -90,6 +90,7 @@ from metrics_book.semantic_rules.from_row import (
     listed_by_apps,
     tagged_rule,
 )
+from metrics_book.semantic_rules.pages import datasets_holding
 from metrics_book.semantic_rules.row_fill import names_of
 from metrics_book.semantic_rules.rules import UNITS, Problem
 from metrics_book.semantic_rules.terms import Document, read_document
@@ -1015,6 +1016,122 @@ def check_writes(
             "it only reads, say does: read in the action.",
         )
 
+    def check_row(d: WriteDefinition, field: dict[str, Any]) -> None:
+        """`of` is the key of a model that a dataset holds, `label` names its rows."""
+        at = f"fields.{field['name']}"
+        key = field["of"]
+        keys = {name for name, each in dimensions.items() if each.primary_key}
+        if key not in keys or not datasets_holding(blocks, key):
+            refuse(
+                d,
+                "row_of_invalid",
+                f"{at}.of",
+                key,
+                "of names the primary_key dimension of a model that a dataset holds",
+                nearest(key, keys - {key}, "Declare primary_key: true on the key."),
+            )
+            return
+        if (label := field.get("label")) is None:
+            return
+        model = key.split(".")[0]
+        own = {name for name in dimensions if name.split(".")[0] == model}
+        if label not in own:
+            refuse(
+                d,
+                "row_of_invalid",
+                f"{at}.label",
+                label,
+                f"label names a dimension of {model}, the model of of",
+                nearest(label, own - {key}, "Leave label out."),
+            )
+
+    def check_options_from(d: WriteDefinition, field: dict[str, Any]) -> None:
+        """A read the api can run when the form opens, with one table of choices."""
+        at = f"fields.{field['name']}.options_from"
+        given = field["options_from"]
+        wanted = {"action": given} if isinstance(given, str) else given
+        name = wanted["action"]
+
+        def no(rule: str, suggestion: str, value: str = name) -> None:
+            refuse(d, "options_from_invalid", at, value, rule, suggestion)
+
+        reads = {
+            each.name: each.document
+            for each in definitions["actions"].values()
+            if each.document.get("does") == "read" and each.name != d.name
+        }
+        if name not in reads:
+            no(
+                "options_from names another action of this project with does: read",
+                nearest(name, reads, "Declare an action with does: read first."),
+            )
+            return
+        read = reads[name]
+        doc = d.document
+        if "records" in doc["target"] or for_everyone(doc):
+            no(
+                "options_from belongs to an action on a connection or an app, run "
+                "by named roles",
+                "Write the choices under options.",
+            )
+        elif read.get("entity") not in (None, doc.get("entity")):
+            no(
+                "The read starts from nothing or from the entity of this action",
+                "Give both actions the same entity, or remove it from the read.",
+            )
+        elif any(each.get("required") for each in read["fields"]):
+            no(
+                f"The read runs when the form opens, so {name} has no required field",
+                "Remove required: true from its fields.",
+            )
+        elif "from_row" in read:
+            no(
+                f"The read runs before anybody confirms a row, so {name} has no "
+                "from_row",
+                "Remove from_row from the read.",
+            )
+        elif any("options_from" in each for each in read["fields"]):
+            no(
+                f"{name} takes options_from itself, and a chain is not followed",
+                "Write the read's choices under options.",
+            )
+        else:
+            tables = [
+                each for each in read.get("result", ()) if each["type"] == "table"
+            ]
+            if len(tables) != 1:
+                no(
+                    f"{name} gives back one result of type table, the choices",
+                    "Declare one result with type: table.",
+                )
+                return
+            columns = [each["name"] for each in tables[0]["columns"]]
+            for part in ("value", "label"):
+                column = wanted.get(part)
+                if column is not None and column not in columns:
+                    no(
+                        f"{part} names a column of the table of {name}",
+                        nearest(column, columns, "Declare the column."),
+                        column,
+                    )
+
+    def check_picks(d: WriteDefinition) -> None:
+        for field in d.document["fields"]:
+            if field["type"] == "row":
+                check_row(d, field)
+                if for_everyone(d.document):
+                    refuse(
+                        d,
+                        "row_of_invalid",
+                        f"fields.{field['name']}.of",
+                        field["of"],
+                        "A row is picked by a person with named roles, never under "
+                        "roles: everyone",
+                        "Use type: text, or name the roles.",
+                    )
+            elif "options_from" in field:
+                check_options_from(d, field)
+
     def check_reserved(d: WriteDefinition) -> None:
         if any(field["name"] == "entity_key" for field in d.document["fields"]):
             refuse(
@@ -1911,6 +2028,7 @@ def check_writes(
                 f"Remove owners from actions/{d.name}.yml and list its roles.",
             )
         check_everyone(d)
+        check_picks(d)
         check_decide_on(d)
         check_from_row(d)
         if "app" in target:

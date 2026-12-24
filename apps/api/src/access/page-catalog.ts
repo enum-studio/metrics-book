@@ -1354,6 +1354,24 @@ export const declaredAction = action.extend({
     .optional(),
   fields: z.array(
     field.extend({
+      /** A `row` is the key of a model's row, picked from those the person may see. */
+      type: z.enum([
+        "text",
+        "number",
+        "date",
+        "bool",
+        "choice",
+        "person",
+        "row",
+      ]),
+      /** On a row field: the key dimension, the one that names a row, and where both stand. */
+      of: rowColumn.optional(),
+      label: rowColumn.optional(),
+      datasets: z.array(name).optional(),
+      /** On a choice: the read action whose table gives the choices, and its columns. */
+      options_from: z
+        .strictObject({ action: name, value: snakeName, label: snakeName })
+        .optional(),
       /** The assigned value that must hold what is typed. */
       within: snakeName.optional(),
       /**

@@ -58,6 +58,20 @@ export function checkFields(
       );
 }
 
+/**
+ * The declaration Postgres holds a send's values to (declared_fields_problem). It
+ * knows the shape of a value: a picked row is its key, and a choice from a read is
+ * the text. Which key or text may be sent is the api's check at the press.
+ */
+export const declaredForDatabase = (fields: CatalogAction["fields"]) =>
+  fields.map((field) =>
+    field.type === "row"
+      ? { ...field, type: "text" as const, max: 1024 }
+      : field.options_from === undefined
+        ? field
+        : { ...field, type: "text" as const, max: 200 },
+  );
+
 /** A decimal as whole digits and the number of them after the point. */
 function scaled(text: string) {
   const [mantissa = "", exponent = "0"] = text.split("e");

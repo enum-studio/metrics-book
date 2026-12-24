@@ -5894,6 +5894,8 @@
               "actions.row_held",
               "actions.row_too_large",
               "actions.row_unconfirmed",
+              "actions.row_unknown",
+              "actions.choice_not_fetched",
               "actions.row_unsendable",
               "actions.unconfirmed",
               "sync.unavailable",
@@ -52860,6 +52862,17 @@
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "datasets": {
+                                  "items": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "label": {
+                                  "pattern": "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$",
+                                  "type": "string"
+                                },
                                 "max": {
                                   "type": "number"
                                 },
@@ -52870,12 +52883,35 @@
                                   "minLength": 1,
                                   "type": "string"
                                 },
+                                "of": {
+                                  "pattern": "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$",
+                                  "type": "string"
+                                },
                                 "options": {
                                   "items": {
                                     "minLength": 1,
                                     "type": "string"
                                   },
                                   "type": "array"
+                                },
+                                "options_from": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "action": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["action", "value", "label"],
+                                  "type": "object"
                                 },
                                 "required": {
                                   "type": "boolean"
@@ -52892,7 +52928,8 @@
                                     "date",
                                     "bool",
                                     "choice",
-                                    "person"
+                                    "person",
+                                    "row"
                                   ],
                                   "type": "string"
                                 },

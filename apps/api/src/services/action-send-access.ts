@@ -116,6 +116,18 @@ export function createSendAccess({
       if (attr === null) return CHANGED;
       resources.push({ kind: "dataset", id: dataset, attr });
     }
+    // A picked row's datasets are asked too, though the send's scope holds only its own row's.
+    for (const { of } of action.fields) {
+      if (of === undefined) continue;
+      for (const dataset of await recordDatasets(pool, {
+        name: action.name,
+        entity: of,
+      })) {
+        const attr = await catalog.attributes(dataset);
+        if (attr === null) return CHANGED;
+        resources.push({ kind: "dataset", id: dataset, attr });
+      }
+    }
     const allowed = await authorizer.authorize(
       principal,
       { ...runsOf(action), dataset: ["query"] },

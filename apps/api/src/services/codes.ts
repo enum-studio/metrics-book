@@ -273,6 +273,8 @@ export const SERVICE_CODES = [
   "actions.row_held",
   "actions.row_too_large",
   "actions.row_unconfirmed",
+  "actions.row_unknown",
+  "actions.choice_not_fetched",
   "actions.row_unsendable",
   "actions.unconfirmed",
   "sync.unavailable",

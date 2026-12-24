@@ -18,9 +18,6 @@ _KEYS: dict[tuple[str, tuple[str, ...]], str] = {
     "its own, target: {records: <type>}, and give back what to keep in result.",
     ("action", ("rows",)): "Leave rows out. Each press is one row: press, or run "
     "mb actions run, once for each.",
-    ("action", ("fields", "*", "options_from")): "Write the choices under options "
-    "with type: choice, or use type: text. An action with does: read shows the "
-    "service's own list.",
     ("connection", ("check",)): "Leave check out. mb connections test <name> shows "
     "the request with no secret, and an action with does: read tries the real one.",
     ("connection", ("limits",)): "Write limits in the action's file.",
@@ -48,8 +45,6 @@ _OTHERWISE: dict[tuple[str, tuple[str, ...]], tuple[str, str]] = {
 _VALUES: dict[tuple[str, tuple[str, ...], str], str] = {
     ("action", ("fields", "*", "type"), "list"): "Use type: choice for one choice "
     "each press, or type: text that the handler splits.",
-    ("action", ("fields", "*", "type"), "row"): "Use type: text for the row's key, "
-    "or start the action from the row with entity: <model>.<dimension>.",
     ("action", ("result", "*", "type"), "file"): "Give the file's address back as "
     "type: url, on the connection's origin.",
 }

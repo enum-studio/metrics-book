@@ -61,7 +61,7 @@ from metrics_book.project.styles import STYLE_CODES
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import UI_CODES, default_ui
-from metrics_book.project.writes import load_writes
+from metrics_book.project.writes import WriteDefinition, load_writes
 from metrics_book.quality.templates import Documentation
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
 from metrics_book.semantic_rules.from_row import build_refusals
@@ -194,6 +194,42 @@ def list_classes(sections: Sequence[dict[str, Any]]) -> None:
         for holder in (section, *blocks):
             if "class" in holder:
                 holder["class"] = classes(holder["class"])
+
+
+def compiled_picks(
+    fields: list[dict[str, Any]],
+    writes: Sequence[WriteDefinition],
+    blocks: Sequence[AmlBlock],
+) -> list[dict[str, Any]]:
+    """A row field with the datasets its rows are searched and checked in, and
+    options_from with the columns it reads, so the api and the form guess neither."""
+    found = []
+    for declared in fields:
+        field = declared
+        if field["type"] == "row":
+            field = {**field, "datasets": sorted(datasets_holding(blocks, field["of"]))}
+        elif "options_from" in field:
+            given = field["options_from"]
+            wanted = {"action": given} if isinstance(given, str) else given
+            [read] = [
+                each.document
+                for each in writes
+                if each.folder == "actions" and each.name == wanted["action"]
+            ]
+            [table] = [each for each in read["result"] if each["type"] == "table"]
+            columns = [each["name"] for each in table["columns"]]
+            value = wanted.get("value", columns[0])
+            second = columns[1] if len(columns) > 1 else value
+            field = {
+                **field,
+                "options_from": {
+                    "action": wanted["action"],
+                    "value": value,
+                    "label": wanted.get("label", second),
+                },
+            }
+        found.append(field)
+    return found
 
 
 def page_catalog_json(project_root: Path) -> str:
@@ -908,6 +944,7 @@ def page_catalog_json(project_root: Path) -> str:
         else:
             compiled = {"name": definition.name, **resolve(document)}
         if definition.folder == "actions":
+            compiled["fields"] = compiled_picks(compiled["fields"], writes, blocks)
             # Written only where it is not an update: absent means what it did
             # before actions had kinds.
             compiled.pop("does", None)

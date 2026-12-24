@@ -18,7 +18,11 @@ import {
   Undecided,
 } from "../access/action-decide.js";
 import { unitsOf } from "../access/action-question.js";
-import type { AttributeValue, Authorizer } from "../access/authorize.js";
+import type {
+  AccessResource,
+  AttributeValue,
+  Authorizer,
+} from "../access/authorize.js";
 import type {
   CatalogAction,
   CatalogRecordType,
@@ -122,7 +126,9 @@ export const needsRelease = (
   action: Pick<CatalogAction, "policy" | "fields">,
 ): boolean =>
   action.policy !== undefined ||
-  action.fields.some((field) => field.within !== undefined);
+  action.fields.some(
+    (field) => field.within !== undefined || field.type === "row",
+  );
 
 /**
  * What a press is decided with, from Postgres, the semantic layer and Cerbos. The
@@ -277,6 +283,94 @@ export function createActionDecision({
         found.push({ name, attr: await catalog.attributes(name) });
       return found;
     };
+
+  /** The datasets the rows of a `row` field are read in, as the catalog stands now. */
+  const rowDatasets = (action: CatalogAction, of: string) =>
+    recordDatasets(pool, { name: action.name, entity: of });
+
+  /** May they query every dataset a row is picked from? */
+  async function mayPick(
+    principal: Principal,
+    action: CatalogAction,
+  ): Promise<boolean> {
+    for (const field of action.fields) {
+      if (field.of === undefined) continue;
+      const resources: AccessResource[] = [];
+      for (const name of await rowDatasets(action, field.of)) {
+        const attr = await catalog.attributes(name);
+        if (attr === null) return false;
+        resources.push({ kind: "dataset", id: name, attr });
+      }
+      if (resources.length === 0) return false;
+      const allowed = await authorizer.authorize(
+        principal,
+        { dataset: ["query"] },
+        resources,
+      );
+      if (allowed.length !== resources.length || !allowed.every(Boolean))
+        return false;
+    }
+    return true;
+  }
+
+  /**
+   * The refusal of a picked row that is not there for this person, or null. It is
+   * read as them, through the query service, so their row rules and masks hold. A
+   * row that is missing, one they may not see and a masked key answer in the same
+   * words, and no refusal holds the key.
+   */
+  async function unpicked(
+    { principal, requestId, action }: Request,
+    fields: Readonly<Record<string, unknown>>,
+  ): Promise<ServiceError | null> {
+    for (const field of action.fields) {
+      const value = fields[field.name];
+      if (field.of === undefined || value === undefined || value === null)
+        continue;
+      const { of } = field;
+      let seen =
+        typeof value === "string" && value !== "" && value.length <= 1024;
+      if (seen)
+        try {
+          if (queries === undefined)
+            throw new Error("Row lookup is unavailable");
+          const datasets = await rowDatasets(action, of);
+          seen = datasets.length > 0;
+          for (const dataset of datasets) {
+            const key = value as string;
+            const row = await readForKey(pool, of, key, () =>
+              readActionRow(
+                queries,
+                principal,
+                requestId,
+                dataset,
+                of,
+                key,
+                [],
+              ),
+            );
+            seen &&= row !== null;
+            if (!seen) break;
+          }
+        } catch (cause) {
+          if (!refuses(cause)) throw new Undecided("row", cause);
+          seen = false;
+        }
+      if (!seen)
+        return new ServiceError(
+          403,
+          "actions.row_unknown",
+          `${field.name}: there is no such row for you to pick.`,
+          undefined,
+          {
+            field: field.name,
+            rule: `the key of a row of ${of} that you may see`,
+            suggestion: "Pick a row from the list the form searches.",
+          },
+        );
+    }
+    return null;
+  }
 
   /**
    * The refusal of a key that may not leave for an app, or null. An operation with an
@@ -537,7 +631,14 @@ export function createActionDecision({
 
     /** May this person use the action at all, and query what it is about? */
     mayRun: (press: Press, target: Target) =>
-      mayRun(press, { datasets: datasetsOf(press, target) }, authorizer),
+      mayRun(
+        press,
+        {
+          datasets: datasetsOf(press, target),
+          also: () => mayPick(press.principal, press.action),
+        },
+        authorizer,
+      ),
 
     /** Who, what they typed and which row, in that order. It counts nothing. */
     async admit<Typed extends Asked, Stop = never>(
@@ -555,6 +656,8 @@ export function createActionDecision({
         {
           ...body,
           datasets: datasetsOf(request, target),
+          also: () => mayPick(request.principal, request.action),
+          picked: (typed) => unpicked(request, typed.fields ?? {}),
           email: () => emailOf(request.principal),
           row: async (columns, typed, datasets) => {
             const found = await rowOf(request, datasets, typed, columns);

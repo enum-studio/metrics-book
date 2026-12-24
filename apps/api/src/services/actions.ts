@@ -37,6 +37,7 @@ import {
   startsFromRow,
   unfinished,
 } from "./action-decision.js";
+import { declaredForDatabase } from "./action-limits.js";
 import type { ActionLimits } from "./action-limits-shown.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { createActionStatus } from "./actions-status.js";
@@ -1760,7 +1761,7 @@ export function createActionService({
                   binding.digest,
                   sent.entity_key ?? null,
                   JSON.stringify(sent.fields),
-                  JSON.stringify(action.fields),
+                  JSON.stringify(declaredForDatabase(action.fields)),
                 ],
               )
             : client.query<{ id: string }>(
@@ -1779,7 +1780,7 @@ export function createActionService({
                   principal.sid ?? null,
                   requestId,
                   dataset ?? null,
-                  JSON.stringify(action.fields),
+                  JSON.stringify(declaredForDatabase(action.fields)),
                   binding.digest,
                   action.entity ?? null,
                   keyDimension,
