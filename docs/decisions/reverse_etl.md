@@ -398,7 +398,8 @@ sign-in they asked with: by signing out everywhere, a new password or a revoked
 `mb`. A service account's leaves only while the key it asked with is not
 revoked. The database checks that when the lane takes the send, so none of these
 needs to cancel anything. Every take asks it: the first, the one after a release
-(an action with a policy or a `within` field) and the one after each wait of a
+(an action with a policy, or a field of type `row` or with `within` or
+`options_from`) and the one after each wait of a
 handler. Continue asks it of the send it goes on from. Any change of an attribute
 counts, a higher number and a longer list too: what a person holds then is not
 what the send was decided with, and they can press again. This stops being right

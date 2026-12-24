@@ -25,6 +25,7 @@ import {
   authorizeEach,
   authorizeInChunks,
   visibleDatasets,
+  entitiesOf,
   mayRunEach,
 } from "./visibility.js";
 
@@ -204,13 +205,18 @@ export async function visibleLabelled(
       return answer;
     };
     if (actions.length > 0) {
-      const decisions = await mayRunEach(deps.authorizer, principal, actions);
-      for (const [index, action] of actions.entries())
-        if (
-          decisions[index] &&
-          // One about nothing the warehouse holds has no entity to see.
-          (action.entity === undefined || (await visibleEntity(action.entity)))
-        )
+      const decisions = await mayRunEach(
+        deps.authorizer,
+        principal,
+        actions,
+        pages.actions,
+      );
+      for (const [index, action] of actions.entries()) {
+        // One about nothing the warehouse holds has no entity to see.
+        let shown = decisions[index] === true;
+        for (const entity of shown ? entitiesOf(action) : [])
+          shown &&= await visibleEntity(entity);
+        if (shown)
           found.push({
             kind: "action",
             id: `action:${action.name}`,
@@ -219,6 +225,7 @@ export async function visibleLabelled(
             summary: null,
             labels: action.labels ?? [],
           });
+      }
     }
     if (types.length > 0) {
       const decisions = await authorizeInChunks(

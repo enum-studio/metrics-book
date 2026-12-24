@@ -358,15 +358,18 @@ def check_scope(
             name: action["fields"].get(name) for each in declared.scope for name in each
         },
     }
+    # A list holds several values, and a call is narrowed by any of them.
     held = {
-        name: str(value) for name, value in typed.items() if value not in (None, "")
+        name: {str(each) for each in (value if isinstance(value, list) else [value])}
+        for name, value in typed.items()
+        if value not in (None, "", [])
     }
-    if any(name in held and value != held[name] for name, value in pairs):
+    if any(name in held and value not in held[name] for name, value in pairs):
         raise CallRefusedError("call_scope")
     within = bool(declared.scope) and all(
-        any(held.get(name) in sent for name in each) for each in declared.scope
+        any(held.get(name, set()) & sent for name in each) for each in declared.scope
     )
-    if not within and held.get("entity_key") not in sent:
+    if not within and not held.get("entity_key", set()) & sent:
         raise CallRefusedError("call_scope")
 
 

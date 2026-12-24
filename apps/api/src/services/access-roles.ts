@@ -460,7 +460,7 @@ export function createAccessRoles(deps: {
     ] = await Promise.all([
       allowed(ADMIN_ACTIONS, { kind: "admin", id: "access", attr: {} }),
       allowed(OPS_ACTIONS, { kind: "ops", id: "stack", attr: {} }),
-      mayRunEach(authorizer, principal, pages.actions),
+      mayRunEach(authorizer, principal, pages.actions, pages.actions),
       authorizeInChunks(authorizer, principal, "write", recordResources),
       (async () => {
         const sets: string[] = [];

@@ -291,7 +291,13 @@ export default function PageScreen() {
       : own.starts.map((action) => (
           <StartButton key={action.name} action={action} icons />
         ));
-  const error = page.error ?? shell.error;
+  // A menu held stays when a later read of it got no answer; one refused does not.
+  const refused =
+    shell.error instanceof ApiError &&
+    shell.error.status >= 400 &&
+    shell.error.status < 500;
+  const kept = shell.data !== undefined && !refused;
+  const error = page.error ?? (kept ? null : shell.error);
   // The sidebar opens the page for this entity again next time.
   const person = useSharedPerson();
   const opened =

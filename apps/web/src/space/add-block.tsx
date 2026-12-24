@@ -15,8 +15,11 @@ import { SPACE_TITLE } from "./title";
 import { useFilterNameOf } from "../pages/value-names";
 import "./space.css";
 
-/** Blocks about the person reading the page: never put in a space. */
-const MEMBER_BLOCKS = new Set(["alerts", "records"]);
+/**
+ * Blocks about the person reading the page, an app's view among them: never put
+ * in a space.
+ */
+const MEMBER_BLOCKS = new Set(["alerts", "app", "records"]);
 
 /** What a block keeps of the page's filters, in a few words. */
 export function filterWords(

@@ -7,6 +7,7 @@ import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import { inTheClear, namedIn, readRowNames } from "./action-row-scope.js";
 import type { ShownName } from "./action-row-shown.js";
+import { errorName } from "./action-decision.js";
 import { CHAIN_COLUMNS, type InChain, toldChain } from "./action-continue.js";
 import {
   CHANGED,
@@ -27,8 +28,11 @@ export const HIDDEN_ROW = "A row you can no longer see";
 /** The action is gone or another one now, so the row was never checked. */
 export const CHANGED_ROW =
   "The action has changed since, so its row is not named";
-/** The row could not be read, so nobody can say whether they may see it. */
+/** It could not be decided or read, so nobody can say whether they may see the row. */
 export const UNREAD_ROW = "The row could not be checked just now";
+
+/** Whether the person may still run the action could not be decided. */
+const UNDECIDED = "undecided";
 
 /** Why a line's row is not named, and the sentence each reason reads as. */
 const NOT_NAMED = {
@@ -210,6 +214,20 @@ export function createSentList({
     queries,
   });
 
+  /**
+   * The action of a send the person may still run, or why not. One that cannot be
+   * decided takes no other line with it, and the fault is logged. A line about a row says so.
+   */
+  const runnable = (principal: Principal, requestId: string, row: Row) =>
+    access.runnable(principal, row).catch((cause: unknown) => {
+      logger.error("An action of a sent list could not be decided", {
+        request_id: requestId,
+        action: row.action,
+        error: errorName(cause),
+      });
+      return UNDECIDED;
+    });
+
   /** What the rows of one entity are called, in one read. A list without it still stands. */
   async function namesOf(
     principal: Principal,
@@ -251,7 +269,7 @@ export function createSentList({
     requestId: string,
     sends: readonly {
       row: Row;
-      action: Awaited<ReturnType<typeof access.runnable>>;
+      action: Awaited<ReturnType<typeof runnable>>;
     }[],
   ) {
     const names = new Map<string, RowName>();
@@ -262,7 +280,12 @@ export function createSentList({
       if (row.entity_key === null) continue;
       if (typeof action === "string") {
         names.set(row.id, {
-          unnamed: action === CHANGED ? "changed" : "hidden",
+          unnamed:
+            action === CHANGED
+              ? "changed"
+              : action === UNDECIDED
+                ? "unread"
+                : "hidden",
           seen: false,
         });
         continue;
@@ -385,11 +408,11 @@ export function createSentList({
       ],
     );
     const rows = found.slice(0, limit);
-    const runnable = once<Awaited<ReturnType<typeof access.runnable>>>();
+    const decided = once<Awaited<ReturnType<typeof runnable>>>();
     const sends = await Promise.all(
       rows.map(async (row) => ({
         row,
-        action: await runnable(
+        action: await decided(
           [
             row.action,
             row.connection,
@@ -398,7 +421,7 @@ export function createSentList({
             row.action_entity,
             row.required_datasets,
           ],
-          () => access.runnable(principal, row),
+          () => runnable(principal, requestId, row),
         ),
       })),
     );

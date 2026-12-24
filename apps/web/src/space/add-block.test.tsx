@@ -17,7 +17,11 @@ const BLOCKS: Page = {
   sections: [
     {
       title: "Trend",
-      blocks: [{ kpi_tiles: { metrics: ["shop.sales"] } }, { alerts: {} }],
+      blocks: [
+        { kpi_tiles: { metrics: ["shop.sales"] } },
+        { alerts: {} },
+        { app: {} },
+      ],
     },
   ],
 };
@@ -42,7 +46,7 @@ const popButton = (label: string) =>
     (each) => each.textContent.includes(label),
   );
 
-it("offers Add to Your space on a person's page blocks, but not on their alert list", async () => {
+it("offers Add to Your space on a person's page blocks, but not on their alert list or an app's view", async () => {
   await open();
   expect(adds().map((each) => each.getAttribute("aria-label"))).toEqual([
     "Add kpi tiles to Your space",

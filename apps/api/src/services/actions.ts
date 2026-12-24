@@ -41,6 +41,12 @@ import {
   startsFromRow,
   unfinished,
 } from "./action-decision.js";
+import { newestAnswer } from "./action-choices.js";
+import {
+  declaredForDatabase,
+  inOptionOrder,
+  choicesOf,
+} from "./action-limits.js";
 import type { ActionLimits } from "./action-limits-shown.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { createActionStatus } from "./actions-status.js";
@@ -533,7 +539,9 @@ function confirmRequired(
       ? []
       : [rowWords(body.entity_key, row?.name)]),
     ...Object.entries(body.fields).map(
-      ([name, value]) => `${name} ${JSON.stringify(value)}`,
+      // Several choices are written as one text, with commas.
+      ([name, value]) =>
+        `${name} ${JSON.stringify(choicesOf(value)?.join(", ") ?? value)}`,
     ),
   ].join(", ");
   return new ServiceError(
@@ -676,12 +684,27 @@ export function createActionService({
   guests,
   appVersion,
 }: ActionDeps) {
+  const status = createActionStatus({
+    actions,
+    connections,
+    apps,
+    pool,
+    logger,
+    authorizer,
+    catalog,
+    audit,
+    queries,
+    tagPolicies,
+    maskingKey,
+  });
   const decision = createActionDecision({
     pool,
     authorizer,
     catalog,
     queries,
     digestKey,
+    actions,
+    answered: newestAnswer(pool, status),
   });
   const byName = new Map(actions.map((action) => [action.name, action]));
 
@@ -1031,7 +1054,12 @@ export function createActionService({
       return onRecord(() => {
         const parsed = (sends ? sendBody : singleActionBody).safeParse(raw);
         if (!parsed.success) throw invalidBody();
-        body = parsed.data;
+        const sent: Body = parsed.data;
+        // Each list in the order of its options, before anything compares values.
+        body =
+          "fields" in sent
+            ? { ...sent, fields: inOptionOrder(action, sent.fields) }
+            : sent;
         return body;
       });
     };
@@ -1086,7 +1114,11 @@ export function createActionService({
       }
       // Before the row, and the same for every key, so a no tells nothing of one.
       await onRecord(async () => {
-        const held = await decision.keyHeld(principal, action);
+        const held = await decision.keyHeld(
+          principal,
+          action,
+          "fields" in given ? given.fields : {},
+        );
         if (held !== null) throw held;
       });
       return null;
@@ -1774,7 +1806,7 @@ export function createActionService({
                   binding.digest,
                   sent.entity_key ?? null,
                   JSON.stringify(sent.fields),
-                  JSON.stringify(action.fields),
+                  JSON.stringify(declaredForDatabase(action.fields)),
                 ],
               )
             : client.query<{ id: string }>(
@@ -1793,7 +1825,7 @@ export function createActionService({
                   principal.sid ?? null,
                   requestId,
                   dataset ?? null,
-                  JSON.stringify(action.fields),
+                  JSON.stringify(declaredForDatabase(action.fields)),
                   binding.digest,
                   action.entity ?? null,
                   keyDimension,
@@ -2086,19 +2118,7 @@ export function createActionService({
     limits,
     /** The press's own questions, which a release asks again (action-release.ts). */
     decision,
-    status: createActionStatus({
-      actions,
-      connections,
-      apps,
-      pool,
-      logger,
-      authorizer,
-      catalog,
-      audit,
-      queries,
-      tagPolicies,
-      maskingKey,
-    }),
+    status,
     /** What was sent, the caller's own or everyone's (action-sent.ts). */
     sent: createSentList({
       actions,

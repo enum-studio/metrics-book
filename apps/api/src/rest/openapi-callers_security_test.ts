@@ -489,7 +489,6 @@ const UNMOUNTED: string[] = [
   "ops_usage",
   "ops_whoami",
   "question_summary",
-  "read_app_metrics",
   "read_query_result",
   "read_secret_hints",
   "read_sync_review",

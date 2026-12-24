@@ -25,7 +25,8 @@ def test_ecommerce_declarations_pass(declared: Path) -> None:
     assert findings(declared) == []
     load_project(declared)
     assert load_manifest(declared).get("CONNECTION__CRM__TOKEN") is not None
-    # No page of this project offers the two actions the test adds.
+    # No page of this project offers the two actions the test adds, and nothing
+    # names the rows they start from.
     said = [
         (p.code, p.value)
         for p in run_rules(declared / "semantic")
@@ -34,6 +35,7 @@ def test_ecommerce_declarations_pass(declared: Path) -> None:
     assert said == [
         ("actions.no_button", "create_task"),
         ("actions.no_button", "log_follow_up"),
+        ("actions.row_unnamed", "dim_customers_base__customers.customer_country_code"),
     ]
 
 

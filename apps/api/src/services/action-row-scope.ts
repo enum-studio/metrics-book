@@ -93,6 +93,19 @@ export async function withoutRowRules(
   return policies.length > 0 && policies.every(({ open }) => open);
 }
 
+/**
+ * Whether the published row rules of these datasets are this api's own. Until they are,
+ * a read that finds no row says nothing of whether there is one.
+ */
+export async function rowRulesPublished(
+  pool: Pick<Pool, "query">,
+  catalog: DatasetCatalog,
+  datasets: readonly string[],
+): Promise<boolean> {
+  const policies = await publishedRowPolicies(pool, catalog, datasets);
+  return [...policies.values()].every(({ matches }) => matches);
+}
+
 /** Null where nobody can say: the published row rules are not this api's own. */
 export async function actionRowVisible(
   pool: Pick<Pool, "query">,

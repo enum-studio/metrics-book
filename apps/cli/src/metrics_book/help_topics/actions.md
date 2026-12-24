@@ -196,7 +196,7 @@ rules hold them to rows they may see. A create has no row yet, and neither has a
 without an `entity`. So such an action says one of two things:
 
 - **`within: markets`** on a field: what is typed must be one of the person's own values of
-  `markets`. The field is `text` or `choice` and `required: true`: `mb check` refuses it
+  `markets`. The field is `text`, `choice` or `list` and `required: true`: `mb check` refuses it
   without, since leaving out a market must not get past the limit on markets. The name is one that a row
   rule or a policy in `access/policies/` reads (`actions.within_unknown`). A person without
   such a value can type nothing.
@@ -224,6 +224,74 @@ Where one of the calls needs none, such as a list of categories, say `unscoped`.
 The api holds `within` as well, before anything is sent: a value the person was not given is
 refused (`actions.outside_within`), through every door. A press that leaves the field out is
 refused as one without a required field (`actions.field_required`).
+
+## Picking a row, or a choice the service gives
+
+**`type: row`** is the key of a row of a model, picked from the rows the person may see.
+`of` is the model's `primary_key` dimension, `label` a dimension of the same model that names
+a row. The form searches as they type and shows at most 50. The value is the key as text.
+Only a text can be searched, so a key that is a number needs a text `label`
+(`actions.row_of_invalid`).
+
+```yaml
+# actions/move_stock.yml
+fields:
+  - {name: warehouse, type: row, of: dim_warehouses.warehouse_id, label: dim_warehouses.name, required: true}
+```
+
+The api reads the row at the press, as the person. A row that is missing, one their row rules
+hide and a masked key are refused alike (`actions.row_unknown`). Whoever may not query the
+model's datasets does not have the action. It is not offered under `roles: everyone`.
+
+The key leaves for the service, so one with a policy tag needs `unmask: [<tag>]`: in the
+action, or on the operation in the app's file where the target is an app. `mb check` and
+`mb build` refuse it without (`actions.row_of_tagged`). With it the key goes for whoever sees
+it in the clear and the press is refused for everybody else (`actions.key_held`), asked again
+before the send leaves. The key is kept with the send and in backups, as any typed value is.
+An action on a record keeps the key here, so it needs none.
+
+**`options_from`** on a `choice` or a `list`, in place of `options`, takes the choices from a read action:
+
+```yaml
+# actions/add_member.yml
+fields:
+  - {name: list, type: choice, options_from: {action: list_lists, value: id, label: title}, required: true}
+```
+
+**Several choices** are `type: list`, with `options` (1 to 200 texts) or `options_from`:
+
+```yaml
+fields:
+  - {name: days, type: list, options: [mon, tue, wed], min: 1, max: 2}
+```
+
+`min` and `max` count the choices: `min` is 0, or 1 with `required: true`, and `max` is the
+number of options, at most 50. The value is a list of different texts, kept in the order of
+`options`. A handler gets a list and an operation's JSON body an array. A list is never part
+of a path, and a record has none (`actions.list_invalid`). `within` holds for every choice,
+and a policy under `decide_on` gets the list. No unit and no total. Where it is written out,
+as in a confirmation, each choice stands on its own line, as the service gave it.
+
+In the project, give `--field` once for each choice: `--field days=mon --field days=tue`.
+Anywhere, a JSON array works: `--json-field 'days=["mon","tue"]'`.
+
+`options_from: list_lists` alone takes the first column as the value and the second as the
+label. The read has `does: read`, no required field, no `from_row`, no `options_from` of its
+own, one result of type `table`, and starts from nothing or from the same `entity`. At most
+1,000 choices, each value at most 200 characters. The value leaves for the service and is kept
+with the send, so one from a column with `policy_tags` needs `unmask`, as a picked key does
+(`actions.options_from_tagged`).
+
+The form runs the read when it opens, under the read's own roles, limits, pauses and audit, and
+uses an answer of the last 10 minutes again until you press Refresh. At the press the value
+has to be in your own newest finished answer of the read for the same row, at most 24 hours
+old (`actions.choice_not_fetched`: open the form again). Only a run with no field typed counts,
+as the form makes it: an answer may repeat what the read was asked with. Whoever may not run the read does not
+have the action.
+
+`mb actions options add_member list` runs the read and prints the choices. `mb actions run` in
+a project reads them first and refuses another value with the nearest ones. Over the API, run
+the read and wait for it to end before the press.
 
 ## Deciding by what is typed and by the row
 
@@ -506,7 +574,7 @@ string inside quotes. The person gets it with `actions.refused` (403). A sentenc
 from values is refused by `mb check`, since it could tell what the person may not see.
 
 **Asked again before it is sent.** A send with `policy`, or with a field with `within`,
-waits until the api has asked again with the person's roles, their assigned values and the
+`options_from` or `type: row`, waits until the api has asked again with the person's roles, their assigned values and the
 row as they are by then. If it is no longer allowed, the send fails as `access_changed`.
 
 **Every send is held to its press,** with `policy` or without, just before it leaves and before
@@ -1120,8 +1188,8 @@ process or secret. It imports only modules that compute, such as `json`, `dateti
 out of every answer before the handler reads it. It prints nothing: a `print` fails it.
 
 **Not built yet.** `action.save` and `.file` on an answer say so in the handler's test and at a
-run, with what to do instead. `mb check` says the same of the keys `saves` and `rows`, a field's
-`options_from`, the field types `list` and `row` and a result of type `file`.
+run, with what to do instead. `mb check` says the same of the keys `saves` and `rows` and a
+result of type `file`.
 
 **Another row is not reached by its key.** `{entity_key}` in a path takes only the key of
 the action's own row. What goes into other path fields, the query and the body is the
@@ -1352,13 +1420,14 @@ is `actions.row_changed`.
 
 The values are in no audit row, log or backup, and are deleted when the send ends. What the
 handler gives back is kept as any result is, for 24 hours, so do not give back what it was
-given. An action with `policy` or `within` is asked about again before it leaves: a column that
+given. An action with `policy`, or a field with `within`, `options_from` or `type: row`, is
+asked about again before it leaves: a column that
 is now masked, or has a new tag, ends the send. The values are those the person confirmed.
 
 A policy hears nothing of `from_row`: list a column under `decide_on.row` too where a rule needs
 it. A column under `from_row` cannot also fill a field of the same action in a table's `fill`
-(`actions.from_row_filled`). `unmask` is for `from_row` alone: `fill` takes no tagged column of
-such an action.
+(`actions.from_row_filled`). `unmask` is for `from_row` and the key of a `type: row`
+field: `fill` takes no tagged column of such an action.
 
 A test gives each column under `row`, by its name without the model, and `null` for an empty one:
 

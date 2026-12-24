@@ -670,6 +670,9 @@ def check_pages(
             if "records" not in target:
                 refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
                 return
+            # check_splits already refuses a table of several splits its row actions.
+            if table_splits(inputs):
+                return
             refuse_at(document, where, codes.PAGES_RECORD_KEY, name, *problem)
             found[-1] = replace(found[-1], severity="warning")
 

@@ -15,7 +15,6 @@ import { pageFilters } from "./filters";
  * so the head and the first column hold still over what scrolls.
  * filter-chips.fixture.tsx puts them on its page for `?page=tables`.
  */
-const TODAY = new Date().toISOString().slice(0, 10);
 const VIEWER = "person:viewer";
 const ref = (metric: string) => ({ metric, dataset: "shop" });
 const METRICS = [
@@ -54,7 +53,7 @@ export function sealedTables(shell: Shell) {
   const filters = pageFilters(
     shell.filters,
     {},
-    { today: TODAY, weekStarts: "monday" },
+    { ...shell.days, weekStarts: "monday" },
   );
   return {
     page: {

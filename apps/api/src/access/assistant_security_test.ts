@@ -840,7 +840,8 @@ it("says when only the ceiling refused a whole question", async () => {
 it("asks a list of buttons about each action, where two share a permission", async () => {
   const keep = { ...onApp, name: "keep_order" };
   const { authorizer } = await cerbos(BY_ACTION);
-  const listed = (who: Principal) => mayRunEach(authorizer, who, [onApp, keep]);
+  const listed = (who: Principal) =>
+    mayRunEach(authorizer, who, [onApp, keep], [onApp, keep]);
   expect(await listed(person())).toEqual([true, true]);
   expect(await listed(assistant)).toEqual([false, true]);
   expect(await withDecisionScope(() => listed(assistant))).toEqual([

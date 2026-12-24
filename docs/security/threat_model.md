@@ -12961,7 +12961,7 @@ pressing large amounts that their policy refuses. A `max:` on the summed field b
 press holds, the action allowance bounds how often, and `mb check` warns about the pair
 (`actions.everyone_total`). Proof: `services/action-everyone_security_test.ts`.
 
-A send of an action with `policy`, or of one with a `within` field, carries `needs_release`.
+A send of an action with `policy`, or of one with a field of type `row` or with `within` or `options_from`, carries `needs_release`.
 `api_rw` can no longer call the enqueue that leaves the flag out, only a plain `false`
 clears it, and a repeated press does not change it. `action_send_take` keeps such a send
 pending until `released_until` lies ahead. The sender, `sync_grant_consumer`, cannot give
@@ -13338,8 +13338,7 @@ What holds:
   `action_send` deletes them in the statement that ends the send, whatever ends it.
 - The sender refuses a send whose values are not exactly the columns its deployed file lists,
   and the handler's digest covers `from_row` and `unmask`, so a send that waits over a
-  deployment that changes either is not sent. For an action with a policy or a `within`
-  field the release asks again whether each column may leave.
+  deployment that changes either is not sent. For an action that waits for a release it asks again whether each column may leave.
 - An action with `unmask` stands in no app's `actions:` (`mb check`, `mb build` and the api's
   start refuse it), since the app's page is told what the handler gives back.
 
@@ -13773,6 +13772,40 @@ render writes two page-view audit rows, one for the runner's plan check and
 one for the read. Both are decided by Cerbos as the requester, so the audit
 shows two views of the page for one export. This stops being right if the
 audit is used to count page views.
+
+A field of type `row` or with `options_from` takes a value the caller could type as anything.
+The api holds it at the press: a row is read as the caller, under their row rules and masks, and
+a missing, hidden and masked one answer alike with no value; a choice must be in the caller's own
+newest kept answer of the read for that row, at most 24 hours old, and whoever may not run the
+read does not have the action. Only an answer to a run with no field typed counts: one may repeat
+what it was asked with, and would then hold whatever the caller typed. Both are asked again before
+a send first leaves, and the row and the right to the read before each later run of a handler too.
+A missing row, an answer that could not be read, a mask that could not be checked and row rules
+that are not published yet are told apart: only the first refuses, and the others leave the send
+undecided, so it is asked about again. What a send rests on is asked in the same way for its status
+and the Sent list (`services/action-rests.ts`), so neither shows a row to someone who may no longer
+press it. One send that cannot be decided takes no other line of that list with it and is logged;
+where it is about a row, its line says so.
+
+The key of a picked row leaves for the service (24 December 2026). So each tag its column carries now
+stands under `unmask`, of the action or of the app's operation, and the caller sees it in the clear
+(`keyHeld` in `services/action-decision.ts`), at the press and at every release. It is asked of the
+column and before the row, so the refusal is the same for every key. `mb check` and `mb build` refuse
+a tagged key without `unmask` (`actions.row_of_tagged`), and no app lists an action with an `unmask` of its own. A
+key that may leave is kept with the send (`action_send.fields`) and in backups for good, as the key
+of the action's own row is: the reviewed `unmask` accepts that. An action on a record keeps the key
+in Postgres, so nothing leaves and it is not asked.
+
+The choices are an outside service's text, read from the sender's cleaned result with masked columns
+left out. They are drawn as text and never as markup, with the characters that draw nothing or turn
+the text around written out, and before a press each choice of a list stands on a line of its own, as
+it is. `mb` removes unprintable characters from what it prints of them. A choice leaves and is kept as
+a picked key is, so `mb check` and `mb build` refuse one from a column with `policy_tags` that
+`unmask` does not name (`actions.options_from_tagged`); who sees it is held at every reading.
+Of a `list`, every choice is held to the same, and to `within`, at the press and again before the
+send first leaves; Postgres holds its shape, count and options (migration 0175). A handler's call
+of a create or a read is narrowed by any one of the chosen values and may carry no other under
+the field's name, so one call for each choice passes.
 
 ### Guarded delivery of declared actions
 
@@ -15893,7 +15926,8 @@ action lane signs and sends it. None of the three trusts the one before it for a
     sees each in the clear (`keyHeld` in `services/action-decision.ts`, on `keysMayLeave`). It is
     asked of the column before the row, so the refusal is the same for every key and tells
     nothing of one. A lineage flag, or a column that cannot be decided, holds the key back. A send
-    that waits for a release is asked again. One without a `policy:` or `within` is not: a tag
+    that waits for a release is asked again. One without a `policy:` and without a field of type `row` or with `within` or
+    `options_from` is not: a tag
     added in the ten minutes it may wait does not stop it, as for a connection.
   - *What was shown.* A press from a row carries the `version` of the app in the person's menu, a
     digest of the app's file, the person, what they hold and what each action on the app sends

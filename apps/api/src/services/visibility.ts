@@ -33,11 +33,17 @@ export async function authorizeInChunks(
   return decisions.flat();
 }
 
-/** Which of these actions the caller may run, their data and their rows aside. */
+/**
+ * Which of these actions the caller may run, their data and their rows aside. An
+ * action with a choice from a read is theirs only with that read, looked up in `all`,
+ * every action of the project: one that is not there is offered to nobody. A press is
+ * held to it whatever this says.
+ */
 export async function mayRunEach(
   authorizer: Authorizer,
   principal: Principal,
   actions: readonly CatalogAction[],
+  all: readonly CatalogAction[],
 ): Promise<boolean[]> {
   // Two operations may ask for one permission, and Cerbos takes each id once. The
   // project's own actions are asked apart, since an app's are asked something else.
@@ -50,24 +56,34 @@ export async function mayRunEach(
   }[] = [];
   const wanted = actions.map((action) => {
     if (onlyForPeople(principal, action)) return undefined;
-    const runs = runsOf(action);
-    return runResources(action, principal).map((resource) => {
-      const key = `${resource.kind}\0${resource.id}`;
-      let batch = batches.find((each) => {
-        const held = each.same.get(key);
-        return (
-          each.runs === runs &&
-          (!byName ||
-            held === undefined ||
-            held.asking?.action?.name === resource.asking?.action?.name)
-        );
+    const reads: CatalogAction[] = [];
+    for (const { options_from: from } of action.fields) {
+      if (from === undefined) continue;
+      const read = all.find((each) => each.name === from.action);
+      if (read === undefined || onlyForPeople(principal, read))
+        return undefined;
+      reads.push(read);
+    }
+    return [action, ...reads].flatMap((each) => {
+      const runs = runsOf(each);
+      return runResources(each, principal).map((resource) => {
+        const key = `${resource.kind}\0${resource.id}`;
+        let batch = batches.find((other) => {
+          const held = other.same.get(key);
+          return (
+            other.runs === runs &&
+            (!byName ||
+              held === undefined ||
+              held.asking?.action?.name === resource.asking?.action?.name)
+          );
+        });
+        if (batch === undefined) {
+          batch = { runs, same: new Map() };
+          batches.push(batch);
+        }
+        batch.same.set(key, resource);
+        return { same: batch.same, key };
       });
-      if (batch === undefined) {
-        batch = { runs, same: new Map() };
-        batches.push(batch);
-      }
-      batch.same.set(key, resource);
-      return { same: batch.same, key };
     });
   });
   const allowed = new Map(
@@ -225,13 +241,22 @@ export async function visibleCatalog(
   ]);
 }
 
+type AskedOf = {
+  entity?: string | undefined;
+  fields?: readonly { of?: string | undefined }[] | undefined;
+};
+
+/** The entities an action's datasets are asked for: its own, and each a row is picked from. */
+export const entitiesOf = ({ entity, fields = [] }: AskedOf): string[] =>
+  [entity, ...fields.map(({ of }) => of)].filter((each) => each !== undefined);
+
 /**
  * The declared actions a principal is offered, as every screen is: Cerbos
  * allows `run` on the action, and they may `query` every dataset that holds its
- * entity. `entities` are the entities that pass the second. Running one is
- * decided again, on the record it names.
+ * entity and the rows it picks. `entities` are the entities that pass the
+ * second. Running one is decided again, on the record it names.
  */
-export function offeredActions<T extends { entity?: string | undefined }>(
+export function offeredActions<T extends AskedOf>(
   actions: readonly T[],
   decisions: readonly boolean[],
   entities: ReadonlySet<string>,
@@ -240,7 +265,7 @@ export function offeredActions<T extends { entity?: string | undefined }>(
   return actions.filter(
     (action, index) =>
       decisions[index] === true &&
-      (action.entity === undefined || entities.has(action.entity)),
+      entitiesOf(action).every((entity) => entities.has(entity)),
   );
 }
 

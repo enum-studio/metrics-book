@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Pool } from "pg";
 import { z } from "zod";
-import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { APPS_USE_SCOPE } from "../auth/requested-scope.js";
@@ -12,6 +11,7 @@ import type { SendAnswer } from "./action-send.js";
 import type { ActionService } from "./actions.js";
 import { APP_READ_PERIODS, appReadInput } from "./app-read-shapes.js";
 import type { AppReads } from "./app-reads.js";
+import { fieldSchema } from "./assistant-fields.js";
 import { choicesOf, chosen } from "./assistant-choices.js";
 import {
   type AssistantAccess,
@@ -49,41 +49,6 @@ export type ProjectTool = {
     signal?: AbortSignal,
   ) => Promise<Record<string, unknown>>;
 };
-
-type Field = CatalogAction["fields"][number];
-
-/** What one field takes. The action's own checks come after it, and say more. */
-function fieldSchema(field: Field): z.ZodType {
-  const { type, min, max, scale, options = [], unit } = field;
-  const told = [
-    ...(typeof unit === "string" ? [`In ${unit}.`] : []),
-    ...(scale !== undefined
-      ? [`At most ${String(scale)} digits after the point.`]
-      : []),
-    ...(type === "person" ? ["The email address of a person here."] : []),
-  ].join(" ");
-  const schema = () => {
-    switch (type) {
-      case "number": {
-        const above = min === undefined ? z.number() : z.number().min(min);
-        return max === undefined ? above : above.max(max);
-      }
-      case "bool":
-        return z.boolean();
-      case "date":
-        return z.iso.date();
-      case "choice":
-        return z.enum(options);
-      default:
-        return max === undefined ? z.string() : z.string().max(max);
-    }
-  };
-  const described = told === "" ? schema() : schema().describe(told);
-  // One with `within` is required whatever the file says (action-limits.ts).
-  return field.required === true || field.within !== undefined
-    ? described
-    : described.optional();
-}
 
 function inputOf(tool: AssistantTool): z.ZodObject {
   if (tool.kind === "action") {

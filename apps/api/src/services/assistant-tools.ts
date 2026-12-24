@@ -155,7 +155,14 @@ export function createAssistantAccess(deps: {
       // Which dataset a record on a metric is about is known with the metric alone.
       if (type?.attach !== undefined)
         return (
-          (await mayRunEach(authorizer, principal, [tool.action]))[0] === true
+          (
+            await mayRunEach(
+              authorizer,
+              principal,
+              [tool.action],
+              pages.actions,
+            )
+          )[0] === true
         );
       return (
         await decision.mayRun({ principal, action: tool.action, type }, {})

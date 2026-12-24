@@ -47,11 +47,15 @@ and add a line under Changes. Do not delete the row.
 | `actions.app_unlisted` | current |
 | `actions.batch_duplicate` | current |
 | `actions.batch_size` | current |
+| `actions.choice_not_fetched` | current |
 | `actions.confirm_required` | current |
 | `actions.field_required` | current |
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
+| `actions.list_invalid` | current |
 | `actions.not_continued` | current |
+| `actions.options_from_invalid` | current |
+| `actions.options_from_tagged` | current |
 | `actions.outcome_unknown` | current |
 | `actions.key_held` | current |
 | `actions.outside_within` | current |
@@ -63,8 +67,11 @@ and add a line under Changes. Do not delete the row.
 | `actions.from_row_tagged` | current |
 | `actions.row_changed` | current |
 | `actions.row_held` | current |
+| `actions.row_of_invalid` | current |
+| `actions.row_of_tagged` | current |
 | `actions.row_too_large` | current |
 | `actions.row_unconfirmed` | current |
+| `actions.row_unknown` | current |
 | `actions.row_unsendable` | current |
 | `actions.unmask_in_app` | current |
 | `actions.unconfirmed` | current |
@@ -227,6 +234,8 @@ and add a line under Changes. Do not delete the row.
 | `quality.ownership_missing` | current |
 | `quality.response_invalid` | current |
 | `quality.tests_missing` | current |
+| `records.choice_count` | current |
+| `records.choice_repeated` | current |
 | `records.field_unknown` | current |
 | `pipelines.reserved_name` | current |
 | `pipelines.settings_invalid` | current |
@@ -1490,6 +1499,17 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `actions.options_from_tagged` added: the column whose values `options_from` offers has a
+  policy tag that `unmask` does not name. `mb build` refuses it too.
+- 2026-12-24: `actions.row_of_tagged` added: the key of a `type: row` field has a policy tag that
+  `unmask` does not name, in the action or on the app's operation. `mb build` refuses it too.
+  `actions.key_held` now also covers a picked key, for a connection as well as for an app.
+- 2026-12-24: `actions.list_invalid` added for a `list` field that `mb check` refuses, and
+  `records.choice_count` and `records.choice_repeated` for a list with too few or too many
+  choices, or one twice.
+- 2026-12-24: `actions.options_from_invalid` and `actions.row_of_invalid` added for a
+  `row` field and `options_from` that `mb check` refuses, and `actions.row_unknown` and
+  `actions.choice_not_fetched` for a press with a row or a choice the person was not given.
 - 2026-12-24: `actions.row_unnamed` and `actions.row_names_differ` added, both warnings: nothing
   names the rows an action starts from, or two tables name them differently, so whoever confirms
   it reads the key alone. `actions.row_unconfirmed` and `actions.row_changed` also cover the name

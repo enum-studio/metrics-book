@@ -305,7 +305,9 @@ const panel = () => {
 it("stands in the panel in the place of a new try, and shows the send that goes on", async () => {
   server();
   const watched = panel();
+  // The action says confirm: true, so the panel asks before the first press.
   await press("Launch in shop");
+  await press("Confirm Launch in shop");
   await until(() => {
     expect(button("Continue")).toBeDefined();
   });
@@ -330,7 +332,9 @@ it("offers no new try of one that was continued in another tab, and opens what g
     },
   });
   const watched = panel();
+  // The action says confirm: true, so the panel asks before the first press.
   await press("Launch in shop");
+  await press("Confirm Launch in shop");
   await until(() => {
     expect(said()).toContain(
       "You continued this. See the send that goes on from it.",

@@ -1109,14 +1109,17 @@ describe("every REST endpoint", () => {
     // 166: /api/v1/apps/:name/metrics, the words of the metrics of an app's
     // reads. The walk above proves it refuses without a credential, and
     // rest/app-reads_security_test.ts who is told of which metric.
-    // 167: /api/v1/me/connections/:id/apps/:app, what a person lets one assistant do.
+    // 167: /api/v1/actions/sends/:id/continue, which lets a send that waits for a person
+    // go on. The walk above proves it refuses without a credential, and
+    // services/action-continue_security_test.ts who may continue which send.
+    // 168: /api/v1/me/connections/:id/apps/:app, what a person lets one assistant do.
     // The walk above proves it refuses without a credential, and
     // services/assistant-choices_security_test.ts that only their own browser writes it.
-    // 169: /api/v1/admin/assistants and /api/v1/admin/people/:id/assistants, what the
+    // 170: /api/v1/admin/assistants and /api/v1/admin/people/:id/assistants, what the
     // assistants of a role and of one person get. The walk above proves they refuse
     // without a credential, and rest/admin-people_security_test.ts that only an admin
     // reads them.
-    expect(paths.size).toBe(169);
+    expect(paths.size).toBe(170);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1165,6 +1168,7 @@ describe("every REST endpoint", () => {
       "/api/v1/verify/review",
       "/api/v1/pages/:path{.+}/read",
       "/api/v1/pages/:path{.+}/opened",
+      "/api/v1/actions/sends/:id/continue",
       "/api/v1/apps/:name/token",
       "/api/v1/apps/:name/reads/:read",
       "/api/v1/apps/:name/metrics",

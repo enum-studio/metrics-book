@@ -594,6 +594,7 @@ def _run(
 ) -> Iterator[ActionTest]:
     """How the test went, and after it each run that `continues` names."""
     _check_input(definition, declared, case, where)
+    case = _in_option_order(definition, case)
     played = _play(definition, declared, case, person)
     yield _went(declared, case, where, played)
     for number, more in enumerate(case.get("continues", ())):
@@ -863,6 +864,15 @@ def _check_input(
     given = case.get("fields", {})
     if "who" in case and (unknown := unknown_fields(definition.name, fields, case)):
         raise RefusalError(unknown, exit_code=1)
+    for name, value in given.items():
+        of_list = fields.get(name, {}).get("type") == "list"
+        if name in fields and of_list != isinstance(value, list):
+            raise _invalid(
+                f"{where}.fields.{name}",
+                str(value),
+                "A list field is given a list, and no other field is",
+                f"{name}: [a, b]" if of_list else f"Give {name} one value.",
+            )
     needed = {name for name, each in fields.items() if each.get("required")}
     if wrong := sorted((given.keys() - fields) | (needed - given.keys())):
         raise _invalid(
@@ -871,6 +881,21 @@ def _check_input(
             "A test gives the action's own fields, and every required one",
             f"Remove {wrong[0]}." if wrong[0] in given else f"Add {wrong[0]}.",
         )
+
+
+def _in_option_order(
+    definition: WriteDefinition, case: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    """The case with each list in the order of its options, as the api sends it."""
+    ordered = dict(case.get("fields", {}))
+    for field in definition.document["fields"]:
+        given = ordered.get(field["name"])
+        if field["type"] != "list" or "options" not in field:
+            continue
+        options = field["options"]
+        if isinstance(given, list) and set(given) <= set(options):
+            ordered[field["name"]] = sorted(given, key=options.index)
+    return {**case, "fields": ordered} if "fields" in case else case
 
 
 def _shown(call: HandlerCall) -> dict[str, Any]:
