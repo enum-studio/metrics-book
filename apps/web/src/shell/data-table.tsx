@@ -100,8 +100,8 @@ export function DataTable({
    * page: once one would leave, every row is a card, at any width.
    */
   keep?: boolean;
-  /** Hears how many columns have no room. */
-  onAway?: (count: number) => void;
+  /** Hears which columns have no room. */
+  onAway?: (away: readonly number[]) => void;
   /** Width utilities apply to columns, so phone card cells retain their full width. */
   columnWidths?: readonly string[];
   children: ReactNode;
@@ -116,8 +116,8 @@ export function DataTable({
   const count = away.length;
   useEffect(() => {
     if (count > 0) setShort(true);
-    onAway?.(count);
-  }, [onAway, count]);
+    onAway?.(away);
+  }, [onAway, away, count]);
   // A frame that scrolls down holds back room for its scrollbar, but a
   // container query (the width a linked row's click area spans) still
   // measures the whole frame. The room is written on the frame so that area

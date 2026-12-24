@@ -15527,8 +15527,8 @@ with `.toned, .summary-panel { background: var(--mb-accent); color: var(--mb-acc
 and `.whole { color: var(--mb-surface); }`; the check refuses those two as written. A
 follow-up. A sealed element and a chip have an ink and a ground
 no such rule reaches. Much spacing round a table leaves it less width, so the core
-leaves out more of its columns, a masked one among them, and says how many of
-them it shows, as in a narrow window. The rest of a page
+leaves out more of its columns. It says how many it shows and names each one left
+out that the reader may not see or gets masked, as in a narrow window. The rest of a page
 has no floor: a file that skipped
 the check could still hide a figure or a button of the page. A person who controls the
 project's repository can make a page ugly or misleading in how it is laid out, as they

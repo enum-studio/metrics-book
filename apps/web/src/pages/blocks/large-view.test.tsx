@@ -42,7 +42,11 @@ const TREND = { metrics: [SALES], grain: "week", annotations: false };
 
 const show = (
   blocks: Page["sections"][number]["blocks"],
-  { search = "", phone = false } = {},
+  {
+    search = "",
+    phone = false,
+    masked = undefined as readonly string[] | undefined,
+  } = {},
 ) => {
   // After test-open's own stub, which no viewport matches.
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -82,6 +86,7 @@ const show = (
         formats: {},
         csv: "/api/v1/query-results/result.csv",
         capped: false,
+        ...(masked !== undefined && { masked }),
       },
     );
   });
@@ -231,6 +236,21 @@ it("keeps a narrow desktop block a table, gives up its last columns and shows th
   expect(dialog()?.getAttribute("aria-label")).toBe("Shops");
   expect(shown(need(LARGE))).toEqual(["Name", "About", "Orders", "Sales"]);
   expect(dialog()?.textContent).not.toContain("of 4 columns");
+});
+
+it("names a masked column that has no room", async () => {
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(320);
+  vi.spyOn(
+    HTMLTableCellElement.prototype,
+    "getBoundingClientRect",
+  ).mockReturnValue(new DOMRect(0, 0, 100, 20));
+  // The column before the sorted one is the first to go.
+  await show([{ table: TABLE }], { masked: ["orders"] });
+  const table = need("[data-block=table]");
+  expect(table.textContent).toContain("3 of 4 columns · masked: Orders");
+  expect(
+    need("[data-mb-sealed]", table.querySelector("p") ?? table).textContent,
+  ).toBe(" · masked: Orders");
 });
 
 it("draws a card per row on a phone, every value in it, and the table in its large view", async () => {

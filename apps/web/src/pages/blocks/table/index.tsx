@@ -550,7 +550,7 @@ function SplitTable({
     </LargeBlock>
   );
   const large = useLargeView();
-  const [away, setAway] = useState(0);
+  const [away, setAway] = useState<readonly number[]>([]);
   const [action, setAction] = useState<{
     definition: Action;
     key: string;
@@ -2143,10 +2143,29 @@ function SplitTable({
       </>
     );
   }
-  const columns =
-    away === 0
-      ? ""
-      : ` · ${String(columnCount - away)} of ${String(columnCount)} columns`;
+  // A column that left for lack of room is named where the reader may not see
+  // it whole, so its mark does not leave with it.
+  const gone = declared.filter((_, index) => away.includes(index));
+  const headings = (which: typeof declared) =>
+    which.map((column) => heading(column, declared.indexOf(column))).join(", ");
+  const unseen = gone.filter((column) => withheld(column) !== undefined);
+  const masked = gone.filter(
+    (column) =>
+      withheld(column) === undefined &&
+      answer.data.masked?.includes(column.name) === true,
+  );
+  const restricted = [
+    ...(unseen.length === 0 ? [] : [`not visible to you: ${headings(unseen)}`]),
+    ...(masked.length === 0 ? [] : [`masked: ${headings(masked)}`]),
+  ];
+  const columns = away.length > 0 && (
+    <>
+      {` · ${String(columnCount - away.length)} of ${String(columnCount)} columns`}
+      {restricted.length > 0 && (
+        <span data-mb-sealed="">{` · ${restricted.join(" · ")}`}</span>
+      )}
+    </>
+  );
   const totalRow = (
     <DataRow
       className="table-total"
@@ -2607,7 +2626,7 @@ function SplitTable({
       {drawing !== null ? null : last === 0 ? (
         <p className="text-meta text-ink-muted tabular-nums">
           {rowCount}
-          {whole ? "" : columns}
+          {!whole && columns}
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
@@ -2628,7 +2647,7 @@ function SplitTable({
           ))}
           <span className="ml-1 text-meta text-ink-muted tabular-nums">
             {pageCount}
-            {whole ? "" : columns}
+            {!whole && columns}
           </span>
         </div>
       )}
