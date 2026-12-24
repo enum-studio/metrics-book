@@ -26,6 +26,12 @@ sections:
 }
 ```
 
+styles.css says how a part looks. The layout says where it stands and how wide it is.
+Whoever wants another shape draws the part. A width is `width:` on a block or a
+column's `span` in the layout (`mb help layouts`), a place is a layout's row or
+column, and a drawing is `draw: <name>` on a block, with your script
+in `blocks/<name>.js`.
+
 ```bash
 mb check --json    # refuses what is below with line, value, rule and suggestion
 mb styles --json   # each class, where it is used, and what it changes of the kit
@@ -50,8 +56,11 @@ slim bar. No other kit class can be given with `class:`.
   measured on the page's, and a state or a width with what the element has at rest.
   A rule for a button, a change, a status, or whatever `*` finds, that sets a ground
   or an ink sets both.
-- A box takes `grid-column: span N`, never a row or a line of its own, and is as
-  high as what it holds.
+- No size, no `display`, no alignment, no order and no `margin: auto`. A box is as
+  wide as its place and as high as what it holds.
+- A table and the boxes round it in its block take up to 8 px of padding and margin,
+  a cell up to 16, what a cell holds up to 4, type up to the heading's size and
+  corners up to a card's. More is cut to that, so no word in it is cut or covered.
 - `@media` is `print`, `(width < 640px)`, `(width < 1024px)`, `(width >= 1024px)`. No other
   at-rule.
 - No `!important`, `calc()`, `min()`, `max()`, `clamp()`, `url()`, fallback in
@@ -70,7 +79,8 @@ figure's `where` words, dialogs, and the buttons that step through a presentatio
 A chip takes a border, corners, padding, a font and an icon size. Its ink and
 ground are two properties, and a rule that sets one sets both. `color` and
 `background` do nothing on a chip, and no rule can hide, move or shrink one. The
-filters' bar and all in it take up to 16 px of padding and 8 px of gap.
+filters, the actions and the saved views take up to 16 px of padding, 8 px of gap
+and the heading's size of type.
 `+ Filter` and Clear filters are chips too.
 
 ```css
@@ -131,12 +141,9 @@ No other name of the core's markup is a contract, and `mb check` refuses it.
 
 ### Spacing
 
-- `padding`: var(--mb-space-...); var(--mb-density-pad); var(--mb-density-gap); 0; up to 4 of them
-- `padding-block`, `padding-inline`, `gap`: var(--mb-space-...); var(--mb-density-pad); var(--mb-density-gap); 0; up to 2 of them
-- `padding-block-start`, `padding-block-end`, `padding-inline-start`, `padding-inline-end`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, `row-gap`, `column-gap`: var(--mb-space-...); var(--mb-density-pad); var(--mb-density-gap); 0
-- `margin`: var(--mb-space-...); var(--mb-density-pad); var(--mb-density-gap); 0; auto; up to 4 of them
-- `margin-block`, `margin-inline`: var(--mb-space-...); var(--mb-density-pad); var(--mb-density-gap); 0; auto; up to 2 of them
-- `margin-block-start`, `margin-block-end`, `margin-inline-start`, `margin-inline-end`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`: var(--mb-space-...); var(--mb-density-pad); var(--mb-density-gap); 0; auto
+- `padding`, `margin`: var(--mb-space-...); var(--mb-density-pad); var(--mb-density-gap); 0; up to 4 of them
+- `padding-block`, `padding-inline`, `margin-block`, `margin-inline`, `gap`: var(--mb-space-...); var(--mb-density-pad); var(--mb-density-gap); 0; up to 2 of them
+- `padding-block-start`, `padding-block-end`, `padding-inline-start`, `padding-inline-end`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, `margin-block-start`, `margin-block-end`, `margin-inline-start`, `margin-inline-end`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `row-gap`, `column-gap`: var(--mb-space-...); var(--mb-density-pad); var(--mb-density-gap); 0
 
 ### Borders and corners
 
@@ -160,43 +167,10 @@ No other name of the core's markup is a contract, and `mb check` refuses it.
 
 - `background-image`: linear-gradient(to right, var(--mb-<role>), ...); none
 
-### Sizing
-
-- `inline-size`: auto; min-content; max-content; fit-content; 64px to 1440px; 4rem to 90rem; 10ch to 120ch; 25% to 100%
-- `max-inline-size`: none; max-content; fit-content; 64px to 1440px; 4rem to 90rem; 10ch to 120ch; 25% to 100%
-- `min-inline-size`: 0; auto; min-content; max-content; fit-content; 0px to 640px; 0rem to 40rem; 0ch to 60ch; 0% to 100%
-- `box-sizing`: border-box; content-box
-
-### Arranging inside a box
-
-- `display`: block; inline; inline-block; flow-root; flex; inline-flex; grid; inline-grid; list-item; table; inline-table; table-row; table-cell
-- `flex`: a growth of 1 to 12, a shrink and a basis that flex-basis takes, or 0%, such as 1 1 auto; none; auto; initial
-- `flex-grow`: 1 to 12
-- `flex-shrink`: 0 to 12
-- `flex-basis`: auto; min-content; max-content; fit-content
-- `flex-direction`: row
-- `flex-wrap`: wrap; nowrap
-- `flex-flow`: row; wrap; nowrap; up to 2 of them
-- `grid-template-columns`: tracks such as 1fr 2fr, repeat(2, 1fr) or minmax(0, 1fr), up to 12, and fixed ones up to 960px together; none
-- `grid-template-rows`: none; auto; min-content; max-content; up to 6 of them
-- `grid-auto-columns`: tracks such as 1fr 2fr, repeat(2, 1fr) or minmax(0, 1fr), up to 12, and fixed ones up to 960px together
-- `grid-auto-rows`: auto; min-content; max-content
-- `grid-auto-flow`: row; dense; up to 2 of them
-- `grid-column`, `grid-column-start`, `grid-column-end`: span N, from 1 to 12; auto
-- `order`: -12 to 12
-- `align-items`, `justify-items`, `place-items`: normal; stretch; start; end; center; baseline; flex-start; flex-end; self-start; self-end; first; last; safe; up to 2 of them
-- `align-self`, `justify-self`, `place-self`: auto; normal; stretch; start; end; center; baseline; flex-start; flex-end; self-start; self-end; first; last; safe; up to 2 of them
-- `align-content`, `justify-content`, `place-content`: normal; stretch; start; end; center; baseline; flex-start; flex-end; space-between; space-around; space-evenly; safe; up to 2 of them
-- `vertical-align`: baseline; top; middle; bottom; text-top; text-bottom; sub; super
-
-### Lists and tables
+### Lists
 
 - `list-style-type`: none; disc; circle; square; decimal; lower-alpha; lower-roman
 - `list-style-position`: inside; outside
-- `border-collapse`: collapse; separate
-- `border-spacing`: var(--mb-space-...); 0; up to 2 of them
-- `table-layout`: auto; fixed
-- `caption-side`: top; bottom
 
 ### Motion
 
@@ -215,15 +189,19 @@ No other name of the core's markup is a contract, and `mb check` refuses it.
 
 ## Refused, and what to use instead
 
-- `visibility`, `display: none`, `display: contents`, `display: table-column`, `display: table-column-group`: hides a part or a block. Use a width's stack or top in the layout, or the part's option, such as counts: hidden.
+- `visibility`, `display: none`, `display: contents`: hides a part or a block. Use a width's stack or top in the layout, or the part's option, such as counts: hidden.
 - `position: sticky`: a second sticky thing can cover the first. Set sticky: true on the layout's row or column.
 - `position`, `inset*`, `top`, `right`, `bottom`, `left`, `z-index`, `float`: can lie over another part. Place it in a row's start, middle or end, or in a column of the layout's body.
+- `inline-size`, `max-inline-size`, `min-inline-size`, `width`, `max-width`, `min-width`: says how wide a part is, which the layout does, and can leave its words no room. Use the block's width: third, half, two_thirds or full, the span of the layout's column, or draw the block yourself with draw: <name>.
+- `box-sizing`: changes how wide a part is. Remove it: a box counts its padding and border already.
 - `block-size`, `max-block-size`, `min-block-size`, `height`, `max-height`, `min-height`, `aspect-ratio`: can make a box less high than its words, which are then drawn over what follows. Use padding, or the layout's body scroll: block.
-- `grid-row*`, `grid-area`: can put two boxes in one place. Use order, or grid-column span N.
-- `flex-direction: column`, `flex-direction: row-reverse`, `flex-direction: column-reverse`, `flex-wrap: wrap-reverse`, `flex-flow: column`, `flex-flow: row-reverse`, `flex-flow: column-reverse`, `flex-flow: wrap-reverse`: can run what does not fit off the page or over what stands before it. Use display: grid to stack, and order to change the order.
+- `order`: says where a part stands, which the layout does. Use the order in the page file, or in a row's start, middle and end; a phone or a tablet has its own top and body.stack in the layout.
+- `display`, `flex*`, `grid*`: arranges what is inside a box, which can leave its words no room. Use the layout's rows and columns, tiles: {per_row: N} in its body, or draw the block yourself with draw: <name>.
+- `align-*`, `justify-*`, `place-*`: says where a part stands, which the layout does. Use text-align for words, or a row's start, middle or end in the layout.
+- `vertical-align`, `table-layout`, `border-collapse`, `border-spacing`, `caption-side`: arranges the cells of a table, which can cut one of them. Use padding and border, or draw the table yourself with draw: <name>.
 - `overflow`, `overflow-x`, `overflow-y`, `overflow-block`, `overflow-inline`, `overflow-clip-margin`, `contain`, `content-visibility`, `text-overflow`, `line-clamp`, `-webkit-line-clamp`: cuts off what does not fit. Use the layout body's scroll, or the row's scroll: sideways.
 - `opacity`, `filter`, `backdrop-filter`, `mix-blend-mode`, `background-blend-mode`: fades or blends text below its measured contrast. Use a palette role for the colour, such as color var(--mb-ink-muted).
-- `transform*`, `translate`, `scale`, `rotate`, `zoom`, `text-indent`, `offset*`, `perspective*`: moves a box off where the layout put it. Use the layout's rows and columns, or order.
+- `transform*`, `translate`, `scale`, `rotate`, `zoom`, `text-indent`, `offset*`, `perspective*`: moves a box off where the layout put it. Use the layout's rows and columns.
 - `clip`, `clip-path`, `mask*`, `-webkit-mask*`, `shape*`: hides part of a box. Remove it: a box shows all it holds.
 - `content`, `quotes`, `counter*`: adds text the page does not hold. Use the page's hint, a section's title or the part's own option.
 - `pointer-events`, `user-select`, `-webkit-user-select`, `touch-action`: stops a control from working. Remove it: every control stays usable.

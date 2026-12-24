@@ -33,6 +33,9 @@ touching the others:
 | **Draw it** | `template: <its own script>` | the data, access, behaviour, words and tests |
 | **Put a screen of its own there** | `screen: {page: ...}`, an HTML app or an app | the navigation, access and address around it |
 
+**styles.css says how a part looks. The layout says where it stands and how wide it
+is. Whoever wants another shape draws the part.**
+
 Replacing the whole frontend stays possible, to read. What it takes to let such a
 frontend write is at the end, for a spec of its own.
 

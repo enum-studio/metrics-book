@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 import pytest
-from hostile_styles import HELD_BY_THE_FLOOR, TOGETHER
+from hostile_styles import HELD_BY_THE_FLOOR, TOGETHER, ends, swept, together
 
 from metrics_book.conventions.model import DEFAULTS
 from metrics_book.output.refusal import RefusalError
@@ -28,6 +28,7 @@ from metrics_book.project.styles import (
     table,
 )
 from metrics_book.project.styles_css import (
+    HELD_COLUMN,
     SEALED_VALUES,
     STANDING,
     STANDING_IN_TABLES,
@@ -107,8 +108,8 @@ def test_a_file_within_the_rules_passes() -> None:
         ("padding: var(--mb-space-1) ! IMPORTANT", "styles.important"),
         ("padding: var(--mb-space-1) !/**/important", "styles.important"),
         ("padding: calc(1px + 1px)", "styles.math"),
-        ("inline-size: min(100%, 10px)", "styles.math"),
-        ("inline-size: MAX(1px, 2px)", "styles.math"),
+        ("letter-spacing: min(100%, 10px)", "styles.math"),
+        ("letter-spacing: MAX(1px, 2px)", "styles.math"),
         ("font-size: clamp(1px, 1vw, 2px)", "styles.math"),
         ("margin: calc(-1 * var(--mb-space-1))", "styles.math"),
         ("background: url(x.png)", "styles.import"),
@@ -116,7 +117,29 @@ def test_a_file_within_the_rules_passes() -> None:
         ("background-image: image-set(x 1x)", "styles.import"),
         ("cursor: url(x), auto", "styles.import"),
         ("all: unset", "styles.property"),
-        ("width: 10px", "styles.property"),
+        # A size, and what arranges: the layout says both.
+        ("width: 10px", "styles.hides"),
+        ("max-width: none", "styles.hides"),
+        ("inline-size: 100%", "styles.hides"),
+        ("inline-size: 1440px", "styles.hides"),
+        ("min-inline-size: 0", "styles.hides"),
+        ("box-sizing: content-box", "styles.hides"),
+        ("display: flex", "styles.hides"),
+        ("display: inline", "styles.hides"),
+        ("display: table-cell", "styles.hides"),
+        ("order: 1", "styles.hides"),
+        ("justify-content: flex-end", "styles.hides"),
+        ("align-self: safe center", "styles.hides"),
+        ("place-items: center end", "styles.hides"),
+        ("vertical-align: top", "styles.hides"),
+        ("table-layout: fixed", "styles.hides"),
+        ("border-collapse: collapse", "styles.hides"),
+        ("border-spacing: 0", "styles.hides"),
+        ("caption-side: bottom", "styles.hides"),
+        # Auto makes a statement as narrow as its border.
+        ("margin: auto", "styles.value"),
+        ("margin: 0 auto", "styles.value"),
+        ("margin-inline-start: auto", "styles.value"),
         ("border-image: none", "styles.property"),
         ("-webkit-text-fill-color: transparent", "styles.property"),
         ("direction: rtl", "styles.property"),
@@ -134,44 +157,44 @@ def test_a_file_within_the_rules_passes() -> None:
         ("text-decoration-thickness: 90px", "styles.value"),
         ("line-height: 0", "styles.value"),
         ("letter-spacing: -1em", "styles.value"),
-        ("max-inline-size: 0", "styles.value"),
-        ("max-inline-size: 1%", "styles.value"),
-        ("min-inline-size: 9999px", "styles.value"),
+        ("max-inline-size: 0", "styles.hides"),
+        ("max-inline-size: 1%", "styles.hides"),
+        ("min-inline-size: 9999px", "styles.hides"),
         ("border-width: 900px", "styles.value"),
-        ("order: 999", "styles.value"),
-        ("grid-column: 900", "styles.value"),
-        # Two boxes in one place: a column is a width, and a row is not given.
-        ("grid-column: 1 / -1", "styles.value"),
-        ("grid-column: 2", "styles.value"),
-        ("grid-column: span 2 / 3", "styles.value"),
-        ("grid-column-start: 1", "styles.value"),
-        ("grid-column-end: -1", "styles.value"),
-        ("grid-column: span 13", "styles.value"),
+        ("order: 999", "styles.hides"),
+        ("grid-column: 900", "styles.hides"),
+        # Two boxes in one place.
+        ("grid-column: 1 / -1", "styles.hides"),
+        ("grid-column: 2", "styles.hides"),
+        ("grid-column: span 2 / 3", "styles.hides"),
+        ("grid-column-start: 1", "styles.hides"),
+        ("grid-column-end: -1", "styles.hides"),
+        ("grid-column: span 13", "styles.hides"),
         ("grid-row: 1", "styles.hides"),
         ("grid-row: span 2", "styles.hides"),
         ("grid-row-start: 1", "styles.hides"),
         ("grid-row-end: 1", "styles.hides"),
         ("grid-area: 1 / 1", "styles.hides"),
-        ("grid-template-areas: none", "styles.property"),
-        ("grid: none", "styles.property"),
+        ("grid-template-areas: none", "styles.hides"),
+        ("grid: none", "styles.hides"),
         # A box less high than its words, which the next one paints over.
         ("min-block-size: 0", "styles.hides"),
         ("min-height: 0", "styles.hides"),
         ("aspect-ratio: 8 / 1", "styles.hides"),
-        ("flex-basis: 64px", "styles.value"),
-        ("flex: 0 0 64px", "styles.value"),
-        ("flex: 0 0 0%", "styles.value"),
-        ("flex: 0", "styles.value"),
-        ("flex-grow: 0", "styles.value"),
+        ("flex-basis: 64px", "styles.hides"),
+        ("flex: 0 0 64px", "styles.hides"),
+        ("flex: 0 0 0%", "styles.hides"),
+        ("flex: 0", "styles.hides"),
+        ("flex-grow: 0", "styles.hides"),
         # What does not fit runs off the start, over what stands before it.
         ("flex-direction: row-reverse", "styles.hides"),
         ("flex-direction: column-reverse", "styles.hides"),
         ("flex-direction: column", "styles.hides"),
         ("flex-wrap: wrap-reverse", "styles.hides"),
         ("flex-flow: row-reverse", "styles.hides"),
-        ("flex-flow: row wrap-reverse", "styles.value"),
-        ("grid-template-columns: repeat(900, 640px)", "styles.value"),
-        ("grid-auto-flow: column", "styles.value"),
+        ("flex-flow: row wrap-reverse", "styles.hides"),
+        ("grid-template-columns: repeat(900, 640px)", "styles.hides"),
+        ("grid-auto-flow: column", "styles.hides"),
         ("transition: all var(--mb-duration-short)", "styles.value"),
         ("color: transparent", "styles.value"),
         ("--mb-chip-icon-size: 2px", "styles.value"),
@@ -393,7 +416,8 @@ def test_a_state_with_a_pair_of_its_own_passes(css: str) -> None:
 
 def test_a_file_that_takes_long_to_measure_is_refused_quickly() -> None:
     nested = "minmax(" * 5_000 + "0" + ", 1fr)" * 5_000
-    assert only(f".a {{ grid-template-columns: {nested} }}").code == "styles.value"
+    assert only(f".a {{ grid-template-columns: {nested} }}").code == "styles.hides"
+    assert only(f".a {{ background-image: {nested} }}").code == "styles.value"
     many = ", ".join(f".a{i}" for i in range(MOST_SELECTORS + 1))
     assert only(f"{many} {{ padding: 0 }}").code == "styles.too_large"
     long = "color: var(--mb-ink);" * (MOST_DECLARATIONS + 1)
@@ -404,34 +428,72 @@ def test_no_stylesheet_of_several_properties_together_passes() -> None:
     """The sheets the browser test loads unchecked, by name."""
     passed = {
         name
-        for name, css in TOGETHER.items()
+        for name, css in {**TOGETHER, **together()}.items()
+        if name in TOGETHER or not name.startswith("a chip with")
         if not [each for each in problems(css) if each.code != "styles.contrast"]
     }
     # The floor alone holds against these: each part of them is allowed.
     assert passed == HELD_BY_THE_FLOOR
 
 
-def test_an_alignment_never_pushes_a_box_off_the_start() -> None:
-    css = served(
-        read(
-            ".a { justify-content: flex-end; place-items: center end; "
-            "align-self: safe center; justify-items: stretch; text-align: end }"
-        ).rules
-    )
-    assert (
-        ".own-a:where(:scope, :scope *) { justify-content: safe flex-end; "
-        "place-items: safe center safe end; align-self: safe center; "
-        "justify-items: stretch; text-align: end; }"
-    ) in css
+def test_what_sizes_or_arranges_names_the_way_that_does_the_job() -> None:
+    for declaration, way in {
+        "inline-size: 50%": "width: third, half, two_thirds or full",
+        "display: grid": "rows and columns",
+        "flex: 1": "draw the block yourself with draw: <name>",
+        "justify-content: center": "start, middle or end",
+        "order: 2": "start, middle and end",
+        "vertical-align: top": "draw the table yourself with draw: <name>",
+        "margin: auto": "start, middle or end",
+    }.items():
+        assert way in str(only(f".a {{ {declaration} }}").suggestion)
+
+
+def test_no_property_that_sizes_or_arranges_is_on_the_list() -> None:
+    assert not [
+        name
+        for name in allowed()
+        if re.match(
+            r"(?:min-|max-)?(?:inline-size|block-size|width|height)$|display|flex|grid|"
+            r"order$|align-|justify-|place-|vertical-|table-|border-(?:collapse|spacing)|"
+            r"caption-|box-sizing|column-(?:width|count)|columns",
+            name,
+        )
+    ]
+
+
+def test_every_property_has_an_extreme_for_the_browser_test() -> None:
+    assert all(ends(name, takes) for name, takes in swept().items())
+    with pytest.raises(SystemExit):
+        ends("new-property", {"form": "new"})
 
 
 def test_the_filters_bar_takes_no_more_spacing_than_it_has_room_for() -> None:
     css = served(read(".a > b { padding: 0 var(--mb-space-8); gap: 0 }").rules)
-    assert (
-        ".own-a:where(:scope, :scope *) > b"
-        ':is([data-mb-part="filters"], [data-mb-part="filters"] *) '
-        "{ padding: 0 min(var(--mb-space-8), var(--mb-space-4)); gap: 0; }"
-    ) in css
+    capped = "{ padding: 0 min(var(--mb-space-8), var(--mb-space-4)); gap: 0; }"
+    [bar] = [line for line in css.splitlines() if "filters" in line and capped in line]
+    assert bar.startswith(".own-a:where(:scope, :scope *) > b:is(")
+
+
+def test_a_table_takes_no_more_than_its_words_have_room_for() -> None:
+    css = served(
+        read(
+            ".a td { padding: var(--mb-space-8); row-gap: var(--mb-space-8); "
+            "font-size: var(--mb-type-display); "
+            "border-top-left-radius: var(--mb-radius-circle) }"
+        ).rules
+    )
+    for held in (
+        "padding: min(var(--mb-space-8), var(--mb-space-4))",
+        "padding: min(var(--mb-space-8), var(--mb-space-1))",
+        "row-gap: min(var(--mb-space-8), var(--mb-space-2))",
+        "font-size: min(var(--mb-type-display), var(--mb-type-heading))",
+        "border-top-left-radius: min(var(--mb-radius-circle), var(--mb-radius-card))",
+    ):
+        assert held in css
+    # Outside every layer, so nothing of the project's undoes it.
+    last = css.split("\n}\n}\n")[1]
+    assert last.strip() == HELD_COLUMN.format(classes=".own-a")
 
 
 def test_a_sealed_element_stands_over_its_neighbours() -> None:
@@ -461,7 +523,7 @@ def test_the_served_copy_is_written_from_what_was_read() -> None:
         "@layer theme, base, kit, components, utilities, tokens, project;"
     )
     # Every rule of the project starts with a class of its own under own-.
-    for line in inside.removesuffix("}\n}\n").splitlines():
+    for line in inside.split("\n}\n}\n")[0].splitlines():
         rule = re.sub(r"^@media [^{]+ \{ ", "", line)
         assert rule.startswith(".own-")
     # The page is the scope's root and takes a class too.

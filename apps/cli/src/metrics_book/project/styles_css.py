@@ -9,7 +9,7 @@ never copied from the file, so no text of the file can end the layer or the
 scope the core puts round it."""
 
 import re
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -38,9 +38,6 @@ QUIET_GROUNDS: Final = re.compile(
 # element's own look, which stands in the layers above, still wins.
 SEALED_VALUES: Final = {
     "accent-color": "var(--mb-accent)",
-    "border-collapse": "collapse",
-    "border-spacing": "0",
-    "caption-side": "top",
     "caret-color": "auto",
     "color": "var(--mb-ink)",
     "cursor": "auto",
@@ -74,27 +71,74 @@ STANDING: Final = (
 STANDING_IN_TABLES: Final = (
     "[data-mb-page]:is({classes}, :has({classes})) "
     "table [data-mb-sealed]:not(dialog, [popover]) "
-    "{{ position: relative; z-index: 0; }}"
+    "{{ position: relative; z-index: 0; min-inline-size: min-content; }}"
+)
+# The words of the column that holds still wrap in it, so they never lie over the
+# cell beside it, and in a frame with no room beside it the column moves as the rest.
+# Outside every layer, so no rule of the project's undoes it.
+HELD_COLUMN: Final = (
+    "[data-mb-page]:is({classes}, :has({classes})) "
+    ".data-matrix tbody tr > :first-child :not(.sr-only) "
+    "{{ white-space: normal; text-wrap: wrap; overflow-wrap: break-word; }}\n"
+    "@container data-table (width < 16rem) {{ "
+    "[data-mb-page]:is({classes}, :has({classes})) "
+    ".data-matrix tr > :first-child {{ position: static; }} }}"
 )
 # A rule in a scope looks inside the scope's root alone. The page is that root, and
 # may have a class too, so each rule says that its class stands on either.
 _HERE: Final = ":where(:scope, :scope *)"
 CHIP: Final = "[data-mb-chip]"
-# The most the filters' bar and all in it take of each. A phone keeps room for a
-# chip's value, and a bar that sticks never fills the window. The type has its cap
-# in the chips' floor (pages/filter-chips.css).
+# The most a row that may stick takes. A phone keeps room for a chip's value, and the
+# row never fills the window. A chip's type has its cap in the chips' floor
+# (pages/filter-chips.css).
 BAR_CAPS: Final = {
     "padding": "var(--mb-space-4)",
     "margin": "var(--mb-space-4)",
     "gap": "var(--mb-space-2)",
-    "row-gap": "var(--mb-space-2)",
-    "column-gap": "var(--mb-space-2)",
+    "font-size": "var(--mb-type-heading)",
 }
-_IN_BAR: Final = ':is([data-mb-part="filters"], [data-mb-part="filters"] *)'
-# Where a box that is too large for its place would run off the start of it.
-_ENDS: Final = (
-    *("start", "end", "center", "left", "right"),
-    *("flex-start", "flex-end", "self-start", "self-end"),
+# The most the spacing and the type of some places take, whatever a rule says. Each
+# is a selector for what stands there and the cap of each property.
+CAPS: Final = (
+    (
+        ":is({0}, {0} *)".format(
+            ':is([data-mb-part="filters"], [data-mb-part="actions"], '
+            '[data-mb-part="views"])'
+        ),
+        BAR_CAPS,
+    ),
+    # The boxes round the blocks stand one in another, and each takes its spacing from
+    # the width the blocks have.
+    (":is([data-mb-page] :has([data-block]))", {"margin": "var(--mb-space-4)"}),
+    # Every box in a block that is round a table or part of one: together they leave
+    # its columns that hold still no room beside each other.
+    (
+        ":is([data-block] :is(:has(table), table, table *))",
+        {
+            "padding": "var(--mb-space-2)",
+            "margin": "var(--mb-space-2)",
+            "font-size": "var(--mb-type-heading)",
+        },
+    ),
+    # A cell has the room of its row.
+    (
+        ":is([data-block] table :is(th, td))",
+        {"padding": "var(--mb-space-4)", "margin": "var(--mb-space-4)"},
+    ),
+    # What a cell holds: its ground is painted past its line, over the next row.
+    (
+        ":is([data-block] table :is(th, td) *)",
+        {
+            "padding": "var(--mb-space-1)",
+            "margin": "var(--mb-space-1)",
+            "gap": "var(--mb-space-2)",
+        },
+    ),
+    # What cuts a table at its edge: a rounder corner cuts a word in it.
+    (
+        ":is(.mb-pl-frame, .mb-pl, .data-matrix, .table-frame)",
+        {"radius": "var(--mb-radius-card)"},
+    ),
 )
 
 _CLASS = re.compile(r"\.([A-Za-z_-][\w-]*)")
@@ -413,7 +457,7 @@ def _declarations(
 
 def served(rules: Iterable[Rule]) -> str:
     """The copy the api serves: the rules in the project's layer and scope, each
-    followed by what the filters' bar takes of it, and ahead of them what keeps a
+    followed by what its caps leave of it in some places, and ahead of them what keeps a
     parent's values out of the sealed elements and a neighbour off them."""
     rules = [rule for rule in rules if rule.declarations]
     classes = ", ".join(f".{OWN}{name}" for name in Sheet(rules).classes())
@@ -429,35 +473,28 @@ def served(rules: Iterable[Rule]) -> str:
     lines += ["}", "@layer project {", f"@scope {SCOPE} {{"]
     for rule in rules:
         lines += _written(
-            rule, [(each.property, _safe(each)) for each in rule.declarations]
+            rule, [(each.property, each.value) for each in rule.declarations]
         )
-        if capped := list(_capped(rule)):
-            lines += _written(rule, capped, on=_IN_BAR)
-    return "\n".join([*lines, "}", "}", ""])
+        for where, caps in CAPS:
+            if capped := list(_capped(rule, caps)):
+                lines += _written(rule, capped, on=where)
+    lines += ["}", "}"]
+    if classes:
+        lines.append(HELD_COLUMN.format(classes=classes))
+    return "\n".join([*lines, ""])
 
 
-def _safe(declaration: Declaration) -> str:
-    """The value, with each alignment one that never pushes a box too large for
-    its place off the start of it: over a neighbour, or off the window."""
-    if not declaration.property.startswith(("align-", "justify-", "place-")):
-        return declaration.value
-    words: list[str] = []
-    for word in declaration.value.split():
-        if word in _ENDS and words[-1:] != ["safe"]:
-            words.append("safe")
-        words.append(word)
-    return " ".join(words)
-
-
-def _capped(rule: Rule) -> Iterator[tuple[str, str]]:
-    """The rule's spacing, held to what the filters' bar has room for."""
+def _capped(rule: Rule, caps: Mapping[str, str]) -> Iterator[tuple[str, str]]:
+    """What the rule says of each property that has a cap, held to it."""
     for each in rule.declarations:
-        cap = BAR_CAPS.get(each.property.split("-")[0]) or BAR_CAPS.get(each.property)
+        parts = each.property.split("-")
+        # row-gap by gap, border-top-left-radius by radius, padding-left by padding.
+        cap = caps.get(each.property) or caps.get(parts[-1]) or caps.get(parts[0])
         if cap is not None:
             yield (
                 each.property,
                 " ".join(
-                    word if word in ("0", "auto") else f"min({word}, {cap})"
+                    word if word == "0" else f"min({word}, {cap})"
                     for word in each.value.split()
                 ),
             )

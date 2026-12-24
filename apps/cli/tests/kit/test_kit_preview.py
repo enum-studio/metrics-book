@@ -168,6 +168,11 @@ def test_it_runs_the_chain_then_the_job_and_lists_every_png(
     assert (png["size"], png["mode"]) == ("375x812", "light")
     assert png["path"].startswith(".metrics_book/state/kit-preview/page-")
     assert document["measurements"] == []
+    # A shot of a page says what it leaves out, so nobody takes it for the whole.
+    assert "filters" in document["not_drawn"]["parts"]
+    assert document["not_drawn"]["top_band_measured"] is False
+    said = CliRunner().invoke(app, ["kit", "preview", target])
+    assert "does not measure the layout's top_band" in said.output
 
 
 def test_each_measurement_is_a_refusal_with_size_mode_and_selector(

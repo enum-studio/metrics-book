@@ -198,11 +198,6 @@ def takes(name: str) -> str:
         parts.append(
             {
                 "gradient": "linear-gradient(to right, var(--mb-<role>), ...)",
-                "tracks": "tracks such as 1fr 2fr, repeat(2, 1fr) or "
-                "minmax(0, 1fr), up to 12, and fixed ones up to 960px together",
-                "line": "span N, from 1 to 12",
-                "flex": "a growth of 1 to 12, a shrink and a basis that flex-basis "
-                "takes, or 0%, such as 1 1 auto",
                 "transition": "an allowed property, var(--mb-duration-...) and "
                 "var(--mb-ease)",
             }[form]
@@ -212,9 +207,8 @@ def takes(name: str) -> str:
         f"{low}{unit} to {high}{unit}"
         for unit, (low, high) in rule.get("sizes", {}).items()
     ]
-    for key in ("numbers", "integers"):
-        if key in rule:
-            parts.append(f"{rule[key][0]} to {rule[key][1]}")
+    if "numbers" in rule:
+        parts.append(f"{rule['numbers'][0]} to {rule['numbers'][1]}")
     if rule.get("terms", 1) > 1:
         parts.append(f"up to {rule['terms']} of them")
     return "; ".join(parts)
@@ -239,81 +233,6 @@ def _sized(text: str, sizes: Mapping[str, Sequence[float]]) -> bool:
     )
 
 
-def _track(text: str) -> bool:
-    if found := re.fullmatch(r"minmax\((.*)\)", text):
-        ends = [part.strip() for _, part in split_top(found.group(1), ",")]
-        return (
-            len(ends) == 2
-            and not any(end.startswith("minmax") for end in ends)
-            and (ends[0] == "0" or _track(ends[0]))
-            and not ends[0].endswith("fr")
-            and _track(ends[1])
-        )
-    if text.endswith("fr"):
-        return _within(text[:-2], (1, 12))
-    return text in ("auto", "min-content", "max-content") or _sized(
-        text, {"px": (16, 640), "rem": (1, 40), "ch": (2, 80), "%": (5, 100)}
-    )
-
-
-def _fixed(track: str) -> float:
-    """The least room a track takes, in px, one percent counted as the hundredth
-    part of the 960px they may take together."""
-    least = re.sub(r"^minmax\(([^,]*),.*", r"\1", track)
-    found = _SIZE.fullmatch(least)
-    if found is None:
-        return 0
-    return float(found.group(1)) * {"px": 1, "rem": 16, "ch": 8, "%": 9.6}.get(
-        found.group(2), 0
-    )
-
-
-def _tracks(value: str) -> bool:
-    count, room = 0, 0.0
-    for word in _words(value):
-        if found := re.fullmatch(r"repeat\(([^,]+),(.*)\)", word):
-            times, inner = found.group(1).strip(), _words(found.group(2))
-            if not inner or not all(_track(each) for each in inner):
-                return False
-            if times in ("auto-fit", "auto-fill"):
-                count += len(inner)
-            elif times.isdigit() and int(times) > 0:
-                count += int(times) * len(inner)
-                room += int(times) * sum(map(_fixed, inner))
-            else:
-                return False
-        elif _track(word):
-            count += 1
-            room += _fixed(word)
-        else:
-            return False
-    return 0 < count <= 12 and room <= 960
-
-
-def _line(value: str) -> bool:
-    """A width in columns and never a place, so no two boxes share a cell."""
-    parts = [part.strip() for _, part in split_top(value, "/")]
-    spans = [re.fullmatch(r"span (\d{1,2})", part) for part in parts]
-    return len(parts) <= 2 and all(
-        part == "auto" or (span is not None and 1 <= int(span.group(1)) <= 12)
-        for part, span in zip(parts, spans, strict=True)
-    )
-
-
-def _flex(value: str) -> bool:
-    words = _words(value)
-    numbers = [word for word in words if _within(word, (0, 12))]
-    basis = [word for word in words if word not in numbers]
-    return (
-        1 <= len(numbers) <= 2
-        and words[: len(numbers)] == numbers
-        and len(basis) <= 1
-        # From nothing it has to grow, or it stays nothing.
-        and (float(numbers[0]) >= 1 or basis not in ([], ["0%"]))
-        and all(each in ("0%", *allowed()["flex-basis"]["words"]) for each in basis)
-    )
-
-
 def _gradient(value: str) -> list[str] | None:
     """The roles a linear-gradient() names, or None when it is not one."""
     found = re.fullmatch(r"linear-gradient\((.*)\)", value)
@@ -335,11 +254,7 @@ def _gradient(value: str) -> list[str] | None:
 
 def _transition(name: str, value: str) -> bool:
     items = [part.strip() for _, part in split_top(value, ",")]
-    known = {
-        each
-        for each in allowed()
-        if not each.startswith(("--", "transition")) and each != "display"
-    }
+    known = {each for each in allowed() if not each.startswith(("--", "transition"))}
     if name == "transition-property":
         return all(item in known for item in items)
     for item in items:
@@ -372,13 +287,11 @@ def _fits(name: str, value: str) -> bool:
     if value in map(str, rule.get("words", ())):
         return True
     if form := rule.get("form"):
-        return {
-            "gradient": lambda: _gradient(value) is not None,
-            "tracks": lambda: _tracks(value),
-            "line": lambda: _line(value),
-            "flex": lambda: _flex(value),
-            "transition": lambda: _transition(name, value),
-        }[form]()
+        return (
+            _gradient(value) is not None
+            if form == "gradient"
+            else _transition(name, value)
+        )
     words = _words(value)
     if len(words) > rule.get("terms", 1):
         return False
@@ -396,11 +309,7 @@ def _fits(name: str, value: str) -> bool:
             )
         if "sizes" in rule and _sized(word, rule["sizes"]):
             return True
-        return ("numbers" in rule and _within(word, rule["numbers"])) or (
-            "integers" in rule
-            and re.fullmatch(r"-?\d+", word) is not None
-            and _within(word, rule["integers"])
-        )
+        return "numbers" in rule and _within(word, rule["numbers"])
 
     return all(one(word) for word in words)
 
@@ -493,14 +402,18 @@ def _declaration_problem(selector: str, each: Declaration) -> Problem | None:
             refusal.suggestion or takes(name),
         )
     if not _fits(name, value):
-        negative = re.search(r"(?:^| )-[\d.]", value) and name.startswith("margin")
+        margin = name.startswith("margin")
         return problem(
             codes.STYLES_VALUE,
             whole,
             f"{name} takes {takes(name)}",
             "Use gap, or the row's groups: a negative margin pulls a box over its "
             "neighbour"
-            if negative
+            if margin and re.search(r"(?:^| )-[\d.]", value)
+            else "Remove it: auto makes a box as narrow as its words. A row's start, "
+            "middle or end in the layout says where a part stands, and text-align "
+            "where words do"
+            if margin and "auto" in _words(value)
             else "Use one of these values, with no fallback inside var()",
         )
     return None

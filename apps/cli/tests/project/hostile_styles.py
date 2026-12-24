@@ -1,7 +1,7 @@
 """Stylesheets that try to hide a filter chip or a sealed element, as the api
 would serve them if `mb check` had never run: every way of hiding L3 names, every
 property a project may set at the ends of what it may hold, and what several
-properties do together that none does alone.
+properties do together that none does alone. A property with no end stops it.
 
 `uv run python apps/cli/tests/project/hostile_styles.py` prints them by name, for
 apps/web/src/pages/filter-chips_browser_security_test.ts, which loads each and
@@ -9,9 +9,10 @@ reads the page (docs/specs/2026-12-18-page-layouts.md, "The filter chips").
 """
 
 import json
-from itertools import product
+from itertools import combinations, product
 from typing import Any
 
+from metrics_book.brand.tokens import tokens
 from metrics_book.project.styles import allowed
 from metrics_book.project.styles_css import read, served
 
@@ -54,25 +55,11 @@ HIDING = (
     "color: var(--mb-ink); background: var(--mb-ink)",
 )
 
-# The longest value of each form in styles_properties.yml.
-FORMS = {
-    "gradient": ("linear-gradient(to right, var(--mb-ink), var(--mb-accent))",),
-    "tracks": (
-        "repeat(12, 80px)",
-        "640px 320px",
-        "16px",
-        "repeat(12, 1fr)",
-        "max-content",
-    ),
-    "line": ("auto", "span 12"),
-    "flex": ("12 12 0%", "1 12 max-content"),
-}
-
 PAINTED = "background: var(--mb-surface)"
 SPREAD = "var(--mb-space-8)"
-# Several properties together. Each of the first five passed the check once and hid
-# a chip or a notice. The second block of a section is the neighbour, and its first
-# holds a sealed notice.
+# Several properties together, most of which passed the check once and hid a chip or a
+# notice by sizing or arranging boxes. The second block of a section is the neighbour,
+# and its first holds a sealed notice.
 TOGETHER = {
     "a block over its neighbour, by class": ".headline "
     f"{{ grid-column: 1 / -1; grid-row: 1; {PAINTED}; }}",
@@ -109,20 +96,23 @@ TOGETHER = {
     "grid-template-columns: 1fr 16px 16px; } "
     '.whole [data-mb-part="filters"] { justify-content: end; }',
 }
-# Those the check passes, since each part of them is of use: the floor and the served
-# copy alone hold the page. It refuses the others.
-HELD_BY_THE_FLOOR = {
-    "chips off the start of a narrow page",
-    "chips off the start of a narrow row",
-    "a value squeezed by its chip",
+# The one the check passes, since it neither sizes nor arranges: the floor and the
+# served copy alone hold the page. It refuses the others.
+HELD_BY_THE_FLOOR = {"a value squeezed by its chip"}
+# What only a served copy with every alignment made `safe` held. The check refuses
+# the alignment and the width now, so the page is not loaded with these.
+RUNS_BACK = {
     "a neighbour that runs back over the one before",
-    "a neighbour that takes all the columns",
-    "a neighbour that shrinks the one before",
-    "words painted over the line above",
-    "a page of narrow columns",
+    *(
+        f"blocks of inline-size: 1440px with {end}"
+        for end in ("flex-end", "center", "right")
+    ),
+}
+# Sheets for a table and a statement.
+FOR_TABLES = (
     "a withheld line's name as wide as the page",
     "a cell's ground over the row above",
-}
+)
 SIZES = ("inline-size: 64px", "max-inline-size: 64px", "inline-size: 1440px")
 ALIGNED = ("flex-end", "center", "right", "space-around", "space-evenly")
 
@@ -158,37 +148,132 @@ def together() -> dict[str, str]:
     return found
 
 
+INK = "var(--mb-ink)"
+# What no list in styles_properties.yml says the extreme of: a form, and the
+# longest of what takes several values.
+LONGEST = {
+    "gradient": (f"linear-gradient(to right, {INK}, var(--mb-accent))",),
+    "transition": ("padding var(--mb-duration-medium) var(--mb-ease)",),
+    "border": (f"4px solid {INK}",),
+    "outline": (f"var(--mb-focus-width) double {INK}",),
+    "text-decoration": (f"underline double {INK}",),
+}
+
+
+def longest(name: str, takes: dict[str, Any]) -> tuple[str, ...]:
+    family = name.split("-")[0]
+    several = takes.get("terms") == 3 and family in ("border", "outline")
+    return LONGEST.get(takes.get("form") or (family if several else name), ())
+
+
 def ends(name: str, takes: dict[str, Any]) -> list[str]:
-    """The values at the ends of what a property takes."""
-    if name.startswith(("padding", "margin", "gap", "row-gap", "column-gap")):
-        return ["0", "var(--mb-space-8)", *(["auto"] if name[0] == "m" else [])]
+    """The values at the ends of what a property takes. A property that has none
+    stops the run, so a new one is never loaded nowhere."""
+    if "space" in takes.get("tokens", ()):
+        return [*map(str, takes.get("words", ())), SPREAD]
     found = [str(word) for word in takes.get("words", ())]
     for unit, (least, most) in takes.get("sizes", {}).items():
         found += [f"{least}{unit}", f"{most}{unit}"]
-    for kind in ("numbers", "integers"):
-        found += [str(value) for value in takes.get(kind, ())]
+    found += [str(value) for value in takes.get("numbers", ())]
     if "roles" in takes:
-        found += ["var(--mb-accent)", "var(--mb-ink)", "var(--mb-surface)"]
-    return [*found, *FORMS.get(takes.get("form", ""), ())]
+        found += ["var(--mb-accent)", INK, "var(--mb-surface)"]
+    found += [
+        f"var(--mb-{token})"
+        for token in sorted(tokens({})["light"])
+        if any(
+            token == each or token.startswith(f"{each}-")
+            for each in takes.get("tokens", ())
+        )
+    ]
+    found += longest(name, takes)
+    if not found:
+        raise SystemExit(f"{name} has no extreme: say it in LONGEST")
+    return found
+
+
+def beside(name: str) -> str:
+    """What a property needs beside it to draw at all."""
+    if name.startswith(("border", "outline")) and name.endswith("width"):
+        return f"; {name.replace('width', 'style')}: solid"
+    return "; list-style-type: decimal" if name == "list-style-position" else ""
+
+
+def swept() -> dict[str, dict[str, Any]]:
+    """Every property mb check allows, but for what no stylesheet can be read for:
+    the chips' own pair, which mb check measures, and the pointer's shape."""
+    return {
+        name: takes
+        for name, takes in allowed().items()
+        if name not in ("--mb-chip-ink", "--mb-chip-ground", "cursor")
+    }
 
 
 def sheets() -> dict[str, str]:
-    """Each stylesheet by name, as project.css."""
+    """Each stylesheet of the page of chips by name, as project.css."""
     rules = {f"hides: {each}": f"{CHIPS} {{ {each}; }}" for each in HIDING}
     rules["hides: other words"] = (
         ".whole [data-mb-chip-value] { font-size: 0; }"
         ".whole [data-mb-chip-value]::after { content: normal; font-size: 14px; }"
     )
-    for name, each in allowed().items():
-        # The chips' own pair is measured by mb check: a stylesheet can read no
-        # contrast, so the floor cannot either.
-        if name in ("--mb-chip-ink", "--mb-chip-ground", "cursor"):
-            continue
-        display = "; display: grid" if name.startswith(("grid", "justify")) else ""
+    for name, each in swept().items():
         for value in ends(name, each):
-            rules[f"{name}: {value}"] = f"{PLACES} {{ {name}: {value}{display}; }}"
-    rules |= together()
+            rules[f"{name}: {value}"] = f"{PLACES} {{ {name}: {value}{beside(name)}; }}"
+    rules |= {name: css for name, css in together().items() if name not in RUNS_BACK}
     return {name: _served(css) for name, css in rules.items()}
+
+
+# Where a table's sheets stand: on all of the page, on the column that holds still
+# (a withheld line's words are in it), on what stands beside it, on the head.
+STANDS = {
+    "all": ".whole, .whole *",
+    "held": ".headline tr > :first-child, .headline tr > :first-child *",
+    "beside": ".headline tr > :not(:first-child), .headline tr > :not(:first-child) *",
+    "head": ".headline thead, .headline thead *",
+    "words": ".headline span, .headline a",
+}
+# What changes how much room a box or its words take, and what paints.
+ROOM = (
+    f"padding: {SPREAD}",
+    f"margin: {SPREAD}",
+    f"gap: {SPREAD}",
+    f"border: 4px solid {INK}",
+    "font-size: var(--mb-type-display)",
+    "letter-spacing: 0.2em",
+    "line-height: 3",
+    "white-space: nowrap",
+    "white-space: pre-wrap",
+    "text-transform: uppercase; font-weight: 600",
+    "text-align: end",
+    "list-style-position: inside; list-style-type: decimal",
+)
+PAINT = (
+    PAINTED,
+    "background: var(--mb-ink)",
+    "box-shadow: var(--mb-shadow-pane)",
+    f"outline: var(--mb-focus-width) solid {INK}",
+)
+
+
+def tables() -> dict[str, str]:
+    """Each stylesheet of the page of tables: every property at its ends on the page
+    and on the column that holds still, and each two of what takes room and what
+    paints in every place."""
+    alone = {
+        f"{name}: {value}{beside(name)}"
+        for name, each in swept().items()
+        if not name.startswith("--")
+        for value in longest(name, each) or ends(name, each)
+        # One colour takes the room of any other, and a corner cuts most when round.
+        if value not in ("var(--mb-accent)", "var(--mb-surface)")
+        and ("--mb-radius" not in value or value.endswith(("circle)", "pill)")))
+    }
+    pairs = {f"{one}; {two}" for one, two in combinations((*ROOM, *PAINT), 2)}
+    pairs |= {"; ".join((*ROOM[:8], each)) for each in PAINT}
+    return {name: _served(TOGETHER[name]) for name in FOR_TABLES} | {
+        f"{each} on {place}": _served(f"{STANDS[place]} {{ {each}; }}")
+        for said, places in ((alone, ("all", "held")), (pairs, STANDS))
+        for each, place in product(sorted(said), places)
+    }
 
 
 def _served(css: str) -> str:
@@ -199,4 +284,4 @@ def _served(css: str) -> str:
 
 
 if __name__ == "__main__":
-    print(json.dumps(sheets()))
+    print(json.dumps({"chips": sheets(), "tables": tables()}))

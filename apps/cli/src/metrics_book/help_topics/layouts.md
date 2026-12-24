@@ -75,6 +75,7 @@ mb page preview sales/overview --width 375 --json
 
 Look at 375, 768, 1280 and 1920. The preview draws the title and the sections,
 not yet the filters, tabs and buttons, nor the columns: look at the rows in the
-web app. So no shot holds `measured.top_band` yet, and `pages.top_band_over`,
+web app. The output says so, as `not_drawn` in the JSON. So no shot holds
+`measured.top_band` yet, and `pages.top_band_over`,
 the note for rows that take more than `top_band`, does not show. `mb check`
 refuses a layout with a `layouts.*` code, whose suggestion passes.

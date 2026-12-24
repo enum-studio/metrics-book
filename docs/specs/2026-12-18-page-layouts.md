@@ -322,7 +322,8 @@ sections:
   title, the tabs and the filters. Martin, on that page: "we are not at full
   screen yet". A layout whose body scrolls the block says the most its rows may
   take, `body: {scroll: block, top_band: 4rem}`, with a width's own where it
-  differs, and the core's `fill` says its own. The preview measures it: each
+  differs, and the core's `fill` says its own. Nothing measures it yet: the page
+  preview draws no rows, and says so (L11). Once it does, it gives each
   width's band and the body's size in pixels, beside the layout's figure, and a
   band over the figure is the note `pages.top_band_over`, naming the rows that
   took the room. A layout wins room back by placing parts in fewer rows, never by
@@ -374,6 +375,9 @@ sections:
   font-size: var(--mb-type-display);
 }
 ```
+
+**styles.css says how a part looks. The layout says where it stands and how wide it
+is. Whoever wants another shape draws the part.**
 
 #### How it is served
 
@@ -434,32 +438,29 @@ breaks one of these. The value rules are the kit's own (`apps/cli/src/metrics_bo
 which already guard reports and custom blocks; here they refuse rather than warn,
 since the file is new.
 
-The list is meant to be generous. Everything about how a thing looks is in it,
-and what is left out is only what can move, hide or cover something, which a
-layout or a page option already does in a way the core can keep safe. Each
-refusal's suggestion names that option, so an agent that reaches for
-`display: none` is sent to the option that does the job.
+The list holds how a thing looks: type, colour, spacing, borders, corners, shadow, a
+gradient, lists, motion and the pointer. It holds no size and nothing that
+arranges boxes. Two security reviews found stylesheets made of allowed sizes and
+arrangements that cut or covered "Not visible to you", so both areas left the list
+(decided 23 December 2026). Each refusal's suggestion names the way that does the
+job, so an agent that reaches for `display: none` or `inline-size` is sent to it.
 
 **Allowed properties.** Values are tokens wherever a token exists (the kit's
 rules below); a value with no token, such as `text-align: end`, is any value the
-property takes. A length with no token has bounds, so no value reaches off the
-page: `inline-size` from 64 to 1440 px, a border up to 4 px, letter spacing from
--0.03 to 0.2 em, line height from 1 to 3, up to 12 grid columns whose fixed ones
-take at most 960 px together, and grid rows as high as what they hold. A box takes
-columns by their number (`span 2`) and never a place, so no two share a cell.
+property takes. A length with no token has bounds: a border up to 4 px, letter
+spacing from -0.03 to 0.2 em, line height from 1 to 3. `margin: auto` is no value: it
+makes a box as narrow as its words, and a statement as narrow as its border.
 `mb help styles` lists them all.
 
 | Area | Properties |
 |---|---|
 | Type | `font-family`, `font-size`, `font-weight`, `font-style`, `font-variant-numeric`, `line-height`, `letter-spacing`, `text-transform`, `text-align`, `text-decoration*`, `text-wrap`, `white-space`, `hyphens`, `overflow-wrap` |
 | Colour | `color`, `background-color`, `accent-color`, `caret-color` |
-| Spacing | `padding*`, `margin*` (never negative), `gap`, `row-gap`, `column-gap` |
+| Spacing | `padding*`, `margin*` (never negative or `auto`), `gap`, `row-gap`, `column-gap` |
 | Borders and corners | `border*`, `border-radius*`, `outline*` |
 | Depth | `box-shadow` (shadow tokens) |
 | Background | `background-color`, and `background-image` with a `linear-gradient()` of palette roles; no `url()` |
-| Sizing | `inline-size`, `min-inline-size`, `max-inline-size`, `box-sizing` |
-| Arranging inside a box | `display` (any value but `none`, `contents`, `table-column` and `table-column-group`), `flex*`, `grid*` but for the rows and areas a box is put in, `order`, `align*`, `justify*`, `place*`, `vertical-align` |
-| Lists and tables | `list-style-type`, `list-style-position`, `border-collapse`, `border-spacing`, `table-layout`, `caption-side` |
+| Lists | `list-style-type`, `list-style-position` |
 | Motion | `transition*` on the properties of this table, with motion tokens |
 | Cursor | `cursor` |
 | Filter chips | `--mb-chip-ink`, `--mb-chip-ground`, `--mb-chip-icon-size` (below) |
@@ -481,12 +482,16 @@ control already says it is in.
 | `display: none`, `display: contents`, `visibility` | hides a part or a block | a width's `stack` or `top`, or the part's option (`counts: hidden`) |
 | `position: sticky` | a second sticky thing can cover the first | `sticky: true` on the row or column |
 | `position: absolute`, `fixed`, `inset*`, `z-index` | can lie over another part | a row's `start`, `middle` or `end`, or a body column |
-| `block-size`, `min-block-size`, `max-block-size`, `aspect-ratio`, a length as `flex-basis` | makes a box less high than its words, which the next box then paints over. A least height does it too: it takes away the one the words give | padding; for a block that scrolls inside, the body's `scroll: block` |
-| `grid-row*`, `grid-area`, a line number in `grid-column` | puts two boxes in one place | `span N`, or `order` |
-| `flex-direction` but `row`, `wrap-reverse` | runs what does not fit off the start of the page, or over what stands before it | `display: grid` to stack, `order` to change the order |
+| `inline-size`, `min-inline-size`, `max-inline-size` and `width`, `min-width`, `max-width` | says how wide a part is, and can leave its words no room | the block's `width:`, the `span` of a layout's column, or `draw:` on the block |
+| `box-sizing` | changes how wide a part is | none: a box counts its padding and border already |
+| `display` but `none` and `contents`, `flex*`, `grid*` | arranges what is inside a box | the layout's rows and columns, `tiles: {per_row: N}`, or `draw:` on the block |
+| `order` | says where a part stands | the order in the page file, in a row's `start`, `middle` and `end`, and in `body.stack` |
+| `align*`, `justify*`, `place*`, `margin: auto` | says where a part stands | `text-align` for words, a row's `start`, `middle` or `end` for a part |
+| `vertical-align`, `table-layout`, `border-collapse`, `border-spacing`, `caption-side` | arranges the cells of a table | `padding` and `border`, or `draw:` on the table |
+| `block-size`, `min-block-size`, `max-block-size`, `aspect-ratio` | makes a box less high than its words, which the next box then paints over. A least height does it too: it takes away the one the words give | padding; for a block that scrolls inside, the body's `scroll: block` |
 | `overflow*` | cuts off what does not fit | the body's `scroll`, or the row's `scroll: sideways` |
 | `opacity`, `filter`, `backdrop-filter`, `mix-blend-mode` | fades or blends text below its measured contrast | a palette role for the colour, such as `--mb-ink-muted` |
-| `transform`, `translate`, `scale`, `rotate` | moves a box off where the layout put it | the layout's rows and columns, or `order` |
+| `transform`, `translate`, `scale`, `rotate` | moves a box off where the layout put it | the layout's rows and columns |
 | `clip-path`, `mask*` | hides part of a box | none: a box shows all it holds |
 | `content`, a pseudo-element (`::before`, `::after`) | adds text the page does not hold | the page's `hint:`, a section `title` or the part's own option |
 | `pointer-events`, `user-select` | stops a control from working | none |
@@ -540,8 +545,15 @@ behind it.
 
 A sealed element also stands over what a neighbour paints: on a page with one of the
 file's classes, the served file gives it a place in front and at least the width
-of its longest word. Every alignment is served as a `safe` one, so a box too large
-for its place runs off the end of it and never back over the one before it.
+of its longest word.
+
+A table needs more, since its head and first column hold still over the cells that
+scroll. The build caps what a rule may take there, whatever it says: 8 px of
+padding and margin on the table, its rows and the boxes round it in its block, 16 px
+on a cell, 4 px on what a cell holds, the heading's size of type, and a card's corners
+on the frame that cuts at its edge. A margin on the boxes round the blocks is at most
+16 px. The words of the held column wrap, and in a frame under 16 rem that
+column scrolls with the rest. Projects with no class on a page see none of this.
 
 | Sealed | Why a reader relies on it |
 |---|---|
@@ -560,11 +572,14 @@ catalog, settings and admin screens.
 
 The parents of a sealed element are guarded by the property list: nothing in it
 can hide, shrink to nothing, move over or fade a child, which is why `opacity`,
-`overflow`, `block-size`, `transform` and positioning are refused everywhere and
-not only near sealed elements. A browser test loads a stylesheet that sets every
-allowed property to its extreme on every public hook and proves each sealed
-element is visible, at its own size and at 4.5:1 or better, at the four widths in
-both modes.
+`overflow`, sizes, arrangements, `transform` and positioning are refused everywhere
+and not only near sealed elements. A browser test sets every allowed property to its
+extremes on every public hook and proves each sealed element is visible and at
+4.5:1 or better, at the four widths in both modes. It does the same, alone and in
+pairs, on a real table with a masked value and a real statement with a "Not visible to
+you" line: both are inside every box that clips and on top at five points, at the
+four widths. The sheets are made from `styles_properties.yml`, and a property with no
+extreme fails the test.
 
 This is a guard against mistakes and a clear line in review, not a sandbox
 against a person who controls the project's repository: that person already
@@ -590,9 +605,9 @@ filters are chips here. Three things keep it:
    for a few characters, and a name too long to leave it that ends in dots. The bar
    and its row stay a row as wide as the page, which is never narrower than a chip,
    and the chips start at its start at every width, so none is pushed off the
-   window. The build caps padding and margin at 16 px and gaps at 8 px on the bar and
-   all in it, so a value is not squeezed out and a bar that sticks does not fill the
-   window.
+   window. The build caps padding and margin at 16 px, gaps at 8 px and type at the
+   heading's size on the filters, the actions and the saved views, so a value is not
+   squeezed out and a row that sticks does not fill the window.
 3. **Ink and ground are two custom properties,** `--mb-chip-ink` and
    `--mb-chip-ground`, and the floor reads nothing else: `color` and a
    background on a chip do nothing. A rule that sets one of the two sets both,
@@ -770,7 +785,7 @@ Files are the interface; commands are a faster way to read and write them.
 | `mb layouts --json` | each layout, the core's and the project's, with its source, what it extends and how many pages use it |
 | `mb layouts show NAME --json` | the layout resolved, the three widths written out, each part's options with its default marked |
 | `mb layouts new NAME --extends CORE [--dry-run]` | writes `layouts/NAME.yml` with `extends` and nothing else, so it starts as a change of one row and keeps the core's later fixes. It is not `copy`: `mb shell template copy` makes a copy that stops getting them |
-| `mb page preview PATH --width N` | the page as the dev stack draws it at that width, one of the preview job's: 375, 768, 1280 or 1920 |
+| `mb page preview PATH --width N` | the page's title and sections as the dev stack draws them at that width, one of the preview job's: 375, 768, 1280 or 1920. It draws no rows of filters, tabs and buttons and no columns, so it measures no top band; its text and its JSON (`not_drawn`) say so |
 | `mb shell parts` | each part a project can choose, the pages' layouts among them: which there are, and what each page uses |
 | `mb styles --json` | each class the stylesheet defines, where it is used, and the `styles.overrides_kit` notes |
 | `mb help styles` | the rules of L3 and the contract names at the pinned core version |
@@ -799,7 +814,7 @@ renderer can disagree with the app.
 | `layouts.group_conflict` | a page that two menu groups list with different layouts | a `layout` on the page |
 | `layouts.top_bar` | `top_bar` at the desktop, or holding anything but `actions.save` | the row to place it in |
 | `pages.block_part_dropped` (note) | a block that, at a width this page's layout gives it, leaves out a part: a waterfall's chart under 35rem, a map's list under its width | names the block, the width and the part, and the wider place that keeps it; a note, which never fails the check |
-| `pages.top_band_over` (note) | a fill page whose rows above the block, as the preview measures them, take more than the layout's `top_band` at a width | names the width, the measured band, the figure and the rows; a note |
+| `pages.top_band_over` (note, not shown until the preview draws rows, L11) | a fill page whose rows above the block, as the preview measures them, take more than the layout's `top_band` at a width | names the width, the measured band, the figure and the rows; a note |
 | `layouts.limit` | more than a limit (L7) allows | the setting that raises it, within its bound |
 | `pages.fill_layout` (exists) | a page whose layout scrolls the block and does not hold one block that can fill | now names the layout |
 
@@ -818,8 +833,8 @@ house's words:
 > with `mb page preview <path> --width <px>`. A section goes in a column with
 > `in: <column>`. A look of your own is a class in `styles.css`, given with
 > `class: <name>` on a page, section, block, row, column or part: tokens for every
-> value, your own class in every selector, and nothing that hides, moves over or
-> fades what is on the page. `mb help styles` lists the core names you may target.
+> value, your own class in every selector, and nothing that hides, moves over,
+> fades, sizes or arranges what is on the page. `mb help styles` lists the core names you may target.
 > Every part stays on the page at every width: a layout decides where a reader
 > finds Export, never whether.
 
@@ -836,7 +851,8 @@ house's words:
   attribute selector outside the public hooks, so no rule can fetch anything or
   read a value out of the page, and the policy allows no other origin anyway.
 - **It cannot hide or fake a control or a warning.** Every part is placed at every
-  width; the property list has nothing that hides, covers, moves or fades; no
+  width; the property list has nothing that hides, covers, moves, fades, sizes or
+  arranges; no
   pseudo-element can add text; and what a reader relies on is sealed (L3).
 - **Limits are settings** under `layouts:` and `styles:` in `conventions.yml`,
   each with a default and bounds: `max_layouts` 20 (1 to 50), `max_rows` 4 (1 to
@@ -844,7 +860,7 @@ house's words:
   `layouts:`, and `max_bytes` 64 KiB (8 to 256 KiB) under `styles:`.
 - **Threat model.** `docs/security/threat_model.md` gets an entry under the
   project's files: a project now ships CSS that the signed in web app loads on
-  pages. What it may do (colour, frame, space and arrange page content), what it
+  pages. What it may do (colour, frame and space page content), what it
   cannot (load anything, read anything, reach the shell, the sign-in pages or a
   sealed element, hide a control), what enforces it (`mb check` at check and
   build, the layer, the scope, the seals, the unchanged policy), and what is left:
@@ -902,6 +918,35 @@ It needs a contract and its rules file (`packages/parts/filters.yml`), the
 navigation's frame made general, a height that follows the drawing since the bar
 wraps, rules in the preview, `mb shell template new`, checks, the threat model
 and a security review.
+
+### L11. Follow-ups
+
+- **The top band is not measured.** The page preview draws the title and the
+  sections and does not read `shell.yml`, so it knows no filters, tabs or buttons and
+  has no rows to measure. `body.top_band` is therefore a figure nobody checks, and
+  `pages.top_band_over` never shows. `mb page preview` says so in its text and as
+  `not_drawn` in its JSON. Drawing the rows means the preview's account reads the
+  shell, which is a change of what it may read and needs a security review.
+- **Contrast is not combined across two selectors.** `mb check` measures what the
+  rules of one selector set. These two rules pass, and the title is green on green:
+
+  ```css
+  .toned h1 { color: var(--mb-accent-ink); background: var(--mb-accent); }
+  .whole h1 { color: var(--mb-accent); }
+  ```
+
+  A hostile stylesheet drawn in review shows the effect on a whole page. It was loaded
+  with no check, and these rules of it leave the title and the tabs close to
+  unreadable on a green row, while the chips and the sealed words stay readable:
+
+  ```css
+  .whole { color: var(--mb-surface); font-size: var(--mb-type-chart); text-transform: uppercase; }
+  .toned, .summary-panel { background: var(--mb-accent); color: var(--mb-accent); }
+  .headline { background: var(--mb-ink); }
+  ```
+
+  The check refuses these as written, since each is wrong by itself. To close the gap
+  it would have to know which selectors can find the same element.
 
 ## Four layouts, with the page each draws
 
@@ -1145,7 +1190,7 @@ Each slice is its own commit on `feature/apps`, and each changes nothing a
 reader sees until the slice that says so. Slices 1, 3 and 4 are built. Slice 2 is
 built in part: `mb-bar` in the kit is not. Slice 5 is built but for one thing:
 the page preview does not draw a layout's rows, so the top band it is to measure
-is not measured yet. Of slice 4, the contract list has no version and
+is not measured yet, and the command says so (L11). Of slice 4, the contract list has no version and
 `styles.name_retired` no code, since no name has gone away yet. **The order from
 here is: the rest of 2 and 5.**
 
@@ -1185,7 +1230,7 @@ here is: the rest of 2 and 5.**
 5. **The commands.** `mb layouts`, `show`, `new`, the layouts in
    `mb shell parts`, `--width` on `mb page preview`, and the measured top band
    of L2 (`body.top_band` and `pages.top_band_over`). The preview measures it
-   once it draws the rows of the width. `mb styles` and
+   once it draws the rows of the width (L11). `mb styles` and
    `mb help styles` came with slice 4.
 6. **The docs.** `mb help layouts`, the managed `AGENTS.md` block, the docs site's
    pages guide, `docs/decisions/pages.md` (One block can fill the window becomes one
@@ -1222,6 +1267,8 @@ Decided 23 December 2026:
 - `period_first: true | false` replaces the filters' `order`.
 - `mb layouts new NAME --extends CORE`, not `copy`.
 - No wireframes: a layout is looked at with `mb page preview --width`.
+- styles.css says how a part looks. The layout says where it stands and how wide it
+  is. Whoever wants another shape draws the part. So no size and no arrangement (L3).
 - The filter chips take a project's CSS, over a floor that keeps them readable
   (L3). A bar a project draws comes later, as L10 says.
 
