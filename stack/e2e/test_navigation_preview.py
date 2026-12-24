@@ -174,6 +174,8 @@ def test_our_navigation_passes(project: Project) -> None:
     document = project.preview("1280x800")
     assert project.served() is None
     passes(project, document, ("1280x800",), "ours")
+    # A rule ours breaks refuses nothing, being the core's: none may be found.
+    assert document["measurements"] == [], told(document)
 
 
 def test_an_unchanged_copy_of_our_side_navigation_passes(project: Project) -> None:
