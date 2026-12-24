@@ -457,8 +457,15 @@ Three more things the app needs:
   needs a token.
 - A card for each row where a row does not fit, below about 920 pixels. A CSS width is
   the frame's and not the window's: beside the sidebar, 1280 leaves about 1010.
-  `/brand/palette.css` and `/brand/look.css` of Metrics Book hold the project's look, as
-  `--mb-` names, and declared apps may load its fonts.
+
+For the project's look, link one file of Metrics Book in the page:
+`<link rel="stylesheet" href="https://metrics.example.com/brand/app.css">`. It holds the
+project's colours and tokens as `--mb-` names, its fonts, and the kit's `.mb-` classes,
+those `mb help components` shows. Those names are never renamed or removed inside a
+contract. It sits in cascade layers, so your own CSS wins without `!important`, and it
+styles nothing that does not carry an `mb-` class. Set
+`document.documentElement.dataset.theme = theme` when you learn the theme and when it
+changes; until you do, dark follows the system.
 
 A server in another language checks the token itself: EdDSA alone, the header type
 `mb-app+jwt`, the key by `kid` from `<Metrics Book>/api/auth/jwks`, `iss` your Metrics

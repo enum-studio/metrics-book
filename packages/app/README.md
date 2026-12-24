@@ -195,6 +195,8 @@ const mb = connect({ stack: "https://metrics.example.com" });
 
 mb.on("theme", showTheme);
 const { theme, language, path, permissions, labels } = await mb.ready;
+// With <stack>/brand/app.css linked, this gives the page the shell's theme.
+document.documentElement.dataset.theme = theme;
 
 const orders = await mb.fetch("/api/orders"); // with a fresh token
 if (await mb.can("edit_orders")) drawButton();

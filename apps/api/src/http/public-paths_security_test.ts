@@ -719,6 +719,7 @@ describe("isPublic", () => {
         "brand.json",
         "palette.css",
         "look.css",
+        "app.css",
         "favicon.svg",
         "favicon.ico",
         "apple-touch-icon.png",

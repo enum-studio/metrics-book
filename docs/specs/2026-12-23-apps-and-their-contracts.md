@@ -23,7 +23,7 @@ which is the file, its checks, policies and catalog, and `mb apps list` and `sho
 ([decisions](../decisions/apps.md)); pausing an app or a connection (D2) in the api, `mb`, Access, the
 sender and the feeds job; and of B2 the token, the frame and the bridge with
 `can`, `title`, `path`, `unsaved`, `notice`, `open` for pages, `records` and `token`. An app
-opens in the web app. Not built of B2: `/brand/app.css` and the table of visits. Of B3:
+opens in the web app. Of B2 also `/brand/app.css` (D13), whose names `packages/kit/promise.yml` lists. Not built of B2: the table of visits. Of B3:
 `@metrics-book/app`, the starter with a server and no database, `mb apps new` and `verify`,
 `mb dev up --app`, and the reads (D7, and asking for a person in D18). Step 9: the feeds job (D8), the
 package's `feed`, the starter's feed and `mb apps feed`. Step 10: the routes for work and

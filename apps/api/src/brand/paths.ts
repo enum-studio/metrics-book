@@ -35,6 +35,8 @@ export const BRAND_FILE_TYPES: Readonly<Record<string, string>> = {
   "brand.json": "application/json; charset=utf-8",
   "palette.css": CSS,
   "look.css": CSS,
+  // What a declared app links, on an origin of its own: the look alone.
+  "app.css": CSS,
   [PROJECT_STYLESHEET]: CSS,
   "favicon.svg": SVG,
   "favicon.ico": "image/vnd.microsoft.icon",
