@@ -1,6 +1,6 @@
 /** Marks that turn the direction of the text around them, or draw nothing. */
 export const UNSEEN =
-  /[\p{Cc}\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]+/gu;
+  /[\p{Cc}\p{Default_Ignorable_Code_Point}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]+/gu;
 
 /** A character as its code point, such as <U+202E>. */
 const named = (one: string) =>

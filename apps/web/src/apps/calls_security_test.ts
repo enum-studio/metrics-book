@@ -303,6 +303,21 @@ it("writes out the marks that would hide or reorder what a person confirms", () 
   expect(spelled("one\ntwo", true)).toBe("one\ntwo");
 });
 
+it.each([
+  ["a soft hyphen", "\u00ad", "<U+00AD>"],
+  ["a Mongolian vowel separator", "\u180e", "<U+180E>"],
+  ["a zero width non joiner", "\u200c", "<U+200C>"],
+  ["a zero width joiner", "\u200d", "<U+200D>"],
+  ["a Hangul filler", "\u3164", "<U+3164>"],
+  ["a variation selector", "\ufe0f", "<U+FE0F>"],
+  ["a supplementary variation selector", "\u{e0100}", "<U+E0100>"],
+  ["a tag character", "\u{e0041}", "<U+E0041>"],
+  ["a right-to-left mark", "\u200f", "<U+200F>"],
+  ["a right-to-left isolate", "\u2067", "<U+2067>"],
+])("writes out %s, which draws nothing", (_, mark, written) => {
+  expect(spelled(`a${mark}b`)).toBe(`a${written}b`);
+});
+
 it("says a record write is done", async () => {
   signedInAs("p-1");
   vi.spyOn(api, "POST").mockResolvedValue({
