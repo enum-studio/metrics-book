@@ -57,7 +57,7 @@ Break one and it is a security or correctness bug, not a style issue.
    exceptions, both in `docs/decisions/auth.md`: the token issuer's signing
    key, encrypted under `AUTH_SECRET`, and session tokens, which work only
    with a cookie signed under `AUTH_SECRET`.
-8. Money the stack spends (embeddings) is integer micro-dollars
+8. Money the stack spends (embeddings, Ask AI) is integer micro-dollars
    (`*_micro_usd`), never floats. Business amounts in the warehouse are
    decimal currency, never rounded (`docs/standards/sql.md`).
 9. A template is labelled everywhere it is copied, and removing it leaves a

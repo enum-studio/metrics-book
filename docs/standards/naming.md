@@ -174,7 +174,7 @@ least one of those metrics with `[[metric_key]]`. The word comparison is in
 | `**Decisions:**` | Which team decides what with it. |
 | `**When it moves:**` | What to check first and who acts. |
 | `**Moves with:**` | One line per `[[metric_key]]: same way`, `opposite way` or `either way`, then a comma and why. Write each pair once; it counts both ways. |
-| `**Read it by:**` | Comma-separated dimension names from this metric's dataset. A model-qualified name is also allowed. |
+| `**Read it by:**` | Comma-separated dimension names from this metric's dataset. A model-qualified name is also allowed. Ask AI splits the metric only by these and its breakdowns. |
 
 `Who may see it` and `Where it sits` are generated and must not be written.
 Dimension and term links use `/catalog/terms/dimension:model.dimension` and

@@ -13,13 +13,12 @@ import { meQuery } from "../shell/theme";
 import AiSpending, {
   AiSpendingView,
   microUsd,
-  money,
   standing,
   typedAmount,
   type Change,
   type Spending,
 } from "./ai-spending";
-import { aiSpendingQuery } from "./ai-spending-data";
+import { aiSpendingQuery, money } from "./ai-spending-data";
 import { settingsGroups } from "./navigation";
 
 const RESETS = "2026-12-24T00:00:00.000Z";

@@ -305,7 +305,8 @@ and does not copy them (rule 3). A new block is held valid three ways:
    fan out or a right the person lacks is refused there, as it is today.
 3. **A test holds the two sides together.** For every kind, metric and declared
    split of the sample shop, the block written as a page file passes `mb check`,
-   and `mb build` gives the same built block as the api does. This is how
+   and `mb build` gives the same built block as the api does
+   (`apps/cli/tests/page_catalog/test_ask_blocks.py`). This is how
    `DRAWING_CONTRACT` is held equal today.
 
 The third matters for decision 8: the YAML a person copies is a block `mb check`
@@ -324,6 +325,12 @@ The routes are under `/api/v1/ask-in-search`: `POST .../ask` (the question),
 `POST .../ask/read` (a selection), `POST .../{id}/rating` (Yes or No, from the
 person who asked), `GET .../use` (one's own month) and `GET` and `PUT
 .../limits` (decision 10).
+
+An answer with a block also says what the panel needs to be honest about it: the
+labels behind "read as" (`read_as`), and for a new block the days its figures end
+on (`days`), so the browser and the read never disagree on the last complete day,
+and its YAML (`page_block`). `GET .../use` names the provider a question would go
+to, or null where this person has nobody to ask; the panel draws nothing then.
 
 So both kinds of block are decided by Cerbos per query, narrowed by row rules,
 masked and written to `audit_event` (rules 4 and 5). No AQL or SQL comes from the
@@ -347,8 +354,11 @@ A new block has no export, no file, no rows behind a number, no alert and no sav
 
 *Recommended:* A and C. A found block can be kept as ever. A new block has
 **Copy as page block**, which gives the YAML to hand to whoever maintains the
-pages, or to their agent. Nothing is stored. Build B only if people keep asking
-the same question and no page gets it.
+pages, or to their agent. A page file limits a figure by a breakdown's name, so
+the button is left out where a metric offers no breakdown for the value asked, and
+for a pivot that is narrowed, which only a page's filter does. A title over the 32
+characters a page file takes is left out of the YAML. Nothing is stored. Build B
+only if people keep asking the same question and no page gets it.
 
 ### 9. The provider, the model and the key
 

@@ -1,0 +1,36 @@
+/* Focus lands here when a pressed button gives way to its answer. */
+.ask:focus {
+  outline: none;
+}
+
+.ask-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  inline-size: 100%;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--mb-accent-soft);
+  color: var(--mb-accent);
+  text-align: start;
+}
+
+.ask-row svg {
+  flex: none;
+  align-self: center;
+}
+
+button.ask-row {
+  cursor: pointer;
+}
+
+button.ask-row:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mb-accent-soft) 88%, var(--mb-accent));
+}
+
+button.ask-row:disabled {
+  cursor: default;
+  opacity: 0.6;
+}

@@ -37,11 +37,13 @@ const Field = z.object({
   // The tags that protect a column, not the catalog's `tags` (terms, domains,
   // templates). One that cannot be read leaves the field out, never in.
   policy_tags: z.array(z.string()).default([]).catch(["unread"]),
+  type: z.string().optional().catch(undefined),
 });
 
 /**
  * `text` gives a catalog text as this reader may read it, or null: an alias
- * that names what they may not see is left out, as search leaves it out.
+ * that names what they may not see is left out, as search leaves it out, and a
+ * label falls back to the name.
  */
 export function catalogEntries(
   rows: readonly CatalogRow[],
@@ -52,12 +54,15 @@ export function catalogEntries(
   for (const row of rows) {
     if (row.kind !== "dimension") continue;
     const field = row.id.slice("dimension:".length);
-    const { hidden, policy_tags: tags } = Field.parse(row.attrs);
+    const { hidden, policy_tags: tags, type } = Field.parse(row.attrs);
     fields.set(field, {
-      label: row.label ?? row.name.replaceAll("_", " "),
+      label:
+        (row.label === null ? null : text(row.label, row.id)) ??
+        row.name.replaceAll("_", " "),
       datasets: row.datasets,
       hidden,
       tags,
+      type,
     });
   }
   const metrics = rows.flatMap((row): ListMetric[] => {
@@ -89,6 +94,7 @@ export function catalogEntries(
           },
           fields,
         ),
+        ...(attrs.values.date === undefined && { undated: true as const }),
       },
     ];
   });
