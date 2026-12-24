@@ -133,6 +133,7 @@ behind the number was read after, in `brand.time_zone`. `today`, and a period on
 first day, compare nothing. A `draw` script never reads the clock: `filters.range`
 holds the number's days, `filters.whole` the complete ones where those are fewer,
 `filters.comparison` the days before, and `filters.days.today` the project's date.
+`filters.soFar` is true where no day is complete yet, so the script can say that.
 Over a period that is over (yesterday, last month, quarter or year), a trend or
 a tile's sparkline draws whole weeks and months only, so its points can add up
 to less than the tile's number; a `window` ends on its last whole step. Where

@@ -1179,6 +1179,22 @@ it("says on the one tile whose source is behind that it has nothing to compare, 
   ).toEqual([null, "No complete day to compare yet", null]);
 });
 
+it("says under the title that a period has no complete day yet, only while it compares", async () => {
+  const said = () => document.querySelector("[data-nothing-yet]")?.textContent;
+  const days = { days: PAGE.days };
+  await openPage({ at: "/pages/sales/overview?period=today", page: days });
+  expect(said()).toBe("No complete day to compare yet");
+  close();
+  await openPage({
+    at: "/pages/sales/overview?period=today&compare=none",
+    page: days,
+  });
+  expect(said()).toBeUndefined();
+  close();
+  await openPage({ page: days });
+  expect(said()).toBeUndefined();
+});
+
 it("asks the page and its read again once where they end on different days", async () => {
   const client = new QueryClient();
   const options = pageReadQuery("sales/overview", {}, null, "person:p-1");

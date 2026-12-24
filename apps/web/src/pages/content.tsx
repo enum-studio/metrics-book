@@ -996,6 +996,19 @@ function PageBody({
                           {headerActions}
                           {tabsInHead && tabs}
                           {filtersInHead && controls}
+                          {/* The filter bar says it beside its dates, which it
+                              leaves out below 1280 px (.filter-dates). */}
+                          {live &&
+                            dashboard &&
+                            filters.soFar === true &&
+                            filters.compare !== "none" && (
+                              <p
+                                data-nothing-yet
+                                className="order-last col-span-full m-0 basis-full text-meta text-ink-muted xl:hidden"
+                              >
+                                {NOTHING_COMPLETE}
+                              </p>
+                            )}
                         </header>
                       )}
                     </Fragment>

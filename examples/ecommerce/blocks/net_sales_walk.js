@@ -138,7 +138,10 @@ if (rows === null) {
     element(
       "p",
       { class: "none" },
-      "Choose a comparison period to see what moved.",
+      // Today, and a period on its first day, have no complete day to compare.
+      filters?.soFar && filters.compare !== "none"
+        ? "No complete day to compare yet."
+        : "Choose a comparison period to see what moved.",
     ),
   );
 } else {
