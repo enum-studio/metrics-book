@@ -172,8 +172,8 @@ const page: Page = {
 
 /** Whether the reader is a guest of an open demo, as this server last said. */
 let guest = false;
-/** What Metrics Book refuses of an action it has told the reader itself. */
-const TOLD = /^(?:actions\.|action_|demo_)/u;
+/** Metrics Book ends a refusal like this when the reader has its reason on the screen. */
+const TOLD = "reads why on the screen.";
 
 /** While a guest's order is on its way this screen says so, and nothing on it changes the order. */
 function underWay() {
@@ -238,7 +238,7 @@ function act(
       // Closing the dialog is the person's own answer.
       if (!(
         error instanceof CallRefused &&
-        (error.code === "cancelled" || (guest && TOLD.test(error.code)))
+        (error.code === "cancelled" || (guest && error.message.endsWith(TOLD)))
       ))
         status.textContent = words(error);
     });

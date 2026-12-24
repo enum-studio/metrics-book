@@ -16335,7 +16335,7 @@ sign-in. It says that they are a guest, and nothing about a person.
   waiting and 5 in 24 hours for a guest, 20 in an hour for an address, 20 waiting and 500 in 24
   hours for all. At most 20 sends of guests are ever in front of a person's. Presses, dialogs and
   status reads stand behind the demo's limits by address as every request, and the first two behind
-  600 a minute for all guests.
+  600 a minute for all guests, each of which writes one audit row at most.
 - **What is kept.** The guest's id, the fields and a keyed digest of the address, never the address.
   The api cannot read the digest, and without `AUTH_SECRET` nobody can test a guess against it. It is
   in a backup of that day. `prune_anonymous_history` deletes a guest's send a day after it ended,
