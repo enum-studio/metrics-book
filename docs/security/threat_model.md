@@ -15241,7 +15241,8 @@ stack is held to the sender's startup checks.
 Proof: `services/app-actions_security_test.ts`, `access/page-catalog.test.ts`,
 `app_action_security_test.py`, `test_apps_try_security.py` and
 `apps_try_queued_security_test.py` (CLI), `app_action_lane_security_test.py`,
-`app_local_delivery_security_test.py` and `sync_dev_sender_security_test.py` (runner).
+`app_local_delivery_security_test.py` and `sync_dev_sender_security_test.py` (runner), and one
+press on a running development stack in `stack/e2e/test_app_press.py`.
 
 ### The feeds an app gives back
 
