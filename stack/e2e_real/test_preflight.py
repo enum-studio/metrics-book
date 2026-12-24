@@ -17,10 +17,13 @@ from unittest import mock
 from uuid import UUID, uuid4
 
 import pytest
+import testkit
+import yaml
 from bigquery_support import throwaway_service_account
 from cloud_build_support import Ledger
 from e2e_account import DECOY_LABEL, Account
 from e2e_compare import Rows, all_equal, answers_agree, close, equal
+from e2e_project import set_warehouse
 from e2e_redact import private_values, redacted
 from google.api_core.exceptions import NotFound
 from google.cloud import bigquery
@@ -41,6 +44,7 @@ from preflight import (
     refuse_namespace,
     refuse_total_billed,
 )
+from test_real_account import jobs_environment, refuse_live_output
 
 from metrics_book.output.refusal import RefusalError
 from metrics_book_runner.warehouses import WarehouseRefusal
@@ -165,11 +169,14 @@ class Client:
         self.jobs: list[Any] = []
         self.cancelled: list[str] = []
         self.stuck: set[str] = set()
+        self.unread: set[str] = set()
 
     def list_datasets(self, **_: Any) -> list[Any]:
         return [SimpleNamespace(dataset_id=name) for name in self.held]
 
     def get_dataset(self, name: str, **_: Any) -> Any:
+        if name in self.unread:
+            raise TimeoutError(PROJECT)
         return SimpleNamespace(labels=self.held[name])
 
     def delete_dataset(self, name: str, **_: Any) -> None:
@@ -178,6 +185,8 @@ class Client:
         del self.held[name]
 
     def list_jobs(self, *, min_creation_time: datetime, **_: Any) -> list[Any]:
+        if "jobs" in self.unread:
+            raise TimeoutError(PROJECT)
         return [job for job in self.jobs if job.created >= min_creation_time]
 
     def cancel_job(self, id: str, **_: Any) -> None:
@@ -218,6 +227,16 @@ def test_the_cleanup_deletes_what_this_run_made_and_nothing_else() -> None:
         *("marts__ba9876543210", "another_test", "staging", "e2e_decoy")
     }
     assert client.cancelled == ["running", "running"]
+    # Nor does a list of jobs or a label that Google does not give.
+    client = Client({"raw_a": {INSTALLATION_LABEL: OURS}, "raw_b": {}})
+    account = Account(SETTING, OURS, GIB, client)
+    client.unread = {"jobs", "raw_b"}
+    done = account.clean_up(keep=False)
+    assert done["dropped"] == ["raw_a"]
+    assert done["failed"] == [
+        "the list of jobs (TimeoutError)",
+        "raw_b, unread (TimeoutError)",
+    ]
 
 
 def test_the_project_is_emptied_only_of_what_was_listed() -> None:
@@ -488,3 +507,41 @@ def test_an_answer_is_the_recorded_one_but_for_its_last_decimals(
     columns = [{"semantic_type": "date"}, {}, {}, {}]
     share = Decimal("0.000001")
     assert answers_agree(expected, actual, columns, Decimal(0), share) is agrees
+
+
+def test_only_jobs_names_the_key_and_no_file_holds_it(tmp_path: Path) -> None:
+    overlay = yaml.safe_load((CORE_ROOT / "stack/dev/compose.dev.yml").read_text())
+    root = tmp_path / "project"
+    testkit.example(root)
+    set_warehouse(root, "bigquery", SETTING)
+    jobs_environment(root)
+    services = yaml.safe_load((root / "compose.yml").read_text())["services"]
+    named = [
+        (service, data["environment"][CREDENTIAL])
+        for services in (services, overlay["services"])
+        for service, data in services.items()
+        if CREDENTIAL in (data.get("environment") or {})
+    ]
+    assert named == [("jobs", None)]
+
+
+@pytest.mark.parametrize(
+    ("capture", "level", "live", "refused"),
+    [
+        ("fd", None, False, False),
+        ("no", None, False, True),
+        ("tee-sys", None, False, True),
+        ("fd", "INFO", False, True),
+        ("fd", None, True, True),
+    ],
+)
+def test_output_that_is_shown_before_it_is_redacted_is_refused(
+    capture: str, level: str | None, live: bool, refused: bool
+) -> None:
+    option = SimpleNamespace(capture=capture, log_cli_level=level)
+    config: Any = SimpleNamespace(option=option, getini=lambda _: live)
+    if refused:
+        with pytest.raises(pytest.fail.Exception, match="unredacted"):
+            refuse_live_output(config)
+    else:
+        refuse_live_output(config)

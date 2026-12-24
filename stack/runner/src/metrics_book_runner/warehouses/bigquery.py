@@ -100,6 +100,7 @@ MAX_QUERY_BYTES = 2**63 - 1
 DEFAULT_JOB_TIMEOUT_SECONDS = 600
 DEFAULT_COPY_BYTES = 50 * 1024**3
 COPY_POLL_SECONDS = 1.0
+COPY_CANCEL_SECONDS = 5.0
 # What one reading of the marts' partitions may bill, and reserves of the day's
 # allowance. BigQuery billed 10 MiB for 29 marts together.
 PARTITION_READING_BYTES = 100 * 1024**2
@@ -151,7 +152,12 @@ class BigQueryDriver(Protocol):
     def view_kinds(self, dataset: str) -> dict[str, str]: ...
     def table(self, dataset: str, name: str) -> bigquery.Table | None: ...
     def copy_table(
-        self, name: str, source: str, destination: str, location: str
+        self,
+        name: str,
+        source: str,
+        destination: str,
+        location: str,
+        stopped: Callable[[], bool] = ...,
     ) -> None: ...
     def table_created_at(self, dataset: str, name: str) -> datetime | None: ...
     def query(
@@ -306,9 +312,15 @@ class GoogleBigQueryDriver:
         return found if found.table_type == "TABLE" else None
 
     def copy_table(
-        self, name: str, source: str, destination: str, location: str
+        self,
+        name: str,
+        source: str,
+        destination: str,
+        location: str,
+        stopped: Callable[[], bool] = lambda: False,
     ) -> None:
-        """Copies one table between datasets with one copy job, and waits for it."""
+        """Copies one table between datasets with one copy job, and waits for it, or
+        cancels it once `stopped` says so."""
         job_id = f"mb_copy_{uuid4().hex}"
         config = bigquery.CopyJobConfig(
             operation_type=bigquery.OperationType.COPY,
@@ -339,6 +351,9 @@ class GoogleBigQueryDriver:
                 raise
             job = taken
         while not job.done(timeout=self.job_timeout_seconds, retry=self.retry):
+            if stopped():
+                job.cancel(timeout=COPY_CANCEL_SECONDS, retry=None)
+                return
             if monotonic() >= deadline:
                 job.cancel(timeout=self.job_timeout_seconds, retry=self.retry)
                 raise WarehouseRefusal(
@@ -864,7 +879,7 @@ class BigQueryWarehouse(PruningWarehouse):
         """Copies each model's table from the served run's dataset into this run's,
         over what a stopped try left there, as many at a time as dbt has threads. A
         copy and not a clone: BigQuery ends a chain of clones at three. After a failure
-        no further copy starts, and those that run end within their deadline."""
+        or a stop no further copy starts, and those that run are cancelled."""
         if not models:
             return
         self.refuse_missing_served_marts(served_run, models, left_out)
@@ -878,7 +893,7 @@ class BigQueryWarehouse(PruningWarehouse):
             try:
                 with confirming:
                     self.confirm_prune_locks()
-                driver.copy_table(model, source, dataset, self.location)
+                driver.copy_table(model, source, dataset, self.location, failed.is_set)
             except BaseException:
                 failed.set()
                 raise

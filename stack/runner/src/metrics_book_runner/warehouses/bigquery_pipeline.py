@@ -131,15 +131,20 @@ def billed_bytes(
     job: bigquery.QueryJob | bigquery.LoadJob | bigquery.CopyJob,
 ) -> int | None:
     """What the job was billed, or None while BigQuery has not said. A query that
-    failed before it read anything, as dlt's first one does for a table it is about to
-    make, never gets a number: it bills nothing. One that was cancelled may have."""
+    failed, as dlt's first one does for a table it is about to make, never gets a
+    number: BigQuery bills nothing for it. A script whose last step failed, and work
+    that was cancelled, do get one. Should it be missing, they count as the most they
+    can have cost, so that no load waits for a number that never comes."""
     if not isinstance(job, bigquery.QueryJob):
         return 0
     amount: int | None = job.total_bytes_billed
     error = job.error_result if job.state == "DONE" else None
-    if amount is None and error and error.get("reason") != "stopped":
-        return 0
-    return amount
+    if amount is not None or not error:
+        return amount
+    if error.get("reason") == "stopped" or job.statement_type == "SCRIPT":
+        most: int | None = job.maximum_bytes_billed
+        return most
+    return 0
 
 
 def install_child(raw_identity: str, cap: int, project: str, location: str) -> None:
@@ -184,7 +189,7 @@ class BigQueryPipeline:
         self.billed: dict[str, int] = {}
         self.terminal: set[str] = set()
         self.next_sample = 0
-        self.unanswered_since: float | None = None
+        self.unanswered: dict[str, float] = {}
 
     @property
     def environment(self) -> Mapping[str, str]:
@@ -238,9 +243,9 @@ class BigQueryPipeline:
             raise RuntimeError("warehouse_pipeline_bigquery_unverified_job")
         return job
 
-    def _unanswered(self, error: Exception) -> None:
-        """Lets one lost answer pass, and raises it when none came for too long. Each
-        job has its own byte cap meanwhile."""
+    def _unanswered(self, key: str, error: Exception) -> None:
+        """Lets a lost answer about one job pass, and raises it when none came for too
+        long. Each job has its own byte cap meanwhile."""
         if not (
             if_transient_error(error)
             # Google's sign-in marks its own passing errors so.
@@ -249,14 +254,13 @@ class BigQueryPipeline:
         ):
             raise error
         now = monotonic()
-        if self.unanswered_since is None:
-            self.unanswered_since = now
+        if not self.unanswered:
             print(
                 "mbr: BigQuery did not say how a job is doing "
                 f"({type(error).__name__}); asking again",
                 file=sys.stderr,
             )
-        elif now - self.unanswered_since > PATIENCE_SECONDS:
+        if now - self.unanswered.setdefault(key, now) > PATIENCE_SECONDS:
             raise error
 
     def _pending(self) -> list[Submission]:
@@ -277,10 +281,10 @@ class BigQueryPipeline:
                 try:
                     job = self._job(client, item, remaining)
                 except Exception as error:
-                    self._unanswered(error)
+                    self._unanswered(item.key, error)
                     complete = False
                     continue
-                self.unanswered_since = None
+                self.unanswered.pop(item.key, None)
                 if job is None or job.state in ACTIVE_STATES:
                     complete = False
                 if job is None:

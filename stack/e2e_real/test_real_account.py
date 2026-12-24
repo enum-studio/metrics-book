@@ -79,6 +79,16 @@ class Paid:
         return code, json.dumps(answer)
 
 
+def refuse_live_output(config: pytest.Config) -> None:
+    """Only what pytest captures and shows at the end is redacted."""
+    if (
+        config.option.capture != "fd"
+        or config.option.log_cli_level is not None
+        or config.getini("log_cli")
+    ):
+        pytest.fail("Run this without -s, --capture or live logs: they are unredacted.")
+
+
 def allowed() -> Plan:
     plan = preflight(os.environ)
     if plan.scale != GOLDEN_SCALE:
@@ -107,8 +117,7 @@ def end(number: int, _: Any) -> None:
 
 @pytest.fixture(scope="module")
 def paid(request: pytest.FixtureRequest) -> Iterator[Paid]:
-    if request.config.option.capture == "no":
-        pytest.fail("Run this without -s: only captured output is redacted.")
+    refuse_live_output(request.config)
     try:
         plan = allowed()
     except RefusalError as error:
@@ -182,6 +191,16 @@ def golden_answer(client: httpx.Client, entry: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def refuse_the_key_outside_jobs(stack: E2eStack) -> None:
+    values = private_values(os.environ)
+    holders = set()
+    for process in stack.containers():
+        (found,) = json.loads(run(["docker", "inspect", process["ID"]]))
+        if any(v in each for each in found["Config"]["Env"] or [] for v in values):
+            holders.add(process["Service"])
+    assert holders == {"jobs"}
+
+
 def refuse_a_way_from_anfra_to_the_cloud(stack: E2eStack) -> None:
     values = private_values(os.environ)
     processes = [c for c in stack.containers() if c["Service"] == "anfra"]
@@ -207,6 +226,7 @@ def refuse_a_way_from_anfra_to_the_cloud(stack: E2eStack) -> None:
 def test_the_whole_stack_on_a_real_account(paid: Paid) -> None:
     stack, evidence = paid.stack, paid.evidence
     first = paid.chain("first_chain")
+    refuse_the_key_outside_jobs(stack)
     refuse_a_way_from_anfra_to_the_cloud(stack)
     client = stack.signed_in_client(ADMIN)
     stack.login(ADMIN, "admin")

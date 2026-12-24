@@ -8,6 +8,7 @@ into nodes and edges. Column lineage reads each model's compiled SQL with sqlglo
 """
 
 import json
+import os
 import re
 import textwrap
 from collections import Counter
@@ -39,6 +40,7 @@ from metrics_book_runner.artifacts import (
     fields,
     parse_json,
     read_file,
+    read_json,
     read_run_manifest,
 )
 from metrics_book_runner.catalog.graph import (
@@ -159,7 +161,9 @@ def generate_artifacts(
     models. A matching current build supplies compiled SQL; other provenance
     compiles anew, without the generic tests when this run built a selection:
     its build compiled and ran the ones it selected. So does a build with a
-    microbatch model, whose SQL dbt leaves out. The profile is transform's
+    microbatch model, whose SQL dbt leaves out. Each model whose SQL the build did
+    leave keeps that SQL: compiled again, it finds the table it just wrote and may
+    take another branch. The profile is transform's
     prod target and holds no password.
     With `run_id`, dbt reads that run's own build, published or not; without
     it, the served generation. `failed` describes this run's build though it is
@@ -208,8 +212,11 @@ def generate_artifacts(
         # Most of a project's nodes, and only the public demo publishes their
         # SQL (model_sql.py). They stay in the manifest, uncompiled.
         argv.append(GENERIC_TESTS)
+    ran: dict[str, str] = {}
     if (
-        built == (context.git_sha, False)
+        built is not None
+        and built[0] == context.git_sha
+        and not (failed and partial)
         and environment.get("MB_RUN_ID") == context.run_id
     ):
         try:
@@ -222,10 +229,15 @@ def generate_artifacts(
             )
         except ArtifactTargetMismatchError:
             manifest = None
-        if manifest is not None and (failed or not _leaves_out_sql(manifest)):
+        if manifest is not None:
             metadata = manifest["metadata"]
             assert isinstance(metadata, dict)
-            if metadata.get("adapter_type") == context.warehouse.dbt_target()["type"]:
+            same = (
+                metadata.get("adapter_type") == context.warehouse.dbt_target()["type"]
+            )
+            if same and not failed and (partial or _leaves_out_sql(manifest)):
+                ran = _model_sql(manifest)
+            elif same:
                 if failed:
                     # dbt leaves the key out of a model it skipped. One it
                     # wrote must have its SQL: read_dbt refuses it without.
@@ -254,6 +266,8 @@ def generate_artifacts(
         # What dbt parsed before this run built anything (dbt_parse.py).
         KEPT_PARSE.seed(context, out_dir)
     context.run_step(DOCS_STEP, "lineage", argv, environment)
+    if ran:
+        _put_back(out_dir, ran)
 
 
 def _leaves_out_sql(manifest: Mapping[str, object]) -> bool:
@@ -267,6 +281,31 @@ def _leaves_out_sql(manifest: Mapping[str, object]) -> bool:
         and node.get("compiled_code") is None
         for node in nodes.values()
     )
+
+
+def _model_sql(manifest: Mapping[str, object]) -> dict[str, str]:
+    """The SQL a build ran for each model it left it for, by unique id."""
+    nodes = manifest["nodes"]
+    assert isinstance(nodes, dict)
+    return {
+        id: node["compiled_code"]
+        for id, node in nodes.items()
+        if node["resource_type"] == "model"
+        and isinstance(node.get("compiled_code"), str)
+    }
+
+
+def _put_back(out_dir: Path, ran: Mapping[str, str]) -> None:
+    """Gives each model of the manifest dbt just wrote the SQL its build ran."""
+    manifest = read_json(out_dir / MANIFEST)
+    nodes = fields(manifest, {"nodes": dict})["nodes"]
+    for id, sql in ran.items():
+        if id in nodes:
+            nodes[id]["compiled_code"] = sql
+    whole = out_dir / f"{MANIFEST}.ran"
+    with whole.open("x") as output:
+        json.dump(manifest, output, allow_nan=False)
+    os.replace(whole, out_dir / MANIFEST)
 
 
 def read_artifacts(out_dir: Path) -> tuple[Artifact, Artifact]:

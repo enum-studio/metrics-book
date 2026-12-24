@@ -1405,6 +1405,25 @@ it("a failed benchmark shows its reason only when the warehouse refused it", asy
     "PRIVATE WarehouseRefusal: benchmark_warehouse_bills: It bills.",
   ])
     expect(await shown(error)).toEqual(["ops_request_failed"]);
+
+  // A run from before the reason was kept, or one that left anything else.
+  const other = { ...refused.checks[0], code: "PRIVATE" };
+  for (const result of [
+    null,
+    { ...refused, items: report("benchmark").items },
+    { ...refused, checks: [other] },
+    { ...refused, checks: [...refused.checks, other] },
+  ]) {
+    await migrator.query("delete from run_step where run_id=$1", [run]);
+    if (result !== null)
+      await migrator.query(
+        "insert into run_step(run_id,kind,name,started_at,wall_ms,status,detail) values($1,'ops','result',now(),1,'passed',$2)",
+        [run, { result }],
+      );
+    expect(
+      await shown("WarehouseRefusal: benchmark_warehouse_bills: It bills."),
+    ).toEqual(["ops_request_failed"]);
+  }
 });
 
 it("inspection refuses malformed or ambiguous results and orders scalar reports", async () => {

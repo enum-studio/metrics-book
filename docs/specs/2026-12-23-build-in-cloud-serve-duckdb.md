@@ -802,6 +802,13 @@ two passing runs, before and after the change of the copies.
   refusal over `maximum_bytes_billed` and pruning did what D3, D8 and D9 say. A materialized
   view whose base view dbt replaced had the right rows after both runs.
 
+BigQuery also said what unusual work is billed, asked on its own on 24 December. A failed query
+has no billed number and costs nothing. A cancelled query, one past its deadline, and a
+script that failed or was cancelled after a billed step each have their number at once.
+
+The first test last ran with the side by side copies, but before the test's marts declared
+their types and before the fixes of 24 December. The second ran on all of them.
+
 The two tests also found faults that no stand-in had, each fixed with a test. Under a daily
 warehouse limit the first load could not settle, because BigQuery gives a query that failed
 no billed bytes. And dlt asked for `NUMERIC(38, 2)`, which BigQuery does not have.

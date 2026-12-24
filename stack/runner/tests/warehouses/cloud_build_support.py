@@ -265,7 +265,7 @@ class LocalCloud:
         return found
 
     def copy_table(
-        self, name: str, source: str, destination: str, location: str
+        self, name: str, source: str, destination: str, location: str, stopped: Any
     ) -> None:
         self.copied.append((source, name))
         if marks := self.partitioned(source, name):

@@ -74,6 +74,11 @@ names its `prod` target explicitly; catalog requires that target in the
 digest-bound run results and the warehouse's adapter type in the manifest.
 It never reads a project's step-writable `transform/target` for reuse.
 
+dbt leaves the SQL of a `microbatch` model out of that manifest, and a build of part of the
+project leaves out the models it skipped. Then dbt compiles the project again, and each
+model whose SQL the build did leave gets that SQL back. Compiled again, a model finds the
+table it just wrote and may take another branch, and the policy tag check must read what ran.
+
 A standalone catalog, unpublished build, different SHA or different target
 keeps the full compile. Corrupt current-run evidence remains a refusal;
 recompilation cannot conceal tampering. The warehouse module still supplies

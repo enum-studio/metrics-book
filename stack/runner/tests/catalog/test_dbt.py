@@ -1509,12 +1509,30 @@ def test_the_sql_dbt_leaves_out_of_a_microbatch_model_is_compiled_anew(
     }
     manifest = {
         "metadata": {"adapter_type": "fake"},
-        "nodes": {"test.one": {"resource_type": "test"}, "model.fct": model},
+        "nodes": {
+            "test.one": {"resource_type": "test"},
+            "model.fct": model,
+            "model.beside": {
+                "resource_type": "model",
+                "config": {"materialized": "incremental"},
+                "compiled_code": "select email as contact",
+            },
+        },
     }
     monkeypatch.setattr(
         "metrics_book_runner.catalog.dbt.read_run_manifest", lambda *_, **__: manifest
     )
     steps: list[Sequence[str]] = []
+
+    def docs(name: str, kind: str, argv: Sequence[str], env: object) -> None:
+        steps.append(argv)
+        if "--no-compile" not in argv:
+            nodes = {
+                id: {**node, "compiled_code": "compiled anew"}
+                for id, node in manifest["nodes"].items()
+            }
+            (tmp_path / "out/manifest.json").write_text(json.dumps({"nodes": nodes}))
+
     whole_build = SimpleNamespace(fetchone=lambda: (GIT_SHA, False))
     context = SimpleNamespace(
         project=SimpleNamespace(root=tmp_path),
@@ -1527,13 +1545,18 @@ def test_the_sql_dbt_leaves_out_of_a_microbatch_model_is_compiled_anew(
             dbt_catalog_target=lambda scratch: {"type": "fake"},
             refuse_unsafe_build_file=lambda: None,
         ),
-        run_step=lambda name, kind, argv, env: steps.append(argv),
+        run_step=docs,
     )
+
     generate_artifacts(cast(JobContext, context), tmp_path / "out")
 
     [argv] = steps
     assert ("--no-compile" not in argv) is anew
-    assert (tmp_path / "out/manifest.json").exists() is not anew
+    described = json.loads((tmp_path / "out/manifest.json").read_text())["nodes"]
+    # Only the SQL the build left out is new. Every other model keeps what ran: the
+    # policy tag check reads it, and compiled again it may take another branch.
+    assert described["model.beside"]["compiled_code"] == "select email as contact"
+    assert (described["model.fct"].get("compiled_code") == "compiled anew") is anew
 
 
 GENERIC_ORDER_TESTS = """

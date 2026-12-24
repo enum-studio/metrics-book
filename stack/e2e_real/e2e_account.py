@@ -68,10 +68,6 @@ class Account:
             self._delete(name)
         return listed
 
-    def made_here(self) -> list[str]:
-        """The datasets whose labels say that this run made them."""
-        return sorted(name for name in self.datasets() if self._is_ours(name))
-
     def _is_ours(self, name: str) -> bool:
         labels = self.client.get_dataset(name, timeout=REQUEST_SECONDS).labels
         return self.installation in (
@@ -93,14 +89,25 @@ class Account:
     def clean_up(self, *, keep: bool) -> dict[str, list[str]]:
         """Stops this run's jobs and deletes its datasets, each on its own, so that one
         failure leaves no other behind."""
-        failed = []
-        for job in self.jobs():
+        failed: list[str] = []
+        try:
+            jobs = self.jobs()
+        except Exception as error:
+            jobs = []
+            failed.append(f"the list of jobs ({type(error).__name__})")
+        for job in jobs:
             if job.state != "DONE":
                 try:
                     self.client.cancel_job(job.job_id, location=job.location)
                 except Exception as error:
                     failed.append(f"a running job ({type(error).__name__})")
-        names = self.made_here()
+        names = []
+        for name in sorted(self.datasets()):
+            try:
+                if self._is_ours(name):
+                    names.append(name)
+            except Exception as error:
+                failed.append(f"{name}, unread ({type(error).__name__})")
         if keep:
             return {"kept": names, "failed": failed}
         dropped = []

@@ -4,7 +4,9 @@ the installation's id and its whole access list say that this stack made it."""
 import json
 import uuid
 from collections.abc import Callable
+from concurrent.futures import Future
 from threading import Barrier
+from time import sleep
 from typing import Any
 
 import pytest
@@ -313,7 +315,7 @@ def test_copies_run_side_by_side_and_each_confirms_the_locks(
     together = Barrier(warehouse.threads, timeout=10)
     copied: list[str] = []
 
-    def copy_table(name: str, *places: str) -> None:
+    def copy_table(name: str, *_: Any) -> None:
         together.wait()
         copied.append(name)
         # The locks are lost while the first copies run, so no other one starts.
@@ -323,6 +325,31 @@ def test_copies_run_side_by_side_and_each_confirms_the_locks(
     with pytest.raises(WarehouseError, match=r"^prune_locks$"):
         warehouse.copy_served_marts(SERVED, names)
     assert sorted(copied) == names[: warehouse.threads]
+
+
+def test_a_stop_cancels_the_copies_that_run(
+    warehouse: RecordedWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Stopped(KeyboardInterrupt):
+        pass
+
+    names = [f"fct_{number:02}" for number in range(2 * warehouse.threads)]
+    add_run(warehouse, SERVED, *names)
+    add_run(warehouse, RUN)
+    warehouse.cloud.polls_until_done = 10_000
+    monkeypatch.setattr(bigquery, "COPY_POLL_SECONDS", 0.01)
+
+    def stop_once_all_run(*_: Any) -> None:
+        while len(warehouse.cloud.sent("POST", "/jobs")) < warehouse.threads:
+            sleep(0.01)
+        raise Stopped
+
+    # Where a signal lands: the main thread waits for the first copy.
+    monkeypatch.setattr(Future, "result", stop_once_all_run)
+    with pytest.raises(Stopped):
+        warehouse.copy_served_marts(SERVED, names)
+    assert len(warehouse.cloud.sent("POST", "/jobs")) == warehouse.threads
+    assert len(warehouse.cloud.sent("POST", "/cancel")) == warehouse.threads
 
 
 def test_a_copy_past_its_deadline_is_cancelled(

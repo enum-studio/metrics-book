@@ -213,17 +213,23 @@ def test_bigquery_recovery_reuses_every_verified_terminal_receipt(
 
 
 @pytest.mark.parametrize(
-    ("status", "settled"),
+    ("status", "kind", "cap", "units"),
     [
-        ({"state": "DONE", "errorResult": {"reason": "notFound"}}, True),
-        # It may have read something before, and BigQuery has not said how much.
-        ({"state": "DONE", "errorResult": {"reason": "stopped"}}, False),
-        ({"state": "DONE"}, False),
-        ({"state": "RUNNING"}, False),
+        ({"state": "DONE", "errorResult": {"reason": "notFound"}}, "SELECT", 70, 0),
+        # They may have read something before, so they count as the most they may.
+        ({"state": "DONE", "errorResult": {"reason": "stopped"}}, "SELECT", 70, 70),
+        ({"state": "DONE", "errorResult": {"reason": "notFound"}}, "SCRIPT", 70, 70),
+        ({"state": "DONE", "errorResult": {"reason": "stopped"}}, "SELECT", None, None),
+        ({"state": "DONE"}, "SELECT", 70, None),
+        ({"state": "RUNNING"}, "SELECT", 70, None),
     ],
 )
 def test_a_query_that_failed_without_a_billed_number_settles(
-    monkeypatch: pytest.MonkeyPatch, status: dict[str, Any], settled: bool
+    monkeypatch: pytest.MonkeyPatch,
+    status: dict[str, Any],
+    kind: str,
+    cap: int | None,
+    units: int | None,
 ) -> None:
     """dlt asks for its own tables before a first load makes them."""
     with bigquery.Client(
@@ -237,10 +243,13 @@ def test_a_query_that_failed_without_a_billed_number_settles(
                     "location": LOCATION,
                 },
                 "configuration": {
-                    "query": {"query": "SELECT 1"},
+                    "query": {
+                        "query": "SELECT 1",
+                        **({} if cap is None else {"maximumBytesBilled": str(cap)}),
+                    },
                     "labels": {bigquery_pipeline.LABEL: INVOCATION.hex},
                 },
-                "statistics": {"creationTime": "1"},
+                "statistics": {"creationTime": "1", "query": {"statementType": kind}},
                 "status": status,
             },
             client,
@@ -260,10 +269,10 @@ def test_a_query_that_failed_without_a_billed_number_settles(
             )
 
         observed = meter().observe(final=True)
-        assert (observed.units, observed.settled) == (0, settled)
+        assert (observed.units, observed.settled) == (units or 0, units is not None)
         recovered = meter()
         recovered.cancel()
-        assert ("ours" in recovered.terminal) is settled
+        assert ("ours" in recovered.terminal) is (units is not None)
 
 
 @pytest.mark.parametrize(
@@ -327,8 +336,20 @@ def test_one_lost_answer_does_not_end_a_load(
         assert meter.observe(final=True).settled
         assert capsys.readouterr().err.count("offline") == 0
 
-        # Nothing for too long, or an answer that is no hiccup, still ends it.
+        # An answer starts the count again: two hiccups far apart are not one.
+        now = [0.0]
+        monkeypatch.setattr(bigquery_pipeline, "monotonic", lambda: now[0])
+        running = bigquery.LoadJob.from_api_repr(
+            {**job.to_api_repr(), "status": {"state": "RUNNING"}}, client
+        )
         meter.terminal.clear()
+        for answer in (error, running, error):
+            answers[:] = [answer]
+            assert not meter.observe(final=False).settled
+            now[0] += bigquery_pipeline.PATIENCE_SECONDS
+        meter.unanswered.clear()
+
+        # Nothing for too long, or an answer that is no hiccup, still ends it.
         answers[:] = [error, error]
         assert not meter.observe(final=False).settled
         monkeypatch.setattr(bigquery_pipeline, "PATIENCE_SECONDS", -1)

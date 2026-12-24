@@ -566,3 +566,39 @@ def test_a_table_a_failed_selection_wrote_may_hold_any_tag(
         chain(chained, select="stg_orders")
     assert "pii" in flagged(runs, chain(chained, select="fct_orders"))[ORDER_ID]
     assert flagged(runs, chain(chained, select="stg_orders+")) == {}
+
+
+# Another branch once its own table is there, which only the SQL that ran shows.
+LOOKS_FOR_ITSELF = """\
+{{ config(materialized="table") }}
+select order_id, net_sales_excl_vat_eur,
+{% if adapter.get_relation(this.database, this.schema, this.identifier) is none %}
+order_id
+{% else %}
+cast(null as varchar)
+{% endif %} as contact
+from {{ ref("stg_orders") }}
+"""
+BY_YEAR = """\
+{{ config(materialized="incremental", incremental_strategy="microbatch",
+    event_time="day", begin="2026-01-01", batch_size="year") }}
+select net_sales_excl_vat_eur, date '2026-12-21' as day from {{ ref("stg_orders") }}
+"""
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.parametrize("why", ["a microbatch model beside it", "a selection"])
+def test_a_mart_is_judged_on_the_sql_that_ran_though_dbt_compiles_again(
+    chained: Project, runs: Runs, why: str
+) -> None:
+    declare(chained, CLEAR)
+    marts = chained.root / "transform/models/marts"
+    (marts / "marts.yml").unlink()
+    (marts / "fct_orders.sql").write_text(LOOKS_FOR_ITSELF)
+    if why == "a selection":
+        chosen = {"select": "fct_orders stg_orders"}
+    else:
+        chosen = {}
+        (marts / "fct_orders__by_year.sql").write_text(BY_YEAR)
+    flags = flagged(runs, chain(chained, **chosen))
+    assert flags["dbt_column:fct_orders.contact"] == ["pii"]
