@@ -519,9 +519,13 @@
       "then": {
         "allOf": [
           {
-            "errorMessage": "from_row is what a handler is given of the row, so it needs target.handler: an action on a record, on an app's operation or with one operation has nobody to give it to",
-            "suggestion": "Write target: {connection: <connection>, handler: <name>}, or remove from_row.",
-            "properties": { "target": { "required": ["handler"] } }
+            "properties": {
+              "target": {
+                "errorMessage": "from_row is what a handler is given of the row, so it needs target.handler: an action on a record, on an app's operation or with one operation has nobody to give it to",
+                "suggestion": "Write target: {connection: <connection>, handler: <name>}, or remove from_row.",
+                "required": ["handler"]
+              }
+            }
           },
           {
             "errorMessage": "a create starts from no row, so it has no from_row",

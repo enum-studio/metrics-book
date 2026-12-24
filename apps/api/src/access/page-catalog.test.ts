@@ -184,12 +184,13 @@ it("serves every kind of action, with what it does and may call", () => {
       columns: [{ name: "id", type: "text", policy_tags: ["personal"] }],
     },
   ];
-  const load = (actions: unknown[], allow: unknown[] = []) => {
+  const load = (actions: unknown[], allow: unknown[] = [], more = {}) => {
     mkdirSync(join(root, "catalog"), { recursive: true });
     writeFileSync(
       join(root, "catalog/pages.json"),
       JSON.stringify({
         ...empty,
+        ...more,
         actions,
         connections: [
           {
@@ -221,6 +222,14 @@ it("serves every kind of action, with what it does and may call", () => {
       calls: 100,
       call_seconds: 15,
       request_bytes: 32768,
+    };
+    const leaves = {
+      target: { connection: "shop", handler: "hide_product" },
+      uses: ["shop.hide"],
+      confirm: true,
+      limits,
+      handler_digest: "a".repeat(64),
+      from_row: ["products.product_name"],
     };
     const served = load(
       [
@@ -286,6 +295,7 @@ it("serves every kind of action, with what it does and may call", () => {
           ...counted,
         },
         { name: "for_all", ...base, roles: "everyone", policy: "refund" },
+        { name: "sends_its_row", ...base, ...leaves, unmask: ["pii"] },
       ],
       [
         { operation: "categories", method: "GET", path: "/categories" },
@@ -321,6 +331,17 @@ it("serves every kind of action, with what it does and may call", () => {
       confirm: true,
       uses: ["shop.hide"],
     });
+    // A screen knows which columns leave. An app's page may hear what comes of them,
+    // so it lists no action that unmasks one.
+    const sends = { name: "sends", ...base, ...leaves };
+    expect(offeredAction.strip().parse(sends)).toMatchObject({
+      from_row: leaves.from_row,
+    });
+    const listing = { apps: [{ ...app, actions: ["sends"] }] };
+    expect(load([sends], [], listing).actions).toHaveLength(1);
+    expect(() => load([{ ...sends, unmask: ["pii"] }], [], listing)).toThrow(
+      "rebuild the api image",
+    );
     // A screen is given what to ask for, without what only the sender reads.
     const [shown] = served.actions
       .slice(6)
@@ -388,6 +409,12 @@ it("serves every kind of action, with what it does and may call", () => {
       },
       { ...base, result: [{ ...result[0], type: "file" }] },
       { ...base, handler_digest: "changed" },
+      { ...base, from_row: leaves.from_row },
+      { ...base, ...leaves, from_row: [] },
+      { ...base, ...leaves, from_row: ["other_model.status"] },
+      { ...base, ...leaves, from_row: [base.entity, base.entity] },
+      { ...base, ...leaves, ...nothing },
+      { ...base, ...leaves, from_row: undefined, unmask: ["pii"] },
       {
         ...base,
         target: { ...base.target, handler: "hide_product" },

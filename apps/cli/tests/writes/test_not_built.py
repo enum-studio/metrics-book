@@ -37,10 +37,8 @@ def field(**keys: Any) -> dict[str, Any]:
     ("folder", "change", "said", "today"),
     [
         ("actions", {"steps": ["Create"]}, "steps", "action.fail"),
-        ("actions", {"reads": ["orders.name"]}, "reads", "action.entity_key"),
         ("actions", {"saves": ["note"]}, "saves", "records"),
         ("actions", {"rows": 50}, "rows", "Each press is one row"),
-        ("actions", field(current="orders.price"), "current", "Leave current out"),
         ("actions", field(options_from="list"), "options_from", "options"),
         ("actions", field(type="list"), "type: list", "choice"),
         ("actions", field(type="row"), "type: row", "entity"),
@@ -82,6 +80,26 @@ def test_a_key_of_the_spec_is_not_built_yet(
     # A build and a test of one file refuse it in the same words.
     with pytest.raises(ProjectError, match="not built yet"):
         validate("x.yml", document, schema)
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ({"reads": ["orders.name"]}, "from_row"),
+        (field(current="orders.price"), "Leave current out"),
+    ],
+)
+def test_a_key_the_spec_dropped_says_what_took_its_place(
+    change: dict[str, Any], said: str
+) -> None:
+    document = {**ACTION, **change}
+    found = schema_findings(
+        "actions", read_document(Path("actions/x.yml"), yaml.safe_dump(document))
+    )
+    assert any(said in str(each.suggestion) for each in found)
+    assert not any("not built yet" in each.what for each in found)
+    with pytest.raises(ProjectError, match=said):
+        validate("x.yml", document, "action")
 
 
 def test_a_mistyped_key_is_still_unknown() -> None:

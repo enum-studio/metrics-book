@@ -1,0 +1,632 @@
+/**
+ * An action may send columns of its row to an outside service (`from_row`). The api reads
+ * them as the person, only values they were shown and confirmed leave, a masked one never
+ * does, and the values are gone when the send ends.
+ */
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { startCerbosPolicy } from "../../test/cerbos-policy.js";
+import { roleUrl } from "../../test/database.js";
+import { noLimit } from "../../test/no-limit.js";
+import type { PolicyCerbos } from "../../test/policy-cerbos.js";
+import { datasetAttributes } from "../../test/project-catalog.js";
+import {
+  BASE,
+  body,
+  build,
+  from,
+  migrator,
+  pool,
+  signIn,
+} from "../../test/service-account.js";
+import { syncDatabase } from "../../test/sync-database.js";
+import { type Authorizer, createAuthorizer } from "../access/authorize.js";
+import type { CatalogAction } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import { createApp } from "../app.js";
+import { createAuditLog } from "../audit/audit-log.js";
+import { createLogger } from "../log.js";
+import { createActionReleases } from "./action-release.js";
+import { createActionService } from "./actions.js";
+import type { QueryService } from "./query.js";
+import { createRecordStore } from "./record-store.js";
+import { ServiceError } from "./service-error.js";
+
+const KEY = "SKU-1";
+const TITLE = "products.title";
+const PRICE = "products.price";
+/** What the row holds, as nothing else in a test does. */
+const SECRET = "Crimson mug 7341";
+
+const send: CatalogAction = {
+  name: "list_product",
+  label: "List in shop",
+  roles: ["buyer"],
+  entity: "products.sku",
+  fields: [{ name: "note", type: "text", max: 100 }],
+  from_row: [TITLE, PRICE],
+  target: { connection: "shop", handler: "list_product" },
+  uses: ["shop.update"],
+  confirm: true,
+  limits: {
+    timeout_seconds: 60,
+    calls: 10,
+    call_seconds: 15,
+    request_bytes: 32768,
+  },
+  handler_digest: "a".repeat(64),
+};
+const unmasked: CatalogAction = {
+  ...send,
+  name: "list_tagged",
+  unmask: ["pii"],
+};
+/** Asked about again before it leaves. */
+const decided: CatalogAction = {
+  ...unmasked,
+  name: "list_decided",
+  policy: "list",
+  decide_on: { fields: ["amount"] },
+  fields: [{ name: "amount", type: "number", required: true, min: 0 }],
+};
+const plain: CatalogAction = {
+  ...send,
+  name: "touch_product",
+  from_row: undefined,
+};
+const actions = [send, unmasked, decided, plain];
+const connections = [
+  {
+    name: "shop",
+    kind: "http" as const,
+    origin: "https://shop.example.com",
+    secret_names: ["CONNECTION__SHOP__TOKEN"],
+    allow: [
+      { operation: "update", method: "POST" as const, path: "/products" },
+    ],
+  },
+];
+const POLICY = `
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: list
+  rules:
+    - actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: [buyer]
+      condition:
+        match:
+          expr: R.attr.fields.amount <= 1000.0
+`;
+
+const logged: string[] = [];
+const logger = createLogger("debug", (line) => logged.push(line));
+const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
+const audit = createAuditLog(auditPool, pool);
+const database = syncDatabase();
+const built = build([]);
+let policy: PolicyCerbos;
+let authorizer: Authorizer;
+
+/** The row as the person's own governed query answers it now. */
+let row: Record<string, string | null> | undefined;
+let masked: string[] = [];
+let denied: string[] = [];
+const readers: Principal[] = [];
+const queryDataset = vi.fn(
+  (
+    principal: Principal,
+    {
+      aql,
+      input,
+    }: { aql: string; input: { filters: { values: readonly string[] }[] } },
+  ) => {
+    readers.push(principal);
+    const columns = [...aql.matchAll(/(\w+): products\.(\w+)/gu)].map(
+      ([, name = "", column = ""]) => ({ name, column }),
+    );
+    if (columns.some(({ column }) => denied.includes(column)))
+      return Promise.reject(
+        new ServiceError(403, "masked_field_denied", "It is withheld."),
+      );
+    const found = row?.sku === input.filters[0]?.values[0] ? row : undefined;
+    return Promise.resolve({
+      has_more: false,
+      next_cursor: null,
+      columns: columns.map(({ name, column }) => ({
+        name,
+        semantic_type: column === "price" ? "number" : "text",
+      })),
+      result: {
+        fields: columns.map(({ name }) => name),
+        records: found
+          ? [
+              columns.map(({ column }) =>
+                masked.includes(column) ? "h4sh" : (found[column] ?? null),
+              ),
+            ]
+          : [],
+      },
+      masked_fields: columns
+        .filter(({ column }) => masked.includes(column))
+        .map(({ name }) => ({ field: name, tag: "pii", mask: "sha256" })),
+    });
+  },
+);
+const service = () =>
+  createActionService({
+    pool,
+    logger,
+    authorizer,
+    audit,
+    actions,
+    connections,
+    recordTypes: [],
+    records: createRecordStore(pool, authorizer, { actions, record_types: [] }),
+    limiter: noLimit,
+    queries: { queryDataset } as unknown as Pick<
+      QueryService,
+      "queryDataset" | "metricReading"
+    >,
+    catalog: {
+      names: () => ["sales"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+    },
+  });
+let app: ReturnType<typeof createApp>;
+const press = (
+  cookie: string,
+  name: string,
+  { query = "", ...payload }: Record<string, unknown> & { query?: string } = {},
+) =>
+  from(app, `/api/v1/actions/${name}${query}`, {
+    method: "POST",
+    headers: { origin: BASE, "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      entity_key: KEY,
+      fields: {},
+      press_id: randomUUID(),
+      ...payload,
+    }),
+  });
+const shown = (cookie: string, name = send.name, key = KEY) =>
+  from(app, `/api/v1/actions/${name}?entity_key=${key}`, {
+    headers: { cookie },
+  });
+type Shown = {
+  digest: string;
+  read_at: string;
+  columns: { name: string; value: unknown; type: string | null }[];
+};
+const rowOf = async (answer: Response) => (await body(answer)).row as Shown;
+const person = (...roles: string[]) =>
+  signIn(built, ["buyer", "viewer", ...roles], { markets: ["DK"] });
+const kept = async () =>
+  (
+    await migrator.query<{ columns: Record<string, unknown> }>(
+      "select columns from action_send_row",
+    )
+  ).rows.map(({ columns }) => columns);
+const sends = async () =>
+  (await migrator.query<{ id: string }>("select id from action_send")).rows;
+/** One press as a person makes it: shown, then confirmed. */
+const confirmed = async (
+  cookie: string,
+  name = send.name,
+  payload: Record<string, unknown> = {},
+) => {
+  const { digest } = await rowOf(await shown(cookie, name));
+  const answer = await press(cookie, name, { row_digest: digest, ...payload });
+  expect(answer.status).toBe(202);
+  return String((await body(answer)).send_id);
+};
+const tag = (tags: string[]) =>
+  migrator.query("update catalog_node set attrs=$2::jsonb where id=$1", [
+    `dimension:${TITLE}`,
+    JSON.stringify({
+      type: "text",
+      ...(tags.length > 0 && { policy_tags: tags }),
+    }),
+  ]);
+const take = (id: string) =>
+  database.consumer.query(
+    "select public.action_send_take(p.id,p.connection,p.operation,p.body_digest,p.operation_digest) from public.action_send_pending p where p.id=$1",
+    [id],
+  );
+const read = async (id: string) =>
+  (
+    await database.consumer.query<{ given: unknown }>(
+      "select public.action_send_row_read($1) as given",
+      [id],
+    )
+  ).rows[0]?.given;
+const clear = async () => {
+  await migrator.query("delete from action_send_grant");
+  await migrator.query("delete from action_send");
+  await migrator.query("delete from audit_event where resource_kind='action'");
+};
+
+beforeAll(async () => {
+  policy = startCerbosPolicy({}, { "actions/list.yaml": POLICY });
+  authorizer = createAuthorizer(policy.url);
+  await database.start();
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,datasets,attrs) values
+       ('model:products','model','semantic','products',array['sales'],'{}'),
+       ('dimension:products.sku','dimension','semantic','sku',array['sales'],'{"primary_key":true,"type":"text"}'),
+       ('dimension:products.title','dimension','semantic','title',array['sales'],'{"type":"text"}'),
+       ('dimension:products.price','dimension','semantic','price',array['sales'],'{"type":"number"}')
+     on conflict(id) do update set datasets=excluded.datasets,attrs=excluded.attrs`,
+  );
+  await migrator.query(
+    `insert into catalog_edge(child_id,parent_id,level,edge_type)
+       select 'dimension:products.'||c,'model:products','column','contains'
+       from unnest(array['sku','title','price']) c on conflict do nothing`,
+  );
+  app = createApp({
+    pool,
+    auth: built.auth,
+    logger,
+    gitSha: "test",
+    actionService: service(),
+  });
+}, 180_000);
+beforeEach(async () => {
+  await clear();
+  await tag([]);
+  row = { sku: KEY, title: SECRET, price: "120.50" };
+  masked = [];
+  denied = [];
+  readers.length = 0;
+  logged.length = 0;
+  queryDataset.mockClear();
+});
+afterAll(async () => {
+  await clear();
+  await migrator.query(
+    "delete from catalog_edge where parent_id='model:products'",
+  );
+  await migrator.query(
+    "delete from catalog_node where id='model:products' or id like 'dimension:products.%'",
+  );
+  policy.close();
+  await Promise.all([auditPool.end(), database.stop()]);
+});
+
+describe("what a person is shown", () => {
+  it("is what the press sends, exactly, read as themselves both times", async () => {
+    const buyer = await person();
+    const answer = await shown(buyer);
+    expect(answer.status).toBe(200);
+    const before = await rowOf(answer);
+    expect(before.columns).toEqual([
+      { name: TITLE, value: SECRET, type: "text" },
+      { name: PRICE, value: "120.50", type: "number" },
+    ]);
+    expect(Number.isNaN(Date.parse(before.read_at))).toBe(false);
+    const dry = await press(buyer, send.name, { query: "?dry_run=true" });
+    expect(await rowOf(dry)).toMatchObject({
+      digest: before.digest,
+      columns: before.columns,
+    });
+    expect(await sends()).toEqual([]);
+    expect(await kept()).toEqual([]);
+    const sent = await press(buyer, send.name, { row_digest: before.digest });
+    expect(sent.status).toBe(202);
+    expect(await kept()).toEqual([{ [TITLE]: SECRET, [PRICE]: "120.50" }]);
+    expect(new Set(readers.map(({ id }) => id)).size).toBe(1);
+    expect(readers.length).toBe(3);
+  });
+
+  it("says that a value is empty, and sends it as nothing", async () => {
+    row = { sku: KEY, title: null, price: "0" };
+    await confirmed(await person());
+    expect(await kept()).toEqual([{ [TITLE]: null, [PRICE]: "0" }]);
+  });
+
+  it("is a missing action for a row they do not see", async () => {
+    const buyer = await person();
+    row = undefined;
+    const refused = await shown(buyer);
+    expect(refused.status).toBe(404);
+    expect(await body(refused)).toMatchObject({ error: "action_not_found" });
+    expect(
+      (await press(buyer, send.name, { row_digest: "0".repeat(64) })).status,
+    ).toBe(404);
+    expect(await sends()).toEqual([]);
+  });
+
+  it("is nothing to who may not run the action", async () => {
+    const viewer = await signIn(built, ["viewer"], { markets: ["DK"] });
+    const refused = await shown(viewer);
+    expect(refused.status).toBe(404);
+    expect(await refused.text()).not.toContain(SECRET);
+    expect(queryDataset).not.toHaveBeenCalled();
+  });
+});
+
+describe("a press", () => {
+  it("without the digest sends nothing, and gives the values to show", async () => {
+    const buyer = await person();
+    const refused = await press(buyer, send.name);
+    expect(refused.status).toBe(409);
+    const answer = await body(refused);
+    expect(answer).toMatchObject({
+      error: "actions.row_unconfirmed",
+      field: "row_digest",
+    });
+    const { digest, columns } = answer.row as Shown;
+    expect(columns[0]?.value).toBe(SECRET);
+    expect(answer.suggestion).toContain(digest);
+    expect(await sends()).toEqual([]);
+    expect((await press(buyer, send.name, { row_digest: digest })).status).toBe(
+      202,
+    );
+  });
+
+  it("sends nothing where the row changed after it was shown", async () => {
+    const buyer = await person();
+    const { digest } = await rowOf(await shown(buyer));
+    row = { sku: KEY, title: SECRET, price: "99.00" };
+    const refused = await press(buyer, send.name, { row_digest: digest });
+    expect(refused.status).toBe(409);
+    const answer = await body(refused);
+    expect(answer.error).toBe("actions.row_changed");
+    const now = answer.row as Shown;
+    expect(now.columns[1]?.value).toBe("99.00");
+    expect(now.digest).not.toBe(digest);
+    expect(await sends()).toEqual([]);
+    expect(await kept()).toEqual([]);
+  });
+
+  it("takes no digest of another row or another action", async () => {
+    const buyer = await person();
+    const { digest } = await rowOf(await shown(buyer));
+    expect(
+      await body(await press(buyer, unmasked.name, { row_digest: digest })),
+    ).toMatchObject({ error: "actions.row_changed" });
+    row = { sku: "SKU-2", title: SECRET, price: "120.50" };
+    expect(
+      await body(
+        await press(buyer, send.name, {
+          entity_key: "SKU-2",
+          row_digest: digest,
+        }),
+      ),
+    ).toMatchObject({ error: "actions.row_changed" });
+    expect(await sends()).toEqual([]);
+  });
+
+  it("cannot bring a value of its own", async () => {
+    const buyer = await person();
+    const { digest } = await rowOf(await shown(buyer));
+    const forged = { [TITLE]: "forged", [PRICE]: "1" };
+    for (const smuggled of [
+      { row: forged },
+      { columns: forged },
+      { from_row: forged },
+      { row: { digest, columns: [{ name: TITLE, value: "forged" }] } },
+      { [TITLE]: "forged" },
+      { fields: { [TITLE]: "forged" } },
+      { fields: { title: "forged" } },
+    ]) {
+      const refused = await press(buyer, send.name, {
+        row_digest: digest,
+        ...smuggled,
+      });
+      expect(refused.status).toBe(400);
+    }
+    expect(await sends()).toEqual([]);
+    // A field that says the same is a field, and stands apart from the row.
+    await confirmed(buyer, send.name, { fields: { note: "forged" } });
+    expect(await kept()).toEqual([{ [TITLE]: SECRET, [PRICE]: "120.50" }]);
+  });
+
+  it("repeated gives the first send, whatever the row holds by then", async () => {
+    const buyer = await person();
+    const press_id = randomUUID();
+    const id = await confirmed(buyer, send.name, { press_id });
+    row = { sku: KEY, title: "Another", price: "1" };
+    const again = await body(await press(buyer, send.name, { press_id }));
+    expect(again).toMatchObject({ send_id: id, repeated: true });
+    expect(await kept()).toEqual([{ [TITLE]: SECRET, [PRICE]: "120.50" }]);
+  });
+
+  it("names no digest for an action that sends nothing of its row", async () => {
+    const buyer = await person();
+    const refused = await press(buyer, plain.name, {
+      row_digest: "0".repeat(64),
+    });
+    expect(refused.status).toBe(400);
+    expect(await body(refused)).toMatchObject({ field: "row_digest" });
+  });
+
+  it("refuses values that are too large", async () => {
+    row = { sku: KEY, title: "x".repeat(30_001), price: "1" };
+    const refused = await shown(await person());
+    expect(refused.status).toBe(409);
+    expect(await body(refused)).toMatchObject({
+      error: "actions.row_too_large",
+    });
+  });
+});
+
+describe("a column that may not leave", () => {
+  /** Refused at the read before the press, at a dry run and at the press. */
+  const refusedEverywhere = async (cookie: string, name: string) => {
+    for (const refused of [
+      await shown(cookie, name),
+      await press(cookie, name, { query: "?dry_run=true" }),
+      await press(cookie, name),
+      await press(cookie, name, { row_digest: "0".repeat(64) }),
+    ]) {
+      expect(refused.status).toBe(403);
+      const text = await refused.text();
+      expect(JSON.parse(text)).toMatchObject({
+        error: "actions.row_held",
+        value: TITLE,
+      });
+      for (const value of [SECRET, "h4sh", "120.50"])
+        expect(text).not.toContain(value);
+    }
+    expect(await sends()).toEqual([]);
+    expect(await kept()).toEqual([]);
+  };
+
+  it("is one the governed read masks for them, though the file says nothing", async () => {
+    masked = ["title"];
+    await refusedEverywhere(await person(), send.name);
+  });
+
+  it("is one the governed read withholds, and it alone is named", async () => {
+    denied = ["title"];
+    await refusedEverywhere(await person(), send.name);
+  });
+
+  it("is one that got a policy tag after the build, also for who sees it", async () => {
+    await tag(["pii"]);
+    await refusedEverywhere(await person("pii_reader"), send.name);
+    expect(queryDataset).not.toHaveBeenCalled();
+  });
+
+  it("is one with an unmasked tag for a person who sees it masked", async () => {
+    await tag(["pii"]);
+    await refusedEverywhere(await person(), unmasked.name);
+  });
+
+  it("leaves with an unmasked tag for a person who sees it", async () => {
+    await tag(["pii"]);
+    await confirmed(await person("pii_reader"), unmasked.name);
+    expect(await kept()).toEqual([{ [TITLE]: SECRET, [PRICE]: "120.50" }]);
+  });
+
+  it("stops a press between the showing and the sending", async () => {
+    const buyer = await person();
+    const { digest } = await rowOf(await shown(buyer));
+    await tag(["pii"]);
+    expect(
+      await body(await press(buyer, send.name, { row_digest: digest })),
+    ).toMatchObject({ error: "actions.row_held" });
+    expect(await sends()).toEqual([]);
+  });
+
+  it("stops a send that waits for its release, and its values go", async () => {
+    await tag(["pii"]);
+    const buyer = await person("pii_reader");
+    const id = await confirmed(buyer, decided.name, { fields: { amount: 9 } });
+    await database.consumer.query("select public.action_send_next()");
+    await tag(["pii", "pay"]);
+    const outcome = await createActionReleases({
+      actions,
+      connections,
+      pool,
+      listener: () => pool.connect(),
+      decision: service().decision,
+      access: built.access,
+      audit,
+      logger,
+    }).drain();
+    expect(outcome).toEqual(["refused"]);
+    const { rows } = await migrator.query(
+      "select reason from audit_event where resource_kind='action' and action='release'",
+    );
+    expect(rows).toEqual([{ reason: "row_held" }]);
+    expect(await kept()).toEqual([]);
+    expect(await read(id)).toBeNull();
+  });
+});
+
+describe("the values", () => {
+  it("are in no audit row and no log, which name the columns alone", async () => {
+    const buyer = await person();
+    await press(buyer, send.name);
+    const id = await confirmed(buyer);
+    masked = ["title"];
+    await press(buyer, send.name);
+    const { rows } = await migrator.query<{ line: string }>(
+      "select to_jsonb(a)::text as line from audit_event a where resource_kind='action'",
+    );
+    expect(rows.length).toBeGreaterThan(3);
+    masked = [];
+    const { digest } = await rowOf(await shown(buyer));
+    const written = [...rows.map(({ line }) => line), ...logged].join("\n");
+    for (const value of [SECRET, "120.50", digest])
+      expect(written).not.toContain(value);
+    expect(rows.some(({ line }) => line.includes(TITLE))).toBe(true);
+    const { rows: queued } = await migrator.query<{ line: string }>(
+      "select to_jsonb(s)::text as line from action_send s where id=$1",
+      [id],
+    );
+    expect(queued[0]?.line).not.toContain(SECRET);
+  });
+
+  it("are read by the sender alone, and only while it sends", async () => {
+    const id = await confirmed(await person());
+    expect(await read(id)).toBeNull();
+    await take(id);
+    expect(await read(id)).toEqual({ [TITLE]: SECRET, [PRICE]: "120.50" });
+    await expect(
+      pool.query("select public.action_send_row_read($1)", [id]),
+    ).rejects.toMatchObject({ code: "42501" });
+    for (const db of [pool, database.consumer])
+      await expect(
+        db.query("select * from public.action_send_row"),
+      ).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it.each([
+    ["done", null],
+    ["failed", "destination_refused"],
+  ])("are deleted when the send ends as %s", async (status, reason) => {
+    const id = await confirmed(await person());
+    await take(id);
+    await database.consumer.query(
+      "select public.action_send_finish($1,$2,$3)",
+      [id, status, reason],
+    );
+    expect(await kept()).toEqual([]);
+  });
+
+  it("are deleted when a send expires that nobody took", async () => {
+    const id = await confirmed(await person());
+    await migrator.query(
+      "update action_send_grant set issued_at=now()-interval '11 minutes',expires_at=now()-interval '1 minute'",
+    );
+    await take(id);
+    const { rows } = await migrator.query("select reason from action_send");
+    expect(rows).toEqual([{ reason: "grant_expired" }]);
+    expect(await kept()).toEqual([]);
+  });
+
+  it("are deleted when a sender died in the middle", async () => {
+    await take(await confirmed(await person()));
+    await migrator.query(
+      "update action_send set started_at=now()-interval '1 hour'",
+    );
+    await database.consumer.query("select public.action_send_recover()");
+    const { rows } = await migrator.query("select reason from action_send");
+    expect(rows).toEqual([{ reason: "sender_failed" }]);
+    expect(await kept()).toEqual([]);
+  });
+
+  it("cannot be put beside a send that was taken", async () => {
+    const answer = await press(await person(), plain.name);
+    const plainId = String((await body(answer)).send_id);
+    await take(plainId);
+    await pool.query("select public.action_send_row_keep($1,$2)", [
+      plainId,
+      JSON.stringify({ [TITLE]: "late" }),
+    ]);
+    expect(await kept()).toEqual([]);
+  });
+});

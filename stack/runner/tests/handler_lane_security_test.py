@@ -104,15 +104,22 @@ def ran(
     credentials: Mapping[str, str] = CREDENTIALS,
     *,
     digest: str | None = None,
+    given: Mapping[str, Any] | None = None,
 ) -> tuple[tuple[str, str | None], Any, dict[str, Any] | None]:
     """One send of the action: its row, its result and how the run ended."""
     bound = digest or load_declared_action(root, HANDLER).digest
     with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
         send_id = enqueue(connection, bound)
+        if given is not None:
+            connection.execute(
+                "select public.action_send_row_keep(%s,%s::jsonb)",
+                (send_id, json.dumps(given)),
+            )
         with handler_process() as channel:
             assert deliver_pending(
                 connection, root, send_id, credentials, channel=channel
             )
+        assert connection.execute("select from action_send_row").fetchall() == []
         row = connection.execute(
             "select status,reason from action_send where id=%s", (send_id,)
         ).fetchone()
@@ -198,6 +205,47 @@ def test_several_calls_make_one_action(
         *("operation", "status", "ms", "write", "started"),
         *("expected", "refused", "unclear"),
     }
+
+
+COLUMNS = ["fixture.title", "fixture.price"]
+FROM_ROW = """
+row = action.row
+json = {"title": row["fixture.title"], "price": row["fixture.price"]}
+call("create", path={"list": "a"}, json=json)
+return action.done()
+"""
+
+
+def test_a_handler_sends_what_the_api_read_of_the_row(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = crm(tmp_path, FROM_ROW, from_row=COLUMNS)
+    answers(monkeypatch, (201, b"{}"))
+    given = {"fixture.title": "Crimson mug 7341", "fixture.price": None}
+    row, _, run = ran(database, root, given=given)
+    assert row == ("done", None)
+    [request] = transport.requests
+    assert json.loads(request[3]) == {"title": "Crimson mug 7341", "price": None}
+    # How it went says nothing of the values.
+    assert "Crimson" not in json.dumps(run)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        None,
+        {"fixture.title": "a"},
+        {"fixture.title": "a", "fixture.price": "1", "fixture.cost": "2"},
+        {"fixture.title": "a", "fixture.cost": "1"},
+    ],
+)
+def test_a_send_with_other_columns_than_the_file_lists_is_not_sent(
+    given: dict[str, Any] | None, tmp_path: Path, database, transport: Receiver
+) -> None:
+    root = crm(tmp_path, FROM_ROW, from_row=COLUMNS)
+    row, _, _ = ran(database, root, given=given)
+    assert row[0] == "failed"
+    assert transport.requests == []
 
 
 SPLIT = json.dumps("".join(f"\\u{ord(letter):04x}" for letter in TOKEN)).replace(
