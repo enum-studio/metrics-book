@@ -622,28 +622,53 @@ the new version serves. The empty `warehouse` and `warehouse_benchmark` database
 
 ### D16. Moving from a cloud warehouse to DuckDB alone
 
-A project that no longer needs BigQuery can drop it, without a gap in serving and
-without loading its sources again. Most of the move is done by the design: the marts are
-already in the server's lake, and a build on `duckdb` starts from the served catalog. The
-incremental marts therefore keep their history, the pages keep answering, and rollback
-reaches the runs from before the move.
+A project that no longer needs BigQuery can drop it, without a gap in serving and without
+loading its sources again. The design does most of it. The marts are already in the
+server's lake, and a build on `duckdb` starts from the served catalog, so incremental
+marts keep their history and rollback reaches the runs from before the move.
 
-Three things are left, and `mb ops move-warehouse --to duckdb` does or lists them:
+What is left in BigQuery alone is what no later run can make again: the raw data, dlt's
+own tables with each pipeline's position, and dbt's snapshots. One new job copies those.
+Everything else about the move uses what exists:
 
-1. **`--plan`** changes nothing. It lists the raw datasets with their bytes and what
-   reading them costs, every model whose SQL DuckDB does not accept, the config keys that
-   have another name there, and whether the server has the memory and disk for the builds
-   (`mb sizing`).
-2. **Raw data** is copied with D7's reader into the build file, or into the raw lake where
-   the pipeline says `store: lake`. dlt's own tables go with it, so each pipeline goes on
-   from its last cursor. A stopped copy continues with the next table.
-3. **SQL.** The agent rewrites the models that `--plan` lists, on a branch. The shipped
-   macros in `portable_sql.sql` already cover both.
+| Step | With |
+|---|---|
+| Which models DuckDB does not accept | `mb check` on a branch with `type: duckdb` |
+| Whether the server can take the builds | `mb sizing` |
+| Copy what only BigQuery holds | **new:** `mbr run copy_raw` in `jobs`, while the type is still `bigquery` |
+| Switch | the reviewed pull request with `type: duckdb` and the changed SQL |
+| Whether a number moved | `mb verify-baseline` before the merge, `mb verify` after it |
+| The way back | `mb ops rollback` for the marts, a revert for the code |
 
-**A trial build proves it.** `--compare` builds the branch on DuckDB from the copied raw
-data, publishes nothing, and compares each mart with the served one: rows, and the sum of
-every numeric column. The switch is then one line, `type: duckdb`, in a reviewed pull
-request. The BigQuery datasets and the key are left for a person to delete.
+An earlier version of this section had a command of its own, `mb ops move-warehouse`, with
+`--plan` and a `--compare` that built the branch without publishing it. `mb check` and
+`mb verify` answer the same two questions, so neither is built. What is given up: a wrong
+number is found just after the switch, and not before it.
+
+**The job.** `mbr run copy_raw` runs on the host, like `mbr run chain`, under the same
+build lock. `--args '{"plan": true}'` lists each table with its rows and bytes and what
+reading them costs, and copies nothing.
+
+- **What.** Every dataset in the prune manifest's raw schemas and dbt's snapshot schemas
+  that this installation made, by D9's checks. Never a mart, a staging or an intermediate
+  model: the first run on `duckdb` builds those.
+- **Where.** Into the build file. `store: lake` is refused on `bigquery`, so no pipeline has it.
+- **Types.** dlt makes the raw tables itself, from its own stored schema, with its `duckdb`
+  destination. The rows then go in by column name. Its next load finds the tables it would
+  have made. A snapshot's tables take their types as the marts do.
+- **How.** D7's reader, in the same child with the same credential handling. Each table is
+  written in one transaction and its rows are counted against BigQuery's. A job that
+  stopped goes on with the next table when it is run again. `{"again": true}` starts over.
+- **Limits.** The daily warehouse limit counts it (D4). `max_copy_bytes_per_run` does not
+  apply: that is for a run on a schedule, and here a person has read the plan. The free
+  space on the build disk is checked first, for the bytes the plan names.
+- **Between the copy and the switch** the loads go on in BigQuery. After the switch each
+  pipeline continues from the copied position, so a source with a cursor loads what came
+  since. A source without one is loaded whole, as on every run.
+- **Not found again.** A snapshot taken between the copy and the switch is lost. The job
+  says so, and the guide says to copy again just before the merge.
+
+The BigQuery datasets and the key are left for a person to delete.
 
 To keep this simple later, two things hold from the start: no core file format, page,
 metric or report names BigQuery, and a new template model is written so that both
@@ -745,8 +770,8 @@ In a real BigQuery project, the same day, with the e-commerce example at its ful
 - All 29 marts had the same row counts as the DuckDB build, and 21 were equal in every
   value. In eight, money differed in the last decimals: by at most 0.0007 on a row in the
   four compared row by row, and by 0.07 on a total of 12 million,
-  because BigQuery's `NUMERIC` keeps nine decimals and DuckDB's contract four. D16's
-  `--compare` therefore compares money at the contract's scale, with a tolerance.
+  because BigQuery's `NUMERIC` keeps nine decimals and DuckDB's contract four. A
+  comparison of the two after a move (D16) therefore needs a tolerance for money.
 - A table copy took 2 seconds and kept partitioning and clustering. The copy's partitions
   get a new modified time, so D5's second reading has to be taken after the copy.
 - `INFORMATION_SCHEMA.PARTITIONS` showed every change: an updated row and a rewritten
@@ -888,8 +913,8 @@ On real Postgres, a real DuckLake and real dbt where dbt runs:
 - D10 and D15: `duckdb` behaves as before the removals, and a `postgres` project upgrades
   to one that passes `mb check --all`.
 - D16: a project with a pipeline, an incremental mart and a rollback moves from BigQuery to
-  DuckDB. Its pages answer throughout, no source row is loaded twice, and `--compare` finds
-  a mart that was changed on purpose.
+  DuckDB. Its pages answer throughout, a source with a cursor loads no row twice, a dbt
+  snapshot keeps its history, and `mb verify` finds a mart that was changed on purpose.
 - A chain with an incremental mart, twice: the second run adds to the first, and copies
   only what changed.
 - After a failed test, a failed copy and a rollback, the next run starts from the served
