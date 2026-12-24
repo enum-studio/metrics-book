@@ -18,7 +18,13 @@ the look (docs/specs/2026-12-07-design-kit.md, K2 and K3).
   the kit's own checker's to judge: `apps/cli/tests/kit/test_kit_checks.py`
   runs it over `kit.css`, so a literal has one definition.
 
+- `promise.yml`: the names `/brand/app.css` promises an app of its own.
+
 ## Rules here
+
+- A name added to the stylesheet goes into `promise.yml`. A name goes out of
+  it only in a breaking release: `release.py check-tag` compares the file
+  with the last release's.
 
 - A component changes through the tokens and the look's variants, never
   through a project's CSS.
