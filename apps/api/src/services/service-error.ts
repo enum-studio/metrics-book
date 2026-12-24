@@ -20,7 +20,7 @@ export type RefusalDetail = {
   suggestion?: string;
   /** The query engine's own error, redacted (semantic/engine-errors.ts). */
   detail?: EngineDetail;
-  /** The values a press would send of its row, for who has to confirm them. */
+  /** A press's row: its name and the values it would send, for who has to confirm them. */
   row?: ShownRow;
 };
 

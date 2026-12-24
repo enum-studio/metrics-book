@@ -418,7 +418,11 @@ def show(
     for you. A total that everyone shares needs --entity-key where the action
     starts from a row.
 
-    For an action with `from_row`, --entity-key also gives `row`: every value of the
+    --entity-key also gives `row`, where something names these rows: the `name` of the
+    row as you see it, which the project's pages declare with `label:`, or `hidden`
+    where it is masked for you. A row you may not see answers like a missing action.
+
+    For an action with `from_row`, `row` also holds every value of the
     row that a press would send to the service, when it was read, and the `digest`
     that confirms them. One you see masked is refused (actions.row_held).
 
@@ -440,7 +444,7 @@ def show(
         reply.data, status_code=reply.status_code, request_id=reply.request_id
     )
     shown = reply.data if isinstance(reply.data, dict) else {}
-    done_text = "" if json_output else row_to_confirm(shown.get("row"))
+    done_text = "" if json_output else row_to_confirm(shown.get("row"), entity_key)
     # A unit or a value of a list may come from the warehouse.
     summary, text, done = (
         "".join(each for each in str(shown.get(key) or "") if each.isprintable())
@@ -463,10 +467,26 @@ def printed(text: str) -> str:
     )
 
 
+def row_called(row: object, key: str | None) -> str:
+    """The row by its name and its key, as a person reads it before a press; "" where
+    nothing names it."""
+    name = row.get("name") if isinstance(row, dict) else None
+    if not isinstance(name, dict):
+        return ""
+    at = printed(key or "")
+    if name.get("hidden") is True:
+        return f"For {at}, name hidden from you"
+    if not isinstance(text := name.get("text"), str):
+        return ""
+    return f"For {printed(json.dumps(text, ensure_ascii=False))} ({at})"
+
+
 def row_lines(row: object) -> str:
     """The values a press sends of its row, a line each, and when they were read. Text
     stands in quotes, so an empty one and a space at its end are seen."""
     if not isinstance(row, dict) or not isinstance(columns := row.get("columns"), list):
+        return ""
+    if not columns:
         return ""
     lines = [
         f"  {printed(str(each.get('name')))}: "
@@ -477,31 +497,59 @@ def row_lines(row: object) -> str:
     return "\n".join([*lines, f"  read at {printed(str(row.get('read_at')))}"])
 
 
-def row_to_confirm(row: object) -> str:
-    """The values a press would send of the row, and what confirms them."""
-    if not isinstance(row, dict) or not (lines := row_lines(row)):
+def row_to_confirm(row: object, key: str | None) -> str:
+    """What the row is called, the values a press would send of it, and what confirms
+    both."""
+    if not isinstance(row, dict):
         return ""
-    return (
+    named = row_called(row, key)
+    if not (lines := row_lines(row)):
+        if not named or not isinstance(row.get("digest"), str):
+            return named
+        return (
+            f"{named}\nTo run it for this row only while it is called that, add "
+            f"--confirm-row {printed(row['digest'])}"
+        )
+    return (f"{named}\n" if named else "") + (
         f"What a press sends of this row:\n{lines}\n"
         "Only when the person says these may leave, run the action with "
         f"--confirm-row {printed(str(row.get('digest')))}"
     )
 
 
-def confirm_the_row(error: RefusalError, json_output: bool) -> None:
-    """Show what would leave of the row, and say how to send it once somebody agrees."""
+def confirm_the_row(error: RefusalError, key: str | None, json_output: bool) -> None:
+    """Show what the row is called and what would leave of it, and say how to send it
+    once somebody agrees."""
     row = error.details.get("row")
     digest = row.get("digest") if isinstance(row, dict) else None
     if not isinstance(digest, str):
         return
+    called, lines = row_called(row, key), row_lines(row)
     if not json_output:
-        typer.echo("This would be sent of the row:\n" + row_lines(row), err=True)
+        if called:
+            typer.echo(called, err=True)
+        if lines:
+            typer.echo("This would be sent of the row:\n" + lines, err=True)
+    # A delete asks for its own confirmation too, and takes both at once.
+    delete = (
+        f"--confirm {error.refusals[0].value} "
+        if error.details.get("api_error") == codes.ACTIONS_UNCONFIRMED
+        else ""
+    )
+    what = " and ".join(
+        [
+            *([] if lines and not called else ["what the row is called and its key"]),
+            *(["every value under row"] if lines else []),
+            *(["what goes"] if delete else []),
+        ]
+    )
+    agreed = "that these may leave" if lines else "that it is the one they mean"
     error.refusals[:] = [
         replace(
             item,
-            suggestion="Nothing was sent. Show the person every value under row. Only "
-            "when they say that these may leave, run the same command with "
-            f"--confirm-row {digest}",
+            suggestion=f"Nothing was sent. Show the person {what}. Only "
+            f"when they say {agreed}, run the same command with "
+            f"{delete}--confirm-row {digest}",
         )
         for item in error.refusals
     ]
@@ -597,8 +645,8 @@ def run(
     confirm_row: Annotated[
         str | None,
         typer.Option(
-            help="The digest of the row's values that a refused or dry run printed, "
-            "for an action with from_row."
+            help="The digest of the row's name and values that a refused or dry run, "
+            "or `mb actions show`, printed."
         ),
     ] = None,
     dry_run: DryRunOption = False,
@@ -617,6 +665,12 @@ def run(
     An action that starts from nothing takes neither --entity-key nor --record-id.
     A delete is refused with the text of what goes and a confirm value: show the
     person the text, and send it back with --confirm only when they say yes.
+
+    An action with `confirm: true` on a row that has a name is refused without
+    --confirm-row (actions.row_unconfirmed), and prints the name: show the person what
+    the row is called, and run it again with the digest only when they say that it is
+    the one they mean. Any other action on a row runs without it. A digest from before
+    the row was renamed is refused (actions.row_changed) and the new name printed.
 
     An action with `from_row` sends values of the row to an outside service. The first
     run prints them and is refused (actions.row_unconfirmed), as --dry-run prints them
@@ -685,7 +739,7 @@ def run(
     except RefusalError as error:
         if press is not None and not dry_run:
             name_the_press(error, press)
-        confirm_the_row(error, json_output)
+        confirm_the_row(error, entity_key, json_output)
         raise
     result = remote_result(
         reply.data, status_code=reply.status_code, request_id=reply.request_id
@@ -701,7 +755,7 @@ def run(
             "actions run",
             result,
             json_output=False,
-            text=f"{told}\n{row_to_confirm(row)}",
+            text=f"{told}\n{row_to_confirm(row, entity_key)}",
         )
     answer("actions run", result, json_output)
 

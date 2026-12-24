@@ -9,7 +9,7 @@ import type { DatasetCatalog, QueryService } from "./query.js";
 import { dimensionTags } from "./query-masking.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { readSnapshot } from "./read-snapshot.js";
-import type { ShownColumn } from "./action-row-shown.js";
+import type { ShownColumn, ShownName } from "./action-row-shown.js";
 import { ServiceError } from "./service-error.js";
 import {
   rowNarrowAllowed,
@@ -129,6 +129,18 @@ export async function actionRowVisible(
   return visible?.has(key) ?? false;
 }
 
+/** Those a row can have: a word asked of a column of numbers fails the read for all. */
+async function possibleKeys(
+  pool: Pick<Pool, "query">,
+  keyDimension: string,
+  keys: readonly string[],
+): Promise<string[]> {
+  const word = keys.find((key) => !NUMBER.test(key));
+  const words =
+    word === undefined || (await keyCouldExist(pool, keyDimension, word));
+  return keys.filter((key) => key && (words || NUMBER.test(key)));
+}
+
 /**
  * Those of these keys whose rows the person may see now, by the rules that
  * `actionRowVisible` asks for one, in one read for all of them.
@@ -148,11 +160,7 @@ export async function visibleActionRows(
   if (policies.some((policy) => !policy.matches)) return new Set();
   if (policies.every((policy) => !policy.protected)) return new Set(keys);
   if (!keyDimension || !queries) return new Set();
-  // A word asked of a column of numbers would fail the read for every key.
-  const word = keys.find((key) => !NUMBER.test(key));
-  const words =
-    word === undefined || (await keyCouldExist(pool, keyDimension, word));
-  const possible = keys.filter((key) => key && (words || NUMBER.test(key)));
+  const possible = await possibleKeys(pool, keyDimension, keys);
   if (possible.length === 0) return new Set();
   return visibleEntityKeys(
     queries,
@@ -277,23 +285,30 @@ async function cellsOf(
 /** What is refused of a row that would leave: these columns, for this person. */
 export type HeldColumns = { held: readonly string[] };
 
+/** The row as a person is shown it before a press: its name, and what leaves of it. */
+export type ReadRow = { columns: ShownColumn[]; name?: ShownName };
+
 /**
- * The columns of a row that leave with a send, as this person sees them in the clear.
- * One that is masked for them is named and nothing is given: it is never empty in
- * its place, nor a hash. Null unless exactly one row has the key.
+ * The columns of a row that leave with a send, as this person sees them in the clear,
+ * and what `label` calls the row, in one read. A column that is masked for them is
+ * named and nothing is given: it is never empty in its place, nor a hash. A masked
+ * name is said to be hidden, and holds nothing up. Null unless exactly one row has
+ * the key.
  */
-export async function readLeavingColumns(
+export async function readShownRow(
   queries: RowQueries,
   principal: Principal,
   requestId: string,
   at: RowAt,
   columns: readonly string[],
-): Promise<ShownColumn[] | HeldColumns | null> {
+  label?: string,
+): Promise<ReadRow | HeldColumns | null> {
   const read = (asked: readonly string[]) =>
     cellsOf(queries, principal, requestId, at, asked);
+  const named = label !== undefined && !columns.includes(label);
   let cells: Cell[] | null;
   try {
-    cells = await read(columns);
+    cells = await read(named ? [...columns, label] : columns);
   } catch (error) {
     if (!refusedByTag(error)) throw error;
     // One denied column refuses the whole read, so each is asked alone for its name.
@@ -305,22 +320,124 @@ export async function readLeavingColumns(
         if (!refusedByTag(alone)) throw alone;
         held.push(column);
       }
-    return { held: held.length === 0 ? columns : held };
+    if (held.length > 0 || !named)
+      return { held: held.length === 0 ? columns : held };
+    // Only the name is withheld. A denied key refuses here again.
+    cells = await read(columns);
   }
   if (cells === null) return null;
-  const held = cells.flatMap((cell) => (cell.masked ? [cell.column] : []));
+  const leaving = cells.filter(({ column }) => columns.includes(column));
+  const held = leaving.flatMap((cell) => (cell.masked ? [cell.column] : []));
   if (held.length > 0) return { held };
-  return cells.map((cell) => {
-    // An answer without the column is no empty value.
-    if (cell.masked || cell.value === undefined)
-      throw new Error("the read of the row left a column out");
-    const { column, type, value } = cell;
-    return {
-      name: column,
-      value: leavingValue(type, value),
-      type: type ?? null,
-    };
-  });
+  const cell = cells.find(({ column }) => column === label);
+  return {
+    columns: leaving.map((each) => ({
+      name: each.column,
+      value: clearValue(each),
+      type: each.type ?? null,
+    })),
+    ...(label !== undefined && {
+      name: nameOf(
+        label,
+        cell === undefined || cell.masked ? undefined : clearValue(cell),
+      ),
+    }),
+  };
+}
+
+/** What a cell in the clear holds. An answer without the column is no empty value. */
+function clearValue(cell: Cell): ShownColumn["value"] {
+  if (cell.masked || cell.value === undefined)
+    throw new Error("the read of the row left a column out");
+  return leavingValue(cell.type, cell.value);
+}
+
+/** The name of a row from what its column holds; undefined where that is masked. */
+function nameOf(
+  dimension: string,
+  value: ShownColumn["value"] | undefined,
+): ShownName {
+  const text = value == null ? "" : String(value);
+  return {
+    dimension,
+    text: text.trim() === "" ? null : text,
+    hidden: value === undefined,
+  };
+}
+
+/** Where a row is read for its name: one of these datasets that holds the column. */
+export const namedIn = (
+  datasets: readonly string[],
+  label: { dimension: string; datasets: readonly string[] } | undefined,
+): { dataset: string; label: string } | undefined => {
+  const dataset = datasets.find((each) => label?.datasets.includes(each));
+  return dataset === undefined || label === undefined
+    ? undefined
+    : { dataset, label: label.dimension };
+};
+
+/**
+ * What `label` calls each of these rows, as this person sees it, in one read through
+ * the query service. A key without exactly one row has no name in it.
+ */
+export async function readRowNames(
+  pool: Pick<Pool, "query">,
+  queries: RowQueries,
+  principal: Principal,
+  requestId: string,
+  { dataset, keyDimension }: Omit<RowAt, "key">,
+  keys: readonly string[],
+  label: string,
+): Promise<ReadonlyMap<string, ShownName>> {
+  const names = new Map<string, ShownName>();
+  const possible = await possibleKeys(pool, keyDimension, [...new Set(keys)]);
+  if (possible.length === 0) return names;
+  const asked = new Set(possible);
+  // Room to see that a key has more than one row.
+  const limit = 2 * possible.length;
+  let answer;
+  try {
+    answer = await unstoredQuery(queries)(
+      principal,
+      {
+        dataset,
+        aql: `explore { dimensions { row_key: ${keyDimension}, c0: ${label} } }`,
+        input: {
+          filters: [{ field: keyDimension, operator: "is", values: possible }],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+        limit,
+        page_size: limit,
+      },
+      { requestId },
+    );
+  } catch (error) {
+    if (!refusedByTag(error)) throw error;
+    // The rows were checked before, so a name that is withheld is said to be hidden.
+    return new Map(possible.map((key) => [key, nameOf(label, undefined)]));
+  }
+  // Cut off, so nobody can say which of the keys has a second row.
+  if (answer.has_more) return names;
+  const masked = new Set(answer.masked_fields?.map(({ field }) => field));
+  if (masked.has("row_key")) return names;
+  const { fields, records } = answer.result;
+  const type = answer.columns.find(({ name }) => name === "c0")?.semantic_type;
+  const twice = new Set<string>();
+  for (const record of records) {
+    const key = record[fields.indexOf("row_key")];
+    const value = record[fields.indexOf("c0")];
+    if (typeof key !== "string" || !asked.has(key) || value === undefined)
+      continue;
+    if (names.has(key)) twice.add(key);
+    names.set(
+      key,
+      nameOf(label, masked.has("c0") ? undefined : leavingValue(type, value)),
+    );
+  }
+  for (const key of twice) names.delete(key);
+  return names;
 }
 
 /** A value as the person is shown it and the handler is given it. */

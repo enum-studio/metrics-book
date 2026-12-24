@@ -1,15 +1,33 @@
 import { createHmac, hkdfSync } from "node:crypto";
 import { z } from "zod";
 
+/** What a row is called for a person: the column that names its rows, as they see it. */
+const shownName = z.object({
+  /** The column, as model.dimension. */
+  dimension: z.string(),
+  /** Null where the row has no name, and where it is hidden from them. */
+  text: z.string().nullable(),
+  /** The name is masked for them. */
+  hidden: z.boolean(),
+});
+export type ShownName = z.infer<typeof shownName>;
+
 /**
- * The columns of the row that an action gives its handler (`from_row`), as the api read
- * them for this person: what they are shown before they press, and what then leaves.
+ * The row of an action, as the api read it for this person: what it is called, and the
+ * columns the action gives its handler (`from_row`). It is what they are shown before
+ * they press, and the columns are what then leaves.
  */
 export const shownRow = z.object({
   /** When the api read the row. */
   read_at: z.string(),
-  /** Send it back as `row_digest` to say that these values may leave. */
+  /**
+   * Send it back as `row_digest` to say that it is this row, by this name, and that
+   * these values may leave.
+   */
   digest: z.string(),
+  /** Absent where nothing names these rows. It is shown and never sent. */
+  name: shownName.optional(),
+  /** Empty for an action without `from_row`. */
   columns: z.array(
     z.object({
       /** As the action's file names it: model.dimension. */
@@ -55,8 +73,8 @@ export function rowDigestKey(authSecret: string): Buffer {
 }
 
 /**
- * Names these values of this row for this action. It changes with any of them and with
- * the handler, so it confirms what was shown and nothing else. It lands in shells and
+ * Names this row by its name, and these values of it, for this action. It changes with
+ * any of them and with the handler, so it confirms what was shown and nothing else. It lands in shells and
  * transcripts, where a short value could be guessed from a plain hash, so it is keyed
  * with the server's secret.
  */
@@ -66,6 +84,7 @@ export const rowDigest = (
   binding: string,
   entityKey: string,
   columns: readonly ShownColumn[],
+  name?: ShownName,
 ): string =>
   createHmac("sha256", secret)
     .update(
@@ -75,6 +94,21 @@ export const rowDigest = (
         binding,
         entityKey,
         columns.map(({ name, value }) => [name, value]),
+        ...(name === undefined
+          ? []
+          : [[name.dimension, name.text, name.hidden]]),
       ]),
     )
     .digest("hex");
+
+const MAX_SAID = 200;
+/** The row in a sentence: its name first, then its key, or the key alone. */
+export function rowWords(key: string, name: ShownName | undefined): string {
+  if (name?.text == null) return key;
+  const letters = Array.from(name.text);
+  const said =
+    letters.length > MAX_SAID
+      ? `${letters.slice(0, MAX_SAID).join("")}…`
+      : name.text;
+  return `"${said}" (${key})`;
+}

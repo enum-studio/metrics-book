@@ -1033,7 +1033,7 @@ mb actions run [OPTIONS] NAME
 - `--hide`: Hide the existing record. Default: `false`.
 - `--press-id VALUE`: The UUID of an earlier run whose answer was lost, to repeat it safely. A new one is made when left out.
 - `--confirm VALUE`: What a refused or dry-run delete asked to be sent back.
-- `--confirm-row VALUE`: The digest of the row's values that a refused or dry run printed, for an action with from_row.
+- `--confirm-row VALUE`: The digest of the row's name and values that a refused or dry run, or `mb actions show`, printed.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.

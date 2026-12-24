@@ -6093,6 +6093,22 @@
               "digest": {
                 "type": "string"
               },
+              "name": {
+                "additionalProperties": false,
+                "properties": {
+                  "dimension": {
+                    "type": "string"
+                  },
+                  "hidden": {
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["dimension", "text", "hidden"],
+                "type": "object"
+              },
               "read_at": {
                 "type": "string"
               }
@@ -8249,8 +8265,18 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "name_hidden": {
+                                    "const": true,
+                                    "type": "boolean"
                                   },
                                   "unnamed": {
                                     "enum": ["changed", "hidden", "unread"],
@@ -9195,6 +9221,22 @@
                         "digest": {
                           "type": "string"
                         },
+                        "name": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "dimension": {
+                              "type": "string"
+                            },
+                            "hidden": {
+                              "type": "boolean"
+                            },
+                            "text": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["dimension", "text", "hidden"],
+                          "type": "object"
+                        },
                         "read_at": {
                           "type": "string"
                         }
@@ -9402,6 +9444,10 @@
                       "press_id": {
                         "format": "uuid",
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "row_digest": {
+                        "maxLength": 128,
                         "type": "string"
                       }
                     },
@@ -9784,6 +9830,22 @@
                         "digest": {
                           "type": "string"
                         },
+                        "name": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "dimension": {
+                              "type": "string"
+                            },
+                            "hidden": {
+                              "type": "boolean"
+                            },
+                            "text": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["dimension", "text", "hidden"],
+                          "type": "object"
+                        },
                         "read_at": {
                           "type": "string"
                         }
@@ -10004,6 +10066,22 @@
                         },
                         "digest": {
                           "type": "string"
+                        },
+                        "name": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "dimension": {
+                              "type": "string"
+                            },
+                            "hidden": {
+                              "type": "boolean"
+                            },
+                            "text": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["dimension", "text", "hidden"],
+                          "type": "object"
                         },
                         "read_at": {
                           "type": "string"

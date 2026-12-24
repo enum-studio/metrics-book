@@ -1339,6 +1339,13 @@ export const declaredAction = action.extend({
   roles: z.union([z.literal(EVERYONE), z.array(name)]),
   /** Absent for a create or a read about something the warehouse does not hold. */
   entity: name.optional(),
+  /**
+   * What names the row for a person, read by mb build from what labels these rows
+   * already (project/entity_names.py): the dimension, and every dataset that holds it.
+   */
+  entity_label: z
+    .strictObject({ dimension: rowColumn, datasets: z.array(name) })
+    .optional(),
   fields: z.array(
     field.extend({
       /** The assigned value that must hold what is typed. */

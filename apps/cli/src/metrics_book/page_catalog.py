@@ -15,7 +15,10 @@ from metrics_book.layouts import classes, fills
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
-from metrics_book.project.action_kinds import compiled_handler, compiled_kind
+from metrics_book.project.action_kinds import (
+    compiled_handler,
+    compiled_kind,
+)
 from metrics_book.project.action_questions import for_everyone
 from metrics_book.project.app_files import (
     app_file_problems,
@@ -28,6 +31,7 @@ from metrics_book.project.app_operations import (
 )
 from metrics_book.project.connection_operations import operation_digest
 from metrics_book.project.connection_sign_in import refresh_token_problem
+from metrics_book.project.entity_names import attached_records, entity_name, row_entity
 from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import definition_inputs, require_project_files
 from metrics_book.project.layouts import (
@@ -756,12 +760,7 @@ def page_catalog_json(project_root: Path) -> str:
                     inputs["dataset"] = next(iter(candidates))
         label = entity_label(page, project_pages)
         if label is not None:
-            labelled = label["dimension"].split(".", 1)[0]
-            label["datasets"] = sorted(
-                b.name
-                for b in blocks
-                if b.kind == "dataset" and (b.name == labelled or labelled in b.models)
-            )
+            label["datasets"] = sorted(datasets_holding(blocks, label["dimension"]))
         # A tab shows the header of the page it belongs to. What a tile applies
         # to is read with it, so such a page has one that shows only the name.
         applied = [
@@ -891,6 +890,7 @@ def page_catalog_json(project_root: Path) -> str:
     }
     writes = load_writes(project_root)
     connections = {d.name: d.document for d in writes if d.folder == "connections"}
+    attached = attached_records(writes)
     for definition in writes:
         document = definition.document
         if definition.folder == "connections":
@@ -927,6 +927,15 @@ def page_catalog_json(project_root: Path) -> str:
                 entity = app_operation_entity(document["target"], declared)
                 if entity is not None:
                     compiled["entity"] = entity
+            if (
+                row := row_entity(document, compiled.get("entity"), attached)
+            ) is not None:
+                named = entity_name(row, project_pages).label
+                if named is not None:
+                    compiled["entity_label"] = {
+                        "dimension": named,
+                        "datasets": sorted(datasets_holding(blocks, named)),
+                    }
         if (
             definition.folder == "records"
             and compiled["edit"] == "owner"

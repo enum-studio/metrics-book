@@ -168,7 +168,7 @@ export const refusal = z
     suggestion: z.string().nullable(),
     team: z.string().optional(),
     detail: engineDetailShape.optional(),
-    /** The values a press would send of its row, where they are to be confirmed. */
+    /** A press's row, its name and the values it would send, where it is to be confirmed. */
     row: shownRow.optional(),
   })
   .meta({ id: "Refusal" });

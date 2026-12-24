@@ -35,7 +35,8 @@ import {
   actionRowVisible,
   readActionRow,
   readForKey,
-  readLeavingColumns,
+  namedIn,
+  readShownRow,
 } from "./action-row-scope.js";
 import {
   rowDigest,
@@ -383,30 +384,35 @@ export function createActionDecision({
     columnsHeld,
 
     /**
-     * What the action would give its handler of this row, read now through the person's
-     * own governed query: undefined where it gives nothing. It throws a refusal for a
-     * column that may not leave, and answers a row they do not see as a missing one.
+     * The row as the person is shown it before a press: its name, and what the action
+     * would give its handler of it, read now through their own governed query. Undefined
+     * where nothing names the row and nothing leaves. It throws a refusal for a column
+     * that may not leave, and answers a row they do not see as a missing one.
      */
-    async leavingRow(
-      { principal, requestId, action }: Request,
+    async rowShown(
+      { principal, requestId, action, type }: Request,
       datasets: readonly string[],
       key: string | undefined,
       /** What a send of the action is bound to, so that the digest is too. */
       binding: string,
     ): Promise<ShownRow | undefined> {
       const { from_row: columns } = action;
-      if (columns === undefined) return undefined;
+      const naming =
+        key === undefined ? undefined : namedIn(datasets, action.entity_label);
+      if (columns === undefined && naming === undefined) return undefined;
       const held = await columnsHeld(principal, action);
       if (held !== null) throw held;
-      const [dataset] = datasets;
+      const dataset = naming?.dataset ?? datasets[0];
       const read_at = new Date().toISOString();
-      let found: Awaited<ReturnType<typeof readLeavingColumns>> = null;
+      let found: Awaited<ReturnType<typeof readShownRow>> = null;
       let shown: ShownColumn[] = [];
       try {
-        const keyDimension = await actionKeyDimension(
-          pool,
-          action.entity ?? "",
-        );
+        const keyDimension =
+          "records" in action.target
+            ? (type?.key ?? null)
+            : await actionKeyDimension(pool, action.entity ?? "");
+        // No column finds the row, so nothing can be read of it, its name included.
+        if (keyDimension === null && columns === undefined) return undefined;
         if (
           queries !== undefined &&
           dataset !== undefined &&
@@ -414,15 +420,17 @@ export function createActionDecision({
           key !== undefined
         )
           found = await readForKey(pool, keyDimension, key, () =>
-            readLeavingColumns(
+            readShownRow(
               queries,
               principal,
               requestId,
               { dataset, keyDimension, key },
-              columns,
+              columns ?? [],
+              naming?.label,
             ),
           );
-        if (found !== null && !("held" in found)) shown = await labelled(found);
+        if (found !== null && !("held" in found) && found.columns.length > 0)
+          shown = await labelled(found.columns);
       } catch (cause) {
         if (!refuses(cause)) throw new Undecided("row", cause);
       }
@@ -430,11 +438,11 @@ export function createActionDecision({
         throw notFound("action_not_found");
       if ("held" in found) throw rowHeld(action, found.held);
       // Postgres holds no NUL in jsonb, so the send would fail at every press.
-      const unsendable = found.flatMap(({ name, value }) =>
+      const unsendable = found.columns.flatMap(({ name, value }) =>
         typeof value === "string" && value.includes("\0") ? [name] : [],
       );
       if (unsendable.length > 0) throw rowUnsendable(action, unsendable);
-      if (rowTooLarge({ columns: found }))
+      if (rowTooLarge(found))
         throw new ServiceError(
           409,
           "actions.row_too_large",
@@ -449,7 +457,15 @@ export function createActionDecision({
         );
       return {
         read_at,
-        digest: rowDigest(digestKey, action.name, binding, key, shown),
+        digest: rowDigest(
+          digestKey,
+          action.name,
+          binding,
+          key,
+          shown,
+          found.name,
+        ),
+        ...(found.name && { name: found.name }),
         columns: shown,
       };
     },

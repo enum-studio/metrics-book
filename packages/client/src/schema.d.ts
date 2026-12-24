@@ -4834,6 +4834,11 @@ export interface components {
           value: string | boolean | null;
         }[];
         digest: string;
+        name?: {
+          dimension: string;
+          hidden: boolean;
+          text: string | null;
+        };
         read_at: string;
       };
       rule: string | null;
@@ -5529,7 +5534,11 @@ export interface operations {
               local?: true;
               message?: string;
               on: {
+                key?: string;
                 label: string;
+                name?: string;
+                /** @constant */
+                name_hidden?: true;
                 /** @enum {string} */
                 unnamed?: "changed" | "hidden" | "unread";
                 visible: boolean;
@@ -5928,6 +5937,11 @@ export interface operations {
                 value: string | boolean | null;
               }[];
               digest: string;
+              name?: {
+                dimension: string;
+                hidden: boolean;
+                text: string | null;
+              };
               read_at: string;
             };
             summary?: string;
@@ -6046,6 +6060,7 @@ export interface operations {
               fields: components["schemas"]["ActionFields"];
               /** Format: uuid */
               press_id?: string;
+              row_digest?: string;
             }
           | {
               fields: components["schemas"]["ActionFields"];
@@ -6158,6 +6173,11 @@ export interface operations {
                 value: string | boolean | null;
               }[];
               digest: string;
+              name?: {
+                dimension: string;
+                hidden: boolean;
+                text: string | null;
+              };
               read_at: string;
             };
             send_id?: string;
@@ -6224,6 +6244,11 @@ export interface operations {
                 value: string | boolean | null;
               }[];
               digest: string;
+              name?: {
+                dimension: string;
+                hidden: boolean;
+                text: string | null;
+              };
               read_at: string;
             };
             send_id?: string;

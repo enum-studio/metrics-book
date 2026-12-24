@@ -5,7 +5,8 @@ import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
 import { nameFor, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
-import { inTheClear } from "./action-row-scope.js";
+import { inTheClear, namedIn, readRowNames } from "./action-row-scope.js";
+import type { ShownName } from "./action-row-shown.js";
 import {
   CHANGED,
   createSendAccess,
@@ -36,7 +37,8 @@ const NOT_NAMED = {
 const whyNotNamed = z.enum(["changed", "hidden", "unread"]);
 /** What is known of one line's row: its name, or why it has none. */
 type RowName = { seen: boolean } & (
-  { label: string } | { unnamed: z.infer<typeof whyNotNamed> }
+  | { label: string; key: string; called?: ShownName | undefined }
+  | { unnamed: z.infer<typeof whyNotNamed> }
 );
 
 const CURSOR =
@@ -82,7 +84,7 @@ const sentLine = sendAnswer
     /** The action's name for a person; its plain name where it is gone. */
     label: z.string(),
     /**
-     * The row it was about, by name where the person may see it now, else a
+     * The row it was about, by its key where the person may see it now, else a
      * sentence that says why it is not named. Null for an action that starts from none.
      */
     on: z
@@ -91,6 +93,12 @@ const sentLine = sendAnswer
         visible: z.boolean(),
         /** Why the row is not named; absent where it is. */
         unnamed: whyNotNamed.optional(),
+        /** What the row is called; absent where nothing names it or it could not be read. */
+        name: z.string().optional(),
+        /** The row's key alone, beside its name. */
+        key: z.string().optional(),
+        /** The row has a name that is masked for them. */
+        name_hidden: z.literal(true).optional(),
       })
       .nullable(),
     /** Only in everyone's list. The name is null for somebody who is gone. */
@@ -183,6 +191,41 @@ export function createSentList({
     queries,
   });
 
+  /** What the rows of one entity are called, in one read. A list without it still stands. */
+  async function namesOf(
+    principal: Principal,
+    requestId: string,
+    { key_dimension, required_datasets }: Row,
+    label: CatalogAction["entity_label"],
+    keys: readonly string[],
+  ): Promise<ReadonlyMap<string, ShownName> | undefined> {
+    const naming = namedIn(required_datasets ?? [], label);
+    if (
+      naming === undefined ||
+      key_dimension === null ||
+      queries === undefined ||
+      keys.length === 0
+    )
+      return undefined;
+    try {
+      return await readRowNames(
+        pool,
+        queries,
+        principal,
+        requestId,
+        { dataset: naming.dataset, keyDimension: key_dimension },
+        keys,
+        naming.label,
+      );
+    } catch (cause) {
+      logger.error("Names of a sent list could not be read", {
+        request_id: requestId,
+        error: cause instanceof Error ? cause.name : typeof cause,
+      });
+      return undefined;
+    }
+  }
+
   /** The rows of these sends the person may see now, by send, and what to call each. */
   async function rowsOf(
     principal: Principal,
@@ -194,6 +237,8 @@ export function createSentList({
   ) {
     const names = new Map<string, RowName>();
     const groups = new Map<string, Row[]>();
+    // By entity, which every action on it has the same one for.
+    const labels = new Map<string, CatalogAction["entity_label"]>();
     for (const { row, action } of sends) {
       if (row.entity_key === null) continue;
       if (typeof action === "string") {
@@ -207,10 +252,13 @@ export function createSentList({
         // No warehouse row stands behind it: who may run it may read its key.
         names.set(row.id, {
           label: `${action.target.label} ${row.entity_key}`,
+          key: row.entity_key,
           seen: true,
         });
         continue;
       }
+      if (action.entity !== undefined)
+        labels.set(action.entity, action.entity_label);
       const group = JSON.stringify([
         row.action_entity,
         row.key_dimension,
@@ -234,13 +282,29 @@ export function createSentList({
               ...new Set([entity, first.key_dimension ?? entity]),
             ]),
           ]);
+          const called =
+            seen === CHANGED || !clear
+              ? undefined
+              : await namesOf(
+                  principal,
+                  requestId,
+                  first,
+                  labels.get(entity),
+                  rows.flatMap(({ entity_key: key }) =>
+                    key !== null && seen.has(key) ? [key] : [],
+                  ),
+                );
           for (const row of rows)
             if (seen === CHANGED)
               names.set(row.id, { unnamed: "changed", seen: false });
             else if (row.entity_key !== null && seen.has(row.entity_key))
               names.set(row.id, {
                 ...(clear
-                  ? { label: `${entityWord(entity)} ${row.entity_key}` }
+                  ? {
+                      label: `${entityWord(entity)} ${row.entity_key}`,
+                      key: row.entity_key,
+                      called: called?.get(row.entity_key),
+                    }
                   : { unnamed: "hidden" }),
                 seen: true,
               });
@@ -261,7 +325,15 @@ export function createSentList({
   /** A row nothing is known of is one the person cannot see. */
   function onLine(name: RowName = { unnamed: "hidden", seen: false }) {
     return "label" in name
-      ? { label: name.label, visible: true }
+      ? {
+          label: name.label,
+          visible: true,
+          ...(name.called?.text != null && {
+            key: name.key,
+            name: name.called.text,
+          }),
+          ...(name.called?.hidden === true && { name_hidden: true as const }),
+        }
       : {
           label: NOT_NAMED[name.unnamed],
           visible: false,

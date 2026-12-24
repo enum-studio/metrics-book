@@ -100,8 +100,9 @@ export const actionLimits = z.object({
   /** The same in one line, for a screen and the command line. */
   text: z.string(),
   /**
-   * What a press on this row sends of the row itself (the action's `from_row`), beside a
-   * named row alone. Show every value before the press, and send `digest` with it.
+   * Beside a named row alone: its `name`, where something names these rows, and what a
+   * press sends of the row itself (the action's `from_row`). Show the name and every
+   * value before the press, and send `digest` with it.
    */
   row: shownRow.optional(),
 });
