@@ -498,3 +498,73 @@ def test_a_metric_of_another_dataset_is_no_column_of_the_table(project: Path) ->
     write_fill(project, {ACTION: {"size": "web.number_of_partners"}}, columns=columns)
     [found] = refused(project)
     assert "is no column of this table" in str(found.rule)
+
+
+CONNECTED = [
+    {"target": {"connection": "crm", "operation": "hold_partner"}},
+    {"target": {"connection": "crm", "handler": HANDLED}},
+    {"target": {"connections": ["crm", "mail"], "handler": HANDLED}},
+    {"target": {"connection": "crm", "operation": "look_up"}, "does": "read"},
+]
+
+
+def write_connected(
+    root: Path, changes: dict[str, Any], rows: str | list[dict[str, str]] = ENTITY
+) -> None:
+    """A table that offers an action on a connection. A change to None leaves
+    that key out of the action's file."""
+    definition = {"label": "Hold partner", "entity": ENTITY} | changes
+    (root / f"actions/{HANDLED}.yml").write_text(
+        yaml.safe_dump({k: v for k, v in definition.items() if v is not None})
+    )
+    write_table(root, rows=rows, actions=[HANDLED])
+
+
+@pytest.mark.parametrize("changes", CONNECTED)
+@pytest.mark.parametrize("rows", [ENTITY, "partner_id"])
+def test_a_connections_action_is_offered_on_rows_of_its_entity(
+    project: Path, changes: dict[str, Any], rows: str
+) -> None:
+    write_connected(project, changes, rows)
+    assert refused(project) == []
+
+
+@pytest.mark.parametrize("changes", CONNECTED)
+@pytest.mark.parametrize(
+    ("rows", "shown"),
+    [
+        ("partners.country", "partners.country"),
+        (SPLIT, "a list of dimensions"),
+    ],
+)
+def test_a_connections_action_is_refused_on_any_other_rows(
+    project: Path,
+    changes: dict[str, Any],
+    rows: str | list[dict[str, str]],
+    shown: str,
+) -> None:
+    write_connected(project, changes, rows)
+    [found] = refused(project)
+    assert found.value == HANDLED
+    assert found.field == "sections.0.blocks.0.table.actions.0"
+    for each in (HANDLED, ENTITY, shown):
+        assert each in str(found.rule)
+    assert found.suggestion == f"Set rows: {ENTITY}, or remove {HANDLED} from actions"
+    with pytest.raises(RefusalError) as raised:
+        page_catalog_json(project)
+    assert codes.PAGES_APP_ACTION in {each.code for each in raised.value.refusals}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {**CONNECTED[0], "does": "create"},
+        {**CONNECTED[3], "entity": None},
+        {**CONNECTED[0], "entity": None},
+    ],
+)
+def test_a_connections_action_from_nothing_or_without_an_entity_is_not_held(
+    project: Path, changes: dict[str, Any]
+) -> None:
+    write_connected(project, changes, "partners.country")
+    assert refused(project) == []

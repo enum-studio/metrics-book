@@ -616,7 +616,6 @@ def row_action_problem(
             f"Declare {place}, or remove {action} from actions",
         )
     entity = operations[operation].get("entity")
-    rows = inputs.get("rows")
     if entity is None:
         return (
             f"{place} names no entity to say what a row's key is, so {action} is "
@@ -624,6 +623,18 @@ def row_action_problem(
             f"Add entity: <model>.<key> to {place}, the rows' own key, or remove "
             f"{action} from actions",
         )
+    return rows_problem(action, str(entity), inputs, dimensions)
+
+
+def rows_problem(
+    action: str,
+    entity: str,
+    inputs: Mapping[str, Any],
+    dimensions: Mapping[str, Sequence[str]],
+) -> tuple[str, str] | None:
+    """The rule and the suggestion where a table's rows are not what an action
+    that leaves the warehouse is about: a row's value of `rows` is what it sends."""
+    rows = inputs.get("rows")
     if isinstance(rows, str) and (
         rows == entity or list(dimensions.get(rows, [])) == [entity]
     ):

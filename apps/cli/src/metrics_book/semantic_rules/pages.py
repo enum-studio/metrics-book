@@ -111,6 +111,7 @@ from metrics_book.semantic_rules.live_columns import (
     live_problems,
     open_problems,
     row_action_problem,
+    rows_problem,
     view_problems,
     written_elsewhere,
 )
@@ -645,6 +646,23 @@ def check_pages(
         if problem is not None:
             refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
         return True
+
+    def connection_rows(
+        document: Document,
+        where: tuple[str | int, ...],
+        name: object,
+        inputs: Mapping[str, Any],
+    ) -> None:
+        """Refuses a table's action on a connection that is about another entity
+        than the table's rows."""
+        action = on_a_row.get(str(name), {})
+        target, entity = action.get("target"), action.get("entity")
+        if not isinstance(target, dict) or not isinstance(entity, str):
+            return
+        if "connection" not in target and "connections" not in target:
+            return
+        if problem := rows_problem(str(name), entity, inputs, rows_named):
+            refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
 
     def needs_row(
         document: Document,
@@ -3755,6 +3773,8 @@ def check_pages(
                             continue
                         if key == "actions" and name == "records":
                             needs_row(document, location, value, inputs["type"])
+                        if key == "actions" and name == "table":
+                            connection_rows(document, location, value, inputs)
                         reference(
                             document,
                             location,
