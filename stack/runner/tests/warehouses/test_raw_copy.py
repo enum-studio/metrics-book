@@ -12,8 +12,10 @@ from raw_copy_support import ORDERS, SNAPSHOT, RawShop, loaded, shop, unserved, 
 from metrics_book.output.refusal import RefusalError
 from metrics_book_runner.jobs import transform
 from metrics_book_runner.refusals import StepRefusal
-from metrics_book_runner.warehouses import WarehouseRefusal
+from metrics_book_runner.warehouses import WarehouseError, WarehouseRefusal
 from metrics_book_runner.warehouses.cloud_source import SourceColumn
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+from metrics_book_runner.warehouses.raw_copies import Held
 from metrics_book_runner.warehouses.raw_copy import must_compare
 
 __all__ = ["loaded", "shop", "unserved"]
@@ -134,6 +136,22 @@ def test_a_copy_that_stopped_goes_on_with_what_is_left(shop: RawShop) -> None:
     }
     shop.copy()
     assert shop.queried() == []
+
+
+def test_what_stopped_a_copy_is_said_when_the_build_file_says_nothing(
+    shop: RawShop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers = [Held({}, {})]
+
+    def held(warehouse: DuckdbWarehouse, schemas: object) -> Held:
+        if not answers:
+            raise WarehouseError("build_file_unsafe")
+        return answers.pop()
+
+    monkeypatch.setattr(DuckdbWarehouse, "raw_held", held)
+    shop.cloud.script(stream_error="stop", failing_stream="orders")
+    assert shop.refused(StepRefusal).code == "copy.failed"
+    assert not answers
 
 
 def test_a_position_is_copied_after_the_rows_it_speaks_of(shop: RawShop) -> None:

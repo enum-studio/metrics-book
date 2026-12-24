@@ -12,6 +12,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,7 +27,13 @@ from metrics_book_runner.disk_floor import (
     refuse_if_below,
 )
 from metrics_book_runner.refusals import StepRefusal
-from metrics_book_runner.warehouses import WarehouseRefusal, cloud_sql, marts_copy
+from metrics_book_runner.warehouses import (
+    WarehouseError,
+    WarehouseRefusal,
+    cloud_sql,
+    marts_copy,
+    native,
+)
 from metrics_book_runner.warehouses.cloud_source import SourceColumn, SourceTable
 from metrics_book_runner.warehouses.lake_steps import existing
 from metrics_book_runner.warehouses.raw_copies import Held, MadeColumn
@@ -343,16 +350,20 @@ def copy_parts(
         record("passed", lambda item: "skipped" if item.skipped else "to_copy")
         return
 
-    def result(item: Item) -> str:
-        if item.skipped:
-            return "skipped"
-        # Until a table's turn comes, its record is the one an earlier copy left, or
-        # none after `again` dropped the schema.
-        copied = after.copied.get(item.place)
-        new = copied is not None and copied != before.copied.get(item.place)
-        return "copied" if new else "not_copied"
+    def finish(status: str) -> None:
+        after = held(schemas)
 
-    status = "failed"
+        def result(item: Item) -> str:
+            if item.skipped:
+                return "skipped"
+            # Until a table's turn comes, its record is the one an earlier copy left,
+            # or none after `again` dropped the schema.
+            copied = after.copied.get(item.place)
+            new = copied is not None and copied != before.copied.get(item.place)
+            return "copied" if new else "not_copied"
+
+        record(status, result)
+
     try:
         refuse_if_below(disk, needed)
         for each in every:
@@ -370,10 +381,13 @@ def copy_parts(
                     start_over=again and wanted[0].part.made is not None,
                     watch=FloorWatch([disk], floor),
                 )
-        status = "passed"
-    finally:
-        after = held(schemas)
-        record(status, result)
+    except BaseException:
+        # What stopped the copy is what a person has to read, also when it left a
+        # build file that says nothing.
+        with suppress(WarehouseError, native.WarehouseRefusalError):
+            finish("failed")
+        raise
+    finish("passed")
 
 
 def copy_part(
